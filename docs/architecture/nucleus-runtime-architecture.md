@@ -136,6 +136,15 @@ Host events, rendering and the Wayland seat can use the geometry directly
 without importing UI. Coordinate spaces tied to surfaces, outputs and
 buffers remain separate.
 
+[NucleusTime](../../foundation/Sources/NucleusTime/Nanoseconds.swift)
+converts elapsed durations and finite second readings into bounded
+nanoseconds. It has no clock source or epoch. [UIClock](../../core/swift/Sources/NucleusUI/UIClock.swift)
+owns interaction deadlines relative to its injected origin. Animation
+sampling uses the presentation clock. The [Mac display link](../../core/platform-macos/Sources/NucleusMacHost/MacDisplayLinkClock.swift)
+supplies media time rounded to the nearest nanosecond. Elapsed telemetry
+and animation durations discard sub-nanosecond fractions. Equal units
+alone do not allow subtraction across clock domains.
+
 Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift).
 NucleusUI re-exports NucleusInput so an application importing only
 Nucleus can use the key in its own public declarations.

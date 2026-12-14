@@ -4,6 +4,7 @@
 #if os(macOS)
 import AppKit
 package import NucleusAppHostProtocols
+internal import NucleusTime
 import QuartzCore
 
 @MainActor
@@ -69,8 +70,7 @@ extension FrameTarget {
 
     /// Nanoseconds on the `CACurrentMediaTime` base.
     package static func nanoseconds(_ seconds: Double) -> UInt64 {
-        guard seconds.isFinite, seconds > 0 else { return 0 }
-        return UInt64((seconds * 1_000_000_000).rounded())
+        saturatingNanoseconds(seconds: seconds, roundToNearest: true)
     }
 }
 #endif

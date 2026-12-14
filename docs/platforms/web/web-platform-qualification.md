@@ -2,8 +2,8 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. The standalone NucleusInput and
-NucleusGeometry comparisons passed. Browser frames and native WebGPU
+observations separate from acceptance. The standalone NucleusInput,
+NucleusGeometry and NucleusTime comparisons passed. Browser frames and native WebGPU
 remain unqualified.
 
 ## Swift and Collider
@@ -68,12 +68,32 @@ the previous input binary byte for byte. A warm run reused both command
 and comparison pairs and the four native products. Keep each fixture's
 sources out of the other's keys.
 
+### Time comparison
+
+Run `collider test wasm-time.linux-x86_64`. The [time consumer](../../../integration-tests/wasm-time/main.swift)
+(Git blob `246d191431b5e17f88fe3e65c8c926921f28fca1`) uses the same package
+identity on both targets to exercise package-only arithmetic. Linux and
+WasmKit agreed on fractional nanoseconds, half ties, invalid readings,
+the last representable durations and overflow in both multiplication
+and addition. A rounded Double representation of `UInt64.max` is already
+out of range. Check the bound before converting.
+
+The first Linux link exposed a dependency on libm from general floating
+point rounding. Truncation and rounding a positive fractional remainder
+of at least one half up need no such dependency. The 7,177,269-byte
+command (SHA-256 `04d15c503f6d007a4cd9f30fbddb5724859bda7b3849114ef6cb9c6bd05311ac`)
+had the same import, export, feature and memory record as geometry. It
+does not request a host clock. The input and geometry binaries retained
+their recorded digests.
+
 ### Foundation witnesses
 
 | Witness | Required trial |
 | --- | --- |
 | [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
 | [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
+| [Time](../../../foundation/Sources/NucleusTime/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
+| [Paint payload](../../../foundation/Sources/NucleusTypes/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
 | [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
 | [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
 | [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |

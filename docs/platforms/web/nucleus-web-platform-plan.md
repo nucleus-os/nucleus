@@ -2,7 +2,7 @@
 
 Status: active. Phase 1 is in progress in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 The [execution order](../../README.md#web-applications) places the later
-gates. NucleusInput and NucleusGeometry passed on standalone Wasm and Linux. The headless
+gates. Input, geometry and time arithmetic passed on standalone Wasm and Linux. The headless
 Foundation comparison is open. Browser, renderer and SDK gates remain ahead.
 
 ## Invariant
@@ -33,10 +33,11 @@ universal GPU interface or browser branch inside portable UI.
 
 The [first comparisons](web-platform-qualification.md#swift-and-collider)
 use full Swift and the matching Wasm SDK to compile
-[physical keys](../../../foundation/Sources/NucleusInput/PhysicalKey.swift)
-and [geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift)
+[physical keys](../../../foundation/Sources/NucleusInput/PhysicalKey.swift),
+[geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift)
+and [time arithmetic](../../../foundation/Sources/NucleusTime/Nanoseconds.swift)
 independently. Collider links each consumer and runs it in WasmKit. Add
-clock arithmetic, diagnostics and disposal as their owners become portable.
+checked byte sizes, diagnostics and disposal as their owners become portable.
 Use a normal native build of the same fixture as the reference. Check
 the actual import section and fail on any unexpected host requirement.
 A compilation of copied sample types cannot close this gate.

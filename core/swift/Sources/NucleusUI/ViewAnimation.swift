@@ -1,4 +1,5 @@
 package import NucleusLayers
+internal import NucleusTime
 internal import Tracy
 
 public import NucleusGeometry
@@ -139,15 +140,7 @@ public final class AnimationHandle: ~Sendable {
     package func resolve(_ outcome: AnimationOutcome) {
         guard self.outcome == nil else { return }
         self.outcome = outcome
-        let elapsed = startedAt.duration(to: ContinuousClock.now).components
-        let nanoseconds: UInt64
-        if elapsed.seconds < 0 || elapsed.attoseconds < 0 {
-            nanoseconds = 0
-        } else {
-            nanoseconds =
-                UInt64(elapsed.seconds) &* 1_000_000_000
-                &+ UInt64(elapsed.attoseconds / 1_000_000_000)
-        }
+        let nanoseconds = saturatingNanoseconds(startedAt.duration(to: ContinuousClock.now))
         Trace.plot(
             "swift.nucleus.animation.completion_latency_ns",
             nanoseconds)

@@ -7,8 +7,8 @@ separately. A dependency path alone cannot establish runtime behavior.
 
 ## Wasm portability
 
-The [input and geometry comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
-passed on Linux and standalone wasm32. Keep both as controls for changes
+The [input, geometry and time comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
+passed on Linux and standalone wasm32. Keep them as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
 
@@ -25,6 +25,18 @@ The first plan for this public move scheduled 585 tasks across nine
 product jobs. It retained 681 known keys, including native Linux input,
 Mac diagnostics and the Linux Skia prebuilt. Compare final task keys
 after producers finish, since the initial plan cannot resolve all reads.
+
+The [time comparison](../platforms/web/web-platform-qualification.md#time-comparison)
+checks arithmetic without reading a clock. Separately exercise deadline
+saturation and cancellation with a manual UI clock, a long animation
+across two predicted presentations and the Mac display link's media
+time conversion. A standalone conversion cannot qualify scheduler
+progress or a browser time origin.
+
+Both native UI and renderer suites and the Mac host suite passed the
+time change. The Linux external source contract, both staged SDK clients
+and the Android host build passed. A warm standalone run reused all
+twelve tasks across the three comparisons.
 
 Begin with the [Web build controls](../platforms/web/web-platform-qualification.md#build-and-reuse).
 For every portable cut record the same fixture's source digest, native

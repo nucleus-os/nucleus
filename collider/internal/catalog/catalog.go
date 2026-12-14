@@ -111,22 +111,24 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	tasks = append(tasks, slices.DeleteFunc(laneTasks, func(t task.Task) bool { return !isLane(t) })...)
 	tasks = append(tasks, tracy.Task())
 	native := framework.Build{Configuration: test, Role: role.Linux}
-	for _, fixture := range []struct{ id, module string }{
-		{"input", "NucleusInput"},
-		{"geometry", "NucleusGeometry"},
+	for _, fixture := range []struct{ id, module, packageName string }{
+		{"input", "NucleusInput", ""},
+		{"geometry", "NucleusGeometry", ""},
+		{"time", "NucleusTime", "Nucleus"},
 	} {
 		m := graph.Module(fixture.module)
 		// The standalone recipe compiles the entire Swift source directory.
 		// Reject a changed closure or build settings it cannot honor.
-		if !reflect.DeepEqual(m, framework.Module{Name: fixture.module, Path: m.Path, Kind: framework.Library, Public: true}) {
+		leaf := framework.Module{Name: fixture.module, Path: m.Path, Kind: framework.Library, Public: fixture.packageName == ""}
+		if !reflect.DeepEqual(m, leaf) {
 			panic("update the standalone Wasm build for the new " + fixture.module + " declaration")
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
-		binary := wasm.Command(fixture.id, m.Name, m.Path, source)
+		binary := wasm.Command(fixture.id, m.Name, m.Path, source, fixture.packageName)
 		comparison := check.Comparison{
 			Name: "test.wasm-" + fixture.id + "." + role.Linux, Framework: m.Name, Source: source,
 			Binary: binary.Name, Module: native.CompileTask(m.Name), Library: native.LinkTask(m.Name),
-			Target: binary.Target, Configuration: test.Name,
+			Target: binary.Target, Configuration: test.Name, Package: fixture.packageName,
 		}
 		tasks = append(tasks, binary, comparison.Task())
 	}

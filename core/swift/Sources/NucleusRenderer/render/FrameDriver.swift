@@ -2,6 +2,7 @@ internal import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
+internal import NucleusTime
 
 internal import struct NucleusTypes.OutputPixelRect
 
@@ -86,10 +87,7 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
 func elapsedNanoseconds(
     _ start: ContinuousClock.Instant, _ end: ContinuousClock.Instant
 ) -> UInt64 {
-    let parts = start.duration(to: end).components
-    guard parts.seconds >= 0, parts.attoseconds >= 0 else { return 0 }
-    return UInt64(parts.seconds) &* 1_000_000_000
-        &+ UInt64(parts.attoseconds / 1_000_000_000)
+    saturatingNanoseconds(start.duration(to: end))
 }
 
 struct FrameRenderResult {

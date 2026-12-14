@@ -1,3 +1,5 @@
+internal import NucleusTime
+
 /// A context-owned monotonic clock for portable interaction deadlines.
 ///
 /// The value seam keeps scheduler policy out of views: production contexts use
@@ -16,7 +18,7 @@ public struct UIClock: Sendable {
         }
 
         public func advanced(by duration: Duration) -> Instant {
-            let delta = UIClock.saturatingNanoseconds(duration)
+            let delta = saturatingNanoseconds(duration)
             let result = rawValue.addingReportingOverflow(delta)
             return Instant(rawValue: result.overflow ? .max : result.partialValue)
         }
@@ -69,18 +71,4 @@ public struct UIClock: Sendable {
                 try await clock.sleep(until: origin.advanced(by: duration))
             })
     }()
-
-    package static func saturatingNanoseconds(
-        _ duration: Duration
-    ) -> UInt64 {
-        guard duration > .zero else { return 0 }
-        let components = duration.components
-        guard components.seconds >= 0 else { return 0 }
-        let seconds = UInt64(components.seconds)
-        let whole = seconds.multipliedReportingOverflow(by: 1_000_000_000)
-        guard !whole.overflow else { return .max }
-        let fractional = UInt64(max(0, components.attoseconds)) / 1_000_000_000
-        let result = whole.partialValue.addingReportingOverflow(fractional)
-        return result.overflow ? .max : result.partialValue
-    }
 }

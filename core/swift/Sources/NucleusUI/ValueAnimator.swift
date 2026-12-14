@@ -1,3 +1,4 @@
+internal import NucleusTime
 package import NucleusTypes
 
 #if canImport(Glibc)
@@ -173,9 +174,7 @@ extension UIContext {
             return handle
         }
 
-        let durationNanoseconds = UInt64(
-            min(duration * 1_000_000_000, Double(UInt64.max))
-        )
+        let durationNanoseconds = saturatingNanoseconds(seconds: duration, roundToNearest: false)
         let record = ValueAnimationRecord(
             owner: owner,
             slot: slot,

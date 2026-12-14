@@ -63,9 +63,12 @@ installed package; a newer one is the host's own.
 ### Standalone Wasm
 
 The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
-`wasm.input` and `wasm.geometry`. Each compiles one dependency-free Swift
-module from its declared source directory and statically links its own
-external consumer for `wasm32-unknown-wasip1`. Only the cross-builds
+`wasm.input`, `wasm.geometry` and `wasm.time`. Each compiles one
+dependency-free Swift module from its declared source directory and
+statically links its own consumer for `wasm32-unknown-wasip1`. Input and
+geometry use external clients. The time fixture shares the `Nucleus`
+package identity with its internal library on both targets. Package
+identity enters both task keys. Only the cross-builds
 read the Wasm SDK pin. The Swift release supplies
 the compiler, linker and WasmKit. Acquisition verifies the archive before
 isolated extraction, compilation and linking.

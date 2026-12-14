@@ -38,8 +38,9 @@ func readPins(root string) (pins, error) {
 	return p, nil
 }
 
-// Command builds a single dependency-free Swift module and links its external consumer.
-func Command(id, framework, path, source string) task.Task {
+// Command builds a single dependency-free Swift module and its consumer.
+// Only first-party fixtures share a package with their module.
+func Command(id, framework, path, source, packageName string) task.Task {
 	name := "wasm." + id
 	return task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: Target, Configuration: "release",
@@ -51,7 +52,7 @@ func Command(id, framework, path, source string) task.Task {
 				return identity.Inputs{}, err
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{path, source})
-			return identity.Inputs{Sources: sources, Arguments: []string{Target, framework, p.Snapshot, p.WasmSDK.SHA256}}, err
+			return identity.Inputs{Sources: sources, Arguments: []string{Target, framework, packageName, p.Snapshot, p.WasmSDK.SHA256}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			p, err := readPins(env.Workspace)
@@ -83,6 +84,9 @@ func Command(id, framework, path, source string) task.Task {
 					"-Xfrontend", "-disable-incremental-llvm-codegen",
 					"-sdk", filepath.Join(root, "WASI.sdk"),
 					"-resource-dir", filepath.Join(root, "swift.xctoolchain/usr/lib/swift_static")}
+				if packageName != "" {
+					flags = append(flags, "-package-name", packageName)
+				}
 				return process.Command{Path: filepath.Join(chain.Bin, "swiftc"), Args: append(flags, args...),
 					Dir: env.Workspace, Env: []string{"PATH=" + chain.Bin + ":/usr/bin:/bin", "HOME=" + dir}, Isolated: true}
 			}

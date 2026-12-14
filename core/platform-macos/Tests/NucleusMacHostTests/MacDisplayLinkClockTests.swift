@@ -7,6 +7,13 @@ import Testing
 /// A display-link tick targets the link's next frame on the
 /// `CACurrentMediaTime` base.
 @Suite struct MacDisplayLinkClockTests {
+    @Test func conversionRoundsAndBoundsPresentationTimestamps() {
+        #expect(FrameTarget.nanoseconds(0.000_000_001_75) == 2)
+        #expect(FrameTarget.nanoseconds(.greatestFiniteMagnitude) == .max)
+        #expect(FrameTarget.nanoseconds(.infinity) == 0)
+        #expect(FrameTarget.nanoseconds(.nan) == 0)
+    }
+
     @Test func aTickTargetsTheLinksNextFrame() {
         let target = FrameTarget(displayLinkTimestamp: 100.0, targetTimestamp: 100.008_333_333)
         #expect(target.presentationNanoseconds == 100_008_333_333)

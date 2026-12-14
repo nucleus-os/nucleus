@@ -7,6 +7,7 @@ var foundationModules = []Module{
 	{Name: "NucleusInput", Kind: Library, Public: true, Path: "foundation/Sources/NucleusInput"},
 	{Name: "NucleusTypes", Kind: Library, Public: true, Path: "foundation/Sources/NucleusTypes", Imports: Imports("NucleusGeometry", "NucleusInput")},
 	{Name: "NucleusSynchronization", Kind: Library, Path: "foundation/Sources/NucleusSynchronization"},
+	{Name: "NucleusTime", Kind: Library, Path: "foundation/Sources/NucleusTime"},
 	{Name: "NucleusDiagnostics", Kind: Library, Public: true, Path: "foundation/Sources/NucleusDiagnostics", Imports: Imports("NucleusSynchronization")},
 	{Name: "NucleusAppHostProtocols", Kind: Library, Public: true, Path: "foundation/Sources/NucleusAppHostProtocols", Imports: Imports("NucleusTypes")},
 	{Name: "NucleusFoundation", Kind: Library, Public: true, Path: "foundation/Sources/NucleusFoundation", Imports: Imports("NucleusGeometry", "NucleusTypes", "NucleusDiagnostics", "NucleusAppHostProtocols")},

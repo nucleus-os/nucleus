@@ -7,6 +7,26 @@ import Testing
 @Suite(.uiContext) struct ValueAnimatorTests {
     private final class Owner {}
 
+    @Test func veryLongAnimationRemainsActiveAcrossFrames() {
+        let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
+        let owner = Owner()
+        let handle = context.animateValue(
+            owner: owner,
+            property: AnimationPropertyKey(rawValue: "progress"),
+            from: 0,
+            to: 1,
+            options: ValueAnimationOptions(
+                timing: AnimationTiming(duration: .greatestFiniteMagnitude, curve: .linear),
+                timeMode: .realElapsed
+            ),
+            update: { _ in }
+        )
+        #expect(context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1)))
+        #expect(context.advanceFrame(FrameTime(targetPresentationNanoseconds: 2)))
+        #expect(handle.outcome == nil)
+        handle.cancel()
+    }
+
     @Test func samplesAgainstPredictedPresentationTime() {
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         let owner = Owner()

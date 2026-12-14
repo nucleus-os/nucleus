@@ -5,8 +5,10 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
-NucleusInput and NucleusGeometry passed [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-Next, separate portable clock arithmetic from native clock reads.
+NucleusInput, NucleusGeometry and the package-only NucleusTime passed
+[standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
+Next, check byte counts and ranges on 32-bit targets, starting with
+[paint payloads](../../foundation/Sources/NucleusTypes/PaintPayload.swift).
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -197,8 +199,8 @@ after allowing local work to overlap it.
 ## Phase 3 — Establish the foundation
 
 Continue [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
-with each Foundation move. Preserve the [geometry comparison](system-architecture-qualification.md#wasm-portability)
-as a control. Define clock domains, checked byte sizes and explicit disposal
+with each Foundation move. Preserve the [existing comparisons](system-architecture-qualification.md#wasm-portability)
+as controls. Keep clock domains distinct and test checked byte sizes and explicit disposal
 without assuming 64-bit pointers, file descriptors, threads, process exit
 or a blocking wait. Test single-owner reentry and cancellation beside
 native synchronization and sanitizer checks. Close Phase 3 only after

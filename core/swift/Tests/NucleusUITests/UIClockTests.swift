@@ -59,8 +59,10 @@ import Testing
     }
 
     @Test func durationConversionAndDeadlineAdditionSaturate() {
-        #expect(UIClock.saturatingNanoseconds(.nanoseconds(-1)) == 0)
-        #expect(UIClock.saturatingNanoseconds(.milliseconds(700)) == 700_000_000)
+        let origin = UIClock.Instant(rawValue: 5)
+        #expect(origin.advanced(by: .nanoseconds(-1)) == origin)
+        #expect(origin.advanced(by: .milliseconds(700)).rawValue == 700_000_005)
+        #expect(origin.advanced(by: .seconds(Int64.max)).rawValue == .max)
         #expect(
             UIClock.Instant(rawValue: .max - 1).advanced(
                 by: .nanoseconds(2)
