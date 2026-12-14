@@ -19,6 +19,13 @@ with the failable size and append operations. Exercise malformed slices
 by corrupting a valid recording after encoding. Verify rejection in
 both the codec and rasterizer, including a valid sibling command.
 
+At `91c32108` the UI, renderer and staged SDK checks passed on Linux
+and macOS. Linux also passed the external Foundation client, headless
+GPU checks and Android host build. All 13 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49225015113)
+passed. Against the time comparison, 706 task keys stayed fixed and
+572 changed. Four Wasm module tasks, the paint executable and its test
+raised the total to 1,284. The final plan scheduled no jobs.
+
 The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 exposes Point, Size, Rect and Transform in one public signature. The UI
 aliases alone failed that check. Nucleus and NucleusFoundation now

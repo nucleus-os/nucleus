@@ -122,6 +122,12 @@ on keys and output digests for all twenty tasks in the four comparisons.
 The warm repeat reused all twenty. Change the paint client alone to
 exercise linking and execution while preserving the framework products.
 
+At [`91c32108`](https://github.com/nucleus-os/nucleus/actions/runs/49225015113),
+`collider build 'wasm.module.*' wasm.input wasm.geometry wasm.time wasm.paint --reproduce`
+on a separate Linux checkout reproduced the published Swift modules and
+object files for all four owners and all four linked Wasm executables
+byte for byte.
+
 After [hosted execution](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
 at `f009eb3e`, `collider build wasm.input wasm.geometry wasm.time --reproduce`
 on the separate Linux checkout reproduced all three published binaries
