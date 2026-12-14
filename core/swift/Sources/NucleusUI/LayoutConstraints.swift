@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGeometry
 /// The size range a parent offers a child during measurement.
 ///
 /// `intrinsicContentSize` answers "how big are you, unconstrained" — which is

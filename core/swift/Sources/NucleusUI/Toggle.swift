@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 /// A binary switch control.
 @MainActor
 open class Toggle: Control, ~Sendable {

@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 public enum TextAlignment: Sendable, Equatable {
     case leading

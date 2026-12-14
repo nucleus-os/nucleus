@@ -1,5 +1,5 @@
 @_exported import NucleusInput
-public import NucleusTypes
+public import NucleusGeometry
 
 /// Modifier keys held when an event occurred. Corresponds to `NSEvent.ModifierFlags`.
 public struct EventModifierFlags: OptionSet, Sendable, Hashable {

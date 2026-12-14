@@ -128,6 +128,14 @@ describes the target hierarchy.
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
 
+[NucleusGeometry](../../foundation/Sources/NucleusGeometry/Geometry.swift)
+owns Point, Size, Rect and Transform. Nucleus and NucleusFoundation
+re-export the module so clients can name these values in public signatures.
+UI and layers name the same values through their public aliases.
+Host events, rendering and the Wayland seat can use the geometry directly
+without importing UI. Coordinate spaces tied to surfaces, outputs and
+buffers remain separate.
+
 Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift).
 NucleusUI re-exports NucleusInput so an application importing only
 Nucleus can use the key in its own public declarations.

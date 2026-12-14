@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGeometry
 /// One grid track's sizing policy.
 public enum GridTrack: Sendable, Equatable {
     case fixed(Double)

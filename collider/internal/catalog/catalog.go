@@ -110,16 +110,26 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	tasks = Merge(tasks, runtime)
 	tasks = append(tasks, slices.DeleteFunc(laneTasks, func(t task.Task) bool { return !isLane(t) })...)
 	tasks = append(tasks, tracy.Task())
-	input := graph.Module("NucleusInput")
-	// The standalone recipe compiles the entire Swift source directory.
-	// Reject a changed closure or build settings it cannot honor.
-	if !reflect.DeepEqual(input, framework.Module{Name: "NucleusInput", Path: input.Path, Kind: framework.Library, Public: true}) {
-		panic("update the standalone Wasm build for the new NucleusInput declaration")
-	}
 	native := framework.Build{Configuration: test, Role: role.Linux}
-	binary := wasm.Input(input.Path)
-	tasks = append(tasks, binary, check.Input(binary.Name, native.CompileTask(input.Name),
-		native.LinkTask(input.Name), wasm.Consumer, binary.Target, test.Name))
+	for _, fixture := range []struct{ id, module string }{
+		{"input", "NucleusInput"},
+		{"geometry", "NucleusGeometry"},
+	} {
+		m := graph.Module(fixture.module)
+		// The standalone recipe compiles the entire Swift source directory.
+		// Reject a changed closure or build settings it cannot honor.
+		if !reflect.DeepEqual(m, framework.Module{Name: fixture.module, Path: m.Path, Kind: framework.Library, Public: true}) {
+			panic("update the standalone Wasm build for the new " + fixture.module + " declaration")
+		}
+		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
+		binary := wasm.Command(fixture.id, m.Name, m.Path, source)
+		comparison := check.Comparison{
+			Name: "test.wasm-" + fixture.id + "." + role.Linux, Framework: m.Name, Source: source,
+			Binary: binary.Name, Module: native.CompileTask(m.Name), Library: native.LinkTask(m.Name),
+			Target: binary.Target, Configuration: test.Name,
+		}
+		tasks = append(tasks, binary, comparison.Task())
+	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group

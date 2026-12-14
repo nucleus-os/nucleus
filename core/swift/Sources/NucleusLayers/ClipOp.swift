@@ -1,3 +1,4 @@
+public import NucleusGeometry
 public import NucleusTypes
 
 /// Composition-time rounded-rect clip applied to a layer's subtree.

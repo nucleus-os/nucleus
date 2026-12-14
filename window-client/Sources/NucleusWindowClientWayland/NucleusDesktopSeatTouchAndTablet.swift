@@ -11,6 +11,7 @@
 // entering, moving, then pressing or releasing, then leaving.
 
 #if os(Linux)
+import NucleusGeometry
 import NucleusTypes
 import WaylandClientDispatch
 import WaylandProtocolTypes

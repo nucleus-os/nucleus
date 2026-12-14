@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 /// A named icon catalog: glyph names mapped onto codepoints in an icon font.
 ///

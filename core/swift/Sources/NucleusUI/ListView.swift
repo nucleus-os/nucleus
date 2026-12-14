@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGeometry
 /// A vertically scrolling, stable-identity virtualized collection.
 ///
 /// Only rows intersecting the viewport plus `overscan` are materialized.

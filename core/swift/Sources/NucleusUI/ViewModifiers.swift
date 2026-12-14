@@ -1,3 +1,4 @@
+import NucleusGeometry
 import NucleusTypes
 /// Chainable configuration for builder expressions.
 ///

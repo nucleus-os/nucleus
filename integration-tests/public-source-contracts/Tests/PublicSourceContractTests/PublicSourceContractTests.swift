@@ -9,6 +9,9 @@ func foundationFacadeConstructsCanonicalValues() {
     let (color, rect) = makeFoundationValues()
     #expect(color.a == 1)
     #expect(rect.size.width == 40)
+    let (frame, transform) = portableGeometry(origin: rect.origin, size: rect.size, angle: 0)
+    #expect(frame == rect)
+    #expect(transform == .identity)
 }
 
 @Test

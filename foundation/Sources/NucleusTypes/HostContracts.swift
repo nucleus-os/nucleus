@@ -1,3 +1,4 @@
+public import NucleusGeometry
 public import NucleusInput
 import Swift
 

@@ -1,3 +1,4 @@
+public import NucleusGeometry
 public import NucleusTypes
 
 // Authored animation properties pass unchanged through the commit stage.

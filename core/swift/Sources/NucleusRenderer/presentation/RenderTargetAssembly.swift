@@ -1,4 +1,4 @@
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 //
 // Mirrors `DisplayServer.renderTargetForOutput` + `fullUsableArea`: derive the

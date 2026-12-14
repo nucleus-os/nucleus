@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 /// A dividing rule.
 ///

@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 /// The logical coordinate spaces that meet at NucleusUI host boundaries.
 ///

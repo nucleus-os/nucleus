@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 @MainActor
 open class Slider: Control, ~Sendable {
     isolated deinit {}

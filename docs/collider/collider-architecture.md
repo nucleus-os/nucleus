@@ -62,17 +62,18 @@ installed package; a newer one is the host's own.
 
 ### Standalone Wasm
 
-The Linux role owns [wasm.input](../../collider/internal/wasm/input.go).
-It compiles the declared NucleusInput Swift sources as a separate module
-and statically links an external consumer for `wasm32-unknown-wasip1`.
-Only the cross-build reads the Wasm SDK pin. The Swift release supplies
+The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
+`wasm.input` and `wasm.geometry`. Each compiles one dependency-free Swift
+module from its declared source directory and statically links its own
+external consumer for `wasm32-unknown-wasip1`. Only the cross-builds
+read the Wasm SDK pin. The Swift release supplies
 the compiler, linker and WasmKit. Acquisition verifies the archive before
 isolated extraction, compilation and linking.
 
 The separate [execution check](../../collider/internal/wasm/check/check.go)
 consumes the Wasm bytes, Linux module and library, and consumer source.
 It checks host requirements before running WasmKit and compares output
-with the native consumer. Both tasks belong to the Linux tests job.
+with the native consumer. Each pair belongs to the Linux tests job.
 Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 

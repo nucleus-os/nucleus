@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 /// A bar showing progress through a task, or a level.
 ///

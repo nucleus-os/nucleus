@@ -3,16 +3,16 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var coreModules = []Module{
-	{Name: "NucleusLayers", Kind: Library, Path: "core/swift/Sources/NucleusLayers", Imports: Imports("NucleusSynchronization", "NucleusTypes", "NucleusAppHostProtocols")},
+	{Name: "NucleusLayers", Kind: Library, Path: "core/swift/Sources/NucleusLayers", Imports: Imports("NucleusGeometry", "NucleusSynchronization", "NucleusTypes", "NucleusAppHostProtocols")},
 	{Name: "NucleusSecureMemoryC", Kind: CLibrary, Path: "core/swift/Sources/NucleusSecureMemoryC"},
-	{Name: "NucleusUI", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusUI", Imports: Imports("NucleusInput", "NucleusTypes", "NucleusLayers", "NucleusSecureMemoryC", "Tracy", "NucleusAppHostProtocols")},
+	{Name: "NucleusUI", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusUI", Imports: Imports("NucleusGeometry", "NucleusInput", "NucleusTypes", "NucleusLayers", "NucleusSecureMemoryC", "Tracy", "NucleusAppHostProtocols")},
 	{Name: "NucleusApp", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusApp", Imports: Imports("NucleusUI", "NucleusLayers", "NucleusDiagnostics")},
 	{Name: "NucleusRenderModel", Kind: Library, Path: "core/swift/Sources/NucleusRenderModel", Imports: Imports("NucleusSynchronization", "NucleusTypes", "NucleusAppHostProtocols")},
 	{Name: "NucleusAppHostBundle", Kind: Library, Path: "core/swift/Sources/NucleusAppHostBundle", Imports: Imports("NucleusSynchronization", "NucleusTypes", "NucleusLayers", "NucleusRenderModel", "NucleusAppHostProtocols"), Upcoming: []string{"InternalImportsByDefault"}},
 	{Name: "NucleusRenderHost", Kind: Library, Path: "core/swift/Sources/NucleusRenderHost", Imports: Imports("NucleusTypes", "NucleusLayers", "NucleusRenderModel")},
 	{Name: "NucleusBlockingSynchronizationC", Kind: CLibrary, Path: "core/swift/Sources/NucleusBlockingSynchronizationC"},
 	{Name: "NucleusSkiaGraphiteBridge", Kind: CLibrary, Unit: SkiaUnit, Skia: true, Path: "core/swift/Sources/NucleusSkiaGraphite/cxx", Imports: Imports("TracyBridge"), Defines: []Setting{All("NDEBUG"), All("SK_GRAPHITE"), All("SK_GAMMA_APPLY_TO_A8"), All("SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1"), When([]Platform{Linux, Android}, "SK_VULKAN"), When([]Platform{MacOS}, "SK_METAL")}},
-	{Name: "NucleusRenderer", Kind: Library, Path: "core/swift/Sources/NucleusRenderer", Imports: Imports("NucleusAppHostProtocols", "NucleusRenderModel", "NucleusTypes", "NucleusBlockingSynchronizationC", "NucleusSkiaGraphiteBridge", "Tracy", "NucleusDiagnostics"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},
+	{Name: "NucleusRenderer", Kind: Library, Path: "core/swift/Sources/NucleusRenderer", Imports: Imports("NucleusGeometry", "NucleusAppHostProtocols", "NucleusRenderModel", "NucleusTypes", "NucleusBlockingSynchronizationC", "NucleusSkiaGraphiteBridge", "Tracy", "NucleusDiagnostics"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},
 	{Name: "NucleusTextBackendNative", Kind: CLibrary, Unit: SkiaUnit, Skia: true, Path: "core/render-cxx/skia", Defines: []Setting{All("NDEBUG"), All("SK_GRAPHITE"), All("SK_GAMMA_APPLY_TO_A8"), All("SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1"), When([]Platform{Linux, Android}, "SK_VULKAN"), When([]Platform{MacOS}, "SK_METAL")}},
 	{Name: "NucleusTextRenderingBridge", Kind: CLibrary, Unit: SkiaUnit, Skia: true, Path: "core/swift/Sources/NucleusTextRenderingBridge", Imports: []Import{{Name: "NucleusTextBackendNative", Use: LinkOnly}, {Name: "NucleusSkiaGraphiteBridge", Use: LinkOnly}}, Defines: []Setting{All("NDEBUG"), All("SK_GRAPHITE"), All("SK_GAMMA_APPLY_TO_A8"), All("SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1"), When([]Platform{Linux, Android}, "SK_VULKAN"), When([]Platform{MacOS}, "SK_METAL")}},
 	{Name: "NucleusTextBackend", Kind: Library, Path: "core/swift/Sources/NucleusTextBackend", Imports: Imports("NucleusUI", "NucleusTextBackendNative", "NucleusTextRenderingBridge", "Tracy"), Cxx: true},
@@ -23,7 +23,7 @@ var coreModules = []Module{
 	{Name: "NucleusRendererVulkanC", Kind: CLibrary, Path: "core/swift/Sources/NucleusRendererVulkanC"},
 	{Name: "NucleusRendererVulkan", Kind: Library, Path: "core/swift/Sources/NucleusRendererVulkan", Imports: Imports("NucleusAppHostProtocols", "NucleusRenderModel", "NucleusRenderer", "VulkanC", "Vulkan", "NucleusSkiaGraphiteBridge", "NucleusRendererVulkanC", "NucleusDiagnostics"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},
 	{Name: "NucleusUIEmbedder", Kind: Library, Path: "core/swift/Sources/NucleusUIEmbedder", Imports: Imports("NucleusTypes", "NucleusUI", "NucleusLayers")},
-	{Name: "Nucleus", Kind: Library, Public: true, Path: "core/swift/Sources/Nucleus", Imports: []Import{{Name: "NucleusApp"}, {Name: "NucleusUI"}, Only("NucleusMacHost", MacOS), Only("NucleusLinuxHost", Linux), Only("NucleusMetal", MacOS), Only("NucleusDmaBuf", Linux), {Name: "NucleusDiagnostics"}}, Cxx: true},
+	{Name: "Nucleus", Kind: Library, Public: true, Path: "core/swift/Sources/Nucleus", Imports: []Import{{Name: "NucleusGeometry"}, {Name: "NucleusApp"}, {Name: "NucleusUI"}, Only("NucleusMacHost", MacOS), Only("NucleusLinuxHost", Linux), Only("NucleusMetal", MacOS), Only("NucleusDmaBuf", Linux), {Name: "NucleusDiagnostics"}}, Cxx: true},
 	{Name: "NucleusEncodedImageTestSupport", Kind: Library, Path: "core/swift/Tests/Support/EncodedImages"},
 	{Name: "NucleusPresentationBackendContractTestSupport", Kind: Library, Path: "core/swift/Tests/Support/PresentationBackendContract"},
 	{Name: "NucleusAndroidHostLifecycle", Kind: Library, Path: "core/swift/Sources/NucleusAndroidHostLifecycle", Imports: Imports("NucleusSynchronization")},

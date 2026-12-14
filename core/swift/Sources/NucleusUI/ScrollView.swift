@@ -1,5 +1,5 @@
 internal import NucleusLayers
-public import NucleusTypes
+public import NucleusGeometry
 
 /// Which scroll indicators a scroll view shows.
 public struct ScrollIndicators: OptionSet, Sendable {

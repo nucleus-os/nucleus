@@ -2,8 +2,9 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. The standalone NucleusInput
-comparison passed. Browser frames and native WebGPU remain unqualified.
+observations separate from acceptance. The standalone NucleusInput and
+NucleusGeometry comparisons passed. Browser frames and native WebGPU
+remain unqualified.
 
 ## Swift and Collider
 
@@ -47,10 +48,32 @@ Recheck each requirement before admitting another import. Qualify the
 browser loader independently, including unresolved import diagnostics
 and operation without general filesystem or socket access.
 
+### Geometry comparison
+
+Run `collider test wasm-geometry.linux-x86_64 wasm-input.linux-x86_64`.
+Capture the same slots as above with `geometry` in place of `input`.
+The [geometry client](../../../integration-tests/wasm-geometry/main.swift)
+(Git blob `991b339ddcdcc97e1c8773c583d7296e20dee9b9`) passed against
+NucleusGeometry on Linux and in WasmKit. The Swift SDK's WASILibc provides
+sine and cosine. The rotation and composed transform agreed within
+`1e-12`. The same signed rectangles, empty insets, nonfinite inputs and
+half-open boundaries passed. An area of 8,589,934,590 square units
+converted exactly to native Int and failed checked conversion to wasm32 Int.
+
+The 7,195,989-byte Wasm command had SHA-256
+`8560890d463b13852030fbc10b446c37dcbde56acb066ba9260f8439b52ac25b`.
+It required the same imports, exports, features and memory limits as the
+input command. Sharing the recipe changed the input task keys but preserved
+the previous input binary byte for byte. A warm run reused both command
+and comparison pairs and the four native products. Keep each fixture's
+sources out of the other's keys.
+
+### Foundation witnesses
+
 | Witness | Required trial |
 | --- | --- |
 | [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
-| [Geometry](../../../foundation/Sources/NucleusTypes/Geometry.swift) | Resolve the actual math needed for rotation outside the Darwin, Glibc and Android imports. Check finite values, signed offsets, large extents, overflow and tolerances. |
+| [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
 | [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
 | [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
 | [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |

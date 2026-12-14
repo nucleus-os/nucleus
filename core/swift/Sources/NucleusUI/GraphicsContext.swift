@@ -1,4 +1,5 @@
 package import NucleusLayers
+public import NucleusGeometry
 public import NucleusTypes
 
 /// What fills a shape. `.color` uses the context's `fillColor`; the gradients

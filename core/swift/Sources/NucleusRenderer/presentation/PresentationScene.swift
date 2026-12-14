@@ -14,8 +14,8 @@
 /// `root_layer_id` + `source_rect` of `rs.HostedContextGeometry`.
 internal import NucleusRenderModel
 
+internal import struct NucleusGeometry.Rect
 internal import struct NucleusTypes.OutputPixelSize
-internal import struct NucleusTypes.Rect
 
 struct HostedContextGeometry {
     var rootLayerId: UInt64

@@ -1,4 +1,5 @@
 internal import NucleusLayers
+public import NucleusGeometry
 public import NucleusTypes
 
 @MainActor

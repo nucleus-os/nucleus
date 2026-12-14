@@ -1,5 +1,6 @@
 package import NucleusAppHostProtocols
 package import NucleusLayers
+public import NucleusGeometry
 public import NucleusTypes
 
 /// One registered image file, owning its registration for as long as it lives.

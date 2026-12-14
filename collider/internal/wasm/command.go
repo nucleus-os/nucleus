@@ -1,4 +1,4 @@
-// Package wasm cross-compiles the portable input consumer on Linux.
+// Package wasm cross-compiles standalone Swift consumers on Linux.
 package wasm
 
 import (
@@ -16,10 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-const (
-	Target   = "wasm32-unknown-wasip1"
-	Consumer = "integration-tests/wasm-input/main.swift"
-)
+const Target = "wasm32-unknown-wasip1"
 
 type pins struct {
 	Snapshot string
@@ -41,9 +38,9 @@ func readPins(root string) (pins, error) {
 	return p, nil
 }
 
-// Input builds a static Swift module and links its external consumer.
-func Input(path string) task.Task {
-	const name = "wasm.input"
+// Command builds a single dependency-free Swift module and links its external consumer.
+func Command(id, framework, path, source string) task.Task {
+	name := "wasm." + id
 	return task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: Target, Configuration: "release",
 		Tools: []string{"swift"}, Outputs: []string{"wasm"},
@@ -53,8 +50,8 @@ func Input(path string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{path, Consumer})
-			return identity.Inputs{Sources: sources, Arguments: []string{Target, p.Snapshot, p.WasmSDK.SHA256}}, err
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{path, source})
+			return identity.Inputs{Sources: sources, Arguments: []string{Target, framework, p.Snapshot, p.WasmSDK.SHA256}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			p, err := readPins(env.Workspace)
@@ -89,21 +86,21 @@ func Input(path string) task.Task {
 				return process.Command{Path: filepath.Join(chain.Bin, "swiftc"), Args: append(flags, args...),
 					Dir: env.Workspace, Env: []string{"PATH=" + chain.Bin + ":/usr/bin:/bin", "HOME=" + dir}, Isolated: true}
 			}
-			object := filepath.Join(dir, "NucleusInput.o")
-			module := []string{"-parse-as-library", "-module-name", "NucleusInput", "-whole-module-optimization",
-				"-emit-module", "-emit-module-path", filepath.Join(dir, "NucleusInput.swiftmodule"), "-emit-object", "-o", object}
+			object := filepath.Join(dir, framework+".o")
+			module := []string{"-parse-as-library", "-module-name", framework, "-whole-module-optimization",
+				"-emit-module", "-emit-module-path", filepath.Join(dir, framework+".swiftmodule"), "-emit-object", "-o", object}
 			for _, s := range sources {
 				if strings.HasSuffix(s.Path, ".swift") {
 					module = append(module, s.Path)
 				}
 			}
-			binary := filepath.Join(dir, "input.wasm")
+			binary := filepath.Join(dir, id+".wasm")
 			err = env.Execute(ctx, []task.Action{
 				{Name: name + ".sdk", Class: task.Acquire, Command: process.Command{
 					Path: "/usr/bin/tar", Args: []string{"-xzf", archive.Path}, Dir: dir, Isolated: true}},
 				{Name: name + ".module", Class: task.Compile, After: []string{name + ".sdk"}, Command: swift(module...)},
 				{Name: name + ".link", Class: task.Link, After: []string{name + ".module"},
-					Command: swift("-I", dir, Consumer, object, "-o", binary,
+					Command: swift("-I", dir, source, object, "-o", binary,
 						"-Xlinker", "--gc-sections", "-Xclang-linker", "-resource-dir="+filepath.Join(root, "swift.xctoolchain/usr/lib/clang"))},
 			})
 			return map[string]string{"wasm": binary}, err

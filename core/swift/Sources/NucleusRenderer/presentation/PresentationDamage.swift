@@ -11,7 +11,7 @@
 /// (`cg_display.PhysicalRect`).
 internal import NucleusRenderModel
 
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 typealias DamageRect = PhysicalRect
 

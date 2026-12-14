@@ -1,6 +1,7 @@
 package import NucleusLayers
 internal import Tracy
 
+public import NucleusGeometry
 public import NucleusTypes
 
 /// A view property the compositor can interpolate without invoking main-actor

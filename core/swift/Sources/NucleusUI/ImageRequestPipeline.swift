@@ -1,6 +1,6 @@
 internal import Foundation
 package import NucleusLayers
-public import NucleusTypes
+public import NucleusGeometry
 
 /// Stable identity for one retained image consumer.
 public struct ImageRequestID: RawRepresentable, Hashable, Sendable {

@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 public enum VirtualGridColumns: Sendable, Equatable {
     /// Exactly `count` equal-width columns.
     case fixed(count: Int)

@@ -5,8 +5,8 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
-NucleusInput also passed [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-Next, isolate geometry and compare its arithmetic on native and Wasm.
+NucleusInput and NucleusGeometry passed [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
+Next, separate portable clock arithmetic from native clock reads.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -197,8 +197,8 @@ after allowing local work to overlap it.
 ## Phase 3 — Establish the foundation
 
 Continue [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
-with each Foundation move. Start with geometry's math imports and
-checked conversions. Define clock domains, checked byte sizes and explicit disposal
+with each Foundation move. Preserve the [geometry comparison](system-architecture-qualification.md#wasm-portability)
+as a control. Define clock domains, checked byte sizes and explicit disposal
 without assuming 64-bit pointers, file descriptors, threads, process exit
 or a blocking wait. Test single-owner reentry and cancellation beside
 native synchronization and sanitizer checks. Close Phase 3 only after
@@ -236,7 +236,7 @@ Check external use before moving or removing any public declaration.
 
 | Owner | Current values and responsibilities |
 | --- | --- |
-| Foundation | Point, size, rectangle and transform in `Geometry.swift`. Keep their arithmetic independent of surfaces and displays. |
+| Foundation | [NucleusGeometry](../../foundation/Sources/NucleusGeometry/Geometry.swift) owns point, size, rectangle and transform independently of surfaces and displays. |
 | Graphics | `Color.swift`, `ColorSpace.swift`, `Handles.swift`, `PaintCommands.swift` and `PaintPayload.swift`. Include color primaries, transfer functions, color descriptions, buffer pixel geometry and buffer identity. |
 | Animation | Animation, Bézier and spring curves in `AnimationValues.swift`. |
 | Composition | Layer key paths and implicit actions in `AnimationValues.swift`, layer and backdrop values, and context identity. Keep the choice to use the shell overlay in desktop assembly. |

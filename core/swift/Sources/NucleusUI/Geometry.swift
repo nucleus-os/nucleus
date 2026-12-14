@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 #if canImport(Glibc)
 import Glibc
@@ -8,9 +8,12 @@ import Android
 import Darwin
 #endif
 
-public typealias Point = NucleusTypes.Point
-public typealias Size = NucleusTypes.Size
-public typealias Rect = NucleusTypes.Rect
+/// A position in a view's coordinate space.
+public typealias Point = NucleusGeometry.Point
+/// A width and height in logical units.
+public typealias Size = NucleusGeometry.Size
+/// An axis-aligned rectangle in logical units.
+public typealias Rect = NucleusGeometry.Rect
 
 public struct EdgeInsets: Equatable, Sendable {
     public var top: Double

@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 /// How a popup goes away.
 public struct PopoverDismissal: OptionSet, Sendable {

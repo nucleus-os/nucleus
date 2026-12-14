@@ -8,7 +8,7 @@
 /// Mirrors `RenderTarget`.
 internal import NucleusRenderModel
 
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 struct RenderTarget {
     var outputId: DisplayID

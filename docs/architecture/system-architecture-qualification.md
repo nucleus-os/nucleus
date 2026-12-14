@@ -7,10 +7,24 @@ separately. A dependency path alone cannot establish runtime behavior.
 
 ## Wasm portability
 
-The [NucleusInput comparison](../platforms/web/web-platform-qualification.md#swift-and-collider)
-passed on Linux and standalone wasm32. Keep it as the control for changes
+The [input and geometry comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
+passed on Linux and standalone wasm32. Keep both as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
+
+The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+exposes Point, Size, Rect and Transform in one public signature. The UI
+aliases alone failed that check. Nucleus and NucleusFoundation now
+re-export NucleusGeometry. The Linux external client passed a Foundation
+rectangle through the application client unchanged. Both native UI and
+types suites, both staged SDK consumers, Linux Wayland and input checks,
+and the Android host build passed. The [standalone geometry record](../platforms/web/web-platform-qualification.md#geometry-comparison)
+captures the target differences.
+
+The first plan for this public move scheduled 585 tasks across nine
+product jobs. It retained 681 known keys, including native Linux input,
+Mac diagnostics and the Linux Skia prebuilt. Compare final task keys
+after producers finish, since the initial plan cannot resolve all reads.
 
 Begin with the [Web build controls](../platforms/web/web-platform-qualification.md#build-and-reuse).
 For every portable cut record the same fixture's source digest, native

@@ -1,5 +1,5 @@
 internal import NucleusLayers
-public import NucleusTypes
+public import NucleusGeometry
 
 public enum WindowRole: Sendable, Equatable {
     case application

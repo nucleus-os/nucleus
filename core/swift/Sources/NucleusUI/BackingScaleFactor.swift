@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGeometry
 /// Scale between AppKit-style logical points and backing pixels.
 ///
 /// Public UI APIs stay in points. Producers convert only at explicit

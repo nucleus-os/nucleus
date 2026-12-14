@@ -1,5 +1,5 @@
 internal import NucleusLayers
-import NucleusTypes
+import NucleusGeometry
 
 public struct ArrangedSubviewRemovalTransition: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {

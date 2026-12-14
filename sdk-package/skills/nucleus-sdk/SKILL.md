@@ -12,7 +12,9 @@ The `nucleus-sdk` package publishes three products:
 - `NucleusEngine`: the real-time 3D engine's layers: `EngineMath`, `EngineGPU` (a device-generic
   GPU API), `EngineGPUMetal` (its Metal 4 backend), `EngineShaders` (a prebuilt shader library),
   and `EngineProfile`.
-- `NucleusFoundation`: shared low-level utilities.
+- `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`
+  and `import NucleusFoundation` expose `Point`, `Size`, `Rect` and `Transform`
+  for use in public signatures.
 
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. Complete apps are in <https://github.com/nucleus-os/samples>: `ui-basics` for NucleusUI

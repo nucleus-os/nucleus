@@ -6,8 +6,11 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
+/// A location in a two-dimensional coordinate space.
 public struct Point: Swift.Equatable, Swift.Sendable {
     public var x: Swift.Double
     public var y: Swift.Double
@@ -20,6 +23,7 @@ public struct Point: Swift.Equatable, Swift.Sendable {
     public var isFinite: Swift.Bool { x.isFinite && y.isFinite }
 }
 
+/// A two-dimensional extent in the caller's coordinate space.
 public struct Size: Swift.Equatable, Swift.Sendable {
     public var width: Swift.Double
     public var height: Swift.Double
@@ -32,6 +36,7 @@ public struct Size: Swift.Equatable, Swift.Sendable {
     public var isFinite: Swift.Bool { width.isFinite && height.isFinite }
 }
 
+/// An axis-aligned rectangle with a half-open containment rule.
 public struct Rect: Swift.Equatable, Swift.Sendable {
     public var x: Swift.Double
     public var y: Swift.Double
@@ -116,7 +121,9 @@ public struct Rect: Swift.Equatable, Swift.Sendable {
     }
 }
 
+/// A column-major 4×4 transform acting on column vectors.
 public struct Transform: Swift.Equatable, Swift.Sendable {
+    /// The two-dimensional linear coefficients and translation.
     public struct AffineProjection: Swift.Equatable, Swift.Sendable {
         public let a: Swift.Double
         public let b: Swift.Double
@@ -206,6 +213,7 @@ public struct Transform: Swift.Equatable, Swift.Sendable {
         return transform
     }
 
+    /// Rotates about the Z axis by the given angle in radians.
     public static func rotation(radians: Swift.Double) -> Transform {
         let cosine = cos(radians)
         let sine = sin(radians)

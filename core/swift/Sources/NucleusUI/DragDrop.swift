@@ -1,5 +1,5 @@
 public import Foundation
-public import NucleusTypes
+public import NucleusGeometry
 
 public struct DragSessionID: Hashable, Sendable, Comparable {
     public let context: UInt32

@@ -24,7 +24,7 @@ import struct NucleusUI.Point
         button: PointerButtonCode = .left
     ) -> ApplicationInputEvent {
         var event = ApplicationInputEvent(kind: kind)
-        event.location = NucleusTypes.Point(x: x, y: y)
+        event.location = Point(x: x, y: y)
         event.button = button
         return event
     }
@@ -302,7 +302,7 @@ import struct NucleusUI.Point
         var press = ApplicationInputEvent(kind: .pointerButtonDown)
         press.surfaceID = SurfaceID(rawValue: 42)
         press.button = .left
-        press.location = NucleusTypes.Point(x: 10, y: 10)
+        press.location = Point(x: 10, y: 10)
         router.deliver(press)
 
         #expect(view.received.contains(.pointerDown), "the press found the window")
@@ -330,7 +330,7 @@ import struct NucleusUI.Point
         var press = ApplicationInputEvent(kind: .pointerButtonDown)
         press.surfaceID = SurfaceID(rawValue: 99)
         press.button = .left
-        press.location = NucleusTypes.Point(x: 10, y: 10)
+        press.location = Point(x: 10, y: 10)
         router.deliver(press)
 
         #expect(!view.received.contains(.pointerDown))

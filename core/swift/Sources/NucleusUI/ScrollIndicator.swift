@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGeometry
 
 public enum ScrollAxis: Sendable, Equatable {
     case horizontal

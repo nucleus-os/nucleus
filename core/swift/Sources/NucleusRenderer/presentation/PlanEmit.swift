@@ -7,7 +7,7 @@
 /// Where a layer's texture content comes from. Mirrors `TextureContentKind`.
 internal import NucleusRenderModel
 
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 enum TextureContentKind {
     case compositorExternal

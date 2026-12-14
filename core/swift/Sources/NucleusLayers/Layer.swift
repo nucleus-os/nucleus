@@ -1,3 +1,4 @@
+public import NucleusGeometry
 public import NucleusTypes
 
 public struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {

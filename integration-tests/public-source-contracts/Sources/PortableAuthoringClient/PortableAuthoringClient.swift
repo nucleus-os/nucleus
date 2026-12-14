@@ -18,3 +18,8 @@ public func runPortableApplicationBody() throws(UIError) {
 public func matchesShortcut(_ event: Event, key: PhysicalKey) -> Bool {
     event.keyCode == key
 }
+
+/// Exposes the application's geometry through the umbrella import alone.
+public func portableGeometry(origin: Point, size: Size, angle: Double) -> (Rect, Transform) {
+    (Rect(origin: origin, size: size), .rotation(radians: angle))
+}

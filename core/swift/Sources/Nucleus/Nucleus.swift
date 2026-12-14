@@ -1,5 +1,6 @@
 @_exported import NucleusApp
 @_exported import NucleusDiagnostics
+@_exported import NucleusGeometry
 @_exported import NucleusUI
 
 #if os(macOS)

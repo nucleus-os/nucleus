@@ -11,7 +11,7 @@
 /// Composition-plan rect (`composition_plan.Rect`): f32 target-physical space.
 internal import NucleusRenderModel
 
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 struct PlanRect: Equatable {
     var x: Float = 0

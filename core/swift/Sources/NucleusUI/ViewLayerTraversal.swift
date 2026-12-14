@@ -1,7 +1,7 @@
 internal import NucleusLayers
 
 internal import enum NucleusTypes.LayerAnimationKeyPath
-internal import struct NucleusTypes.Rect
+internal import struct NucleusGeometry.Rect
 
 extension ViewLayerPublisher {
     struct SnapshotRect: Sendable, Equatable {

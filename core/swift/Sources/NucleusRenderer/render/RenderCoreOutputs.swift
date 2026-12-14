@@ -2,8 +2,8 @@ package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
 
+internal import struct NucleusGeometry.Rect
 internal import struct NucleusTypes.OutputPixelSize
-internal import struct NucleusTypes.Rect
 
 @MainActor
 extension RenderCore {
