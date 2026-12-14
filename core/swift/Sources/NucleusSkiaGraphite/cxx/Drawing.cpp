@@ -1,4 +1,4 @@
-// Drawing into an existing Skia surface needs no device or window system.
+// Drawing and offscreen recording are independent of device creation and presentation.
 #include "DrawingPriv.hpp"
 
 #include <algorithm>
@@ -23,6 +23,7 @@
 #include "include/effects/SkGradient.h"
 #include "include/effects/SkImageFilters.h"
 #include "include/effects/SkRuntimeEffect.h"
+#include "include/gpu/graphite/Surface.h"
 #include "include/private/SkGainmapShader.h"
 #include "include/private/SkTPin.h"
 
@@ -924,6 +925,65 @@ void Canvas::drawRoundRect(RectF rect, float radius, Color color) const noexcept
 }
 
 // MARK: - Surface
+
+// The working space: extended sRGB, which Skia spells as sRGB. Every surface,
+// wrapped texture, image, and readback carries it, so Skia converts only what
+// is tagged otherwise; an RGBA8888 target clamps it to sRGB, and a half-float
+// target keeps the values beyond it.
+sk_sp<SkColorSpace> workingColorSpace() {
+    static const sk_sp<SkColorSpace> space = SkColorSpace::MakeSRGB();
+    return space;
+}
+
+/// Wraps a Graphite image made through `owner`, a recorder or surface, which it
+/// retains so the context and device outlive it.
+Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner) {
+    if (!image) return Image(nullptr);
+    auto impl = std::make_shared<Image::Impl>();
+    impl->image = std::move(image);
+    impl->owner = std::move(owner);
+    return Image(std::move(impl));
+}
+
+Image::Image(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Image::isValid() const noexcept { return impl_ && impl_->image != nullptr; }
+int32_t Image::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
+int32_t Image::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
+bool Image::isExtendedRange() const noexcept {
+    return isValid()
+        && (impl_->image->colorType() == kRGBA_F16_SkColorType || impl_->gainmap != nullptr);
+}
+
+bool Image::hasGainmap() const noexcept {
+    return isValid() && impl_->gainmap != nullptr;
+}
+
+Recorder::Recorder(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Recorder::isValid() const noexcept { return impl_ && impl_->recorder != nullptr; }
+
+Surface Recorder::makeOffscreenSurface(
+    int32_t width, int32_t height, SurfaceRange range) const noexcept {
+    return interopOr(Surface(nullptr), [&] {
+        if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
+        const SkColorType colorType =
+            range == SurfaceRange::extended ? kRGBA_F16_SkColorType : kRGBA_8888_SkColorType;
+        SkImageInfo info = SkImageInfo::Make(
+            width, height, colorType, kPremul_SkAlphaType, workingColorSpace());
+        sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);
+        if (!surface) return Surface(nullptr);
+        auto impl = std::make_shared<Surface::Impl>();
+        impl->recorder = impl_;
+        impl->surface = std::move(surface);
+        return Surface(std::move(impl));
+    });
+}
+
+Image Surface::snapshotImage() const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid()) return Image(nullptr);
+        return wrapImage(impl_->surface->makeImageSnapshot(), impl_);
+    });
+}
 
 Surface::Surface(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Surface::isValid() const noexcept { return impl_ && impl_->surface != nullptr; }

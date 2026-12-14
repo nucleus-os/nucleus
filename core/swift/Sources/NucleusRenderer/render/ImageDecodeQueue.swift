@@ -11,16 +11,6 @@ import Android
 import Darwin
 #endif
 
-package enum ImageDecodeFailure: Error, Sendable, Equatable, Hashable {
-    case unreadableInput
-    case unsupportedFormat
-    case invalidDimensions
-    case limitExceeded
-    case decodeFailure
-    case cancellation
-    case uploadFailure
-}
-
 /// Owns an immutable, CPU-backed raster value. The decoder finishes all writes
 /// before publishing it, and consumers only query dimensions or move it into a
 /// render-thread upload, so concurrent mutation is impossible.

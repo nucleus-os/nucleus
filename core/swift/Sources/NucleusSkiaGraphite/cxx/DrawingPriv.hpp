@@ -3,8 +3,10 @@
 
 #include "NucleusSkiaGraphite/Graphite.hpp"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkColorSpace.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkSurface.h"
+#include "include/gpu/graphite/Recorder.h"
 #include "include/private/SkGainmapInfo.h"
 #include <utility>
 
@@ -26,6 +28,15 @@ void interopVoid(Body &&body) noexcept {
     } catch (...) {
     }
 }
+
+sk_sp<SkColorSpace> workingColorSpace();
+Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner);
+
+struct Recorder::Impl {
+    std::shared_ptr<GraphiteContext::Impl> context;
+    std::unique_ptr<skgpu::graphite::Recorder> recorder;
+    bool warmsPipelines = false;
+};
 
 struct Surface::Impl {
     std::shared_ptr<Recorder::Impl> recorder;
