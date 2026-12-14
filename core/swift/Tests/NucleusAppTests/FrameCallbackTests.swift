@@ -20,8 +20,7 @@ import Testing
 
     private func presentScene() throws -> (UIContext, View) {
         let host = InMemoryAppHost()
-        NucleusAppRuntime.installHost(host)
-        NucleusAppRuntime.launch(FrameApp.self)
+        try NucleusAppRuntime.start(FrameApp.self, on: host)
         let scene = try #require(host.presentedScenes.first?.scene)
         let root = try #require(scene.windows.first?.contentView)
         return (scene.uiContext, root)

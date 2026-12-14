@@ -109,6 +109,11 @@ extension UIContext {
     /// invalidation, input held for the frame, or a layer commit waiting for
     /// it. A frame that leaves animation work asks for the next.
     public func setFrameRequestHandler(_ handler: (@MainActor () -> Void)?) {
+        installFrameRequestHandler(handler, scene: nil)
+    }
+
+    func installFrameRequestHandler(_ handler: (@MainActor () -> Void)?, scene: WindowScene?) {
+        frameRequestScene = scene
         frameRequestHandler = handler
         frameRequestPending = false
         if handler != nil,

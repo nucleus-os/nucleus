@@ -19,14 +19,11 @@ extension WindowScene {
     /// however many times work arrives before it: input held for the frame,
     /// a view's mutation or invalidation, a value animation or per-frame view
     /// callback, or a layer commit, each of which the frame publishes.
-    package func setFrameRequestHandler(_ handler: (@MainActor () -> Void)?) {
-        uiContext.setFrameRequestHandler(handler)
-        if handler == nil {
-            try? visualContext.flushFrame()
-            visualContext.paceCommits(requestingFramesWith: nil)
-        } else {
-            visualContext.paceCommits { [weak self] in self?.uiContext.requestFrame() }
-        }
+    package func setFrameRequestHandler(_ handler: @escaping @MainActor () -> Void) {
+        guard activationState != .disconnected else { return }
+        // Installing the handler can synchronously request a frame.
+        visualContext.paceCommits { [weak self] in self?.uiContext.requestFrame() }
+        uiContext.installFrameRequestHandler(handler, scene: self)
     }
 
     /// Receive one input event from the host.
@@ -60,16 +57,21 @@ extension WindowScene {
     /// since the last frame. Work the frame itself produces asks for no other
     /// frame; animation work that remains asks for the next.
     package func runFrame(_ time: FrameTime) throws(UIError) -> SceneFrame {
-        let wasRunning = uiContext.isRunningFrame
+        guard activationState != .disconnected, !uiContext.isRunningFrame else {
+            throw .invalidArgument(detail: "cannot run a detached or nested scene frame")
+        }
         uiContext.isRunningFrame = true
         let published: PublishedScene
         let animating: Bool
         do {
             defer {
-                uiContext.isRunningFrame = wasRunning
+                uiContext.isRunningFrame = false
                 uiContext.frameRequestPending = false
             }
             dispatchHeldInput()
+            guard activationState != .disconnected else {
+                throw .invalidArgument(detail: "scene disconnected during input")
+            }
             animating = uiContext.advanceFrame(time)
             published = try publish()
             do {

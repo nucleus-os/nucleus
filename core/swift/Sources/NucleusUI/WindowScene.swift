@@ -177,6 +177,17 @@ public final class WindowScene: ~Sendable {
     /// authored them. A host destroys its protocol surface after this returns.
     public func disconnect() throws(UIError) {
         guard activationState != .disconnected else { return }
+        if uiContext.frameRequestScene === self {
+            uiContext.setFrameRequestHandler(nil)
+            visualContext.paceCommits(requestingFramesWith: nil)
+            do {
+                try visualContext.flushFrame()
+            } catch {
+                throw .invalidArgument(detail: "scene teardown flush failed: \(error)")
+            }
+        }
+        heldInput.removeAll()
+        frameInputTimestamps.removeAll()
         cancelDrag()
         menuPresentation?.sceneDidDisconnect()
         try publisher.invalidate()

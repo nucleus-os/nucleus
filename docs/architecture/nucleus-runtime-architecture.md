@@ -173,6 +173,15 @@ translates virtual keys. Both use `.unknown` for unmapped positions.
 Text consumers insert the composed characters supplied by the input
 method independently of the physical key.
 
+The Nucleus umbrella selects the process host. An embedding owner can
+instead supply its own [host](../../core/swift/Sources/NucleusApp/PlatformAppHost.swift)
+and keep its existing loop. Each host owns one application lifetime.
+Launch claims that lifetime before calling the initializer, materializes
+each scene once and enters the host. Returning from the loop leaves the
+application available for subsequent turns. Detach closes admission,
+disconnects the scenes and then releases the application. A failed
+launch unwinds adopted scenes through the same path.
+
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
 A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.

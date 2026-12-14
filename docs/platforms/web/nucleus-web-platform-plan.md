@@ -1,7 +1,8 @@
 # Nucleus Web platform plan
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
-Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation). The [headless Foundation client](web-platform-qualification.md#headless-foundation)
+Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
+Phase 3 is in progress with system Phase 5. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
 

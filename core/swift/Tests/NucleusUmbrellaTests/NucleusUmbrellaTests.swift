@@ -31,6 +31,7 @@ private struct WindowedUmbrellaFixtureApp: App {
 @MainActor
 @Test func mainPresentsThroughTheInstalledHost() {
     let host = InMemoryAppHost()
+    defer { host.detach() }
     NucleusAppRuntime.installHost(host)
 
     WindowedUmbrellaFixtureApp.main()

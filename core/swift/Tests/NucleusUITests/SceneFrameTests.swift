@@ -62,6 +62,35 @@ import Testing
 
     // MARK: - Order
 
+    @Test func lateFramesCannotReachDetachedContent() throws {
+        let harness = makeHarness()
+        let request = harness.view.requestFrames { _ in Issue.record("late callback") }
+        defer { request.cancel() }
+        harness.scene.receiveInput(motion(10, at: 1))
+        let requests = harness.requests
+        try harness.scene.disconnect()
+        harness.view.setNeedsLayout()
+        #expect(harness.requests == requests)
+        #expect(throws: UIError.self) { try harness.scene.runFrame(frame(2)) }
+        #expect(harness.view.received.isEmpty)
+    }
+
+    @Test func callbackCannotRecursivelyAdvanceTheSameFrame() throws {
+        let harness = makeHarness()
+        var callbacks = 0
+        let request = harness.view.requestFrames { _ in
+            callbacks += 1
+            if callbacks == 1 {
+                #expect(throws: UIError.self) { try harness.scene.runFrame(self.frame(2)) }
+            }
+        }
+        defer { request.cancel() }
+        _ = try harness.scene.runFrame(frame(1))
+        #expect(callbacks == 1)
+        _ = try harness.scene.runFrame(frame(3))
+        #expect(callbacks == 2)
+    }
+
     @Test func aFrameRunsInputCallbacksAnimationsLayoutThenOnePublication() throws {
         let harness = makeHarness()
         let view = harness.view

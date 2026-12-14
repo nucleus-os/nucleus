@@ -36,6 +36,9 @@ provides a visual context for each typed presentation request, retains the
 resulting scene, assigns protocol surfaces and outputs, drives activation
 transitions, and disconnects the scene during teardown. NucleusApp does not
 re-evaluate `body` to reconcile state and does not own a frame loop.
+An embedded host retains the application after startup returns. Its
+owner explicitly detaches it when the embedding ends. The application
+remains alive during scene disconnect callbacks.
 
 Each `UIContext` is constructed with one immutable `UIHostServices` bundle:
 one `TextSystem`, one `Pasteboard`, one image source resolver, and one
@@ -285,7 +288,9 @@ reported as programmer diagnostics rather than silently ignored.
 `WindowScene.disconnect()` is idempotent and terminal. It removes the accepted
 visual tree before releasing windows, popovers, hover/tracking state, captures,
 focus restorations, and host callbacks. A disconnected scene rejects later
-publication or visual attachment and ignores later input. RN mount failures
+publication or visual attachment and ignores later input. Disconnect
+releases the scene's frame request and discards held input. A detached
+or nested frame fails before delivering callbacks. RN mount failures
 during the synchronous attach are thrown to the caller; failures from later
 asynchronous mount batches remain queryable on the RN host and are delivered
 to its optional publication-failure callback.

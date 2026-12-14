@@ -105,6 +105,7 @@ public final class UIContext: ~Sendable {
     package var valueAnimationRecords: [UInt64: ValueAnimationRecord] = [:]
     package var valueAnimationSlots: [ValueAnimationSlot: UInt64] = [:]
     package var frameRequestHandler: (@MainActor () -> Void)?
+    weak var frameRequestScene: WindowScene?
     /// Whether a frame was requested and has not run.
     package var frameRequestPending = false
     /// Whether the context's frame is running: work it produces is the

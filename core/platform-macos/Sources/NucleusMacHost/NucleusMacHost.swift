@@ -38,7 +38,7 @@ package final class NucleusMacHost: PlatformAppHost {
     private var colorScheme: MacColorScheme
     private var appearanceObservation: NSKeyValueObservation?
     private var notificationObservers: [any NSObjectProtocol] = []
-    private var isShutDown = false
+    package let lifetime = ApplicationLifetime()
 
     /// Bring up the application, the Metal device, and the render core.
     /// Returns nil when the GPU does not meet Nucleus's Metal requirements or
@@ -126,7 +126,7 @@ package final class NucleusMacHost: PlatformAppHost {
         _ scene: WindowScene,
         request: ScenePresentationRequest
     ) throws(PlatformAppHostError) {
-        guard !isShutDown else {
+        guard !lifetime.isDetached else {
             throw .presentationFailed("the application has terminated")
         }
         guard let window = scene.windows.first else {
@@ -150,6 +150,7 @@ package final class NucleusMacHost: PlatformAppHost {
     /// Run the application. Returns when it terminates.
     package func run() {
         NSApplication.shared.run()
+        detach()
     }
 
     // MARK: Frames
@@ -262,9 +263,7 @@ package final class NucleusMacHost: PlatformAppHost {
 
     /// Close every scene and hand every external image back to its producer.
     /// The render core and the GPU release by ownership.
-    func shutdown() {
-        guard !isShutDown else { return }
-        isShutDown = true
+    package func tearDownScenes() {
         for controller in Array(controllers.values) { controller.close() }
         externalImages.invalidate()
         appearanceObservation = nil
@@ -292,7 +291,7 @@ final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        host?.shutdown()
+        host?.detach()
     }
 }
 

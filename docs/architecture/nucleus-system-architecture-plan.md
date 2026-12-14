@@ -1,6 +1,6 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is next.
+Status: active. Phases 1 through 4 are complete. Phase 5 is in progress.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
 Complete Phases 5 through 10 before

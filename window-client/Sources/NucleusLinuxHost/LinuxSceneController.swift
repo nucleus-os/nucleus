@@ -204,7 +204,6 @@ final class LinuxSceneController {
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        scene.setFrameRequestHandler(nil)
         do {
             try scene.disconnect()
         } catch {

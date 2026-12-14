@@ -20,11 +20,70 @@ import Testing
         }
     }
 
-    @Test func appMaterializesMultipleScenesOnceIntoIndependentContexts() {
-        let host = InMemoryAppHost()
-        NucleusAppRuntime.installHost(host)
+    private final class ReturningApp: App {
+        static weak var latest: ReturningApp?
 
-        NucleusAppRuntime.launch(TwoSceneApp.self)
+        init() { Self.latest = self }
+
+        var body: some Scene {
+            WindowGroup("Returning") { View() }
+        }
+    }
+
+    @Test func launchReturnsWithIndependentOwnersAndDetachIsTerminal() throws {
+        let first = InMemoryAppHost()
+        let second = InMemoryAppHost()
+        try NucleusAppRuntime.start(ReturningApp.self, on: first)
+        let retained = { [weak app = ReturningApp.latest] in app }
+        let scene = try #require(first.presentedScenes.first?.scene)
+        try NucleusAppRuntime.start(ReturningApp.self, on: second)
+        #expect(retained() != nil)
+        #expect(retained() !== ReturningApp.latest)
+        #expect(throws: PlatformAppHostError.alreadyLaunched) {
+            try NucleusAppRuntime.start(ReturningApp.self, on: first)
+        }
+        var callbacks = 0
+        scene.onActivationChange = { state in
+            #expect(state == .disconnected)
+            #expect(retained() != nil)
+            callbacks += 1
+            first.detach()
+        }
+        first.detach()
+        first.detach()
+        #expect(callbacks == 1)
+        #expect(retained() == nil)
+        #expect(first.presentedScenes.isEmpty)
+        #expect(throws: PlatformAppHostError.detached) {
+            try NucleusAppRuntime.start(ReturningApp.self, on: first)
+        }
+        #expect(ReturningApp.latest != nil)
+        #expect(second.presentedScenes.count == 1)
+        second.detach()
+        #expect(ReturningApp.latest == nil)
+    }
+
+    private enum Failure: Error { case rejected }
+    private struct FailingApp: App {
+        var body: some Scene {
+            WindowGroup("Accepted") { View() }
+            WindowGroup("Rejected") { () throws -> View in throw Failure.rejected }
+        }
+    }
+
+    @Test func aFailedSecondSceneTearsDownTheFirst() {
+        let host = InMemoryAppHost()
+        #expect(throws: Failure.rejected) {
+            try NucleusAppRuntime.start(FailingApp.self, on: host)
+        }
+        #expect(host.lifetime.isDetached)
+        #expect(host.presentedScenes.isEmpty)
+    }
+
+    @Test func appMaterializesMultipleScenesOnceIntoIndependentContexts() throws {
+        let host = InMemoryAppHost()
+        defer { host.detach() }
+        try NucleusAppRuntime.start(TwoSceneApp.self, on: host)
 
         #expect(host.presentedScenes.count == 2)
         let primary = host.presentedScenes[0]
@@ -42,8 +101,8 @@ import Testing
         throws
     {
         let host = InMemoryAppHost()
-        NucleusAppRuntime.installHost(host)
-        NucleusAppRuntime.launch(TwoSceneApp.self)
+        defer { host.detach() }
+        try NucleusAppRuntime.start(TwoSceneApp.self, on: host)
         let scene = host.presentedScenes[0].scene
         var observed: [SceneActivationState] = []
         scene.onActivationChange = { observed.append($0) }

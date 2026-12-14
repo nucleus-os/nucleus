@@ -272,7 +272,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         isClosed = true
         view.clock.detach()
         presenter.waitForIdle()
-        scene.setFrameRequestHandler(nil)
         scene.onCursorChange = nil
         do {
             try scene.disconnect()

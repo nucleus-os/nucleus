@@ -37,6 +37,7 @@ import NucleusWindowClientWayland
 
 @MainActor
 package final class NucleusLinuxHost: PlatformAppHost {
+    package let lifetime = ApplicationLifetime()
     package let desktop: NucleusDesktopHost
     private let renderWake: NucleusDesktopRenderWakeSink
     private let exitSignalFileDescriptor: Int32
@@ -184,8 +185,16 @@ package final class NucleusLinuxHost: PlatformAppHost {
     package func run() {
         LinuxMainRunLoop.run {
             while await self.turn() {}
+            self.detach()
             return self.exitStatus
         }
+    }
+
+    package func tearDownScenes() {
+        running = false
+        for controller in Array(controllers.values) { controller.close() }
+        selection?.shutdown()
+        selection = nil
     }
 
     // MARK: Event loop
