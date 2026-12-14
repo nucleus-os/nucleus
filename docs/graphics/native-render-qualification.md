@@ -153,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,128,000 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,518,144 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,128,512 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,518,656 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`2c9532daed9fb37c296abd6af5ba4cf07be251ca15b5952d1d19f1c501988862`.
+`a53a768a36c80d25354b9840434f3c20756543d9c1b7992b70fb9334d4e3f5e7`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -187,11 +187,13 @@ For mixed rendering, get the D3D12 device from Dawn and use it for
 the direct triangle. Check ownership, format, shape, render usage and
 simultaneous access before import. The [pinned implementation](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/SharedTextureMemoryD3D12.cpp)
 resets state to COMMON. Raw resource import requires Dawn's
-`allow_unsafe_apis` toggle. Keep validation enabled. Import each slot's
-texture and producer fence once. Begin initialized access for each turn
-with the slot's DXGI fence at 1, 4, 7 and 10. Wrap that texture in
-Graphite, submit the magenta rectangle and clip a half-opaque black
-draw to its inner 4 by 4 pixels. End access and wait on the returned
+`allow_unsafe_apis` toggle. Keep validation enabled. Import each texture
+once per size and each slot's producer fence once per device generation.
+Begin initialized access for each turn with the slot's DXGI fence at
+1, 4, 7 and 10 for the first size. Keep advancing by 3 across resizes.
+Wrap that texture in Graphite, submit the magenta rectangle and clip
+a half-opaque black draw to its inner 4 by 4 pixels. End access and
+wait on the returned
 fence and value before copying. Retain both fence owners and the
 texture through retirement. The same 24-frame sequence as the direct
 control matched all 103,432 pixels, including RGBA (127, 0, 127, 255)
@@ -212,18 +214,50 @@ and published once. This establishes recovery from logical Dawn loss
 under Proton. Physical device removal, survival of a native window and
 GPU activity at the instant of loss remain unverified.
 
-One untimed D3D12-only launch hit the one-minute Proton limit. The
-replacement device logged all 24 successful pixel checks. The next
-marker after the final slot teardown was absent. The identical image
-(`2ecd07442cdaf060686f40548d5bce0c7cffc4aa771ff3c09ddd8dbe374c8b43`)
-passed on retry in a fresh prefix. Keep this intermittent stall open.
-On recurrence capture thread stacks around slot release and the final
-context drain. No stack evidence links it to the Swift scheduling probe.
-
 Repeat on changes to pins, patch set, compiler, SDK or translation stack.
 Keep native Windows, driver copies and stalls, full UI semantics, surface
 replacement, SDK delivery and restricted targets open. This experiment
 does not advance the [production phases](d3d12-backend-plan.md).
+
+### Windows producer fence teardown
+
+The original per-size producer fences intermittently stalled during
+destruction. The D3D12-only image
+(`2ecd07442cdaf060686f40548d5bce0c7cffc4aa771ff3c09ddd8dbe374c8b43`)
+first timed out after 48 verified frames across two devices and passed
+on retry. Fresh private Proton prefixes reproduced the timeout twice
+after eight frames and once after 40. Each was a boundary between
+resource batches. Preserve the original timeout separately because it
+had no stack capture.
+
+All three reproductions showed the main thread in Wine's
+`unregister_sem_poll` under `win32u_vkDestroySemaphore` and the
+`signaller_worker` polling in NVIDIA driver 620.73.04. The 40-frame
+[WineDbg trace](../../collider/internal/fixture/testdata/windows/README.md#diagnosing-a-stalled-d3d12-launch)
+returned through `d3d12core` to `probe+0x744f`. The link map and
+optimized instructions place that return immediately after releasing
+the slot's producer fence, between the query heap and back buffer
+releases. The slot had already checked the retirement value and pixels.
+These stacks identify a wait during translated semaphore destruction.
+They do not identify the cause of the wait or implicate the separate
+Swift loader and fiber-local storage lock inversion.
+
+Keep the two producer timelines independent of target size. Recreate
+the size-dependent resources after retirement. Check both slots at
+12, 24 and 36, then release each import and fence. The optional fourth
+batch reaches 48. A replacement device starts at zero. This reduces
+producer fence creations and imports from six to two per device for
+the standard sequence.
+
+The revised D3D12-only image
+(`378fbad7d154b1a81d4b8a83dc46c800e18248b56b15dfe1bba0a43c81892452`)
+passed 12 consecutive watched launches in fresh prefixes on the same
+RTX 4090 and Proton Experimental build. All 576 frames matched across
+24 device generations. All 48 producer fence releases completed.
+The paired timestamp check separately reached 48 on both slots of
+both devices. This leaves the underlying Wine wait open. On recurrence
+check the release markers and both stacks before changing retirement.
+The following timing results used the earlier per-size lifetime.
 
 ### Windows copy diagnostic
 
