@@ -7,7 +7,7 @@ and real-time graphics. Read the owning document before changing an area.
 [Collider architecture](docs/collider/collider-architecture.md) describe current
 behavior. For module, platform, dependency or public API changes also read
 the [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
-and [module dependency plan](docs/architecture/module-dependency-plan.md). For changes
+and [framework dependency rules](docs/collider/collider-architecture.md#frameworks). For changes
 to build inputs, recipes, module boundaries or CI scheduling, read the
 [Collider performance plan](docs/collider/collider-build-performance-plan.md).
 Check which products must rebuild, which should remain reusable and which

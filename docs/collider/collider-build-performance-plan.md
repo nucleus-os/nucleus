@@ -5,7 +5,8 @@ inputs; the [build qualification](collider-build-qualification.md#open) lists
 what they left open. The compositor has since switched to the
 [Swift server](../desktop/wayland/swift-wayland-architecture.md).
 Phase 5 is in progress with a [check selection trial](ci-architecture.md#check-selection-trial).
-Qualify Phases 5–7 after [module enforcement](../architecture/module-dependency-plan.md) in
+Both roles verified [module enforcement](../architecture/system-architecture-qualification.md#phase-2-graph).
+Qualify Phases 5–7 in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves.
 
@@ -245,7 +246,7 @@ comparison and correctness checks.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 
-After [module enforcement](../architecture/module-dependency-plan.md), audit compile,
+After [module enforcement](collider-architecture.md#frameworks), audit compile,
 link, installation and test closures against actual consumers. Tighten
 conservative inputs only with clean-build and mutation evidence. Compare
 the [post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison)

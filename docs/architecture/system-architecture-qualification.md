@@ -37,8 +37,8 @@ the report back into the build. Recreate it from the catalog.
   test checks the entire reached set against `Graph.Closure` for every
   root. Filter imports on the destination platform. A declaration can
   make a compiler input available without an active source import.
-  [Direct import resolution](module-dependency-plan.md#phase-2--determine-direct-imports-for-each-build)
-  remains a separate check.
+  [Compiler import evidence](../collider/collider-architecture.md#frameworks)
+  establishes direct use separately.
 - `builds.release` and `builds.debug` list tasks in dependency order.
   Each task has a recipe owner, scheduling needs, role, group, hardware
   and configuration. `inputs` preserves tools, source objects, arguments
@@ -383,6 +383,13 @@ host, Apple GPU, interface and SDK consumer checks passed. Android built
 the host, checked imports including generated JNI sources and verified
 the project. Device lifecycle execution remains open.
 
+The [first protected build](https://github.com/nucleus-os/nucleus/actions/runs/49177913945)
+verified Android, both Mac product jobs, the Linux sanitizers and
+benchmark. A [publication failure](../collider/collider-build-qualification.md#hosted-publication-burst)
+blocked the Linux tests and runtime. The [successful follow-up](https://github.com/nucleus-os/nucleus/actions/runs/49180806204)
+verified the complete plan, recovered those two jobs and rebuilt the
+affected Mac links. The jobs that had no work reused attested products.
+
 [Catalog fixtures](../../collider/internal/catalog/independence_test.go)
 trace body edits through consumed output slots, holding interfaces and
 binary modules stable. The shared Vulkan case reaches Android and Linux.
@@ -435,9 +442,11 @@ With Apple's `-reproducible` on Collider Mac links, two fresh caches
 gave the same 65 keys and 169 of 170 output digests. Every library and
 program tree matched. Only the EngineShaders editor location archive
 differed. Its five changed bytes fall in the source timestamp of the
-generated resource accessor. They decode to the two compilation times. Cold critical paths were 60.4 and 60.2 s. Warm repeats
+generated resource accessor. They decode to the two compilation times.
+Cold critical paths were 60.4 and 60.2 s. Warm repeats
 reused all 65 tasks in 1.2 and 1.3 s. The catalog comparison changed
 74 Mac link and consumer keys in each configuration. No compile,
 Android host or Linux product key changed. This comparison holds the
 checkout path constant. Keep editor relocation and other checkout
-paths separate from this result.
+paths separate from this result. A [fixed accessor timestamp](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
+subsequently reproduced every location archive as well.

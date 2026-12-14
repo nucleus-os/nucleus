@@ -92,9 +92,9 @@ verification below.
    record repeatable checks and open device evidence.
 3. Complete Phases 2 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Compare each cut with the [Phase 1 baseline](architecture/system-architecture-qualification.md).
-   In Phase 2 finish
-   [module dependency enforcement](architecture/module-dependency-plan.md), then
-   Collider Phases 5–7. Prove independence and review the affected SDK
+   Phase 2 enforces [module dependencies](collider/collider-architecture.md#frameworks).
+   Finish [Collider Phases 5–7](collider/collider-build-performance-plan.md)
+   before moving code. Prove independence and review the affected SDK
    surface as each domain moves with its consumers. Phases 4 and 5 define
    the visual and presentation contracts used below. With Phase 6
    complete [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)

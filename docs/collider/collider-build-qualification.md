@@ -247,6 +247,13 @@ wait 15.7s then 20.5s. The warm runs executed nothing and took 1.5s
 then 1.6s. This pair establishes output equivalence. It cannot resolve
 a throughput improvement or a reduction in slot wait.
 
+Repeat the [Mac selection](../architecture/system-architecture-qualification.md#matched-cache-trials)
+after setting a fixed timestamp on the generated resource accessor.
+Fresh compiler and product caches at one checkout produced 65 equal
+keys and 170 equal output digests, including the shader editor locations.
+The two cold critical paths were 59.4s and 59.6s. Warm repeats ran no
+actions and took 1.2s and 1.3s. Keep source relocation separate.
+
 On the current server, run
 `collider test WaylandServerTests.linux-x86_64 --filter alternatingSnapshotsMatchEveryByteOfAFullImage`
 and repeat with `--debug`. Both row strides passed. Swift Testing
@@ -293,8 +300,19 @@ the upload of `NucleusGPUPerformance` locations after 167s, 22 throttles
 and 11 restarts. The runtime job awaited that same key. Ten downstream
 tasks were blocked across the two jobs. The other eight producers passed.
 The 1,045 polls in 262 waits are separate from the publication retries.
+The benchmark's critical path included a 14.8s handoff from the tests
+job for `NucleusWaylandBenchmarks` objects.
 Compare equal scopes under [publisher pacing](ci-architecture.md#check-selection-trial)
 before attributing a change in elapsed time or failure rate to scheduling.
+
+The [paced recovery](https://github.com/nucleus-os/nucleus/actions/runs/49180806204)
+executed 81 tasks, reused 777 and made nine polls across three jobs.
+There were no publication retries. This was a warm recovery. The Linux
+tests job alone made 495 verified hits to execute seven tasks. Its
+4m26s critical path included 120s publishing the first affected framework.
+That queue led to [limiting job roots](ci-architecture.md#jobs) to the
+unresolved tasks in the complete plan. Verify that every selected job
+still resolves its required dependencies and rejects an incorrect key.
 
 ### Android chain
 
@@ -305,6 +323,40 @@ The project consumed the host in the same job. Gradle verification took
 93.68s and project publication 8.85s. The host and project each ran
 once. Preserve the package build log to separate Swift, native and JNI
 work inside Swift Build. The enclosing action cannot attribute that cost.
+
+For a cold Swift Build breakdown use a fresh checkout. Run
+`collider build android.host --reproduce --await 1m` with a verified
+prebuilt Skia product. Inspect Swift Build's `XCBuildData/build.db`
+under `.nucleus/swiftpm/android-arm64/out/Intermediates.noindex` after
+the command exits. For the measured iteration join `rule_results.key_id`
+to `key_names.id`. Sum `end - start` for Swift driver job execution
+records, separating Linux host tools and destination compiles. Count
+CompileC, Ld and Generate Java wrappers commands separately. Exclude
+dependency nodes and driver planning. The sums overlap.
+
+In a Linux checkout with fresh SwiftPM state at the same host key as
+the protected build, Swift Build took 238.9s. Its 43 Linux Swift jobs
+totalled 295.82s, 16 Android Swift jobs 83.81s, 16 native compiles
+10.86s, links 5.26s and JNI wrapper generation 0.15s. The largest
+Swift job took 130.12s. A concurrent build occupied the workstation
+for part of this run. Compare the work breakdown within this run only.
+
+The forced warm replay took 54.1s. Restaging the package triggered 13
+destination Swift compiles and 11 native compiles with unchanged inputs.
+The generated Java and executable sections matched the hosted build,
+but source and SDK paths, module hashes and debug metadata differed.
+Retain source debug information. Remap paths in both languages, disable
+incremental LLVM hashes and omit Clang module breadcrumbs. Preserve
+identical files in the staged package and replace changed inputs,
+including the manifest and pins. Remove undeclared files.
+
+On the same machine after remapping, the two checkouts with separate
+cache roots agreed on the host tree and import evidence. With stable
+staging, rerunning the host action took 3.1s and 3.0s inside Swift
+Build. The first recorded no compile or link commands. Gradle verification
+took 6.9s and 6.3s. Both checkouts reproduced all three keys and all
+four digests including the AAR. Use a fresh result cache with the same
+SwiftPM scratch directory to distinguish this from a complete cache hit.
 
 ## Hosted job selection
 

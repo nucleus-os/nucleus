@@ -1,9 +1,8 @@
 # Nucleus system architecture plan
 
 Status: active. Phase 1 is complete. Phase 2 is in progress. The
-[client separation checks](system-architecture-qualification.md#phase-2-graph)
-pass. Finish hosted [module verification](module-dependency-plan.md)
-and [Collider performance](../collider/collider-build-performance-plan.md)
+[graph and client separation checks](system-architecture-qualification.md#phase-2-graph)
+pass on both roles. Finish [Collider performance](../collider/collider-build-performance-plan.md)
 before moving framework code.
 Complete Phases 2 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
@@ -113,7 +112,7 @@ the untouched surface.
 
 ## Phase 1 — Measure the existing graph
 
-Complete with [module dependency Phase 1](module-dependency-plan.md#phase-1--establish-evidence).
+Complete. Both hosts reproduced the module dependency baseline.
 The [qualification record](system-architecture-qualification.md) fixes the
 baseline at `6ed5556a` with the Swift server and presentation corrections.
 Both host roles reproduced the same 229-module report. Paired cold and
@@ -123,16 +122,20 @@ establish the comparison for Phase 2. Keep the original Wayland selection.
 
 The [runtime witnesses](system-architecture-qualification.md#runtime-witnesses)
 record current ownership, lifetime, failure checks and missing evidence.
-The compositor loaded client dispatch and relinked for a client edit.
-Linux DMA-BUF code rebuilt Android. Preserve these as measured violations
-until their owning cuts. Keep the Mac cold-build differences and intermittent
-Metal wait failure open alongside the device evidence.
+The compositor loaded client dispatch and relinked for a client edit
+until Phase 2. Linux DMA-BUF code still rebuilds Android. Preserve
+that control until the Vulkan split. Keep the intermittent Metal wait
+failure open alongside the device evidence.
 
 ## Phase 2 — Enforce the graph
 
-Complete the [module dependency plan](module-dependency-plan.md). Remove
-unconsumed dependencies before moving code. Give each existing violation
-of the target domain rules a specific edge, reason and removal phase.
+Collider now [enforces the graph](../collider/collider-architecture.md#frameworks)
+from evaluated declarations and compiler evidence. The Linux compositor
+closure fell from 88 modules to 63. A [real client edit](system-architecture-qualification.md#real-client-and-control-edits)
+preserved every server and compositor key. The public interface and
+native library controls reached their intended consumers. Both hosted
+roles verified the corrected graph. Each mixed dependency carries a
+specific edge, reason and removal phase.
 Keep actual dependencies explicit throughout. Enforce each final rule as
 its last conflicting consumer moves. New violations fail immediately.
 Check forbidden paths through imports, native linkage and runtime loading.
