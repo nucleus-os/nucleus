@@ -136,6 +136,9 @@ func Host(graph framework.Graph, name, prebuilt string) task.Task {
 			interop := filepath.Join(sdks, sdk.bundle(), "swift-android", "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib",
 				"-Xswiftc", "-disable-cmo",
+				// Swift can split inlined C++ paths at the common parent
+				// of the NDK and compilation directory before remapping.
+				"-Xswiftc", "-file-compilation-dir", "-Xswiftc", "/nucleus",
 				"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen",
 				"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-clang-module-breadcrumbs")
 			// Keep source-level debug information without recording where
