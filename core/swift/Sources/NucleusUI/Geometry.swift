@@ -6,6 +6,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import CRT
 #endif
 
 /// A position in a view's coordinate space.

@@ -7,6 +7,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import CRT
 #endif
 
 /// A `CGPath`-shaped geometry value built from move, line, curve, and arc

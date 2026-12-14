@@ -8,6 +8,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import CRT
 #endif
 
 public struct TextStyle: Sendable, Equatable {

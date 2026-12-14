@@ -8,6 +8,8 @@ import Android
 import Darwin
 #elseif canImport(WASILibc)
 import WASILibc
+#elseif os(Windows)
+import CRT
 #endif
 
 /// A location in a two-dimensional coordinate space.

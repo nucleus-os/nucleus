@@ -3,6 +3,8 @@
 #include <include/core/SkFontMgr.h>
 #if defined(__APPLE__)
 #include <include/ports/SkFontMgr_mac_ct.h>
+#elif defined(_WIN32)
+#include <include/ports/SkTypeface_win.h>
 #elif defined(__ANDROID__)
 #include <include/ports/SkFontMgr_android.h>
 #include <include/ports/SkFontScanner_FreeType.h>
@@ -14,7 +16,7 @@
 #include <modules/skparagraph/include/Paragraph.h>
 #include <modules/skunicode/include/SkUnicode_icu.h>
 
-#if !defined(__ANDROID__) && !defined(__APPLE__)
+#if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32)
 #include <fontconfig/fontconfig.h>
 #endif
 
@@ -45,6 +47,8 @@ sk_sp<SkFontMgr> makePlatformFontManager() {
   // CoreText discovers fonts, resolves fallback, and rasterizes glyphs;
   // SkParagraph still shapes with HarfBuzz and ICU on every platform.
   return SkFontMgr_New_CoreText(nullptr);
+#elif defined(_WIN32)
+  return SkFontMgr_New_DirectWrite();
 #elif defined(__ANDROID__)
   return SkFontMgr_New_Android(
       nullptr,
@@ -62,6 +66,8 @@ std::span<const char *const> defaultFontFamilies() noexcept {
 #if defined(__APPLE__)
   // CoreText exposes the system UI font (SF) under this family name.
   static constexpr const char *families[] = {"System Font"};
+#elif defined(_WIN32)
+  static constexpr const char *families[] = {"Segoe UI", "Arial"};
 #else
   static constexpr const char *families[] = {
       "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", "sans-serif"};

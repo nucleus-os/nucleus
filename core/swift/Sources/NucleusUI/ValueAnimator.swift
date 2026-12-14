@@ -7,6 +7,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import CRT
 #endif
 
 /// Semantic identity for one animated value owned by an object.
