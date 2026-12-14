@@ -498,10 +498,7 @@ extension RenderCore {
     /// Removing the last lagging binding can also finish the revision.
     /// Removing every output cannot prove any frame was accepted.
     func finishPresentedRevision(_ revision: UInt64) {
-        guard store.revision == revision, !outputPresentationLedger.entries.isEmpty,
-            outputPresentationLedger.allPresented(treeRevision: revision)
-        else { return }
-        store.markPresented()
+        guard outputPresentationLedger.finishPresentedRevision(revision, in: store) else { return }
         for (id, instant) in presentedCommitsAwaitingRevisionAck
         where clientCommitInstants[id] == instant {
             clientCommitInstants[id] = nil
