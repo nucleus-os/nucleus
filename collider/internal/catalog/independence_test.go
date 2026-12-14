@@ -23,6 +23,9 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift",
+			[]string{"sdk.consumer" + linux, "sdk.consumer" + mac, "test.PublicSourceContractTests" + linux},
+			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.release" + mac, "wasm.app", android}, false},
 		{"integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift",
 			[]string{"wasm.foundation", "test.wasm-foundation" + linux, "test.HeadlessFoundationTests" + linux, "test.HeadlessFoundationTests" + mac},
 			[]string{"wasm.module.NucleusFoundation", "framework.NucleusFoundation.release" + linux, "framework.NucleusFoundation.release" + mac, "wasm.paint", android}, false},

@@ -33,7 +33,7 @@ driver or application host.
 
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
 checks target index width and command length independently. Compile the
-[application client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+[application client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 with the failable size and append operations. Exercise malformed slices
 by corrupting a valid recording after encoding. Verify rejection in
 both the codec and rasterizer, including a valid sibling command.
@@ -45,7 +45,7 @@ passed. Against the time comparison, 706 task keys stayed fixed and
 572 changed. Four Wasm module tasks, the paint executable and its test
 raised the total to 1,284. The final plan scheduled no jobs.
 
-The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+The [portable client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 exposes Point, Size, Rect and Transform in one public signature. The UI
 aliases alone failed that check. Nucleus and NucleusFoundation now
 re-export NucleusGeometry. The Linux external client passed a Foundation
@@ -248,7 +248,7 @@ Vulkan until system Phase 6.
 
 The public `Nucleus` facade continues to supply font descriptors, layout,
 text runs and line geometry on Linux and macOS. The
-[external authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+[external authoring client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 constructs a layout with the caller's text system. Both staged
 [SDK consumers](../../integration-tests/sdk-consumer/Sources/SDKConsumer/SDKConsumer.swift)
 use the same text run API. Preserve these source signatures and the
@@ -362,7 +362,7 @@ Recheck these costs at the UI split.
 
 Run `NucleusAppTests`, `NucleusUmbrellaTests`, `NucleusUITests` and
 `NucleusUIEmbedderTests` on both native roles and `NucleusMacHostTests`
-on macOS. Preserve the existing [public authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
+on macOS. Preserve the existing [public authoring client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
 Inspect `collider graph NucleusApp --platform linux`. At the start of
 Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
 and Tracy. The umbrella selected the default host. Application launch
@@ -879,7 +879,7 @@ Investigate queue ordering if the failure recurs on the split revision.
 
 ### Physical key isolation
 
-Compile the [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+Compile the [portable client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 with only `import Nucleus` and a public signature naming `PhysicalKey`.
 A UI type alias alone required the defining module in the client's
 imports. Swift rejected a scoped re-export in the printed interface.

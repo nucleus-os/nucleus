@@ -8,6 +8,10 @@ let package = Package(
         .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.1.0")
     ],
     targets: [
+        .target(
+            name: "PortableAuthoringClient",
+            dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
+            swiftSettings: [.interoperabilityMode(.Cxx)]),
         .executableTarget(
             name: "SDKConsumer",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
