@@ -1,0 +1,18 @@
+--- a/src/queue.c
++++ b/src/queue.c
+@@ -7167,3 +7167,14 @@
+ #else
+-		_endthreadex(0);
++		// Keep the main queue bound to this thread. Exiting here makes
++		// FLS cleanup start a worker while a new thread may hold the
++		// loader lock and need FLS itself. Reuse the auto-reset event
++		// signalled by the Windows runloop queue.
++		HANDLE event = _dispatch_get_main_queue_handle_4CF();
++		for (;;) {
++			DWORD result = WaitForSingleObject(event, INFINITE);
++			if (result != WAIT_OBJECT_0) {
++				DISPATCH_INTERNAL_CRASH(GetLastError(), "main queue wait");
++			}
++			_dispatch_main_queue_callback_4CF(NULL);
++		}
+ #endif // defined(_WIN32)

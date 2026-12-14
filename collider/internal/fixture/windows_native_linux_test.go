@@ -329,17 +329,21 @@ func TestWindowsNative(t *testing.T) {
 			"-emit-object", "-o", build+"/launch.obj")
 		run(t, append(args, files...)...)
 	})
-	exe := build + "/d3d12.exe"
+	exe := build + "/app/d3d12.exe"
 	if t.Failed() {
 		return
 	}
 	t.Run("Link", func(t *testing.T) {
+		_, dispatchBuild := windowsDispatch(t)
+		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
+			t.Fatal(err)
+		}
 		objects := []string{"/libpath:" + root + "/sdk/usr/lib/swift_static/windows/x86_64", build + "/TraceBridge.obj", build + "/SystemTraceMarkers.obj", build + "/NucleusSecureMemoryC.obj", build + "/NucleusBlockingSynchronizationC.obj"}
 		for _, name := range ui {
 			objects = append(objects, build+"/"+name+".obj")
 		}
-		link := []string{"lld-link-21", "/Brepro", "/map:" + build + "/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:" + exe, "/subsystem:console", "/opt:ref", "/libpath:" + vc + "/lib/x64", "/libpath:" + sdk + "/Lib/10.0.26100/um/x64", "/libpath:" + sdk + "/Lib/10.0.26100/ucrt/x64", build + "/launch.obj", root + "/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root + "/swift-games/Core/swiftCore.lib", root + "/swift-games/Concurrency/swift_Concurrency.lib",
-			root + "/dispatch-games/src/dispatch.lib", root + "/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
+		link := []string{"lld-link-21", "/Brepro", "/map:" + build + "/app/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:" + exe, "/subsystem:console", "/opt:ref", "/libpath:" + vc + "/lib/x64", "/libpath:" + sdk + "/Lib/10.0.26100/um/x64", "/libpath:" + sdk + "/Lib/10.0.26100/ucrt/x64", build + "/launch.obj", root + "/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root + "/swift-games/Core/swiftCore.lib", root + "/swift-games/Concurrency/swift_Concurrency.lib",
+			dispatchBuild + "/src/dispatch.lib", dispatchBuild + "/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
 			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
 			build + "/registry.obj", build + "/text.obj", build + "/rendering.obj", build + "/skparagraph.lib", build + "/skshaper.lib", build + "/skunicode_core.lib", build + "/skunicode_icu.lib",
 			build + "/drawing.obj", build + "/native.obj", build + "/graphite.obj", build + "/skia.lib", build + "/skcms.lib", dawnProduct(t, root, fixture) + "/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib"}

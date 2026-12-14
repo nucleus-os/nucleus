@@ -1,8 +1,11 @@
 package fixture
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
 func windowsRoot(t *testing.T) string {
@@ -19,6 +23,96 @@ func windowsRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// Include every relative name, entry kind, executable bit and file or
+// symlink payload. Never follow the default prefix's drive mappings.
+func windowsTreeDigest(root string) (string, error) {
+	hash := sha256.New()
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return err
+		}
+		name, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(hash, "%q %o ", name, info.Mode()&(fs.ModeType|0100))
+		switch {
+		case entry.IsDir():
+			fmt.Fprintln(hash)
+		case entry.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(hash, "%q\n", target)
+		case info.Mode().IsRegular():
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			content := sha256.New()
+			if _, err := io.Copy(content, file); err != nil {
+				return err
+			}
+			fmt.Fprintf(hash, "%x\n", content.Sum(nil))
+		default:
+			return fmt.Errorf("unexpected file %s", name)
+		}
+		return nil
+	})
+	return fmt.Sprintf("%x", hash.Sum(nil)), err
+}
+
+// Apply the main queue experiment to the provisioned games sources without
+// editing them. Give each input pair a separate incremental CMake build.
+func windowsDispatch(t *testing.T) (source, build string) {
+	t.Helper()
+	root := windowsRoot(t)
+	base := root + "/swift-corelibs-libdispatch-swift-6.4.3-RELEASE"
+	input, err := windowsTreeDigest(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch, err := filepath.Abs("testdata/windows/dispatch-windows-main.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := input + "-" + windowsFileDigest(t, patch)
+	valid := func(dir string) bool {
+		expected, err := os.ReadFile(dir + "/digest")
+		if err != nil {
+			return false
+		}
+		actual, err := windowsTreeDigest(dir + "/source")
+		return err == nil && actual == string(expected)
+	}
+	lease, err := cache.At(root+"/dispatch").Use(t.Context(), key, valid, func(stage string) error {
+		if err := os.CopyFS(stage+"/source", os.DirFS(base)); err != nil {
+			return err
+		}
+		cmd := exec.CommandContext(t.Context(), "patch", "--batch", "--fuzz=0", "-p1", "-i", patch)
+		cmd.Dir = stage + "/source"
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("apply Dispatch patch: %w: %s", err, out)
+		}
+		sum, err := windowsTreeDigest(cmd.Dir)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(stage+"/digest", []byte(sum), 0600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.Release)
+	return lease.Path + "/source", lease.Path + "/build"
 }
 
 // Provision only in this checkout. The SDK and runtime never enter a published product.

@@ -2,10 +2,7 @@ package fixture
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,54 +16,9 @@ import (
 // The runner affects execution only. Keep it outside the Windows SDK.
 const experimentalTree = "82584c7e51e281d28599998248e630a9f13dc75fdc0f4d670b84014c7683b64b"
 
-// Include every relative name, entry kind, executable bit and file or
-// symlink payload. Never follow the default prefix's drive mappings.
-func protonDigest(root string) (string, error) {
-	hash := sha256.New()
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == root {
-			return err
-		}
-		name, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(hash, "%q %o ", name, info.Mode()&(fs.ModeType|0100))
-		switch {
-		case entry.IsDir():
-			fmt.Fprintln(hash)
-		case entry.Type()&fs.ModeSymlink != 0:
-			target, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(hash, "%q\n", target)
-		case info.Mode().IsRegular():
-			file, err := os.Open(path)
-			if err != nil {
-				return err
-			}
-			defer file.Close()
-			content := sha256.New()
-			if _, err := io.Copy(content, file); err != nil {
-				return err
-			}
-			fmt.Fprintf(hash, "%x\n", content.Sum(nil))
-		default:
-			return fmt.Errorf("unexpected Proton file %s", name)
-		}
-		return nil
-	})
-	return fmt.Sprintf("%x", hash.Sum(nil)), err
-}
-
 func useProton(ctx context.Context, store cache.Store, tree, source string) (cache.Lease, error) {
 	valid := func(dir string) bool {
-		digest, err := protonDigest(dir)
+		digest, err := windowsTreeDigest(dir)
 		return err == nil && digest == tree
 	}
 	return store.Use(ctx, tree, valid, func(stage string) error {
@@ -90,7 +42,7 @@ func useProton(ctx context.Context, store cache.Store, tree, source string) (cac
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("import Proton: %w: %s", err, out)
 		}
-		digest, err := protonDigest(stage)
+		digest, err := windowsTreeDigest(stage)
 		if err != nil {
 			return err
 		}
@@ -134,7 +86,7 @@ func TestWindowsProtonIntegrity(t *testing.T) {
 			must(os.Mkdir(dir, 0700))
 			must(os.WriteFile(dir+"/proton", []byte("runner"), 0700))
 			must(os.Symlink("proton", dir+"/link"))
-			digest, err := protonDigest(dir)
+			digest, err := windowsTreeDigest(dir)
 			must(err)
 			must(os.Rename(dir, filepath.Join(root, digest)))
 			dir = filepath.Join(root, digest)

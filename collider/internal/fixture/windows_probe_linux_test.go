@@ -16,6 +16,20 @@ import (
 	"time"
 )
 
+func windowsProbeInputs(root, target string) ([]string, []string, []string) {
+	includes := []string{"ms/VC/Tools/MSVC/14.44.17.14/include", "crt/Include/10.0.26100.0/ucrt",
+		"ms/Windows Kits/10/Include/10.0.26100/shared", "ms/Windows Kits/10/Include/10.0.26100/um",
+		"ms/Windows Kits/10/Include/10.0.26100/winrt"}
+	paths := []string{"/libpath:" + root + "/ms/VC/Tools/MSVC/14.44.17.14/lib/x64",
+		"/libpath:" + root + "/crt/Lib/10.0.26100.0/ucrt/x64",
+		"/libpath:" + root + "/ms/Windows Kits/10/Lib/10.0.26100/um/x64", "kernel32.lib"}
+	clang := []string{"--target=" + target, "/c", "/MD", "/std:c++20", "/EHsc", "/X"}
+	for _, inc := range includes {
+		clang = append(clang, "/I"+root+"/"+inc)
+	}
+	return includes, paths, clang
+}
+
 // Opt in explicitly. These experiments probe local tools outside the product graph.
 func TestWindowsProbe(t *testing.T) {
 	if os.Getenv("NUCLEUS_WINDOWS_PROBE") != "1" {
@@ -52,16 +66,7 @@ func TestWindowsProbe(t *testing.T) {
 		}
 		return out
 	}
-	includes := []string{"ms/VC/Tools/MSVC/14.44.17.14/include", "crt/Include/10.0.26100.0/ucrt",
-		"ms/Windows Kits/10/Include/10.0.26100/shared", "ms/Windows Kits/10/Include/10.0.26100/um",
-		"ms/Windows Kits/10/Include/10.0.26100/winrt"}
-	paths := []string{"/libpath:" + root + "/ms/VC/Tools/MSVC/14.44.17.14/lib/x64",
-		"/libpath:" + root + "/crt/Lib/10.0.26100.0/ucrt/x64",
-		"/libpath:" + root + "/ms/Windows Kits/10/Lib/10.0.26100/um/x64", "kernel32.lib"}
-	clang := []string{"--target=" + target, "/c", "/MD", "/std:c++20", "/EHsc", "/X"}
-	for _, inc := range includes {
-		clang = append(clang, "/I"+root+"/"+inc)
-	}
+	includes, paths, clang := windowsProbeInputs(root, target)
 	skia := root + "/native-dxc-" + windowsSkiaPin
 	dawn := skia + "/third_party/externals/dawn"
 	generateDawn := func(t *testing.T, dir string) {
@@ -175,6 +180,7 @@ func TestWindowsProbe(t *testing.T) {
 		const define = "WINAPI_FAMILY=WINAPI_FAMILY_GAMES"
 		cc := append(clang, "/D"+define)
 		buildSwift := func(t *testing.T) {
+			dispatch, dispatchBuild := windowsDispatch(t)
 			swift := root + "/swift-swift-6.4.3-RELEASE"
 			run(t, swift+"/Runtimes", "cmake", "-P", "Resync.cmake")
 			build := root + "/swift-games"
@@ -198,7 +204,7 @@ func TestWindowsProbe(t *testing.T) {
 				"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags, "-DCMAKE_Swift_COMPILER=swiftc",
 				"-DCMAKE_Swift_COMPILER_TARGET="+target, "-DCMAKE_Swift_FLAGS="+swiftFlags,
 				"-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON", "-Ddispatch_DIR="+src,
-				"-DGAMES_DISPATCH_BUILD="+root+"/dispatch-games", "-DGAMES_DISPATCH_SOURCE="+root+"/swift-corelibs-libdispatch-swift-6.4.3-RELEASE",
+				"-DGAMES_DISPATCH_BUILD="+dispatchBuild, "-DGAMES_DISPATCH_SOURCE="+dispatch,
 				"-DBUILD_SHARED_LIBS=OFF", "-DSwiftCore_ENABLE_CONCURRENCY=ON")
 			run(t, root, "cmake", "--build", build, "--parallel", "2", "--target", "swiftThreading", "swiftLLVMSupport",
 				"swiftRuntimeCore", "swiftStdlibStubs", "--", "-k", "3")
@@ -222,8 +228,8 @@ func TestWindowsProbe(t *testing.T) {
 				}
 			}
 		}
-		buildDispatch := func(t *testing.T) {
-			build := root + "/dispatch-games"
+		buildDispatch := func(t *testing.T) (string, string) {
+			dispatch, build := windowsDispatch(t)
 			ld := "/manifest:no"
 			for _, path := range paths[:3] {
 				ld += " \"" + path + "\""
@@ -232,7 +238,7 @@ func TestWindowsProbe(t *testing.T) {
 			for _, inc := range includes {
 				flags += " -imsvc \"" + root + "/" + inc + "\""
 			}
-			run(t, root, "cmake", "-G", "Ninja", "-S", root+"/swift-corelibs-libdispatch-swift-6.4.3-RELEASE", "-B", build,
+			run(t, root, "cmake", "-G", "Ninja", "-S", dispatch, "-B", build,
 				"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
 				"-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=AMD64", "-DCMAKE_EXE_LINKER_FLAGS="+ld,
 				"-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DCMAKE_C_COMPILER_TARGET="+target, "-DCMAKE_CXX_COMPILER_TARGET="+target,
@@ -241,31 +247,47 @@ func TestWindowsProbe(t *testing.T) {
 				"-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
 			run(t, root, "cmake", "--build", build, "--target", "dispatch", "BlocksRuntime", "--parallel", "2", "--", "-k", "0")
 			auditArchives(t, build, "/src/dispatch.lib", "/src/BlocksRuntime/BlocksRuntime.lib")
+			return dispatch, build
 		}
-		t.Run("BuildDispatch", buildDispatch)
-		buildFull := func(t *testing.T) {
-			buildDispatch(t)
+		t.Run("BuildDispatch", func(t *testing.T) { buildDispatch(t) })
+		buildFull := func(t *testing.T) string {
+			_, dispatchBuild := buildDispatch(t)
 			buildSwift(t)
 			run(t, root, "cmake", "--build", root+"/swift-games", "--parallel", "1", "--target", "swift_Concurrency")
 			auditArchives(t, root+"/swift-games", "/Core/swiftCore.lib", "/Concurrency/swift_Concurrency.lib")
+			return dispatchBuild
 		}
-		t.Run("FullSource", buildFull)
-		for _, control := range []string{"ThreadPool", "DispatchGroup"} {
+		t.Run("FullSource", func(t *testing.T) { buildFull(t) })
+		schedulingLink := func(t *testing.T, link []string) []string {
+			link = append(link, "/Brepro")
+			if dest := os.Getenv("NUCLEUS_WINDOWS_ARTIFACTS"); dest != "" {
+				dir := filepath.Join(dest, filepath.Base(t.Name()))
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				return append(link, "/map:"+filepath.Join(dir, "probe.map"))
+			}
+			return link
+		}
+		for _, control := range []string{"ThreadPool", "DispatchGroup", "DispatchMain"} {
 			t.Run(control, func(t *testing.T) {
 				dir := t.TempDir()
+				source, marker := "WorkerControl.cpp", "32 callbacks completed"
+				if control == "DispatchMain" {
+					source, marker = "DispatchMain.cpp", "Main queue resumed"
+				}
 				args := append(cc, "/Fowork.obj")
 				link := append(paths, "/subsystem:console", "/out:work.exe", "work.obj")
-				if control == "DispatchGroup" {
-					buildDispatch(t)
-					dispatch := root + "/swift-corelibs-libdispatch-swift-6.4.3-RELEASE"
+				if control != "ThreadPool" {
+					dispatch, dispatchBuild := buildDispatch(t)
 					args = append(args, "/DUSE_DISPATCH", "/Ddispatch_STATIC", "/I"+dispatch, "/I"+dispatch+"/src/BlocksRuntime")
-					link = append(link, root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+					link = append(link, dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 				}
-				run(t, dir, "clang-cl", append(args, src+"/WorkerControl.cpp")...)
-				run(t, dir, "lld-link", link...)
+				run(t, dir, "clang-cl", append(args, src+"/"+source)...)
+				run(t, dir, "lld-link", schedulingLink(t, link)...)
 				auditGamesImports(t, dir+"/work.exe", root+"/runtime")
 				if !t.Failed() {
-					runProton(t, dir+"/work.exe", root+"/runtime", 0, "32 callbacks completed")
+					runProton(t, dir+"/work.exe", root+"/runtime", 0, marker)
 				}
 			})
 		}
@@ -339,8 +361,9 @@ func TestWindowsProbe(t *testing.T) {
 				full := gpu || (port && os.Getenv("NUCLEUS_GAMES_SOURCE") == "1")
 				core := root + "/swift-games/Core"
 				concurrency := root + "/swift-games/Concurrency"
+				var dispatchBuild string
 				if full {
-					buildFull(t)
+					dispatchBuild = buildFull(t)
 					args = append(args, "-I", core, "-I", concurrency, "-Xfrontend", "-disable-implicit-string-processing-module-import")
 				}
 				if staticLink {
@@ -387,7 +410,7 @@ func TestWindowsProbe(t *testing.T) {
 							core+"/swiftCore.lib", concurrency+"/swift_Concurrency.lib",
 							"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib",
 							"/nodefaultlib:libswiftCRT.lib", // The diagnostics call UCRT fflush directly.
-							root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+							dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 					}
 					if port && !full {
 						buildSwift(t)
@@ -410,7 +433,7 @@ func TestWindowsProbe(t *testing.T) {
 						link = append(link, "/libpath:"+dir)
 					}
 					if dispatchPort && !full {
-						buildDispatch(t)
+						_, dispatchBuild = buildDispatch(t)
 						swift := root + "/swift-swift-6.4.3-RELEASE"
 						run(t, dir, "clang-cl", append(cc, "/I"+root+"/swift-games/include", "/I"+swift+"/include", "/I"+swift+"/stdlib/public/SwiftShims",
 							"/I"+swift+"/stdlib/include", "/DSWIFT_INLINE_NAMESPACE=__runtime", "/DSWIFT_STATIC_STDLIB",
@@ -423,11 +446,14 @@ func TestWindowsProbe(t *testing.T) {
 							t.Fatal(err)
 						}
 						run(t, dir, "llvm-ar-21", "rcs", "libswift_Concurrency.lib", "Clock.cpp.obj")
-						link = append(link, "libswift_Concurrency.lib", root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+						link = append(link, "libswift_Concurrency.lib", dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 					}
 					if gpu {
 						// The scalar interop boundary must link without the Swift C++ overlays.
 						link = append(link, "/wholearchive:graphics/graphics.lib", "d3d12.lib", "dxgi.lib", "user32.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib")
+					}
+					if name == "Scheduling" || name == "DispatchPort" {
+						link = schedulingLink(t, link)
 					}
 					run(t, dir, "lld-link", link...)
 					auditGamesImports(t, dir+"/static.exe", root+"/runtime")
@@ -596,8 +622,30 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 		display = ""
 		cmd.Args = append(cmd.Args, "--ro-bind", "@socket@", "@socket@", "--bind", capture, "/tmp/capture", "--setenv", "NUCLEUS_WINDOWS_CAPTURE", "1")
 	}
+	if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "stacks" && slices.Contains([]string{"static.exe", "work.exe", "input.exe"}, filepath.Base(exe)) {
+		dir := t.TempDir()
+		source, err := filepath.Abs("testdata/windows/SchedulingStacks.cpp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, paths, flags := windowsProbeInputs(windowsRoot(t), "x86_64-unknown-windows-msvc")
+		for _, command := range [][]string{
+			append(append([]string{"clang-cl"}, flags...), source, "/Fostacks.obj"),
+			append([]string{"lld-link", "/out:stacks.exe", "stacks.obj", "dbghelp.lib"}, paths...),
+		} {
+			build := exec.CommandContext(ctx, command[0], command[1:]...)
+			build.Dir = dir
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("build stack observer: %v\n%s", err, out)
+			}
+		}
+		cmd.Args = append(cmd.Args, "--ro-bind", dir+"/stacks.exe", "/tmp/app/stacks.exe", "--setenv", "NUCLEUS_WINDOWS_STACKS", "1")
+	}
 	cmd.Args = append(cmd.Args, "sh", "-ec", display+`
 			/proton/proton getcompatpath /tmp/app/probe.exe
+			if test -n "$NUCLEUS_WINDOWS_STACKS"; then
+				exec /proton/proton runinprefix /tmp/app/stacks.exe
+			fi
 			if test -n "$NUCLEUS_WINDOWS_WATCH"; then
 				(
 					sleep 8
@@ -640,7 +688,7 @@ func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string, string) {
 		t.Fatal(err)
 	}
 	build, _ := windowsBuild(t, root, fixture, os.Getenv("NUCLEUS_WINDOWS_COMBINED") == "1")
-	exe := build + "/d3d12.exe"
+	exe := build + "/app/d3d12.exe"
 	files := []string{root + "/native-dxc-" + windowsSkiaPin + "/resources/fonts/Roboto-Regular.ttf",
 		build + "/icudtl.dat", root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
 	proton := leaseProton(t, "")
