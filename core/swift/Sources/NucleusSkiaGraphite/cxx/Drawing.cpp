@@ -1,0 +1,943 @@
+// Drawing into an existing Skia surface needs no device or window system.
+#include "DrawingPriv.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+
+#include "modules/skparagraph/include/Paragraph.h"
+#include "include/core/SkColorFilter.h"
+#include "include/core/SkData.h"
+#include "include/core/SkMatrix.h"
+#include "include/core/SkPaint.h"
+#include "include/core/SkPath.h"
+#include "include/core/SkPathBuilder.h"
+#include "include/core/SkRRect.h"
+#include "include/core/SkSamplingOptions.h"
+#include "include/core/SkString.h"
+#include "include/effects/SkColorMatrix.h"
+#include "include/effects/SkGradient.h"
+#include "include/effects/SkImageFilters.h"
+#include "include/effects/SkRuntimeEffect.h"
+#include "include/private/SkGainmapShader.h"
+#include "include/private/SkTPin.h"
+
+namespace nucleus::skia {
+namespace {
+
+std::atomic<TextLayoutBorrow> g_textLayoutBorrow{nullptr};
+
+// Whether drawing at `headroom` shows anything but the base image: an SDR
+// base needs its gain map above the SDR ratio, an HDR base below the HDR one.
+bool gainmapApplies(const SkGainmapInfo &info, float headroom) {
+    return info.fBaseImageType == SkGainmapInfo::BaseImageType::kHDR
+        ? headroom < info.fDisplayRatioHdr
+        : headroom > info.fDisplayRatioSdr;
+}
+
+SkBlendMode toSkBlendMode(BlendMode mode) {
+    switch (mode) {
+        case BlendMode::srcOver: return SkBlendMode::kSrcOver;
+        case BlendMode::src: return SkBlendMode::kSrc;
+        case BlendMode::multiply: return SkBlendMode::kMultiply;
+        case BlendMode::screen: return SkBlendMode::kScreen;
+        case BlendMode::plus: return SkBlendMode::kPlus;
+        case BlendMode::overlay: return SkBlendMode::kOverlay;
+        case BlendMode::dstIn: return SkBlendMode::kDstIn;
+        case BlendMode::dstOut: return SkBlendMode::kDstOut;
+    }
+    std::abort();
+}
+
+SkRRect toSkRRect(RectF rect, RRectRadii radii) {
+    const SkRect bounds = SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height);
+    const SkVector corners[4] = {
+        {radii.topLeft, radii.topLeft},
+        {radii.topRight, radii.topRight},
+        {radii.bottomRight, radii.bottomRight},
+        {radii.bottomLeft, radii.bottomLeft},
+    };
+    SkRRect rrect;
+    rrect.setRectRadii(bounds, corners);
+    return rrect;
+}
+
+/// The border of a styled rounded rect, shaded analytically. A pixel takes
+/// the color of the edge it lies shallowest in, measured as a fraction of that
+/// edge's width: the CSS corner split along the line from the outer to the
+/// inner corner. Coverage is the outer rounded rect minus the inner one, in
+/// device pixels. Colors are premultiplied.
+const SkRuntimeEffect &borderEffect() {
+    static const sk_sp<SkRuntimeEffect> effect = [] {
+        auto result = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform float4 outerRect;
+uniform float4 outerRadii;
+uniform float4 innerRect;
+uniform float4 innerRadii;
+uniform float4 widths;
+uniform half4 topColor;
+uniform half4 rightColor;
+uniform half4 bottomColor;
+uniform half4 leftColor;
+uniform float pixelScale;
+uniform float hasInner;
+
+float roundedRectDistance(float2 p, float4 rect, float4 radii) {
+    float2 center = (rect.xy + rect.zw) * 0.5;
+    float2 halfSize = (rect.zw - rect.xy) * 0.5;
+    float2 d = p - center;
+    float radius = d.y < 0 ? (d.x < 0 ? radii.x : radii.y) : (d.x < 0 ? radii.w : radii.z);
+    radius = min(radius, min(halfSize.x, halfSize.y));
+    float2 q = abs(d) - halfSize + radius;
+    return length(max(q, 0)) + min(max(q.x, q.y), 0) - radius;
+}
+
+half4 main(float2 p) {
+    float outer = saturate(0.5 - roundedRectDistance(p, outerRect, outerRadii) * pixelScale);
+    float inner = hasInner > 0
+        ? saturate(0.5 - roundedRectDistance(p, innerRect, innerRadii) * pixelScale) : 0;
+    float coverage = outer * (1 - inner);
+    if (coverage <= 0) return half4(0);
+    // How deep the pixel is into each edge's band, in that band's widths.
+    float4 depth = float4(
+        widths.x > 0 ? (p.y - outerRect.y) / widths.x : 1e9,
+        widths.y > 0 ? (outerRect.z - p.x) / widths.y : 1e9,
+        widths.z > 0 ? (outerRect.w - p.y) / widths.z : 1e9,
+        widths.w > 0 ? (p.x - outerRect.x) / widths.w : 1e9);
+    float shallowest = min(min(depth.x, depth.y), min(depth.z, depth.w));
+    // A pixel-wide blend across each corner seam.
+    float4 bandPixels = max(widths * pixelScale, 1);
+    float4 weight = saturate(1 - (depth - shallowest) * bandPixels);
+    half4 color = topColor * weight.x + rightColor * weight.y
+        + bottomColor * weight.z + leftColor * weight.w;
+    return color / (weight.x + weight.y + weight.z + weight.w) * coverage;
+}
+)"));
+        SkASSERTF(result.effect, "border effect: %s", result.errorText.c_str());
+        return result.effect;
+    }();
+    return *effect;
+}
+
+/// Lower a façade `Paint` to an `SkPaint`, attaching the saturation color matrix
+/// and Gaussian blur image filter when requested.
+SkPaint toSkPaint(Paint paint) {
+    SkPaint sk;
+    sk.setColor(SkColor4f{paint.color.r, paint.color.g, paint.color.b, paint.color.a}, nullptr);
+    sk.setAlphaf(SkTPin(paint.color.a * paint.alpha, 0.0f, 1.0f));
+    sk.setBlendMode(toSkBlendMode(paint.blend));
+    sk.setAntiAlias(paint.antialias);
+    sk_sp<SkColorFilter> colorFilter;
+    if (paint.saturation != 1.0f) {
+        SkColorMatrix m;
+        m.setSaturation(paint.saturation);
+        colorFilter = SkColorFilters::Matrix(m);
+    }
+    if (paint.tintsImage) {
+        // kSrcIn keeps the source alpha and replaces the colour, which recolours
+        // a glyph-like icon by its shape. Composed *after* any saturation so a
+        // desaturate-then-tint reads in that order rather than the reverse.
+        sk_sp<SkColorFilter> tint = SkColorFilters::Blend(
+            SkColor4f{paint.color.r, paint.color.g, paint.color.b, paint.color.a},
+            nullptr, SkBlendMode::kSrcIn);
+        colorFilter = colorFilter ? tint->makeComposed(std::move(colorFilter))
+                                  : std::move(tint);
+    }
+    if (colorFilter) sk.setColorFilter(std::move(colorFilter));
+    if (paint.blurSigma > 0.0f) {
+        sk.setImageFilter(SkImageFilters::Blur(paint.blurSigma, paint.blurSigma, nullptr));
+    }
+    switch (paint.style) {
+        case PaintStyle::fill: sk.setStyle(SkPaint::kFill_Style); break;
+        case PaintStyle::stroke: sk.setStyle(SkPaint::kStroke_Style); break;
+        case PaintStyle::strokeAndFill: sk.setStyle(SkPaint::kStrokeAndFill_Style); break;
+    }
+    if (paint.style != PaintStyle::fill) {
+        sk.setStrokeWidth(paint.strokeWidth);
+        sk.setStrokeMiter(paint.miter);
+        switch (paint.strokeCap) {
+            case StrokeCap::butt: sk.setStrokeCap(SkPaint::kButt_Cap); break;
+            case StrokeCap::round: sk.setStrokeCap(SkPaint::kRound_Cap); break;
+            case StrokeCap::square: sk.setStrokeCap(SkPaint::kSquare_Cap); break;
+        }
+        switch (paint.strokeJoin) {
+            case StrokeJoin::miter: sk.setStrokeJoin(SkPaint::kMiter_Join); break;
+            case StrokeJoin::round: sk.setStrokeJoin(SkPaint::kRound_Join); break;
+            case StrokeJoin::bevel: sk.setStrokeJoin(SkPaint::kBevel_Join); break;
+        }
+    }
+    return sk;
+}
+
+SkTileMode toSkTileMode(TileMode tile) {
+    switch (tile) {
+        case TileMode::clamp: return SkTileMode::kClamp;
+        case TileMode::repeatTile: return SkTileMode::kRepeat;
+        case TileMode::mirror: return SkTileMode::kMirror;
+        case TileMode::decal: return SkTileMode::kDecal;
+    }
+    return SkTileMode::kClamp;
+}
+
+/// Shared validation + color conversion for the three gradient factories.
+/// `stops` is optional; when supplied it must be one position per color, which
+/// is also what `SkGradient::Colors` requires (it silently drops a mismatched
+/// position span, so the check is enforced here where it can fail visibly).
+bool gradientColors(
+    std::span<const Color> colors, std::vector<SkColor4f> &out) {
+    if (colors.size() < 2) return false;
+    out.reserve(colors.size());
+    for (const Color &color : colors) {
+        out.push_back(SkColor4f{color.r, color.g, color.b, color.a});
+    }
+    return true;
+}
+
+SkGradient makeSkGradient(
+    const std::vector<SkColor4f> &colors, std::span<const float> stops, TileMode tile) {
+    SkSpan<const SkColor4f> colorSpan(colors.data(), colors.size());
+    if (!stops.empty()) {
+        return SkGradient(
+            SkGradient::Colors(
+                colorSpan, SkSpan<const float>(stops.data(), stops.size()), toSkTileMode(tile)),
+            SkGradient::Interpolation{});
+    }
+    return SkGradient(
+        SkGradient::Colors(colorSpan, toSkTileMode(tile)), SkGradient::Interpolation{});
+}
+
+}  // namespace
+
+bool setPaintBlend(Paint &paint, int32_t raw) noexcept {
+    switch (raw) {
+        case 0: paint.blend = BlendMode::srcOver; return true;
+        case 1: paint.blend = BlendMode::src; return true;
+        case 2: paint.blend = BlendMode::multiply; return true;
+        case 3: paint.blend = BlendMode::screen; return true;
+        case 4: paint.blend = BlendMode::plus; return true;
+        case 5: paint.blend = BlendMode::overlay; return true;
+        case 6: paint.blend = BlendMode::dstIn; return true;
+        case 7: paint.blend = BlendMode::dstOut; return true;
+        default: return false;
+    }
+}
+
+bool setPaintStyle(Paint &paint, int32_t raw) noexcept {
+    switch (raw) {
+        case 0: paint.style = PaintStyle::fill; return true;
+        case 1: paint.style = PaintStyle::stroke; return true;
+        case 2: paint.style = PaintStyle::strokeAndFill; return true;
+        default: return false;
+    }
+}
+
+bool setPaintStrokeCap(Paint &paint, int32_t raw) noexcept {
+    switch (raw) {
+        case 0: paint.strokeCap = StrokeCap::butt; return true;
+        case 1: paint.strokeCap = StrokeCap::round; return true;
+        case 2: paint.strokeCap = StrokeCap::square; return true;
+        default: return false;
+    }
+}
+
+bool setPaintStrokeJoin(Paint &paint, int32_t raw) noexcept {
+    switch (raw) {
+        case 0: paint.strokeJoin = StrokeJoin::miter; return true;
+        case 1: paint.strokeJoin = StrokeJoin::round; return true;
+        case 2: paint.strokeJoin = StrokeJoin::bevel; return true;
+        default: return false;
+    }
+}
+
+struct Shader::Impl {
+    sk_sp<SkShader> shader;
+};
+
+struct Path::Impl {
+    SkPath path;
+};
+
+struct RuntimeEffect::Impl {
+    sk_sp<SkRuntimeEffect> effect;
+};
+
+struct RuntimeChildren::Impl {
+    std::vector<sk_sp<SkShader>> shaders;
+    // The images' owners, which keep their contexts alive while bound.
+    std::vector<std::shared_ptr<void>> owners;
+    bool valid = true;
+};
+
+// MARK: - Shader
+
+Shader::Shader(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Shader::isValid() const noexcept { return impl_ && impl_->shader != nullptr; }
+
+// MARK: - Path
+
+Path::Path(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Path::isValid() const noexcept { return impl_ != nullptr; }
+
+Path makePath(
+    std::span<const uint8_t> verbs [[clang::noescape]],
+    std::span<const float> points [[clang::noescape]], bool evenOdd) noexcept {
+    return interopOr(Path(nullptr), [&] {
+
+    SkPathBuilder builder;
+    builder.setFillType(evenOdd ? SkPathFillType::kEvenOdd : SkPathFillType::kWinding);
+
+    size_t f = 0;  // cursor into the flat float array
+    // Each verb consumes a fixed number of floats; running past the supplied
+    // points means the encoding is malformed, so fail rather than emit partial
+    // geometry that would silently render wrong.
+    auto take = [&](size_t floats) -> const float * {
+        if (f + floats > points.size()) return nullptr;
+        const float *p = points.data() + f;
+        f += floats;
+        return p;
+    };
+
+    for (uint8_t verb : verbs) {
+        switch (static_cast<PathVerb>(verb)) {
+            case PathVerb::move: {
+                const float *p = take(2);
+                if (!p) return Path(nullptr);
+                builder.moveTo(p[0], p[1]);
+                break;
+            }
+            case PathVerb::line: {
+                const float *p = take(2);
+                if (!p) return Path(nullptr);
+                builder.lineTo(p[0], p[1]);
+                break;
+            }
+            case PathVerb::quad: {
+                const float *p = take(4);
+                if (!p) return Path(nullptr);
+                builder.quadTo(p[0], p[1], p[2], p[3]);
+                break;
+            }
+            case PathVerb::cubic: {
+                const float *p = take(6);
+                if (!p) return Path(nullptr);
+                builder.cubicTo(p[0], p[1], p[2], p[3], p[4], p[5]);
+                break;
+            }
+            case PathVerb::arcTo: {
+                const float *p = take(6);
+                if (!p) return Path(nullptr);
+                const SkRect oval = SkRect::MakeXYWH(p[0], p[1], p[2], p[3]);
+                // A full sweep is emitted as two connected half-arcs. `arcTo`
+                // degenerates at 360 degrees, while `addOval` discards the
+                // authored start angle and therefore changes the current point
+                // seen by a following segment.
+                if (std::abs(p[5]) >= 360.0f) {
+                    const float halfSweep = p[5] < 0 ? -180.0f : 180.0f;
+                    builder.arcTo(oval, p[4], halfSweep, /*forceMoveTo=*/false);
+                    builder.arcTo(
+                        oval, p[4] + halfSweep, halfSweep,
+                        /*forceMoveTo=*/false);
+                } else {
+                    builder.arcTo(oval, p[4], p[5], /*forceMoveTo=*/false);
+                }
+                break;
+            }
+            case PathVerb::close:
+                builder.close();
+                break;
+            default:
+                return Path(nullptr);  // unknown verb: malformed encoding
+        }
+    }
+
+    auto impl = std::make_shared<Path::Impl>();
+    impl->path = builder.detach();
+    return Path(std::move(impl));
+    });
+}
+
+// MARK: - Gradients
+
+Shader makeLinearGradient(
+    float x0, float y0, float x1, float y1,
+    std::span<const Color> colors [[clang::noescape]],
+    std::span<const float> stops [[clang::noescape]], TileMode tile) noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        std::vector<SkColor4f> cs;
+        if (!gradientColors(colors, cs) || (!stops.empty() && stops.size() != colors.size())) {
+            return Shader(nullptr);
+        }
+        const SkPoint pts[2] = {{x0, y0}, {x1, y1}};
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = SkShaders::LinearGradient(pts, makeSkGradient(cs, stops, tile));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+Shader makeRadialGradient(
+    float centerX, float centerY, float radius,
+    std::span<const Color> colors [[clang::noescape]],
+    std::span<const float> stops [[clang::noescape]], TileMode tile) noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        std::vector<SkColor4f> cs;
+        if (!gradientColors(colors, cs) || (!stops.empty() && stops.size() != colors.size())) {
+            return Shader(nullptr);
+        }
+        if (!(radius > 0)) return Shader(nullptr);
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = SkShaders::RadialGradient(
+            SkPoint{centerX, centerY}, radius, makeSkGradient(cs, stops, tile));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+Shader makeSweepGradient(
+    float centerX, float centerY, float startAngle, float endAngle,
+    std::span<const Color> colors [[clang::noescape]],
+    std::span<const float> stops [[clang::noescape]], TileMode tile) noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        std::vector<SkColor4f> cs;
+        if (!gradientColors(colors, cs) || (!stops.empty() && stops.size() != colors.size())) {
+            return Shader(nullptr);
+        }
+        // SkShaders::SweepGradient returns null unless startAngle < endAngle.
+        if (!(startAngle < endAngle)) return Shader(nullptr);
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = SkShaders::SweepGradient(
+            SkPoint{centerX, centerY}, startAngle, endAngle,
+            makeSkGradient(cs, stops, tile));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+// MARK: - RuntimeEffect
+
+RuntimeEffect::RuntimeEffect(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool RuntimeEffect::isValid() const noexcept { return impl_ && impl_->effect != nullptr; }
+
+RuntimeEffect makeRuntimeEffect(
+    std::span<const uint8_t> sksl [[clang::noescape]]) noexcept {
+    return interopOr(RuntimeEffect(nullptr), [&] {
+        const auto *source = reinterpret_cast<const char *>(sksl.data());
+        auto result = SkRuntimeEffect::MakeForShader(
+            sksl.empty() ? SkString() : SkString(source, sksl.size()));
+        if (!result.effect) return RuntimeEffect(nullptr);
+        auto impl = std::make_shared<RuntimeEffect::Impl>();
+        impl->effect = result.effect;
+        return RuntimeEffect(std::move(impl));
+    });
+}
+
+namespace {
+sk_sp<SkData> uniformDataFor(
+    const SkRuntimeEffect &effect, std::span<const float> uniforms) {
+    sk_sp<SkData> data;
+    if (!uniforms.empty()) {
+        data = SkData::MakeWithCopy(uniforms.data(), uniforms.size_bytes());
+    } else {
+        data = SkData::MakeEmpty();
+    }
+    if (data->size() != effect.uniformSize()) return nullptr;
+    return data;
+}
+}  // namespace
+
+Shader RuntimeEffect::makeShader(
+    std::span<const float> uniforms [[clang::noescape]]) const noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        if (!isValid()) return Shader(nullptr);
+        sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
+        if (!data) return Shader(nullptr);
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = impl_->effect->makeShader(std::move(data), {});
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+Shader RuntimeEffect::makeShaderWithImage(
+    std::span<const float> uniforms [[clang::noescape]],
+    const Image &child) const noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        if (!isValid()) return Shader(nullptr);
+        Image::Impl *childImpl = GraphiteInternalAccess::get(child);
+        if (childImpl == nullptr || childImpl->image == nullptr) return Shader(nullptr);
+        if (impl_->effect->children().size() != 1) return Shader(nullptr);
+        sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
+        if (!data) return Shader(nullptr);
+        sk_sp<SkShader> childShader = childImpl->image->makeShader(
+            SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions(SkFilterMode::kLinear));
+        if (!childShader) return Shader(nullptr);
+        SkRuntimeEffect::ChildPtr children[] = {SkRuntimeEffect::ChildPtr(childShader)};
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = impl_->effect->makeShader(std::move(data), SkSpan(children));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+RuntimeChildren::RuntimeChildren() noexcept : impl_(std::make_shared<Impl>()) {}
+
+void RuntimeChildren::addImage(const Image &image, bool linear, bool repeat) noexcept {
+    interopOr(0, [&] {
+        Image::Impl *source = GraphiteInternalAccess::get(image);
+        if (source == nullptr || source->image == nullptr) {
+            impl_->valid = false;
+            return 0;
+        }
+        const SkTileMode tile = repeat ? SkTileMode::kRepeat : SkTileMode::kClamp;
+        sk_sp<SkShader> shader = source->image->makeShader(
+            tile, tile,
+            SkSamplingOptions(linear ? SkFilterMode::kLinear : SkFilterMode::kNearest));
+        if (!shader) {
+            impl_->valid = false;
+            return 0;
+        }
+        impl_->shaders.push_back(std::move(shader));
+        impl_->owners.push_back(source->owner);
+        return 0;
+    });
+}
+
+Shader RuntimeEffect::makeShaderWithChildren(
+    std::span<const float> uniforms [[clang::noescape]],
+    const RuntimeChildren &children) const noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        if (!isValid()) return Shader(nullptr);
+        RuntimeChildren::Impl *bound = GraphiteInternalAccess::get(children);
+        if (bound == nullptr || !bound->valid
+            || impl_->effect->children().size() != bound->shaders.size()) {
+            return Shader(nullptr);
+        }
+        sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
+        if (!data) return Shader(nullptr);
+        std::vector<SkRuntimeEffect::ChildPtr> pointers;
+        pointers.reserve(bound->shaders.size());
+        for (const auto &shader : bound->shaders) pointers.emplace_back(shader);
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = impl_->effect->makeShader(std::move(data), SkSpan(pointers));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
+// Retained for `Backdrop.swift`, which compiles and binds in one step because
+// it holds no handle. Expressed through the split so there is one code path.
+Shader makeRuntimeShader(
+    std::span<const uint8_t> sksl [[clang::noescape]],
+    std::span<const float> uniforms [[clang::noescape]]) noexcept {
+    return makeRuntimeEffect(sksl).makeShader(uniforms);
+}
+
+// Retained for `Backdrop.swift`. Expressed through the compile/bind split so
+// there is one code path.
+Shader makeRuntimeShaderWithImage(
+    std::span<const uint8_t> sksl [[clang::noescape]],
+    std::span<const float> uniforms [[clang::noescape]],
+    const Image &child) noexcept {
+    return makeRuntimeEffect(sksl).makeShaderWithImage(uniforms, child);
+}
+
+// MARK: - Canvas
+
+Canvas::Canvas(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Canvas::isValid() const noexcept { return impl_ && impl_->canvas != nullptr; }
+
+void Canvas::clear(Color color) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        SkPaint paint;
+        paint.setColor(SkColor4f{color.r, color.g, color.b, color.a}, nullptr);
+        paint.setBlendMode(SkBlendMode::kSrc);
+        impl_->canvas->drawPaint(paint);
+    });
+}
+
+// --- Save / clip stack ---
+
+void Canvas::save() const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->save();
+    });
+}
+
+void Canvas::restore() const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->restore();
+    });
+}
+
+void Canvas::saveLayerAlpha(RectF bounds, float alpha) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        const uint8_t a = static_cast<uint8_t>(SkTPin(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+        if (bounds.width > 0 && bounds.height > 0) {
+            const SkRect r = SkRect::MakeXYWH(bounds.x, bounds.y, bounds.width, bounds.height);
+            impl_->canvas->saveLayerAlpha(&r, a);
+        } else {
+            impl_->canvas->saveLayerAlpha(nullptr, a);
+        }
+    });
+}
+
+void Canvas::clipRect(RectF rect, bool antialias) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->clipRect(
+            SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height), antialias);
+    });
+}
+
+void Canvas::clipRRect(RectF rect, RRectRadii radii, bool antialias) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->clipRRect(toSkRRect(rect, radii), antialias);
+    });
+}
+
+// --- Draws (Paint-carrying) ---
+
+void Canvas::drawRect(RectF rect, Paint paint) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->drawRect(
+            SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height), toSkPaint(paint));
+    });
+}
+
+void Canvas::drawRRect(RectF rect, RRectRadii radii, Paint paint) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        impl_->canvas->drawRRect(toSkRRect(rect, radii), toSkPaint(paint));
+    });
+}
+
+void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
+    interopVoid([&] {
+    if (!isValid() || style.rect.width <= 0 || style.rect.height <= 0 || alpha <= 0) return;
+
+    const SkRect outerRect = SkRect::MakeXYWH(
+        style.rect.x, style.rect.y, style.rect.width, style.rect.height);
+    const SkRRect outer = toSkRRect(style.rect, style.radii);
+    SkPaint background;
+    background.setAntiAlias(true);
+    background.setColor4f(SkColor4f{style.background.r, style.background.g,
+                                    style.background.b, style.background.a}, nullptr);
+    background.setAlphaf(SkTPin(style.background.a * alpha, 0.0f, 1.0f));
+    impl_->canvas->drawRRect(outer, background);
+
+    const float top = SkTPin(style.borderTopWidth, 0.0f, style.rect.height);
+    const float right = SkTPin(style.borderRightWidth, 0.0f, style.rect.width);
+    const float bottom = SkTPin(style.borderBottomWidth, 0.0f, style.rect.height);
+    const float left = SkTPin(style.borderLeftWidth, 0.0f, style.rect.width);
+    if (top <= 0 && right <= 0 && bottom <= 0 && left <= 0) return;
+
+    const SkRect innerRect = SkRect::MakeLTRB(
+        outerRect.left() + left, outerRect.top() + top,
+        std::max(outerRect.left() + left, outerRect.right() - right),
+        std::max(outerRect.top() + top, outerRect.bottom() - bottom));
+    RRectRadii innerRadii{
+        std::max(0.0f, style.radii.topLeft - std::max(top, left)),
+        std::max(0.0f, style.radii.topRight - std::max(top, right)),
+        std::max(0.0f, style.radii.bottomRight - std::max(bottom, right)),
+        std::max(0.0f, style.radii.bottomLeft - std::max(bottom, left))};
+
+    // The border is one analytic draw: no difference clip and no paths, so
+    // the pass it lands in stays single-sampled.
+    SkScalar scales[2] = {1, 1};
+    const SkMatrix toDevice = impl_->canvas->getLocalToDeviceAs3x3();
+    if (!toDevice.getMinMaxScales(scales)) scales[0] = scales[1] = 1;
+    const float pixelScale = std::max(scales[1], 1e-3f);
+    auto premultiplied = [&](Color color) {
+        const float a = SkTPin(color.a * alpha, 0.0f, 1.0f);
+        return std::array<float, 4>{color.r * a, color.g * a, color.b * a, a};
+    };
+    const std::array<std::array<float, 4>, 4> colors = {
+        premultiplied(top > 0 ? style.borderTopColor : Color{}),
+        premultiplied(right > 0 ? style.borderRightColor : Color{}),
+        premultiplied(bottom > 0 ? style.borderBottomColor : Color{}),
+        premultiplied(left > 0 ? style.borderLeftColor : Color{})};
+    const float uniforms[] = {
+        outerRect.left(), outerRect.top(), outerRect.right(), outerRect.bottom(),
+        style.radii.topLeft, style.radii.topRight, style.radii.bottomRight,
+        style.radii.bottomLeft,
+        innerRect.left(), innerRect.top(), innerRect.right(), innerRect.bottom(),
+        innerRadii.topLeft, innerRadii.topRight, innerRadii.bottomRight, innerRadii.bottomLeft,
+        top, right, bottom, left,
+        colors[0][0], colors[0][1], colors[0][2], colors[0][3],
+        colors[1][0], colors[1][1], colors[1][2], colors[1][3],
+        colors[2][0], colors[2][1], colors[2][2], colors[2][3],
+        colors[3][0], colors[3][1], colors[3][2], colors[3][3],
+        pixelScale, innerRect.isEmpty() ? 0.0f : 1.0f};
+    const SkRuntimeEffect &effect = borderEffect();
+    SkPaint border;
+    border.setShader(effect.makeShader(
+        SkData::MakeWithCopy(uniforms, sizeof(uniforms)), nullptr, 0, nullptr));
+    border.setBlendMode(SkBlendMode::kSrcOver);
+    impl_->canvas->drawRect(outerRect, border);
+    });
+}
+
+void Canvas::drawImageRect(
+    const Image &image, RectF src, RectF dst, Paint paint) const noexcept {
+    interopVoid([&] {
+    if (!isValid()) return;
+    Image::Impl *im = GraphiteInternalAccess::get(image);
+    if (im == nullptr || im->image == nullptr) return;
+    SkPaint sk = toSkPaint(paint);
+    // The fill color is irrelevant for an image draw; carry only alpha/blend/filters.
+    sk.setColor(SkColors::kTransparent);
+    sk.setAlphaf(SkTPin(paint.alpha, 0.0f, 1.0f));
+    const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
+    const SkSamplingOptions sampling(SkFilterMode::kLinear);
+    if (im->gainmap && gainmapApplies(im->gainmapInfo, impl_->headroom)) {
+        const SkRect baseRect = src.width > 0 && src.height > 0
+            ? SkRect::MakeXYWH(src.x, src.y, src.width, src.height)
+            : SkRect::Make(im->image->dimensions());
+        const float sx = static_cast<float>(im->gainmap->width()) / im->image->width();
+        const float sy = static_cast<float>(im->gainmap->height()) / im->image->height();
+        const SkRect gainmapRect = SkRect::MakeXYWH(
+            baseRect.x() * sx, baseRect.y() * sy, baseRect.width() * sx, baseRect.height() * sy);
+        sk.setShader(SkGainmapShader::Make(
+            im->image, baseRect, sampling, im->gainmap, gainmapRect, sampling,
+            im->gainmapInfo, dstRect, impl_->headroom));
+        impl_->canvas->drawRect(dstRect, sk);
+        return;
+    }
+    if (src.width > 0 && src.height > 0) {
+        const SkRect srcRect = SkRect::MakeXYWH(src.x, src.y, src.width, src.height);
+        impl_->canvas->drawImageRect(
+            im->image, srcRect, dstRect, sampling, &sk,
+            SkCanvas::kStrict_SrcRectConstraint);
+    } else {
+        impl_->canvas->drawImageRect(im->image, dstRect, sampling, &sk);
+    }
+    });
+}
+
+void Canvas::drawShaderRect(RectF rect, const Shader &shader, Paint paint) const noexcept {
+    interopVoid([&] {
+    if (!isValid()) return;
+    Shader::Impl *sh = GraphiteInternalAccess::get(shader);
+    if (sh == nullptr || sh->shader == nullptr) return;
+    SkPaint sk = toSkPaint(paint);
+    sk.setShader(sh->shader);
+    impl_->canvas->drawRect(
+        SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height), sk);
+    });
+}
+
+void Canvas::drawPath(const Path &path, Paint paint) const noexcept {
+    interopVoid([&] {
+    if (!isValid()) return;
+    Path::Impl *p = GraphiteInternalAccess::get(path);
+    if (p == nullptr) return;
+    impl_->canvas->drawPath(p->path, toSkPaint(paint));
+    });
+}
+
+void Canvas::drawPathWithShader(
+    const Path &path, const Shader &shader, Paint paint) const noexcept {
+    interopVoid([&] {
+    if (!isValid()) return;
+    Path::Impl *p = GraphiteInternalAccess::get(path);
+    Shader::Impl *sh = GraphiteInternalAccess::get(shader);
+    if (p == nullptr || sh == nullptr || sh->shader == nullptr) return;
+    SkPaint sk = toSkPaint(paint);
+    sk.setShader(sh->shader);
+    impl_->canvas->drawPath(p->path, sk);
+    });
+}
+
+void Canvas::clipPath(const Path &path, bool antialias) const noexcept {
+    interopVoid([&] {
+    if (!isValid()) return;
+    Path::Impl *p = GraphiteInternalAccess::get(path);
+    if (p == nullptr) return;
+    impl_->canvas->clipPath(p->path, SkClipOp::kIntersect, antialias);
+    });
+}
+
+void Canvas::clipPathTransformed(
+    const Path &path,
+    std::span<const float> matrix [[clang::noescape]],
+    bool antialias) const noexcept {
+    interopVoid([&] {
+    if (!isValid() || matrix.size() != 9) return;
+    Path::Impl *p = GraphiteInternalAccess::get(path);
+    if (p == nullptr) return;
+    const SkMatrix transform = SkMatrix::MakeAll(
+        matrix[0], matrix[1], matrix[2],
+        matrix[3], matrix[4], matrix[5],
+        matrix[6], matrix[7], matrix[8]);
+    const SkPath mapped = p->path.makeTransform(transform);
+    impl_->canvas->clipPath(mapped, SkClipOp::kIntersect, antialias);
+    });
+}
+
+void Canvas::concat(
+    std::span<const float> matrix [[clang::noescape]]) const noexcept {
+    interopVoid([&] {
+        if (!isValid() || matrix.size() != 9) return;
+        impl_->canvas->concat(SkMatrix::MakeAll(
+            matrix[0], matrix[1], matrix[2], matrix[3], matrix[4],
+            matrix[5], matrix[6], matrix[7], matrix[8]));
+    });
+}
+
+TextLayoutBorrowInstallStatus installTextLayoutBorrow(
+    TextLayoutBorrow borrow) noexcept {
+    if (borrow == nullptr) {
+        return TextLayoutBorrowInstallStatus::missingProvider;
+    }
+    TextLayoutBorrow expected = nullptr;
+    if (g_textLayoutBorrow.compare_exchange_strong(
+            expected,
+            borrow,
+            std::memory_order_release,
+            std::memory_order_acquire)) {
+        return TextLayoutBorrowInstallStatus::installed;
+    }
+    return expected == borrow
+        ? TextLayoutBorrowInstallStatus::alreadyInstalled
+        : TextLayoutBorrowInstallStatus::conflictingProvider;
+}
+
+bool hasTextLayoutBorrow() noexcept {
+    return g_textLayoutBorrow.load(std::memory_order_acquire) != nullptr;
+}
+
+extern "C" bool nucleus_skia_install_text_layout_borrow(
+    TextLayoutBorrow borrow) noexcept {
+    const TextLayoutBorrowInstallStatus status =
+        installTextLayoutBorrow(borrow);
+    return status == TextLayoutBorrowInstallStatus::installed
+        || status
+            == TextLayoutBorrowInstallStatus::alreadyInstalled;
+}
+
+extern "C" uint8_t
+nucleus_skia_install_text_layout_borrow_status(
+    TextLayoutBorrow borrow) noexcept {
+    return static_cast<uint8_t>(
+        installTextLayoutBorrow(borrow));
+}
+
+extern "C" bool nucleus_skia_borrow_text_layout(
+    uint64_t handle,
+    void *bodyContext,
+    TextLayoutBorrowBody body) noexcept {
+    return interopOr(false, [&] {
+        TextLayoutBorrow borrow =
+            g_textLayoutBorrow.load(std::memory_order_acquire);
+        return borrow != nullptr
+            && body != nullptr
+            && borrow(handle, bodyContext, body);
+    });
+}
+
+namespace {
+struct TextLayoutPaintContext final {
+    SkCanvas *canvas;
+    RectF dst;
+    float alpha;
+};
+
+void paintBorrowedTextLayout(
+    uintptr_t borrowedParagraph,
+    void *rawContext) noexcept {
+    interopVoid([&] {
+    auto *paragraph =
+        reinterpret_cast<::skia::textlayout::Paragraph *>(
+            borrowedParagraph);
+    auto *context =
+        static_cast<TextLayoutPaintContext *>(rawContext);
+    if (paragraph == nullptr || context == nullptr) {
+        return;
+    }
+
+    const float layoutWidth = paragraph->getMaxWidth();
+    const float scale =
+        (layoutWidth > 0.0f && context->dst.width > 0.0f)
+        ? context->dst.width / layoutWidth
+        : 1.0f;
+    context->canvas->save();
+    context->canvas->translate(context->dst.x, context->dst.y);
+    if (context->alpha < 1.0f) {
+        SkPaint layerPaint;
+        layerPaint.setAlphaf(
+            std::clamp(context->alpha, 0.0f, 1.0f));
+        context->canvas->saveLayer(nullptr, &layerPaint);
+    }
+    if (scale > 0.0f && scale != 1.0f) {
+        context->canvas->scale(scale, scale);
+    }
+    paragraph->paint(context->canvas, 0.0f, 0.0f);
+    if (context->alpha < 1.0f) {
+        context->canvas->restore();
+    }
+    context->canvas->restore();
+    });
+}
+} // namespace
+
+void Canvas::drawTextLayout(
+    uint64_t handle,
+    RectF dst,
+    float alpha) const noexcept {
+    interopVoid([&] {
+        if (!isValid() || handle == 0) {
+            return;
+        }
+        TextLayoutPaintContext context{impl_->canvas, dst, alpha};
+        (void)nucleus_skia_borrow_text_layout(
+            handle,
+            &context,
+            &paintBorrowedTextLayout);
+    });
+}
+
+void Canvas::drawRect(RectF rect, Color color) const noexcept {
+    drawRect(rect, Paint{color, 1, BlendMode::srcOver, true, 0, 1});
+}
+
+void Canvas::setHeadroom(float headroom) const noexcept {
+    if (isValid() && std::isfinite(headroom)) impl_->headroom = std::max(1.0f, headroom);
+}
+
+void Canvas::drawImage(const Image &image, RectF dst, float alpha) const noexcept {
+    drawImageRect(image, RectF{0, 0, 0, 0}, dst, Paint{Color{}, alpha, BlendMode::srcOver, true, 0, 1});
+}
+
+void Canvas::drawRoundRect(RectF rect, float radius, Color color) const noexcept {
+    drawRRect(rect, RRectRadii{radius, radius, radius, radius},
+              Paint{color, 1, BlendMode::srcOver, true, 0, 1});
+}
+
+// MARK: - Surface
+
+Surface::Surface(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool Surface::isValid() const noexcept { return impl_ && impl_->surface != nullptr; }
+int32_t Surface::width() const noexcept { return isValid() ? impl_->surface->width() : 0; }
+int32_t Surface::height() const noexcept { return isValid() ? impl_->surface->height() : 0; }
+
+Canvas Surface::getCanvas() const noexcept {
+    return interopOr(Canvas(nullptr), [&] {
+        if (!isValid()) return Canvas(nullptr);
+        auto impl = std::make_shared<Canvas::Impl>();
+        impl->surface = impl_;
+        impl->canvas = impl_->surface->getCanvas();
+        return Canvas(std::move(impl));
+    });
+}
+
+}  // namespace nucleus::skia

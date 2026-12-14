@@ -1,9 +1,9 @@
-// NucleusSkiaGraphite — a C++ façade over Skia Graphite. Apple targets use the
-// Metal backend; every other target uses the Vulkan backend.
+// NucleusSkiaGraphite exposes drawing independently of device creation.
+// The native context factories here support Metal and Vulkan.
 //
 // Replaces the `void *` surface of render-cxx/skia/skia_render_bridge.h
 // with concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
-// raw Skia/Vulkan headers stay private to Graphite.cpp; this header exposes only
+// raw graphics headers stay private to the implementation. This header exposes
 // Swift-friendly value types (each façade is a small handle holding a shared
 // pointer to its hidden Impl). Exceptions are disabled across the boundary;
 // failures surface as `Status` / `isValid()` rather than throws.

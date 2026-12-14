@@ -8,7 +8,6 @@
 // plausible wrong picture rather than a crash. Against a CPU raster surface it
 // is verifiable headless, which is the only way to assert the pixels.
 
-internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 internal import NucleusGraphics
 

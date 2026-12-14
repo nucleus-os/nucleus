@@ -25,6 +25,7 @@ const linuxTriple = "x86_64-unknown-linux-gnu"
 // The bridges are the SDK's only Skia translation units. Their includes select
 // the headers the bundle carries.
 var bridges = []string{
+	"core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp",
 	"core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp",
 	"core/swift/Sources/NucleusSkiaGraphite/cxx/SkiaTracing.cpp",
 	"core/render-cxx/skia/TextRegistry.cpp",
@@ -173,7 +174,8 @@ func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string)
 	if err != nil {
 		return identity.Inputs{}, err
 	}
-	var paths []string
+	// Header discovery also reads the private types shared by both units.
+	paths := []string{"core/swift/Sources/NucleusSkiaGraphite/cxx/DrawingPriv.hpp"}
 	for _, bridge := range bridges {
 		paths = append(paths, bridge, filepath.Join(filepath.Dir(bridge), "include"))
 	}

@@ -1,0 +1,65 @@
+// Private ownership shared by device code and backend-independent drawing.
+#pragma once
+
+#include "NucleusSkiaGraphite/Graphite.hpp"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkImage.h"
+#include "include/core/SkSurface.h"
+#include "include/private/SkGainmapInfo.h"
+#include <utility>
+
+namespace nucleus::skia {
+
+template <typename Result, typename Body>
+Result interopOr(Result fallback, Body &&body) noexcept {
+    try {
+        return body();
+    } catch (...) {
+        return std::move(fallback);
+    }
+}
+
+template <typename Body>
+void interopVoid(Body &&body) noexcept {
+    try {
+        body();
+    } catch (...) {
+    }
+}
+
+struct Surface::Impl {
+    std::shared_ptr<Recorder::Impl> recorder;
+    sk_sp<SkSurface> surface;
+};
+
+struct Canvas::Impl {
+    std::shared_ptr<Surface::Impl> surface;
+    SkCanvas *canvas = nullptr;  // owned by the surface
+    // The headroom gain-mapped images render to.
+    float headroom = 1;
+};
+
+struct Image::Impl {
+    // What the image was made through: an upload texture, recorder, or surface.
+    // It keeps the context, and through it the device, alive. Declared first,
+    // so it is destroyed after the image.
+    std::shared_ptr<void> owner;
+    sk_sp<SkImage> image;
+    sk_sp<SkImage> gainmap;
+    SkGainmapInfo gainmapInfo;
+};
+
+struct GraphiteInternalAccess final {
+    static RasterImage::Impl *get(const RasterImage &value) { return value.impl_.get(); }
+    static Image::Impl *get(const Image &value) { return value.impl_.get(); }
+    static ColorSpace::Impl *get(const ColorSpace &value) { return value.impl_.get(); }
+    static Shader::Impl *get(const Shader &value) { return value.impl_.get(); }
+    static Path::Impl *get(const Path &value) { return value.impl_.get(); }
+    static RuntimeEffect::Impl *get(const RuntimeEffect &value) { return value.impl_.get(); }
+    static RuntimeChildren::Impl *get(const RuntimeChildren &value) { return value.impl_.get(); }
+    static Surface::Impl *get(const Surface &value) { return value.impl_.get(); }
+    static Recording::Impl *get(const Recording &value) { return value.impl_.get(); }
+    static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
+};
+
+}  // namespace nucleus::skia
