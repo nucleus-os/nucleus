@@ -440,6 +440,10 @@ authenticator imports the credential owner directly. An editing change
 reaches the UI and Wasm app while preserving text metrics, typography,
 Android and the frame control. Moving the erase primitive changed its
 source key once. A subsequent UI edit leaves the editor available for reuse.
+The Linux release selection passed 752 UI tests and 55 editor tests.
+Both native roles loaded the public interfaces and compiled the same
+portable authoring client in the staged SDK. The SDK task runs the engine
+consumer. UI behavior runs in the separate native suites.
 
 In local Linux release runs with the browser and desktop active, the UI
 task executed in 35.69 seconds before the move. The new editing task took

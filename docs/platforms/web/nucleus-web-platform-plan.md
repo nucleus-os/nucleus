@@ -2,7 +2,9 @@
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
-Phase 3 is in progress with system Phase 5. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
+Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
+checks in system Phase 5. Browser bindings remain open in system Phase 6.
+The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
 
@@ -104,11 +106,14 @@ drawing workload required of the rendering trials.
 
 ## Phase 3 — Return control to the host
 
-During system Phase 5 exercise real UI state with a host that returns from
-launch. Run the portable scene, layout, focus, editing and semantic snapshot
-fixture in Chromium. Inject frame opportunities, a clock
-and late service replies. During system Phase 6 connect a minimal browser
-fixture with the same lifecycle and a recording target. Validate the
+The full Swift host returned from launch in Chromium. The portable
+fixture exercised a live scene, layout, focus, editing, semantic actions,
+injected time, cancellation and reuse across timer turns. It serviced
+explicit executor jobs. A suspended main-actor paste did not resume.
+
+During system Phase 6 connect a minimal browser fixture with the same
+lifecycle and a recording target. Require ordinary main-actor resumption.
+Validate the
 Swift runtime startup mode, continued module lifetime after startup, job
 progress, callbacks from JavaScript and shutdown. Preserve native launch
 and embedded host behavior.

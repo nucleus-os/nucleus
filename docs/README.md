@@ -88,7 +88,7 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 5 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+3. Complete Phases 6 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Preserve the [Web portability checks](#web-applications) from Foundation.
    [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
    passed in system Phase 4 alongside portable frame preparation. Preserve the
@@ -96,7 +96,7 @@ verification below.
    Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
    and preserve the [module rules](collider/collider-architecture.md#frameworks).
    Prove independence and review the affected SDK
-   surface as each domain moves with its consumers. Phases 4 and 5 define
+   surface as each domain moves with its consumers. Phases 4 and 5 defined
    the visual and presentation contracts used below. With Phase 6
    complete [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
    Phases 1 and 2 before moving the binding. Phase 9 completes
@@ -165,7 +165,7 @@ owning contracts change. Keep the native desktop sequence above.
 2. Web Phase 2 passed in system Phase 4. Repeat the full Swift controls and
    [frame comparison](platforms/web/web-platform-qualification.md#portable-frame-preparation) in Chromium. Keep runtime
    imports in [Web assembly](platforms/web/web-platform-qualification.md#browser-runtime).
-3. Start Web Phase 3 with the returning application host in system Phase 5.
+3. Web Phase 3 began with the [returning application](platforms/web/web-platform-qualification.md#returning-application) in system Phase 5.
    Complete it with the browser binding and recording target in system
    Phase 6. Keep these checks through Phases 7–11.
 4. After system Phase 6, proceed through Web Phases 4 and 5 in order.

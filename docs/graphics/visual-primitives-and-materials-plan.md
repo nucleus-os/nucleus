@@ -1,7 +1,8 @@
 # Visual primitives and materials
 
-Status: active. Define the visual vocabulary in [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phases 4 and 5. Complete Phase 1 with [incremental rendering](incremental-scene-rendering-plan.md)
+Status: active. [System architecture](../architecture/nucleus-system-architecture-plan.md)
+Phases 4 and 5 established paint production and fills owned by controls.
+Complete Phase 1 with [incremental rendering](incremental-scene-rendering-plan.md)
 Phase 1. Complete Phase 2 after [native execution](native-render-execution-plan.md)
 Phase 2. Complete Phase 3 after incremental Phase 4 and before native
 execution Phase 4. Finish Phase 4 with view pixel alignment Phase 9.
@@ -22,6 +23,11 @@ Preserve richer desktop composition and verify that material selection
 does not change layout, hit testing or semantic identity.
 
 ## Phase 1 — Retain independently changing visuals
+
+The [first controls](../frameworks/ui/nucleus-ui-api-contract.md#coordinates-scale-and-drawing)
+share a view backing and retain local path geometry. Slider and toggle
+still emit complete recordings after invalidation. Preserve their drawing
+comparisons while reducing the commands that change.
 
 Give built-in controls stable local identities for fills, borders, rounded
 shapes, paths, icons, images, glyph runs, decorations, focus rings, shadows

@@ -1,9 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is in progress.
+Status: active. Phases 1 through 5 are complete. Phase 6 is next.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phases 5 through 10 before
+Complete Phases 6 through 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -347,59 +347,46 @@ changes scheduling.
 
 ## Phase 5 — Separate UI and application hosting
 
-Allow a view to contribute independently changing visuals without requiring
-a layer backing per element. Keep semantic gesture decisions, layout and
-accessibility with the UI owner. Define the handoff of presentation intent,
-viewport coverage and revisioned results for [native motion](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor).
-Test detach and reuse while a result for an earlier identity is pending.
+Complete. [Application and host checks](system-architecture-qualification.md#application-lifetime-and-native-layout)
+passed on Linux and macOS. NucleusApp owns launch, scene construction
+and explicit detach. The Nucleus facade selects native assembly. Hosts
+accept presentation services and keep their own loops. Native fixtures
+replayed physical and unknown keys, composed text, focus loss and semantic
+teardown. The Linux virtual display also exercised launch, frame pacing,
+cross-window paste and termination.
 
-Keep view identity, environment, invalidation and lifetime together.
-Separate layout, collections, controls, styling, navigation, presentation,
-text editing, interaction and accessibility where their dependency sets
-differ. Adapt semantic accessibility nodes to native APIs at the edge.
-Keep layout provider selection compatible with the [NitroUI plan](../frameworks/nitro-ui/nitro-ui-platform-plan.md).
-Retain one implementation of each feature. Make the view responsible
-for native child order and layout membership. Define explicit child slots,
-native root attachment, intrinsic invalidation and collection snapshots
-with stable item identity, versions and reuse. Exercise move, resize,
-recycle and detach in Swift alone. The later [native integration](../frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
-binds these behaviors to NitroUI. This phase requires no new renderer,
-layout provider or JavaScript runtime.
+[Views](../frameworks/ui/nucleus-ui-api-contract.md) own child slots,
+order, attachment generations and invalidation. Layout, collections,
+styling, navigation, controls, interaction and semantic publication use
+that retained state. The [editor](system-architecture-qualification.md#editor-boundary)
+runs without a UI context. Both staged SDKs compiled the authoring client.
+Drag payloads now use bytes. The Linux shell projects semantic nodes
+through AT-SPI. The native replay tests verify semantic removal on disconnect.
+AppKit projection remains in [Mac host Phase 7](../platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
 
-Application owns launch, scenes and termination. Windowing owns lifecycle,
-coordinates and event contracts. Hosts implement those contracts and
-integrate with the available loop. Supply presentation through the window's target and
-timing requirements. Keep device creation and concrete drawing backends
-out of host lifecycle code. The product selects its host and integrations.
-Preserve `import Nucleus`, automatic launch and an embedding host's loop.
-Use the same window and render lifecycle for embedded and standalone UI
-where their semantics coincide.
+The [first controls](../graphics/visual-primitives-and-materials-plan.md#phase-1--retain-independently-changing-visuals)
+retain individual fill geometry. Revisioned scroll samples check attachment,
+coverage, geometry and progress before applying results. Layout, reuse,
+animation and detach tests passed without a new provider. Preserve those
+contracts for [NitroUI](../frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
+and [native motion](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor).
 
-Start [Web Phase 3](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host).
-Prove the same scene and UI state on a single-threaded Wasm executor
-whose launch returns. Yield between bounded turns. Exercise late replies,
-service denial, detachment during composition and accessibility actions
-without blocking the caller. Keep browser event objects, promises and
-permission rules out of views and responders.
-
-Replay equivalent physical keys, unknown keys and composed text through
-the Linux and macOS adapters into the same responder behavior. Verify
-focus loss, input method cancellation and accessibility teardown with
-an in-memory host, then repeat through the native host fixtures.
-
-Gate on headless layout, text editing, focus, accessibility, collection
-reuse and animation tests plus existing host launch and teardown fixtures.
-Compare public source examples with Phase 1. Explain every changed symbol.
+[Web Phase 3](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+started with a full Swift application returning to Chromium. Five timer
+turns exercised input, composition, service denial, cancellation and
+a late reply after reuse. Explicit executor jobs progressed. Ordinary
+main-actor resumption remains open.
 
 ## Phase 6 — Consolidate platforms and bindings
 
 Finish Web Phase 3 with an actual browser callback and a recording target.
 Verify lifecycle, memory growth, JS reference disposal and resumption
 without WebGPU. Keep browser bindings out of portable Swift, host tool
-code out of target artifacts and canvas policy out of the backend. Run
-the [drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)
-in Web Phase 4 after this gate. No production WebGPU implementation
-is required to separate these dependencies.
+code out of target artifacts and canvas policy out of the backend.
+Carry forward the independent Orbit Studio results for retained controls
+and SkParagraph. Repeat the [drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)
+with the qualified host in Web Phase 4. Keep production WebGPU selection
+independent of this gate.
 
 Complete [Swift Vulkan Phases 1 and 2](../graphics/swift-vulkan-bindings-plan.md)
 in order before moving the binding. Reconcile the renderer's feature
@@ -413,8 +400,9 @@ the foreign API and structural resource ownership. GPU retirement belongs
 to the device owner. Defer changes in command encoding to the render sequence.
 
 Move the Linux reactor, device access, D-Bus, accessibility projections
-and Wayland client under their platform owners. Separate AppKit drawable
-integration from Metal device operations and Android surface ownership
+and Wayland client under their platform owners. Verify one AT-SPI service
+per host across multiple scenes, including final removal and stale actions
+on scene replacement. Separate AppKit drawable integration from Metal device operations and Android surface ownership
 from Vulkan swapchain operations. Share Linux DMA-BUF import and export
 where the application and compositor agree on ownership. Keep Wayland
 commit and DRM plane policy separate. Adapters enforce use lifetimes
