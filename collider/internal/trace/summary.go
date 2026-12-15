@@ -118,9 +118,10 @@ type Summary struct {
 	KnownShare float64 `json:"knownShare"`
 	// Critical is the chain of work that decided when the last task
 	// settled, earliest first; its steps sum to CriticalSeconds.
-	Critical        []Step    `json:"critical"`
-	CriticalSeconds float64   `json:"criticalSeconds"`
-	Handoffs        []Handoff `json:"handoffs,omitempty"`
+	Critical        []Step     `json:"critical"`
+	CriticalSeconds float64    `json:"criticalSeconds"`
+	Handoffs        []Handoff  `json:"handoffs,omitempty"`
+	Exchanges       *Exchanges `json:"exchanges,omitempty"`
 	// ClockUncertaintySeconds bounds the disagreement of the joined hosts'
 	// wall clocks from below: the largest amount by which a consumer saw a
 	// product before its producer settled it. Handoffs are exact to within
@@ -326,6 +327,9 @@ func Summarize(runs []Run) Summary {
 		summary.Duplicates = append(summary.Duplicates, duplicate)
 	}
 	summary.critical(indexes)
+	if len(indexes) > 1 {
+		summary.Exchanges = exchanges(indexes)
+	}
 	return summary
 }
 
@@ -547,6 +551,16 @@ func (summary Summary) Write(output io.Writer) error {
 		if err := table.Flush(); err != nil {
 			return err
 		}
+	}
+	if x := summary.Exchanges; x != nil {
+		fmt.Fprintf(output, "\ncross-job waits: %d measured, %d missing, %d ambiguous, %d late starts, %d clock inversions", len(x.Samples), x.Missing, x.Ambiguous, x.Late, x.Inversions)
+		if x.Median != nil {
+			fmt.Fprintf(output, ", median %s", duration(*x.Median))
+		}
+		if x.P95 != nil {
+			fmt.Fprintf(output, ", p95 %s", duration(*x.P95))
+		}
+		fmt.Fprintln(output)
 	}
 	for _, handoff := range summary.Handoffs {
 		fmt.Fprintf(output, "handoff of %s from %s to %s took %s\n", handoff.Task, handoff.Producer, handoff.Consumer, duration(handoff.Seconds))

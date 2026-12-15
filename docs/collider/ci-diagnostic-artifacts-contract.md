@@ -113,7 +113,9 @@ collider report --jobs 'linux-*' https://github.com/nucleus-os/nucleus/actions/r
 
 The [Actions reader](../../collider/internal/actionstrace/actions.go)
 uses the URL's repository, including a fork. It reads job status and
-timestamps independently of the workflow name or runner labels. The
+timestamps independently of the workflow name or runner labels. Report
+positive creation-to-start intervals separately from job duration. They
+include provider scheduling and do not identify a capacity fault. The
 optional pattern selects job names and corresponding artifact suffixes.
 The JSON report adds `github` with workflow and job data. Jobs without
 uploaded traces still appear there. With no matching traces the report
@@ -163,7 +165,12 @@ completed `await` to its unique successful producer's `publish` by full
 key. Place both ends on the timeline above. Measure from the end of
 publication to the end of the wait. Count waits starting after publication,
 ambiguous producers, missing spans and clock inversions separately.
-Never infer a zero delay for missing evidence.
+Never infer a zero delay for missing evidence. The JSON report's
+`exchanges.samples` lists matched delays in ascending order. Its
+`queueSeconds`, `transportSeconds` and `requests` cover the entire
+consumer wait (`waitSeconds`), including work before publication.
+Late starts remain in the distribution. Missing or ambiguous producers
+and inverted timestamps only contribute to their respective counts.
 
 Across attempts compare both the full populations and their common
 producer task and consuming job pairs. Keep the request budget fixed.

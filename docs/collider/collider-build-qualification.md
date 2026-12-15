@@ -1072,6 +1072,30 @@ median fell from 126.6s to 20.4s and p95 from 165s to 46.6s. Recheck
 lookup scheduling if these delays determine elapsed time. Repeat on
 cold content and narrow edits before generalizing the broad result.
 
+The benchmark job accounted for 43 of the 48 waits. Its 113 requests
+spent 1,873 of 2,132 summed wait seconds queued for dispatch. These
+intervals overlap and include time before publication. Reweight the
+jobs using the signed result costs in the [CI architecture](ci-architecture.md).
+From `collider/`, run
+`collider --go-tool test -v -count=1 -run TestBroadPublicationBudget ./internal/cijobs`.
+The cold catalog assigned the benchmark job 209 starts per minute for
+nine tasks and 117 shared products. Nine jobs received 1,796 starts per
+minute in total. A single macOS product job held 304 tasks. Check the
+actual distribution on the next comparable hosted rebuild. The cold
+plan alone cannot establish the change in matched p95 or runner time.
+
+For narrow edits, compare execution with the rest of the critical path
+using `collider report --json RUN_URL`. Group `critical` by `span`.
+The [Wayland edit](https://github.com/nucleus-os/nucleus/actions/runs/48951321663)
+executed six tasks and reused 717 results. Execution took 55 of 86
+seconds, publication 26 and verification three under the older transport.
+The [SDK build](https://github.com/nucleus-os/nucleus/actions/runs/49620988921)
+executed five tasks and reused 167. Execution took 181 of 197 seconds,
+including 151 for documentation. Upload and publication took five seconds.
+Both spent most trace time executing. Their different products and
+transports preclude a matched speed comparison. Check provider startup
+and mandatory jobs separately when judging end-to-end time.
+
 ### Linux environment and publication comparison
 
 Compare the [Foundation run](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
@@ -1176,13 +1200,30 @@ Skia prebuilt. Compare the keys and run records after editing
 reach bindings without rebuilding the generator. Swift Java pin changes
 reach the generator. Verify that host and framework recipe changes leave
 both JNI tasks reusable. Compare the output digest before attributing a downstream
-rebuild to a key change. Reproduce the chain with
+rebuild to a key change. On the declared Linux baseline reproduce the chain with
 `collider build android.generator android.bindings android.host android.project --reproduce --await 1m`.
 Check that the bindings archive contains no Linux executables or local
 paths, and that Gradle packages the runtime and generated wrappers.
 Check the generator archive in another checkout for identical bytes and
 exercise the extracted command, its SwiftExtract resource bundle and its
 macro by building the bindings there.
+
+The [independent generator run](https://github.com/nucleus-os/nucleus/actions/runs/49626484967)
+reused Android Skia and executed four tasks. The generator took 124.7s
+and bindings 76.8s, together replacing 722s in the broad run. The host
+took 47.8s and Gradle 71.8s. Execution occupied 321 of 326 trace seconds.
+The job took 421s including setup. The bindings, host, import evidence
+and AAR retained their digests. Different concurrent workloads prevent
+attributing the entire change to the recipe.
+
+Two local checkouts produced identical generator archives. The hosted
+archive differed even though the Swift release matched. GNU gold and BFD
+laid out the executables differently. Even with BFD, ELF imports included
+`cosh@GLIBC_2.44` locally and `cosh@GLIBC_2.2.5` on the declared baseline.
+Compare generator bytes only with matching host package keys. Across
+host baselines compare the generated bindings and downstream products.
+LLD crashed the static build configuration plugin twice on Linux. Recheck
+that plugin and JNI extraction before changing linkers.
 
 The [19m59s run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
 spent 14m29s building the combined Swift package and 1m35s verifying

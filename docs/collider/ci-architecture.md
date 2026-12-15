@@ -123,6 +123,10 @@ for pull requests.
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
 
+Keep macOS product builds and tests on one Xcode runner. A test-only
+miss still selects just the outstanding work. The independent Collider
+check and published SDK consumer check retain their own environments.
+
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
 miss still selects just that task and resolves its prerequisites.
@@ -183,10 +187,10 @@ Download individual blobs only for consumers that need the bytes.
 
 The planner divides 1,800 registry requests per minute among active
 publisher jobs. Reserve 30 per job for polling and retries. Weight the
-rest by 22 starts per assigned task and seven per other distinct task in
-its dependency closure. Add five for each input another job must still
-publish to account for polling and failure checks. These estimates include tag resolution, proofs,
-metadata, layers and publication. Recalibrate from the
+rest by six starts per assigned task and three per distinct existing
+prerequisite in its dependency closure. Count twelve per distinct input
+another job must still publish, including polls and failure checks.
+These estimates cover signed results and blob traffic. Recalibrate from the
 [trace](ci-diagnostic-artifacts-contract.md#reports) on broad runs.
 
 Protected publishers read the job list of their own run and attempt once

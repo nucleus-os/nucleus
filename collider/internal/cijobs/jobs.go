@@ -85,7 +85,9 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 			continue
 		}
 		name := owner.Role
-		if owner.Group != "" {
+		// A release and its tests share one macOS toolchain. Keep them
+		// on one runner so neither waits in a second capacity queue.
+		if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
 			name += "-" + owner.Group
 		}
 		job, ok := jobs[name]
@@ -145,13 +147,19 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		for _, name := range roots {
 			visit(name)
 		}
-		cost := 22*len(roots) + 7*(len(seen)-len(roots))
+		// The signed result costs one lookup and a tag check/write,
+		// plus about three blob operations on the broad workload. A
+		// reader looks up the result and may follow a blob redirect.
+		const publish, read = 6, 3
+		cost := publish*len(roots) + read*(len(seen)-len(roots))
 		for name := range seen {
 			if producer, ok := owner[name]; ok && producer != job.Name {
 				shared[name] = true
 				imports[i][name] = true
-				// Polls and failure checks while a peer builds this input.
-				cost += 5
+				// Budget the same twelve starts per pending peer input as
+				// before single-read results. Polls, failure checks and the
+				// burst of reads after publication compete for these turns.
+				cost += 12 - read
 			}
 		}
 		jobs[i].RequestsPerMinute = cost

@@ -11,7 +11,24 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestReportSeparatesStartDelayFromRuntime(t *testing.T) {
+	create := time.Unix(10, 0)
+	start := create.Add(7 * time.Minute)
+	end := start.Add(3 * time.Second)
+	a := Attempt{Jobs: []Job{
+		{Name: "active", Created: &create, Started: &start, Completed: &end, Conclusion: "success"},
+		{Name: "pending", Created: &create, Status: "queued"},
+		{Name: "unknown", Created: &end, Started: &start},
+	}}
+	var out strings.Builder
+	a.Write(&out)
+	if !strings.Contains(out.String(), "success  3s  created to start 7m0s") || strings.Count(out.String(), "created to start") != 1 {
+		t.Fatal(out.String())
+	}
+}
 
 func sampleArchive(t *testing.T, name, body string) []byte {
 	t.Helper()

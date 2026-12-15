@@ -42,6 +42,9 @@ func (a *Attempt) Write(w io.Writer) {
 		if job.Started != nil && job.Completed != nil && !job.Completed.Before(*job.Started) {
 			fmt.Fprintf(w, "  %s", job.Completed.Sub(*job.Started))
 		}
+		if job.Created != nil && job.Started != nil && job.Started.After(*job.Created) {
+			fmt.Fprintf(w, "  created to start %s", job.Started.Sub(*job.Created))
+		}
 		fmt.Fprintln(w)
 	}
 	fmt.Fprintf(w, "%d available Collider traces. Only recorded work contributes to trace timing.\n", len(a.Runs))
