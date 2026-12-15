@@ -19,6 +19,8 @@ established five self-contained static sites. Native SDK 0.8.0 satisfies
 the publication prerequisite for Phase 6. Phase 6 is active. The
 [external browser SDK](web-platform-qualification.md#external-browser-sdk)
 builds a version-pinned consumer and the three shared sample applications.
+The [experimental prerelease](web-platform-qualification.md#web-090-preview-1)
+passed independent sample assembly and Chromium delivery checks.
 Keep supported publication gated on application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK

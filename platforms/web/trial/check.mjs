@@ -660,16 +660,12 @@ async function exerciseNotes() {
     if (!(await state()).labels.includes("No matches")) throw Error("Stale search result")
     await click(66, 264)
     if ((await state()).text !== "draft") throw Error("Search changed draft")
-    if (delivery) {
-        console.log("Packaged Field Notes editing, accessibility, scrolling and search passed")
-        return
-    }
     const permission = setting => send("Browser.setPermission", {
         origin: "http://127.0.0.1:8787", permission: { name: "clipboard-read" }, setting,
     })
     // Observe the real adapter without supplying clipboard data. Record
     // whether Swift reaches it before pointer dispatch leaves the canvas.
-    await send("Runtime.evaluate", {
+    if (!delivery) await send("Runtime.evaluate", {
         expression: `(() => {
             const clipboard = nucleusDocument.clipboard
             let dispatching = false
@@ -700,6 +696,28 @@ async function exerciseNotes() {
     const denied = await state()
     if (!denied.labels.includes("Clipboard unavailable") || denied.text !== "draft")
         throw Error("Clipboard revocation failed " + JSON.stringify(denied))
+    if (delivery) {
+        // A programmatic press after transient activation expires must
+        // preserve the draft when the browser refuses clipboard access.
+        await permission("granted")
+        await click(180, 266)
+        if (!(await state()).labels.includes("Copied")) throw Error("Clipboard grant did not recover")
+        await permission("denied")
+        const expired = await send("Runtime.evaluate", {
+            expression: `(async () => {
+                for (let i = 0; i < 90 && navigator.userActivation.isActive; ++i)
+                    await new Promise(resolve => setTimeout(resolve, 100))
+                if (navigator.userActivation.isActive) return false
+                Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Paste").click()
+                return true
+            })()`, awaitPromise: true,
+        })
+        const inactive = await state()
+        if (!expired.result.value || !inactive.labels.includes("Clipboard unavailable") || inactive.text !== "draft")
+            throw Error("Expired clipboard action changed the draft")
+        console.log("Packaged Field Notes editing, accessibility, scroll, search and clipboard checks passed")
+        return
+    }
     const starts = await send("Runtime.evaluate", { expression: 'clipboardStarts.join(",")' })
     if (starts.result.value !== "write,read,read")
         throw Error("Missed clipboard activation " + starts.result.value)

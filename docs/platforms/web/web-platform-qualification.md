@@ -1053,10 +1053,18 @@ the retained notices directory are separate.
 
 | Application | Wasm bytes | Bundled JS bytes |
 | --- | ---: | ---: |
-| Counter | 13,319,922 | 109,406 |
+| Counter with secure field transition | 13,320,237 | 109,406 |
 | Pelagia | 13,345,438 | 109,406 |
 | Orbit Studio | 13,329,868 | 109,406 |
 | Field Notes | 13,363,287 | 110,136 |
+
+The [independent sample build](https://github.com/nucleus-os/samples/actions/runs/49651024647)
+on Ubuntu 26.04 downloaded the release and tool archives with no
+platform checkout. All 81 files in the three sites matched the local
+outputs byte for byte. The downloaded Pelagia site also passed the
+delivery replay with Field Notes as the update. Use the
+[sample command](https://github.com/nucleus-os/samples#browser-preview)
+to rebuild from a checkout of the samples alone.
 
 Chrome 159.0.8154.58 on the RTX 4090 passed the isolated Vulkan
 delivery replay for all four pages. The counter updated to Orbit Studio
@@ -1067,9 +1075,18 @@ normal Wayland graphics settings with Vulkan/GL interop. The kernel
 recorded no new NVIDIA Xid. Firefox 162.0 and WebKitGTK 2.52.6 under
 isolated X11 reported missing WebGPU. Neither configuration is supported.
 
+Switching the counter's public field to secure removed the input
+element. Neither the DOM nor Chrome's accessibility tree contained the
+synthetic private value. Restoring public mode republished the public
+value. The host omits secure editing controls from its semantic projection.
+This check covers redaction only.
+
 The packaged Field Notes replay passed IBus composition, undo, mixed
 Arabic and Latin editing, keyboard traversal, accessibility tree checks,
 virtual selection, touch cancellation, scrolling, scaling and search.
+Chrome copied and pasted the draft under permission, then preserved it
+after permission revocation and again on a denied paste after transient
+activation expired. This did not exercise an interactive permission prompt.
 Nine PNGs matched the Phase 5 Chrome control byte for byte, covering
 initial, added, scrolled, compact, list end, large text, cancelled image,
 restored image and search. This comparison does not establish native parity.
@@ -1078,7 +1095,7 @@ Orca 51.0 announced focus, roles and list changes at the direct
 editor focus during Say All. Recheck an ordinary load with real speech
 output before claiming assistive support. The isolated replay records
 utterances without a sound device. Human feedback, mobile keyboards,
-contrast, secure fields, activation expiry and native equivalence
+contrast, secure editing and native equivalence
 remain part of the following gate.
 
 ## Application and delivery

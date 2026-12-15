@@ -100,7 +100,19 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
         if (first === await shot("changed")) throw Error("No visual response to " + button)
     }
     switch (initial.title) {
-        case "Counter": await click("Count 0", "Count 1"); break
+        case "Counter": {
+            const published = () => evaluate("document.querySelector('main input')?.value === 'Public'")
+            await until(published, "initial plaintext")
+            await click("Count 0", "Count 1")
+            const tree = await send("Accessibility.getFullAXTree")
+            if (await evaluate("!!document.querySelector('main input') || document.body.innerHTML.includes('Private sentinel')") ||
+                JSON.stringify(tree).includes("Private sentinel"))
+                throw Error("Secure field leaked into DOM or accessibility tree")
+            await click("Count 1", "Count 2")
+            await until(published, "restored plaintext")
+            console.log("Secure field removal and republication passed")
+            break
+        }
         case "OrbitStudio": await click("Next palette", "Lagoon"); break
         case "Pelagia":
             if (first === await shot("motion")) throw Error("No animation")
