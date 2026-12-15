@@ -62,6 +62,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		args = append(args, "--dev-bind", dev, dev)
 	}
 	if stage == "offscreen" {
+		args = append(args, "--ro-bind", src+"/blend.wgsl", "/trial/blend.wgsl")
 		args = append(args, "--ro-bind", d+"/offscreen", "/offscreen", "--ro-bind", d+"/wgpu/lib", "/wgpu", "--", "/offscreen", string(model[1]))
 		cmd := exec.CommandContext(timeout, "bwrap", args...)
 		cmd.Env = []string{"HOME=/tmp", "LD_LIBRARY_PATH=/wgpu", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
