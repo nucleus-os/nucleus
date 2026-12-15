@@ -10,18 +10,46 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 )
 
 // Diagnostic stages remain individually selectable. Only these ordered suites
 // can issue or validate the manifest for a clean qualification run.
-const buildStages = `webgpu-build native drawing modules paint browser draw
+const buildStages = `web-products webgpu-build native drawing modules paint browser draw
  swift runtime rasterizer renderer
- showpaint showcase ui-deps ui-module ui-app ui-kit web-host ui-native ui-text ui-paint ui-link land-paint land-link
+ showpaint showcase ui-deps ui-module ui-app web-host ui-native ui-text ui-paint ui-link land-paint land-link
  pelagia-paint pelagia-link notes-paint notes-link linux-notebook linux-deps linux-text linux-land`
 const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
  probe-orbit probe-pelagia probe-notes probe-reference probe-land land-compare`
+
+// Export all inputs first so a failed task never replaces a working SDK.
+func webProducts(t *testing.T, root, d string) {
+	must := check(t)
+	names := []string{websdk.Name, webport.Name, webruntime.Name, webkitbindings.Name}
+	temp, err := os.MkdirTemp(d, "stage-")
+	must(err)
+	defer os.RemoveAll(temp)
+	args := append([]string{"build"}, names...)
+	for _, name := range names {
+		args = append(args, "--output", name+":tree="+temp+"/"+name+".tar")
+	}
+	cmd := exec.CommandContext(t.Context(), "collider", args...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = root, os.Stdout, os.Stderr
+	must(cmd.Run())
+	must(os.Mkdir(temp+"/products", 0755))
+	for _, name := range names {
+		must(archive.Extract(temp+"/"+name+".tar", temp+"/products/"+name))
+	}
+	must(os.RemoveAll(d + "/products"))
+	must(os.Rename(temp+"/products", d+"/products"))
+}
 
 func sourceTree(t *testing.T, root string) string {
 	t.Helper()
@@ -45,7 +73,10 @@ func manifest(t *testing.T, d, tree string) string {
 	var result strings.Builder
 	fmt.Fprintln(&result, tree)
 	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
-	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "runtime.mjs", "stream.rgba")
+	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "products/web.javascriptkit/runtime.mjs", "stream.rgba")
+	for _, name := range webruntime.Files {
+		files = append(files, "products/web.runtime/"+name)
+	}
 	for _, name := range strings.Fields("draw single browser showcase land orbit pelagia notes") {
 		files = append(files, name+".mjs", name+".wasm")
 	}

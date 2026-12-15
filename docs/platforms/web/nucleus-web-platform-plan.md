@@ -330,10 +330,13 @@ typography in at assembly. Bind the document before entering the app
 and keep frame requests pending across renderer backpressure. Retire
 canvas listeners on replacement and the whole host on terminal detach.
 
-Next separate the Graphite executor and canvas presentation from the
-trial driver. Qualify the same host with a recording target and with
-the GPU. Bring the matched browser toolchain, host and application
-outputs into Collider's keyed builds before packaging. Close the
+The [Graphite session and canvas](web-platform-qualification.md#browser-presentation)
+own separate device and surface lifetimes. Collider keys the Swift SDK,
+JavaScriptKit, Emdawn bindings and browser runtime independently.
+Next move the C++ drawing entry and retained paint execution out of
+the trial. Qualify the same host with a recording target and with the
+GPU. Give Skia, the Swift framework closure, host and application
+outputs their own Collider tasks before packaging. Close the
 [interaction gaps](web-platform-qualification.md#field-notes-interaction)
 and [service gaps](web-platform-qualification.md#browser-service-trials)
 for each supported configuration before claiming support.

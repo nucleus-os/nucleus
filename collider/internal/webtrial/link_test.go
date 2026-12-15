@@ -16,7 +16,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 	must := check(t)
 	graph := resolveModules(t)
 	em := d + "/install/emscripten"
-	port := d + "/emdawnwebgpu_pkg"
+	port := d + "/products/web.emdawn"
 	sk := d + "/skia"
 	ui := stage == "ui-link" || stage == "land-link" || stage == "pelagia-link" || stage == "notes-link"
 	flags := []string{
@@ -68,10 +68,11 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 					paint = "browser/Pelagia.o"
 				}
 				// SwiftRuntime resolves swjs_* by name on the original instance.
+				kit := "products/web.javascriptkit/"
 				flags = append(flags, exports, "browser/Nucleus.o", "browser/NucleusWebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
-					"--js-library", "browser/imports.js",
-					"browser/JavaScriptKit.o", "browser/JavaScriptEventLoop.o",
-					"browser/_CJavaScriptKit.o", "browser/_CJavaScriptEventLoop.o")
+					"--js-library", kit+"imports.js",
+					kit+"JavaScriptKit.o", kit+"JavaScriptEventLoop.o",
+					kit+"_CJavaScriptKit.o", kit+"_CJavaScriptEventLoop.o")
 				for _, name := range graph.app {
 					flags = append(flags, "browser/"+name+".o")
 				}
@@ -84,7 +85,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 				flags = append(flags, "browser/"+name+".o")
 			}
 		}
-		runtime := d + "/stdlib/lib/swift/emscripten"
+		runtime := d + "/products/web.swift-sdk/emscripten"
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
 		for _, obj := range objects {

@@ -7,13 +7,14 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 )
 
 func prepareSkia(t *testing.T, d, src, stage string, run runner) {
 	ctx := t.Context()
 	must := check(t)
 	em := d + "/install/emscripten"
-	port := d + "/emdawnwebgpu_pkg"
+	port := d + "/products/web.emdawn"
 	sk := d + "/skia"
 	switch stage {
 	case "setup", "sdk":
@@ -31,8 +32,7 @@ func prepareSkia(t *testing.T, d, src, stage string, run runner) {
 			unpack("https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz", "5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12")
 			return
 		}
-		unpack("https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz", "7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0")
-		unpack("https://github.com/google/dawn/releases/download/v20261105.214757/emdawnwebgpu_pkg-v20261105.214757.zip", "a6295de2d97473924952f8d09888c08165d753d2ec118622c5303e4fc6d7de7b")
+		unpack(websdk.Emscripten.URL, websdk.Emscripten.SHA256)
 		unpack("https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-headless-shell-linux64.zip", "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693")
 		must(skia.LinuxGN.Install(ctx, d+"/gn"))
 		must(skia.LinuxNinja.Install(ctx, d+"/ninja"))

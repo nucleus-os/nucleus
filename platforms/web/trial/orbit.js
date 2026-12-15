@@ -1,8 +1,10 @@
-import { hardwareDevice, startGraphite, beginDrawing, configure, complete } from "./gpu.js"
+import { hardwareDevice } from "./gpu.js"
+import { startGraphite, drawInto, graphiteSession } from "./graphite.js"
+import { canvasSurface } from "./canvas.js"
 import { SwiftRuntime } from "./runtime.mjs"
 import { applicationLifetime, frameRequests, launchApplication } from "./application.js"
 
-let canvas = document.querySelector("canvas")
+const canvas = document.querySelector("canvas")
 const sample = canvas.dataset.sample ?? "orbit"
 const moving = sample === "pelagia"
 const drawing = moving ? { analytic: false, tileWidth: 2048 } : {}
@@ -27,11 +29,14 @@ async function start() {
         if (!recover) return fail("Device lost during startup: " + info.message)
         recover(old).catch(fail)
     }
-    let device = await hardwareDevice(probe, fail, lost)
+    const device = await hardwareDevice(probe, fail, lost)
     if (stopped) return device.destroy()
-    let releaseScene
+    let releaseScene, renderer
     signal.addEventListener("abort", () => {
-        try { releaseScene?.() } finally { device?.destroy() }
+        try { releaseScene?.() } finally {
+            if (renderer) renderer.close()
+            else device.destroy()
+        }
     }, { once: true })
     const runtime = new SwiftRuntime()
     const module = await WebAssembly.compileStreaming(fetch("./" + sample + ".wasm", { signal }))
@@ -67,105 +72,49 @@ async function start() {
     const notebook = sample === "notes" && await import("./notebook.js")
     signal.throwIfAborted()
     if (notebook) notebook.bindNotebook(signal)
-    let context
-    let inFlight = 0
-    const frames = frameRequests(signal, () => context && device && inFlight < frameLimit, render, fail)
+    renderer = graphiteSession(app, device, drawing, frameLimit)
+    const frames = frameRequests(signal, () => surface.active && renderer.available, render, fail)
     const schedule = frames.request
+    const surface = canvasSurface(canvas, schedule, attach, 320)
     const documentHost = bindings && bindings.bindDocument(app, region, document.getElementById("type-size"), schedule)
     if (probe === "notes") window.nucleusDocument = documentHost.binding
-    let generation = 1,
-        testingLoss = false
-    let listeners = new AbortController()
-    const resize = new ResizeObserver(invalidate)
+    let testingLoss = false
     releaseScene = () => {
-        listeners.abort()
-        resize.disconnect()
+        surface.detach()
         documentHost?.detach()
         if (probe === "notes") delete window.nucleusDocument
-        app._releaseWebImages?.()
-        app._closeUI()
-        document.removeEventListener("visibilitychange", invalidate)
-        context?.unconfigure()
+        if (!app._closeUI()) console.error("Scene teardown failed")
     }
-    let width, height
     const input = []
-    let submittedFrames = 0,
-        publishedFrame = 0,
-        animating = false,
-        retryingSurface = false,
-        dirty = true
     async function render(time) {
-        if (stopped || document.hidden || !device) return
-        const submitted = device
-        if (dirty) {
-            if (!canvas.clientWidth || !canvas.clientHeight) return
-            dirty = false
-            width = Math.max(320, canvas.clientWidth)
-            height = canvas.clientHeight
-            const scale = Math.min(
-                2,
-                devicePixelRatio,
-                device.limits.maxTextureDimension2D / Math.max(width, height),
-            )
-            canvas.width = Math.round(width * scale)
-            canvas.height = Math.round(height * scale)
-            configure(context, device)
-        }
         const [action, x, y, received] = input[0] ?? [0, 0, 0]
-        const measuredWidth = probe === "pace-pelagia" ? width : 0
-        const begin = measuredWidth ? performance.now() : 0
-        const target = context.getCurrentTexture()
-        app.target = target
-        let selection
-        try {
-            selection = app._uiFrame(width, height, time, action, x * width, y * height)
-        } finally {
-            app.target = null
-        }
-        // Only -4 precedes paintUI and leaves both the scene and input untouched.
-        // Reconfigure on a new animation tick so Chrome can expire this texture.
-        if (selection === -4) {
-            const detail = `Graphite rejected canvas texture (-4): ${target.width}x${target.height} ` +
-                `${target.format} usage=${target.usage} canvas=${canvas.width}x${canvas.height} ` +
-                `generation=${generation} frame=${submittedFrames} inFlight=${inFlight} ` +
-                `visibility=${document.visibilityState}`
-            if (retryingSurface) throw Error(detail + " after reconfiguration")
-            console.warn(detail + ". Retrying on the next frame.")
-            retryingSurface = true
-            invalidate()
-            return
-        }
-        if (selection < 0) throw Error("Frame failed " + selection)
-        retryingSurface = false
+        let begin, measuredWidth
+        const selection = surface.submit(renderer.device, (target, width, height) => {
+            if (probe === "pace-pelagia") {
+                measuredWidth = width
+                begin = performance.now()
+            }
+            return drawInto(app, target, () => app._uiFrame(width, height, time, action, x * width, y * height))
+        })
+        if (selection === undefined) return
         if (input.length) input.shift()
         const sent = begin && performance.now()
         if (testingLoss) {
             testingLoss = false
-            // Invalidate this submission before its completion can publish.
-            submitted.destroy()
+            renderer.device.destroy()
             return
         }
-        const stale = () => stopped || submitted !== device
-        // Each submission owns its queue fence. Allow one later animation frame
-        // without making the older fence wait for the entire context to idle.
-        const frame = ++submittedFrames
-        inFlight++
-        animating = moving && (selection & 1)
+        const fence = renderer.fence()
+        const animating = moving && (selection & 1)
         if (animating) schedule()
-        try {
-            const done = await complete(submitted, app, stale, () => frame < submittedFrames)
-            if (begin && !stale())
-                console.log(
-                    "frame", measuredWidth, begin, sent - begin, done - sent, inFlight,
-                    received ? sent - received : 0, app._contextBytes(0), app._recorderBytes(0),
-                )
-        } catch (error) {
-            if (!stale()) throw error
-        }
-        if (stale()) return
-        inFlight--
-        if (frame <= publishedFrame) return
-        publishedFrame = frame
+        const completion = await fence
+        if (!completion) return
+        if (begin) console.log(
+            "frame", measuredWidth, begin, sent - begin, completion.done - sent, completion.depth,
+            received ? sent - received : 0, app._contextBytes(0), app._recorderBytes(0),
+        )
+        const canvas = surface.canvas
+        const generation = renderer.generation
         if (probe && !canvas.dataset.generation)
             console.log(
                 "Orbit completion",
@@ -180,13 +129,14 @@ async function start() {
             document.body.dataset.completed = sample
         }
         if (!status.hidden) status.hidden = true
-        if (dirty || input.length || animating) schedule()
+        if (input.length || animating) schedule()
     }
-    function attach() {
-        const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
+    function attach(canvas, signal) {
+        delete canvas.dataset.selection
+        delete canvas.dataset.generation
+        const listen = (type, fn) => canvas.addEventListener(type, fn, { signal })
         if (documentHost) {
-            documentHost.attach(canvas, listeners.signal)
-            resize.observe(canvas)
+            documentHost.attach(canvas, signal)
             return
         }
         for (const [type, action] of Object.entries({
@@ -232,47 +182,13 @@ async function start() {
                 schedule()
             })
         }
-        resize.observe(canvas)
     }
-    function invalidate() {
-        dirty = true
-        schedule()
-    }
-    recover = async (old) => {
-        if (device !== old) return
-        device = null
+    recover = async old => {
+        if (renderer.device !== old) return
         frames.suspend()
-        listeners.abort()
-        resize.disconnect()
-        context.unconfigure()
-        // Drain Graphite callbacks on later turns, never wait in the render turn.
-        app._releaseWebImages?.()
-        const deadline = performance.now() + 5000
-        while (!app._pollDrawing(1)) {
-            if (stopped) return
-            if (performance.now() > deadline) throw Error("Lost context did not retire")
-            await new Promise((resolve) => setTimeout(resolve, 4))
-        }
-        const next = await hardwareDevice(probe, fail, lost)
-        if (stopped) return next.destroy()
-        device = next
-        generation++
-        retryingSurface = false
-        app.preinitializedWebGPUDevice = next
-        inFlight = 0
-        animating = false
-        beginDrawing(app, drawing)
-        const replacement = canvas.cloneNode(false)
-        delete replacement.dataset.selection
-        delete replacement.dataset.generation
-        const focused = document.activeElement === canvas
-        canvas.replaceWith(replacement)
-        canvas = replacement
-        if (focused) canvas.focus({ preventScroll: true })
-        context = canvas.getContext("webgpu")
-        listeners = new AbortController()
-        attach()
-        invalidate()
+        surface.detach()
+        if (await renderer.replace(old, () => hardwareDevice(probe, fail, lost)) && !stopped)
+            surface.replace()
     }
     if (probe === "orbit" || probe === "pelagia" || probe === "notes")
         window.loseAfterSubmit = () => {
@@ -281,7 +197,7 @@ async function start() {
         }
     if (probe === "pelagia")
         window.frameSample = () => ({
-            generation, submittedFrames, publishedFrame, inFlight, stopped,
+            ...renderer.stats(), stopped,
             visible: !document.hidden,
             heap: app.HEAPU8.byteLength,
             allocated: app._allocatedBytes(),
@@ -291,9 +207,6 @@ async function start() {
     await launchApplication(app, runtime, documentHost?.binding, schedule, signal)
     if (probe) console.log("Orbit application resumed", performance.now() - startTime)
     if (stopped) return
-    context = canvas.getContext("webgpu")
-    attach()
-    document.addEventListener("visibilitychange", invalidate)
-    schedule()
+    surface.connect()
 }
 start().catch(fail)

@@ -1,15 +1,12 @@
 package webtrial
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 )
 
 func headerView(must func(error), d, lib, cpp, platform string) {
@@ -29,9 +26,12 @@ func headerView(must func(error), d, lib, cpp, platform string) {
 				must(os.WriteFile(dest, []byte(strings.ReplaceAll(string(data), "  header ", "  textual header ")), 0644))
 				continue
 			}
-			e := os.Symlink(lib+sub+"/"+name, dest)
-			if !os.IsExist(e) {
-				must(e)
+			target := lib + sub + "/" + name
+			if prior, err := os.Readlink(dest); err == nil && prior != target {
+				must(os.Remove(dest))
+			}
+			if err := os.Symlink(target, dest); !os.IsExist(err) {
+				must(err)
 			}
 		}
 	}
@@ -49,76 +49,17 @@ func headerView(must func(error), d, lib, cpp, platform string) {
 	}
 }
 
-const toolchain = "swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu26.04"
-const development = "85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f"
-const processing = "86d0b57972ffe10fae19f82005181c90d3ff580d"
-
-func snapshot(t *testing.T, d, stage string, run func(string, string, ...string)) {
-	if stage == "snapshot" {
-		unpack := func(url, digest string) {
-			a, e := acquire.Fetch(t.Context(), url, digest)
-			if e != nil {
-				t.Fatal(e)
-			}
-			defer a.Release()
-			run(d, "tar", "-xzf", a.Path)
-		}
-		unpack("https://codeload.github.com/swiftlang/swift/tar.gz/"+development, "4cef79b50bd44d07a81aa1af0ba04f17361bbf313c6d36c0c0f0ece71337ed71")
-		unpack("https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/"+processing,
-			"290887468586c8edc417a4242432e53b285012bc19a46d95bdb1d22d84250682")
-		const digest = "39e49145c4fd648cfc31942fa7ae0e2d0fc80502256cf9e3163182fc1925f61b"
-		archive := os.Getenv("WEB_TRIAL_SWIFT_ARCHIVE")
-		if archive == "" {
-			archive = filepath.Join(d, "..", "snapshot.tar.gz")
-		}
-		file, e := os.Open(archive)
-		if os.IsNotExist(e) {
-			unpack("https://download.swift.org/development/ubuntu2604/swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a/"+toolchain+".tar.gz", digest)
-			return
-		}
-		if e != nil {
-			t.Fatal(e)
-		}
-		defer file.Close()
-		hash := sha256.New()
-		if _, e := io.Copy(hash, file); e != nil || hex.EncodeToString(hash.Sum(nil)) != digest {
-			t.Fatal("snapshot checksum failed")
-		}
-		run(d, "tar", "-xzf", file.Name())
-		return
+func snapshot(t *testing.T, root, d string, run runner) {
+	for _, input := range []websdk.Input{websdk.Swift, websdk.Sources} {
+		file, release, err := input.Open(t.Context(), root)
+		check(t)(err)
+		defer release()
+		run(d, "tar", "-xzf", file)
 	}
-	bin := d + "/" + toolchain + "/usr/bin"
-	sys := d + "/install/emscripten/cache/sysroot"
-	if stage == "configure" {
-		run(d, "cmake", "-G", "Ninja", "-S", "swift-"+development, "-B", "stdlib",
-			"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS=-Xfrontend;-internalize-at-link",
-			"-DZLIB_LIBRARY=/usr/lib/x86_64-linux-gnu/libz.so", "-DZLIB_INCLUDE_DIR=/usr/include",
-			"-DLLVM_BUILD_LIBRARY_DIR=/usr/lib/llvm-22/lib", "-DLLVM_MAIN_INCLUDE_DIR=/usr/lib/llvm-22/include", "-DClang_DIR=/usr/lib/llvm-22/lib/cmake/clang",
-			"-DCMAKE_SYSTEM_NAME=Emscripten", "-DCMAKE_SYSTEM_PROCESSOR=wasm32", "-DUNIX=ON", "-DCMAKE_BUILD_TYPE=Release",
-			"-DCMAKE_C_COMPILER="+bin+"/clang", "-DCMAKE_CXX_COMPILER="+bin+"/clang++", "-DCMAKE_Swift_COMPILER="+bin+"/swiftc",
-			"-DCMAKE_AR="+bin+"/llvm-ar", "-DCMAKE_RANLIB="+bin+"/llvm-ranlib",
-			"-DSWIFT_NATIVE_CLANG_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_LLVM_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_SWIFT_TOOLS_PATH="+bin,
-			"-DSWIFT_EMSCRIPTEN_SYSROOT_PATH="+sys, "-DSWIFT_PRIMARY_VARIANT_SDK=EMSCRIPTEN", "-DSWIFT_PRIMARY_VARIANT_ARCH=wasm32",
-			"-DSWIFT_SDKS=EMSCRIPTEN", "-DSWIFT_THREADING_PACKAGE=none", "-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=ON",
-			"-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS=-isystem;"+sys+"/include/compat",
-			"-DSWIFT_STDLIB_BUILD_TYPE=Release", "-DBOOTSTRAPPING_MODE=CROSSCOMPILE", "-DSWIFT_BUILD_RUNTIME_WITH_HOST_COMPILER=OFF",
-			"-DCMAKE_C_COMPILER_WORKS=ON", "-DCMAKE_CXX_COMPILER_WORKS=ON", "-DCMAKE_Swift_COMPILER_WORKS=ON", "-DLLVM_COMPILER_CHECKED=ON",
-			"-DLLVM_DIR=/usr/lib/llvm-22/lib/cmake/llvm", "-DSWIFT_INCLUDE_TOOLS=OFF", "-DSWIFT_INCLUDE_DOCS=OFF", "-DSWIFT_BUILD_REMOTE_MIRROR=OFF",
-			"-DSWIFT_BUILD_SOURCEKIT=OFF", "-DSWIFT_BUILD_STATIC_STDLIB=ON", "-DSWIFT_BUILD_DYNAMIC_STDLIB=OFF", "-DSWIFT_BUILD_STATIC_SDK_OVERLAY=ON",
-			"-DSWIFT_STDLIB_INSTALL_ONLY_CLANG_RESOURCE_HEADERS=ON", "-DSWIFT_STDLIB_STABLE_ABI=ON", "-DSWIFT_STDLIB_TRACING=OFF",
-			"-DSWIFT_STDLIB_HAS_ASLR=OFF", "-DSWIFT_RUNTIME_CRASH_REPORTER_CLIENT=OFF", "-DSWIFT_ENABLE_DISPATCH=OFF",
-			"-DSWIFT_STDLIB_SUPPORTS_BACKTRACE_REPORTING=OFF", "-DSWIFT_STDLIB_HAS_DLADDR=OFF",
-			"-DSWIFT_STDLIB_COMPACT_ABSOLUTE_FUNCTION_POINTER=ON",
-			"-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=ON", "-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=ON",
-			"-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="+d+"/swift-experimental-string-processing-"+processing,
-			"-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=ON", "-DSWIFT_SHOULD_BUILD_EMBEDDED_STDLIB=OFF", "-DSWIFT_INCLUDE_TESTS=OFF")
-		return
-	}
-	run(d, d+"/ninja", "-C", "stdlib", "-j6", "swift-stdlib-emscripten-wasm32")
 }
 
 func modules(t *testing.T, root, d, stage, include string, run func(string, string, ...string)) {
-	bin := d + "/" + toolchain + "/usr/bin"
+	bin := d + "/" + websdk.Compiler + "/usr/bin"
 	out := d + "/browser"
 	if e := os.MkdirAll(out, 0755); e != nil {
 		t.Fatal(e)
@@ -126,7 +67,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	src := root + "/platforms/web/trial"
 	if stage == "plugin" {
 		host := bin + "/../lib/swift/host"
-		files, e := filepath.Glob(d + "/swift-" + development + "/lib/Macros/Sources/SwiftMacros/*.swift")
+		files, e := filepath.Glob(d + "/swift-" + websdk.Development + "/lib/Macros/Sources/SwiftMacros/*.swift")
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -146,7 +87,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, files...)...)
 		return
 	}
-	resources := d + "/stdlib/lib/swift"
+	resources := d + "/products/web.swift-sdk"
 	land := stage == "land-paint"
 	pelagia := stage == "pelagia-paint"
 	notes := stage == "notes-paint"
@@ -158,19 +99,19 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	}
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk",
 		d + "/install/emscripten/cache/sysroot", "-Xfrontend", "-internalize-at-link", "-swift-version", "6",
-		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out,
+		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O",
 		"-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object"}
+	if stage == "web-host" || (stage == "ui-paint" && !land) {
+		kit := d + "/products/web.javascriptkit"
+		flags = append(flags, "-I", kit, "-I", kit+"/_CJavaScriptKit", "-I", kit+"/_CJavaScriptEventLoop")
+	}
+	flags = append(flags, "-I", out)
 	if stage == "web-host" {
 		// This module has no Skia headers, renderer or application sources.
 		graph := resolveModules(t)
 		flags = append(flags, uiImports(root, out)...)
-		flags = append(flags, kitIncludes(out)...)
 		flags = append(flags, graph.arguments("NucleusWebHost")...)
 		run(out, bin+"/swiftc", append(flags, graph.sources(t, root, "NucleusWebHost")...)...)
-		return
-	}
-	if stage == "ui-kit" {
-		buildKit(t, d, out, bin, flags, run)
 		return
 	}
 	if stage == "ui-app" {
@@ -239,7 +180,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		if e != nil {
 			t.Fatal(e)
 		}
-	}, out, d+"/stdlib/lib/swift", sys+"/c++/v1", "emscripten")
+	}, out, d+"/products/web.swift-sdk", sys+"/c++/v1", "emscripten")
 	flags = append(flags, "-load-plugin-library", out+"/libSwiftMacros.so")
 	flags = append(flags, "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", out+"/headers", "-Xcc", "-isystem", "-Xcc", sys+"/compat")
 	object := "Paint.o"
@@ -299,7 +240,6 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				}
 			}
 			app := resolveModules(t).graph.Module("FieldNotes")
-			client = append(client, kitIncludes(out)...)
 			run(out, bin+"/swiftc", append(client, "-module-name", app.Name,
 				root+"/"+app.Path+"/FieldNotes.swift", root+"/"+app.Path+"/NotebookServices.swift",
 				src+"/NotebookProvider.swift", "-o", "FieldNotes.o")...)
@@ -311,11 +251,9 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			flags = append(append(flags, "-D", "LANDSCAPE"), files...)
 			object = "Land.o"
 		} else if notes {
-			flags = append(flags, kitIncludes(out)...)
 			flags = append(flags, "-D", "WEB_APPLICATION")
 			object = "NotesHost.o"
 		} else {
-			flags = append(flags, kitIncludes(out)...)
 			view := "Controls.swift"
 			if pelagia {
 				view = "Pelagia.swift"

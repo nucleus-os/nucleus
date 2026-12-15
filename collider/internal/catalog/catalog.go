@@ -32,6 +32,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/bindings"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
+	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
@@ -61,15 +65,18 @@ func Graph() framework.Graph {
 // locally.
 func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test) }
 
-// Local includes the Windows experiments only by exact name. A wildcard
-// or a hosted plan must never require the locally licensed SDK.
+// Local includes cross-build experiments only by exact name. Wildcards
+// and hosted plans must not require their additional toolchains.
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 	}
-	for _, candidate := range windispatch.Tasks() {
+	if slices.Contains(patterns, webkitbindings.Name) && !slices.Contains(patterns, websdk.Name) {
+		tasks = append(tasks, websdk.Task())
+	}
+	for _, candidate := range append(windispatch.Tasks(), websdk.Task(), webport.Task(), webruntime.Task(), webkitbindings.Task()) {
 		if slices.Contains(patterns, candidate.Name) {
 			tasks = append(tasks, candidate)
 		}

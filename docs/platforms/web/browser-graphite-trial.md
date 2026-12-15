@@ -76,7 +76,7 @@ Two upstream issues have focused reproducers.
 
 - [JavaScriptKit 0.64.0](https://github.com/swiftwasm/JavaScriptKit/blob/0628da70ac182ec34adfa8731195c9c5a82ef83a/Sources/_CJavaScriptKit/_CJavaScriptKit.c)
   gates three callbacks on `__wasi__`. Without the
-  [private build adjustment](../../../collider/internal/webtrial/kit_test.go),
+  [private build adjustment](../../../collider/internal/webkitbindings/kit.go),
   installation of the event loop fails at `swjs_call_host_function`.
   Enable these exports on full Swift Emscripten and isolate worker sources
   that use Atomic and Mutex when Synchronization is unavailable. Never
@@ -255,7 +255,8 @@ Its Wasm retains a 2,269,793-byte name section for diagnostics.
 Both landscapes consume [one terrain shader](../../../platforms/web/trial/landscape/Terrain.sksl).
 The original is an independent drawing reference for the retained
 version. Both retained demos share scene execution, and all three pages
-share [device setup and queue completion](../../../platforms/web/trial/gpu.js).
+share [adapter selection](../../../platforms/web/trial/gpu.js) and
+[Graphite queue completion](../../../platforms/web/Runtime/graphite.js).
 
 The [comparison](../../../collider/internal/webtrial/parity_test.go)
 measures mean absolute error across RGB channels on a 0–255 scale
@@ -725,17 +726,20 @@ Run `prepare` once per fresh worktree. It verifies downloads, exports the
 pinned source, applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
 and the [Emdawn loss fix](../../../platforms/web/trial/device-loss.patch),
 acquires the native WebGPU reference and builds Skia, SkParagraph and
-the Swift SDK inputs. Compilation runs offline. The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
+the Swift SDK inputs. Compilation runs offline. The [SDK recipe](../../../collider/internal/websdk/sdk.go)
 accepts a SHA-256 verified compiler archive at `.nucleus/snapshot.tar.gz`
 or via `WEB_TRIAL_SWIFT_ARCHIVE`. Repeat from fresh inputs after changes
 to dependencies, patches or toolchain configuration.
 
 The [suite](../../../collider/internal/webtrial/suite_test.go) builds
 both Swift variants and the Linux reference. It checks the clean Git
-tree and SHA-256 of the executables, Wasm, glue, references and font
-before and after qualification. Keep outputs in `.nucleus/web-trial`.
-This checks local replay consistency. Production tasks still need keys
-for all toolchain inputs and a separate browser and adapter record.
+tree and SHA-256 of the executables, Wasm, glue, browser runtime,
+references and font before and after qualification. Keep outputs in
+`.nucleus/web-trial`. Both prepare and build export the
+[keyed browser products](web-platform-qualification.md#browser-build-products).
+Run `web-products` alone to refresh them for a diagnostic run. Rebuild
+the consumers of any changed binaries. The application links and Skia
+build remain trial stages. Record the browser and adapter separately.
 
 `qualify` runs the Linux check, GPU controls, matched canvas and hybrid
 paths, bounded animated text, both interactive fixtures and landscape

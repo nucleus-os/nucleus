@@ -14,8 +14,62 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
+
+func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
+	selectWeb := func(patterns ...string) []task.Task {
+		var selected []task.Task
+		for _, product := range Local(framework.Release, patterns) {
+			if strings.HasPrefix(product.Name, "web.") {
+				selected = append(selected, product)
+			}
+		}
+		return selected
+	}
+	if len(selectWeb("*", "web.*")) != 0 {
+		t.Fatal("wildcard selected opt-in browser toolchain")
+	}
+	kit := selectWeb(webkitbindings.Name)
+	if len(kit) != 2 || kit[0].Name != websdk.Name || kit[1].Name != webkitbindings.Name {
+		t.Fatal("bindings need only the browser SDK")
+	}
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	products := selectWeb(websdk.Name, webkitbindings.Name, webport.Name, webruntime.Name)
+	if len(products) != 4 {
+		t.Fatal("expected one task per browser product")
+	}
+	// Exercise the actual consumer keys without installing LLVM 22 on
+	// every test host. Vary the producer input and its output separately.
+	resolve := func(version string, assume plan.Assume) explain.Set {
+		products[0].Inputs = func(context.Context, *task.Env) (identity.Inputs, error) {
+			return identity.Inputs{Arguments: []string{version}}, nil
+		}
+		keys, err := plan.Keys(t.Context(), workspace, products, assume)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+	original := resolve("first", plan.EveryOutputFollowsItsKey)
+	next := resolve("next", plan.EveryOutputFollowsItsKey)
+	if names := changed(original, next); !slices.Equal(names, []string{webkitbindings.Name, websdk.Name}) {
+		t.Fatalf("changed SDK bytes reached %v", names)
+	}
+	same := resolve("next", func(producer, key, slot string) string {
+		return plan.EveryOutputFollowsItsKey(producer, original[producer].Key, slot)
+	})
+	if names := changed(original, same); !slices.Equal(names, []string{websdk.Name}) {
+		t.Fatalf("unchanged SDK bytes reached %v", names)
+	}
+}
 
 func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
 	hosted := Tasks(framework.Release)

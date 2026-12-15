@@ -43,7 +43,7 @@ func TestBrowser(t *testing.T) {
 		suite(t, root, d, src, stage)
 		return
 	case "prepare":
-		for _, part := range strings.Fields("setup port webgpu-sdk snapshot sdk sources skia ui-paragraph configure stdlib plugin macros") {
+		for _, part := range strings.Fields("web-products setup webgpu-sdk snapshot sdk sources skia ui-paragraph plugin macros") {
 			t.Log("Preparing", part)
 			runStage(t, root, d, src, part)
 		}
@@ -52,6 +52,10 @@ func TestBrowser(t *testing.T) {
 	runStage(t, root, d, src, stage)
 }
 func runStage(t *testing.T, root, d, src, stage string) {
+	if stage == "web-products" {
+		webProducts(t, root, d)
+		return
+	}
 	if stage == "linux-notebook" || stage == "linux-notebook-check" || stage == "macos-notebook" {
 		nativeNotebook(t, root, d, src, stage)
 		return
@@ -89,8 +93,6 @@ func runStage(t *testing.T, root, d, src, stage string) {
 	case "probe-find", "probe-ime-notes":
 		run(d, "/usr/bin/clang-21", src+"/find.c", "-o", "find-bar", "-lX11", "-lXtst", "-lpng")
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
-	case "port":
-		run(d+"/emdawnwebgpu_pkg", "patch", "--batch", "--fuzz=0", "-p1", "-i", src+"/device-loss.patch")
 	case "webgpu-sdk":
 		a, err := acquire.Fetch(ctx, "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip", "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a")
 		must(err)
@@ -130,10 +132,10 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
 		textNative(t, root, d, chain.Usr()+"/include", run)
-	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "web-host", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
-		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
-	case "snapshot", "configure", "stdlib":
-		snapshot(t, d, stage, run)
+	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "web-host", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
+		modules(t, root, d, stage, d+"/products/web.swift-sdk/clang/include", run)
+	case "snapshot":
+		snapshot(t, root, d, run)
 	case "runtime":
 		gen := d + "/generated/swift/Runtime"
 		must(os.MkdirAll(gen, 0755))

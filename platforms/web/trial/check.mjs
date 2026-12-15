@@ -14,6 +14,8 @@ const files = {
     ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
+    "/graphite.js": ["/runtime/graphite.js", "text/javascript"],
+    "/canvas.js": ["/runtime/canvas.js", "text/javascript"],
     "/application.js": ["/runtime/application.js", "text/javascript"],
     "/document.js": ["/runtime/document.js", "text/javascript"],
     "/services.js": ["/runtime/services.js", "text/javascript"],
@@ -236,6 +238,7 @@ async function exerciseHostLifetime() {
     // following launch to navigate to a new document on the same origin.
     await send("Page.navigate", { url: "http://127.0.0.1:8787/?startup#startup" })
     await until("started")
+    await exerciseGraphicsLifetime()
     // Exercise the real scheduler before Wasm, Swift or a GPU frame is ready.
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
         expression: `import("/application.js").then(async ({applicationLifetime, frameRequests}) => {
@@ -278,6 +281,76 @@ async function exerciseHostLifetime() {
     await until("closed")
     heldModule = undefined
     console.log("Frame coalescing, backpressure and startup cancellation passed")
+}
+// Force queue ordering and surface rejection independently of GPU timing.
+// The application replay that follows still requires the hardware adapter.
+async function exerciseGraphicsLifetime() {
+    async function exercise() {
+        const { drawInto, graphiteSession } = await import("/graphite.js")
+        const { canvasSurface } = await import("/canvas.js")
+        const fences = []
+        let polls = 0, releases = 0, destroyed = 0
+        const device = () => ({
+            queue: { onSubmittedWorkDone() {
+                const work = Promise.withResolvers()
+                fences.push(work)
+                return work.promise
+            } },
+            destroy() { ++destroyed },
+            limits: { maxTextureDimension2D: 2048 },
+        })
+        const app = {
+            _startDrawing: () => true,
+            _pollDrawing() { ++polls; return true },
+            _releaseWebImages() { ++releases },
+        }
+        const original = device()
+        const renderer = graphiteSession(app, original, {}, 2)
+        const first = renderer.fence()
+        const second = renderer.fence()
+        if (renderer.available) throw Error("Exceeded queue bound")
+        fences[1].resolve()
+        if (!await second) throw Error("Lost newer completion")
+        fences[0].resolve()
+        if (await first) throw Error("Published older completion")
+        const stale = renderer.fence()
+        await renderer.replace(original, async () => device())
+        const before = polls
+        fences[2].resolve()
+        if (await stale || polls !== before || renderer.generation !== 2 || releases !== 1)
+            throw Error("Retired work reached the replacement")
+        const acquiring = Promise.withResolvers()
+        const replacement = renderer.replace(renderer.device, () => acquiring.promise)
+        renderer.close()
+        acquiring.resolve(device())
+        if (await replacement || destroyed !== 1 || renderer.available) throw Error("Late device survived shutdown")
+
+        const element = document.createElement("canvas")
+        element.style.cssText = "width:400px;height:200px;position:absolute;visibility:hidden"
+        document.body.append(element)
+        let configured = 0
+        const texture = {}
+        element.getContext = () => ({
+            configure() { ++configured }, unconfigure() {}, getCurrentTexture: () => texture,
+        })
+        let requests = 0
+        const surface = canvasSurface(element, () => ++requests, () => {}, 320)
+        surface.connect()
+        const reject = () => surface.submit(original, target => drawInto(app, target, () => -4))
+        if (reject() !== undefined || requests !== 2 || app.target) throw Error("Invalid surface retry")
+        let failure
+        try { reject() } catch (error) { failure = error }
+        surface.detach()
+        element.remove()
+        if (!failure?.message.includes("after reconfiguration") || configured !== 2 || requests !== 2)
+            throw Error("Unbounded surface retry")
+        return true
+    }
+    const { result, exceptionDetails } = await send("Runtime.evaluate", {
+        expression: "(" + exercise + ")()", awaitPromise: true,
+    })
+    if (!result.value) throw Error(exceptionDetails?.exception?.description ?? "Graphics lifecycle failed")
+    console.log("Queue ordering, stale completion, late device retirement and bounded retry passed")
 }
 async function openApp() {
     await size(1340, 820)

@@ -1,4 +1,6 @@
-import { hardwareDevice, startGraphite, configure, complete } from "./gpu.js"
+import { hardwareDevice } from "./gpu.js"
+import { startGraphite, drawInto, complete } from "./graphite.js"
+import { configure } from "./canvas.js"
 
 const probe = location.hash.slice(1)
 const ui = !!document.querySelector("script[data-ui]")
@@ -65,6 +67,12 @@ async function start() {
     const level = single ? stages.indexOf(probe) : stages.indexOf("glass")
     if (level < 0) throw Error("Unknown stage")
     const studio = await startGraphite(ui ? "./land.mjs" : "./showcase.mjs", device, fail)
+    // This fixture recreates the Swift root on the same device after disconnect.
+    if (studio._closeUI) {
+        window.addEventListener("pagehide", event => {
+            if (!event.persisted && !studio._closeUI()) fail("Scene teardown failed")
+        })
+    }
     studio._contextBytes(128 * 1024 * 1024)
     studio._recorderBytes(64 * 1024 * 1024)
     const data = ui ? 0 : studio._malloc(40)
@@ -136,14 +144,9 @@ async function start() {
             new Int32Array(studio.HEAPU8.buffer, data + 36, 1)[0] = action
         }
         const begin = performance.now()
-        studio.target = context.getCurrentTexture()
-        try {
-            flags = ui
-                ? studio._uiFrame(w, h, single ? 0 : t, action, px, py)
-                : studio._showFrame(data, level)
-        } finally {
-            studio.target = null
-        }
+        flags = drawInto(studio, context.getCurrentTexture(), () => ui
+            ? studio._uiFrame(w, h, single ? 0 : t, action, px, py)
+            : studio._showFrame(data, level))
         if (flags < 0) throw Error("Frame failed (" + flags + ")")
         if (single) console.log("submitted", probe)
         const sent = performance.now()

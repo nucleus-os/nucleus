@@ -564,11 +564,63 @@ is scoped to its presentation opportunity. Demonstrate redraw with no
 preservation, stale completion rejection and bounded resources. Separate
 pixel correctness, queue progress and observed display behavior.
 
+## Browser build products
+
+On Linux resolve the opt-in tasks by exact name. Inspect the first
+plan, then repeat the plan after building to verify reuse.
+
+```sh
+collider plan web.swift-sdk web.javascriptkit web.emdawn web.runtime
+collider build web.swift-sdk web.javascriptkit web.emdawn web.runtime
+collider plan web.swift-sdk web.javascriptkit web.emdawn web.runtime
+```
+
+The [SDK](../../../collider/internal/websdk/sdk.go) builds the full Swift
+standard library for Emscripten under fixed sandbox paths and packages
+the resolved Clang resources. Two local builds across a formatting
+change produced the same SDK tar digest beginning `2dfb58131d61`.
+The [bindings](../../../collider/internal/webkitbindings/kit.go) consume
+the SDK tree digest and provide the matched executor, objects, modules,
+C headers, import declarations and JavaScriptKit runtime. Keep the
+WASI comparison independent. The [port](../../../collider/internal/webport/port.go)
+owns the Emdawn archive and device-loss patch.
+
+An edit to the [browser runtime](../../../collider/internal/webruntime/runtime.go)
+requires a fresh runtime export and host tests. It must leave all three
+binary inputs reusable. A changed SDK tree must reach JavaScriptKit.
+An unchanged tree after a recipe edit must leave JavaScriptKit reusable.
+Check these edges with `TestBrowserCrossBuildSelectionAndReuse` in the
+Collider catalog tests. The opt-in products require local Linux tools.
+No hosted or native configuration selects them implicitly.
+
+## Browser presentation
+
+The [Graphite session](../../../platforms/web/Runtime/graphite.js) borrows a
+target for one synchronous submission. The queue fence returns later.
+Each fence retains its device identity. A retired completion cannot poll
+the new context, return capacity to it or publish a frame. Release
+device images before draining the lost context. Destroy a replacement
+that arrives after close.
+
+The [canvas surface](../../../platforms/web/Runtime/canvas.js) owns
+configuration, scale, resize observation and canvas listeners. Detach
+before replacement. Only a failure to wrap the current texture before
+Swift input dispatch permits retry. Reconfigure on the next animation
+turn and fail on a second rejection. Keep the pending input until a
+submission succeeds. Page teardown belongs to the application.
+
+During `probe-notes`, use controlled promises and a test surface to
+force out-of-order fences, stale completion after replacement, shutdown
+during acquisition and two consecutive texture rejections. Require one
+retry. These checks exercise ordering independently of GPU timing.
+Verify actual drawing and device replacement separately with Orbit,
+Pelagia and Field Notes on the hardware adapter.
+
 ## Browser application host
 
 Run the [grouped build and checks](browser-graphite-trial.md#replay-on-linux).
 The `web-host` stage compiles [NucleusWebHost](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift)
-once after `ui-app` and `ui-kit`. Orbit, Pelagia and Field Notes link the
+once after `ui-app` using `web.javascriptkit`. Orbit, Pelagia and Field Notes link the
 same object. Their assembly supplies the text backend and renderer.
 The [runtime](../../../platforms/web/Runtime/application.js) lends a
 launch binding for the synchronous install call. Each host retains its

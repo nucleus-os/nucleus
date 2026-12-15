@@ -20,7 +20,7 @@ type trialModules struct {
 func resolveModules(t *testing.T) trialModules {
 	t.Helper()
 	// Extend only the Emscripten graph. JavaScriptKit and its executor are
-	// supplied by ui-kit, independently of native product declarations.
+	// supplied by web.javascriptkit, independently of native product declarations.
 	declared := declarations.Declared()
 	declared.Modules = append(declared.Modules,
 		framework.Module{Name: "JavaScriptKit"},

@@ -208,9 +208,11 @@ func serveApp(src, d, app, script string) http.Handler {
 		"/" + app + ".mjs":   d + "/" + app + ".mjs",
 		"/" + app + ".wasm":  d + "/" + app + ".wasm",
 	}
+	runtime := d + "/products/web.runtime"
+	files["/graphite.js"] = runtime + "/graphite.js"
+	files["/canvas.js"] = runtime + "/canvas.js"
 	if script == "orbit" {
-		runtime := src + "/../Runtime"
-		files["/runtime.mjs"] = d + "/runtime.mjs"
+		files["/runtime.mjs"] = d + "/products/web.javascriptkit/runtime.mjs"
 		files["/application.js"] = runtime + "/application.js"
 		if app == "notes" {
 			files["/document.js"] = runtime + "/document.js"
@@ -244,12 +246,17 @@ func TestAssetSnapshot(t *testing.T) {
 }
 
 func TestApplicationRuntime(t *testing.T) {
+	dir := t.TempDir()
+	check(t)(os.Mkdir(dir+"/products", 0755))
+	source, err := os.Getwd()
+	check(t)(err)
+	check(t)(os.Symlink(source+"/../../../platforms/web/Runtime", dir+"/products/web.runtime"))
 	for _, app := range []string{"orbit", "pelagia", "notes"} {
-		handler := serveApp("../../../platforms/web/trial", t.TempDir(), app, "orbit")
-		for _, path := range []string{"/application.js", "/document.js", "/services.js", "/notebook.js"} {
+		handler := serveApp("../../../platforms/web/trial", dir, app, "orbit")
+		for _, path := range []string{"/graphite.js", "/canvas.js", "/application.js", "/document.js", "/services.js", "/notebook.js"} {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
-			if app != "notes" && path != "/application.js" {
+			if app != "notes" && (path == "/document.js" || path == "/services.js" || path == "/notebook.js") {
 				if response.Code != 404 {
 					t.Fatalf("%s exposed %s", app, path)
 				}
