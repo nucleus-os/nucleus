@@ -221,6 +221,17 @@ and the independent downstream consumer passed all four shader and
 layout tests. Repeat against
 the published package when SDK publication resumes.
 
+## Post-split SDK audit
+
+Run `sdk.consumer` and `sdk.release-check` with each native role suffix.
+Both passed after SDK packaging began selecting products from each
+platform's declared roots. The isolated SwiftPM package builds the
+Nucleus application without launching it and runs the NucleusFoundation
+geometry and NucleusGPU clients. Linux also runs a client of NucleusDesktop
+and NucleusSessionProtocol that checks surface input and standalone shell
+startup without a session supervisor. Neither Linux product is exported
+on macOS. Keep the staged consumer independent of the checkout.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and

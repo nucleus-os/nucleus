@@ -24,7 +24,7 @@ func TestEachPlatformRendersItsSection(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", platform.Name, err)
 		}
-		for _, product := range Products {
+		for _, product := range Products(graph, platform.Platform) {
 			if !strings.Contains(section, `.target(name: "`+product+`"`) {
 				t.Errorf("%s section declares no %s target", platform.Name, product)
 			}

@@ -42,7 +42,7 @@ var LinuxPackages = []string{
 
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
-// swift build, and runs the GPU client. On Linux, dependency resolution
+// swift build, and runs the headless clients. On Linux, dependency resolution
 // reaches the network and the build and run are offline.
 func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
@@ -94,7 +94,7 @@ func Consumer(name, owner, slice string) task.Task {
 				return process.Command{Path: swift, Args: args, Dir: work, Env: variables, Isolated: offline && owner == role.Linux}
 			}
 			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
-			err = env.Execute(ctx, []task.Action{
+			actions := []task.Action{
 				{Name: name + ".mirror", Command: command(false, "package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)},
 				{
 					Name: name + ".resolve", After: []string{name + ".mirror"},
@@ -104,19 +104,28 @@ func Consumer(name, owner, slice string) task.Task {
 					Name: name + ".build", After: []string{name + ".resolve"}, Exclusive: true,
 					Command: command(true, append([]string{"build", "--disable-automatic-resolution", "--disable-dependency-cache"}, isolation...)...),
 				},
-				{
-					Name: name + ".run", After: []string{name + ".build"},
-					Command: command(true, append(append([]string{"run", "--skip-build"}, isolation...), "GPUConsumer")...),
-				},
-			})
-			if err != nil {
+			}
+			clients := []string{"GPUConsumer", "FoundationConsumer"}
+			if owner == role.Linux {
+				clients = append(clients, "DesktopConsumer")
+			}
+			after := name + ".build"
+			for _, client := range clients {
+				action := name + ".run." + client
+				actions = append(actions, task.Action{
+					Name: action, After: []string{after},
+					Command: command(true, append(append([]string{"run", "--skip-build"}, isolation...), client)...),
+				})
+				after = action
+			}
+			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
 			digest, err := env.Digest(slice, "package")
 			if err != nil {
 				return nil, err
 			}
-			record, err := json.Marshal(Record{Fixture: consumer, Package: digest, Ran: []string{"GPUConsumer"}})
+			record, err := json.Marshal(Record{Fixture: consumer, Package: digest, Ran: clients})
 			if err != nil {
 				return nil, fmt.Errorf("encode the fixture record: %w", err)
 			}

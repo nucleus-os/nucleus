@@ -155,10 +155,11 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 }
 
 func (platform Platform) sources(ctx context.Context, env *task.Env, graph framework.Graph) (SourcePackage, error) {
-	if err := notices.CheckSDK(env.Workspace, graph, platform.Platform, Products); err != nil {
+	products := Products(graph, platform.Platform)
+	if err := notices.CheckSDK(env.Workspace, graph, platform.Platform, products); err != nil {
 		return SourcePackage{}, err
 	}
-	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, Products, []string{"sdk-package"})
+	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, products, []string{"sdk-package"})
 }
 
 // placeBinary puts the binary in the package and writes its download: the

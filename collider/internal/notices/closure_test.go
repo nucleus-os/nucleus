@@ -1,7 +1,6 @@
 package notices_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -15,10 +14,7 @@ func TestSDKLicenses(t *testing.T) {
 	const root = "../../.."
 	graph := catalog.Graph()
 	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS} {
-		products := slices.Clone(sdk.Products)
-		if platform == framework.Linux {
-			products = append(products, "NucleusDesktop", "NucleusSessionProtocol")
-		}
+		products := sdk.Products(graph, platform)
 		if err := notices.CheckSDK(root, graph, platform, products); err != nil {
 			t.Error(err)
 		}

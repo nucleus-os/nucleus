@@ -5,7 +5,10 @@ description: Build apps and games on the Nucleus SDK (the nucleus-sdk Swift pack
 
 # Nucleus SDK
 
-The `nucleus-sdk` package publishes three products:
+The `nucleus-sdk` package exposes three cross-platform products and two
+Linux products. On Linux, use `NucleusDesktop` to own a desktop host and
+`NucleusSessionProtocol` to participate in a supervised session. An ordinary
+application imports `Nucleus`.
 
 - `Nucleus`: NucleusUI (views, controls, text, layout, events) and the app model (`App`, scenes,
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,

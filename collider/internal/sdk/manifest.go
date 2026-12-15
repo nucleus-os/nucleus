@@ -9,8 +9,17 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
-// Products are the SDK's libraries.
-var Products = []string{"Nucleus", "NucleusGPU", "NucleusFoundation"}
+// Products selects only library products among the target's build roots.
+func Products(graph framework.Graph, platform framework.Platform) []string {
+	roots := graph.Roots(platform)
+	var names []string
+	for _, product := range graph.Products {
+		if slices.Contains(roots, product.Name) {
+			names = append(names, product.Name)
+		}
+	}
+	return names
+}
 
 // closure is the declarations of the Nucleus modules roots reach on
 // platform, lowest first, and the third-party packages they import.
@@ -216,7 +225,7 @@ func quotedList(values []string) string {
 // and targets its SwiftPM evaluates, from Collider's declarations, with
 // binary as the native binary target.
 func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
-	modules, packages, err := closure(graph, platform, Products)
+	modules, packages, err := closure(graph, platform, Products(graph, platform))
 	if err != nil {
 		return "", err
 	}
@@ -236,8 +245,13 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		}
 		dependencies = append(dependencies, dependency(pkg))
 	}
-	return fmt.Sprintf("let sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
-		strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil
+	var products []string
+	for _, name := range Products(graph, platform) {
+		quoted := strconv.Quote(name)
+		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
+	}
+	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
+		strings.Join(products, ", "), strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil
 }
 
 // A Part is one platform's section of a manifest, under its os() condition.
@@ -262,11 +276,6 @@ func Manifest(parts []Part) string {
 		supported = append(supported, part.OS)
 	}
 	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
-	var products []string
-	for _, name := range Products {
-		quoted := strconv.Quote(name)
-		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
-	}
-	fmt.Fprintf(&manifest, "let package = Package(name: \"NucleusSDK\", platforms: [.macOS(\"27\")], products: [%s], dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", strings.Join(products, ", "))
+	manifest.WriteString("let package = Package(name: \"NucleusSDK\", platforms: [.macOS(\"27\")], products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")
 	return manifest.String()
 }

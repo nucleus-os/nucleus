@@ -18,7 +18,9 @@ Products:
 - `Nucleus`: NucleusUI and the app model.
 - `NucleusGPU` provides math, device interfaces, profiling and Metal 4.
   Supply your own shader library or Metal source when creating a device.
-- `NucleusFoundation`: shared low-level utilities.
+- `NucleusFoundation` provides shared low-level utilities.
+- `NucleusDesktop` exposes the Linux desktop host and window contracts.
+- `NucleusSessionProtocol` provides the Linux desktop session channels.
 
 Every target that imports a product needs `.interoperabilityMode(.Cxx)`, and the package needs
 `cxxLanguageStandard: .cxx20`. One package serves both platforms, each built with its stock
