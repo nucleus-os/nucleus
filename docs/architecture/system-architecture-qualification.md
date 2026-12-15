@@ -284,11 +284,81 @@ isolated a second failure. The compiler emitted a nonisolated destructor
 on the collection insertion preview derived from a main-actor view.
 The preview belongs entirely to NucleusUI. Keep it internal.
 
-The application suite now imports NucleusApp normally. All 13 tests
-passed on both hosts. Linux ran 752 UI tests and the Mac reused its UI
-result. Both API and ABI digests on each host matched the staged
-descriptors byte for byte. Require the separate cross-compiler run
-before claiming reuse of the declared libraries.
+The application suite imports NucleusApp normally. Xcode 27.3
+(Swift 6.4.4) compiled 15 package interfaces from Xcode 27.2
+(Swift 6.4.2) and reused all 17 declared libraries in
+`20261215T070801.480Z-1947456457`. Only the test harness compiled
+from Swift source. Repeat the
+[Mac package interface checks](../collider/collider-build-qualification.md#mac-package-interfaces)
+in a second checkout. All 13 application tests passed in each probe.
+
+- Changing a test name compiled only the harness in
+  `20261215T070848.032Z-3323077320`.
+- Reordering the finite coordinate checks in Point compiled only
+  Geometry and the harness in `20261215T070908.096Z-1825983484`.
+- Adding a package property to Point also recompiled TextMetrics,
+  Layers, Typography, TextEditing, UI and App in
+  `20261215T070928.338Z-154444366`.
+
+### Native release comparison
+
+Use the same workstation, Swift 6.4.3, release optimization and normal
+desktop load. Run `benchmark.core.linux-x86_64` and
+`benchmark.linux.linux-x86_64` without another local build. Export
+`results` and compare matching workloads by seed, input size, iterations,
+semantic checksum and structural metrics before comparing elapsed time.
+A cached hosted measurement can establish correctness but cannot supply
+a matched workstation timing.
+
+The last buildable SwiftPM control before the framework cutover was
+`6ad40055`. The later `b41c117f` checkout could not build Collider because
+its framework declarations were missing. Replayed the control in
+`20261215T070048.485Z-2534213144` and `20261215T070156.108Z-2078747503`.
+The same workstation ran `790167c6` with normal release settings in
+`20261215T070247.871Z-1225204544` and a disposable shipping configuration
+in `20261215T070323.432Z-3647775581`. The latter applied
+`-allow-non-resilient-access -package-cmo` to first-party Swift code
+and keyed compiles on loaded binary modules. This measures the flags
+before introducing the shipping product. Keep them out of development
+release builds. All 15 shared workloads agreed on semantic checksums.
+Each column shows the median of three samples in milliseconds.
+
+| Workload | SwiftPM | Resilient | Package optimization |
+| --- | ---: | ---: | ---: |
+| flat-retained-1000 | 7.708 | 11.495 | 11.784 |
+| flat-retained-10000 | 112.710 | 140.348 | 139.610 |
+| deep-localized-dirty-4096 | 1873.366 | 4243.671 | 4233.201 |
+| multiline-local-edits-2000 | 10.175 | 12.061 | 12.021 |
+| virtualized-list-grid-10000 | 1859.801 | 1771.067 | 1742.245 |
+| image-coalescing-cache-expiry-cancellation | 0.664 | 0.422 | 0.287 |
+| observation-coalescing-1000 | 0.103 | 0.187 | 0.102 |
+| transaction-apply-snapshot-10000 | 11.446 | 14.505 | 14.488 |
+| sparse-transaction-validation-10000 | 7.791 | 7.847 | 7.852 |
+| animation-completion-batch-1000 | 1.036 | 1.657 | 1.327 |
+| damage-region-simplification-256 | 14.697 | 3.548 | 3.578 |
+| at-spi-initial-clean-one-node-10000 | 38.998 | 44.818 | 45.175 |
+| cross-thread-wake-coalescing-10000 | 2.058 | 2.106 | 1.891 |
+| readiness-backlog-256-budget-32 | 1.439 | 1.466 | 1.520 |
+| token-replacement-cancellation-4096 | 9.947 | 8.609 | 12.959 |
+
+The transaction and animation metrics estimate copied bytes from record
+strides. They grew from 4,992,000 to 6,480,000 and from 160,000 to 544,000
+respectively. The intervening render model changed layer properties,
+spring motion and interrupted animation storage. Separate layout changes
+from execution time when investigating those costs. This comparison
+spans functional changes as well as the build migration. Only the two
+rightmost columns isolate compiler settings.
+
+The deep hierarchy spent 3,557 ms in setup against 1,345 ms in the
+control. Dirty publication itself took 4.58 ms against 4.74 ms.
+Skipping ancestor searches with no appearance overrides brought setup
+to 1,544 ms in `20261215T070530.155Z-1614622412`. Passing the root
+already reached by mutation tracking to text input brought setup to
+879 ms and the whole workload to 1,560 ms in
+`20261215T070700.713Z-3410477573`. Both probes used package optimization.
+The ordinary release build confirmed 881 ms setup, 4.47 ms dirty
+publication and 1,566 ms total in `20261215T071237.011Z-980397568`.
+Retain the structural checks. Evaluate timing through benchmarks.
 
 ### Product interfaces
 

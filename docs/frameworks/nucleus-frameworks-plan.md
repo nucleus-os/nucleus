@@ -231,39 +231,21 @@ Verify that a shared application needs no conditional imports.
 - **Package optimization in the shipping build.** The SDK's shipping
   build, which Phase 7 produces, adds `-allow-non-resilient-access` and
   `-package-cmo`, and its compiles key on the binary modules they import.
-  The release configuration that tests, editors, and CI build in does not:
-  its keys consume interfaces, so a body-only edit rebuilds only its
-  framework and frameworks cross compilers. The release benchmarks measure
-  both builds.
-- **Frameworks across compilers.** A macOS host whose Xcode differs from
-  the declared one reuses the declared frameworks instead of rebuilding
-  them. This holds on Apple platforms only, where the Swift runtime ships
-  with the OS and is ABI-stable across compiler versions. A Linux toolchain
-  ships its own runtime, which is not, and the Linux role also pins the
-  system headers frameworks compile against; a Linux host matches the
-  declared role with the declared Swift release, from swiftly or swift.org,
-  and the declared packages, and a Linux host that differs builds locally.
-  Each framework product splits in two: its library, headers, and
-  interfaces, keyed by the declared toolchain and fetched from CI; and the
-  binary module this host compiles from the `.package.swiftinterface` with
-  its own compiler, with the Clang modules it rebuilds from the headers,
-  keyed by this host's toolchain and the interface's digest and kept in the
-  account cache. Clients compile against the local module and link the
-  declared library, which library evolution keeps ABI-compatible. A
-  framework whose interface does not compile under this host's compiler
-  builds locally as before, and the plan names the framework and the
-  failure. The same path is what Phase 7's binary SDK gives clients on a
-  newer Xcode, so this host exercises it on every build.
-- **Local edits under a newer compiler.** On macOS, a framework the
-  developer edits has no declared product, so it builds from source with
-  this host's toolchain, as `--debug` builds do. The frameworks that import it keep
-  their declared keys as long as its interface does: every key consumes the
-  interfaces of what it imports, never a binary module compiled on this
-  host, so a body-only edit leaves them fetched and only an interface change
-  rebuilds them. Their declared libraries call into the edited framework's
-  local build through library evolution's stable ABI. A Linux host that
-  matches the declared role already behaves this way, compiling with the
-  declared toolchain itself.
+  Keep ordinary release builds keyed on package interfaces. The
+  [native release comparison](../architecture/system-architecture-qualification.md#native-release-comparison)
+  exercises both configurations before Phase 7.
+- **Frameworks across compilers.** On macOS, a newer Xcode reuses
+  attested release libraries and compiles their package interfaces in
+  dependency order. Cache host modules with their interface sources.
+  Use source builds for testable imports and debug builds, and when
+  the declared product is missing or the host cannot load its interface.
+  Keep Linux builds tied to the matching Swift runtime and system headers.
+- **Local edits under a newer compiler.** A source edit builds the
+  changed framework locally. Its importers depend on the package
+  interface contract, ignoring only compiler build and patch metadata.
+  The [cross-compiler probes](../architecture/system-architecture-qualification.md#package-interface-reload)
+  passed for a test change, a body change and a package declaration
+  change under Xcode 27.3 with Xcode 27.2 libraries.
 
 Gate: an intentional ABI break in a public framework fails the release check
 naming the declaration, and passes once recorded; the release benchmarks

@@ -654,6 +654,10 @@ import Testing
         _ = field.handleEvent(typing("c"))
         #expect(adapter.stateChanges >= 1)
 
+        let beforeScroll = adapter.stateChanges
+        window.contentView?.boundsOrigin = Point(x: 0, y: 4)
+        #expect(adapter.stateChanges > beforeScroll)
+
         #expect(window.makeFirstResponder(nil))
         #expect(adapter.deactivations == 1)
     }

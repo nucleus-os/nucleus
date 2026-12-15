@@ -12,7 +12,24 @@ open class View: Responder, Accessible, ~Sendable {
     var attachmentGeneration: UInt64 = 0
     package let semanticLayerKind: NucleusLayers.LayerKind
     package var semanticBackdropMaterial: BackdropMaterial
-    package weak var parentView: View?
+    package weak var parentView: View? {
+        didSet { updateAppearanceInheritance() }
+    }
+
+    // A false value proves that both lookups can go straight to the
+    // environment. Losing a weak parent can leave a conservative true.
+    private(set) var hasAppearanceOverrides = false
+
+    private func updateAppearanceInheritance() {
+        let active =
+            appearance != nil || palette != nil || parentView?.hasAppearanceOverrides == true
+        guard active != hasAppearanceOverrides else { return }
+        hasAppearanceOverrides = active
+        for child in childViews {
+            child.updateAppearanceInheritance()
+        }
+    }
+
     enum ChildSlot { case ordinary, arranged, document }
     var childSlot: ChildSlot = .ordinary
     package weak var parentWindow: Window?
@@ -69,12 +86,14 @@ open class View: Responder, Accessible, ~Sendable {
     public var appearance: Appearance? {
         didSet {
             guard appearance != oldValue else { return }
+            updateAppearanceInheritance()
             notifyEffectiveAppearanceChanged()
         }
     }
     public var palette: Palette? {
         didSet {
             guard palette != oldValue else { return }
+            updateAppearanceInheritance()
             notifyEffectiveAppearanceChanged()
         }
     }
@@ -557,12 +576,13 @@ open class View: Responder, Accessible, ~Sendable {
             || domain == .transform
             || domain == .structure
         {
-            invalidateActiveTextInputGeometry()
+            // The dirty walk already reached the root, the only view attached to a window.
+            invalidateActiveTextInputGeometry(in: branch.parentWindow)
         }
         return generation
     }
 
-    private func invalidateActiveTextInputGeometry() {
+    private func invalidateActiveTextInputGeometry(in window: Window?) {
         guard let window,
             let activeClient = window.textInputContext.activeClient,
             let activeView = activeClient as? View,

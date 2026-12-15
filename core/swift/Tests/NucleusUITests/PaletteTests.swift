@@ -120,6 +120,38 @@ import Testing
         #expect(bar.backgroundColor == Palette.dark.surfaceVariant)
     }
 
+    @Test func overrideChangesReachExistingAndReparentedDescendants() {
+        let root = View()
+        let group = View()
+        let leaf = View()
+        group.addSubview(leaf)
+        let originalAppearance = leaf.effectiveAppearance
+        let originalPalette = leaf.effectivePalette
+        root.addSubview(group)
+        let alternate: Appearance = originalAppearance == .dark ? .light : .dark
+        root.appearance = alternate
+        #expect(leaf.effectiveAppearance == alternate)
+
+        var custom = originalPalette
+        custom.primary = Color(0.5, 0, 0, 1)
+        group.palette = custom
+        root.appearance = nil
+        #expect(leaf.effectiveAppearance == originalAppearance)
+        #expect(leaf.effectivePalette == custom)
+        group.palette = nil
+        #expect(leaf.effectivePalette == originalPalette)
+
+        root.palette = custom
+        #expect(leaf.effectivePalette == custom)
+        let other = View()
+        other.addSubview(group)
+        #expect(leaf.effectivePalette == originalPalette)
+        other.appearance = alternate
+        #expect(leaf.effectiveAppearance == alternate)
+        group.removeFromSuperview()
+        #expect(leaf.effectiveAppearance == originalAppearance)
+    }
+
     @Test func aViewInheritsThePaletteFromItsAncestors() {
         let root = View()
         let child = View()
