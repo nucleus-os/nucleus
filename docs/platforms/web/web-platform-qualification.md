@@ -577,7 +577,8 @@ and `collider build framework.FieldNotes.release.macos-arm64` on macOS.
 The Linux virtual compositor check is
 `collider test gpu-drm.linux-x86_64 --filter gpuDRM_fieldNotesPresentsItsCover`.
 Select the qualified DRM node. Check the orange sun at 1.5× and a clean
-exit. Native compilation alone does not establish runtime parity.
+exit. The Linux check passed. The same source built on macOS arm64.
+Native compilation alone does not establish runtime parity.
 
 Follow the [browser recipe](browser-graphite-trial.md#replay-on-linux).
 Install Ubuntu's `fonts-dejavu-core` for the digest-checked fallback.
@@ -601,13 +602,25 @@ once per live handle and device. The [document adapter](../../../platforms/web/t
 uses the real input as its accessible editor. The Swift semantic tree
 owns identity and actions. Keep secure fields out of this limited projection.
 
+Run `probe-orca-notes` separately with Orca, AT-SPI and dbus-run-session
+installed. It starts a private session bus inside the isolated X display
+and requests Chrome's renderer accessibility tree. No user profile,
+desktop bus or audio device enters the test. Inspect
+`.nucleus/web-trial/probe-orca-notes/speech.log` for the synthetic input.
+Orca 51.0 with AT-SPI 2.62 and Linux Chrome 159.0.8154.58 announced
+“Observation” and “entry” on focus, “Add note” and “button” on Tab,
+then “Observation” and “entry” on Shift+Tab. Each focus transition
+produced one control name. Orca also read back the edited text.
+This checks Orca's speech output before audio synthesis. Human review
+of navigation, audio, live updates and editing remains open.
+
 On wasm32 the old caret query compiled to an unconditional trap because
 `Int(UInt32.max)` overflows. Clamping directly to UInt32 restored text
 editing. Roboto alone lacked Arabic and supplementary glyphs. Embedded
 DejaVu Sans rendered the mixed Arabic and numeric row and the moon glyph.
 The original wave emoji remains outside this font set. Test late fonts,
 relayout, selection direction, mobile keyboards, secure input, virtual
-children and real assistive technology before claiming equivalence.
+children and assistive navigation beyond these controls before claiming equivalence.
 The current fixture keeps notes in memory and does not qualify persistent
 storage, permission denial, remote operations or multiple regions.
 

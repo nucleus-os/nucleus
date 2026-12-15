@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,7 +79,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		if strings.HasSuffix(stage, "-land") {
 			app = "/land"
 		}
-		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || stage == "probe-notes" {
+		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || strings.HasSuffix(stage, "-notes") {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
 			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs")
 		}
@@ -90,6 +91,14 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		}
 		if stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
+		}
+		// Orca, the accessibility bus and Chrome share a disposable session.
+		// No host bus, sound devices or user preferences enter this namespace.
+		if stage == "probe-orca-notes" {
+			args = append(args, "--ro-bind-data", "0", "/etc/passwd",
+				"--tmpfs", "/sys/kernel/security", "--dir", "/var/lib/dbus",
+				"--perms", "0700", "--dir", "/run/trial",
+				"--setenv", "XDG_RUNTIME_DIR", "/run/trial")
 		}
 		if strings.HasPrefix(stage, "probe-wayland-") {
 			display := os.Getenv("WAYLAND_DISPLAY")
@@ -114,8 +123,15 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		} else {
 			args = append(args, "--")
 		}
+		if stage == "probe-orca-notes" {
+			args = append(args, "dbus-run-session", "--")
+		}
 		args = append(args, "/node", "/trial/check.mjs", stage, string(model[1]))
 		cmd := exec.CommandContext(timeout, "bwrap", args...)
+		if stage == "probe-orca-notes" {
+			// The private bus resolves its UID. Give it only the test account.
+			cmd.Stdin = strings.NewReader(fmt.Sprintf("trial:x:%d:%d::/tmp:/bin/false\n", os.Getuid(), os.Getgid()))
+		}
 		cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

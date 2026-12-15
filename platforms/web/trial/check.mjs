@@ -29,12 +29,13 @@ server.listen(8787, "127.0.0.1")
 const mode = process.argv[2]
 const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
+const orca = mode === "probe-orca-notes"
 const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default" || mode === "probe-find"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
-    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance)-/, "")
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca)-/, "")
 const args = normal
     ? []
     : [
@@ -46,6 +47,28 @@ const args = normal
           "--disable-vulkan-surface",
       ]
 const installed = process.argv[2] !== "view-vulkan"
+let reader
+if (orca) {
+    execFileSync("dbus-uuidgen", ["--ensure"])
+    reader = spawn("orca", ["--debug-file=/tmp/orca.log"], { stdio: "inherit" })
+    await waitForSpeech(lines => lines.some(line => line.includes("Screen reader on")))
+}
+async function waitForSpeech(matches) {
+    for (let attempt = 0; attempt < 100; ++attempt) {
+        await wait(100)
+        if (reader.exitCode !== null) throw Error("Orca exited")
+        try {
+            const lines = readFileSync("/tmp/orca.log", "utf8").split("\n")
+                .filter(line => line.includes("SPEECH OUTPUT:"))
+            const found = matches(lines)
+            if (found || attempt === 99) writeFileSync("/capture/speech.log", lines.join("\n"))
+            if (found) return lines
+        } catch (error) {
+            if (error.code !== "ENOENT") throw error
+        }
+    }
+    throw Error("Expected Orca speech missing")
+}
 const chrome = spawn(
     installed ? "/chrome/chrome" : "/browser/chrome-headless-shell",
     [
@@ -60,6 +83,7 @@ const chrome = spawn(
             : probe && mode !== "probe-headless"
               ? ["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check"]
               : ["--headless"]),
+        ...(orca ? ["--force-renderer-accessibility", "--password-store=basic"] : []),
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-background-networking",
@@ -142,6 +166,7 @@ try {
     else await openApp()
 } finally {
     chrome.kill()
+    reader?.kill()
     server.close()
 }
 async function openApp() {
@@ -266,6 +291,22 @@ async function exerciseNotes() {
     async function shortcut(code, key, windowsVirtualKeyCode, modifiers = 0) {
         for (const type of ["keyDown", "keyUp"])
             await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers })
+    }
+    if (orca) {
+        // Orca emits the control name, role and mode as separate utterances.
+        const announcement = async (after, name, role) => {
+            const spoken = (lines, text) => lines.slice(after)
+                .filter(line => line.includes("SPEECH OUTPUT: '" + text + "'"))
+            const lines = await waitForSpeech(lines => spoken(lines, name).length && spoken(lines, role).length)
+            if (spoken(lines, name).length !== 1) throw Error("Duplicate announcement for " + name)
+            return lines.length
+        }
+        const entry = await announcement(0, "Observation", "entry")
+        await shortcut("Tab", "Tab", 9)
+        const button = await announcement(entry, "Add note", "button")
+        await shortcut("Tab", "Tab", 9, 8)
+        if (!(await state()).active) throw Error("Tab did not return to the editor")
+        await announcement(button, "Observation", "entry")
     }
     await shortcut("KeyZ", "z", 90, 2)
     if ((await state()).text !== "") throw Error("Undo failed")
