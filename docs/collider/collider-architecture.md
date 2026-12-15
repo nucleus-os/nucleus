@@ -370,6 +370,13 @@ needs one observed time, the Rekor v1 entry's own or an authority's
 timestamp, so signing moves to Rekor v2, whose entries carry no time, when
 Sigstore's configuration does, with no change to readers.
 
+When Rekor v1 reports that an entry already exists, retrieve it by
+UUID from the configured log. Give that read the same five-minute
+limit as submission, subject to the caller's earlier deadline. The
+Rekor transport owns up to eight retries with exponential backoff for
+transient failures. Retry the read without resubmitting the statement.
+A recovered entry must pass the same bundle verification as a new one.
+
 ## Local storage
 
 The account cache is shared by every checkout of the user: on macOS under

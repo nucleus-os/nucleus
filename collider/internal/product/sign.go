@@ -15,9 +15,12 @@ import (
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
+	"github.com/sigstore/rekor/pkg/client"
+	"github.com/sigstore/rekor/pkg/generated/client/entries"
 	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/sign"
+	"github.com/sigstore/sigstore-go/pkg/util"
 	"google.golang.org/protobuf/encoding/protojson"
 	"oras.land/oras-go/v2/registry/remote"
 )
@@ -102,6 +105,35 @@ const (
 	signingTimeout = 5 * time.Minute
 )
 
+// Rekor v1 can report a conflict after accepting an earlier attempt.
+// sigstore-go applies RekorOptions.Timeout to creation but leaves the
+// follow-up GET at the generated client's 30s default. Give that read
+// the same retry budget. The transport owns backoff for both operations.
+type rekorV1Client struct {
+	sign.RekorClient
+}
+
+func (c rekorV1Client) GetLogEntryByUUIDContext(ctx context.Context, params *entries.GetLogEntryByUUIDParams, opts ...entries.ClientOption) (*entries.GetLogEntryByUUIDOK, error) {
+	params.SetTimeout(signingTimeout)
+	return c.RekorClient.GetLogEntryByUUIDContext(ctx, params, opts...)
+}
+
+func transparencyLog(service root.Service) (*sign.Rekor, error) {
+	options := &sign.RekorOptions{
+		BaseURL: service.URL, Version: service.MajorAPIVersion,
+		Timeout: signingTimeout, Retries: signingRetries,
+	}
+	if options.Version == 1 {
+		log, err := client.GetRekorClient(service.URL,
+			client.WithUserAgent(util.ConstructUserAgent()), client.WithRetryCount(signingRetries))
+		if err != nil {
+			return nil, fmt.Errorf("configure Rekor: %w", err)
+		}
+		options.Client = rekorV1Client{log.Entries}
+	}
+	return sign.NewRekor(options), nil
+}
+
 // Prove only sees manifests whose own prerequisites have settled. Batch
 // their signatures without making tag visibility depend on another
 // product's referrer or changing any deterministic manifest digest.
@@ -141,9 +173,11 @@ func (signer *Signer) sign(ctx context.Context, repository *remote.Repository, s
 		}))
 	}
 	for _, service := range signer.rekor {
-		options.TransparencyLogs = append(options.TransparencyLogs, sign.NewRekor(&sign.RekorOptions{
-			BaseURL: service.URL, Timeout: signingTimeout, Retries: signingRetries, Version: service.MajorAPIVersion,
-		}))
+		log, err := transparencyLog(service)
+		if err != nil {
+			return stagedProof{}, err
+		}
+		options.TransparencyLogs = append(options.TransparencyLogs, log)
 	}
 	signed, err := sign.Bundle(&sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"}, keypair, options)
 	if err != nil {
