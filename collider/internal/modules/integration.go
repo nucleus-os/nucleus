@@ -3,6 +3,7 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var integrationModules = []Module{
+	{Name: "FieldNotes", Kind: Executable, Client: true, Path: "integration-tests/web-application", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux, MacOS}},
 	{Name: "GPUViewportTests", Kind: TestSuite, Path: "integration-tests/gpu/Tests/GPUViewportTests", Imports: Imports("NucleusGPU", "NucleusGraphics", "NucleusRendering", "RenderModel", "Renderer", "RendererMetal", "RendererMetalTestSupport", "NucleusMetal", "MacPresentation"), Cxx: true, Platforms: []Platform{MacOS}},
 	{Name: "LinuxHostFixtureApp", Kind: Executable, Path: "integration-tests/window-client-conformance/Fixtures/LinuxHostFixtureApp", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux}},
 	{Name: "WindowClientReleaseFixture", Kind: Executable, Path: "integration-tests/window-client-conformance/Fixtures/WindowClientReleaseFixture", Imports: Imports("NucleusWindowClientHost", "WindowClientRender", "NucleusWindowClientWayland", "NucleusWindowClientContracts", "RendererVulkan", "Vulkan", "WaylandClientC", "WaylandClientDispatch"), Cxx: true, Platforms: []Platform{Linux}},
