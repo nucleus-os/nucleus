@@ -480,8 +480,9 @@ The [Web Phase 4 trial](browser-graphite-trial.md#web-phase-4-qualification)
 passed native offscreen WebGPU, direct Swift and Graphite controls,
 the full portable frame stream and recovery with pending work.
 The returning application kept one Swift scene through device loss and
-canvas replacement. Require the [normal settings replay](browser-graphite-trial.md#normal-browser-acceptance)
-after the landscape pause mismatch. Keep the zero-WASI gate open until the
+canvas replacement. The [normal settings replay](browser-graphite-trial.md#normal-browser-acceptance)
+passed on Wayland. Repeat it on browser or renderer changes and retain
+the failed images on any pause mismatch. Keep the zero-WASI gate open until the
 generated glue and the entire portable suite pass the import audit.
 Repeat the [attachment pressure trials](browser-graphite-trial.md#reducing-attachment-pressure)
 on resize in both directions. Compare moving and static samples with

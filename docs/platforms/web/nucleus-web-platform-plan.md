@@ -4,9 +4,9 @@ Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
 Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
-Phase 4 is active after system Phase 6. The [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
-passed offscreen and on the virtual display. [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance)
-remains open.
+Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
+and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
+Phase 5 is next.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -188,8 +188,9 @@ ran the returning Swift application in one Emscripten module. Keep
 Graphite for ordered paint and browser WebGPU for independent passes.
 Use the split-module control for bounded value transfer. The full frame
 stream matched native raster within one channel level. Device replacement
-preserved the scene and its pixels on the virtual display. Resolve the
-Wayland pause difference before closing the gate. Require unmodified
+preserved the scene and its pixels on the virtual display. Both applications
+passed in Chrome on Wayland with normal graphics settings. The landscape
+pause comparison passed twice after one unexplained mismatch. Require unmodified
 toolchain inputs or supported upstream fixes for the Swift importer,
 JavaScriptKit, Skia and Emdawn before production adoption. Audit generated
 host imports separately from removal of the Swift WASI SDK.

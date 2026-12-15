@@ -5,8 +5,8 @@ Use a Nucleus-owned device, queue and frame plan. Keep Graphite for complex
 paint and compose shared textures with a bounded WebGPU pass where a
 separate pass earns its cost. Permit a whole ordered group to draw directly
 to the current canvas texture. The [Web Phase 4 gate](nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing)
-remains open. This experiment selects a direction for review and changes
-no product dependency.
+passed for this drawing architecture. The trial changes no product
+dependency.
 
 ## Web Phase 4 qualification
 
@@ -157,17 +157,27 @@ The hidden Wayland adapter check passed after omitting the new-window
 option entirely. Chrome rejected it even when set to false. Orbit
 passed on the visible Wayland desktop with ANGLE OpenGL, hardware
 WebGPU, Vulkan/GL interop, and the browser's Vulkan compositor and
-Graphite disabled. The landscape reported selection 3 for both
-paused frames, but the two screenshots differed. The original driver
-discarded the failed pair. The same Wasm and glue passed on Xvfb.
-Never substitute that result for Wayland acceptance.
+Graphite disabled. The first landscape check reported selection 3 for
+both paused frames but the screenshots differed. The original driver
+discarded that pair, so the cause remains unknown.
 
-Repeat `probe-wayland-land` on the coordinated desktop. Inspect the
-pause input log and compare `paused.png` with `still.png` under the
-stage's capture directory. Distinguish fresh input and changing counters
-from changed terrain before altering the comparison. Require stable
-pause, scene switch and narrow resize, then repeat the grouped check.
-The earlier successful Wayland run remains historical evidence.
+On the same desktop, both the focused landscape replay and the rebuilt
+`qualify-wayland` suite passed in Chrome 159.0.8154.58 on the RTX 4090.
+Each pair of 1340 × 820 paused captures matched byte for byte with zero
+changed pixels. Neither interval logged pointer movement, pointer exit,
+resize or visibility changes. Both runs switched to Tide and retained
+selection 7 through the 390 × 1110 resize. Orbit passed in the grouped
+run. The application Wasm hashes were unchanged. No new kernel Xid
+appeared.
+
+Keep exact PNG equality. Reopen acceptance on any recurrence. The driver
+now saves both failed captures. Compare `paused.png` with `still.png`
+under the stage's capture directory and inspect the pause input log.
+Selection tracks scene, playback and glass state. A pointer event can
+request a fresh frame and update the displayed counters while terrain
+time stays frozen. Locate the changed pixels before attributing a failure
+to animation. Repeat `probe-wayland-land` and the grouped check on the
+coordinated desktop.
 
 ## Landscape in NucleusUI
 
@@ -226,8 +236,9 @@ normal GPU settings and checks pause, palette change and resize.
 
 The original Chrome 159.0.8154.58 comparison passed on the RTX 4090
 with both ANGLE Vulkan and native Wayland ANGLE OpenGL. The
-[Phase 4 replay](#normal-browser-acceptance) failed the Wayland pause
-check. No new kernel Xid appeared. The original fault remains open.
+[Phase 4 replay](#normal-browser-acceptance) passed both Wayland probes
+after one pause mismatch. No new kernel Xid appeared. The original GPU
+fault remains open.
 The Web Phase 4 rebuild produced the following byte counts with
 `gzip -9nc`. Each row is independently linked. These sizes exclude
 the page shell and shared handwritten adapter.

@@ -169,9 +169,9 @@ owning contracts change. Keep the native desktop sequence above.
    [returning application](platforms/web/web-platform-qualification.md#returning-application),
    document lifecycle and [binding checks](platforms/web/web-platform-qualification.md#browser-bindings)
    through system Phases 7–11.
-4. Web Phase 4 is active. Preserve the [frame and recovery checks](platforms/web/browser-graphite-trial.md#web-phase-4-qualification)
-   and finish [normal browser acceptance](platforms/web/browser-graphite-trial.md#normal-browser-acceptance)
-   before qualifying an application in Web Phase 5. This track can proceed
+4. Web Phase 4 passed the [frame and recovery checks](platforms/web/browser-graphite-trial.md#web-phase-4-qualification)
+   and [normal browser acceptance](platforms/web/browser-graphite-trial.md#normal-browser-acceptance).
+   Qualify a complete application in Web Phase 5. This track can proceed
    alongside the remaining system work. It has no dependency on the
    native platform reach, NitroUI, engine or desktop scheduling milestones.
 5. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
