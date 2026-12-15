@@ -282,6 +282,6 @@ jobs:
       - name: Resolve the public tag and exercise external clients
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-          # The five native samples awaiting the first binary SDK.
-          NUCLEUS_SAMPLES_REVISION: ae74399769ef3b1fab6d5d187a1add528d76c468
+          # Reviewed native samples pinned to the first binary SDK.
+          NUCLEUS_SAMPLES_REVISION: 7f1eba9997297cb0916a0a8248d907324889888a
         run: tools/collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture
