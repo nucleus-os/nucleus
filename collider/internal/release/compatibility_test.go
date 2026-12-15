@@ -28,17 +28,18 @@ func TestCompatibility(t *testing.T) {
 		}
 		bin, owner = chain.Bin, role.Linux
 	case "darwin":
-		path, err := exec.CommandContext(t.Context(), "/usr/bin/xcrun", "--find", "swiftc").Output()
-		if err != nil {
-			t.Skip(err)
-		}
-		bin, owner = filepath.Dir(strings.TrimSpace(string(path))), role.MacOS
+		owner = role.MacOS
 	default:
 		t.Skip("native SDK role required")
 	}
 	dir := t.TempDir()
 	run := func(tool string, args ...string) (string, error) {
-		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, tool), args...)
+		path := filepath.Join(bin, tool)
+		if owner == role.MacOS {
+			path = "/usr/bin/xcrun"
+			args = append([]string{"--sdk", "macosx", tool}, args...)
+		}
+		cmd := exec.CommandContext(t.Context(), path, args...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		return string(out), err
