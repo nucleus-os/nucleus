@@ -1,8 +1,8 @@
 # NitroUI SDK plan
 
 Status: active. Phase 1 follows Phase 9 of the
-[NitroUI platform plan](nitro-ui-platform-plan.md) and the Linux SDK of
-Phase 7 of the [Swift SDK distribution plan](../../distribution/swift-sdk-distribution-plan.md).
+[NitroUI platform plan](nitro-ui-platform-plan.md) and the
+[Linux SDK](../../distribution/swift-sdk-distribution.md#linux-sdk) delivered in 0.8.0.
 Phases 2 through 4 follow it in order and publish the platform with a sample.
 Phase 5, WebGPU, Phase 6, Web Audio through `nitro-audio-api`, Phase 7,
 three.js and React Three Fiber, and Phase 8, `nitro-mmkv`, follow Phase 4 in

@@ -1,6 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution plan](../../distribution/swift-sdk-distribution-plan.md) owns external consumption.
+Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution](../../distribution/swift-sdk-distribution.md) owns external consumption.
 
 ## Invariant
 
@@ -388,7 +388,7 @@ Gate:
 
 ## Phase 6 — Consume Nucleus from an external package
 
-Status: superseded by [Swift SDK distribution](../../distribution/swift-sdk-distribution-plan.md).
+Status: superseded by [Swift SDK distribution](../../distribution/swift-sdk-distribution.md).
 External packages consume a generated, published SDK package rather than this
 checkout. A local binary target cannot carry the native libraries here:
 SwiftPM refuses to resolve a manifest whose binary artifact is missing.

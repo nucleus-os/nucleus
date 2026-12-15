@@ -15,7 +15,8 @@ composition across resize and IBus Unicode entry. The
 [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
 restores submitted rows across Chrome restarts. The native provider
 passed on Linux and macOS. [Browser host integration](#browser-host-integration)
-established five self-contained static sites. Phase 6 still requires frameworks Phase 7.
+established five self-contained static sites. Native SDK 0.8.0 satisfies
+the publication prerequisite for Phase 6.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -347,7 +348,7 @@ for each supported configuration before claiming support.
 
 ## Phase 6 — Deliver the Web SDK
 
-After Phase 5 and [frameworks Phase 7](../../frameworks/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it),
+After Phase 5 and [native SDK delivery](../../collider/collider-build-qualification.md#native-sdk-delivery),
 publish a separately qualified Web slice from the reviewed public sources.
 Keep the SwiftPM product `Nucleus`. Select target dependencies without
 resolving native system packages, dynamic libraries or desktop tools.

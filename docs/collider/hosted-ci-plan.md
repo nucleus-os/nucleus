@@ -42,7 +42,7 @@ dedicated builder state. Hardware qualification remains developer-run.
 ## Phase 8 — Check unchanged sweeps
 
 Superseded by Collider Phase 8. Its unchanged and leaf-change sweeps remain
-required. Framework caching belongs to the [frameworks plan](../frameworks/nucleus-frameworks-plan.md).
+required. Framework caching follows the [native framework architecture](../frameworks/native-framework-architecture.md).
 
 ## Phase 9: Qualify Hardware by Hand
 

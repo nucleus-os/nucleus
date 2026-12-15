@@ -7,7 +7,7 @@ which supply text input. Phase 4 follows Phase 2 of the
 [NucleusUI desktop foundations plan](../ui/nucleus-ui-desktop-foundations-plan.md),
 and Phase 5 follows its Phases 4 and 5. Phase 10 is complete: React Native left
 the repository ahead of the other phases, with the
-[Nucleus frameworks plan](../nucleus-frameworks-plan.md)'s cutover.
+[native framework](../native-framework-architecture.md) cutover.
 
 This plan superseded the React Native platform and its plans, which were
 deleted with its code. The [NitroUI SDK plan](nitro-ui-sdk-plan.md) publishes

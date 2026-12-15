@@ -181,11 +181,10 @@ assembles that release into a local
 - It is tagged with the version after the latest published one.
 
 A SwiftPM mirror in the check's own configuration redirects the samples'
-`nucleus-sdk` dependency to that repository, so `tools/check-samples.sh`
-accepts a local SDK repository in place of a published version. The Linux
-samples follow once Phase 7 of the
-[Swift SDK distribution plan](../distribution/swift-sdk-distribution-plan.md) exports the Linux
-SDK. Nothing reaches the `nucleus-sdk` repository, its releases, or its
+`nucleus-sdk` dependency to that repository. Run the
+[external samples](collider-build-qualification.md#native-sdk-delivery)
+against both the macOS and Linux slices. Nothing reaches the
+`nucleus-sdk` repository, its releases, or its
 documentation site.
 
 Gate: a pull request that changes a public API a sample uses fails its samples

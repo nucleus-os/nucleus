@@ -1,15 +1,13 @@
-# Swift SDK distribution plan
+# Swift SDK distribution
 
-Status: active. Phases 1 through 5 established the original SDK. Phase 6
-needs a repeat check of retained documentation and Phase 7 is underway.
-[Frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md)
-owns the ABI and binary packaging transition. This plan owns generated
-SwiftPM consumption, published documentation and Linux qualification.
+[Native frameworks](../frameworks/native-framework-architecture.md)
+define the public interfaces and ABI. The generated SwiftPM package
+delivers those products, their runtime dependencies and their documentation.
 
 ## Runtime compatibility
 
 The reviewed [native API and ABI](../architecture/system-architecture-qualification.md#baseline-review)
-define the external contract for the next SDK. Keep Swift availability
+define the external contract for native consumers. Keep Swift availability
 for actual host APIs. A source package resolves its runtime together
 with its sources. For independent shared deployment, declare an ABI
 family and minimum Nucleus runtime in application metadata readable
@@ -32,8 +30,7 @@ on the command line.
   was generated from.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
-- The first SDK delivered Swift sources and native binary dependencies.
-  At the next publication macOS consumes verified XCFrameworks and Linux
+- Since 0.8.0 macOS consumes verified XCFrameworks and Linux
   consumes sources plus native artifact bundles. Verify every downloaded
   asset by digest before making its version available.
 
@@ -66,8 +63,8 @@ qualification proceed on their existing gates.
   Swift registry. If signed releases become a requirement, a self-hosted
   Forgejo or a managed Cloudsmith registry replaces the generated repository;
   only the publication step changes.
-- **Product scope.** `Nucleus` and `NucleusFoundation` on macOS first.
-  `NucleusDesktop` and the Linux products join in Phase 7.
+- **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`
+  and `NucleusGPU`. Linux adds `NucleusDesktop` and `NucleusSessionProtocol`.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
   Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
@@ -81,39 +78,16 @@ qualification proceed on their existing gates.
   export with a SwiftPM mirror or `swift package edit`, both per-machine
   configuration outside the consumer's committed sources.
 
-## Phase 1 — Express the public closure without unsafe flags
+## macOS binary frameworks
 
-Complete. The macOS application and Foundation closure passed manifest
-checks without unsafe flags. Keep the generated manifest acceptable as
-a versioned remote dependency.
+Ship each framework as an XCFramework with its dynamic library and debug
+symbols. Include public Swift interfaces for supported modules. Omit
+interfaces for implementation dependencies. SwiftPM resolves remote
+binary targets by URL and checksum. Clients compile against public
+interfaces and embed the matching frameworks. Command-line clients
+use `@executable_path` for the frameworks SwiftPM places beside them.
 
-## Phase 2 — Export the macOS SDK
-
-Complete. Collider produced the platform manifest, source closure and
-native asset. Preserve local snapshots as isolated SwiftPM repositories
-with distinct identities for changed contents.
-
-## Phase 3 — Consume the export as a third party
-
-Complete. The external consumer resolved through a local mirror and ran
-on protected main. On hardware its window displayed the Metal 4 producer
-frame through ExternalImageView.
-
-## Phase 4 — Move Homo Infinitus onto the SDK
-
-Complete. An isolated build linked Cutaway against snapshot 8536fcd5
-using the exact SDK URL through a local mirror. Keep consumer checkout
-paths out of published manifests.
-
-## Phase 5 — Publish from protected main
-
-Complete for the first SDK. Run 47703404228 published 0.1.0 from
-a8dce04b. Isolated consumers resolved the tag without a mirror, loaded
-39 shader functions and passed the downstream suite of 62 tests. The
-[GPU split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport) replaces that
-shader consumer before the next public ABI baseline.
-
-### Publication contract on resumption
+## Publication contract
 
 - The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
   `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`
@@ -139,29 +113,13 @@ shader consumer before the next public ABI baseline.
   build's declared Xcode. CI reads the samples without changing
   their tracked pins. Update the samples revision in CI as examples evolve.
 
-From `collider/`, set `NUCLEUS_SAMPLES_REVISION` to the full samples commit
-and run `collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture`.
-By default the test exports the host slice and configures a temporary
-SwiftPM mirror. Set `NUCLEUS_SDK_VERSION` to a published tag for a clean
-public resolution. Each package builds with automatic resolution disabled
-after selecting that version. Run its tests and the headless SDK clients.
-The Mac consumer exercises GPU and Foundation. Linux adds desktop and
-session contracts.
+Follow the [native qualification procedure](../collider/collider-build-qualification.md#native-sdk-delivery)
+for staged and published consumers. Repeating the publisher job at
+the same verified tip also checks the existing tag when the package is
+unchanged. Consolidate the native samples and browser fixtures once
+[Web distribution](#web-distribution) supports the external packages.
 
-The native samples include Pelagia, Orbit Studio and Field Notes. Field
-Notes uses a packaged survey and application support storage. The Web
-qualification fixtures retain their browser-specific host and probe code.
-Consolidate the shared app sources when [Web distribution](#web-distribution)
-can build the external packages for a browser.
-
-Verify staged and published consumers with independent SwiftPM cache,
-security and configuration directories. The published check must work
-without a checkout or mirror.
-
-## Phase 6 — Publish the SDK documentation
-
-Status: active. Check the newest site and a retained older site through
-Pages after the first framework publication.
+## SDK documentation
 
 Every published version carries a DocC site of the SDK's supported surface,
 served from the SDK repository's GitHub Pages at
@@ -174,7 +132,7 @@ site root redirecting to the newest version.
   through `@_exported` imports, under its own name, and the products
   themselves contribute only the landing page.
 - **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
-  as a dependency, so `sdk.docs.macos-arm64` builds a host package that
+  as a dependency, so `sdk.docs` builds a host package that
   depends on the supported macOS products from the local snapshot, with the compiler
   emitting public symbol graphs for every module. Nothing in the generated
   manifest changes: there is no documentation plugin dependency for games to
@@ -214,19 +172,7 @@ site root redirecting to the newest version.
   documentation pass that follows engine core Phase 3, when coverage makes it
   worth reading.
 
-Gate: the newest published version's site loads from GitHub Pages, a
-declaration in one module links to a type in another, and the previous
-version's site remains reachable at its own path.
-
-Gate evidence for `0.1.0`: protected-main run 47709639777 published the site,
-GitHub Pages serves it at `https://nucleus-os.github.io/nucleus-sdk/`, whose
-root redirects to `0.1.0/documentation/`, and `NucleusUI.Rect`'s declaration
-links to `/documentation/nucleustypes/rect`, which loads.
-
-## Phase 7 — Linux SDK
-
-Status: active. Phase 1 of the [Linux application host plan](../platforms/linux/linux-app-host-plan.md),
-which it follows, is complete.
+## Linux SDK
 
 The published package builds on Linux with the official swift.org Swift 6.4
 toolchain and plain `swift build`, from the same package identity and
@@ -246,8 +192,7 @@ repository as macOS.
   libraries as `.systemLibrary` targets and typed `.linkedLibrary` settings
   rather than private pkg-config files, and experimental features as
   `.enableExperimentalFeature`, so every Linux setting the SDK closure reads is
-  one the SDK can carry. Package dependencies the closure reaches
-  (`swift-collections`, `swift-system`) are pinned at the revisions the
+  one the SDK can carry. Pin dependencies such as `swift-system` to the revisions the
   declarations name.
 - **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
   static-library artifact bundle: one x86_64 `libNucleusSkia.a`, merged by
@@ -266,8 +211,7 @@ repository as macOS.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
-  carries math, GPU interfaces and profiling after system architecture
-  Phase 9. Its Vulkan backend joins with
+  carries math, GPU interfaces and profiling. Its Vulkan backend joins with
   Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the Linux slice, then builds it offline in the Linux
@@ -275,11 +219,7 @@ repository as macOS.
   clients on both hosts and the desktop and session client on Linux.
 - **Samples.** After each publication, `sdk-samples` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
-  x86_64 runners, with the pinned official toolchain
-  that `tools/install-swift-toolchain-linux.sh` installs. A sample's
+  x86_64 runners with the Linux role's pinned official toolchain. A sample's
   `platforms` file limits where it builds; `cutaway` is macOS-only until its
   renderer runs on the public GPU Vulkan backend. This limits the sample
   matrix only. Linux SDK qualification proceeds with the Linux consumer.
-
-Gate: the consumer builds on Linux against its slice, and after the next
-publication the Linux samples check passes against the published tag.

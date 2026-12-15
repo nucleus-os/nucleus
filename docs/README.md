@@ -44,6 +44,8 @@ pending work.
 - [NucleusUI API contract](frameworks/ui/nucleus-ui-api-contract.md)
 - [NucleusUI graphics contract](frameworks/ui/nucleus-ui-graphics-contract.md)
 - [Application framework architecture](frameworks/application-framework-architecture.md)
+- [Native framework architecture](frameworks/native-framework-architecture.md)
+- [Swift SDK distribution](distribution/swift-sdk-distribution.md)
 - [UI authoring model](frameworks/ui/ui-authoring-model.md)
 - [Bounds-origin model](frameworks/ui/bounds-origin-model.md)
 - [Image loading](frameworks/ui/image-file-loading.md)
@@ -65,9 +67,8 @@ pending work.
 Execute these phases in the declared order. The build hosts are Apple
 silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
 `NucleusGPU` exposes general GPU interfaces, math, profiling and Metal.
-[Frameworks Phase 7](frameworks/nucleus-frameworks-plan.md) is qualifying
-macOS binaries and Linux sources for `nucleus-os/nucleus-sdk`. Use the staged
-SDK until the published tag passes its consumer checks. Signed Linux
+The [native SDK](distribution/swift-sdk-distribution.md) ships macOS
+binaries and Linux sources through `nucleus-os/nucleus-sdk`. Signed Linux
 repositories remain deferred.
 [Hosted CI](collider/ci-architecture.md) shares attested products between machines.
 
@@ -179,7 +180,7 @@ owning contracts change. Keep the native desktop sequence above.
 5. Web Phase 5 closed with [Field Notes](platforms/web/web-platform-qualification.md#field-notes).
    Preserve the [browser host checks](platforms/web/web-platform-qualification.md#browser-application-host)
    and [static site checks](platforms/web/web-platform-qualification.md#static-browser-sites).
-6. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
+6. Web Phase 5 and native SDK publication enable Web Phase 6. Qualify and
    publish the Web slice separately. Native publication and the system
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
@@ -192,25 +193,22 @@ and qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
-1. [Frameworks Phase 6](frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy)
+1. The [framework ABI policy](frameworks/native-framework-architecture.md#abi-and-performance-policy)
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
    Track [accessibility construction](architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
    separately from host projection.
 2. The [internal module audit](architecture/system-architecture-qualification.md#internal-module-names)
    verified the renamed implementation against that baseline on both native hosts.
-3. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 7.
-   Publish the macOS binary and Linux source SDK slices. Qualify the
-   staged Linux payload before publication. Complete the published-tag
-   checks in the [SDK distribution plan](distribution/swift-sdk-distribution-plan.md)
-   before NitroUI consumes that version. Requalify the GPU consumers
-   against the published SDK and update downstream pins.
+3. [Native SDK delivery](collider/collider-build-qualification.md#native-sdk-delivery)
+   established the first macOS binary baseline and Linux source release
+   at 0.8.0. Run the unchanged-client check across tags on the next release.
+   Preserve each downstream project's independent pin and qualification.
 
 ### macOS application host
 
-1. Complete Phase 6 of the
-   [Swift SDK distribution plan](distribution/swift-sdk-distribution-plan.md): every
-   published SDK version carries a DocC site of the supported surface on the
-   SDK repository's GitHub Pages.
+The [SDK documentation](distribution/swift-sdk-distribution.md#sdk-documentation)
+ships on GitHub Pages. Follow the [macOS host plan](platforms/macos/macos-metal-app-host-plan.md)
+for text input and subsequent application work.
 
 ### Linux applications and desktop
 
@@ -231,10 +229,8 @@ use.
    screenshots, global shortcuts,
    remote control, encoded recording, and qualification with Firefox,
    Chromium, Discord, Zoom, and OBS.
-4. Complete Phase 7 of the
-   [Swift SDK distribution plan](distribution/swift-sdk-distribution-plan.md): the Linux
-   manifest closure, the static-library artifact bundle, and Linux consumer
-   and samples checks.
+4. Preserve the [Linux SDK](distribution/swift-sdk-distribution.md#linux-sdk)
+   manifest closure, static-library artifact bundle and external consumer checks.
 5. Complete Phases 2 through 6 of [native shell completion](desktop/shell/native-shell-completion-plan.md)
    in the [shell order](#desktop-shell-parity).
    Qualify everyday workflows, service failure, accessibility and lock recovery.
@@ -392,7 +388,7 @@ Public builds require only platform sources and independent fixtures.
    After Windows Phase 4, graphics Phase 2 qualifies Vulkan and the
    [D3D12 backend](graphics/d3d12-backend-plan.md) independently.
    Follow with launch selection in graphics Phase 3. Graphics Phase 4
-   adds mixed SDK delivery after both Windows and frameworks Phase 7.
+   adds mixed SDK delivery after Windows Phase 7 and native SDK publication.
    Keep the first Vulkan SDK and the Web track independent of this work.
 5. After the intervening downstream stages, extend
    [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64

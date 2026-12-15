@@ -107,7 +107,7 @@ destinations and prerequisites before continuing.
    the original compressed API and ABI descriptors, run `sdk.consumer`
    and `sdk.release-check`, and inspect the staged source manifest and
    binary slice. Follow the [baseline review](system-architecture-qualification.md#baseline-review).
-   Repeat the [published consumer checks](../frameworks/nucleus-frameworks-plan.md)
+   Repeat the [published consumer checks](../collider/collider-build-qualification.md#native-sdk-delivery)
    when the SDK is published.
    Keep the baselines byte-identical. Check runtime loads and installed
    files for affected programs separately from declared reach.

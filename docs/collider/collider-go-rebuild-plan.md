@@ -6,8 +6,8 @@ passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
 program is Collider, the skills are generated, CI runs whole-tree hygiene,
-and the documents describe Collider; the sweep gates remain. SDK publication moves to the
-[Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md)'s Phase 7.
+and the documents describe Collider. The sweep gates remain.
+[SDK publication](../distribution/swift-sdk-distribution.md) runs separately.
 
 ## Invariant
 
@@ -371,11 +371,9 @@ The full hosted sweep, cross-role consumers, contributor verification, the
 protected-main admission boundary, and hygiene run on Collider. Every
 cross-role consumer resolves its verified inputs on a fresh host, and new
 task keys get products through ordinary execution on the owning role.
-Protected main keeps publishing products to the product store. SDK
-publication does not return here: the release is assembled and checked on
-every sweep, and Phase 7 of the
-[Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md) publishes it, with
-the samples' builds against each version, once the SDK ships frameworks.
+Protected main publishes verified products to the product store.
+It assembles the SDK, publishes changed packages and checks
+[external consumers](collider-build-qualification.md#native-sdk-delivery).
 
 Agent skills kept in the checkout are generated trees like the bindings, so
 they need no commands of their own. `collider generate collider-skill`

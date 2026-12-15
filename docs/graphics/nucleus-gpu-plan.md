@@ -46,8 +46,8 @@ distinguish identical slot numbers across devices.
 
 The [native consumer and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
 passed the staged SDK checks. Independent shader tests and Cutaway
-passed against the same export. Repeat against the published SDK in
-frameworks Phase 7.
+passed against the same export. The [published GPU consumer and Cutaway](../collider/collider-build-qualification.md#first-binary-release)
+passed against SDK 0.8.0.
 
 ## Renderer shader build
 

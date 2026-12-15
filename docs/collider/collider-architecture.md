@@ -392,7 +392,7 @@ the bindings tree. `android.host` consumes that tree and Android Skia,
 then builds the destination package with SwiftPM and checks its imports
 and JNI exports. Local staging preserves unchanged files. A fresh runner
 can reuse the verified bindings tree across renderer and host edits.
-`android.project` verifies and packages the result with Gradle. The [Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md)
+`android.project` verifies and packages the result with Gradle. The [native framework architecture](../frameworks/native-framework-architecture.md)
 defines the public modules and the layer order.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over

@@ -137,7 +137,7 @@ only the SDK README should reuse all framework products and both surface
 reports. Verify both consumers again when the package digest changes.
 For Linux runtime prefixes compare the installed interfaces with the
 public modules reachable from that prefix. Reject package and private
-interfaces. Exercise the [external samples](../distribution/swift-sdk-distribution-plan.md#publication-contract-on-resumption)
+interfaces. Exercise the [external samples](../distribution/swift-sdk-distribution.md#publication-contract)
 against a staged slice and repeat with the published tag.
 
 Linux run `20261215T172445.058Z-4243442122` installed 11 public
@@ -148,6 +148,58 @@ archive included a package or private interface. Linux SDK run
 checks. The macOS slice linked 39 framework units. The local publisher
 test checks hidden package entries, a damaged download, idempotent
 publication and retention of the previous documentation site.
+
+From `collider/`, set `NUCLEUS_SAMPLES_REVISION` to the full reviewed
+commit in [CI](../../.github/workflows/ci.yml). Run
+`collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture`
+on each role. Without a version the fixture stages a local SwiftPM
+mirror. Repeat with `NUCLEUS_SDK_VERSION` set to the published tag.
+Require a clean public resolution, an exact lockfile match for the SDK
+version and isolated build, cache, security and configuration directories.
+Check that macOS downloads XCFrameworks without compiling Nucleus
+sources. Linux builds from source with its native artifact bundle.
+
+For each macOS release, link the GPU and Foundation executables against
+the preceding binary tag. Save only those executables, remove the old
+build, then run them beside the new frameworks without rebuilding them.
+The first binary tag uses two independent resolutions of the same release.
+Record the first cross-version result when the next binary tag ships.
+Before offering shared deployment, additionally check the exact minimum,
+an older runtime and a different ABI family. Require rejection of incompatible
+runtimes before application initialization.
+
+For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
+follow the Pages root to the newest site. Check the declaration tokens
+in `data/documentation/nucleusui/rect.json`, resolve the referenced
+geometry type and load the preceding version's landing page and module data.
+
+#### First binary release
+
+[SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) came
+from `d37442af` in [protected verification](https://github.com/nucleus-os/nucleus/actions/runs/49620988921).
+Its sample jobs were cancelled. Independent clean resolutions of the
+[pinned samples](https://github.com/nucleus-os/samples/tree/7f1eba9997297cb0916a0a8248d907324889888a)
+passed on Linux and Xcode 27.3. The [macOS manifest](https://github.com/nucleus-os/nucleus-sdk/blob/0.8.0/Package.swift)
+declared 39 binary targets and zero Swift source targets.
+UI Basics, Orbit Studio, Pelagia and
+Field Notes built on both. The Field Notes persistence test passed.
+Cutaway built and passed 36 tests on macOS. The GPU and Foundation
+clients ran on both hosts. Linux also ran the desktop and session
+client. Both saved macOS clients passed the same-tag replacement control.
+The [Pages root](https://nucleus-os.github.io/nucleus-sdk/) selected
+0.8.0, [NucleusUI.Rect](https://nucleus-os.github.io/nucleus-sdk/0.8.0/documentation/nucleusui/rect/)
+linked to [NucleusGeometry.Rect](https://nucleus-os.github.io/nucleus-sdk/0.8.0/documentation/nucleusgeometry/rect/)
+and [0.7.0](https://nucleus-os.github.io/nucleus-sdk/0.7.0/documentation/)
+remained available.
+
+Frameworks Phase 7 and Swift SDK distribution Phases 6 and 7 closed
+with [hosted verification at f9a10dc8](https://github.com/nucleus-os/nucleus/actions/runs/49632022339/attempts/2).
+The publisher retry kept 0.8.0 and ran both consumer jobs against that
+tag. [Ubuntu 26.04](https://github.com/nucleus-os/nucleus/actions/runs/49632022339/job/152863217443)
+passed in 10m23s. [Xcode 27.2](https://github.com/nucleus-os/nucleus/actions/runs/49632022339/job/152863217964)
+passed in 6m15s using the product build's declared toolchain.
+Cross-version binary compatibility remains unmeasured until a second
+binary release exists.
 
 ### Current excess reach
 

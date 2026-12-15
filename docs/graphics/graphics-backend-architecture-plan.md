@@ -90,7 +90,7 @@ implementation, host integration and the same gates before admission.
 
 ## Phase 4 — Ship the selected configurations
 
-After Phase 3, Windows Phase 7 and frameworks Phase 7, verify the
+After Phase 3, Windows Phase 7 and [native SDK delivery](../collider/collider-build-qualification.md#native-sdk-delivery), verify the
 additive SDK configuration with an external application. Build Vulkan
 alone, D3D12 alone and both in one application. Supply one compatible
 Skia build containing both drawing paths when they share a link image.

@@ -27,7 +27,10 @@ Collider, the Go tool that builds and tests them.
 processes and source tree. [Collider](docs/collider/collider-architecture.md)
 declares first-party modules and builds frameworks with Swift and Clang.
 External Swift applications consume the generated SDK through SwiftPM.
-SDK publication is paused until [frameworks Phase 7](docs/frameworks/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it).
+[SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) ships macOS
+binary frameworks and Linux sources with native artifacts. See the
+[SDK documentation](https://nucleus-os.github.io/nucleus-sdk/) and
+[samples](https://github.com/nucleus-os/samples).
 
 ## Direction
 

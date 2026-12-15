@@ -275,7 +275,7 @@ UI Automation with Narrator and hardware gestures in the native gate.
 
 ## Phase 5 — Ship the Windows SDK slice
 
-The [Swift SDK](../../distribution/swift-sdk-distribution-plan.md) gains a Windows slice beside
+The [Swift SDK](../../distribution/swift-sdk-distribution.md) gains a Windows slice beside
 the macOS and Linux ones:
 
 - Select the Windows slice by destination. The manifest runs on the

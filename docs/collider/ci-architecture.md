@@ -225,7 +225,7 @@ the `nucleus-sdk` environment checks the main tip before minting an App
 token limited to the SDK repository. Only the publisher receives that
 token. It verifies each public download before tagging. Fresh Linux
 and macOS jobs then resolve the published tag and run the external
-consumers and sample tests. The [distribution plan](../distribution/swift-sdk-distribution-plan.md#publication-contract-on-resumption)
+consumers and sample tests. The [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 owns retry and version semantics. Pull requests have no publication path.
 
 ## Sanitizer lanes

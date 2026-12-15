@@ -261,8 +261,8 @@ exactly once. This exercises context loss without physical GPU removal. The macO
 SHA-256 was `c67bf21b963f1118356598d5596dde00895f2be55b79142a0e99d7e840a21c22`.
 The isolated sample build passed all 36 Cutaway tests. UI Basics built,
 and the independent downstream consumer passed all four shader and
-layout tests. Repeat against
-the published package when SDK publication resumes.
+layout tests. The [published consumer checks](../collider/collider-build-qualification.md#native-sdk-delivery)
+repeat the public GPU and sample checks against SDK 0.8.0.
 
 ## Post-split SDK audit
 
@@ -307,7 +307,7 @@ across internal renames. Review public declarations and re-exports
 against an external use, fixture, owning product, supported targets and
 compatibility obligation. Require the staged client to pass before
 admitting a change. Keep Swift OS availability separate from the
-[SDK deployment contract](../distribution/swift-sdk-distribution-plan.md#runtime-compatibility).
+[SDK deployment contract](../distribution/swift-sdk-distribution.md#runtime-compatibility).
 
 The first post-split comparison point covers NucleusGPU. There is no
 corresponding descriptor for the published 0.7.0 SDK. Compare migrations
@@ -1054,7 +1054,7 @@ Record the caller, callee and owning modules before and after the change.
 Capture the effective release flags for both sides, including whole-module
 optimization, library evolution and cross-module optimization. Hold the
 target, toolchain, hardware, workload and flags fixed across the pair.
-Compare any compiler policy change separately. [Frameworks Phase 6](../frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy)
+Compare any compiler policy change separately. The [framework ABI policy](../frameworks/native-framework-architecture.md#abi-and-performance-policy)
 owns the comparison with the shipping SDK configuration.
 
 Exercise the changed call through its [runtime consumer](#runtime-witnesses).

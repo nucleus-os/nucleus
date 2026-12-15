@@ -166,7 +166,7 @@ implementation and qualification records.
   `main` cancels the run in progress, and its run then covers both. A
   Markdown-only push starts no run. Protected main publishes changed SDK
   packages after verification. Check the published consumer results under
-  [frameworks Phase 7](docs/frameworks/nucleus-frameworks-plan.md).
+  [native SDK delivery](docs/collider/collider-build-qualification.md#native-sdk-delivery).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its
   post-checkout hook links the main checkout's `AGENTS.local.md` and
   `CLAUDE.local.md` into a new worktree. Its pre-push
