@@ -3,12 +3,13 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const app = ["land", "orbit", "pelagia"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
-const script = app === "orbit" || app === "pelagia" ? "orbit" : "host"
+const app = ["land", "orbit", "pelagia", "notes"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
+const script = ["orbit", "pelagia", "notes"].includes(app) ? "orbit" : "host"
 const files = {
     ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
+    "/document.js": ["/trial/document.js", "text/javascript"],
     ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
     ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
     ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
@@ -171,11 +172,80 @@ async function capture() {
     if (!probe || probe === "motion") await exercise(initial)
     if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
+    if (probe === "notes") await exerciseNotes()
     if (endurance) await exerciseLifetime()
     else if (pacing) await measurePelagia()
     else if (probe === "pelagia") await exercisePelagia(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function exerciseNotes() {
+    async function state() {
+        await wait(250)
+        const { result } = await send("Runtime.evaluate", {
+            expression: `(() => {
+                const field = document.querySelector("input")
+                return {
+                    active: document.activeElement === field,
+                    text: field?.value, caret: field?.selectionStart,
+                    name: field?.getAttribute("aria-label"),
+                    labels: [...document.querySelectorAll("main span")].map(n => n.textContent),
+                    status: document.querySelector("aside").hidden,
+                }
+            })()`,
+            returnByValue: true,
+        })
+        if (!result.value.status) throw Error("Application stopped")
+        return result.value
+    }
+    const click = async (x, y) => {
+        for (const type of ["mousePressed", "mouseReleased"])
+            await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })
+    }
+    await click(400, 165)
+    const field = await state()
+    if (!field.active || field.name !== "Observation") throw Error("Missing editor focus")
+    const { nodes } = await send("Accessibility.getFullAXTree")
+    for (const [role, name] of [["textbox", "Observation"], ["button", "Add note"]]) {
+        if (nodes.filter(n => n.role.value === role && n.name?.value === name).length !== 1)
+            throw Error("Missing or duplicate " + role)
+    }
+    await send("Input.imeSetComposition", { text: "ab", selectionStart: 2, selectionEnd: 2 })
+    await send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 })
+    if ((await state()).text !== "") throw Error("Composition cancellation")
+    const text = "Café 🌊 e\u0301"
+    await send("Input.imeSetComposition", { text: "Cafe", selectionStart: 4, selectionEnd: 4 })
+    await send("Input.insertText", { text })
+    const edit = await state()
+    if (edit.text !== text || edit.caret !== text.length) throw Error("UTF-16 editing failed")
+    async function shortcut(code, key, windowsVirtualKeyCode, modifiers = 0) {
+        for (const type of ["keyDown", "keyUp"])
+            await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers })
+    }
+    await shortcut("KeyZ", "z", 90, 2)
+    if ((await state()).text !== "") throw Error("Undo failed")
+    await shortcut("KeyZ", "Z", 90, 10)
+    if ((await state()).text !== text) throw Error("Redo failed")
+    await click(965, 164)
+    const notes = await state()
+    if (!notes.labels.includes(text) || !notes.labels.includes("13 observations"))
+        throw Error("Uncommitted edit")
+    const before = await shot("added")
+    await send("Input.dispatchMouseEvent", {
+        type: "mouseWheel", x: 480, y: 440, deltaX: 0, deltaY: 160,
+    })
+    if (before === (await shot("scroll"))) throw Error("No scroll")
+    await replaceDevice()
+    if (!(await state()).labels.includes(text)) throw Error("Device loss dropped note")
+    await size(390, 820)
+    await click(80, 165)
+    await send("Input.insertText", { text: "Second entry" })
+    await shortcut("Enter", "Enter", 13)
+    const narrow = await state()
+    if (!narrow.labels.includes("Second entry") || !narrow.labels.includes("14 observations"))
+        throw Error("Narrow layout submission")
+    await shot("mobile")
+    console.log("Field Notes editing, accessibility, scrolling and recovery passed")
 }
 async function exerciseLifetime() {
     const sample = async () => {
@@ -203,15 +273,21 @@ async function exerciseLifetime() {
     await advance(600)
     const baseline = await advance(1200)
     for (let i = 0; i < 4; i++) {
+        const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+        await wait(250)
+        if ((await sample()).visible) throw Error("Tab never became hidden")
         await send("Page.setWebLifecycleState", { state: "frozen" })
         await wait(1000)
         await send("Page.setWebLifecycleState", { state: "active" })
+        await send("Target.closeTarget", { targetId })
         await send("Page.bringToFront")
         await advance(120)
         await size(1920, 1080)
         await advance(600)
         await size(1340, 820)
-        await advance(1200)
+        const current = await advance(1200)
+        if (current.allocated > baseline.allocated + 16 * 1024 * 1024)
+            throw Error("Unbounded live allocations " + JSON.stringify(current))
     }
     await replaceDevice()
     const end = await advance(1800)
@@ -315,6 +391,18 @@ async function exercisePelagia(initial) {
     const swim = await verify("swim", 1)
     if (initial === swim || swim === (await verify("continued", 1)))
         throw Error("No motion after surface rejection")
+    // Compare live allocations at one extent. Leave room for transient
+    // staging and the two outstanding frames, but catch retained paths.
+    const growth = await send("Runtime.evaluate", {
+        awaitPromise: true,
+        expression: `(async () => {
+            const start = frameSample()
+            while (frameSample().publishedFrame < start.publishedFrame + 180)
+                await new Promise(resolve => setTimeout(resolve, 100))
+            return frameSample().allocated - start.allocated
+        })()`,
+    })
+    if (!(growth.result.value < 16 * 1024 * 1024)) throw Error("Unbounded Pelagia allocations")
     await gesture(1204, 743)
     const paused = await verify("pause", 0)
     if (paused !== (await verify("still", 0))) throw Error("Motion during pause")

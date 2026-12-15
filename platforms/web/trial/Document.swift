@@ -1,0 +1,120 @@
+import JavaScriptKit
+import NucleusUI
+
+// Only the mutable semantic delta crosses into the document. Stable IDs
+// address actions against the latest publication, including after resize.
+@MainActor
+enum WebDocument {
+    static var targets: [String: AccessibilityID] = [:]
+
+    private static let positions: [String: PhysicalKey] = [
+        "Enter": .return, "NumpadEnter": .return, "Escape": .escape, "Space": .space,
+        "Backspace": .delete, "Delete": .forwardDelete, "Insert": .insert, "Tab": .tab,
+        "ArrowLeft": .leftArrow, "ArrowRight": .rightArrow, "ArrowUp": .upArrow,
+        "ArrowDown": .downArrow, "Home": .home, "End": .end, "PageUp": .pageUp,
+        "PageDown": .pageDown, "Minus": .minus, "Equal": .equal, "Backquote": .grave,
+        "BracketLeft": .leftBracket, "BracketRight": .rightBracket, "Backslash": .backslash,
+        "Semicolon": .semicolon, "Quote": .quote, "Comma": .comma, "Period": .period,
+        "Slash": .slash,
+    ]
+
+    static func position(_ code: String) -> PhysicalKey {
+        if let key = positions[code] { return key }
+        if code.hasPrefix("Key"), code.utf8.count == 4, let ascii = code.utf8.last,
+            (65...90).contains(ascii)
+        {
+            return PhysicalKey(rawValue: PhysicalKey.letterA.rawValue + UInt32(ascii - 65))
+        }
+        if code.hasPrefix("Digit"), code.utf8.count == 6, let n = code.last?.wholeNumberValue {
+            return .digit(n)
+        }
+        if code.hasPrefix("F"), let n = UInt32(code.dropFirst()), (1...12).contains(n) {
+            return PhysicalKey(rawValue: PhysicalKey.f1.rawValue + n - 1)
+        }
+        return .unknown
+    }
+
+    static func publish(_ scene: WindowScene) {
+        let document = JSObject.global.nucleusDocument.object!
+        let update = scene.accessibilityTree.publish()
+        for id in update.removed {
+            targets[id.pathComponent] = nil
+            _ = document.removeNode!(id.pathComponent)
+        }
+        for node in update.inserted + update.updated {
+            let id = node.id.pathComponent
+            targets[id] = node.id
+            let frame = node.frameInScene
+            let secure = node.state.contains(.secure)
+            _ = document.project!(
+                id, node.role.rawValue, node.label ?? "", node.state.contains(.focused),
+                node.state.contains(.enabled), secure, frame.origin.x, frame.origin.y,
+                frame.size.width, frame.size.height)
+            if node.role == .textField, !node.state.contains(.focused), !secure {
+                _ = document.syncEditor!(id, node.value ?? "", 0, 0)
+            }
+        }
+        if let field = scene.windows.first?.textInputContext.activeClient as? TextField,
+            !field.isSecure, !field.hasMarkedText
+        {
+            let range = field.selectedRange
+            _ = document.syncEditor!(
+                field.accessibilityID.pathComponent, field.stringValue, range.lowerBound,
+                range.upperBound)
+        }
+    }
+}
+
+@MainActor @c(webEvent)
+public func webEvent() {
+    guard let scene = orbit.scene,
+        let event = JSObject.global.nucleusDocument.object?.current.object,
+        let kind = event.kind.string
+    else { return }
+    if kind == "background" || kind == "active" {
+        scene.transition(to: kind == "active" ? .active : .background)
+        if kind == "active" { scene.windows.first?.makeKey() }
+        return
+    }
+    if kind == "keydown" || kind == "keyup" {
+        var flags: EventModifierFlags = []
+        if event.shift.boolean == true { flags.insert(.shift) }
+        if event.ctrl.boolean == true { flags.insert(.control) }
+        if event.alt.boolean == true { flags.insert(.option) }
+        if event.meta.boolean == true { flags.insert(.command) }
+        let key = Event(
+            type: kind == "keydown" ? .keyDown : .keyUp, modifierFlags: flags,
+            timestampNanoseconds: UInt64(event.time.number! * 1_000_000),
+            keyCode: WebDocument.position(event.code.string ?? ""))
+        event.handled = .boolean(scene.dispatchEvent(key) != .notHandled)
+        return
+    }
+    if kind == "wheel" {
+        scene.receiveInput(
+            Event(
+                type: .scrollWheel, location: Point(x: event.x.number!, y: event.y.number!),
+                timestampNanoseconds: UInt64(event.time.number! * 1_000_000),
+                scrollDeltaX: event.dx.number!, scrollDeltaY: event.dy.number!,
+                scrollSource: event.lines.boolean! ? .wheel : .continuous))
+        return
+    }
+    guard let id = event.target.string.flatMap({ WebDocument.targets[$0] }) else { return }
+    if let action = AccessibilityAction(rawValue: kind) {
+        scene.accessibilityTree.perform(.init(target: id, action: action))
+        return
+    }
+    guard let field = scene.windows.first?.textInputContext.activeClient as? TextField,
+        field.accessibilityID == id, !field.isSecure
+    else { return }
+    switch kind {
+    case "selection":
+        let start = Int(event.start.number!)
+        let end = Int(event.end.number!)
+        guard start >= 0, start <= end, end <= field.stringValue.utf16.count else { return }
+        field.setSelectedRange(start..<end)
+    case "commit": field.insertText(event.text.string!)
+    case "mark": field.setMarkedText(event.text.string!, selectedRange: nil)
+    case "cancel": field.unmarkText()
+    default: break
+    }
+}

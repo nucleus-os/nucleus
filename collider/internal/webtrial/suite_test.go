@@ -17,11 +17,11 @@ import (
 const buildStages = `webgpu-build native drawing modules paint browser draw
  swift runtime rasterizer renderer
  showpaint showcase ui-deps ui-module ui-app ui-kit ui-native ui-text ui-paint ui-link land-paint land-link
- pelagia-paint pelagia-link linux-deps linux-text linux-land`
+ pelagia-paint pelagia-link notes-paint notes-link linux-deps linux-text linux-land`
 const checks = `linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
- probe-orbit probe-pelagia probe-reference probe-land land-compare`
+ probe-orbit probe-pelagia probe-notes probe-reference probe-land land-compare`
 
 func sourceTree(t *testing.T, root string) string {
 	t.Helper()
@@ -46,7 +46,7 @@ func manifest(t *testing.T, d, tree string) string {
 	fmt.Fprintln(&result, tree)
 	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
 	files = append(files, "offscreen", "wgpu/lib/libwgpu_native.so", "runtime.mjs", "stream.rgba")
-	for _, name := range strings.Fields("draw single browser showcase land orbit pelagia") {
+	for _, name := range strings.Fields("draw single browser showcase land orbit pelagia notes") {
 		files = append(files, name+".mjs", name+".wasm")
 	}
 	for _, name := range files {

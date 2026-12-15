@@ -34,6 +34,20 @@ private final class TrialScene {
     private var pointer = Point(x: -1, y: -1)
     #endif
     private var pressed = false
+    #if WEB_APPLICATION
+    var textures: [UInt64: nucleus.skia.Image] = [:]
+
+    private func image(_ id: UInt64) -> nucleus.skia.Image? {
+        if let texture = textures[id] { return texture }
+        guard case .encoded(let bytes) = store.resourceHost.images.source(id)?.content else {
+            return nil
+        }
+        let texture = uploadWebPNG(bytes.span)
+        guard texture.isValid() else { return nil }
+        textures[id] = texture
+        return texture
+    }
+    #endif
 
     init(frame: Rect) throws {
         #if LANDSCAPE
@@ -143,6 +157,13 @@ private final class TrialScene {
             tree: store.snapshot(), target: target, frame: FrameInfo(outputId: 1),
             rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
         guard !plan.ops.isEmpty else { return -2 }
+        #if WEB_APPLICATION
+        for change in store.resourceHost.images.takeMutations() {
+            switch change {
+            case .retry(let id), .replace(let id, _), .evict(let id): textures[id] = nil
+            }
+        }
+        #endif
         var ops = plan.ops.makeIterator()
         while let op = ops.next() {
             #if LANDSCAPE
@@ -173,10 +194,25 @@ private final class TrialScene {
                 dst.w / paint.width, 0, dst.x, 0, dst.h / paint.height, dst.y, 0, 0, 1,
             ]
             unsafe canvas.save()
+            if quad.unclippedPaintDestination != nil {
+                var clip = nucleus.skia.RectF()
+                clip.x = quad.dst.x
+                clip.y = quad.dst.y
+                clip.width = quad.dst.w
+                clip.height = quad.dst.h
+                unsafe canvas.clipRect(clip, false)
+            }
             unsafe canvas.concat(matrix.span)
             unsafe PaintRasterizer.draw(
                 commands: paint.commands, payload: paint.payload, onto: canvas,
-                scaleX: 1, scaleY: 1, resolveImage: { _ in nil },
+                scaleX: 1, scaleY: 1,
+                resolveImage: { id in
+                    #if WEB_APPLICATION
+                    return self.image(id)
+                    #else
+                    return nil
+                    #endif
+                },
                 resolveEffect: { id in
                     #if LANDSCAPE
                     return id == self.effectID ? self.effect : nil
@@ -194,6 +230,7 @@ private final class TrialScene {
         return (studio.selection << 3) | (hover ? 1 : 0) | (studio.playing ? 0 : 2)
             | (fullscreen ? 4 : 0)
         #elseif WEB_APPLICATION
+        WebDocument.publish(scene)
         return 0
         #else
         return studio.selection
@@ -202,6 +239,13 @@ private final class TrialScene {
 }
 
 @MainActor private var host: TrialScene?
+
+#if WEB_APPLICATION
+@MainActor @c(releaseWebImages)
+public func releaseWebImages() {
+    host?.textures.removeAll()
+}
+#endif
 
 // Disconnect only at terminal detach. Device replacement retains the scene.
 @MainActor

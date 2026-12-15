@@ -53,6 +53,44 @@ func checkOrbit(t *testing.T, dir string) {
 	}
 }
 
+// Region checks exclude caret blink, the submission pulse and focus rings.
+func checkNotes(t *testing.T, dir string) {
+	t.Helper()
+	frame := func(name string) image.Image {
+		f, err := os.Open(dir + "/" + name + ".png")
+		check(t)(err)
+		defer f.Close()
+		img, err := png.Decode(f)
+		check(t)(err)
+		return img
+	}
+	mobile := frame("mobile")
+	wide := frame("studio")
+	for y := 65; y < 119; y++ {
+		for x := 0; x < 108; x++ {
+			if color.RGBAModel.Convert(wide.At(922+x, y)) != color.RGBAModel.Convert(mobile.At(258+x, y)) {
+				t.Fatal("thumbnail changed across device replacement")
+			}
+		}
+	}
+	sun := color.RGBAModel.Convert(mobile.At(329, 86)).(color.RGBA)
+	if sun.R < 220 || sun.G < 140 || sun.B > 165 {
+		t.Fatalf("missing sunset thumbnail: %v", sun)
+	}
+	added, scrolled := frame("added"), frame("scroll")
+	changed := 0
+	for y := 246; y < 790; y++ {
+		for x := 310; x < 760; x++ {
+			if added.At(x, y) != scrolled.At(x, y) {
+				changed++
+			}
+		}
+	}
+	if changed < 1000 {
+		t.Fatal("wheel did not move note content")
+	}
+}
+
 // Locate the cyan bell against the darker water independently of Swift state.
 func checkPelagia(t *testing.T, dir string) {
 	t.Helper()
@@ -137,6 +175,9 @@ func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
 	if script == "orbit" {
 		mux.HandleFunc("GET /runtime.mjs", asset(d+"/runtime.mjs"))
+		if app == "notes" {
+			mux.HandleFunc("GET /document.js", asset(src+"/document.js"))
+		}
 	}
 	for route, path := range map[string]string{
 		"/{$}":               src + "/" + app + ".html",

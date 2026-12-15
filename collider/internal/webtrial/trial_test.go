@@ -101,6 +101,10 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		t.Fatal(server.ListenAndServe())
 	case "land-compare":
 		landscapeParity(t, d)
+	case "notes":
+		server := http.Server{Addr: "127.0.0.1:8792", Handler: serveApp(src, d, "notes", "orbit"), ReadHeaderTimeout: 5 * time.Second}
+		t.Log("Field Notes at http://localhost:8792/")
+		t.Fatal(server.ListenAndServe())
 	case "land":
 		server := http.Server{Addr: "127.0.0.1:8790", Handler: serveApp(src, d, "land", "host"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("NucleusUI landscape at http://localhost:8790/")
@@ -119,7 +123,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
 		textNative(t, root, d, chain.Usr()+"/include", run)
-	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "ui-text", "ui-paint", "land-paint", "pelagia-paint":
+	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
 		snapshot(t, d, stage, run)
@@ -187,9 +191,9 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		args := []string{"-std=c++20", "-O2", "-DNDEBUG", "-fno-rtti", "-Iinclude/skia", src + "/draw.cpp", "-o", "reference", "-Wl,--start-group"}
 		run(d, "/usr/bin/clang++-21", append(append(args, libs...), "-Wl,--end-group", "-lfontconfig", "-lpthread", "-ldl")...)
 		run(d, d+"/reference")
-	case "draw", "combine", "renderer", "browser", "showcase", "ui-link", "land-link", "pelagia-link":
+	case "draw", "combine", "renderer", "browser", "showcase", "ui-link", "land-link", "pelagia-link", "notes-link":
 		linkBrowser(t, d, src, stage, bridge, lib, objects, run)
-	case "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
+	case "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
 		"probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
 		"probe-wayland-sky", "probe-wayland-images", "probe-wayland-glass", "probe-wayland-motion",
 		"probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",

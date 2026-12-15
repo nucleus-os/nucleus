@@ -50,8 +50,12 @@ final class OrbitHost: PlatformAppHost {
             imageSourceResolver: .directResourcesOnly, diagnosticSink: { print("UI host", $0) })
     }
 
-    func present(_ scene: WindowScene, request: ScenePresentationRequest) {
-        precondition(self.scene == nil)
+    func present(_ scene: WindowScene, request: ScenePresentationRequest)
+        throws(PlatformAppHostError)
+    {
+        guard self.scene == nil, scene.windows.count == 1 else {
+            throw .presentationFailed("This document owns one window")
+        }
         self.scene = scene
         scene.transition(to: .active)
         scene.windows[0].orderFront()
@@ -72,6 +76,8 @@ final class OrbitHost: PlatformAppHost {
         }
     }
 
+    var started: Bool { task != nil && scene != nil }
+
     func tearDownScenes() {
         task?.cancel()
         task = nil
@@ -82,3 +88,6 @@ final class OrbitHost: PlatformAppHost {
         scene = nil
     }
 }
+
+@MainActor @c(webHostStarted)
+public func webHostStarted() -> Bool { orbit.started }

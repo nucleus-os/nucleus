@@ -53,6 +53,8 @@ async function start() {
         },
     }, drawing)
     const app = await Promise.race([loading, failed.promise])
+    const region = document.querySelector("#semantics")
+    const documentHost = region && (await import("./document.js")).bindDocument(app, region, schedule)
     const launched = Promise.withResolvers()
     let needsFrame = false
     let requestFrame
@@ -66,6 +68,7 @@ async function start() {
     }
     app._installWebHost()
     runtime.main()
+    if (!app._webHostStarted()) throw Error("Application did not present a window")
     await launched.promise
     delete globalThis.orbitDriver
     if (probe) console.log("Orbit application resumed", performance.now() - startTime)
@@ -82,6 +85,7 @@ async function start() {
         cancelAnimationFrame(ticket)
         listeners.abort()
         resize.disconnect()
+        documentHost?.detach()
         document.removeEventListener("visibilitychange", invalidate)
         context.unconfigure()
         device?.destroy()
@@ -192,6 +196,11 @@ async function start() {
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
+        if (documentHost) listen("wheel", (event) => {
+            if (event.ctrlKey) return
+            event.preventDefault()
+            documentHost.wheel(event, event.offsetX, event.offsetY)
+        })
         for (const [type, action] of Object.entries({
             pointerdown: 1,
             pointerup: 2,
@@ -226,7 +235,7 @@ async function start() {
             "Home",
             "End",
         ]
-        for (const type of ["keydown", "keyup"]) {
+        if (!documentHost) for (const type of ["keydown", "keyup"]) {
             listen(type, (event) => {
                 const index = keys.indexOf(event.code)
                 if (index < 0 || event.ctrlKey || event.altKey || event.metaKey) return
@@ -249,6 +258,7 @@ async function start() {
         resize.disconnect()
         context.unconfigure()
         // Drain Graphite callbacks on later turns, never wait in the render turn.
+        app._releaseWebImages?.()
         const deadline = performance.now() + 5000
         while (!app._pollDrawing(1)) {
             if (stopped) return
@@ -277,7 +287,7 @@ async function start() {
         pending = false
         invalidate()
     }
-    if (probe === "orbit" || probe === "pelagia")
+    if (probe === "orbit" || probe === "pelagia" || probe === "notes")
         window.loseAfterSubmit = () => {
             testingLoss = true
             schedule()

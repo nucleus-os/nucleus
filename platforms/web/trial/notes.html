@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Field Notes · Nucleus</title>
+    <style>
+        body { margin: 0; background: #101014; color: white; font: 16px system-ui }
+        canvas { display: block; width: 100%; height: 100dvh; touch-action: none }
+        aside { position: absolute; inset: 40% 10% auto; text-align: center }
+        #semantics { position: absolute; inset: 0; overflow: clip; pointer-events: none }
+        #semantics > * { position: absolute; opacity: 0; pointer-events: none }
+    </style>
+    <canvas tabindex="-1" data-sample="notes" aria-hidden="true"></canvas>
+    <main id="semantics"></main>
+    <aside role="status"><p>Preparing Field Notes…</p></aside>
+    <script type="module" src="/orbit.js"></script>
+</html>

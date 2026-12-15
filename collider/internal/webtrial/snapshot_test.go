@@ -149,7 +149,8 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	resources := d + "/stdlib/lib/swift"
 	land := stage == "land-paint"
 	pelagia := stage == "pelagia-paint"
-	if land || pelagia {
+	notes := stage == "notes-paint"
+	if land || pelagia || notes {
 		stage = "ui-paint"
 	}
 	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" {
@@ -212,6 +213,11 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		module = "/include/UI.modulemap"
 		mapping = []byte(replaceOnce(t, string(mapping), "    export *", `    header "../TextLayoutBuilder.hpp"
     export *`))
+		if notes {
+			module = "/include/Notes.modulemap"
+			mapping = []byte(replaceOnce(t, string(mapping), "    export *", "    header \""+src+"/WebImage.hpp\"\n    export *"))
+			flags = append(flags, "-Xcc", "-I"+out+"/include")
+		}
 	}
 	if e := os.WriteFile(bridge+module, mapping, 0644); e != nil {
 		t.Fatal(e)
@@ -274,12 +280,28 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				"-emit-module", "-emit-module-path", "TextBackend.swiftmodule", out+"/SkiaTextLayoutBackend.swift", "-o", "TextBackend.o")...)
 			return
 		}
+		if notes {
+			// Compile outside the framework package and without host sources.
+			client := append([]string{}, flags...)
+			for i, arg := range client {
+				if arg == "-package-name" {
+					client[i+1] = "FieldNotes"
+				}
+			}
+			app := resolveModules(t).graph.Module("FieldNotes")
+			run(out, bin+"/swiftc", append(client, "-module-name", app.Name,
+				root+"/"+app.Path+"/FieldNotes.swift", "-o", "FieldNotes.o")...)
+		}
 		flags = append(flags, "-I", src, src+"/UIHost.swift")
 		object = "UI.o"
 		if land {
 			files := landscapeSources(t, src, out)
 			flags = append(append(flags, "-D", "LANDSCAPE"), files...)
 			object = "Land.o"
+		} else if notes {
+			flags = append(flags, kitIncludes(out)...)
+			flags = append(flags, "-D", "WEB_APPLICATION", src+"/OrbitApp.swift", src+"/Document.swift")
+			object = "NotesHost.o"
 		} else {
 			flags = append(flags, kitIncludes(out)...)
 			view := "Controls.swift"

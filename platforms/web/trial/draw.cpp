@@ -178,6 +178,33 @@ static bool playRegions(SkSurface *surface, SkPictureRecorder &group, int tileHe
 #endif
 #ifdef UI_TRIAL
 #include "Backdrop.hpp"
+#ifdef WEB_APPLICATION
+#include "WebImage.hpp"
+#include "third_party/externals/libpng/png.h"
+
+nucleus::skia::Image uploadWebPNG(std::span<const uint8_t> bytes) noexcept {
+    using nucleus::skia::Image;
+    png_image png{};
+    png.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_memory(&png, bytes.data(), bytes.size()))
+        return Image(nullptr);
+    // Keep this fixture's synchronous decode bounded to thumbnail size.
+    if (png.width > 256 || png.height > 256) {
+        png_image_free(&png);
+        return Image(nullptr);
+    }
+    png.format = PNG_FORMAT_RGBA;
+    auto pixels = SkData::MakeUninitialized(PNG_IMAGE_SIZE(png));
+    if (!png_image_finish_read(&png, nullptr, pixels->writable_data(), 0, nullptr))
+        return Image(nullptr);
+    auto info = SkImageInfo::Make(png.width, png.height, kRGBA_8888_SkColorType,
+                                  kUnpremul_SkAlphaType);
+    auto raster = SkImages::RasterFromData(info, std::move(pixels), info.minRowBytes());
+    auto impl = std::make_shared<Image::Impl>();
+    impl->image = SkImages::TextureFromImage(recorder.get(), raster);
+    return Image(std::move(impl));
+}
+#endif
 extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double time,
                                            int action, double x, double y) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());

@@ -15,7 +15,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 	em := d + "/install/emscripten"
 	port := d + "/emdawnwebgpu_pkg"
 	sk := d + "/skia"
-	ui := stage == "ui-link" || stage == "land-link" || stage == "pelagia-link"
+	ui := stage == "ui-link" || stage == "land-link" || stage == "pelagia-link" || stage == "notes-link"
 	flags := []string{
 		"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
 		"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
@@ -44,12 +44,19 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 				paint = "browser/Land.o"
 				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
 			} else {
+				exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
+				if stage == "notes-link" {
+					exports += ",_webEvent,_releaseWebImages"
+					output = "notes.mjs"
+					paint = "browser/NotesHost.o"
+					flags = append(flags, "browser/FieldNotes.o", "-DWEB_APPLICATION", "-I"+sk+"/third_party/libpng")
+				}
 				if stage == "pelagia-link" {
 					output = "pelagia.mjs"
 					paint = "browser/Pelagia.o"
 				}
 				// SwiftRuntime resolves swjs_* by name on the original instance.
-				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost", "browser/Nucleus.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
+				flags = append(flags, exports, "browser/Nucleus.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
 					"--js-library", "browser/imports.js",
 					"browser/JavaScriptKit.o", "browser/JavaScriptEventLoop.o",
 					"browser/_CJavaScriptKit.o", "browser/_CJavaScriptEventLoop.o")

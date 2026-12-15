@@ -78,7 +78,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		if strings.HasSuffix(stage, "-land") {
 			app = "/land"
 		}
-		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") {
+		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || stage == "probe-notes" {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
 			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs")
 		}
@@ -122,6 +122,10 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)
 		if strings.HasSuffix(stage, "-pace-pelagia") || stage == "probe-endurance-pelagia" {
 			return
+		}
+		if app == "/notes" {
+			checkCapture(t, capture+"/mobile.png", stage, 390, 820)
+			checkNotes(t, capture)
 		}
 		if strings.HasSuffix(stage, "-motion") || app == "/orbit" || app == "/land" || app == "/pelagia" {
 			checkCapture(t, capture+"/mobile.png", stage, 390, 1110)
