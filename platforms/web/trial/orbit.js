@@ -4,7 +4,7 @@ import { SwiftRuntime } from "./runtime.mjs"
 let canvas = document.querySelector("canvas")
 const sample = canvas.dataset.sample ?? "orbit"
 const moving = sample === "pelagia"
-const drawing = moving ? { analytic: false, tileWidth: 1024 } : {}
+const drawing = moving ? { analytic: false, tileWidth: 2048 } : {}
 const frameLimit = moving ? 2 : 1
 const status = document.querySelector("aside")
 let stopped = false
@@ -110,7 +110,9 @@ async function start() {
             canvas.height = Math.round(height * scale)
             configure(context, device)
         }
-        const [action, x, y] = input.shift() ?? [0, 0, 0]
+        const [action, x, y, received] = input.shift() ?? [0, 0, 0]
+        const measuredWidth = probe === "pace-pelagia" ? width : 0
+        const begin = measuredWidth ? performance.now() : 0
         app.target = context.getCurrentTexture()
         let selection
         try {
@@ -119,6 +121,7 @@ async function start() {
             app.target = null
         }
         if (selection < 0) throw Error("Frame failed " + selection)
+        const sent = begin && performance.now()
         if (testingLoss) {
             testingLoss = false
             // Invalidate this submission before its completion can publish.
@@ -133,7 +136,12 @@ async function start() {
         animating = moving && (selection & 1)
         if (animating) schedule()
         try {
-            await complete(submitted, app, stale, () => frame < submittedFrames)
+            const done = await complete(submitted, app, stale, () => frame < submittedFrames)
+            if (begin && !stale())
+                console.log(
+                    "frame", measuredWidth, begin, sent - begin, done - sent, inFlight,
+                    received ? sent - received : 0, app._contextBytes(0), app._recorderBytes(0),
+                )
         } catch (error) {
             if (!stale()) throw error
         }
@@ -148,10 +156,13 @@ async function start() {
                 performance.now() - startTime,
                 app.HEAPU8.byteLength,
             )
-        canvas.dataset.generation = generation
-        canvas.dataset.selection = selection
-        document.body.dataset.completed = sample
-        status.hidden = true
+        // Probe metadata must not invalidate DOM attributes on every live frame.
+        if (probe) {
+            canvas.dataset.generation = generation
+            canvas.dataset.selection = selection
+            document.body.dataset.completed = sample
+        }
+        if (!status.hidden) status.hidden = true
         if (dirty || input.length || animating) schedule()
     }
     function attach() {
@@ -174,6 +185,7 @@ async function start() {
                     action,
                     (event.clientX - rect.left) / rect.width,
                     (event.clientY - rect.top) / rect.height,
+                    event.timeStamp,
                 ])
                 schedule()
             })

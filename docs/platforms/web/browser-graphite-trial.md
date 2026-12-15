@@ -310,14 +310,16 @@ the Graphite mode reduced those copies to 16,272 texels per frame and
 the interval to 16.67 ms. At 4K the analytic interval was 139.83 ms.
 
 Above 2048 pixels on either axis, record the scene once and replay it
-under disjoint 1024 × 1024 device clips. Preserve the logical transform
+under disjoint device clips up to 2048 × 1080. Balance the row heights
+to reuse attachments across rows. Preserve the logical transform
 and submit once. Only Pelagia opts in among the interactive scenes.
 Keep up to two frames outstanding. Retire each submission asynchronously
 and poll Graphite without waiting for newer submissions to finish.
 Recreate the same configuration on device loss.
 
 Installed Chrome 159.0.8154.58 on the RTX 4090 with forced Vulkan and a
-60 Hz virtual display produced these 3840 × 2160 samples. Desktop apps
+60 Hz virtual display produced these initial 3840 × 2160 samples using
+1024 × 1024 clips for the tiled cases. Desktop apps
 shared the GPU. Times are mean milliseconds. The last column reports
 Graphite context budgeted bytes in decimal MB after resize.
 
@@ -341,6 +343,76 @@ between tiled and full-size multisampling. The peak channel change was
 37. Three pixels differed within one pixel of internal tile boundaries.
 Recheck coverage and pacing on Skia changes. Reopen tiling if playback
 dominates preparation or the scene gains a neighborhood effect.
+
+### Pelagia on high refresh displays
+
+Keep the browser animation clock and two outstanding submissions. Cache
+strand phases and speckle geometry in the Swift view. Evaluate shared
+wave offsets once per bell. Keep all 48 segments per strand. At 4K the
+balanced clips replay the picture four times instead of twelve and reuse
+the 1080p attachments. Context budgeted memory after the resize fell from
+188.82 to 151.07 MB. At time zero the new 1080p image matched exactly.
+62 of 8,294,400 pixels changed at 4K with a peak channel change of 34.
+
+The following traces used installed Chrome 159.0.8154.58 on Wayland with
+ANGLE OpenGL, Vulkan WebGPU and the RTX 4090. Chrome reported an 8.333 ms
+refresh interval. The desktop, other Chrome sessions and virtual seat
+tests shared the machine. Exclude the replay that overlapped a build.
+These short runs compare emulated canvas extents in a browser window.
+Only the presentation column uses Chromium compositor feedback.
+CPU measures acquisition through submit. Input starts at the synthetic
+pointer timestamp and ends at submission. All times are milliseconds.
+
+| Extent and version | CPU median | Input median / p95 | Mean presentation interval | Intervals over 12.5 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1080p original | 2.2 | 3.6 / 4.5 | 8.36 | 1 of 309 |
+| 1080p balanced and cached | 2.0 | 3.5 / 6.1 | 8.61 | 5 of 305 |
+| 4K original | 4.0 | 5.4 / 11.5 | 8.44 | 3 of 302 |
+| 4K balanced and cached | 2.6 | 4.1 / 4.8 | 8.33 | 0 of 304 |
+
+The longest new 1080p interval was 62.99 ms. It overlapped a 70.56 ms
+`SkiaOutputSurfaceImplOnGpu::SwapBuffers` slice. The cause remains open.
+Chrome supplied no display trace ID for any of the 120 dragged events.
+Keep physical input latency, scanout and 144 Hz operation unqualified.
+
+On the virtual display, halving segment counts on short, thin background
+strands gave the same 2.9 ms median 4K CPU time as full detail with the
+balanced clips. In isolation the reduction changed channel values by up
+to 104 levels. A SkSL water, beam and plankton experiment moved particle
+animation into a procedural fragment shader and reduced that median to
+2.7 ms. It changed particle placement and increased median queue wait from
+5.1 to 5.5 ms in the reduced geometry comparison. Keep vector drawing.
+Revisit GPU animation for higher particle counts with matching placement.
+
+Run `probe-pace-pelagia` on the virtual display or coordinate
+`probe-wayland-pace-pelagia` for one visible, disposable window.
+Use the same Collider command as above with the chosen `WEB_TRIAL`.
+Each pass saves `pace.pftrace` under its stage directory. Preserve it
+before repeating. Frame log fields are width, start, CPU, queue wait,
+outstanding count, input time (zero without input), context bytes and
+recorder bytes. For each width omit the press frame and end with release.
+Use the following Perfetto query to compare distinct full presentations
+between the drag markers. Inspect long gaps against the enclosing browser
+swap and queue events.
+
+```sql
+WITH bounds AS (
+  SELECT substr(b.name,7) AS width, b.ts AS lo, e.ts AS hi
+  FROM slice b JOIN slice e ON e.name='end-'||substr(b.name,7)
+  WHERE b.name GLOB 'begin-*'
+), presented AS (
+  SELECT DISTINCT width, ts+dur AS finish
+  FROM slice JOIN bounds ON ts BETWEEN lo AND hi
+  WHERE name='PipelineReporter' AND dur>0
+    AND extract_arg(arg_set_id,'frame_reporter.has_main_animation')=1
+    AND extract_arg(arg_set_id,'frame_reporter.state')='STATE_PRESENTED_ALL'
+), gaps AS (
+  SELECT width, (finish-lag(finish) OVER (PARTITION BY width ORDER BY finish))/1e6 AS ms
+  FROM presented
+)
+SELECT width,count(ms),round(avg(ms),2),round(percentile(ms,95),2),
+       round(max(ms),2),sum(ms>12.5) FROM gaps GROUP BY width
+```
 
 ## Orbit Studio
 

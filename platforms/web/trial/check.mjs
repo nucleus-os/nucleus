@@ -23,11 +23,13 @@ const server = createServer((req, res) => {
 })
 server.listen(8787, "127.0.0.1")
 const mode = process.argv[2]
+const pacing = mode.endsWith("-pace-pelagia")
+const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
-    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^pace-/, "")
 const args = normal
     ? []
     : [
@@ -79,6 +81,7 @@ chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
         const n = buf.indexOf("\0"),
             msg = JSON.parse(buf.slice(0, n))
         buf = buf.slice(n + 1)
+        if (msg.method === "Tracing.tracingComplete") traced.resolve(msg.params)
         if (msg.method === "Runtime.consoleAPICalled")
             console.log(...msg.params.args.map((a) => a.value))
         if (msg.method === "Runtime.exceptionThrown")
@@ -131,7 +134,8 @@ try {
         if (!wayland) await send("Page.bringToFront")
     }
     await size(1340, 820)
-    await send("Page.navigate", { url: "http://127.0.0.1:8787/" + (probe ? "#" + probe : "") })
+    const hash = pacing ? "#pace-pelagia" : probe ? "#" + probe : ""
+    await send("Page.navigate", { url: "http://127.0.0.1:8787/" + hash })
     for (let i = 0; i < 100; i++) {
         await wait(100)
         if (wayland && !i) {
@@ -166,9 +170,56 @@ async function capture() {
     if (!probe || probe === "motion") await exercise(initial)
     if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
-    if (probe === "pelagia") await exercisePelagia(initial)
+    if (pacing) await measurePelagia()
+    else if (probe === "pelagia") await exercisePelagia(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function measurePelagia() {
+    await send("Tracing.start", {
+        categories: "benchmark,blink.user_timing,latencyInfo,viz,input",
+        transferMode: "ReturnAsStream",
+        streamFormat: "proto",
+    })
+    for (const width of [1920, 3840]) {
+        await size(width, (width * 9) / 16)
+        await wait(700)
+        const marker = async (name) => {
+            const { result } = await send("Runtime.evaluate", {
+                expression: `performance.mark("${name}-${width}"),
+                    document.querySelector("aside").hidden &&
+                    document.querySelector("canvas").width === ${width} && document.visibilityState`,
+            })
+            if (result.value !== "visible") throw Error("Pelagia failed to display at " + width)
+        }
+        await marker("begin")
+        for (let i = 0; i <= 61; i++) {
+            const type = i === 0 ? "mousePressed" : i === 61 ? "mouseReleased" : "mouseMoved"
+            await send("Input.dispatchMouseEvent", {
+                type,
+                x: width * (0.54 + 0.18 * Math.sin(i / 10)),
+                y: width * (0.20 + 0.05 * Math.sin(i / 6)),
+                button: "left",
+                buttons: i === 61 ? 0 : 1,
+                clickCount: 1,
+            })
+            await wait(40)
+        }
+        await marker("end")
+    }
+    await send("Tracing.end")
+    const { stream, dataLossOccurred } = await traced.promise
+    if (!stream || dataLossOccurred) throw Error("Incomplete pacing trace")
+    const chunks = []
+    for (;;) {
+        const { data, eof, base64Encoded } = await send("IO.read", { handle: stream })
+        chunks.push(Buffer.from(data, base64Encoded ? "base64" : "utf8"))
+        if (eof) break
+    }
+    await send("IO.close", { handle: stream })
+    const trace = Buffer.concat(chunks)
+    if (!trace.length) throw Error("Empty pacing trace")
+    writeFileSync("/capture/pace.pftrace", trace)
 }
 async function replaceDevice() {
     const result = await send("Runtime.evaluate", {

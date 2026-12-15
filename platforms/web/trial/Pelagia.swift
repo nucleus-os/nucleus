@@ -21,6 +21,28 @@ private func oval(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double) -> Path 
     return path
 }
 
+// Cache spatial phases. Advancing the whole school needs only a few
+// rotations per bell, independent of the number of vertices on a strand.
+private struct Strand {
+    let anchor: Double
+    let length: Double
+    let ribbon: Bool
+    let waves: [Point]
+
+    init(_ index: Int) {
+        let n = Double(index)
+        let a = sine(n * 13.47)
+        anchor = a
+        let extent = 170 + 105 * cosine(n * 4.7) + 46 * (1 - abs(a))
+        length = extent
+        ribbon = index % 4 == 0
+        waves = (1...48).map { step in
+            let angle = extent * (Double(step) / 48) * 0.033 + 0.45 * n
+            return Point(x: 16 * sine(angle), y: 16 * cosine(angle))
+        }
+    }
+}
+
 private struct Bloom {
     let name: String
     let water, light, shadow: UInt32
@@ -91,6 +113,12 @@ final class Pelagia: View {
     private var anchor = Point(x: 0.54, y: 0.36)
     private var position = Point(x: 0.54, y: 0.36)
     private var bend = 0.0
+    private let strands = (0..<27).map(Strand.init)
+    private let speckles = (0..<165).map { i in
+        let n = Double((i / 5) * 7 + i % 5)
+        let v = 0.09 + 0.84 * abs(sine(n * 4.21))
+        return (v, (v * (2 - v)).squareRoot(), 0.38 + 1.12 * v * v)
+    }
     private var guided = false
     private var ripple: (origin: Point, start: Double)?
     var selection: Int32 { Int32(bloomIndex * 4 + (guided ? 2 : 0) + (playing ? 1 : 0)) }
@@ -272,7 +300,9 @@ final class Pelagia: View {
         }
     }
 
-    private func jelly(_ c: GraphicsContext, _ b: Bloom, _ phase: Double, _ hero: Bool) {
+    private func jelly(
+        _ c: GraphicsContext, _ b: Bloom, _ phase: Double, _ hero: Bool
+    ) {
         let t = phase * 1.65
         let pulse = sine(t)
         let r = 94 + 6 * pulse
@@ -288,22 +318,27 @@ final class Pelagia: View {
                     .init(location: 0.55, color: tint(glow, 0.10)),
                     .init(location: 1, color: tint(glow, 0)),
                 ]))
+        let cosineTime = cosine(t)
+        let offsets: [Point] = (1...48).map { step in
+            let f = Double(step) / 48
+            let drift = 47 * sine(t * 0.31 + f * 2) - (hero ? bend * 100 : 0)
+            let sway = 10 * cosine(f * 8 - t * 0.72) * min(1, 5 * f)
+            return Point(x: f * drift + sway, y: 6 * sine(f * 38 + t) * (1 - f))
+        }
         for i in 0..<(hero ? 27 : 13) {
-            let n = Double(i)
-            let a = sine(n * 13.47)
-            let length = 170 + 105 * cosine(n * 4.7) + 46 * (1 - abs(a))
-            let curl = 0.45 * n
-            let ribbon = i % 4 == 0
+            let strand = strands[i]
+            let a = strand.anchor
+            let length = strand.length
+            let ribbon = strand.ribbon
             var path = Path()
             path.move(to: Point(x: a * r * 0.83, y: 0))
             for j in 1...48 {
                 let f = Double(j) / 48
-                let y = length * f
-                let wave = 16 * sine(y * 0.033 - t + curl) + 10 * cosine(f * 8 - t * 0.72)
-                let drift = 47 * sine(t * 0.31 + f * 2) - (hero ? bend * 100 : 0)
-                let x = a * (r * 0.83 + f * 32) + f * drift + wave * min(1, 5 * f)
-                let frill = ribbon ? 6 * sine(f * 38 + t) : 0
-                path.addLine(to: Point(x: x + frill * (1 - f), y: y))
+                let offset = offsets[j - 1]
+                let phase = strand.waves[j - 1]
+                let wave = phase.x * cosineTime - phase.y * pulse
+                let x = a * (r * 0.83 + f * 32) + offset.x + wave * min(1, 5 * f)
+                path.addLine(to: Point(x: x + (ribbon ? offset.y : 0), y: length * f))
             }
             let color = i % 3 == 0 ? b.shadow : glow
             c.lineWidth = ribbon ? 3.5 : 0.82
@@ -346,12 +381,10 @@ final class Pelagia: View {
                 to: Point(x: x, y: y), control1: Point(x: x * 0.64, y: -h * 0.97),
                 control2: Point(x: x, y: -h * 0.44))
             for j in 0..<5 {
-                let n = Double(i * 7 + j)
-                let v = 0.09 + 0.84 * abs(sine(n * 4.21))
-                let radius = 0.38 + 1.12 * v * v
+                let (v, horizontal, radius) = speckles[i * 5 + j]
                 spots.addEllipse(
                     in: Rect(
-                        x: x * (v * (2 - v)).squareRoot(), y: -h + v * (h + y), width: 2 * radius,
+                        x: x * horizontal, y: -h + v * (h + y), width: 2 * radius,
                         height: 2 * radius))
             }
         }

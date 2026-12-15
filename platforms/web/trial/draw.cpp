@@ -150,7 +150,7 @@ static bool insert() {
 
 // Replay a single pointwise recording under disjoint device clips. Snap
 // between regions so Graphite can reuse smaller multisample attachments.
-static bool playRegions(SkSurface *surface, SkPictureRecorder &group) {
+static bool playRegions(SkSurface *surface, SkPictureRecorder &group, int tileHeight = 1024) {
     auto c = surface->getCanvas();
     auto matrix = c->getLocalToDevice();
     auto picture = group.finishRecordingAsPicture();
@@ -158,11 +158,11 @@ static bool playRegions(SkSurface *surface, SkPictureRecorder &group) {
         return false;
     if (!insert())
         return false;
-    for (int y = 0; y < surface->height(); y += 1024) {
+    for (int y = 0; y < surface->height(); y += tileHeight) {
         for (int x = 0; x < surface->width(); x += tileWidth) {
             c->save();
             c->resetMatrix();
-            c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, 1024));
+            c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, tileHeight));
             c->setMatrix(matrix);
             picture->playback(c);
             c->restore();
@@ -204,7 +204,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double 
     }
     if (result < 0)
         return result;
-    bool recorded = tiled ? playRegions(surface.get(), group) : insert();
+    // Balance the strips so 4K reuses 1080p attachments with no tail strip.
+    const int rows = (surface->height() + 1079) / 1080;
+    const int strip = (surface->height() + rows - 1) / rows;
+    bool recorded = tiled ? playRegions(surface.get(), group, strip) : insert();
     return recorded && context->submit() ? result : -5;
 }
 #else
