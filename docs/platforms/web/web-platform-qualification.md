@@ -1010,8 +1010,10 @@ WEB_TRIAL=probe-sdk collider --go-tool test -v -count=1 ./internal/webtrial -run
 - Set `NUCLEUS_WEB_UPDATE` to another built application to exercise an
   update and rollback on the same origin. The server retains both
   generations and counts requests. Require a cold request per asset,
-  zero warm requests and zero extra requests on rollback. Corrupt JS
-  and Wasm separately, omit Wasm and suspend then detach during its fetch.
+  zero warm requests and zero extra requests on rollback. Substitute
+  valid JS and Wasm from the other application one file at a time.
+  Corrupt each separately, omit Wasm, return a wrong MIME type and
+  suspend then detach during its fetch.
   Require a visible error and no semantic controls on integrity failure.
 - Use `probe-wayland-sdk` for normal Chrome graphics settings in a
   disposable window. Check a control response and compact layout.
@@ -1036,6 +1038,16 @@ The nine browser dependencies stayed cached on a packaging change.
 The SDK tar contained 123,271,680 bytes. Its gzip file contained
 32,961,225 bytes with SHA-256
 `ceca4b4c8d418b68f7485710633033adf13def5c7ef74cee0bfa7255039fce4d`.
+An anonymous download from the [experimental release](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.1)
+matched that checksum. Rebuilding the counter in a clean package with
+the downloaded SDK and cached tools produced byte-identical site files.
+All four Wasm modules export one memory and one indirect function table
+each. Their imports comprise 79 Emscripten environment functions,
+23 JavaScriptKit entries, 26 unused BridgeJS guards and 10 private
+`wasi_snapshot_preview1` imports for clocks, randomness, descriptors
+and environment access. The generated Emscripten glue supplies them.
+No separate WASI runtime is deployed.
+
 The table gives uncompressed application sizes. Downloaded tools and
 the retained notices directory are separate.
 
@@ -1048,7 +1060,9 @@ the retained notices directory are separate.
 
 Chrome 159.0.8154.58 on the RTX 4090 passed the isolated Vulkan
 delivery replay for all four pages. The counter updated to Orbit Studio
-and rolled back using the cached counter. The three samples also passed
+and rolled back using the cached counter. It rejected an otherwise
+valid Orbit Studio script or Wasm paired with the wrong counter
+generation. The three samples also passed
 normal Wayland graphics settings with Vulkan/GL interop. The kernel
 recorded no new NVIDIA Xid. Firefox 162.0 and WebKitGTK 2.52.6 under
 isolated X11 reported missing WebGPU. Neither configuration is supported.

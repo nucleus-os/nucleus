@@ -32,10 +32,14 @@ export async function serve() {
             res.writeHead(200, { "Content-Type": "application/wasm" })
             return res.flushHeaders()
         }
-        const data = readFileSync(version.path + key + "/" + file)
+        // A complete, valid application from another generation must also
+        // fail. A parser error alone cannot demonstrate integrity checking.
+        const source = fault === "wrong-" + file ? update : version
+        const data = readFileSync(source.path + source.generation + "/" + file)
         if (fault === file) data[0] ^= 1
         res.writeHead(200, {
-            "Content-Type": file === "site.js" ? "text/javascript" : "application/wasm",
+            "Content-Type": file === "site.js" ? "text/javascript" :
+                fault === "mime" ? "application/octet-stream" : "application/wasm",
             "Cache-Control": "public,max-age=31536000,immutable",
         }).end(data)
     }).listen(8787, "127.0.0.1")
@@ -67,6 +71,8 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
             if (!state) return false
             if (route !== "live") {
                 if (!state.startsWith("Could not")) return false
+                const script = route.endsWith("site.js")
+                if (script !== state.includes("verified application")) throw Error("Unexpected failure " + state)
                 if (await evaluate("document.querySelector('main').childElementCount"))
                     throw Error("Accepted input after failed verification")
                 return true
@@ -121,9 +127,11 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
         current = initial
         await open()
         if (hits !== cold + 2) throw Error("Rollback missed cache")
-        console.log("Update and rollback passed")
+        await open("wrong-site.js")
+        await open("wrong-app.wasm")
+        console.log("Update, rollback and cross-generation rejection passed")
     }
-    for (const route of ["site.js", "app.wasm", "missing"]) await open(route)
+    for (const route of ["site.js", "app.wasm", "missing", "mime"]) await open(route)
     const before = hits
     await send("Page.navigate", { url: pageURL + "pending/" })
     await until(() => hits === before + 2, "pending request")
