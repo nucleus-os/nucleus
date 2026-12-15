@@ -143,6 +143,10 @@ func roots(executables []executable) []string {
 }
 
 func (s Selection) prefix(build framework.Build, name string, executables []executable, files []integrationFile) task.Task {
+	scope := notices.Shell
+	if name == s.Name() {
+		scope = notices.Compositor
+	}
 	built := build.Tasks(roots(executables))
 	var needs []string
 	for _, t := range built {
@@ -167,7 +171,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				}
 				consumed[producer] = digest
 			}
-			paths := notices.Inputs()
+			paths := notices.Inputs(scope)
 			for _, f := range files {
 				paths = append(paths, filepath.Join(sessionPackage, f.source))
 			}
@@ -216,7 +220,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 					return nil, err
 				}
 			}
-			if err := notices.Install(env.Workspace, filepath.Join(stage, "share", "doc", "nucleus")); err != nil {
+			if err := notices.Install(env.Workspace, filepath.Join(stage, "share", "doc", "nucleus"), scope); err != nil {
 				return nil, err
 			}
 			metadata := "selection=" + strings.Join(s.arguments(), ",") + "\n"

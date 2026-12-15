@@ -31,8 +31,6 @@
 #define register swift_wayland_wl_kw_register
 
 #include "input_method_unstable_v2-client-protocol.h"
-#include "blur-client-protocol.h"
-#include "appmenu-client-protocol.h"
 #include "virtual_keyboard_unstable_v1-client-protocol.h"
 #include "wlr_foreign_toplevel_management_unstable_v1-client-protocol.h"
 #include "wlr_gamma_control_unstable_v1-client-protocol.h"
@@ -867,87 +865,6 @@ swift_wayland_client_request_zwp_input_method_manager_v2_get_input_method(
 
 static inline void
 swift_wayland_client_request_zwp_input_method_manager_v2_destroy(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 1, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), WL_MARSHAL_FLAG_DESTROY);
-}
-
-static inline struct wl_proxy *
-swift_wayland_client_request_org_kde_kwin_blur_manager_create(
-    struct wl_proxy *swift_wayland_proxy, struct wl_proxy * swift_wayland_arg_surface
-) {
-    return wl_proxy_marshal_flags(
-        swift_wayland_proxy, 0, &org_kde_kwin_blur_interface,
-        wl_proxy_get_version(swift_wayland_proxy), 0, NULL, swift_wayland_arg_surface);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_blur_manager_unset(
-    struct wl_proxy *swift_wayland_proxy, struct wl_proxy * swift_wayland_arg_surface
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 1, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_surface);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_blur_commit(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 0, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), 0);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_blur_set_region(
-    struct wl_proxy *swift_wayland_proxy, struct wl_proxy * swift_wayland_arg_region
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 1, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_region);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_blur_release(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 2, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), WL_MARSHAL_FLAG_DESTROY);
-}
-
-static inline struct wl_proxy *
-swift_wayland_client_request_org_kde_kwin_appmenu_manager_create(
-    struct wl_proxy *swift_wayland_proxy, struct wl_proxy * swift_wayland_arg_surface
-) {
-    return wl_proxy_marshal_flags(
-        swift_wayland_proxy, 0, &org_kde_kwin_appmenu_interface,
-        wl_proxy_get_version(swift_wayland_proxy), 0, NULL, swift_wayland_arg_surface);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_appmenu_manager_release(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 1, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), WL_MARSHAL_FLAG_DESTROY);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_appmenu_set_address(
-    struct wl_proxy *swift_wayland_proxy, const char * swift_wayland_arg_service_name, const char * swift_wayland_arg_object_path
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 0, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_service_name, swift_wayland_arg_object_path);
-}
-
-static inline void
-swift_wayland_client_request_org_kde_kwin_appmenu_release(
     struct wl_proxy *swift_wayland_proxy
 ) {
     wl_proxy_marshal_flags(
@@ -5232,10 +5149,6 @@ static inline const struct wl_interface *swift_wayland_iface_zwp_input_method_v2
 static inline const struct wl_interface *swift_wayland_iface_zwp_input_popup_surface_v2(void) { return &zwp_input_popup_surface_v2_interface; }
 static inline const struct wl_interface *swift_wayland_iface_zwp_input_method_keyboard_grab_v2(void) { return &zwp_input_method_keyboard_grab_v2_interface; }
 static inline const struct wl_interface *swift_wayland_iface_zwp_input_method_manager_v2(void) { return &zwp_input_method_manager_v2_interface; }
-static inline const struct wl_interface *swift_wayland_iface_org_kde_kwin_blur_manager(void) { return &org_kde_kwin_blur_manager_interface; }
-static inline const struct wl_interface *swift_wayland_iface_org_kde_kwin_blur(void) { return &org_kde_kwin_blur_interface; }
-static inline const struct wl_interface *swift_wayland_iface_org_kde_kwin_appmenu_manager(void) { return &org_kde_kwin_appmenu_manager_interface; }
-static inline const struct wl_interface *swift_wayland_iface_org_kde_kwin_appmenu(void) { return &org_kde_kwin_appmenu_interface; }
 static inline const struct wl_interface *swift_wayland_iface_zwp_virtual_keyboard_v1(void) { return &zwp_virtual_keyboard_v1_interface; }
 static inline const struct wl_interface *swift_wayland_iface_zwp_virtual_keyboard_manager_v1(void) { return &zwp_virtual_keyboard_manager_v1_interface; }
 static inline const struct wl_interface *swift_wayland_iface_zwlr_foreign_toplevel_manager_v1(void) { return &zwlr_foreign_toplevel_manager_v1_interface; }

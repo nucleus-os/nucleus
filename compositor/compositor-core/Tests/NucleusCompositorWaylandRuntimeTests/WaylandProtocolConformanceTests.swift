@@ -407,6 +407,39 @@ struct WaylandProtocolConformanceTests {
         }
     }
 
+    // Exercise the server binding in isolation. The desktop does not advertise app menus.
+    @Test func serverOnlyAppMenuDispatchPreservesBothAddressFields() throws {
+        @MainActor
+        final class Probe: OrgKdeKwinAppmenuRequests {
+            var service: String?
+            var path: String?
+
+            func setAddress(
+                _ request: WaylandRequest<OrgKdeKwinAppmenuServer>,
+                service_name: String, object_path: String
+            ) {
+                service = service_name
+                path = object_path
+            }
+        }
+        let router = try #require(NucleusWaylandRouter())
+        let probe = Probe()
+        router.addGlobal(OrgKdeKwinAppmenuServer.global(implementation: probe))
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        var batch = WireBuilder()
+        try bind(&batch, "org_kde_kwin_appmenu", 3, client.globals())
+        batch.message(object: 3, opcode: 0) {
+            $0.string("org.example.Application")
+            $0.string("/MainMenu")
+        }
+        batch.message(object: 3, opcode: 1) { _ in }
+        try #require(client.send(batch))
+        client.pump()
+        #expect(probe.service == "org.example.Application")
+        #expect(probe.path == "/MainMenu")
+    }
+
     @Test func blurProtocolsPublishAtTheirRespectiveCommitBoundaries() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()

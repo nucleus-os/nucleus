@@ -1219,23 +1219,6 @@
     case getInputMethod = 0
     case destroy = 1
 }
-@frozen package enum OrgKdeKwinBlurManagerRequestOpcode: UInt16, WaylandRequestOpcode {
-    case create = 0
-    case unset = 1
-}
-@frozen package enum OrgKdeKwinBlurRequestOpcode: UInt16, WaylandRequestOpcode {
-    case commit = 0
-    case setRegion = 1
-    case release = 2
-}
-@frozen package enum OrgKdeKwinAppmenuManagerRequestOpcode: UInt16, WaylandRequestOpcode {
-    case create = 0
-    case release = 1
-}
-@frozen package enum OrgKdeKwinAppmenuRequestOpcode: UInt16, WaylandRequestOpcode {
-    case setAddress = 0
-    case release = 1
-}
 @frozen package enum ZwpVirtualKeyboardV1RequestOpcode: UInt16, WaylandRequestOpcode {
     case keymap = 0
     case key = 1

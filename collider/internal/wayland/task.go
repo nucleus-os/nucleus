@@ -18,6 +18,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	selection "github.com/nucleus-os/nucleus/collider/internal/notices/protocols"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -67,7 +68,7 @@ func Generate(name, current string) task.Task {
 		Needs:   []string{current},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{protocols, Generator})
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{protocols, Generator, selection.InventoryPath})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -116,21 +117,38 @@ func Generate(name, current string) task.Task {
 				return process.Command{Path: path, Args: args, Dir: env.Workspace, Env: variables, Isolated: offline}
 			}
 			at := func(root string) string { return filepath.Join(stage, root) }
-			search := []string{
-				"--search-dir", filepath.Join(env.Workspace, protocols, "protocols"),
-				"--search-dir", filepath.Join(env.Workspace, protocols, "wayland-protocols"),
+			allowed, err := selection.Load(env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			if !allowed["wayland/wayland.xml"] {
+				return nil, fmt.Errorf("core Wayland protocol must be client-compatible")
 			}
 			xml := []string{filepath.Join(env.Workspace, core)}
+			clientXML := slices.Clone(xml)
+			var clientRecords []record
+			server := []string{"--mode", "server", "--types", at(protocolTypes)}
 			for _, record := range records {
-				xml = append(xml, filepath.Join(env.Workspace, record.path))
+				path := filepath.Join(env.Workspace, record.path)
+				xml = append(xml, path)
+				ok, reviewed := allowed[strings.TrimPrefix(record.path, protocols+"/")]
+				if !reviewed {
+					return nil, fmt.Errorf("unreviewed protocol %s", record.path)
+				}
+				if ok {
+					clientXML = append(clientXML, path)
+					clientRecords = append(clientRecords, record)
+				} else {
+					server = append(server, "--server-only", record.name)
+				}
 			}
 			if err := writeSignatures(xml, filepath.Join(at(wireVectors), "Signatures.swift")); err != nil {
 				return nil, err
 			}
-			server := append(append([]string{"--mode", "server"}, search...),
-				append([]string{"--types", at(protocolTypes), at(serverDispatch)}, xml...)...)
-			client := append(append([]string{"--mode", "client", "--module", "WaylandClientC"}, search...),
-				append([]string{"--dispatch", at(clientDispatch), at(clientC)}, xml...)...)
+			server = append(append(server, at(serverDispatch)), xml...)
+			// Resolve references only within the selected client inputs.
+			client := append([]string{"--mode", "client", "--module", "WaylandClientC",
+				"--dispatch", at(clientDispatch), at(clientC)}, clientXML...)
 			err = env.Execute(ctx, []task.Action{
 				{Name: name + ".resolve", Command: command(false, swift, "package", "resolve", "--package-path", Generator,
 					"--scratch-path", scratch, "--only-use-versions-from-resolved-file")},
@@ -143,7 +161,7 @@ func Generate(name, current string) task.Task {
 				{
 					Name: name + ".scanner", After: []string{name + ".server"},
 					Func: func(ctx context.Context, log io.Writer) error {
-						for _, record := range records {
+						for _, record := range clientRecords {
 							input := filepath.Join(env.Workspace, record.path)
 							for _, output := range [][2]string{
 								{"client-header", filepath.Join(at(clientC), record.name+"-client-protocol.h")},

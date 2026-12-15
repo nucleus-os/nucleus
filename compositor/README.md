@@ -1,5 +1,10 @@
 # Nucleus compositor
 
+The compositor program and original code in `compositor/` and
+`compositor-core/` here are [GPL-3.0-only](LICENSE). See the [scope](NOTICE).
+The session integration files in `packages/` and the profiling tools in
+`tools/` remain under [Apache-2.0](../LICENSE).
+
 The compositor directories own the Linux Wayland/DRM render server, built as Collider frameworks and the `NucleusCompositor` executable.
 
 `compositor-core/` contains Wayland protocol dispatch, input and window policy, DRM/KMS presentation, and the renderer integration. `compositor/` contains the thin `NucleusCompositor` executable entry point. The compositor links no shell product code.

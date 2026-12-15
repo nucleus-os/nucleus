@@ -1,7 +1,6 @@
 # Nucleus engine product boundary plan
 
-Status: active. Phase 1 is in qualification. Complete Phases 1 through 3
-in order within [system architecture](../architecture/nucleus-system-architecture-plan.md)
+Status: active. Phases 1 and 2 are complete. Phase 3 continues within [system architecture](../architecture/nucleus-system-architecture-plan.md)
 Phase 9. Phase 3 includes [GPU Phase 1](../graphics/nucleus-gpu-plan.md).
 
 ## Invariant
@@ -10,8 +9,9 @@ The platform owns reusable applications, desktop, GPU and developer
 infrastructure. The separate private repository owns engine-specific
 implementation, tools, product design and commercial planning. New private
 work stays there immediately. Existing shader sources and tests stay here
-until Phase 3 replaces all callers together. The current license is the
-[root license](../../LICENSE). Moving documents changes no license.
+until Phase 3 replaces all callers together. The [platform](../../LICENSE) and samples use Apache-2.0. The
+[compositor](../../compositor/NOTICE) and [shell](../../shell/NOTICE)
+use GPL-3.0-only. Keep both products out of SDK dependency closures.
 
 The public platform builds, tests and ships independently. It consumes
 no private source, paths, artifacts, credentials or fixtures. External
@@ -38,6 +38,13 @@ for original contributions. Cutaway's [resource record](https://github.com/nucle
 retains the CC0 origins of the textures and base mesh. The change
 preserves third-party terms and does not alter earlier distributions.
 
+Revision `d425d750` applied Apache-2.0 to all original sources.
+The owner subsequently specified GPL-3.0-only for both desktop products.
+This applies to NucleusCompositor, NucleusShell, the shell PAM helper
+and original code in `compositor/compositor/`, `compositor/compositor-core/`
+and `shell/`. Prior grants remain in place. Shared frameworks, client
+bindings and session infrastructure retain their separate terms.
+
 The [inventory](../../third-party/inventory.json) ties the four gitlinks,
 Skia dependencies and merged archives, Swift packages, Vulkan files,
 Wayland protocols and generated bindings to upstream terms. Preserve
@@ -46,33 +53,34 @@ revisions. `tools/check-hygiene.sh licenses` compares the inventory to
 the checkout and the three Skia configurations. Its negative control
 removes Expat and requires a diagnostic. The SDK and each Linux
 development prefix install the root license, notice and collected
-third-party notices. Keep the warranty disclaimer before downloads and
+third-party notices. Each desktop prefix also installs its own GPLv3
+text and product notice. Keep the warranty disclaimer before downloads and
 installation instructions.
 
-Verify the staged SDK, both runtime prefixes and GitHub license
-detection. [Linux distribution](../distribution/linux-package-distribution-and-update-plan.md)
+GitHub identified both root licenses as Apache-2.0. The Linux SDK
+consumer and release check passed. The staged SDK, compositor and shell
+archives contained the root license, notice and collected terms. [Linux distribution](../distribution/linux-package-distribution-and-update-plan.md)
 owns inspection of native packages and download pages when those
 channels exist. No package manager artifact is produced today.
 
 ## Phase 2 — Keep copyleft out of what applications link
 
-Applications link the Linux window client statically. Its Wayland targets,
-`WaylandProtocolsC`, `WaylandClientC`, and `WaylandClientDispatch`, carry the
-KDE blur and app-menu protocols, whose protocol files and generated code are
-LGPL-2.1-or-later. Only the compositor implements them. The protocol
-generator emits them into compositor-only targets instead, and the client
-targets carry only permissively licensed protocols.
+The Linux client links statically. The [Wayland generator](../desktop/wayland/swift-wayland-architecture.md#generated-surface)
+keeps the KDE blur and app-menu protocols under LGPL-2.1-or-later in
+server dispatch. Only the compositor prefix includes their notices.
 
-The license inventory maps every target to the licenses of the code it
-contains. A check fails when a target in the closure of an SDK product
-contains code under a copyleft license.
+The SDK checks target licenses over each product's dependency closure.
+The hygiene check also covers the Linux desktop and session products.
+Both reject unreviewed terms. The negative controls select KDE blur in
+each client target and introduce server dispatch, compositor policy,
+shell UI and the PAM helper as SDK dependencies.
 
-Gate:
-
-- The closures of the SDK's Linux products contain no LGPL or GPL code.
-- The compositor's Wayland runtime tests pass, blur and app menus included,
-  and so does the window client's conformance fixture.
-- Adding a copyleft protocol to a client target fails the check.
+The Linux and macOS SDK closure checks passed. The staged Linux SDK
+excluded both desktop licenses and the KDE terms. Each installed prefix
+contained its product license and notice. All 271 compositor Wayland tests
+passed, including blur and independent app-menu dispatch. The desktop
+does not advertise app menus. Client loopback, window input, pasteboard
+and Linux host integration passed with the reduced protocol set.
 
 ## Phase 3 — Split the engine from the platform
 

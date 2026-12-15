@@ -21,8 +21,13 @@ background package client, or distribution-independent replacement for the
 host package manager.
 
 Keep the root license, notice and generated third-party notices with
-each installed runtime. Inspect them against the actual libraries in
-each package. Put an experimental software warning before the first
+each installed runtime. Install the [compositor](../../compositor/NOTICE)
+and [shell](../../shell/NOTICE) notices and GPL-3.0-only license texts
+with their respective products. Include the shell PAM helper in the
+shell's coverage. Inspect the terms against the libraries in each package.
+For each binary download, provide equivalent access to its exact
+corresponding source, including build and installation scripts. Verify
+the source link and rebuild from that source before publication. Put an experimental software warning before the first
 installation command or download link and in each package description.
 Explain the risks of instability, data loss and service interruptions,
 the user's assumption of risk and the exclusion of warranty to the

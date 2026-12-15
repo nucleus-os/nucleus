@@ -98,7 +98,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			terms, err := identity.GitSources(ctx, env.Workspace, notices.Inputs())
+			terms, err := identity.GitSources(ctx, env.Workspace, notices.Inputs(notices.SDK))
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -126,7 +126,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: platform.OS, Section: local}}))); err != nil {
 				return nil, err
 			}
-			if err := notices.Install(env.Workspace, pkg); err != nil {
+			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
 				return nil, err
 			}
 			asset := filepath.Join(directory, "asset")
@@ -155,6 +155,9 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 }
 
 func (platform Platform) sources(ctx context.Context, env *task.Env, graph framework.Graph) (SourcePackage, error) {
+	if err := notices.CheckSDK(env.Workspace, graph, platform.Platform, Products); err != nil {
+		return SourcePackage{}, err
+	}
 	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, Products, []string{"sdk-package"})
 }
 

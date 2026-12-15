@@ -27,6 +27,10 @@ The vendored set (69 protocols): core `wayland.xml`, upstream `wayland-protocols
 `kde-kwin-appmenu`, …). Deprecated/duplicate versions whose stable successors are present
 (`tablet-unstable-v2`, `xdg-shell-unstable-v5`, `linux-dmabuf-unstable-v1`) are excluded to avoid duplicate `wl_interface` symbols.
 
+Only server dispatch includes KDE blur and app-menu. The
+[protocol inventory](../../third-party/inventory.json) selects the permissive
+subset for client bindings and shared opcodes.
+
 The generated modules are committed. Regenerate after a protocol bump:
 
 ```sh

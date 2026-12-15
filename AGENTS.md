@@ -58,6 +58,10 @@ implementation and qualification records.
 
 ## Engineering posture
 
+- Keep the [compositor](compositor/NOTICE) and [shell](shell/NOTICE)
+  GPL-3.0-only. Keep both implementations out of SDK dependency closures.
+  Reusable platform code remains Apache-2.0. Preserve third-party terms.
+
 - Keep proprietary engine features, editor and asset tooling, commercial
   strategy and unreleased product plans in the separate private repository.
   Public code and CI must build without private dependencies. Use independent

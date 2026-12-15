@@ -10,17 +10,30 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	selection "github.com/nucleus-os/nucleus/collider/internal/notices/protocols"
 )
 
 const (
-	inventoryPath = "third-party/inventory.json"
+	InventoryPath = selection.InventoryPath
 	texts         = "third-party/notices"
 	protocols     = "bindings/wayland/Protocols"
 )
 
 // Inputs includes the union of both SDK slices so their shared files agree.
-func Inputs() []string {
-	return []string{"LICENSE", "NOTICE", inventoryPath, texts, protocols}
+func Inputs(scope Scope) []string {
+	return append(terms(scope), InventoryPath, texts, protocols)
+}
+
+func terms(scope Scope) []string {
+	files := []string{"LICENSE", "NOTICE"}
+	switch scope {
+	case Shell:
+		files = append(files, "shell/LICENSE", "shell/NOTICE")
+	case Compositor:
+		files = append(files, "compositor/LICENSE", "compositor/NOTICE")
+	}
+	return files
 }
 
 type inventory struct {
@@ -34,7 +47,7 @@ type inventory struct {
 
 func load(workspace string) (inventory, error) {
 	var inv inventory
-	data, err := os.ReadFile(filepath.Join(workspace, inventoryPath))
+	data, err := os.ReadFile(filepath.Join(workspace, InventoryPath))
 	if err != nil {
 		return inv, err
 	}
@@ -42,20 +55,33 @@ func load(workspace string) (inventory, error) {
 	return inv, err
 }
 
+func (inv inventory) clientProtocols() (map[string]bool, error) {
+	return selection.Client(inv.Protocols)
+}
+
+// Scope selects the product's license and protocol notices.
+type Scope int
+
+const (
+	SDK Scope = iota
+	Shell
+	Compositor
+)
+
 // Install writes the first-party license and notice separately from upstream terms.
-func Install(workspace, destination string) error {
+func Install(workspace, destination string, scope Scope) error {
 	inv, err := load(workspace)
 	if err != nil {
 		return err
 	}
-	data, err := inv.render(workspace)
+	data, err := inv.render(workspace, scope)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(destination, 0755); err != nil {
-		return err
-	}
-	for _, name := range []string{"LICENSE", "NOTICE"} {
+	for _, name := range terms(scope) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(destination, name)), 0755); err != nil {
+			return err
+		}
 		body, err := os.ReadFile(filepath.Join(workspace, name))
 		if err != nil {
 			return err
@@ -67,13 +93,20 @@ func Install(workspace, destination string) error {
 	return os.WriteFile(filepath.Join(destination, "THIRD-PARTY-NOTICES.txt"), []byte(data), 0644)
 }
 
-func (inv inventory) render(workspace string) (string, error) {
+func (inv inventory) render(workspace string, scope Scope) (string, error) {
 	var out strings.Builder
 	out.WriteString("Third-party notices for Nucleus\n\nComponents vary by platform and product. Each retains its own terms.\n")
 	out.WriteString("This software is based in part on the work of the Independent JPEG Group.\n")
 	out.WriteString("Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved.\n")
 	out.WriteString("\nNucleusSkia components\n")
 	licenses := maps.Clone(inv.Other)
+	client, err := inv.clientProtocols()
+	if err != nil {
+		return "", err
+	}
+	if scope != Compositor {
+		delete(licenses, "kde")
+	}
 	for _, name := range slices.Sorted(maps.Keys(inv.Skia)) {
 		lib := inv.Skia[name]
 		fmt.Fprintf(&out, "%s @ %s  %s\n", name, lib.Revision, strings.Join(lib.Archives, ", "))
@@ -98,6 +131,9 @@ func (inv inventory) render(workspace string) (string, error) {
 	}
 	out.WriteString("\nWayland protocols and generated bindings\n")
 	for _, path := range slices.Sorted(maps.Keys(inv.Protocols)) {
+		if scope != Compositor && !client[path] {
+			continue
+		}
 		if !filepath.IsLocal(path) {
 			return "", fmt.Errorf("invalid protocol path %q", path)
 		}

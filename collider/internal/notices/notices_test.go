@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 )
@@ -35,7 +36,18 @@ func (inv inventory) check(root string) error {
 				return fmt.Errorf("unreviewed submodule %s at %s", path, fields[1])
 			}
 		case strings.HasPrefix(path, protocols+"/") && strings.HasSuffix(path, ".xml"):
-			if inv.Protocols[strings.TrimPrefix(path, protocols+"/")] == "" {
+			license := inv.Protocols[strings.TrimPrefix(path, protocols+"/")]
+			body, err := os.ReadFile(filepath.Join(root, path))
+			if err != nil {
+				return err
+			}
+			if _, rest, ok := strings.Cut(string(body), "SPDX-License-Identifier: "); ok {
+				id, _, _ := strings.Cut(rest, "\n")
+				if strings.TrimSpace(id) != license {
+					return fmt.Errorf("changed protocol license for %s", path)
+				}
+			}
+			if license == "" {
 				return fmt.Errorf("missing protocol license for %s", path)
 			}
 		case strings.HasPrefix(path, "bindings/vulkan/Sources/VulkanC/vulkan/") || path == "bindings/vulkan/third-party/vk.xml":
@@ -69,7 +81,7 @@ func (inv inventory) check(root string) error {
 			}
 		default:
 			if (strings.HasPrefix(path, "third-party/") || strings.Contains(path, "/third-party/") || strings.Contains(path, "/vendor/")) &&
-				!strings.HasPrefix(path, texts+"/") && path != inventoryPath && path != "bindings/vulkan/third-party/VULKAN_HEADERS_VERSION" && inv.Tools[path] == "" {
+				!strings.HasPrefix(path, texts+"/") && path != InventoryPath && path != "bindings/vulkan/third-party/VULKAN_HEADERS_VERSION" && inv.Tools[path] == "" {
 				return fmt.Errorf("unreviewed vendored source %s", path)
 			}
 			switch filepath.Ext(path) {
@@ -127,7 +139,7 @@ func TestInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := t.TempDir()
-	if err := Install(root, dst); err != nil {
+	if err := Install(root, dst, SDK); err != nil {
 		t.Fatal(err)
 	}
 	body, err := os.ReadFile(filepath.Join(dst, "THIRD-PARTY-NOTICES.txt"))
@@ -151,8 +163,61 @@ func TestInventory(t *testing.T) {
 			t.Fatalf("lost %s: %v", path, err)
 		}
 	}
+	server, err := inv.render(root, Compositor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"kde-blur.xml", "kde-kwin-appmenu.xml", "LGPL-2.1-or-later"} {
+		if strings.Contains(string(body), name) || !strings.Contains(server, name) {
+			t.Fatalf("wrong distribution for %s", name)
+		}
+	}
 	delete(inv.Skia, "expat")
 	if err := inv.check(root); err == nil || !strings.Contains(err.Error(), "expat") {
 		t.Fatalf("missing Expat was not diagnosed: %v", err)
+	}
+}
+
+func TestClientRejectsCopyleftProtocol(t *testing.T) {
+	inv, err := load("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := inv.clientProtocols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client["protocols/kde-blur.xml"] = true
+	for _, name := range []string{"WaylandProtocolTypes", "WaylandClientC", "WaylandProtocolsC", "WaylandClientDispatch"} {
+		err := inv.checkTarget(framework.Module{Name: name}, client)
+		if err == nil || !strings.Contains(err.Error(), "LGPL-2.1-or-later") {
+			t.Errorf("%s accepted a server-only protocol: %v", name, err)
+		}
+	}
+}
+
+func TestDistributionTerms(t *testing.T) {
+	const root = "../../.."
+	for _, scope := range []Scope{SDK, Shell, Compositor} {
+		dst := t.TempDir()
+		if err := Install(root, dst, scope); err != nil {
+			t.Fatal(err)
+		}
+		for product, owner := range map[string]Scope{"compositor": Compositor, "shell": Shell} {
+			for _, file := range []string{"LICENSE", "NOTICE"} {
+				path := filepath.Join(product, file)
+				got, err := os.ReadFile(filepath.Join(dst, path))
+				if scope != owner {
+					if !os.IsNotExist(err) {
+						t.Errorf("unexpected %s in scope %d", path, scope)
+					}
+					continue
+				}
+				want, readErr := os.ReadFile(filepath.Join(root, path))
+				if err != nil || readErr != nil || len(want) == 0 || string(got) != string(want) {
+					t.Errorf("missing or changed %s in scope %d", path, scope)
+				}
+			}
+		}
 	}
 }

@@ -141,6 +141,13 @@ and lends immutable rows without a lock over client I/O.
 
 ## Generated Surface
 
+Collider selects protocols from the [license inventory](../../../third-party/inventory.json).
+Client dispatch, shared opcodes, C headers and C descriptors use only
+permissive inputs. References must resolve inside that set. Server
+dispatch owns the KDE blur and app-menu bindings and their opcodes.
+The wire test vectors cover both sets. Regenerate with `collider generate wayland`
+and check both the generated tree and `tools/check-hygiene.sh licenses`.
+
 [SwiftWaylandGen](../../../bindings/wayland/generator) generates a typed Swift
 request decoder and event senders for each interface. A request's opcode
 and negotiated version select its signature before the queue transfers
