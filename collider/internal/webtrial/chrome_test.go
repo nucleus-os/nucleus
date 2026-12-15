@@ -141,7 +141,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		must(cmd.Run())
-		if stage == "probe-find" || stage == "probe-wayland-adapter" {
+		if stage == "probe-find" || stage == "probe-wayland-adapter" || stage == "probe-record-notes" {
 			return
 		}
 		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)

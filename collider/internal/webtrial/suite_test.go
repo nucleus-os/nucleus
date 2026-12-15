@@ -27,7 +27,7 @@ const buildStages = `web-products webgpu-build native drawing modules paint brow
 const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
- probe-orbit probe-pelagia probe-notes probe-reference probe-land land-compare`
+ probe-orbit probe-pelagia probe-record-notes probe-notes probe-reference probe-land land-compare`
 
 // Export all inputs first so a failed task never replaces a working SDK.
 func webProducts(t *testing.T, root, d string) {

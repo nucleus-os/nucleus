@@ -65,7 +65,7 @@ extern "C" void landscape(float x, float y, float w, float h, int palette, float
         auto &image = previews[palette];
         if (!image) {
             auto target =
-                SkSurfaces::RenderTarget(recorder.get(), SkImageInfo::MakeN32Premul(192, 132));
+                SkSurfaces::RenderTarget(currentRecorder(), SkImageInfo::MakeN32Premul(192, 132));
             if (target) {
                 paintSky(target->getCanvas(), 192, 132, palette, time, height);
                 image = target->makeImageSnapshot();
@@ -170,9 +170,7 @@ extern "C" void glass(float x, float y, float r, float blur) {
 
 extern "C" EMSCRIPTEN_KEEPALIVE int showFrame(ShowInput *input, ShowStage level) {
     stage = level;
-    auto texture = wgpu::Texture::Acquire(acquireTexture());
-    auto target = BackendTextures::MakeDawn(texture.Get());
-    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    auto surface = wrapTarget();
     if (!surface)
         return -1;
     auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
@@ -183,5 +181,5 @@ extern "C" EMSCRIPTEN_KEEPALIVE int showFrame(ShowInput *input, ShowStage level)
     active->scale(surface->width() / input->width, surface->height() / input->height);
     int flags = stage == ShowStage::Clear ? 0 : showPaint(&canvas, input);
     active = nullptr;
-    return insert() && context->submit() ? flags : -1;
+    return insert() && submit() ? flags : -1;
 }

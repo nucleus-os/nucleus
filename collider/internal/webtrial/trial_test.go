@@ -202,7 +202,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		run(d, d+"/reference")
 	case "draw", "combine", "renderer", "browser", "showcase", "ui-link", "land-link", "pelagia-link", "notes-link":
 		linkBrowser(t, d, src, stage, bridge, lib, objects, run)
-	case "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
+	case "probe-record-notes", "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
 		"probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
 		"probe-wayland-sky", "probe-wayland-images", "probe-wayland-glass", "probe-wayland-motion",
 		"probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",

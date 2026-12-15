@@ -1,6 +1,6 @@
 // Device and queue operations have no knowledge of the document or canvas.
 function beginDrawing(app, { analytic = true, tileWidth = 0 }) {
-    if (!app._startDrawing(0, Number(analytic), tileWidth, 0, 0))
+    if (!app._startDrawing(Number(analytic), tileWidth))
         throw Error("Graphite initialization failed")
 }
 

@@ -57,6 +57,7 @@ const server = createServer((req, res) => {
 })
 server.listen(8787, "127.0.0.1")
 const mode = process.argv[2]
+const recording = mode === "probe-record-notes"
 const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
 const orca = mode === "probe-orca-notes"
@@ -67,7 +68,7 @@ const normal = wayland || mode === "view" || mode === "probe-default" || mode ==
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
     : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca|ime)-/, "")
-const args = normal
+const args = recording ? ["--disable-gpu"] : normal
     ? []
     : [
           "--enable-unsafe-webgpu",
@@ -191,9 +192,10 @@ try {
     if (probe) {
         const { gpu } = await send("SystemInfo.getInfo")
         console.log("graphics", gpu.auxAttributes.glRenderer, JSON.stringify(gpu.featureStatus))
-        if ((!normal || wayland) && !gpu.auxAttributes.glRenderer.includes(process.argv[3]))
+        if (!recording && (!normal || wayland) && !gpu.auxAttributes.glRenderer.includes(process.argv[3]))
             throw Error("Unexpected ANGLE device")
         const features = gpu.featureStatus
+        if (recording && features.webgpu !== "disabled_off") throw Error("Expected WebGPU disabled")
         if (
             wayland &&
             (!gpu.auxAttributes.glRenderer.includes("OpenGL") ||
@@ -207,7 +209,7 @@ try {
     if (mode === "probe-notes") await exerciseHostLifetime()
     if (probe === "find") await exerciseFind()
     else await openApp()
-    if (probe === "notes" && exceptions.length) throw Error(exceptions.join("\n"))
+    if ((recording || probe === "notes") && exceptions.length) throw Error(exceptions.join("\n"))
 } finally {
     chrome.kill()
     reader?.kill()
@@ -372,8 +374,50 @@ async function openApp() {
         if (i === 99 || (result.value && !result.value.startsWith("Preparing")))
             throw Error(result.value)
     }
-    if (probe !== "adapter") await capture()
+    if (recording) await exerciseRecording()
+    else if (probe !== "adapter") await capture()
     else console.log("Adapter and device ready")
+}
+async function exerciseRecording() {
+    const state = async () => {
+        const { result } = await send("Runtime.evaluate", {
+            expression: `(() => {
+                const canvas = document.querySelector("canvas")
+                return { frames: +canvas.dataset.frames,
+                    width: +canvas.dataset.width, ops: +canvas.dataset.ops,
+                    text: document.querySelector("input")?.value,
+                    running: document.querySelector("aside").hidden }
+            })()`, returnByValue: true,
+        })
+        return result.value
+    }
+    const adapter = await send("Runtime.evaluate", {
+        expression: "(async () => !!(await navigator.gpu?.requestAdapter()))()", awaitPromise: true,
+    })
+    if (adapter.result.value !== false) throw Error("Unexpected WebGPU adapter")
+    const first = await state()
+    if (!(first.ops > 0 && first.frames > 0 && first.width === 1340))
+        throw Error("Expected recording without WebGPU " + JSON.stringify(first))
+    for (const type of ["mousePressed", "mouseReleased"])
+        await send("Input.dispatchMouseEvent", { type, x: 400, y: 165, button: "left", clickCount: 1 })
+    await wait(250)
+    await send("Input.insertText", { text: "coral" })
+    await wait(250)
+    const edited = await state()
+    if (!edited.text?.includes("coral") || !(edited.frames > first.frames))
+        throw Error("Recording input failed " + JSON.stringify(edited))
+    await size(390, 820)
+    await wait(400)
+    const mobile = await state()
+    if (!mobile.running || !(mobile.width === 390 && mobile.ops > 0 && mobile.frames > edited.frames))
+        throw Error("Recording resize failed " + JSON.stringify(mobile))
+    await send("Runtime.evaluate", { expression: "window.dispatchEvent(new PageTransitionEvent('pagehide'))" })
+    await size(800, 820)
+    await wait(250)
+    const closed = await state()
+    if (closed.frames !== mobile.frames || closed.text !== undefined)
+        throw Error("Recording host remained active after detach")
+    console.log("WebGPU disabled, recorded Field Notes operations", first.ops, edited.ops, mobile.ops)
 }
 async function exerciseFind() {
     const bar = (key) => execFileSync("/find-bar", [key], { maxBuffer: 8 * 1024 * 1024 })

@@ -93,7 +93,7 @@ module TextBackendNative { requires cplusplus header "`+text+`/include/nucleus/t
 		return strings.Fields(string(data))
 	}
 	run("clang++-21", append(append(cpp, pkg("--cflags")...), src+"/Linux.cpp")...)
-	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"Renderer/render/PaintRasterizer.swift", src+"/UIHost.swift")
+	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"Renderer/render/PaintRasterizer.swift", root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
 	run(swift, append(args, landscapeSources(t, src, out)...)...)
 	args = []string{"-o", "landscape"}
 	for _, name := range slices.Concat(graph.frame, graph.ui, strings.Fields("NucleusUI TextBackend SecureMemoryC Tracy TraceBridge SystemTraceMarkers TextRegistry TextRenderingBridge skia_text_backend Land Linux Drawing")) {

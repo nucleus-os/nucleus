@@ -742,7 +742,8 @@ the consumers of any changed binaries. The application links and Skia
 build remain trial stages. Record the browser and adapter separately.
 
 `qualify` runs the Linux check, GPU controls, matched canvas and hybrid
-paths, bounded animated text, both interactive fixtures and landscape
+paths, bounded animated text, Orbit, Pelagia, Field Notes on
+[both targets](web-platform-qualification.md#retained-paint-and-recording) and landscape
 comparison. Grouped probes compare kernel NVIDIA Xid records before and
 after each GPU run. Stop on a new fault. Run `qualify-wayland` separately
 with permission to show two temporary installed Chrome windows. Use

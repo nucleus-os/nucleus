@@ -29,13 +29,14 @@ async function start() {
         if (!recover) return fail("Device lost during startup: " + info.message)
         recover(old).catch(fail)
     }
-    const device = await hardwareDevice(probe, fail, lost)
-    if (stopped) return device.destroy()
+    const recording = sample === "notes" && probe === "record-notes"
+    const device = recording ? null : await hardwareDevice(probe, fail, lost)
+    if (stopped) return device?.destroy()
     let releaseScene, renderer
     signal.addEventListener("abort", () => {
         try { releaseScene?.() } finally {
             if (renderer) renderer.close()
-            else device.destroy()
+            else device?.destroy()
         }
     }, { once: true })
     const runtime = new SwiftRuntime()
@@ -47,7 +48,7 @@ async function start() {
     }
     if (probe) console.log("Orbit imports", JSON.stringify(importsByModule))
     const failed = Promise.withResolvers()
-    const loading = startGraphite("./" + sample + ".mjs", device, fail, {
+    const options = {
         instantiateWasm(imports, receive) {
             imports.javascript_kit = runtime.wasmImports
             imports.bjs = Object.create(null)
@@ -65,13 +66,41 @@ async function start() {
                 .catch(failed.reject)
             return {}
         },
-    }, drawing)
+    }
+    const path = "./" + sample + ".mjs"
+    const loading = recording
+        ? import(path).then(({ default: create }) => create({ ...options, onAbort: fail }))
+        : startGraphite(path, device, fail, options, drawing)
     const app = await Promise.race([loading, failed.promise])
     const region = document.querySelector("#semantics")
     const bindings = region && await import("./document.js")
     const notebook = sample === "notes" && await import("./notebook.js")
     signal.throwIfAborted()
     if (notebook) notebook.bindNotebook(signal)
+    if (recording) {
+        const frames = frameRequests(signal, () => true, time => {
+            const width = canvas.clientWidth, height = canvas.clientHeight
+            if (!width || !height) return
+            const count = app._recordFrame(width, height, time)
+            if (count <= 0) throw Error("Empty or failed recording " + count)
+            canvas.dataset.ops = count
+            canvas.dataset.width = width
+            canvas.dataset.frames = Number(canvas.dataset.frames ?? 0) + 1
+            status.hidden = true
+        }, fail)
+        const host = bindings.bindDocument(app, region, document.getElementById("type-size"), frames.request)
+        const resize = new ResizeObserver(frames.request)
+        releaseScene = () => {
+            resize.disconnect()
+            host.detach()
+            if (!app._closeUI()) throw Error("Recording teardown failed")
+        }
+        await launchApplication(app, runtime, host.binding, frames.request, signal)
+        signal.throwIfAborted()
+        host.attach(canvas, signal)
+        resize.observe(canvas)
+        return
+    }
     renderer = graphiteSession(app, device, drawing, frameLimit)
     const frames = frameRequests(signal, () => surface.active && renderer.available, render, fail)
     const schedule = frames.request

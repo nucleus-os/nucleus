@@ -244,7 +244,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				root+"/"+app.Path+"/FieldNotes.swift", root+"/"+app.Path+"/NotebookServices.swift",
 				src+"/NotebookProvider.swift", "-o", "FieldNotes.o")...)
 		}
-		flags = append(flags, "-I", src, src+"/UIHost.swift")
+		flags = append(flags, "-I", src, root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
 		object = "UI.o"
 		if land {
 			files := landscapeSources(t, src, out)

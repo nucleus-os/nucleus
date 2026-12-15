@@ -333,9 +333,9 @@ canvas listeners on replacement and the whole host on terminal detach.
 The [Graphite session and canvas](web-platform-qualification.md#browser-presentation)
 own separate device and surface lifetimes. Collider keys the Swift SDK,
 JavaScriptKit, Emdawn bindings and browser runtime independently.
-Next move the C++ drawing entry and retained paint execution out of
-the trial. Qualify the same host with a recording target and with the
-GPU. Give Skia, the Swift framework closure, host and application
+The [retained paint executor](web-platform-qualification.md#retained-paint-and-recording)
+drives Field Notes with the same Wasm on a recording target and
+on Graphite. Next give Skia, the Swift framework closure, host and application
 outputs their own Collider tasks before packaging. Close the
 [interaction gaps](web-platform-qualification.md#field-notes-interaction)
 and [service gaps](web-platform-qualification.md#browser-service-trials)

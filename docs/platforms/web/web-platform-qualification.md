@@ -638,6 +638,36 @@ origin, then run the full Field Notes checks. A fragment change alone
 keeps the detached document. After launch, verify canvas replacement
 retains the scene and terminal close revokes the clipboard and notebook.
 
+## Retained paint and recording
+
+The [Swift executor](../../../platforms/web/Sources/WebRendering/RetainedPaint.swift)
+runs the scene, evaluates animations and walks one retained snapshot.
+Replay opaque paint quads with their unclipped destinations and clips.
+Skip transparent quads. Reject partial layer opacity and unsupported
+operations. The landscape fixture supplies its material and effect
+handlers. Field Notes supplies its bounded PNG decoder. These sources
+compile alongside the rasterizer without adding an SDK module.
+
+The [application entry](../../../platforms/web/Sources/WebRendering/WebFrame.cpp)
+wraps the borrowed canvas texture before dispatching input. It shares
+[device ownership and submission](../../../platforms/web/Sources/WebRendering/GraphiteDevice.cpp)
+with the measurement controls. Keep the canvas borrow synchronous.
+Allow tiled replay only for independent regions. Release device images
+before retiring the recorder.
+
+Run `probe-record-notes` and `probe-notes` in the grouped suite. Both
+load the same Field Notes Wasm and launch the same Swift host. In the
+first, require Chrome to report WebGPU disabled and return no adapter.
+The presence of `navigator.gpu` alone does not establish availability.
+The [recording target](../../../platforms/web/trial/Recording.cpp)
+rejects a live Graphite recorder. Require a nonempty SkPicture on launch,
+edit the Observation field, verify another frame and resize from 1340
+to 390 CSS pixels. After terminal pagehide require removal of the editor
+and no more frames on resize. Chrome 159 recorded 123, 125 and 125
+operations respectively. Counts are diagnostic. This exercises host
+and paint behavior without presenting pixels. The second probe checks
+hardware drawing, device recovery and interaction independently.
+
 ## Field Notes
 
 Compile the [external client](../../../integration-tests/web-application/FieldNotes.swift)

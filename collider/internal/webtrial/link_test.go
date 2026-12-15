@@ -19,13 +19,22 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 	port := d + "/products/web.emdawn"
 	sk := d + "/skia"
 	ui := stage == "ui-link" || stage == "land-link" || stage == "pelagia-link" || stage == "notes-link"
+	rendering := filepath.Join(filepath.Dir(src), "Sources/WebRendering")
+	entry := src + "/draw.cpp"
+	if ui {
+		entry = rendering + "/WebFrame.cpp"
+	}
 	flags := []string{
 		"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
 		"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
-		"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", src + "/draw.cpp",
+		"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", "-I" + rendering,
+		rendering + "/GraphiteDevice.cpp", entry,
 		"--embed-file", sk + "/resources/fonts/Roboto-Regular.ttf@/font.ttf",
 		"-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH", "-sSTACK_SIZE=1048576",
 		"-sENVIRONMENT=web", "-sEXPORTED_RUNTIME_METHODS=HEAPU8", "--no-entry",
+	}
+	if !ui || stage == "pelagia-link" {
+		flags = append(flags, src+"/Allocation.cpp")
 	}
 	for _, a := range strings.Fields("skia skcms skshaper skunicode_icu skunicode_core icu harfbuzz freetype2 png zlib") {
 		flags = append(flags, sk+"/out/lib"+a+".a")
@@ -45,7 +54,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 			if stage == "land-link" {
 				output = "land.mjs"
 				paint = "browser/Land.o"
-				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI", src+"/Landscape.cpp")
 			} else {
 				exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
 				if stage == "notes-link" {
@@ -61,7 +70,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 					exports += ",_webEvent,_releaseWebImages"
 					output = "notes.mjs"
 					paint = "browser/NotesHost.o"
-					flags = append(flags, "browser/FieldNotes.o", "-DWEB_APPLICATION", "-I"+sk+"/third_party/libpng")
+					flags = append(flags, "browser/FieldNotes.o", src+"/WebImage.cpp", src+"/Recording.cpp", "-I"+sk+"/third_party/libpng")
 				}
 				if stage == "pelagia-link" {
 					output = "pelagia.mjs"
@@ -77,7 +86,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 					flags = append(flags, "browser/"+name+".o")
 				}
 			}
-			flags = append(flags, "-DUI_TRIAL", sk+"/out/libskparagraph.a", "-lswift_RegexParser")
+			flags = append(flags, sk+"/out/libskparagraph.a", "-lswift_RegexParser")
 			for _, name := range graph.ui {
 				flags = append(flags, "browser/"+name+".o")
 			}

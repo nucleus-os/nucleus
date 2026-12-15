@@ -70,7 +70,7 @@ private final class TrialScene {
         guard case .encoded(let bytes) = store.resourceHost.images.source(id)?.content else {
             return nil
         }
-        let texture = uploadWebPNG(bytes.span)
+        let texture = decodeWebPNG(bytes.span)
         guard texture.isValid() else { return nil }
         textures[id] = texture
         return texture
@@ -174,85 +174,53 @@ private final class TrialScene {
         #if LANDSCAPE
         studio.report(counters)
         #endif
-        _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
-        _ = store.evaluateAnimations(atPresentationNs: time)
-        let w = frame.size.width, h = frame.size.height
-        let target = RenderTargetAssembly.make(
-            OutputTargetMetadata(
-                outputId: 1,
-                logicalRect: GlobalLogicalRect(width: w, height: h),
-                pixelSize: OutputPixelSize(width: UInt32(w), height: UInt32(h)), fractionalScale: 1)
-        )
-        let plan = PresentationWalk.buildFramePlan(
-            tree: store.snapshot(), target: target, frame: FrameInfo(outputId: 1),
-            rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
-        guard !plan.ops.isEmpty else { return -2 }
-        #if WEB_APPLICATION
-        for change in store.resourceHost.images.takeMutations() {
-            switch change {
-            case .retry(let id), .replace(let id, _), .evict(let id): textures[id] = nil
-            }
-        }
-        #endif
-        var ops = plan.ops.makeIterator()
-        while let op = ops.next() {
-            #if LANDSCAPE
-            if case .backdrop(let spec) = op {
-                // The trial's clear glass material uses the UI-provided shape,
-                // placement and opacity. Replace the paired black material fill
-                // from RenderTransactionLowering with the view's gradient finish.
-                guard spec.blendingMode == .withinWindow,
-                    case .rrect(let rect, let radii) = spec.shape,
-                    case .visualStyle(let style) = ops.next(),
-                    style.dst == spec.region, style.backgroundColor == (0, 0, 0, 1),
-                    style.borderWidths == (0, 0, 0, 0)
-                else { return -6 }
-                if spec.enabled && spec.alpha > 0 && studio.sigma > 0 {
-                    unsafe trialBlur(raw, rect.0, rect.1, rect.2, rect.3, radii.0, studio.sigma)
+        let result = try unsafe RetainedPaint.render(
+            scene: scene, store: store, frame: frame, time: time, onto: canvas,
+            prepareImages: {
+                #if WEB_APPLICATION
+                for change in self.store.resourceHost.images.takeMutations() {
+                    switch change {
+                    case .retry(let id), .replace(let id, _), .evict(let id):
+                        self.textures[id] = nil
+                    }
                 }
-                continue
+                #endif
+            },
+            resolveImage: { id in
+                #if WEB_APPLICATION
+                return self.image(id)
+                #else
+                return nil
+                #endif
+            },
+            resolveEffect: { id in
+                #if LANDSCAPE
+                return id == self.effectID ? self.effect : nil
+                #else
+                return nil
+                #endif
             }
+        ) { op, ops in
+            #if LANDSCAPE
+            guard case .backdrop(let spec) = op else { return false }
+            // The trial's clear glass material uses the UI-provided shape,
+            // placement and opacity. Replace the paired black material fill
+            // from RenderTransactionLowering with the view's gradient finish.
+            guard spec.blendingMode == .withinWindow,
+                case .rrect(let rect, let radii) = spec.shape,
+                case .visualStyle(let style) = ops.next(),
+                style.dst == spec.region, style.backgroundColor == (0, 0, 0, 1),
+                style.borderWidths == (0, 0, 0, 0)
+            else { return false }
+            if spec.enabled && spec.alpha > 0 && self.studio.sigma > 0 {
+                unsafe trialBlur(raw, rect.0, rect.1, rect.2, rect.3, radii.0, self.studio.sigma)
+            }
+            return true
+            #else
+            return false
             #endif
-            guard case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture,
-                let paint = store.resourceHost.paintContents.content(
-                    PaintContentHandle(raw: handle.raw))
-            else { return -3 }
-            if quad.alpha == 0 { continue }
-            guard quad.alpha == 1 else { return -7 }
-            let dst = quad.unclippedPaintDestination ?? quad.dst
-            let matrix: [Float] = [
-                dst.w / paint.width, 0, dst.x, 0, dst.h / paint.height, dst.y, 0, 0, 1,
-            ]
-            unsafe canvas.save()
-            if quad.unclippedPaintDestination != nil {
-                var clip = nucleus.skia.RectF()
-                clip.x = quad.dst.x
-                clip.y = quad.dst.y
-                clip.width = quad.dst.w
-                clip.height = quad.dst.h
-                unsafe canvas.clipRect(clip, false)
-            }
-            unsafe canvas.concat(matrix.span)
-            unsafe PaintRasterizer.draw(
-                commands: paint.commands, payload: paint.payload, onto: canvas,
-                scaleX: 1, scaleY: 1,
-                resolveImage: { id in
-                    #if WEB_APPLICATION
-                    return self.image(id)
-                    #else
-                    return nil
-                    #endif
-                },
-                resolveEffect: { id in
-                    #if LANDSCAPE
-                    return id == self.effectID ? self.effect : nil
-                    #else
-                    return nil
-                    #endif
-                })
-            unsafe canvas.restore()
         }
-        _ = store.takeFrameDamage()
+        guard result == 0 else { return result }
         #if LANDSCAPE
         let hit = studio.hitTest(pointer)
         let hover = hit is Control || hit is Lens

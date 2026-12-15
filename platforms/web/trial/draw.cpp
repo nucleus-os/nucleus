@@ -19,7 +19,7 @@ static sk_sp<SkTextBlob> text, largeText;
 static bool separateText;
 static sk_sp<SkShader> effect;
 static sk_sp<SkImage> tile;
-#if !defined(__EMSCRIPTEN__) || (defined(BROWSER_RUNTIME) && !defined(UI_TRIAL))
+#if !defined(__EMSCRIPTEN__) || defined(BROWSER_RUNTIME)
 #include "FrameStream.hpp"
 #endif
 static int prepare(sk_sp<SkFontMgr>, sk_sp<SkData>);
@@ -27,19 +27,12 @@ static bool paint(SkSurface *, unsigned, int frame);
 
 #ifdef __EMSCRIPTEN__
 #include "draw.h"
+#include "GraphiteDevice.hpp"
 #include "include/gpu/graphite/Image.h"
-#include "include/gpu/graphite/BackendTexture.h"
-#include "include/gpu/graphite/Context.h"
-#include "include/gpu/graphite/ContextOptions.h"
-#include "include/gpu/graphite/Recorder.h"
-#include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
-#include "include/gpu/graphite/dawn/DawnBackendContext.h"
-#include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 #include "include/ports/SkFontMgr_data.h"
-#include <algorithm>
 #include <emscripten.h>
-#include <malloc.h>
+using namespace web;
 
 #ifdef TRIAL_RENDERER
 #include "DrawingPriv.hpp"
@@ -48,8 +41,6 @@ extern "C" void paintGroup(const void *, const void *, int);
 extern "C" __attribute__((swiftcall)) void _swift_stdlib_overrideUnsafeArgvArgc(char **, int);
 #endif
 #endif
-
-extern "C" EMSCRIPTEN_KEEPALIVE unsigned allocatedBytes() { return mallinfo().uordblks; }
 
 // One scalar import per iteration. Keep the same dependency chain in Wasm.
 EM_JS(unsigned, incrementJS, (unsigned x), { return (x + 1) >>> 0; });
@@ -65,36 +56,18 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned crossingCost(int imported, unsigned cou
     return value;
 }
 
-using namespace skgpu::graphite;
-static std::unique_ptr<Context> context;
-static std::unique_ptr<Recorder> recorder;
-
-#ifdef BROWSER_RUNTIME
-extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
-    if (limit)
-        recorder->setMaxBudgetedBytes(limit);
-    return recorder->currentBudgetedBytes();
-}
-extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
-    if (limit)
-        context->setMaxBudgetedBytes(limit);
-    return context->currentBudgetedBytes();
-}
-#endif
-
-EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
-// emscripten_webgpu_get_device caches the first device for the module's
-// lifetime. Import a reference per context so the Swift scene can survive loss.
-EM_JS(WGPUDevice, acquireDevice, (), { return WebGPU.importJsDevice(Module['preinitializedWebGPUDevice']); });
-
 static bool boundLayer;
 #ifdef SHOWCASE
 static bool prepareStudio(sk_sp<SkFontMgr>, sk_sp<SkData>);
 #endif
-static int tileWidth, frame, frameStep;
+static int frame, frameStep;
+#ifdef SHOWCASE
+extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int analytic, int width) {
+    constexpr int bounded = 0, step = 0, separate = 0;
+#else
 extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int width, int step,
                                                  int separate) {
-    tileWidth = width;
+#endif
     frameStep = step;
     separateText = separate;
     boundLayer = bounded;
@@ -107,141 +80,30 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int 
     if (nucleus::skia::interopOr(1, []() -> int { throw 7; }) != 1)
         return 0;
 #endif
-    DawnBackendContext backend;
-    backend.fDevice = wgpu::Device::Acquire(acquireDevice());
-    backend.fQueue = backend.fDevice.GetQueue();
-    ContextOptions options;
-    options.fAvoidDepthMode = analytic;
-    context = ContextFactory::MakeDawn(backend, options);
-    if (!context)
+    if (!openDevice(analytic, width))
         return 0;
-#ifndef UI_TRIAL
     auto data = SkData::MakeFromFileName("/font.ttf");
     auto mgr = SkFontMgr_New_Custom_Data({&data, 1});
 #ifdef SHOWCASE
     if (!prepareStudio(mgr, data))
         return 0;
 #endif
-#endif
-    recorder = context->makeRecorder();
-#ifdef UI_TRIAL
-    return recorder != nullptr;
-#else
     if (!prepare(mgr, data))
         return 0;
-    tile = SkImages::TextureFromImage(recorder.get(), tile);
+    tile = SkImages::TextureFromImage(currentRecorder(), tile);
 #ifdef BROWSER_RUNTIME
-    streamImage = SkImages::TextureFromImage(recorder.get(), streamImage);
+    streamImage = SkImages::TextureFromImage(currentRecorder(), streamImage);
     if (!streamImage)
         return 0;
 #endif
     return tile != nullptr;
-#endif
-}
-
-static bool insert() {
-    auto recording = recorder->snap();
-    if (!recording)
-        return false;
-    InsertRecordingInfo info;
-    info.fRecording = recording.get();
-    return context->insertRecording(info) == InsertStatus::kSuccess;
-}
-
-// Replay a single pointwise recording under disjoint device clips. Snap
-// between regions so Graphite can reuse smaller multisample attachments.
-static bool playRegions(SkSurface *surface, SkPictureRecorder &group, int tileHeight = 1024) {
-    auto c = surface->getCanvas();
-    auto matrix = c->getLocalToDevice();
-    auto picture = group.finishRecordingAsPicture();
-    if (!picture || !picture->approximateOpCount())
-        return false;
-    if (!insert())
-        return false;
-    for (int y = 0; y < surface->height(); y += tileHeight) {
-        for (int x = 0; x < surface->width(); x += tileWidth) {
-            c->save();
-            c->resetMatrix();
-            c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, tileHeight));
-            c->setMatrix(matrix);
-            picture->playback(c);
-            c->restore();
-            if (!insert())
-                return false;
-        }
-    }
-    return true;
 }
 
 #ifdef SHOWCASE
 #include "Showcase.hpp"
 #endif
-#ifdef UI_TRIAL
-#include "Backdrop.hpp"
-#ifdef WEB_APPLICATION
-#include "WebImage.hpp"
-#include "third_party/externals/libpng/png.h"
-
-nucleus::skia::Image uploadWebPNG(std::span<const uint8_t> bytes) noexcept {
-    using nucleus::skia::Image;
-    png_image png{};
-    png.version = PNG_IMAGE_VERSION;
-    if (!png_image_begin_read_from_memory(&png, bytes.data(), bytes.size()))
-        return Image(nullptr);
-    // Keep this fixture's synchronous decode bounded to thumbnail size.
-    if (png.width > 256 || png.height > 256) {
-        png_image_free(&png);
-        return Image(nullptr);
-    }
-    png.format = PNG_FORMAT_RGBA;
-    auto pixels = SkData::MakeUninitialized(PNG_IMAGE_SIZE(png));
-    if (!png_image_finish_read(&png, nullptr, pixels->writable_data(), 0, nullptr))
-        return Image(nullptr);
-    auto info = SkImageInfo::Make(png.width, png.height, kRGBA_8888_SkColorType,
-                                  kUnpremul_SkAlphaType);
-    auto raster = SkImages::RasterFromData(info, std::move(pixels), info.minRowBytes());
-    auto impl = std::make_shared<Image::Impl>();
-    impl->image = SkImages::TextureFromImage(recorder.get(), raster);
-    return Image(std::move(impl));
-}
-#endif
-extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double time,
-                                           int action, double x, double y) {
-    auto texture = wgpu::Texture::Acquire(acquireTexture());
-    auto target = BackendTextures::MakeDawn(texture.Get());
-    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
-    if (!surface)
-        return -4;
-    auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
-    impl->surface = surface;
-    auto targetCanvas = surface->getCanvas();
-    targetCanvas->clear(0xff101014);
-    targetCanvas->scale(surface->width() / width, surface->height() / height);
-    // Only Pelagia opts in. A backdrop needs its full source neighborhood.
-    const bool tiled = tileWidth && std::max(surface->width(), surface->height()) > 2048;
-    SkPictureRecorder group;
-    int result;
-    {
-        // Borrow the canvas for this call only. Finish recording after the wrapper dies.
-        auto local = std::make_shared<nucleus::skia::Canvas::Impl>();
-        local->surface = impl;
-        local->canvas = tiled ? group.beginRecording(width, height) : targetCanvas;
-        auto canvas = nucleus::skia::Canvas(local);
-        result = paintUI(&canvas, local->canvas, width, height, time, action, x, y);
-    }
-    if (result < 0)
-        return result;
-    // Balance the strips so 4K reuses 1080p attachments with no tail strip.
-    const int rows = (surface->height() + 1079) / 1080;
-    const int strip = (surface->height() + rows - 1) / rows;
-    bool recorded = tiled ? playRegions(surface.get(), group, strip) : insert();
-    return recorded && context->submit() ? result : -5;
-}
-#else
 extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
-    auto texture = wgpu::Texture::Acquire(acquireTexture());
-    auto target = BackendTextures::MakeDawn(texture.Get());
-    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    auto surface = wrapTarget();
     int x = batch & 255, y = batch >> 8 & 255;
     if (!surface || !((surface->width() == x * 16 && surface->height() == y * 16) ||
                       (surface->width() == x * 240 && surface->height() == y * 180)))
@@ -249,41 +111,32 @@ extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     if (!paint(surface.get(), batch, frame))
         return 0;
     frame = (frame + frameStep) % 32;
-    return insert() && context->submit();
+    return insert() && submit();
 }
 
-#endif
-#if defined(BROWSER_RUNTIME) && !defined(UI_TRIAL)
+#ifdef BROWSER_RUNTIME
 extern "C" void recordStream(void *, void *);
 extern "C" EMSCRIPTEN_KEEPALIVE int streamFrame() {
-    auto texture = wgpu::Texture::Acquire(acquireTexture());
-    auto target = BackendTextures::MakeDawn(texture.Get());
-    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    auto surface = wrapTarget();
     if (!surface || surface->width() != 50 || surface->height() != 20)
         return 0;
     surface->getCanvas()->clear(SK_ColorTRANSPARENT);
     Stream stream{surface.get()};
     recordStream(&stream, surface->getCanvas());
-    return insert() && context->submit();
+    return insert() && submit();
 }
 #endif
 extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
-    context->checkAsyncWorkCompletion();
-    if (context->hasUnfinishedGpuWork())
-        return 0;
-    if (close) {
+    return pollDevice(close, [] {
         text.reset();
         largeText.reset();
         effect.reset();
         tile.reset();
-#if defined(BROWSER_RUNTIME) && !defined(UI_TRIAL)
+#ifdef BROWSER_RUNTIME
         streamFace.reset();
         streamImage.reset();
 #endif
-        recorder.reset();
-        context.reset();
-    }
-    return 1;
+    });
 }
 #else
 #include "include/ports/SkFontMgr_fontconfig.h"
@@ -320,7 +173,7 @@ int main() {
 
 static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
     SkFont font(mgr->makeFromData(data), 16);
-#if !defined(__EMSCRIPTEN__) || (defined(BROWSER_RUNTIME) && !defined(UI_TRIAL))
+#if !defined(__EMSCRIPTEN__) || defined(BROWSER_RUNTIME)
     prepareStream(font);
 #endif
     auto shaper = SkShapers::HB::ShapeThenWrap(SkUnicodes::ICU::Make(), mgr);
@@ -358,7 +211,7 @@ static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
 // Only split pointwise draws. Backdrop filtering must see the complete source.
 template <class F> static bool regions(SkSurface *surface, F drawGroup) {
 #ifdef __EMSCRIPTEN__
-    if (tileWidth && surface->width() > 2048) {
+    if (tilingEnabled() && surface->width() > 2048) {
         SkPictureRecorder group;
         drawGroup(group.beginRecording(128, 96));
         return playRegions(surface, group);
