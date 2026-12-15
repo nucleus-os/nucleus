@@ -24,13 +24,12 @@ type Configuration struct {
 	Group     string
 }
 
-// The configurations. Every one compiles for testing, since tests and the
-// sanitizer workloads import their modules @testable. Release is the one
-// tests, benchmarks, editors, and the development runtime build in, and the
-// one CI publishes; Debug compiles without optimization for a developer
-// stepping through code, only on request and never published.
+// Shipping builds the macOS SDK without test access. Release serves
+// tests, benchmarks, editors and the development runtime. Debug is
+// unoptimized and local. Sanitizer workloads require test access.
 var (
 	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
+	Shipping  = Configuration{Name: "shipping", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
 	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")

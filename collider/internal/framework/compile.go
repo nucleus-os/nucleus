@@ -169,7 +169,9 @@ func (c compilation) loaded() map[string]string {
 // unchanged. A program is no framework: it imports its dependencies
 // @testable and keys on exactly what it loads.
 func (c compilation) keyed() map[string]string {
-	if c.program() {
+	// Shipping code can inline and use layouts across modules inside
+	// Nucleus. Only the loaded modules capture these changes.
+	if c.program() || c.Configuration == Shipping.Name {
 		return c.loaded()
 	}
 	slots := map[string]string{}
@@ -347,10 +349,15 @@ func (c compilation) swiftFlags(workspace string) []string {
 	// their IDs include the extraction times of imported headers.
 	// Each compile starts with an empty object directory. The LLVM
 	// incremental hash includes unmapped paths and has no reader here.
-	flags := []string{"-swift-version", "6", "-g", "-enable-testing",
+	flags := []string{"-swift-version", "6", "-g",
 		"-debug-prefix-map", workspace + "=.",
 		"-Xfrontend", "-disable-incremental-llvm-codegen",
 		"-Xfrontend", "-no-clang-module-breadcrumbs"}
+	if c.Configuration != Shipping.Name {
+		flags = append(flags, "-enable-testing")
+	} else if c.Package == "" && !c.Client {
+		flags = append(flags, "-allow-non-resilient-access", "-package-cmo")
+	}
 	flags = append(flags, c.Swift...)
 	// UBSan instruments C and C++; Swift checks its own undefined behavior
 	// at run time, and swiftc on Linux rejects -sanitize=undefined.

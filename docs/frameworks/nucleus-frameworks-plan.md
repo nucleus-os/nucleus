@@ -1,7 +1,8 @@
 # Nucleus frameworks plan
 
 Status: active. Phases 1 through 6 are complete. The [internal module audit](../architecture/system-architecture-qualification.md#internal-module-names)
-passed. Phase 7 owns publication.
+passed. Phase 7 is underway. The native slices have staged consumers.
+Publication and verification of the published tag remain open.
 
 ## Invariant
 
@@ -258,8 +259,10 @@ The staged consumers passed again on both hosts.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
 
-Repeat the [staged consumer and descriptor checks](../architecture/system-architecture-qualification.md#internal-module-names)
-on the shipping build before publishing.
+The [staged consumer and descriptor checks](../architecture/system-architecture-qualification.md#internal-module-names)
+passed on Linux and on macOS with Xcode 27.3. The macOS shipping build
+uses package optimization, omits test access and passed the existing API
+and ABI baselines. Keep the declared compiler check in hosted verification.
 
 Ship the resolved dependencies of each qualified target. Verify a
 single-backend consumer without the other drivers, headers or shader
@@ -289,8 +292,8 @@ The macOS SDK slice carries the public frameworks, each as an XCFramework of
 its release build with its public `.swiftinterface` and debug symbols, and
 the implementation frameworks they link as binaries without interfaces. The
 development runtime installs the public frameworks' interfaces beside their
-libraries under its prefix. Each XCFramework uploads as a release asset under its checksum, as
-the slice's Skia binary does, and the release join writes a remote
+libraries under its prefix. Each XCFramework uploads as a release asset
+under its checksum, and the release join writes a remote
 `binaryTarget` for each in the macOS section of the SDK's manifest. The Linux
 slice keeps shipping sources, built from the same framework declarations. The
 SDK skill and the samples' documentation describe the binary SDK.
@@ -303,4 +306,8 @@ Gate: protected main publishes a version, and a sample in
 `nucleus-os/samples` builds and runs against it on macOS with no Nucleus source compiled, under the declared Xcode and the
 newest Xcode the runner image carries; the Linux consumer fixture builds the
 same release from sources; and an application built against the previous
-release's binaries runs unchanged against this one.
+release's binaries runs unchanged against this one. Through `0.7.0` the
+package compiled Swift from source. The first framework release establishes
+the binary baseline. At the next release run a client linked against that
+baseline with only the replacement frameworks beside it. Rebuilding the
+client against the replacement cannot establish binary compatibility.

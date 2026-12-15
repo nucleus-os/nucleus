@@ -154,16 +154,26 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 			needs = append(needs, t.Name)
 		}
 	}
+	var modules, interfaces []string
+	for _, module := range build.Graph.Closure(roots(executables), build.Platform()) {
+		if build.Graph.Module(module).Public {
+			modules = append(modules, module)
+			interfaces = append(interfaces, build.CompileTask(module))
+		}
+	}
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Group:   build.Configuration.Group,
-		Needs:   needs,
+		Needs:   slices.Concat(needs, interfaces),
 		Recipe:  recipe,
 		Outputs: []string{"runtime"},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
+			if err := framework.Consume(env, consumed, "interface", interfaces...); err != nil {
+				return identity.Inputs{}, err
+			}
 			for _, producer := range needs {
 				digest, err := env.Digest(producer, "tree")
 				if err != nil {
@@ -176,7 +186,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				paths = append(paths, filepath.Join(sessionPackage, f.source))
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, paths)
-			return identity.Inputs{Arguments: s.arguments(), Sources: sources, Consumed: consumed}, err
+			return identity.Inputs{Arguments: append(s.arguments(), modules...), Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "prefix")
@@ -192,6 +202,22 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 					return nil, err
 				}
 				if err := installAll(filepath.Join(tree, "lib"), lib); err != nil {
+					return nil, err
+				}
+			}
+			// Only the public interface belongs in a development prefix.
+			// The compile archive also contains package and private APIs.
+			for i, module := range modules {
+				input, err := env.Fetch(ctx, interfaces[i], "interface")
+				if err != nil {
+					return nil, err
+				}
+				extracted := filepath.Join(directory, module)
+				if err := archive.Extract(input, extracted); err != nil {
+					return nil, err
+				}
+				target := filepath.Join(lib, module+".swiftmodule", "x86_64-unknown-linux-gnu.swiftinterface")
+				if err := install(filepath.Join(extracted, module+".swiftinterface"), target, 0644); err != nil {
 					return nil, err
 				}
 			}

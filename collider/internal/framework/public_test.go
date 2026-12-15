@@ -10,6 +10,27 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
+func TestShippingKeysFollowLoadedModules(t *testing.T) {
+	graph, err := NewGraph(Declarations{Modules: []Module{
+		{Name: "Base", Kind: Library},
+		{Name: "Face", Kind: Library, Imports: Imports("Base")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range []Configuration{Release, Shipping} {
+		build := Build{Graph: graph, Configuration: config, Role: role.MacOS}
+		c := build.compilation(graph.Module("Face"))
+		want := "interface"
+		if config.Name == Shipping.Name {
+			want = "module"
+		}
+		if got := c.keyed()[build.CompileTask("Base")]; got != want {
+			t.Errorf("%s consumed %q, want %q", config.Name, got, want)
+		}
+	}
+}
+
 func TestLinkOnlyDependencyDoesNotSupplyInterfaces(t *testing.T) {
 	graph, err := NewGraph(Declarations{Modules: []Module{
 		{Name: "Base", Kind: Library, Public: true},

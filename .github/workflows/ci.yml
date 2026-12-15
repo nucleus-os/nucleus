@@ -185,3 +185,121 @@ jobs:
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+
+  sdk-bundle:
+    needs: [plan, linux-role, collider, hygiene, build]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
+      needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
+      needs.collider.result == 'success' && needs.hygiene.result == 'success' &&
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        with:
+          key: ${{ needs.linux-role.outputs.key }}
+      - name: Retrieve only the attested release from this plan
+        env:
+          KEYS: ${{ needs.plan.outputs.keys }}
+        run: |
+          git submodule update --init -- swift-tracy/third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+          printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
+          tools/collider build --fetch-only --expect-keys "$RUNNER_TEMP/keys.json" \
+            --output "sdk.release:release=$RUNNER_TEMP/release.tar" sdk.release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-sdk
+          path: ${{ runner.temp }}/release.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  publish-sdk:
+    needs: sdk-bundle
+    if: "!cancelled() && needs.sdk-bundle.result == 'success'"
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: nucleus-sdk
+    concurrency:
+      group: nucleus-sdk-publication
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-sdk
+          path: ${{ runner.temp }}
+      - run: mkdir "$RUNNER_TEMP/sdk" && tar -xf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP/sdk"
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: publisher
+        if: steps.tip.outputs.sha == github.sha
+        with:
+          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: nucleus-sdk
+      - id: publish
+        if: steps.tip.outputs.sha == github.sha
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+        run: python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/sdk" --revision "$GITHUB_SHA"
+
+  sdk-samples:
+    needs: [publish-sdk, linux-role]
+    if: "!cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != ''"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+          - runner: xcode-27
+            xcode: '27.2'
+          - runner: xcode-27
+            xcode: newest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        if: runner.os == 'Linux'
+        with:
+          key: ${{ needs.linux-role.outputs.key }}
+      - name: Select Xcode
+        if: runner.os == 'macOS'
+        env:
+          XCODE: ${{ matrix.xcode }}
+        run: |
+          if [[ "$XCODE" == newest ]]; then
+            xcode=$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -E 'Xcode_[0-9.]+\.app$' | sort -V | tail -n 1)
+          else
+            xcode=/Applications/Xcode_$XCODE.app
+          fi
+          developer="$xcode/Contents/Developer"
+          DEVELOPER_DIR="$developer" xcodebuild -version
+          if ! DEVELOPER_DIR="$developer" xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+            DEVELOPER_DIR="$developer" xcodebuild -downloadComponent MetalToolchain
+          fi
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+      - name: Resolve the public tag and exercise external clients
+        env:
+          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
+          # The five native samples awaiting the first binary SDK.
+          NUCLEUS_SAMPLES_REVISION: ae74399769ef3b1fab6d5d187a1add528d76c468
+        run: tools/collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture

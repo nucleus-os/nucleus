@@ -354,6 +354,14 @@ loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
+The macOS shipping configuration enables package optimization for
+first-party Swift. It keys compiles on imported binary modules and links
+framework install names, collecting dSYMs while the objects are available.
+Each SwiftPM product lists its complete link closure. Only public
+frameworks include textual interfaces. The separate source export for
+DocC stays out of the macOS distribution. Linux keeps a source package
+with a Skia artifact bundle. Its development prefixes install public
+interfaces beside the libraries selected for each prefix.
 Each release role runs `sdk.surface` over the public textual interfaces
 reachable from its products. The role's `sdk.release-check` compares those
 API and ABI reports with the matching compressed descriptors shipped in

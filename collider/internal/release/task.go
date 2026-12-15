@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
@@ -80,7 +81,7 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 				if consumed[slice.Platform.Name+"-targets"], err = env.Digest(slice.check(), "targets"); err != nil {
 					return identity.Inputs{}, err
 				}
-				for _, slot := range []string{"package", "asset", "section"} {
+				for _, slot := range []string{"package", "assets", "section"} {
 					if consumed[slice.Platform.Name+"-"+slot], err = env.Digest(slice.Task, slot); err != nil {
 						return identity.Inputs{}, err
 					}
@@ -110,18 +111,10 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 				if err := merge(unpacked, pkg, platform.Bundle); err != nil {
 					return nil, fmt.Errorf("join the %s slice: %w", platform.Name, err)
 				}
-				asset, err := env.Fetch(ctx, slice.Task, "asset")
+				assets, err := env.Fetch(ctx, slice.Task, "assets")
 				if err != nil {
 					return nil, err
 				}
-				checksum, err := sha256File(asset)
-				if err != nil {
-					return nil, err
-				}
-				if err := copyFile(asset, filepath.Join(stage, platform.Asset())); err != nil {
-					return nil, err
-				}
-				record.Assets = append(record.Assets, Asset{Name: platform.Asset(), Tag: platform.AssetTag(checksum), Checksum: checksum})
 				section, err := env.Fetch(ctx, slice.Task, "section")
 				if err != nil {
 					return nil, err
@@ -129,6 +122,37 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 				text, err := os.ReadFile(section)
 				if err != nil {
 					return nil, err
+				}
+				unzip := filepath.Join(directory, platform.Name+"-downloads")
+				if err := archive.Extract(assets, unzip); err != nil {
+					return nil, err
+				}
+				entries, err := os.ReadDir(unzip)
+				if err != nil {
+					return nil, err
+				}
+				if len(entries) == 0 || len(entries) != strings.Count(string(text), ".binaryTarget(") {
+					return nil, fmt.Errorf("%s binary count differs from manifest", platform.Name)
+				}
+				for _, entry := range entries {
+					filename := entry.Name()
+					asset := filepath.Join(unzip, filename)
+					checksum, err := sha256File(asset)
+					if err != nil {
+						return nil, err
+					}
+					target := platform
+					if platform == sdk.MacOS {
+						target.Bundle = strings.TrimSuffix(filename, ".zip")
+						target.Target = strings.TrimSuffix(target.Bundle, ".xcframework")
+					}
+					if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(checksum)) {
+						return nil, fmt.Errorf("unmatched SDK asset %s", filename)
+					}
+					if err := os.Rename(asset, filepath.Join(stage, filename)); err != nil {
+						return nil, err
+					}
+					record.Assets = append(record.Assets, Asset{Name: filename, Tag: target.AssetTag(checksum), Checksum: checksum})
 				}
 				parts = append(parts, sdk.Part{OS: platform.OS, Section: string(text)})
 			}
@@ -175,7 +199,7 @@ func merge(slice, pkg, bundle string) error {
 		if err != nil || relative == "." {
 			return err
 		}
-		if relative == "Package.swift" || relative == bundle {
+		if relative == "Package.swift" || relative == bundle || strings.HasSuffix(relative, ".xcframework") {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -215,14 +239,6 @@ func merge(slice, pkg, bundle string) error {
 		}
 		return os.WriteFile(target, data, info.Mode().Perm())
 	})
-}
-
-func copyFile(from, to string) error {
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(to, data, 0644)
 }
 
 func sha256File(path string) (string, error) {

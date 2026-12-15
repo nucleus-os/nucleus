@@ -29,15 +29,17 @@ handles in callbacks and stored properties.
   it. Receivers can overlap and in-flight calls can finish after cancellation.
 
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
-version. Complete apps are in <https://github.com/nucleus-os/samples>: `ui-basics` for NucleusUI
-and `cutaway` for a GPU renderer inside a Nucleus window. When the reference is thin, read
-the package's sources under `.build/checkouts/nucleus-sdk/Sources/`: the SDK ships as source,
-except Skia, which arrives as a binary target.
+version. See <https://github.com/nucleus-os/samples> for controls in UI Basics,
+animation in Pelagia, gestures in Orbit Studio, persistence in Field Notes
+and a GPU renderer in Cutaway. Linux builds the Swift sources and uses
+a Skia artifact bundle. macOS uses prebuilt dynamic XCFrameworks. Read
+the public `.swiftinterface` files for the resolved macOS version.
 
 ## Depending on the SDK
 
-Every target that imports a Nucleus product needs C++ interoperability, and the package needs
-C++20. Without them the build fails in clang dependency scanning with errors such as
+Use C++ interoperability and C++20 for portable UI and GPU targets.
+Foundation-only clients can use plain Swift. Missing C++ settings can cause
+clang dependency scanning errors such as
 `'cstdint' file not found` or `module 'TextBackendNative' requires feature 'cplusplus'`.
 
 ```swift
@@ -48,7 +50,7 @@ let package = Package(
     name: "MyApp",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.1.0")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.8.0")
     ],
     targets: [
         .executableTarget(
@@ -57,12 +59,18 @@ let package = Package(
                 .product(name: "Nucleus", package: "nucleus-sdk"),
                 .product(name: "NucleusGPU", package: "nucleus-sdk"),  // for 3D work
             ],
-            swiftSettings: [.swiftLanguageMode(.v6), .interoperabilityMode(.Cxx)])
+            swiftSettings: [.swiftLanguageMode(.v6), .interoperabilityMode(.Cxx)],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
+            ])
     ],
     cxxLanguageStandard: .cxx20
 )
 ```
 
+- The runpath belongs on the command-line executable. SwiftPM places
+  frameworks beside it. For an app bundle, embed and sign the matching
+  frameworks under `Contents/Frameworks` and use `@executable_path/../Frameworks`.
 - One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
   2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds need the
   development packages for the libraries the SDK links: `libwayland-dev libvulkan-dev

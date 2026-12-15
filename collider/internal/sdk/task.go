@@ -63,8 +63,7 @@ func (platform Platform) Asset() string { return platform.Bundle + ".zip" }
 // AssetTag names the GitHub release that holds a binary with this checksum,
 // so an unchanged binary keeps its download.
 func (platform Platform) AssetTag(checksum string) string {
-	digest := sha256.Sum256([]byte(checksum))
-	return "nucleus-skia-" + platform.Name + "-" + hex.EncodeToString(digest[:])[:16]
+	return "nucleus-" + platform.Name + "-" + checksum
 }
 
 // AssetURL is where SwiftPM downloads the binary with this checksum.
@@ -92,7 +91,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 		Name:    name,
 		Needs:   []string{platform.Binary},
 		Recipe:  recipe,
-		Outputs: []string{"package", "asset", "section"},
+		Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			source, err := platform.sources(ctx, env, graph)
 			if err != nil {
@@ -129,7 +128,11 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
 				return nil, err
 			}
-			asset := filepath.Join(directory, "asset")
+			assets := filepath.Join(directory, "assets")
+			if err := os.Mkdir(assets, 0755); err != nil {
+				return nil, err
+			}
+			asset := filepath.Join(assets, platform.Asset())
 			if err := platform.placeBinary(binary, pkg, asset); err != nil {
 				return nil, err
 			}
@@ -145,11 +148,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err := os.WriteFile(section, []byte(remote), 0644); err != nil {
 				return nil, err
 			}
-			tree := filepath.Join(directory, "package.tar")
-			if err := archive.Write(pkg, tree); err != nil {
-				return nil, err
-			}
-			return map[string]string{"package": tree, "asset": asset, "section": section}, nil
+			return packageOutputs(pkg, assets, section)
 		},
 	}
 }

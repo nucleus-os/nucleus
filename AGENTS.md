@@ -164,8 +164,9 @@ implementation and qualification records.
 - Hosted CI plans each pushed revision and runs only the role jobs with work.
   Check the hosted result for each pushed source revision; a newer push to
   `main` cancels the run in progress, and its run then covers both. A
-  Markdown-only push starts no run. SDK publication is paused until Phase 7 of
-  the [Nucleus frameworks plan](docs/frameworks/nucleus-frameworks-plan.md).
+  Markdown-only push starts no run. Protected main publishes changed SDK
+  packages after verification. Check the published consumer results under
+  [frameworks Phase 7](docs/frameworks/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its
   post-checkout hook links the main checkout's `AGENTS.local.md` and
   `CLAUDE.local.md` into a new worktree. Its pre-push

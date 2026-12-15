@@ -128,11 +128,10 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
 		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name),
-		sdk.Slice(graph, macOSSlice.Task, sdk.MacOS),
+		sdk.Slice(graph, "sdk.documentation-sources", sdk.MacOS),
 		sdk.Slice(graph, linuxSlice.Task, sdk.Linux),
-		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
-		docc.Site("sdk.docs", macOSSlice.Task),
+		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
 		android.Bindings(graph, "android.bindings"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
@@ -240,8 +239,15 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	}
 	if test.Name == framework.Release.Name {
 		applecontract.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
+		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: framework.Shipping, Skia: macOSPrebuilt.Name}
+		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
+		tasks = append(tasks, sdk.AppleSlice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
 		for _, slice := range []release.Slice{macOSSlice, linuxSlice} {
-			report := surface.Report(framework.Build{Graph: graph, Role: slice.Owner, Configuration: test})
+			target := framework.Build{Graph: graph, Role: slice.Owner, Configuration: test}
+			if slice.Owner == role.MacOS {
+				target = apple
+			}
+			report := surface.Report(target)
 			tasks = append(tasks, report, release.Check(slice, report))
 		}
 		tasks = append(tasks, release.Release("sdk.release", []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))

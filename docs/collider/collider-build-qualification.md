@@ -123,6 +123,29 @@ and require the dependent compile keys to change. Restore the source
 and check reuse. Keep these checks separate from the staged public
 [SDK audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit).
 
+### Native SDK delivery
+
+Compare `collider plan` and the run record for `sdk.consumer` and
+`sdk.release-check` on each role. On macOS follow the shipping compiles
+through the public interface report, framework links and `sdk.slice.macos`.
+Changing a consumed module body can invalidate shipping clients even
+when development release clients reuse their interface keys. Editing
+only the SDK README should reuse all framework products and both surface
+reports. Verify both consumers again when the package digest changes.
+For Linux runtime prefixes compare the installed interfaces with the
+public modules reachable from that prefix. Reject package and private
+interfaces. Exercise the [external samples](../distribution/swift-sdk-distribution-plan.md#publication-contract-on-resumption)
+against a staged slice and repeat with the published tag.
+
+Linux run `20261215T172445.058Z-4243442122` installed 11 public
+interfaces in the session prefix and 21 in the shell prefix. Neither
+archive included a package or private interface. Linux SDK run
+`20261215T172342.605Z-358160088` and Xcode 27.3 run
+`20261215T172453.121Z-3387371240` passed their descriptor and consumer
+checks. The macOS slice linked 39 framework units. The local publisher
+test checks hidden package entries, a damaged download, idempotent
+publication and retention of the previous documentation site.
+
 ### Current excess reach
 
 Excess reach stays in the matrix as the row's current bound.

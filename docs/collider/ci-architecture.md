@@ -208,9 +208,15 @@ artifacts remain separate.
 The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
 selected products and requires their outputs to match the store's.
 
-SDK publication and the samples' builds against each SDK version are paused
-until Phase 7 of the [Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md);
-every sweep still assembles and checks the SDK release.
+After a protected push passes all verification jobs, including a plan
+that reuses all products, the bundle job retrieves `sdk.release` in
+fetch-only mode against the plan's keys. A separate serialized job in
+the `nucleus-sdk` environment checks the main tip before minting an App
+token limited to the SDK repository. Only the publisher receives that
+token. It verifies each public download before tagging. Fresh Linux
+and macOS jobs then resolve the published tag and run the external
+consumers and sample tests. The [distribution plan](../distribution/swift-sdk-distribution-plan.md#publication-contract-on-resumption)
+owns retry and version semantics. Pull requests have no publication path.
 
 ## Sanitizer lanes
 

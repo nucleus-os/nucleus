@@ -65,9 +65,10 @@ pending work.
 Execute these phases in the declared order. The build hosts are Apple
 silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
 `NucleusGPU` exposes general GPU interfaces, math, profiling and Metal.
-SDK publication to `nucleus-os/nucleus-sdk` is paused until Phase 7 of
-the [Nucleus frameworks plan](frameworks/nucleus-frameworks-plan.md) publishes
-macOS binaries and Linux sources. Qualify migrated consumers against the staged SDK until then. Signed Linux repositories remain deferred.
+[Frameworks Phase 7](frameworks/nucleus-frameworks-plan.md) is qualifying
+macOS binaries and Linux sources for `nucleus-os/nucleus-sdk`. Use the staged
+SDK until the published tag passes its consumer checks. Signed Linux
+repositories remain deferred.
 [Hosted CI](collider/ci-architecture.md) shares attested products between machines.
 
 The [CI diagnostic artifact contract](collider/ci-diagnostic-artifacts-contract.md)

@@ -15,6 +15,12 @@ let linuxTargets: [Target] = [
 let linuxTargets: [Target] = []
 #endif
 
+// SwiftPM places dynamic frameworks beside command-line products.
+let runtime: [LinkerSetting] = [
+    .unsafeFlags(
+        ["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(platforms: [.macOS]))
+]
+
 let package = Package(
     name: "SDKConsumer",
     platforms: [.macOS("27")],
@@ -24,7 +30,8 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "FoundationConsumer",
-            dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")]),
+            dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")],
+            linkerSettings: runtime),
         .target(
             name: "PortableAuthoringClient",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
@@ -32,10 +39,12 @@ let package = Package(
         .executableTarget(
             name: "SDKConsumer",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
-            swiftSettings: [.interoperabilityMode(.Cxx)]),
+            swiftSettings: [.interoperabilityMode(.Cxx)],
+            linkerSettings: runtime),
         .executableTarget(
             name: "GPUConsumer",
             dependencies: [.product(name: "NucleusGPU", package: "nucleus-sdk")],
-            swiftSettings: [.interoperabilityMode(.Cxx)]),
+            swiftSettings: [.interoperabilityMode(.Cxx)],
+            linkerSettings: runtime),
     ] + linuxTargets,
     cxxLanguageStandard: .cxx20)

@@ -206,7 +206,11 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	}
 	args = append(args, "-o", filepath.Join(lib, file))
 	if chain.platform == MacOS {
-		args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+file)
+		install := "@rpath/" + file
+		if l.Configuration == Shipping.Name {
+			install = "@rpath/" + l.Unit + ".framework/" + l.Unit
+		}
+		args = append(args, "-Xlinker", "-install_name", "-Xlinker", install)
 	} else {
 		args = append(args, "-Xlinker", "-soname="+file)
 	}
@@ -222,6 +226,15 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 		Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 	}}); err != nil {
 		return nil, err
+	}
+	if l.Configuration == Shipping.Name {
+		// dsymutil must run before the extracted object files disappear.
+		if err := env.Execute(ctx, []task.Action{{
+			Name: name + ".symbols", Class: task.Link,
+			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join(lib, file), "-o", filepath.Join(tree, l.Unit+".framework.dSYM")}, Dir: env.Workspace, Env: chain.variables},
+		}}); err != nil {
+			return nil, err
+		}
 	}
 	output := filepath.Join(directory, "tree.tar")
 	return map[string]string{"tree": output}, archive.Write(tree, output)
@@ -258,6 +271,9 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 		origin = "@loader_path"
 	}
 	flags := []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
+	if v.Configuration == Shipping.Name {
+		flags = []string{"-Xlinker", "-rpath", "-Xlinker", "@loader_path/.."}
+	}
 	if chain.platform == Linux {
 		// Every library and executable binds its symbols at load and maps
 		// its relocations read-only.
@@ -272,8 +288,10 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 		if err != nil {
 			return nil, err
 		}
-		flags = append(flags, "-L", filepath.Join(tree, "lib"), "-l"+unit,
-			"-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
+		flags = append(flags, "-L", filepath.Join(tree, "lib"), "-l"+unit)
+		if v.Configuration != Shipping.Name {
+			flags = append(flags, "-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
+		}
 	}
 	found, err := systemFlags(ctx, chain, system, "--libs")
 	if err != nil {

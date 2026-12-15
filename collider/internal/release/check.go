@@ -71,8 +71,17 @@ func Check(slice Slice, report task.Task) task.Task {
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {
 				return nil, err
 			}
-			if err := os.RemoveAll(filepath.Join(pkg, slice.Platform.Bundle)); err != nil {
+			bundles, err := filepath.Glob(filepath.Join(pkg, "*.xcframework"))
+			if err != nil {
 				return nil, err
+			}
+			if slice.Platform == sdk.Linux {
+				bundles = append(bundles, filepath.Join(pkg, slice.Platform.Bundle))
+			}
+			for _, bundle := range bundles {
+				if err := os.RemoveAll(bundle); err != nil {
+					return nil, err
+				}
 			}
 			declared, err := declaredPaths(ctx, owner, pkg, directory)
 			if err != nil {
@@ -164,7 +173,7 @@ func carriesOnly(pkg string, declared []string) error {
 		undeclared = append(undeclared, name)
 	}
 	sources, err := os.ReadDir(filepath.Join(pkg, "Sources"))
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	for _, entry := range sources {

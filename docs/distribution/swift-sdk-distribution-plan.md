@@ -1,8 +1,8 @@
 # Swift SDK distribution plan
 
 Status: active. Phases 1 through 5 established the original SDK. Phase 6
-needs another published version and Phase 7 is underway. Publication is
-paused until [frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md). That plan
+needs a repeat check of retained documentation and Phase 7 is underway.
+[Frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md)
 owns the ABI and binary packaging transition. This plan owns generated
 SwiftPM consumption, published documentation and Linux qualification.
 
@@ -124,9 +124,8 @@ shader consumer before the next public ABI baseline.
   the verified asset URL and checksum. Local paths stay in snapshots.
 - The version tag is pushed last, after the asset is downloaded through its
   public URL and its checksum matches, so no tag names an unreachable binary.
-- Only the revision at main's tip publishes, whether a push or a dispatch
-  verified it, so re-verifying a tip whose push run never finished publishes
-  it and nothing behind the tip ever does. The publish job reads the tip after
+- Only a verified push at main's tip publishes. Rerun the push workflow
+  to retry a failed publication. The publish job reads the tip after
   taking the serialized publication slot. Publication runs in a job separate
   from verification, so the verifying job never holds the credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
@@ -135,14 +134,25 @@ shader consumer before the next public ABI baseline.
   than building it. It does not depend on the Linux package release authority,
   version reservation, or signing identities, so the engine never waits on
   Linux product delivery.
-- Every new version is built into every sample in `nucleus-os/samples`, after
-  publication, on a stock GitHub-hosted Mac (`xcode-27`) that holds nothing of
-  the verifying job's: `tools/check-samples.sh <version>` clones the samples,
-  resolves each one's `nucleus-sdk` at that version with fresh SwiftPM state,
-  builds it, and runs its tests. A change that breaks a sample fails the
-  revision that made it. The samples pin the SDK through their committed
-  `Package.resolved`; moving a pin is a samples commit, so the check only reads
-  that repository.
+- Each version exercises the external consumer and the reviewed revision
+  of `nucleus-os/samples` on Ubuntu and on macOS under the declared and
+  newest installed stable Xcode. CI reads the samples without changing
+  their tracked pins. Update the samples revision in CI as examples evolve.
+
+From `collider/`, set `NUCLEUS_SAMPLES_REVISION` to the full samples commit
+and run `collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture`.
+By default the test exports the host slice and configures a temporary
+SwiftPM mirror. Set `NUCLEUS_SDK_VERSION` to a published tag for a clean
+public resolution. Each package builds with automatic resolution disabled
+after selecting that version. Run its tests and the headless SDK clients.
+The Mac consumer exercises GPU and Foundation. Linux adds desktop and
+session contracts.
+
+The native samples include Pelagia, Orbit Studio and Field Notes. Field
+Notes uses a packaged survey and application support storage. The Web
+qualification fixtures retain their browser-specific host and probe code.
+Consolidate the shared app sources when [Web distribution](#web-distribution)
+can build the external packages for a browser.
 
 Verify staged and published consumers with independent SwiftPM cache,
 security and configuration directories. The published check must work
@@ -150,8 +160,8 @@ without a checkout or mirror.
 
 ## Phase 6 — Publish the SDK documentation
 
-Status: active. `0.1.0`'s site is published; the remaining criterion, an older
-version staying reachable, completes with the next published version.
+Status: active. Check the newest site and a retained older site through
+Pages after the first framework publication.
 
 Every published version carries a DocC site of the SDK's supported surface,
 served from the SDK repository's GitHub Pages at
@@ -263,7 +273,7 @@ repository as macOS.
   on the host against the Linux slice, then builds it offline in the Linux
   role's sandbox with the host's toolchain. It runs the GPU and foundation
   clients on both hosts and the desktop and session client on Linux.
-- **Samples.** After each publication, `check-samples-linux` builds every
+- **Samples.** After each publication, `sdk-samples` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
   x86_64 runners, with the pinned official toolchain
   that `tools/install-swift-toolchain-linux.sh` installs. A sample's
