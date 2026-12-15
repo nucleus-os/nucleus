@@ -1,8 +1,9 @@
 # Source ownership and repository layout
 
 Status: active. Phase 1 recorded the baseline at `4fcf4d3e` and Phase 2
-made dependency policy independent of location. Phase 3 is next in the
-[execution order](../README.md#source-ownership-and-repository-layout).
+made dependency policy independent of location. Phase 3 is in progress
+in the [execution order](../README.md#source-ownership-and-repository-layout):
+the unread remnants are gone and the third-party relocation remains.
 
 ## Invariant
 
@@ -306,6 +307,13 @@ recipe keys stable. Document and verify any one-time rebuild from
 changes to shared recipe packages. The source tree remains in place.
 
 ## Phase 3 — Remove residue and consolidate third-party inputs
+
+The remnants are removed. No tracked file named them or their symbols,
+no resolved task on either role read them, and no editor target, setup
+step or experiment selected them. Their removal changes no key: the
+architecture report and the Linux plan are identical. `core/README.md`
+described a retired layout, and its visibility rule already lives in
+the [agent guide](../../AGENTS.md#engineering-posture).
 
 First prove which remnants have no consumer. Check catalog inputs,
 native symbols, editor discovery, standalone experiments and setup
