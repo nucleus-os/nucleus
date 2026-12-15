@@ -621,6 +621,6 @@ extension String {
 
 extension Int {
     fileprivate var clampedUInt32: UInt32 {
-        UInt32(Swift.max(0, Swift.min(self, Int(UInt32.max))))
+        UInt32(clamping: self)
     }
 }
