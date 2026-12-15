@@ -201,7 +201,7 @@ and qualify shared selection, transfer and search in the plan's order.
    verified the renamed implementation against that baseline on both native hosts.
 3. [Native SDK delivery](collider/collider-build-qualification.md#native-sdk-delivery)
    established the first macOS binary baseline and Linux source release
-   at 0.8.0. Run the unchanged-client check across tags on the next release.
+   at 0.8.0. Run the unchanged-client check across consecutive binary tags.
    Preserve each downstream project's independent pin and qualification.
 
 ### macOS application host

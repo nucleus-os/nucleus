@@ -162,7 +162,7 @@ For each macOS release, link the GPU and Foundation executables against
 the preceding binary tag. Save only those executables, remove the old
 build, then run them beside the new frameworks without rebuilding them.
 The first binary tag uses two independent resolutions of the same release.
-Record the first cross-version result when the next binary tag ships.
+Compare framework checksums before attributing a pass to binary changes.
 Before offering shared deployment, additionally check the exact minimum,
 an older runtime and a different ABI family. Require rejection of incompatible
 runtimes before application initialization.
@@ -197,8 +197,31 @@ The publisher retry kept 0.8.0 and ran both consumer jobs against that
 tag. [Ubuntu 26.04](https://github.com/nucleus-os/nucleus/actions/runs/49632022339/job/152863217443)
 passed in 10m23s. [Xcode 27.2](https://github.com/nucleus-os/nucleus/actions/runs/49632022339/job/152863217964)
 passed in 6m15s using the product build's declared toolchain.
-Cross-version binary compatibility remains unmeasured until a second
-binary release exists.
+
+#### Independent sample verification
+
+The [standalone Ubuntu build](https://github.com/nucleus-os/samples/actions/runs/49637244665)
+exposed a missing `xf86drm.h` that the complete Linux role already supplied.
+Install `libdrm-dev` and `pkgconf` with the SDK development packages.
+The [pinned builds](https://github.com/nucleus-os/samples/actions/runs/49637762346)
+and [0.8.0 selection](https://github.com/nucleus-os/samples/actions/runs/49637789642)
+passed on both hosts after that correction.
+
+[Release discovery](https://github.com/nucleus-os/samples/actions/runs/49640831267)
+selected the new tag and skipped the previously dispatched version.
+The [0.9.0 sample run](https://github.com/nucleus-os/samples/actions/runs/49640850420)
+built four Linux packages and five macOS packages. Field Notes passed
+on both platforms and Cutaway passed 36 tests on macOS.
+
+The [focused Ubuntu consumer](https://github.com/nucleus-os/nucleus/actions/runs/49637844834/job/152886467499)
+passed in 3m28s. On the Mac Studio with Xcode 27.3, the GPU and Foundation
+clients linked against 0.8.0 ran unchanged beside the 0.9.0 frameworks.
+Both tags carried identical manifests and framework checksums. This
+verified the replacement procedure across tags. Repeat with changed
+binaries to establish compatibility after an implementation change.
+The [first hosted Xcode consumer attempt](https://github.com/nucleus-os/nucleus/actions/runs/49637844834/job/152886467441)
+was cancelled before any steps ran. Hosted confirmation of that check
+remained open at closeout.
 
 ### Current excess reach
 
