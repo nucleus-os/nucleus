@@ -68,7 +68,15 @@ extension WaylandProtocolConformanceTests {
         delegate.reply?(result)
         delegate.reply?(.failed)
         #expect(delegate.live?() == false)
-        let replies = client.drainEvents().filter { $0.objectId == 4 }
+        // A single nonblocking flush may exhaust its scheduler turn. A
+        // display sync follows both callbacks on the same event stream.
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(6) }
+        try #require(client.send(sync))
+        client.pump()
+        let delivered = client.drainEvents()
+        try #require(WireMessage.first(delivered, object: 6, opcode: 0) != nil)
+        let replies = delivered.filter { $0.objectId == 4 }
         let opcode: UInt16 = result == .succeeded ? 0 : result == .failed ? 1 : 2
         #expect(replies.count == 1)
         #expect(replies.first?.opcode == opcode)
