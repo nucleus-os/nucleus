@@ -91,7 +91,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web.Graph.Module("SecureMemoryC").Path))
 		// The measurement harness has no site. Each page owns a matching link.
-		local = append(local, webapp.Task(web, "browser"))
+		local = append(local, webapp.Task(web, "browser"), webapp.Task(web, "app"))
 		for _, name := range website.Names {
 			local = append(local, webapp.Task(web, name), website.Task(name))
 		}

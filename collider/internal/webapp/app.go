@@ -1,5 +1,4 @@
-// Package webapp assembles the single-module browser fixtures. Each task
-// produces a matched loader and Wasm binary. Runtime JS is staged separately.
+// Package webapp assembles the browser SDK and single-module browser controls.
 package webapp
 
 import (
@@ -8,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -21,6 +19,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
+	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/webtools"
@@ -41,6 +40,13 @@ type application struct {
 
 func (a application) control() bool { return a.name == "browser" || a.name == "showcase" }
 func (a application) hosted() bool  { return !a.control() && a.name != "land" }
+func (a application) generic() bool { return a.name == "notes" || a.name == "app" }
+func (a application) taskName() string {
+	if a.name == "app" {
+		return Distribution
+	}
+	return "web.app." + a.name
+}
 
 func Task(m webframework.Modules, name string) task.Task {
 	a := application{m, name}
@@ -48,7 +54,10 @@ func Task(m webframework.Modules, name string) task.Task {
 	if a.hosted() {
 		needs = append(needs, webframework.Host, webkitbindings.Name)
 	}
-	return task.Task{Name: "web.app." + name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
+	if name == "app" {
+		needs = append(needs, webruntime.Name)
+	}
+	return task.Task{Name: a.taskName(), Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files := []string{raster, webrender.Bridge + "/include", webrender.Bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
 			fixtures := "module.modulemap draw.h backdrop.h show.h"
@@ -68,10 +77,15 @@ func Task(m webframework.Modules, name string) task.Task {
 					fixtures += " Controls.swift StudioApp.swift"
 				case "pelagia":
 					fixtures += " Pelagia.swift StudioApp.swift Allocation.cpp"
-				case "notes":
-					app := m.Graph.Module("FieldNotes").Path
-					files = append(files, app+"/FieldNotes.swift", app+"/NotebookServices.swift")
-					fixtures += " NotebookProvider.swift WebImage.hpp WebImage.cpp Recording.cpp"
+				case "notes", "app":
+					if name == "notes" {
+						app := m.Graph.Module("FieldNotes").Path
+						files = append(files, app+"/FieldNotes.swift", app+"/NotebookServices.swift")
+						fixtures += " NotebookProvider.swift Recording.cpp"
+					} else {
+						files = append(files, distributionInputs()...)
+					}
+					fixtures += " WebImage.hpp WebImage.cpp"
 					data, err := os.ReadFile(fallback)
 					if err != nil {
 						return identity.Inputs{}, err
@@ -93,7 +107,7 @@ func Task(m webframework.Modules, name string) task.Task {
 }
 
 func (a application) build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-	w, err := webtools.Open(ctx, env, dir, "web.app."+a.name)
+	w, err := webtools.Open(ctx, env, dir, a.taskName())
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +134,11 @@ func (a application) build(ctx context.Context, env *task.Env, dir string) (map[
 	if err = os.Mkdir(dir+"/out", 0755); err != nil {
 		return nil, err
 	}
-	if err = w.Run(task.Link, "/work", webrender.Em, a.link()...); err != nil {
+	if a.name == "app" {
+		if err = a.distribute(ctx, env, w, mounts); err != nil {
+			return nil, err
+		}
+	} else if err = w.Run(task.Link, "/work", webrender.Em, a.link()...); err != nil {
 		return nil, err
 	}
 	tree := dir + "/application.tar"
@@ -140,6 +158,13 @@ func Landscape(source, out string) ([]string, error) {
 	return append(files, generated), os.WriteFile(generated, []byte("let terrainSource = "+strconv.Quote(string(data))+"\n"), 0644)
 }
 
+func hostFlags() []string {
+	flags := append(webrender.SwiftFlags("/render"), webframework.KitImports()...)
+	flags = append(flags, "-I", "/host")
+	flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+	return append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
+}
+
 func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace) error {
 	run := func(args []string) error { return w.Run(task.Compile, "/work", webframework.Compiler, args...) }
 	flags := webrender.SwiftFlags("/render")
@@ -156,19 +181,20 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		}
 	} else {
 		if a.hosted() {
-			flags = append(flags, webframework.KitImports()...)
-			flags = append(flags, "-I", "/host")
+			flags = hostFlags()
+		} else {
+			flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+			flags = append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 		}
-		flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
-		flags = append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 		if a.name == "notes" {
 			// Compile the unchanged client in its own package.
-			client := slices.Clone(flags)
-			client[slices.Index(client, "-package-name")+1] = "FieldNotes"
+			client := externalFlags()
 			app := "/repo/" + a.Graph.Module("FieldNotes").Path
 			if err := run(append(client, "-module-name", "FieldNotes", app+"/FieldNotes.swift", app+"/NotebookServices.swift", src+"NotebookProvider.swift", "-o", "FieldNotes.o")); err != nil {
 				return err
 			}
+		}
+		if a.generic() {
 			render, err := env.Tree(ctx, webrender.Name)
 			if err != nil {
 				return err

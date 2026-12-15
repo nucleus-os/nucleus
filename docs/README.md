@@ -180,8 +180,8 @@ owning contracts change. Keep the native desktop sequence above.
 5. Web Phase 5 closed with [Field Notes](platforms/web/web-platform-qualification.md#field-notes).
    Preserve the [browser host checks](platforms/web/web-platform-qualification.md#browser-application-host)
    and [static site checks](platforms/web/web-platform-qualification.md#static-browser-sites).
-6. Web Phase 5 and native SDK publication enable Web Phase 6. Qualify and
-   publish the Web slice separately. Native publication and the system
+6. Web Phase 6 is active. Qualify the [external browser SDK](platforms/web/web-platform-qualification.md#external-browser-sdk)
+   and publish the Web slice separately. Native publication and the system
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
 

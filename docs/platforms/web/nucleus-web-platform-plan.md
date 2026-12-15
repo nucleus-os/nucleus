@@ -16,7 +16,10 @@ composition across resize and IBus Unicode entry. The
 restores submitted rows across Chrome restarts. The native provider
 passed on Linux and macOS. [Browser host integration](#browser-host-integration)
 established five self-contained static sites. Native SDK 0.8.0 satisfies
-the publication prerequisite for Phase 6.
+the publication prerequisite for Phase 6. Phase 6 is active. The
+[external browser SDK](web-platform-qualification.md#external-browser-sdk)
+builds a version-pinned consumer and the three shared sample applications.
+Keep supported publication gated on application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).

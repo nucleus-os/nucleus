@@ -5,7 +5,7 @@ function beginDrawing(app, { analytic = true, tileWidth = 0 }) {
 }
 
 export async function startGraphite(module, device, fail, options = {}, drawing = {}) {
-    const { default: create } = await import(module)
+    const create = typeof module === "function" ? module : (await import(module)).default
     const app = await create({ ...options, preinitializedWebGPUDevice: device, onAbort: fail })
     beginDrawing(app, drawing)
     return app

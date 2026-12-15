@@ -4,14 +4,15 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const app = ["land", "orbit", "pelagia", "notes"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
+const app = ["land", "orbit", "pelagia", "notes", "sdk"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
+const delivery = app === "sdk" && await import("./delivery.mjs")
 const mode = process.argv[2]
 const staticNotes = mode === "probe-static-notes"
 // Only fault injection and browser Find require synthetic endpoints.
 // All ordinary captures load a nested deployment from an unmodified server.
 const synthetic = mode === "probe-find" || (app === "notes" && !staticNotes && mode !== "probe-record-notes")
 const site = "/public/apps/" + app
-const generation = mode === "probe-find" ? "" : readdirSync(site).find(name => /^assets-[0-9a-f]{64}$/.test(name))
+const generation = mode === "probe-find" || delivery ? "" : readdirSync(site).find(name => /^assets-[0-9a-f]{64}$/.test(name))
 if (generation === undefined) throw Error("Missing packaged assets")
 const prefix = "/" + generation + "/"
 const assets = site + prefix
@@ -54,6 +55,7 @@ function fixture(req, res) {
     res.writeHead(404).end()
 }
 async function serve() {
+    if (delivery) return delivery.serve()
     if (synthetic) {
         const server = createServer(fixture).listen(8787, "127.0.0.1")
         await once(server, "listening")
@@ -70,8 +72,8 @@ const stopServer = await serve()
 const recording = mode === "probe-record-notes"
 const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
-const orca = mode === "probe-orca-notes"
-const ime = mode === "probe-ime-notes"
+const orca = mode.startsWith("probe-orca-")
+const ime = mode.startsWith("probe-ime-")
 const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default" || mode === "probe-find"
@@ -121,6 +123,7 @@ async function waitForSpeech(matches) {
             if (error.code !== "ENOENT") throw error
         }
     }
+    writeFileSync("/capture/orca-failure.log", readFileSync("/tmp/orca.log"))
     throw Error("Expected Orca speech missing")
 }
 const launch = () => spawn(
@@ -217,7 +220,11 @@ try {
     }
     await attach()
     if (mode === "probe-notes") await exerciseHostLifetime()
-    if (probe === "find") await exerciseFind()
+    if (delivery) {
+        await delivery.exercise({ send, size, shot, wayland, pageURL, edit: orca || ime ? exerciseNotes : null })
+        if (exceptions.length) throw Error(exceptions.join("\n"))
+        for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
+    } else if (probe === "find") await exerciseFind()
     else await openApp()
     if ((recording || probe === "notes") && exceptions.length) throw Error(exceptions.join("\n"))
 } finally {
@@ -540,7 +547,7 @@ async function exerciseNotes() {
         for (const type of ["mousePressed", "mouseReleased"])
             await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })
     }
-    await exerciseServices()
+    if (!delivery) await exerciseServices()
     await click(400, 165)
     const field = await state()
     if (!field.active || field.name !== "Observation") throw Error("Missing editor focus")
@@ -592,7 +599,7 @@ async function exerciseNotes() {
     })
     if (before === (await shot("scroll"))) throw Error("No scroll")
     const scrolled = await state()
-    await replaceDevice()
+    if (!delivery) await replaceDevice()
     if (JSON.stringify((await state()).labels) !== JSON.stringify(scrolled.labels))
         throw Error("Changed mounted rows on device replacement")
     await send("Input.dispatchMouseEvent", {
@@ -653,6 +660,10 @@ async function exerciseNotes() {
     if (!(await state()).labels.includes("No matches")) throw Error("Stale search result")
     await click(66, 264)
     if ((await state()).text !== "draft") throw Error("Search changed draft")
+    if (delivery) {
+        console.log("Packaged Field Notes editing, accessibility, scrolling and search passed")
+        return
+    }
     const permission = setting => send("Browser.setPermission", {
         origin: "http://127.0.0.1:8787", permission: { name: "clipboard-read" }, setting,
     })

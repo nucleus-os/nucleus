@@ -1,0 +1,212 @@
+"""Build a SwiftPM executable against the browser slice of Nucleus."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent
+VERSION = "0.9.0"
+REVISION = "6ab7b27407103ac541c85ce13355ea4b7be08c80"
+ORIGIN = "https://github.com/nucleus-os/nucleus-sdk"
+BUNDLER = {
+    "URL": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz",
+    "SHA256": "f7efc127658a108dcda9d4210b01804ee8f5d6b3acbd6d63f20aa51d3b50bd5f",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def package(work):
+    # Evaluate only the root manifest. Resolve the destination product from
+    # this distribution before SwiftPM can select native targets on Linux.
+    manifest = json.loads(subprocess.check_output([
+        "swift", "package", "--scratch-path", work / "scratch", "dump-package",
+    ]))
+    deps = manifest["dependencies"]
+    require(len(deps) == 1 and "sourceControl" in deps[0], "Expected only nucleus-sdk")
+    dep, = deps[0]["sourceControl"]
+    require(dep["identity"] == "nucleus-sdk" and
+            dep["location"].get("remote") == [{"urlString": ORIGIN}], "Unexpected SDK origin")
+    requirement = dep["requirement"]
+    lock = Path("Package.resolved")
+    if lock.exists():
+        pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "nucleus-sdk"]
+        require(len(pins) == 1 and pins[0]["location"] == ORIGIN and
+                pins[0]["state"] == {"version": VERSION, "revision": REVISION},
+                f"Expected nucleus-sdk {VERSION} in {lock}")
+    if "range" in requirement:
+        bounds, = requirement["range"]
+        require(lock.exists() and
+                tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, VERSION.split(".")))
+                < tuple(map(int, bounds["upperBound"].split("."))), f"Pin nucleus-sdk {VERSION}")
+    else:
+        require(requirement == {"exact": [VERSION]}, f"Expected exact nucleus-sdk {VERSION}")
+    targets = [t for t in manifest["targets"] if t["type"] == "executable"]
+    require(len(targets) == 1, "Expected a single executable target")
+    target = targets[0]
+    name = target["name"]
+    require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and
+            target["dependencies"] == [{"product": ["Nucleus", "nucleus-sdk", None, None]}],
+            "Expected an executable importing the Nucleus product")
+    require(not target.get("exclude") and not target.get("path") and target.get("sources") is None and
+            not target.get("pluginUsages"),
+            "Use the default SwiftPM source layout")
+    for setting in target["settings"]:
+        if setting.get("condition", {}).get("platformNames") == ["macos"]:
+            continue
+        require(setting["kind"] == {"interoperabilityMode": {"_0": "Cxx"}},
+                f"Unsupported browser setting {setting}")
+    source = Path("Sources") / name
+    files = []
+    for path in sorted(source.rglob("*")):
+        require(not path.is_symlink(), f"Unexpected symlink {path}")
+        if path.is_file() and path.suffix == ".swift":
+            files.append(path)
+        elif path.is_file() and path.suffix.lower() in (".c", ".m", ".mm", ".cpp", ".cc", ".s"):
+            raise SystemExit("Only Swift application sources are supported")
+    require(files, "Expected Swift sources")
+    resources = {}
+    for item in target["resources"]:
+        path = item["path"]
+        require(item["rule"] == {"copy": {}} and re.fullmatch(r"[A-Za-z0-9_-]+\.txt", path),
+                "Only copied UTF-8 text resources are supported")
+        require((source / path).stat().st_size <= 65536, "Text resources are limited to 64 KiB each")
+        resources[path] = (source / path).read_text(encoding="utf-8")
+    return name, files, resources
+
+
+def archive(spec, cache, offline):
+    cache.mkdir(parents=True, exist_ok=True)
+    dest = cache / spec["SHA256"]
+    if not dest.exists():
+        require(not offline, f"Missing {dest}")
+        print("Downloading", spec["URL"], flush=True)
+        with tempfile.NamedTemporaryFile(dir=cache, delete_on_close=False) as tmp:
+            with urllib.request.urlopen(spec["URL"], timeout=90) as response:
+                shutil.copyfileobj(response, tmp)
+            tmp.close()
+            verify(Path(tmp.name), spec)
+            os.replace(tmp.name, dest)
+    else:
+        verify(dest, spec)
+    return dest
+
+
+def verify(path, spec):
+    with path.open("rb") as stream:
+        require(hashlib.file_digest(stream, "sha256").hexdigest() == spec["SHA256"],
+                f"Wrong SHA-256 for {path}")
+
+
+def build(work, options):
+    name, files, resources = package(work)
+    spec = json.loads((ROOT / "build.json").read_text())
+    compiler = Path(spec["Compiler"]).parts[2]
+    prefix = compiler + "/usr/"
+    tools = (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))
+    for tool, pin in tools:
+        args = ["tar", "-xf", archive(pin, options.cache, options.offline)]
+        if tool == "Swift":
+            args.append("--exclude=" + prefix + "lib/swift/embedded")
+            args.extend(prefix + path for path in (
+                "bin/swift-driver", "bin/swiftc", "bin/swift-frontend", "bin/swift-autolink-extract",
+                "bin/swift-plugin-server", "bin/clang", "bin/clang-23", "lib/clang", "lib/swift",
+            ))
+        subprocess.run(args, cwd=work, check=True)
+
+    node = shutil.which("node")
+    require(node, "Install Node.js")
+    sandbox = [
+        "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", node, "/tools/node",
+        "--bind", work, "/work", "--chdir", "/work",
+    ]
+    for mount in ("repo", "frameworks", "sdk", "render", "host", "kit", "objects", "port", "skia"):
+        sandbox.extend(["--ro-bind", ROOT / mount, "/" + mount])
+    for file in files:
+        sandbox.extend(["--ro-bind", file.resolve(), "/client/" + str(file)])
+
+    def run(*args):
+        subprocess.run([*sandbox, *args], check=True, env={
+            "HOME": "/work", "PATH": "/work/install/bin:/tools:/usr/bin:/bin", "LC_ALL": "C",
+            "EMSDK_NODE": "/tools/node", "EM_NODE_JS": "/tools/node", "EM_LLVM_ROOT": "/work/install/bin",
+            "EM_BINARYEN_ROOT": "/work/install", "EMCC_CORES": "6",
+        })
+
+    out = work / "out"
+    out.mkdir()
+    run(spec["Compiler"], *spec["Compile"], "-module-name", name,
+        *("/client/" + str(file) for file in files), "-o", "Client.o")
+    run(spec["Linker"], *spec["Link"])
+    assemble(out, name, resources, run, options.output)
+
+
+def integrity(path):
+    return "sha256-" + base64.b64encode(hashlib.sha256(path.read_bytes()).digest()).decode()
+
+
+def assemble(out, name, resources, run, output):
+    shutil.copytree(ROOT / "runtime", out, dirs_exist_ok=True)
+    shutil.copy(ROOT / "kit/runtime.mjs", out)
+    shutil.copy(ROOT / "main.js", out)
+    bindings = Path("Web/bindings.js")
+    if bindings.exists():
+        shutil.copy(bindings, out)
+    else:
+        (out / "bindings.js").write_text("export function bind() {}")
+    wasm = out / "app.wasm"
+    (out / "assets.json").write_text(json.dumps({"wasm": integrity(wasm), "resources": resources}))
+    run("/work/package/bin/esbuild", "out/main.js", "--bundle", "--format=esm",
+        "--platform=browser", "--minify", "--outfile=out/site.js")
+    script = out / "site.js"
+    digest = hashlib.sha256(script.read_bytes())
+    for notice in sorted((ROOT / "licenses").iterdir()):
+        digest.update(notice.name.encode() + b"\0" + hashlib.sha256(notice.read_bytes()).digest())
+    generation = digest.hexdigest()
+    with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        site = Path(staging)
+        assets = site / generation
+        assets.mkdir()
+        shutil.copy(script, assets)
+        shutil.copy(wasm, assets)
+        shutil.copytree(ROOT / "licenses", assets / "licenses")
+        page = (ROOT / "index.html").read_text().replace("@title@", name)
+        handler = page.split("<script>")[1].split("</script>")[0]
+        page = page.replace("@errorHash@", base64.b64encode(hashlib.sha256(handler.encode()).digest()).decode())
+        page = page.replace("@assets@", generation).replace("@integrity@", integrity(script))
+        (site / "index.html").write_text(page)
+        site.chmod(0o755)
+        (assets / wasm.name).chmod(0o644)
+        site.rename(output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/nucleus-web")
+    parser.add_argument("--offline", action="store_true")
+    options = parser.parse_args()
+    require(sys.version_info >= (3, 12) and sys.platform == "linux" and os.uname().machine == "x86_64",
+            "This browser SDK requires Python 3.12+ on Linux x86_64")
+    options.cache = options.cache.resolve()
+    require(not options.output.exists(), "Choose a new output directory")
+    options.output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            build(Path(work), options)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"{error.cmd[0]} exited with status {error.returncode}") from error
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit(f"Browser build failed. {error}") from error

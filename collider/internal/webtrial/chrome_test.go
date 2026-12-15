@@ -57,7 +57,10 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", "/etc/fonts", "/etc/fonts", "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", "/sys", "/sys",
-		"--ro-bind", d + "/chrome-headless-shell-linux64", "/browser", "--chdir", "/tmp"}
+		"--chdir", "/tmp"}
+	if !strings.HasSuffix(stage, "-sdk") {
+		args = append(args, "--ro-bind", d+"/chrome-headless-shell-linux64", "/browser")
+	}
 	for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 		args = append(args, "--dev-bind", dev, dev)
 	}
@@ -83,22 +86,46 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || strings.HasSuffix(stage, "-notes") {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
 		}
+		matrix := stage == "probe-gecko-sdk" || stage == "probe-webkit-sdk"
+		checker := src + "/check.mjs"
+		if matrix {
+			checker = root + "/platforms/web/qualification/matrix.mjs"
+		}
 		args = append(args, "--ro-bind", node, "/node", "--bind", capture, "/capture",
-			"--ro-bind", src+"/check.mjs", "/trial/check.mjs")
-		if stage == "probe-find" {
+			"--ro-bind", checker, "/trial/check.mjs")
+		if strings.HasSuffix(stage, "-sdk") {
+			site := os.Getenv("NUCLEUS_WEB_SITE")
+			if !filepath.IsAbs(site) {
+				t.Fatal("select an absolute NUCLEUS_WEB_SITE directory")
+			}
+			args = append(args, "--ro-bind", site, "/public/apps/sdk",
+				"--ro-bind", root+"/platforms/web/qualification/delivery.mjs", "/trial/delivery.mjs")
+			if next := os.Getenv("NUCLEUS_WEB_UPDATE"); next != "" {
+				if !filepath.IsAbs(next) {
+					t.Fatal("select an absolute NUCLEUS_WEB_UPDATE directory")
+				}
+				args = append(args, "--ro-bind", next, "/public/apps/update")
+			}
+		} else if stage == "probe-find" {
 			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--ro-bind", src+"/find.html", "/trial/find.html")
 		} else {
-			if stage == "probe-ime-notes" {
-				args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--setenv", "GTK_IM_MODULE", "ibus")
-			}
 			args = append(args, "--ro-bind", sitePath(d, strings.TrimPrefix(app, "/")), "/public/apps"+app)
 		}
-		if stage != "view-vulkan" {
+		if strings.HasPrefix(stage, "probe-ime-") {
+			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--setenv", "GTK_IM_MODULE", "ibus")
+		}
+		if stage == "probe-gecko-sdk" {
+			firefox := os.Getenv("NUCLEUS_WEB_FIREFOX")
+			if !filepath.IsAbs(firefox) {
+				t.Fatal("select an absolute NUCLEUS_WEB_FIREFOX directory")
+			}
+			args = append(args, "--ro-bind", firefox, "/firefox")
+		} else if !matrix && stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 		}
 		// Orca or IBus and Chrome share a disposable session.
 		// No host bus, sound devices or user preferences enter this namespace.
-		privateBus := stage == "probe-orca-notes" || stage == "probe-ime-notes"
+		privateBus := matrix || strings.HasPrefix(stage, "probe-orca-") || strings.HasPrefix(stage, "probe-ime-")
 		if privateBus {
 			args = append(args, "--ro-bind-data", "0", "/etc/passwd",
 				"--tmpfs", "/sys/kernel/security", "--dir", "/var/lib/dbus",
@@ -141,7 +168,12 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		must(cmd.Run())
-		if stage == "probe-find" || stage == "probe-wayland-adapter" || stage == "probe-record-notes" {
+		if stage == "probe-ime-sdk" || stage == "probe-orca-sdk" {
+			checkCapture(t, capture+"/studio.png", stage, 1340, 820)
+			checkCapture(t, capture+"/mobile.png", stage, 390, 820)
+			checkNotes(t, capture)
+		}
+		if strings.HasSuffix(stage, "-sdk") || stage == "probe-find" || stage == "probe-wayland-adapter" || stage == "probe-record-notes" {
 			return
 		}
 		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)

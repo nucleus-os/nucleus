@@ -67,9 +67,14 @@ func (a application) link() []string {
 			flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI", src+"Landscape.cpp")
 		} else {
 			exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
-			if a.name == "notes" {
+			if a.generic() {
 				exports += ",_webEvent,_releaseWebImages"
-				flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", "FieldNotes.o", src+"WebImage.cpp", src+"Recording.cpp", "-I/skia/third_party/libpng")
+				flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", src+"WebImage.cpp", "-I/skia/third_party/libpng")
+				if a.name == "notes" {
+					flags = append(flags, "FieldNotes.o", src+"Recording.cpp")
+				} else {
+					flags = append(flags, "Client.o")
+				}
 			}
 			flags = append(flags, exports, "/host/WebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2", "--js-library", "/kit/imports.js", "/kit/JavaScriptKit.o", "/kit/JavaScriptEventLoop.o", "/kit/_CJavaScriptKit.o", "/kit/_CJavaScriptEventLoop.o")
 		}

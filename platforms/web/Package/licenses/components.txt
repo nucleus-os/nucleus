@@ -1,0 +1,18 @@
+Nucleus browser slice for nucleus-sdk 0.9.0
+
+Nucleus and the Roboto Regular 2.137 font (Copyright 2011 Google Inc.
+All Rights Reserved.) use Apache-2.0. See LICENSE and NOTICE. DejaVu
+Sans is distributed unmodified under the terms in DejaVuSans.txt.
+
+The Web build uses the full Swift runtime, including experimental
+string processing (swift.txt), and JavaScriptKit 0.64.0 with its event
+loop (JavaScriptKit.txt). The host build tools are separately acquired.
+Emscripten generates the JavaScript glue and links musl, compiler-rt
+and the LLVM C++ runtime. See the corresponding notices in this directory.
+The Emdawnwebgpu port uses webgpu.h (webgpu.txt), Dawn and Tint
+(dawn.txt) and Emscripten code (emdawn.txt). This distribution modifies
+device loss handling and Skia's browser integration.
+
+The static Graphite build uses Skia and SkCMS, FreeType, HarfBuzz,
+ICU, libpng and zlib. See the individual notices. The shared tracing
+headers include Tracy declarations. Retain this directory with the site.

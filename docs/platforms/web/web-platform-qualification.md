@@ -964,6 +964,109 @@ button on canvas alone. Keep the browser shortcut alongside the
 [application search](#field-notes) for reveal and highlights. Reopen this decision
 if supported APIs expose a live active range or canvas highlighting.
 
+## External browser SDK
+
+Build the Web preview on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
+Select `web.distribution` explicitly. Wildcards and native publication
+exclude it. The package compiles the host and Graphite entry points once.
+It consumes the browser compiler, Swift SDK, JavaScriptKit, Emdawn, Skia,
+frameworks, host, drawing objects and browser runtime. Application sources,
+recording entry points and the trial pages stay outside the package.
+
+Run from the repository root. Use a new scratch directory. Run the native
+check once for a release candidate on the same host. Only that check
+resolves the native SwiftPM graph. Keep it separate when measuring first use.
+
+```sh
+work=$(mktemp -d)
+collider plan web.distribution
+collider build web.distribution --results "$work/results.json" --output "web.distribution:tree=$work/sdk.tar"
+mkdir "$work/sdk"
+tar xf "$work/sdk.tar" -C "$work/sdk"
+export NUCLEUS_WEB_PACKAGE="$work/sdk" NUCLEUS_WEB_SITE="$work/counter"
+cd collider
+NUCLEUS_WEB_NATIVE=1 collider --go-tool test -count=1 -v -timeout 20m ./internal/webapp -run '^TestExternalApplication$'
+```
+
+The [test](../../../collider/internal/webapp/distribution_test.go)
+stages just the manifest, optional lock, Swift sources and optional Web
+bindings in a temporary consumer. The [counter](../../../integration-tests/web-client/Package.swift)
+pins 0.9.0 and imports only Nucleus. The Swift compiler and linker see
+read-only SDK mounts and client files without a checkout or network.
+To repeat offline, set `NUCLEUS_WEB_CACHE` to a populated archive cache.
+For another application set `NUCLEUS_WEB_CLIENT` to the absolute package
+directory and choose a fresh `NUCLEUS_WEB_SITE`. Use the same archive
+for every application. Compare the tar SHA-256 with the recorded output
+digest before compressing it with `gzip -n`. Verify the downloaded archive
+before extraction and repeat the consumer test.
+
+Follow the [GPU and display precautions](browser-graphite-trial.md#normal-browser-acceptance).
+With the qualified render node selected, run this from `collider/`.
+
+```sh
+WEB_TRIAL=probe-sdk collider --go-tool test -v -count=1 ./internal/webtrial -run '^TestBrowser$'
+```
+
+- Set `NUCLEUS_WEB_UPDATE` to another built application to exercise an
+  update and rollback on the same origin. The server retains both
+  generations and counts requests. Require a cold request per asset,
+  zero warm requests and zero extra requests on rollback. Corrupt JS
+  and Wasm separately, omit Wasm and suspend then detach during its fetch.
+  Require a visible error and no semantic controls on integrity failure.
+- Use `probe-wayland-sdk` for normal Chrome graphics settings in a
+  disposable window. Check a control response and compact layout.
+  For external Field Notes run `probe-ime-sdk` and `probe-orca-sdk`
+  on isolated X displays. Inspect speech output separately from audio.
+- Use `probe-gecko-sdk` with `NUCLEUS_WEB_FIREFOX` pointing to the
+  Firefox binary directory and `probe-webkit-sdk` with WebKitGTK 6
+  MiniBrowser. Use the counter. A same-origin parent reports either
+  rendered semantic content or an explicit unsupported diagnostic.
+  The latter only passes the diagnostic check.
+
+Keep the [consumer instructions](../../../platforms/web/Package/README.md)
+with the archive. Validate the MIME types, origin, CSP, integrity,
+cache policy and license directory on the final host.
+
+### Web 0.9.0 preview 1
+
+The 2026-12-15 Linux x86_64 run used Ubuntu 26.10, SwiftPM 6.4.3,
+the 2026-12-11 Swift development snapshot, Node 25.8.1 and Python 3.14.8.
+The counter built for native Linux and Web from identical Swift sources.
+The nine browser dependencies stayed cached on a packaging change.
+The SDK tar contained 123,271,680 bytes. Its gzip file contained
+32,961,225 bytes with SHA-256
+`ceca4b4c8d418b68f7485710633033adf13def5c7ef74cee0bfa7255039fce4d`.
+The table gives uncompressed application sizes. Downloaded tools and
+the retained notices directory are separate.
+
+| Application | Wasm bytes | Bundled JS bytes |
+| --- | ---: | ---: |
+| Counter | 13,319,922 | 109,406 |
+| Pelagia | 13,345,438 | 109,406 |
+| Orbit Studio | 13,329,868 | 109,406 |
+| Field Notes | 13,363,287 | 110,136 |
+
+Chrome 159.0.8154.58 on the RTX 4090 passed the isolated Vulkan
+delivery replay for all four pages. The counter updated to Orbit Studio
+and rolled back using the cached counter. The three samples also passed
+normal Wayland graphics settings with Vulkan/GL interop. The kernel
+recorded no new NVIDIA Xid. Firefox 162.0 and WebKitGTK 2.52.6 under
+isolated X11 reported missing WebGPU. Neither configuration is supported.
+
+The packaged Field Notes replay passed IBus composition, undo, mixed
+Arabic and Latin editing, keyboard traversal, accessibility tree checks,
+virtual selection, touch cancellation, scrolling, scaling and search.
+Nine PNGs matched the Phase 5 Chrome control byte for byte, covering
+initial, added, scrolled, compact, list end, large text, cancelled image,
+restored image and search. This comparison does not establish native parity.
+Orca 51.0 announced focus, roles and list changes at the direct
+`#semantics` URL. On a bare URL Orca logged that it ignored the first
+editor focus during Say All. Recheck an ordinary load with real speech
+output before claiming assistive support. The isolated replay records
+utterances without a sound device. Human feedback, mobile keyboards,
+contrast, secure fields, activation expiry and native equivalence
+remain part of the following gate.
+
 ## Application and delivery
 
 Use an identical source digest with only `import Nucleus`. Compare logical

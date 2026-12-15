@@ -22,6 +22,13 @@ redistributed Wasm runtimes, generated JS glue, ports, codecs and assets
 in the dependency and license inventory. No engine export work gates
 a portable application.
 
+The [browser package inventory](../../platforms/web/Package/licenses/components.txt)
+travels with the application. Collider collects the platform terms,
+the linked Skia dependencies, Swift, JavaScriptKit, font notices,
+the Emscripten and LLVM runtime texts, musl and the WebGPU port terms.
+Keep these separate from the native SDK inventory. Recheck them when
+changing the archives, runtime, port, font or shader inputs.
+
 ## Rights and notices
 
 The first-party review covered all 1,674 commits through `08ed6c60`

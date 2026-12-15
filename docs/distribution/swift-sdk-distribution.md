@@ -37,13 +37,14 @@ on the command line.
 ### Web distribution
 
 The [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
-adds target-conditioned Swift sources to the same product and pins the
-loader, runtime and resources compatible with that release. Keep application
-linking and site assembly separate from SDK publication. Verify an external
-SwiftPM manifest with the selected Swift SDK, a checkout-free static link
-and a served app with a matched loader. A manifest runs on the build machine.
-Prove destination selection when one Linux builder builds both Linux
-and Wasm. Host `#if os()` alone cannot select that cross-build. Verify
+qualifies a separate browser archive for the same SwiftPM product.
+The [preview builder](../../platforms/web/Package/README.md) evaluates
+the root manifest with SwiftPM and checks the SDK requirement and lock
+before selecting the precompiled browser closure. It implements a limited
+manifest subset. SwiftPM still owns native resolution. A manifest runs
+on the build machine, so host `#if os()` alone cannot select that
+cross-build. [Test both destinations](../platforms/web/web-platform-qualification.md#external-browser-sdk)
+with identical application sources on the same Linux host. Verify
 that a standalone consumer links no JS runtime and a browser build
 ships one copy of the [selected bridge](../platforms/web/web-platform-qualification.md#browser-bindings).
 Test documentation and availability on the published version.
@@ -120,8 +121,9 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 Follow the [native qualification procedure](../collider/collider-build-qualification.md#native-sdk-delivery)
 for staged and published consumers. Repeating the publisher job at
 the same verified tip also checks the existing tag when the package is
-unchanged. Consolidate the native samples and browser fixtures once
-[Web distribution](#web-distribution) supports the external packages.
+unchanged. External browser builds consume the public samples directly.
+Keep fault injection, recording comparisons and internal rendering
+controls in the platform qualification suite.
 
 ## SDK documentation
 

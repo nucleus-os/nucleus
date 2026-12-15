@@ -89,7 +89,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
-	case "probe-find", "probe-ime-notes":
+	case "probe-find", "probe-ime-notes", "probe-ime-sdk":
 		run(d, "/usr/bin/clang-21", src+"/find.c", "-o", "find-bar", "-lX11", "-lXtst", "-lpng")
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "webgpu-sdk":
@@ -99,7 +99,8 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		run(d, "unzip", "-oq", a.Path, "-d", "wgpu")
 	case "webgpu-build":
 		run(d, "/usr/bin/clang++-21", "-std=c++20", "-O2", "-Iwgpu/include", src+"/Offscreen.cpp", "-Lwgpu/lib", "-lwgpu_native", "-o", "offscreen")
-	case "offscreen", "probe-pace-pelagia", "probe-wayland-pace-pelagia", "probe-endurance-pelagia", "probe-orca-notes":
+	case "offscreen", "probe-pace-pelagia", "probe-wayland-pace-pelagia", "probe-endurance-pelagia", "probe-orca-notes",
+		"probe-sdk", "probe-wayland-sdk", "probe-gecko-sdk", "probe-webkit-sdk", "probe-orca-sdk":
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "serve":
 		serveShowcase(t, src, d)

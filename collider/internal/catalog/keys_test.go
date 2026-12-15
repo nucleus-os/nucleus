@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
@@ -33,6 +34,11 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	}
 	if len(selectWeb("*", "web.*")) != 0 {
 		t.Fatal("wildcard selected opt-in browser toolchain")
+	}
+	for _, product := range Local(framework.Release, []string{webapp.Distribution}) {
+		if strings.HasPrefix(product.Name, "web.site.") || strings.HasPrefix(product.Name, "web.app.") {
+			t.Fatalf("browser SDK unexpectedly builds an application %s", product.Name)
+		}
 	}
 	kit := selectWeb(webkitbindings.Name)
 	if len(kit) != 2 || kit[0].Name != websdk.Name || kit[1].Name != webkitbindings.Name {
