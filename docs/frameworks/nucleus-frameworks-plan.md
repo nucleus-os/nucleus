@@ -303,8 +303,8 @@ release assets and pushes the joined package to `nucleus-os/nucleus-sdk`,
 and CI builds the samples against each new version.
 
 Gate: protected main publishes a version, and a sample in
-`nucleus-os/samples` builds and runs against it on macOS with no Nucleus source compiled, under the declared Xcode and the
-newest Xcode the runner image carries; the Linux consumer fixture builds the
+`nucleus-os/samples` builds and runs against it on macOS under the same
+Xcode as the product build, with no Nucleus source compiled. The Linux consumer fixture builds the
 same release from sources; and an application built against the previous
 release's binaries runs unchanged against this one. Through `0.7.0` the
 package compiled Swift from source. The first framework release establishes

@@ -33,25 +33,9 @@ inputs:
 runs:
   using: composite
   steps:
-    # The image carries several Xcodes; select the one collider/roles.json
-    # declares for the macOS role.
     - name: Select the declared Xcode
-      id: select-xcode
       if: runner.os == 'macOS'
-      shell: bash
-      run: |
-        developer=/Applications/Xcode_27.2.app/Contents/Developer
-        if [[ ! -d "$developer" ]]; then
-          echo "::error::Xcode 27.2 is not installed; available: $(echo /Applications/Xcode*.app)"
-          exit 1
-        fi
-        printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
-        DEVELOPER_DIR="$developer" xcodebuild -version
-        # Xcode installs its Metal Toolchain on request, and runner images
-        # do not always carry it.
-        if ! DEVELOPER_DIR="$developer" xcrun -sdk macosx metal --version >/dev/null 2>&1; then
-          DEVELOPER_DIR="$developer" xcodebuild -downloadComponent MetalToolchain
-        fi
+      uses: ./.github/actions/select-xcode
     - name: Restore the Go toolchain, modules, and build cache
       id: go-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

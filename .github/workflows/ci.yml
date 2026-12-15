@@ -265,12 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-26.04
-          - runner: xcode-27
-            xcode: '27.2'
-          - runner: xcode-27
-            xcode: newest
+        runner: [ubuntu-26.04, xcode-27]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -281,22 +276,9 @@ jobs:
         if: runner.os == 'Linux'
         with:
           key: ${{ needs.linux-role.outputs.key }}
-      - name: Select Xcode
+      - name: Select the declared Xcode
         if: runner.os == 'macOS'
-        env:
-          XCODE: ${{ matrix.xcode }}
-        run: |
-          if [[ "$XCODE" == newest ]]; then
-            xcode=$(printf '%s\n' /Applications/Xcode_[0-9]*.app | grep -E 'Xcode_[0-9.]+\.app$' | sort -V | tail -n 1)
-          else
-            xcode=/Applications/Xcode_$XCODE.app
-          fi
-          developer="$xcode/Contents/Developer"
-          DEVELOPER_DIR="$developer" xcodebuild -version
-          if ! DEVELOPER_DIR="$developer" xcrun -sdk macosx metal --version >/dev/null 2>&1; then
-            DEVELOPER_DIR="$developer" xcodebuild -downloadComponent MetalToolchain
-          fi
-          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+        uses: ./.github/actions/select-xcode
       - name: Resolve the public tag and exercise external clients
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}

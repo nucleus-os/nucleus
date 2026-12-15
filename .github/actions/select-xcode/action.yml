@@ -1,0 +1,18 @@
+name: Select the declared Xcode
+description: Use the macOS role's Xcode and ensure its Metal toolchain is installed
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(jq -er '."macos-arm64".xcode | split(" ")[1]' collider/roles.json)
+        export DEVELOPER_DIR="/Applications/Xcode_$version.app/Contents/Developer"
+        if [[ ! -d "$DEVELOPER_DIR" ]]; then
+          echo "::error::Xcode $version is not installed; available: $(echo /Applications/Xcode*.app)"
+          exit 1
+        fi
+        printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        xcodebuild -version
+        if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+          xcodebuild -downloadComponent MetalToolchain
+        fi

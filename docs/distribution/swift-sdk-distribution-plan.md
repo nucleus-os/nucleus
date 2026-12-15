@@ -135,8 +135,8 @@ shader consumer before the next public ABI baseline.
   version reservation, or signing identities, so the engine never waits on
   Linux product delivery.
 - Each version exercises the external consumer and the reviewed revision
-  of `nucleus-os/samples` on Ubuntu and on macOS under the declared and
-  newest installed stable Xcode. CI reads the samples without changing
+  of `nucleus-os/samples` on Ubuntu and in one macOS job using the product
+  build's declared Xcode. CI reads the samples without changing
   their tracked pins. Update the samples revision in CI as examples evolve.
 
 From `collider/`, set `NUCLEUS_SAMPLES_REVISION` to the full samples commit
