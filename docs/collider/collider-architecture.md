@@ -307,6 +307,14 @@ loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
+Each release role runs `sdk.surface` over the public textual interfaces
+reachable from its products. The role's `sdk.release-check` compares those
+API and ABI reports with the matching compressed descriptors shipped in
+its slice. Identical bytes require no diagnostic process. For changed
+reports, require the original modules including re-export-only facades
+and run Swift's semantic diagnostics. The release assembly depends on
+both successful checks. A baseline edit leaves the other slice and both
+interface reports reusable.
 
 On Linux, `android.bindings` resolves the pinned swift-java generator and
 builds it offline with SwiftPM. The generator extracts JNI thunks and

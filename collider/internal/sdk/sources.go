@@ -59,7 +59,12 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 			return SourcePackage{}, fmt.Errorf("SDK source %s is a submodule", source.Path)
 		}
 		if root := slices.IndexFunc(extra, func(directory string) bool { return strings.HasPrefix(source.Path, directory+"/") }); root >= 0 {
-			staged[source.Path] = []string{strings.TrimPrefix(source.Path, extra[root]+"/")}
+			path := strings.TrimPrefix(source.Path, extra[root]+"/")
+			// A baseline change affects only the slice that checks it.
+			if strings.HasPrefix(path, "abi/") && !strings.HasPrefix(path, "abi/"+string(platform)+"-") {
+				continue
+			}
+			staged[source.Path] = []string{path}
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(targets)) {

@@ -19,25 +19,32 @@ import (
 
 // The package entries that are not targets: the manifest, license terms, README
 // and agent skill a consumer reads.
-var documentation = []string{".claude-plugin", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
+var documentation = []string{".claude-plugin", "abi", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
 
-// Check evaluates a platform's slice with owner's SwiftPM as the release
+// Check evaluates a platform's slice with its host's SwiftPM as the release
 // declares it, its binary a download, and records the paths its targets
 // declare: the slice must carry each of them and nothing beyond them and
 // its documentation.
-func Check(name, owner string, slice Slice) task.Task {
+func Check(slice Slice, report task.Task) task.Task {
+	name, owner := slice.check(), slice.Owner
 	return task.Task{
 		Name:    name,
 		Role:    owner,
-		Needs:   []string{slice.Task},
+		Group:   report.Group,
+		Needs:   []string{slice.Task, report.Name},
 		Recipe:  recipe,
 		Outputs: []string{"targets"},
-		Tools:   []string{"swift"},
+		Tools:   report.Tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
 			for _, slot := range []string{"package", "section"} {
 				if consumed[slot], err = env.Digest(slice.Task, slot); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			for _, mode := range contracts {
+				if consumed[mode], err = env.Digest(report.Name, mode); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -77,6 +84,9 @@ func Check(name, owner string, slice Slice) task.Task {
 				}
 			}
 			if err := carriesOnly(pkg, declared); err != nil {
+				return nil, err
+			}
+			if err := compare(ctx, env, name, owner, report.Name, pkg, directory); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "targets.json")

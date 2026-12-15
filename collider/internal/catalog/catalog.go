@@ -79,8 +79,8 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
-	macOSSlice := release.Slice{Task: "sdk.slice.macos", Platform: sdk.MacOS}
-	linuxSlice := release.Slice{Task: "sdk.slice.linux", Platform: sdk.Linux}
+	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
+	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
 	tasks := []task.Task{
 		linuxPrebuilt,
 		macOSPrebuilt,
@@ -97,9 +97,6 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
-		release.Release("sdk.release", []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"),
-		release.Check("sdk.release-check.macos-arm64", role.MacOS, macOSSlice),
-		release.Check("sdk.release-check.linux-x86_64", role.Linux, linuxSlice),
 		vulkan.Generate("vulkan.generate"),
 		Generators[0].Check(),
 		wayland.Baseline("wayland.libwayland-baseline"),
@@ -200,9 +197,11 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		tasks = append(tasks, binary, comparison.Task())
 	}
 	if test.Name == framework.Release.Name {
-		tasks = append(tasks,
-			surface.Report(framework.Build{Graph: graph, Role: role.Linux, Configuration: test}),
-			surface.Report(framework.Build{Graph: graph, Role: role.MacOS, Configuration: test}))
+		for _, slice := range []release.Slice{macOSSlice, linuxSlice} {
+			report := surface.Report(framework.Build{Graph: graph, Role: slice.Owner, Configuration: test})
+			tasks = append(tasks, report, release.Check(slice, report))
+		}
+		tasks = append(tasks, release.Release("sdk.release", []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {

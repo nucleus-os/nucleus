@@ -52,9 +52,12 @@ type Asset struct {
 
 // A Slice names the task that assembles one platform's SDK package.
 type Slice struct {
+	Owner    string
 	Task     string
 	Platform sdk.Platform
 }
+
+func (slice Slice) check() string { return "sdk.release-check." + slice.Owner }
 
 // Release joins the platforms' slices into the release tree: one package
 // whose manifest gives each platform its own section, the union of the
@@ -63,7 +66,7 @@ type Slice struct {
 func Release(name string, platforms []Slice, docs string) task.Task {
 	needs := []string{docs}
 	for _, slice := range platforms {
-		needs = append(needs, slice.Task)
+		needs = append(needs, slice.Task, slice.check())
 	}
 	return task.Task{
 		Name:    name,
@@ -74,6 +77,9 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 			consumed := map[string]string{}
 			var err error
 			for _, slice := range platforms {
+				if consumed[slice.Platform.Name+"-targets"], err = env.Digest(slice.check(), "targets"); err != nil {
+					return identity.Inputs{}, err
+				}
 				for _, slot := range []string{"package", "asset", "section"} {
 					if consumed[slice.Platform.Name+"-"+slot], err = env.Digest(slice.Task, slot); err != nil {
 						return identity.Inputs{}, err

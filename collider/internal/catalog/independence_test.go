@@ -23,6 +23,12 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"sdk-package/abi/linux-x86_64.api.json.gz",
+			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.release"},
+			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.surface" + linux, "sdk.surface" + mac}, false},
+		{"sdk-package/abi/macos-arm64.abi.json.gz",
+			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.release"},
+			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.surface" + linux, "sdk.surface" + mac}, false},
 		{"compositor/packages/session/nucleus.pam.in",
 			[]string{"shell.runtime" + linux}, []string{"runtime" + linux}, false},
 		{"compositor/packages/session/nucleus-wayland.desktop",

@@ -256,6 +256,23 @@ hosts runs its camera calculation inside a profiling zone and checks the
 result without importing Tracy. Neither the profile nor math API requires
 an application host.
 
+### Baseline review
+
+The first post-split comparison point covers NucleusGPU. There is no
+corresponding descriptor for the published 0.7.0 SDK. Compare migrations
+against the [GPU split](#gpu-product-and-viewport) and the removals below.
+Do not infer binary compatibility with NucleusEngine.
+
+For each native role, export the two `sdk.surface` reports to scratch
+files. Compare them with the decompressed `sdk-package/abi/ROLE.api.json.gz`
+and `ROLE.abi.json.gz`. Review intentional changes before replacing those
+files with `gzip -n -9` output. Check both native release checks and staged
+clients. Run the release package's `TestCompatibility` through Collider's
+Go tool. It removes a function from a real Swift module, exercises each
+compressed baseline separately and requires a diagnostic naming the
+function. Recording the change must pass. The catalog independence
+fixture covers edits to each role's baseline.
+
 ### Product interfaces
 
 Run `collider build sdk.surface.linux-x86_64` and its Mac counterpart.
