@@ -372,7 +372,7 @@ At `a808fce9` run `20261215T003244.568Z-4099458966` passed all 57 GPU
 and DRM tests and 59 applicable virtual KMS tests. The session suite
 skipped ten physical cases and the Windows Graphite case.
 
-Keep VT retirement open. On pause, the atomic disable returned
+On the original VT pause the atomic disable returned
 `EACCES` and the presenter retained the output. The display reattached
 and keyboard input resumed. During teardown the renderer logged two
 attempts to drain a pending flip. The kernel reported one NVIDIA DRM
@@ -386,11 +386,33 @@ which display commit produced it. The unit exited with status 143.
 The session log lacks a completed shutdown and DRM release.
 No NVIDIA Xid appeared during this boot through the check.
 
-Repeat the VT case on an exclusive seat with timestamps on submission,
-flip, disable, DRM ownership and session stop. Check the kernel journal
-alongside the session log. Require completed retirement or documented
+Two exclusive VT runs on the same display at `a0b36151` passed the
+retirement check. Temporary tracing recorded monotonic timestamps for
+atomic submission and return, flip dispatch, retirement and device close.
+Compare them with `journalctl -b -o short-monotonic`. Count executed
+sessions only. Both kept the focused window and delivered keyboard input
+after resume.
+
+| Run | Shutdown entry to final flip dispatch | Blocking disable | Shutdown entry to DRM close |
+| --- | ---: | ---: | ---: |
+| `20261215T031641.719Z-2871338593` | 6.37 ms | 26.22 ms | 34.69 ms |
+| `20261215T031714.162Z-4108631597` | 0.83 ms | 27.87 ms | 31.95 ms |
+
+On both pauses `drmIsMaster` returned zero before disable validation
+failed with `EACCES`. On resume the compositor held DRM master again,
+disabled the retained output and reattached it. At shutdown it still
+held master, drained the pending flip on CRTC 200 before submitting
+the disable, completed teardown and closed the primary node. Neither
+run produced a kernel warning, flip timeout or Xid. Both units exited
+with status 143, so that status alone cannot diagnose a failed disable.
+
+The original timeout remains unexplained. Tracing changes timing.
+If it recurs, capture the blocked thread's kernel stack and match the
+atomic ioctl to its caller and the session stop. The compositor and
+supervisor each allow one second for shutdown, so a synchronous driver
+wait can outlast both. Require completed retirement or documented
 release on device close without a flip timeout. A functional pass alone
-cannot close this case.
+cannot establish that.
 
 ## Cursor and presentation independence
 

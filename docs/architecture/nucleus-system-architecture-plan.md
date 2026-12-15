@@ -1,9 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 6 are complete. Phase 7 is in progress.
+Status: active. Phases 1 through 7 are complete. Phase 8 is next.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phases 7 through 10 before
+Complete Phases 8 through 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -424,16 +424,16 @@ Preserve the existing
 
 ## Phase 7 — Isolate compositor policy and mechanisms
 
-In progress. [Compositor ownership](nucleus-runtime-architecture.md#compositor-ownership)
+Complete. [Compositor ownership](nucleus-runtime-architecture.md#compositor-ownership)
 now separates native input and Xwayland from Wayland dispatch. Policy
 and the scene compile without a renderer. Display planning issues a
 single-primary offer for one output generation. Collider enforces these
 boundaries without migration exceptions. The independent Wayland lanes
 and focused tests passed. All six
 [physical cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-14)
-passed their assertions, but the kernel reported a flip timeout during
-VT teardown. Keep physical presentation acceptance open until the
-retirement check passes.
+passed their assertions. After one NVIDIA flip timeout, two traced VT
+runs confirmed flip dispatch, output disable and device close in order.
+The hardware record retains the unresolved intermittent timeout.
 
 Separate these responsibilities within the existing process and executor
 assignments. Keep a single authoritative model for each surface, window,
