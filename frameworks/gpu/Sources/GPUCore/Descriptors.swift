@@ -113,11 +113,11 @@ public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
 }
 
 /// `source × src + destination × dst`, combined by `operation`.
-@frozen public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
+public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
     public var source: BlendFactor
     public var destination: BlendFactor
     public var operation: BlendOperation
-    @inlinable public init(
+    public init(
         _ source: BlendFactor, _ destination: BlendFactor, _ operation: BlendOperation = .add
     ) {
         self.source = source
@@ -126,43 +126,42 @@ public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
     }
 }
 
-@frozen public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
+public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
-    @inlinable public init(rawValue: UInt8) { self.rawValue = rawValue }
-    @inlinable public static var red: Self { Self(rawValue: 1) }
-    @inlinable public static var green: Self { Self(rawValue: 2) }
-    @inlinable public static var blue: Self { Self(rawValue: 4) }
-    @inlinable public static var alpha: Self { Self(rawValue: 8) }
-    @inlinable public static var all: Self { Self(rawValue: 15) }
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static var red: Self { Self(rawValue: 1) }
+    public static var green: Self { Self(rawValue: 2) }
+    public static var blue: Self { Self(rawValue: 4) }
+    public static var alpha: Self { Self(rawValue: 8) }
+    public static var all: Self { Self(rawValue: 15) }
 }
 
 /// How a pipeline's fragments combine with its colour targets: separate colour and alpha
 /// equations (nil: written as is), and which channels are written at all.
-@frozen public struct BlendState: BitwiseCopyable, Sendable {
+public struct BlendState: BitwiseCopyable, Sendable {
     public var color: BlendEquation?
     public var alpha: BlendEquation?
     public var writeMask: ColorWriteMask
 
-    @inlinable
     public init(color: BlendEquation?, alpha: BlendEquation?, writeMask: ColorWriteMask = .all) {
         self.color = color
         self.alpha = alpha
         self.writeMask = writeMask
     }
 
-    @inlinable public static var opaque: Self { Self(color: nil, alpha: nil) }
+    public static var opaque: Self { Self(color: nil, alpha: nil) }
     /// `src + dst × (1 − src.a)`: premultiplied alpha, additive where src.a = 0.
-    @inlinable public static var premultiplied: Self {
+    public static var premultiplied: Self {
         Self(
             color: BlendEquation(.one, .oneMinusSourceAlpha),
             alpha: BlendEquation(.one, .oneMinusSourceAlpha))
     }
-    @inlinable public static var additive: Self {
+    public static var additive: Self {
         Self(color: BlendEquation(.one, .one), alpha: BlendEquation(.one, .one))
     }
     /// Straight-alpha "over": colour `src × src.a + dst × (1 − src.a)`, alpha
     /// `src.a + dst.a × (1 − src.a)` (the reference's `renderBlendOver`).
-    @inlinable public static var over: Self {
+    public static var over: Self {
         Self(
             color: BlendEquation(.sourceAlpha, .oneMinusSourceAlpha),
             alpha: BlendEquation(.one, .oneMinusSourceAlpha))
@@ -170,7 +169,7 @@ public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
 
     /// The same blending with only `mask`'s channels written; `[]` writes no colour at all
     /// (a depth- or stencil-only draw).
-    @inlinable public func writing(_ mask: ColorWriteMask) -> Self {
+    public func writing(_ mask: ColorWriteMask) -> Self {
         var copy = self
         copy.writeMask = mask
         return copy
@@ -187,7 +186,7 @@ public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
 
 /// The stencil test, for both faces: passes when `reference & readMask` compares true against
 /// `stored & readMask`; the chosen operation's result is written through `writeMask`.
-@frozen public struct StencilState: BitwiseCopyable, Sendable {
+public struct StencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     /// When the stencil test fails.
     public var fail: StencilOperation
@@ -200,7 +199,6 @@ public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
     /// Set with the pipeline at each draw.
     public var reference: UInt8
 
-    @inlinable
     public init(
         compare: CompareOp, fail: StencilOperation = .keep, depthFail: StencilOperation = .keep,
         pass: StencilOperation = .keep, readMask: UInt8 = 0xFF, writeMask: UInt8 = 0xFF,
@@ -216,12 +214,12 @@ public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
     }
 }
 
-@frozen public struct DepthStencilState: BitwiseCopyable, Sendable {
+public struct DepthStencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     public var write: Bool
     /// The stencil test, for passes whose depth target has stencil.
     public var stencil: StencilState?
-    @inlinable public init(compare: CompareOp, write: Bool, stencil: StencilState? = nil) {
+    public init(compare: CompareOp, write: Bool, stencil: StencilState? = nil) {
         self.compare = compare
         self.write = write
         self.stencil = stencil

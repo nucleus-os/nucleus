@@ -28,10 +28,11 @@ that applications, engine users, and third-party developers build against.
 - **The public ABI changes only on purpose.** Each release commits its
   public frameworks' API and ABI baseline from `swift-api-digester` to the
   repository, and every change is diagnosed against the last release's
-  baseline, so a break fails CI unless it is recorded. New API carries
-  Nucleus availability through `-define-availability` macros
-  (`@available(Nucleus 1.2, *)`), so an application deploys to an older
-  installed Nucleus. `@frozen` and `@inlinable` are decisions recorded with
+  baseline, so a break fails CI unless it is recorded. An app using a
+  shared runtime declares a minimum Nucleus
+  version within one compatible ABI family. Compatible updates keep existing
+  apps working. Bundled apps ship their matching runtime.
+  `@frozen` and `@inlinable` are decisions recorded with
   their reasons, made for value types and hot paths the release benchmarks
   hold; a public type is resilient otherwise.
 - **Native package boundaries.** Every native framework
@@ -41,10 +42,10 @@ that applications, engine users, and third-party developers build against.
     frameworks, so a compile is keyed by the `package` interfaces it imports:
     an edit inside a framework recompiles that framework alone, and its
     clients relink and retest.
-  - The release configuration adds `-allow-non-resilient-access` and
+  - The Phase 7 shipping configuration adds `-allow-non-resilient-access` and
     `-package-cmo`: frameworks inside the package access each other's types
     directly and inline across modules, while clients outside it still see
-    resilient boundaries. A release compile is keyed by the binary modules
+    resilient boundaries. A shipping compile is keyed by the binary modules
     it imports, since their layouts compile in.
 - **A framework is a product.** For each configuration Collider builds a
   framework once as a product holding its interfaces, its binary modules for
@@ -197,14 +198,36 @@ Verify that a shared application needs no conditional imports.
   and ABI descriptor with `swift-api-digester`, commits it under
   the SDK payload’s `abi/` directory, and diagnoses every change against the last released
   descriptor.
-- **Availability.** Nucleus's versions become availability macros passed
-  with `-define-availability`, and new public API is annotated with them.
-- **Frozen and inlinable.** The `@frozen` types Phase 2 added to make
-  `@inlinable` initializers compile (GPU math, GPU handles and
-  descriptors, encoders) are reviewed: a plain value type on a hot path stays
-  frozen and every other returns to resilient, with its initializer no
-  longer `@inlinable`. Every remaining `@frozen` and public `@inlinable`
-  declaration is listed in this plan with its reason.
+- **Deployment.** Keep Swift availability for actual OS APIs. Swift 6.4.3
+  expanded `-define-availability` for `@available(Nucleus 1.2, *)` to
+  `@available(macOS 27.0, *)` in the emitted interface. Mapping it to
+  Nucleus or Linux instead warned and dropped the guard. Neither preserves
+  an independent Nucleus version. Use capability checks only for optional
+  features such as device support. The current SwiftPM package resolves
+  sources and runtime together. It makes no cross-version runtime promise.
+- **Layout and specialization.** Both native consumers and GPUCore suites
+  passed with resilient texture, blend, stencil and resource creation
+  values. Keep their initializers out of client code. Group the exceptions
+  by the work they perform.
+  - Freeze GPUMath's Matrix3x3, Matrix4x4 and Quaternion. Inline their
+    constructors and arithmetic, scalar operations and vector helpers
+    so generic transforms specialize to the client's SIMD element type.
+  - Freeze GPUHandle and inline construction and sentinel checks for
+    resource lookup on each command.
+  - Freeze ArgumentTable, Stages and TextureRegion. Inline their
+    construction, bindings, stage masks and index size for dispatch,
+    synchronization and transfer commands.
+  - Freeze ColorAttachment, DepthAttachment and RenderPassDescriptor.
+    Inline construction for the fixed attachment values passed per pass.
+  - Freeze Frame, ComputeEncoder and RenderEncoder and inline their
+    initializers. With resilient storage and out-of-line constructors,
+    Swift 6.4.4 destroyed the borrowed MetalDevice inside both compute
+    timestamp recording and render completion. Restoring these three
+    layouts and constructors passed both hardware suites in
+    `20261215T063338.809Z-2797412953`. Repeat both before relaxing them.
+  - Inline device frame entry and encoder recording methods so calls
+    specialize to the concrete backend. Inline GPUProfile.zone so a
+    disabled zone reduces to its body.
 - **Package optimization in the shipping build.** The SDK's shipping
   build, which Phase 7 produces, adds `-allow-non-resilient-access` and
   `-package-cmo`, and its compiles key on the binary modules they import.
@@ -259,6 +282,16 @@ Ship the resolved dependencies of each qualified target. Verify a
 single-backend consumer without the other drivers, headers or shader
 tools installed. The [mixed SDK gate](../graphics/graphics-backend-architecture-plan.md#phase-4--ship-the-selected-configurations)
 extends this check when two paths qualify. It does not delay this phase.
+
+For shared deployment, record the ABI family and minimum runtime in app
+metadata outside the executable. Default to the SDK version linked. Permit
+a lower minimum only when the app links and runs against that baseline.
+Before loading app code, the launcher checks the installed family and
+minimum and explains the required upgrade or compatible installation.
+Exercise an older app on a newer compatible runtime, the exact minimum,
+a too-old runtime and another ABI family. Verify rejection before app
+initialization. Qualify this before offering shared deployment. Bundled
+distribution can proceed independently with a matching runtime.
 
 This phase qualifies the native slices. Preserve target-specific products
 and metadata in the generator. [Web delivery](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)

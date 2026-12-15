@@ -73,7 +73,8 @@ let package = Package(
   and fractional-scale support; the window renders with Vulkan at the compositor's preferred
   scale. Input, text input, the clipboard, and external images on Linux are still to come.
 - Depend with `from:`, not `exact:`. Versions are `0.N.0` tags, one per protected-main revision
-  that changed the SDK.
+  that changed the SDK. Ship the matching runtime from the resolved SDK.
+  Use Swift availability for OS APIs. It cannot check a Nucleus version.
 - Developing against a local Nucleus checkout: its local SDK exports are versioned `0.9999.<n>`,
   above every published version, and a SwiftPM mirror points the package URL at the export.
   `swift package update` picks up a new export.

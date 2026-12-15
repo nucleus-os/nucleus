@@ -13,7 +13,7 @@ public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
     case bc4RUnorm, bc5RgUnorm, bc7RgbaUnorm, bc7RgbaUnormSrgb
 
     /// Bytes per block for block-compressed formats (blocks are 4×4 texels), or nil.
-    @inlinable public var blockBytes: Int? {
+    public var blockBytes: Int? {
         switch self {
         case .bc4RUnorm: 8
         case .bc5RgUnorm, .bc7RgbaUnorm, .bc7RgbaUnormSrgb: 16
@@ -22,7 +22,7 @@ public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
     }
 
     /// Bytes per texel of an uncompressed format (0 for block-compressed ones).
-    @inlinable public var bytesPerPixel: Int {
+    public var bytesPerPixel: Int {
         switch self {
         case .r8Unorm, .r8Uint: 1
         case .r16Float: 2
@@ -36,16 +36,16 @@ public enum TextureFormat: UInt8, BitwiseCopyable, Sendable, CaseIterable {
     }
 
     /// Depth formats: attached as a pass's depth target.
-    @inlinable public var isDepth: Bool { self == .depth32Float || self == .depth32FloatStencil8 }
-    @inlinable public var hasStencil: Bool { self == .depth32FloatStencil8 }
+    public var isDepth: Bool { self == .depth32Float || self == .depth32FloatStencil8 }
+    public var hasStencil: Bool { self == .depth32FloatStencil8 }
 
     /// Bytes per row of a level `width` texels wide (a row of blocks when compressed).
-    @inlinable public func rowBytes(width: Int) -> Int {
+    public func rowBytes(width: Int) -> Int {
         if let block = blockBytes { (width + 3) / 4 * block } else { width * bytesPerPixel }
     }
 
     /// Bytes of a whole `width` × `height` level.
-    @inlinable public func levelBytes(width: Int, height: Int) -> Int {
+    public func levelBytes(width: Int, height: Int) -> Int {
         rowBytes(width: width) * (blockBytes == nil ? height : (height + 3) / 4)
     }
 }
@@ -60,17 +60,17 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     case cubeArray
 }
 
-@frozen public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
+public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
-    @inlinable public init(rawValue: UInt8) { self.rawValue = rawValue }
-    @inlinable public static var sampled: Self { Self(rawValue: 1) }
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static var sampled: Self { Self(rawValue: 1) }
     /// Read and written by shaders (implies sampled).
-    @inlinable public static var storage: Self { Self(rawValue: 2) }
-    @inlinable public static var renderTarget: Self { Self(rawValue: 4) }
+    public static var storage: Self { Self(rawValue: 2) }
+    public static var renderTarget: Self { Self(rawValue: 4) }
 }
 
 /// What a texture owner records about its texture.
-@frozen public struct TextureInfo: BitwiseCopyable, Sendable {
+public struct TextureInfo: BitwiseCopyable, Sendable {
     public let dimension: TextureDimension
     public let format: TextureFormat
     public let width: Int
@@ -81,7 +81,7 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     /// Samples per texel: above 1 for a multisampled render target (2D, one mip).
     public let sampleCount: Int
 
-    @inlinable public init(
+    public init(
         dimension: TextureDimension, format: TextureFormat, width: Int, height: Int, depth: Int,
         mipLevels: Int,
         sampleCount: Int = 1
@@ -97,7 +97,7 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
 
     /// Slices a level holds: 6 a cube, the layers of a cube array, 1 otherwise (a 3D texture's
     /// depth layers belong to one slice).
-    @inlinable public var sliceCount: Int {
+    public var sliceCount: Int {
         switch dimension {
         case .d2, .d3: 1
         case .cube: 6
@@ -106,7 +106,7 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     }
 
     /// Width and height of mip level `mip`.
-    @inlinable public func size(mip: Int) -> (width: Int, height: Int) {
+    public func size(mip: Int) -> (width: Int, height: Int) {
         (max(width >> mip, 1), max(height >> mip, 1))
     }
 }

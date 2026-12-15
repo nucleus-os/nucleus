@@ -881,6 +881,18 @@ in application launch. Supervisor RSS and Mac image count increased.
 Readiness varied across the pairs. Keep those observations open for
 matched controls under the same background load.
 
+On the same workstation, run `20261215T062030.158Z-4007789466`
+repeated the [frame walk](#portable-frame-and-native-execution) with
+seven batches of 512 after warmup. Each batch consumed 73,728 operations,
+appearances, references and sampled surfaces combined. The median was
+163.94 µs per frame (163.63–164.21), inside the extracted planner's
+range and 7.08 µs above the Phase 1 median. Run
+`20261215T061816.519Z-1593030011` passed the release headless benchmark's
+structural checks. Run `20261215T062043.322Z-631667257` passed key delivery,
+application readback, mid-frame teardown and 4K copy checks on virtual
+outputs with the RTX 4090. These observations include normal desktop
+activity. They establish neither an idle baseline nor physical scanout.
+
 ## Phase 2 graph
 
 Compare `collider graph NucleusCompositor --json` with the baseline and

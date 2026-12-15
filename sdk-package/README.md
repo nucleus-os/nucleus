@@ -13,6 +13,9 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.1.0")
 ```
 
+Build and distribute the app with the runtime from the same resolved SDK.
+The package does not check the version of a separately installed runtime.
+
 Products:
 
 - `Nucleus`: NucleusUI and the app model.
