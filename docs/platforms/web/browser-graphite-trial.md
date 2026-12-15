@@ -367,11 +367,17 @@ pointer timestamp and ends at submission. All times are milliseconds.
 | --- | ---: | ---: | ---: | ---: |
 | 1080p original | 2.2 | 3.6 / 4.5 | 8.36 | 1 of 309 |
 | 1080p balanced and cached | 2.0 | 3.5 / 6.1 | 8.61 | 5 of 305 |
+| 1080p rebuilt with the rendering dependency change | 1.9 | 3.0 / 3.9 | 8.36 | 1 of 309 |
 | 4K original | 4.0 | 5.4 / 11.5 | 8.44 | 3 of 302 |
 | 4K balanced and cached | 2.6 | 4.1 / 4.8 | 8.33 | 0 of 304 |
+| 4K rebuilt with the rendering dependency change | 2.5 | 4.0 / 5.2 | 8.39 | 3 of 304 |
 
 The longest new 1080p interval was 62.99 ms. It overlapped a 70.56 ms
-`SkiaOutputSurfaceImplOnGpu::SwapBuffers` slice. The cause remains open.
+`SkiaOutputSurfaceImplOnGpu::SwapBuffers` slice. The rebuilt preview
+kept the CPU reduction and recorded a maximum of 16.67 ms at 1080p.
+The cause of the earlier gap remains open. The original and rebuilt
+4K samples both had three long intervals. The lower CPU and input times
+do not establish fewer missed presentations.
 Chrome supplied no display trace ID for any of the 120 dragged events.
 Keep physical input latency, scanout and 144 Hz operation unqualified.
 
