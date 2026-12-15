@@ -34,8 +34,6 @@ const (
 	src       = "/repo/" + trial
 )
 
-var Names = []string{"browser", "showcase", "land", "orbit", "pelagia", "notes"}
-
 type application struct {
 	webframework.Modules
 	name string

@@ -80,7 +80,7 @@ private final class TrialScene {
     init(frame: Rect) throws {
         #if LANDSCAPE
         let resources = SwiftResourceHost()
-        let bundle = AppHostBundle(resourceHost: resources)
+        let bundle = NucleusAppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)

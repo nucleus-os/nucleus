@@ -11,10 +11,8 @@ const drawing = moving ? { analytic: false, tileWidth: 2048 } : {}
 const frameLimit = moving ? 2 : 1
 const status = document.querySelector("aside")
 const { signal, close } = applicationLifetime()
-let stopped = false
-signal.addEventListener("abort", () => { stopped = true })
 function fail(reason) {
-    if (stopped) return
+    if (signal.aborted) return
     close()
     console.error(reason?.stack ?? String(reason))
     status.hidden = false
@@ -25,13 +23,13 @@ async function start() {
     const probe = location.hash.slice(1)
     let recover
     function lost(old, info) {
-        if (stopped) return
+        if (signal.aborted) return
         if (!recover) return fail("Device lost during startup: " + info.message)
         recover(old).catch(fail)
     }
     const recording = sample === "notes" && probe === "record-notes"
     const device = recording ? null : await hardwareDevice(probe, fail, lost)
-    if (stopped) return device?.destroy()
+    if (signal.aborted) return device?.destroy()
     let releaseScene, renderer
     signal.addEventListener("abort", () => {
         try { releaseScene?.() } finally {
@@ -216,7 +214,7 @@ async function start() {
         if (renderer.device !== old) return
         frames.suspend()
         surface.detach()
-        if (await renderer.replace(old, () => hardwareDevice(probe, fail, lost)) && !stopped)
+        if (await renderer.replace(old, () => hardwareDevice(probe, fail, lost)) && !signal.aborted)
             surface.replace()
     }
     if (probe === "orbit" || probe === "pelagia" || probe === "notes")
@@ -226,7 +224,7 @@ async function start() {
         }
     if (probe === "pelagia")
         window.frameSample = () => ({
-            ...renderer.stats(), stopped,
+            ...renderer.stats(), stopped: signal.aborted,
             visible: !document.hidden,
             heap: app.HEAPU8.byteLength,
             allocated: app._allocatedBytes(),
@@ -235,7 +233,7 @@ async function start() {
         })
     await launchApplication(app, runtime, documentHost?.binding, schedule, signal)
     if (probe) console.log("Orbit application resumed", performance.now() - startTime)
-    if (stopped) return
+    if (signal.aborted) return
     surface.connect()
 }
 start().catch(fail)

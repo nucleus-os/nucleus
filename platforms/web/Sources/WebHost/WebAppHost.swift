@@ -41,7 +41,7 @@ package final class WebAppHost: PlatformAppHost {
         self.makeText = makeText
         document = driver.document.object.map { WebDocument($0) }
         let resources = SwiftResourceHost()
-        let bundle = AppHostBundle(resourceHost: resources)
+        let bundle = NucleusAppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)

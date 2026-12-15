@@ -25,6 +25,7 @@ const (
 	Compiler   = "/work/" + websdk.Compiler + "/usr/bin/swiftc"
 	Sysroot    = "/work/install/emscripten/cache/sysroot"
 	Trace      = "bindings/tracy/Sources/TracyBridge"
+	effect     = "platforms/web/trial/EffectRecording.swift"
 )
 
 func Flags(resources string) []string {
@@ -58,7 +59,7 @@ func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
 	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
 	secure := m.Graph.Module("SecureMemoryC").Path
-	paths := []string{secure, Trace, "platforms/web/trial/EffectRecording.swift"}
+	paths := []string{secure, Trace, effect}
 	if name == Host {
 		needs = append(needs, Frameworks, webkitbindings.Name)
 		names = []string{"WebHost"}
@@ -161,8 +162,21 @@ func compileBridges(w *webtools.Workspace, secure string) error {
 	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I/repo/"+Trace+"/include", "-c", "/repo/"+Trace+"/TraceBridge.cpp", "/repo/"+Trace+"/SystemTraceMarkers.cpp")
 }
 
-// The current SDK lacks Observation. Apply the trial's adaptation only to
-// the browser copy and include the effect recording extension there.
+// EffectContext gives the browser and native reference the same trial
+// extension in the file that owns the private recording state.
+func EffectContext(root, source, destination string) error {
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	extra, err := os.ReadFile(filepath.Join(root, effect))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(destination, append(data, extra...), 0644)
+}
+
+// The current SDK lacks Observation. Omit it only in the browser copy.
 func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
 	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
 	var inputs []string
@@ -171,17 +185,19 @@ func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
 		if name == "RetainedObservation.swift" {
 			continue
 		}
-		data, err := os.ReadFile(w.Root + strings.TrimPrefix(file, "/repo"))
+		source := w.Root + strings.TrimPrefix(file, "/repo")
+		if name == "GraphicsContext.swift" {
+			if err := EffectContext(w.Root, source, w.Dir+"/"+name); err != nil {
+				return nil, err
+			}
+			inputs = append(inputs, "/work/"+name)
+			continue
+		}
+		data, err := os.ReadFile(source)
 		if err != nil {
 			return nil, err
 		}
-		if name == "GraphicsContext.swift" {
-			extra, err := os.ReadFile(w.Root + "/platforms/web/trial/EffectRecording.swift")
-			if err != nil {
-				return nil, err
-			}
-			data = append(data, extra...)
-		} else if !omit.Match(data) {
+		if !omit.Match(data) {
 			inputs = append(inputs, file)
 			continue
 		}

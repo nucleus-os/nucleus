@@ -15,7 +15,7 @@ composition across resize and IBus Unicode entry. The
 [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
 restores submitted rows across Chrome restarts. The native provider
 passed on Linux and macOS. [Browser host integration](#browser-host-integration)
-is active. Phase 6 still requires frameworks Phase 7.
+established five self-contained static sites. Phase 6 still requires frameworks Phase 7.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -339,8 +339,8 @@ on Graphite. [Keyed local builds](web-platform-qualification.md#browser-build-pr
 separate Skia, the portable Swift closure, the browser host, drawing
 objects and each application link. Five [static sites](web-platform-qualification.md#static-browser-sites)
 package their matching outputs for deployment under a directory on an
-ordinary HTTP server. Next verify updates with cached pages, missing
-assets and startup diagnostics. Keep SDK publication in Phase 6. Close the
+ordinary HTTP server. Qualify cached pages, missing assets and startup
+diagnostics as part of [Phase 6](#phase-6--deliver-the-web-sdk). Close the
 [interaction gaps](web-platform-qualification.md#field-notes-interaction)
 and [service gaps](web-platform-qualification.md#browser-service-trials)
 for each supported configuration before claiming support.

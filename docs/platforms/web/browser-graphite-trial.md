@@ -530,9 +530,10 @@ no claim about sustained frame rate.
 
 ### Browser-only build adaptations
 
-The [Collider trial](../../../collider/internal/webtrial/ui_test.go)
-generates private compiler inputs under the trial output directory.
-It keeps the native source tree unchanged.
+The [framework recipe](../../../collider/internal/webframework/tasks.go)
+generates private compiler inputs outside the source tree. Both the Linux
+reference and browser trial append the same effect recording extension
+to their copy of GraphicsContext. The public shading API remains unchanged.
 
 - Compile the UI sources except retained observation and its storage
   and cancellation calls. This Swift snapshot lacks Observation and
@@ -543,7 +544,8 @@ It keeps the native source tree unchanged.
   Resolve the portable import order from Collider, including
   NucleusTextEditing after NucleusTextMetrics. Both hosts use the
   typography framework's SecureMemoryC.
-- Replace Fontconfig discovery with the embedded font manager. Give the
+- The [renderer recipe](../../../collider/internal/webrender/adapt.go)
+  replaces Fontconfig discovery with the embedded font manager. Give the
   textual C++ standard headers a single module owner across drawing and
   text. Copy three optional C++ results into Swift-owned values before
   their borrows expire. Recheck the unmodified native interfaces when
@@ -552,10 +554,11 @@ It keeps the native source tree unchanged.
 The host retains one scene until explicit disconnect. A terminal
 `pagehide` or native shutdown disconnects it. A page entering the
 back-forward cache retains its scene. The synchronous frame entry
-borrows the canvas for one call. The fixture uses an in-memory pasteboard.
-The Orbit probe qualifies entry, executor progress and recovery for one
-scene. Observation, editing, accessibility projection and multiple windows
-remain outside this GPU trial. The development snapshot warns about
+borrows the canvas for one call. Orbit has no document binding and
+reports the pasteboard as unavailable. The Orbit probe qualifies entry,
+executor progress and recovery for one scene. [Field Notes](web-platform-qualification.md#field-notes)
+exercises editing, clipboard and accessibility projection. Observation
+and multiple windows remain open. The development snapshot warns about
 executor isolation at isolated deinitializers. Resolve those diagnostics
 and verify object retirement before expanding the lifetime contract.
 

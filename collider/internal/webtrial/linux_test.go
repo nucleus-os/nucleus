@@ -75,7 +75,8 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 			must(err)
 			for i, file := range files {
 				if filepath.Base(file) == "GraphicsContext.swift" {
-					files[i] = effectContext(t, root, out, file)
+					files[i] = out + "/GraphicsContext.swift"
+					must(webframework.EffectContext(root, file, files[i]))
 				}
 			}
 			build(name, files)
