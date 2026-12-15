@@ -36,20 +36,21 @@ implementation and qualification records.
   native bridges. `platforms/macos/` and `platforms/android/` own their
   application hosts and presentation integrations.
 - `platforms/linux/window-client/` owns the Linux application host and shared Wayland
-  client stack. `desktop/` contains the NucleusDesktop facade.
+  client stack.
 - `compositor/` and `shell/` own the Linux compositor and desktop UI.
   `platforms/linux/` includes system adapters and the session supervisor.
   `session/`, `config/` and `ipc/` carry contracts and service code.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
-  `backends/metal/` implements Metal and `products/Sources/NucleusGPU/`
-  exposes the public facade. Each consumer supplies its shaders.
+  `backends/metal/` implements Metal. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
   own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
   definitions.
+- `sdk/` owns the `Nucleus`, `NucleusDesktop`, `NucleusGPU` and
+  `NucleusFoundation` facades and the tests that consume them.
+  `sdk/package/` supplies the published SDK root and its agent skill.
 - `integration-tests/` exercises consumers and cross-product contracts.
-  `sdk-package/` supplies the published SDK root and its agent skill.
 - Samples live in the separate public `nucleus-os/samples` repository and use
   Nucleus only through the published SDK. Their own CI tests each new
   version. Keep Nucleus CI independent of the samples checkout.

@@ -74,7 +74,7 @@ func Slice(build framework.Build, name string) task.Task {
 		if err := notices.CheckSDK(env.Workspace, build.Graph, framework.MacOS, p.products); err != nil {
 			return sdk.SourcePackage{}, err
 		}
-		return sdk.ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.MacOS, nil, []string{"sdk-package"})
+		return sdk.ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.MacOS, nil, []string{sdk.PackageFiles})
 	}
 	return task.Task{Name: name, Recipe: identity.Module + "/internal/applesdk", Needs: slices.Concat(links, interfaces), Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {

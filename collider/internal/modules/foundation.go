@@ -10,7 +10,7 @@ var foundationModules = []Module{
 	{Name: "NucleusSynchronization", Domain: "foundation", Kind: Library, Path: "foundation/Sources/NucleusSynchronization"},
 	{Name: "TimeConversion", Domain: "foundation", Kind: Library, Path: "foundation/Sources/TimeConversion"},
 	{Name: "NucleusDiagnostics", Domain: "foundation", Kind: Library, Public: true, Path: "foundation/Sources/NucleusDiagnostics", Imports: Imports("NucleusSynchronization")},
-	{Name: "NucleusFoundation", Domain: "foundation", Kind: Library, Public: true, Path: "foundation/Sources/NucleusFoundation", Imports: Imports("NucleusGeometry", "NucleusDiagnostics")},
+	{Name: "NucleusFoundation", Domain: "foundation", Kind: Library, Public: true, Path: "sdk/Sources/NucleusFoundation", Imports: Imports("NucleusGeometry", "NucleusDiagnostics")},
 	{Name: "DiagnosticsTests", Domain: "validation", Kind: TestSuite, Path: "foundation/Tests/DiagnosticsTests", Imports: Imports("NucleusDiagnostics", "NucleusSynchronization")},
 	{Name: "TypesTests", Domain: "validation", Kind: TestSuite, Path: "foundation/Tests/TypesTests", Imports: Imports("NucleusGeometry", "NucleusInput", "NucleusComposition", "NucleusGraphics")},
 }

@@ -167,7 +167,7 @@ site root redirecting to the newest version.
   changed public API is documented in the same change, and a dedicated pass
   over the engine and app basics, with a getting-started article, follows
   the first downstream scene integration after the [GPU split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport).
-- **The package carries an agent skill.** `sdk-package/` holds the files the
+- **The package carries an agent skill.** `sdk/package/` holds the files the
   generated package carries at its root: its README, a hand-written
   `nucleus-sdk` skill for agents building on the SDK, and the Claude Code
   plugin manifests that make the SDK repository a marketplace. Each published

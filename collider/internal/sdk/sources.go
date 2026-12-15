@@ -15,6 +15,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 )
 
+// PackageFiles is the directory whose files the published package carries
+// at its root: the README, plugin metadata, skill and interface baselines.
+// The facades and their tests beside it are modules, staged only as the
+// product closure reaches them.
+const PackageFiles = "sdk/package"
+
 // included names the directory, inside a module's staged sources, that
 // holds the submodule directory it includes from: tracy-public for Tracy's
 // public directory.

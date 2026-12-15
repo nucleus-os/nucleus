@@ -315,7 +315,7 @@ against the [GPU split](#gpu-product-and-viewport) and the removals below.
 Do not infer binary compatibility with NucleusEngine.
 
 For each native role, export the two `sdk.surface` reports to scratch
-files. Compare them with the decompressed `sdk-package/abi/ROLE.api.json.gz`
+files. Compare them with the decompressed `sdk/package/abi/ROLE.api.json.gz`
 and `ROLE.abi.json.gz`. Review intentional changes before replacing those
 files with `gzip -n -9` output. Check both native release checks and staged
 clients. Run the release package's `TestCompatibility` through Collider's
@@ -659,7 +659,7 @@ The [SDK manifest](../../collider/internal/sdk/manifest.go) selects the
 first three products. The Linux-only products have in-tree client coverage.
 Keep their staged distribution evidence open. Public framework checks also
 cover dependencies such as NucleusConfig and NucleusWindowClientWayland.
-At the baseline the [Nucleus facade](../../core/swift/Sources/Nucleus/Nucleus.swift)
+At the baseline the [Nucleus facade](../../sdk/Sources/Nucleus/Nucleus.swift)
 re-exported Diagnostics without declaring it directly. Phase 2 corrected
 the declaration. A stable fingerprint
 alone gives no assurance about client behavior.

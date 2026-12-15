@@ -179,18 +179,18 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `frameworks/` | Graphics, animation, composition, input events, windowing, presentation and rendering contracts |
 | `core/` | Layers, rendering, UI, app model and native bridges |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
-| `platforms/linux/window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
+| `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
 | `platforms/linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
 | `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
 | `frameworks/gpu/` | GPU contracts, math and profiling |
 | `backends/metal/` | Metal 4 implementation of the GPU contracts |
-| `products/Sources/NucleusGPU/` | Standalone facade for GPU consumers |
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
 | `platforms/web/` | Browser loader, bindings, host and qualification assets |
 | `collider/`, `swift-sdk/`, `tools/` | Build graph, pinned toolchain definitions and bootstrap, generation and installation commands |
 | `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
-| `sdk-package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
+| `sdk/` | Application, desktop, GPU and foundation facades and the tests that consume them |
+| `sdk/package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
 | `third-party/` | Pinned external inputs, each with its own license |
 
 Collider links no Nucleus module. It reaches product code through process

@@ -159,7 +159,7 @@ func (platform Platform) sources(ctx context.Context, env *task.Env, graph frame
 	if err := notices.CheckSDK(env.Workspace, graph, platform.Platform, products); err != nil {
 		return SourcePackage{}, err
 	}
-	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, products, []string{"sdk-package"})
+	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, products, []string{PackageFiles})
 }
 
 // placeBinary puts the binary in the package and writes its download: the
