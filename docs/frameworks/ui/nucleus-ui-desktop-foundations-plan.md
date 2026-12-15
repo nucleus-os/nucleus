@@ -41,7 +41,7 @@ its state lives in the model and never in the view.
 
 ### Portable control behavior
 
-Use [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift)
+Use [PhysicalKey](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift)
 and the same responder operations across hosts. In shared controls,
 exercise a reserved shortcut, composition in progress, gesture cancellation
 and delayed service failure. Keep extra top-level windows and global

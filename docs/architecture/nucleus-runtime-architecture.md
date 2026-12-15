@@ -175,9 +175,9 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 
 | Current sources | Responsibility |
 | --- | --- |
-| `foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
-| `frameworks/` | Graphics, animation, composition, input events, windowing, presentation and rendering contracts |
-| `core/` | Layers, rendering, UI, app model and native bridges |
+| `frameworks/foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
+| `frameworks/` | Graphics, animation, composition and layers, input events, windowing, presentation, the render model and its contracts, UI and the app model |
+| `core/` | Renderer, graphics backends and native bridges |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
 | `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
@@ -188,7 +188,7 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
 | `platforms/web/` | Browser loader, bindings, host and qualification assets |
 | `collider/`, `tools/` | Build graph, pinned toolchain definitions under `collider/toolchain/` and bootstrap, generation and installation commands |
-| `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
+| `integration-tests/` | Cross-product, platform, staged SDK and portability consumers and the rendering benchmarks |
 | `sdk/` | Application, desktop, GPU and foundation facades and the tests that consume them |
 | `sdk/package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
 | `third-party/` | Pinned external inputs, each with its own license |
@@ -196,7 +196,7 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
 
-[NucleusGeometry](../../foundation/Sources/NucleusGeometry/Geometry.swift)
+[NucleusGeometry](../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift)
 owns Point, Size, Rect and Transform. Nucleus and NucleusFoundation
 re-export the module so clients can name these values in public signatures.
 UI exposes the same values through public aliases. The layer implementation uses package aliases.
@@ -225,16 +225,16 @@ inconsistent verb and point counts before mutating the recording.
 Decoding checks the range and exact region sizes before reserving
 storage. A malformed slice drops that draw and leaves other slices usable.
 
-[TimeConversion](../../foundation/Sources/TimeConversion/Nanoseconds.swift)
+[TimeConversion](../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift)
 converts elapsed durations and finite second readings into bounded
-nanoseconds. It has no clock source or epoch. [UIClock](../../core/swift/Sources/NucleusUI/UIClock.swift)
+nanoseconds. It has no clock source or epoch. [UIClock](../../frameworks/ui/Sources/NucleusUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
 sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/MacHost/MacDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
 
-Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift).
+Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift).
 NucleusUI re-exports NucleusInput so an application importing only
 Nucleus can use the key in its own public declarations.
 The [Wayland client](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
@@ -244,7 +244,7 @@ Text consumers insert the composed characters supplied by the input
 method independently of the physical key.
 
 The Nucleus umbrella selects the process host. An embedding owner can
-instead supply its own [host](../../core/swift/Sources/NucleusApp/PlatformAppHost.swift)
+instead supply its own [host](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
 and keep its existing loop. Each host owns one application lifetime.
 Launch claims that lifetime before calling the initializer, materializes
 each scene once and enters the host. Returning from the loop leaves the
@@ -314,7 +314,7 @@ resource retains that parent, so no order of releases destroys a parent
 before its children, and releasing the root of a graph releases it correctly
 from any state it can reach, including a failed bring-up and a thrown error.
 
-For independent handles, [OwnedHandle](../../foundation/Sources/ResourceOwnership/OwnedHandle.swift)
+For independent handles, [OwnedHandle](../../frameworks/foundation/Sources/ResourceOwnership/OwnedHandle.swift)
 holds the closing obligation. A consuming transfer hands the raw handle
 and obligation to the recipient. Explicit disposal or destruction runs
 the adapter's release operation once. The [Linux adapter](../../platforms/linux/Sources/LinuxPrimitives/LinuxRuntimePrimitives.swift)
@@ -971,7 +971,7 @@ Both forms restore access on normal return and throw.
 UTF-8 lines. The registry snapshots the receiver before delivery and
 releases displaced captures outside the lock. Replacing or cancelling a
 registration lets an existing delivery finish. Cancellation only removes
-the matching registration. The [native adapter](../../foundation/Sources/NucleusDiagnostics/DescriptorLogging.swift)
+the matching registration. The [native adapter](../../frameworks/foundation/Sources/NucleusDiagnostics/DescriptorLogging.swift)
 serializes fallback writes and descriptor replacement. The lender can
 close the previous descriptor after redirect or reset returns. Browser
 Wasm drops records when no receiver is installed.

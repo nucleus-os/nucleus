@@ -2,8 +2,9 @@
 
 Status: active. Phase 1 recorded the baseline at `4fcf4d3e`, Phase 2
 made dependency policy independent of location, Phase 3 removed the
-remnants and gathered the third-party checkouts and Phase 4 gathered
-the SDK assembly and the toolchain inputs. Phase 5 is next in the
+remnants and gathered the third-party checkouts, Phase 4 gathered the
+SDK assembly and the toolchain inputs and Phase 5 gathered the portable
+frameworks. Phase 6 is next in the
 [execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
@@ -462,6 +463,33 @@ Check Linux native libraries, Android and Wasm against the same pinned
 toolchains. Retire `products/`, `sdk-package/` and `swift-sdk/`.
 
 ## Phase 5 — Gather portable frameworks
+
+Complete. The 31 module roots below live at their destinations and
+`foundation/` is gone. Every declaration is identical after the path
+mapping and keeps its position, so the resolved order is unchanged. No
+recipe changed: 699 of 1,643 release keys stayed, and each changed key
+traces to a moved source or to an output that consumes one.
+
+A moved module's objects differ only in the source path their debug
+information records, and its ABI descriptor in the `filePath` of each
+declaration. Interfaces, binary modules, contracts and import records
+are byte-identical on both roles, so no client compiled differently.
+Libraries and programs that link a moved module differ in its tree
+digest. Both SDK surfaces, the Linux slice, release check and staged
+consumer, the documentation sources, the Android host and archive and
+every Wasm consumer are byte-identical. The browser frameworks, host,
+distribution and applications rebuilt from the moved sources to the
+same bytes, apart from the host macro plugin that differs on every
+build.
+
+On Linux 1,333 tasks resolved and all 107 lanes passed, including
+types, diagnostics, resource ownership, frame planning, model, host,
+runtime graph, UI, embedder, application and benchmark support, the
+three benchmark programs and the ten Wasm comparisons. On macOS 305
+tasks and 20 lanes passed. `NucleusFoundation` reaches four modules on
+both native targets and its headless client passed on both. An
+independence row holds the client reusable under a render model edit.
+The repeated plan reuses every Linux task.
 
 Move the remaining `foundation/` modules and the following parts of
 `core/swift/`. Keep the distinction between primitive physical input

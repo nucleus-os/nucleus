@@ -169,7 +169,7 @@ selection and focus. View and paint counts remain bounded to the viewport,
 overscan, and reuse pool.
 
 The UI owner decides whether to glide and where to stop. A
-[scroll intent](../../../core/swift/Sources/NucleusUI/ScrollPresentation.swift)
+[scroll intent](../../../frameworks/ui/Sources/NucleusUI/ScrollPresentation.swift)
 carries its motion identity, view and document attachments, geometry and
 offset revisions, travel limits and prepared viewport coverage. Lists and
 grids report the extent of materialized rows for the current snapshot.

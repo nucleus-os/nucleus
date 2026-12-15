@@ -232,14 +232,14 @@ started at 20 pages with no maximum. It retained the input client's
 
 | Witness | Required trial |
 | --- | --- |
-| [OwnedHandle](../../../foundation/Sources/ResourceOwnership/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
-| [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
-| [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
-| [Time](../../../foundation/Sources/TimeConversion/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
+| [OwnedHandle](../../../frameworks/foundation/Sources/ResourceOwnership/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
+| [PhysicalKey](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
+| [Geometry](../../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
+| [Time](../../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
 | [Paint payload](../../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
-| [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
-| [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
-| [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
+| [Lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
+| [Diagnostics](../../../frameworks/foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
+| [Application launch](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
 
 ## Build and reuse
 

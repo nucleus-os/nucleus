@@ -273,9 +273,9 @@ the face. SkParagraph shapes with HarfBuzz and ICU. Omit `icudtl.dat`
 in a separate launch and require initialization to fail.
 
 Publish one retained view hierarchy through
-[`ViewLayerPublisher`](../../core/swift/Sources/NucleusUI/ViewLayerPublisher.swift).
+[`ViewLayerPublisher`](../../frameworks/ui/Sources/NucleusUI/ViewLayerPublisher.swift).
 The application host bundle supplies the paint store and resource
-lifetimes. [`RenderCommitSink`](../../core/swift/Sources/RenderHost/RenderCommitSink.swift)
+lifetimes. [`RenderCommitSink`](../../frameworks/rendering/Sources/RenderHost/RenderCommitSink.swift)
 lowers layer transactions into `RetainedTreeStore`. Before acquiring
 the shared texture, update the views, publish, take the revision's damage
 and run [PresentationWalk](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
@@ -288,8 +288,8 @@ full-surface draw on each frame. The imported surface stays inside Dawn
 write access. The persistent accumulator and cached textures are separate
 Graphite resources.
 
-Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
-and the [progress indicator](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
+Use the 38 by 22 [toggle](../../frameworks/ui/Sources/NucleusUI/Toggle.swift)
+and the [progress indicator](../../frameworks/ui/Sources/NucleusUI/ProgressIndicator.swift).
 Selection alternates through frame 5 and holds for the last two frames.
 The switch is on for frames 2, 3 and 7.
 Reveal 0, 3, 48, 105, 135, 192, 192 and 240 columns. Restore the clip

@@ -30,11 +30,13 @@ implementation and qualification records.
 
 ## Repository map
 
-- `foundation/` owns geometry, physical keys, clocks, synchronization,
-  resource ownership and diagnostics. `frameworks/` owns the domain values
-  and host contracts. `core/` owns UI, rendering, application code and
-  native bridges. `platforms/macos/` and `platforms/android/` own their
-  application hosts and presentation integrations.
+- `frameworks/` owns the portable frameworks. `frameworks/foundation/`
+  holds geometry, physical keys, clocks, synchronization, resource
+  ownership and diagnostics. The others hold the domain values, host
+  contracts, layers, the render model, UI and the application model.
+  `core/` owns the renderer, its graphics backends and native bridges.
+  `platforms/macos/` and `platforms/android/` own their application
+  hosts and presentation integrations.
 - `platforms/linux/window-client/` owns the Linux application host and shared Wayland
   client stack.
 - `compositor/` and `shell/` own the Linux compositor and desktop UI.
@@ -50,7 +52,8 @@ implementation and qualification records.
 - `sdk/` owns the `Nucleus`, `NucleusDesktop`, `NucleusGPU` and
   `NucleusFoundation` facades and the tests that consume them.
   `sdk/package/` supplies the published SDK root and its agent skill.
-- `integration-tests/` exercises consumers and cross-product contracts.
+- `integration-tests/` exercises consumers and cross-product contracts
+  and holds the rendering benchmarks.
 - Samples live in the separate public `nucleus-os/samples` repository and use
   Nucleus only through the published SDK. Their own CI tests each new
   version. Keep Nucleus CI independent of the samples checkout.

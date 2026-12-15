@@ -62,9 +62,9 @@ universal GPU interface or browser branch inside portable UI.
 
 The [first comparisons](web-platform-qualification.md#swift-and-collider)
 use full Swift and the matching Wasm SDK to compile
-[physical keys](../../../foundation/Sources/NucleusInput/PhysicalKey.swift),
-[geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift)
-and [time arithmetic](../../../foundation/Sources/TimeConversion/Nanoseconds.swift)
+[physical keys](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift),
+[geometry](../../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift)
+and [time arithmetic](../../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift)
 independently. The [paint comparison](web-platform-qualification.md#paint-payload-comparison)
 compiles NucleusGraphics independently of input and checks byte sizes on
 wasm32. The [headless client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)

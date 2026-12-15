@@ -553,7 +553,7 @@ For 10,000 AT-SPI nodes, initial projection took 19.413, 20.013 and
 18.657–21.472 ms. Clean projection took 3.8, 2.2 and 1.3 microseconds.
 Updating one node took 12.8, 9.1 and 7.7 microseconds. Fixture construction
 took 15.783, 19.204 and 19.090 ms. The fixture sorts whole node values
-by ID. The [production tree](../../core/swift/Sources/NucleusUI/AccessibilityTree.swift)
+by ID. The [production tree](../../frameworks/ui/Sources/NucleusUI/AccessibilityTree.swift)
 sorts IDs before looking up the nodes. Keep these distinct when
 investigating the cost of constructing updates.
 
@@ -847,7 +847,7 @@ in place. Reject duplicate and cyclic edits before mutating either
 tree. Move a document through two window roots and check the old
 owners, responder chain, resize and detach.
 
-Run the [same responder replay](../../core/swift/Tests/Support/UITestSupport/ResponderReplay.swift)
+Run the [same responder replay](../../frameworks/ui/Tests/Support/UITestSupport/ResponderReplay.swift)
 in `WindowClientInputIntegrationTests` and `MacHostTests`.
 Feed evdev 30 and Mac 0x00 with remapped text, unknown positions with
 composed text and the left arrow without text. Verify insertion at the
@@ -868,7 +868,7 @@ exercise the returning Swift instance, injected events, denial and a late
 fetch across scene reuse on one thread. Drawing into a browser texture alone
 does not exercise the application or responder chain.
 
-Check [scroll samples](../../core/swift/Tests/UITests/ScrollViewTests.swift)
+Check [scroll samples](../../frameworks/ui/Tests/UITests/ScrollViewTests.swift)
 after attachment reuse, resize, snapshot replacement and changes to
 materialized rows. Require monotonic progress. Check the prepared range
 before observers see a long scroll. Compare bar, slider and toggle

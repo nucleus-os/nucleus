@@ -386,7 +386,7 @@ func TestWindowsProbe(t *testing.T) {
 						moduleArgs = append(moduleArgs, "-static")
 					}
 					run(t, dir, "swiftc", append(moduleArgs, "-parse-as-library", "-module-name", "NucleusInput",
-						"-emit-module", "-emit-object", root+"/../../foundation/Sources/NucleusInput/PhysicalKey.swift", "-o", "input.obj")...)
+						"-emit-module", "-emit-object", root+"/../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift", "-o", "input.obj")...)
 				}
 				if source != "main.swift" {
 					args = append(args, "-parse-as-library")
@@ -493,7 +493,7 @@ func TestWindowsProbe(t *testing.T) {
 	})
 	input := func(t *testing.T, triple, source, marker string) {
 		dir := t.TempDir()
-		key, err := filepath.Abs("../../../foundation/Sources/NucleusInput/PhysicalKey.swift")
+		key, err := filepath.Abs("../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift")
 		if err != nil {
 			t.Fatal(err)
 		}
