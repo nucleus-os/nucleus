@@ -3,13 +3,16 @@ package webtrial
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -182,10 +185,6 @@ func checkCapture(t *testing.T, path, stage string, width, height int) {
 	}
 }
 
-func liveShowcase(src, d string) http.Handler {
-	return serveApp(src, d, "showcase", "host")
-}
-
 // Freeze each preview at launch. Incremental relinks cannot mix an old
 // JavaScript loader with a new Wasm module in an open browser.
 func asset(path string) http.HandlerFunc {
@@ -199,37 +198,31 @@ func asset(path string) http.HandlerFunc {
 	}
 }
 
-func serveApp(src, d, app, script string) http.Handler {
+// Use the packaged document root only. Snapshot files at launch so another
+// export cannot remove the generation referenced by an open preview.
+func serveSite(t *testing.T, d, app string) http.Handler {
+	root := sitePath(d, app)
 	mux := http.NewServeMux()
-	files := map[string]string{
-		"/{$}":               src + "/" + app + ".html",
-		"/gpu.js":            src + "/gpu.js",
-		"/" + script + ".js": src + "/" + script + ".js",
-		"/" + app + ".mjs":   d + "/" + applicationPath(app) + ".mjs",
-		"/" + app + ".wasm":  d + "/" + applicationPath(app) + ".wasm",
-	}
-	runtime := d + "/products/web.runtime"
-	files["/graphite.js"] = runtime + "/graphite.js"
-	files["/canvas.js"] = runtime + "/canvas.js"
-	if script == "orbit" {
-		files["/runtime.mjs"] = d + "/products/web.javascriptkit/runtime.mjs"
-		files["/application.js"] = runtime + "/application.js"
-		if app == "notes" {
-			files["/document.js"] = runtime + "/document.js"
-			files["/services.js"] = runtime + "/services.js"
-			files["/notebook.js"] = src + "/notebook.js"
-			files["/survey.txt"] = src + "/survey.txt"
+	check(t)(fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
 		}
-	}
-	for route, path := range files {
-		send := asset(path)
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("unexpected site entry %s", path)
+		}
+		route := "/" + path
+		if path == "index.html" {
+			route = "/{$}"
+		}
+		send := asset(filepath.Join(root, path))
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 			send(w, r)
 		})
-	}
+		return nil
+	}))
 	return mux
 }
 
@@ -245,37 +238,22 @@ func TestAssetSnapshot(t *testing.T) {
 	}
 }
 
-func TestApplicationRuntime(t *testing.T) {
+func TestSitePreview(t *testing.T) {
 	dir := t.TempDir()
-	check(t)(os.Mkdir(dir+"/products", 0755))
-	source, err := os.Getwd()
-	check(t)(err)
-	check(t)(os.Symlink(source+"/../../../platforms/web/Runtime", dir+"/products/web.runtime"))
-	for _, app := range []string{"orbit", "pelagia", "notes"} {
-		handler := serveApp("../../../platforms/web/trial", dir, app, "orbit")
-		for _, path := range []string{"/graphite.js", "/canvas.js", "/application.js", "/document.js", "/services.js", "/notebook.js"} {
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
-			if app != "notes" && (path == "/document.js" || path == "/services.js" || path == "/notebook.js") {
-				if response.Code != 404 {
-					t.Fatalf("%s exposed %s", app, path)
-				}
-				continue
-			}
-			if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" {
-				t.Fatalf("%s missing fresh %s", app, path)
-			}
-		}
-	}
-}
-
-func TestLiveShowcase(t *testing.T) {
-	handler := liveShowcase("../../../platforms/web/trial", t.TempDir())
-	for path, expected := range map[string]int{"/": 200, "/host.js": 200, "/gpu.js": 200, "/preview.html": 404, "/Showcase.swift": 404} {
+	root := sitePath(dir, "notes")
+	check(t)(os.MkdirAll(root+"/assets-test", 0755))
+	check(t)(os.WriteFile(root+"/index.html", []byte("page"), 0644))
+	check(t)(os.WriteFile(root+"/assets-test/notes.wasm", []byte("binary"), 0644))
+	handler := serveSite(t, dir, "notes")
+	check(t)(os.RemoveAll(root))
+	for path, expected := range map[string]int{"/": 200, "/assets-test/notes.wasm": 200, "/assets-test/": 404, "/gpu.js": 404, "/notes.wasm": 404, "/notes.html": 404} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
 		if response.Code != expected {
 			t.Fatalf("%s returned %d", path, response.Code)
+		}
+		if expected == 200 && response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("stale preview")
 		}
 	}
 }

@@ -104,25 +104,25 @@ func runStage(t *testing.T, root, d, src, stage string) {
 	case "serve":
 		serveShowcase(t, src, d)
 	case "live":
-		server := http.Server{Addr: "127.0.0.1:8788", Handler: liveShowcase(src, d), ReadHeaderTimeout: 5 * time.Second}
+		server := http.Server{Addr: "127.0.0.1:8788", Handler: serveSite(t, d, "showcase"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Interactive WebGPU trial at http://localhost:8788/")
 		t.Fatal(server.ListenAndServe())
 	case "land-compare":
 		landscapeParity(t, d)
 	case "notes":
-		server := http.Server{Addr: "127.0.0.1:8792", Handler: serveApp(src, d, "notes", "orbit"), ReadHeaderTimeout: 5 * time.Second}
+		server := http.Server{Addr: "127.0.0.1:8792", Handler: serveSite(t, d, "notes"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Field Notes at http://localhost:8792/")
 		t.Fatal(server.ListenAndServe())
 	case "land":
-		server := http.Server{Addr: "127.0.0.1:8790", Handler: serveApp(src, d, "land", "host"), ReadHeaderTimeout: 5 * time.Second}
+		server := http.Server{Addr: "127.0.0.1:8790", Handler: serveSite(t, d, "land"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("NucleusUI landscape at http://localhost:8790/")
 		t.Fatal(server.ListenAndServe())
 	case "pelagia":
-		server := http.Server{Addr: "127.0.0.1:8791", Handler: serveApp(src, d, "pelagia", "orbit"), ReadHeaderTimeout: 5 * time.Second}
+		server := http.Server{Addr: "127.0.0.1:8791", Handler: serveSite(t, d, "pelagia"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Pelagia at http://localhost:8791/")
 		t.Fatal(server.ListenAndServe())
 	case "orbit":
-		server := http.Server{Addr: "127.0.0.1:8789", Handler: serveApp(src, d, "orbit", "orbit"), ReadHeaderTimeout: 5 * time.Second}
+		server := http.Server{Addr: "127.0.0.1:8789", Handler: serveSite(t, d, "orbit"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("NucleusUI at http://localhost:8789/")
 		t.Fatal(server.ListenAndServe())
 	case "runtime":
@@ -184,7 +184,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		run(d, d+"/reference")
 	case "draw", "combine", "renderer":
 		linkBrowser(t, d, src, stage, bridge, lib, objects, run)
-	case "probe-record-notes", "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
+	case "probe-record-notes", "probe-static-notes", "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
 		"probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
 		"probe-wayland-sky", "probe-wayland-images", "probe-wayland-glass", "probe-wayland-motion",
 		"probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",

@@ -337,9 +337,10 @@ The [retained paint executor](web-platform-qualification.md#retained-paint-and-r
 drives Field Notes with the same Wasm on a recording target and
 on Graphite. [Keyed local builds](web-platform-qualification.md#browser-build-products)
 separate Skia, the portable Swift closure, the browser host, drawing
-objects and each application link. Next assemble one self-contained
-fixture directory from matching outputs and exercise it through an
-ordinary static server. Keep SDK publication in Phase 6. Close the
+objects and each application link. Five [static sites](web-platform-qualification.md#static-browser-sites)
+package their matching outputs for deployment under a directory on an
+ordinary HTTP server. Next verify updates with cached pages, missing
+assets and startup diagnostics. Keep SDK publication in Phase 6. Close the
 [interaction gaps](web-platform-qualification.md#field-notes-interaction)
 and [service gaps](web-platform-qualification.md#browser-service-trials)
 for each supported configuration before claiming support.

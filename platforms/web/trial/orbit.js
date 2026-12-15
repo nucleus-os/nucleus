@@ -40,7 +40,7 @@ async function start() {
         }
     }, { once: true })
     const runtime = new SwiftRuntime()
-    const module = await WebAssembly.compileStreaming(fetch("./" + sample + ".wasm", { signal }))
+    const module = await WebAssembly.compileStreaming(fetch(new URL(sample + ".wasm", import.meta.url), { signal }))
     signal.throwIfAborted()
     const importsByModule = {}
     for (const item of WebAssembly.Module.imports(module)) {

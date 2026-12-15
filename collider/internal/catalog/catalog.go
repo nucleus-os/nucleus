@@ -41,6 +41,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/website"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
@@ -88,6 +89,9 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			webrender.Task(web.Graph.Module("NucleusSecureMemoryC").Path))
 		for _, name := range webapp.Names {
 			local = append(local, webapp.Task(web, name))
+		}
+		for _, name := range website.Names {
+			local = append(local, website.Task(name))
 		}
 	}
 	wanted := map[string]bool{}

@@ -740,8 +740,10 @@ references and font before and after qualification. Keep outputs in
 `.nucleus/web-trial`. The build exports the
 [keyed browser products](web-platform-qualification.md#browser-build-products).
 Run `web-products` alone to refresh them for a diagnostic run.
-The HTTP preview and Chromium probes read each pair directly from
-`products/web.app.<name>/`. A diagnostic export cannot issue a grouped
+The HTTP preview and Chromium application probes consume the exported
+[static sites](web-platform-qualification.md#static-browser-sites).
+Use Python 3 for ordinary nested deployments and the controlled HTTP
+fixture for Field Notes fault injection. A diagnostic export cannot issue a grouped
 qualification manifest. Record the browser and adapter separately.
 
 `qualify` runs the Linux check, GPU controls, matched canvas and hybrid

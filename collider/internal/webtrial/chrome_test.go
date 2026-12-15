@@ -57,7 +57,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", "/etc/fonts", "/etc/fonts", "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", "/sys", "/sys",
-		"--ro-bind", d + "/chrome-headless-shell-linux64", "/browser", "--ro-bind", src, "/trial", "--chdir", "/tmp"}
+		"--ro-bind", d + "/chrome-headless-shell-linux64", "/browser", "--chdir", "/tmp"}
 	for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 		args = append(args, "--dev-bind", dev, dev)
 	}
@@ -81,18 +81,16 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		}
 		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || strings.HasSuffix(stage, "-notes") {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
-			args = append(args, "--ro-bind", d+"/products/web.javascriptkit/runtime.mjs", "/runtime.mjs")
 		}
-		args = append(args, "--ro-bind", d+"/products/web.runtime", "/runtime")
-		args = append(args, "--ro-bind", node, "/node", "--bind", capture, "/capture")
+		args = append(args, "--ro-bind", node, "/node", "--bind", capture, "/capture",
+			"--ro-bind", src+"/check.mjs", "/trial/check.mjs")
 		if stage == "probe-find" {
-			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar")
+			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--ro-bind", src+"/find.html", "/trial/find.html")
 		} else {
 			if stage == "probe-ime-notes" {
 				args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--setenv", "GTK_IM_MODULE", "ibus")
 			}
-			base := d + "/" + applicationPath(strings.TrimPrefix(app, "/"))
-			args = append(args, "--ro-bind", base+".mjs", app+".mjs", "--ro-bind", base+".wasm", app+".wasm")
+			args = append(args, "--ro-bind", sitePath(d, strings.TrimPrefix(app, "/")), "/public/apps"+app)
 		}
 		if stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
@@ -149,7 +147,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		if strings.HasSuffix(stage, "-pace-pelagia") || stage == "probe-endurance-pelagia" {
 			return
 		}
-		if app == "/notes" {
+		if app == "/notes" && stage != "probe-static-notes" {
 			checkCapture(t, capture+"/mobile.png", stage, 390, 820)
 			checkNotes(t, capture)
 		}
@@ -164,13 +162,14 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		}
 		return
 	}
+	args = append(args, "--ro-bind", src, "/trial")
 	for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
 		"single.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
 		"hd-motion.rgba", "uhd-motion.rgba", "stream.rgba"} {
 		args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
 	}
 	for _, ext := range []string{".mjs", ".wasm"} {
-		args = append(args, "--ro-bind-try", d+"/"+applicationPath("browser")+ext, "/browser"+ext)
+		args = append(args, "--ro-bind-try", d+"/products/web.app.browser/browser"+ext, "/browser"+ext)
 	}
 	args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",
 		"--user-data-dir=/tmp/profile", "--allow-file-access-from-files", "--enable-unsafe-webgpu",

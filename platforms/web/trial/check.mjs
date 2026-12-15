@@ -2,32 +2,25 @@
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
 import { createServer } from "node:http"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
 const app = ["land", "orbit", "pelagia", "notes"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
-const script = ["orbit", "pelagia", "notes"].includes(app) ? "orbit" : "host"
-const files = {
-    "/survey.txt": ["/trial/survey.txt", "text/plain; charset=utf-8"],
-    "/canvas": ["/trial/find.html", "text/html"],
-    "/semantic": ["/trial/find.html", "text/html"],
-    "/reading": ["/trial/find.html", "text/html"],
-    ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
-    "/": ["/trial/" + app + ".html", "text/html"],
-    "/gpu.js": ["/trial/gpu.js", "text/javascript"],
-    "/graphite.js": ["/runtime/graphite.js", "text/javascript"],
-    "/canvas.js": ["/runtime/canvas.js", "text/javascript"],
-    "/application.js": ["/runtime/application.js", "text/javascript"],
-    "/document.js": ["/runtime/document.js", "text/javascript"],
-    "/services.js": ["/runtime/services.js", "text/javascript"],
-    "/notebook.js": ["/trial/notebook.js", "text/javascript"],
-    ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
-    ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
-    ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
-}
+const mode = process.argv[2]
+const staticNotes = mode === "probe-static-notes"
+// Only fault injection and browser Find require synthetic endpoints.
+// All ordinary captures load a nested deployment from an unmodified server.
+const synthetic = mode === "probe-find" || (app === "notes" && !staticNotes && mode !== "probe-record-notes")
+const site = "/public/apps/" + app
+const generation = mode === "probe-find" ? "" : readdirSync(site).find(name => /^assets-[0-9a-f]{64}$/.test(name))
+if (generation === undefined) throw Error("Missing packaged assets")
+const prefix = "/" + generation + "/"
+const assets = site + prefix
+const originURL = "http://127.0.0.1:8787"
+const pageURL = originURL + (synthetic ? "/" : "/apps/" + app + "/")
 let heldSurvey
 let heldModule
-const server = createServer((req, res) => {
-    if (req.url === "/notes.wasm" && heldModule) {
+function fixture(req, res) {
+    if (req.url === prefix + "notes.wasm" && heldModule) {
         const held = heldModule
         held.started = true
         res.on("close", () => held.closed = true)
@@ -48,15 +41,32 @@ const server = createServer((req, res) => {
         res.write("partial")
         return
     }
-    const f = files[req.url === "/?startup" ? "/" : req.url]
-    if (!f) {
-        res.writeHead(404).end()
-        return
+    if (mode === "probe-find" && ["/canvas", "/semantic", "/reading"].includes(req.url))
+        return res.writeHead(200, { "Content-Type": "text/html" }).end(readFileSync("/trial/find.html"))
+    if (app === "notes" && req.url === "/survey.txt")
+        return res.writeHead(200, { "Content-Type": "text/plain" }).end(readFileSync(site + "/survey.txt"))
+    if (req.url === "/" || req.url === "/?startup")
+        return res.writeHead(200, { "Content-Type": "text/html" }).end(readFileSync(site + "/index.html"))
+    const file = req.url.slice(prefix.length)
+    const mime = { js: "text/javascript", mjs: "text/javascript", wasm: "application/wasm", txt: "text/plain" }
+    if (generation && req.url.startsWith(prefix) && readdirSync(assets).includes(file))
+        return res.writeHead(200, { "Content-Type": mime[file.split(".").pop()] }).end(readFileSync(assets + file))
+    res.writeHead(404).end()
+}
+async function serve() {
+    if (synthetic) {
+        const server = createServer(fixture).listen(8787, "127.0.0.1")
+        await once(server, "listening")
+        return () => server.close()
     }
-    res.writeHead(200, { "Content-Type": f[1] }).end(readFileSync(f[0]))
-})
-server.listen(8787, "127.0.0.1")
-const mode = process.argv[2]
+    const server = spawn("/usr/bin/python3", ["-u", "-m", "http.server", "8787",
+        "--bind", "127.0.0.1", "--directory", "/public"], { stdio: ["ignore", "pipe", "inherit"] })
+    await Promise.race([once(server.stdout, "data"), once(server, "exit").then(() => {
+        throw Error("Static server failed to start")
+    })])
+    return () => server.kill()
+}
+const stopServer = await serve()
 const recording = mode === "probe-record-notes"
 const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
@@ -67,7 +77,7 @@ const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default" || mode === "probe-find"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
-    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca|ime)-/, "")
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca|ime|static)-/, "")
 const args = recording ? ["--disable-gpu"] : normal
     ? []
     : [
@@ -213,7 +223,7 @@ try {
 } finally {
     chrome.kill()
     reader?.kill()
-    server.close()
+    stopServer()
 }
 async function attach() {
     const { targetId } = await send("Target.createTarget", {
@@ -243,7 +253,7 @@ async function exerciseHostLifetime() {
     await exerciseGraphicsLifetime()
     // Exercise the real scheduler before Wasm, Swift or a GPU frame is ready.
     const { result, exceptionDetails } = await send("Runtime.evaluate", {
-        expression: `import("/application.js").then(async ({applicationLifetime, frameRequests}) => {
+        expression: `import("${prefix}application.js").then(async ({applicationLifetime, frameRequests}) => {
             const owner = applicationLifetime()
             const turn = () => new Promise(resolve => requestAnimationFrame(resolve))
             const hide = persisted => dispatchEvent(new PageTransitionEvent("pagehide", { persisted }))
@@ -288,8 +298,8 @@ async function exerciseHostLifetime() {
 // The application replay that follows still requires the hardware adapter.
 async function exerciseGraphicsLifetime() {
     async function exercise() {
-        const { drawInto, graphiteSession } = await import("/graphite.js")
-        const { canvasSurface } = await import("/canvas.js")
+        const { drawInto, graphiteSession } = await import(new URL("graphite.js", document.querySelector("script[type=module]").src))
+        const { canvasSurface } = await import(new URL("canvas.js", document.querySelector("script[type=module]").src))
         const fences = []
         let polls = 0, releases = 0, destroyed = 0
         const device = () => ({
@@ -357,7 +367,7 @@ async function exerciseGraphicsLifetime() {
 async function openApp() {
     await size(1340, 820)
     const hash = pacing ? "#pace-pelagia" : probe ? "#" + probe : ""
-    await send("Page.navigate", { url: "http://127.0.0.1:8787/" + hash })
+    await send("Page.navigate", { url: pageURL + hash })
     for (let i = 0; i < 100; i++) {
         await wait(100)
         if (wayland && !i) {
@@ -469,12 +479,42 @@ async function capture() {
     if (!probe || probe === "motion") await exercise(initial)
     if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
-    if (probe === "notes") await exerciseNotes()
+    if (staticNotes) await exerciseStaticNotes()
+    else if (probe === "notes") await exerciseNotes()
     if (endurance) await exerciseLifetime()
     else if (pacing) await measurePelagia()
     else if (probe === "pelagia") await exercisePelagia(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function exerciseStaticNotes() {
+    await size(390, 820)
+    await wait(400)
+    for (const type of ["mousePressed", "mouseReleased"])
+        await send("Input.dispatchMouseEvent", { type, x: 305, y: 308, button: "left", clickCount: 1 })
+    const sample = readFileSync(site + "/survey.txt", "utf8").trimEnd()
+    async function restored() {
+        for (let i = 0; i < 60; ++i) {
+            await wait(100)
+            const { result } = await send("Runtime.evaluate", {
+                expression: `document.querySelector("aside")?.hidden &&
+                    [...document.querySelectorAll("main span")].some(el => el.textContent === ${JSON.stringify(sample)})`,
+            })
+            if (result.value) return
+        }
+        throw Error("Missing packaged survey after import or reload")
+    }
+    await restored()
+    await send("Runtime.evaluate", { expression: "window.beforeReload = true" })
+    await send("Page.reload")
+    for (let i = 0; ; i++) {
+        await wait(100)
+        const { result } = await send("Runtime.evaluate", { expression: "!window.beforeReload" })
+        if (result.value) break
+        if (i === 59) throw Error("Static document did not reload")
+    }
+    await restored()
+    console.log("Static Field Notes import and reload passed", pageURL)
 }
 async function exerciseNotes() {
     async function state() {
@@ -814,7 +854,7 @@ async function exerciseNotebook(click, state, first) {
         })
     }
     const origin = "http://127.0.0.1:8787"
-    const sample = readFileSync("/trial/survey.txt", "utf8").trimEnd()
+    const sample = readFileSync(site + "/survey.txt", "utf8").trimEnd()
     await send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1 })
     try {
         await receive()
@@ -872,7 +912,7 @@ async function exerciseNotebook(click, state, first) {
         await send("Input.insertText", { text })
         await click(300, 164)
     }
-    const file = (action, text = "") => evaluate(`import("/services.js").then(
+    const file = (action, text = "") => evaluate(`import("${prefix}services.js").then(
         m => m.documentServices("observations.txt").file("${action}", ${JSON.stringify(text)}))`)
     // Block the provider until two submissions share a pending write.
     await evaluate(`new Promise(held => {
@@ -911,7 +951,7 @@ async function exerciseServices() {
     const origin = "http://127.0.0.1:8787"
     async function run(check) {
         const { exceptionDetails, result } = await send("Runtime.evaluate", {
-            expression: `import("/services.js").then(async ({documentServices}) => {
+            expression: `import("${prefix}services.js").then(async ({documentServices}) => {
                 const services = documentServices("provider-test.txt")
                 try { return await (${check})(services) } finally { services.close() }
             })`,
@@ -928,16 +968,16 @@ async function exerciseServices() {
     await send("Page.enable")
     try {
         for (const [file, expected] of [
-            ["/trial/survey.txt", { status: "ok", value: readFileSync("/trial/survey.txt", "utf8") }],
+            [site + "/survey.txt", { status: "ok", value: readFileSync(site + "/survey.txt", "utf8") }],
             [null, { status: "cancelled" }],
-            ["/notes.wasm", { status: "too-large" }],
+            [assets + "notes.wasm", { status: "too-large" }],
         ]) {
             // Setting an empty file list produces no event on a fresh input.
             // Use Chrome's explicit picker cancellation instead.
             await send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: !file })
             chooser = Promise.withResolvers()
             const selection = await send("Runtime.evaluate", {
-                expression: `import("/services.js").then(({documentServices}) => {
+                expression: `import("${prefix}services.js").then(({documentServices}) => {
                     const provider = documentServices()
                     window.chosen = provider.chooseText().finally(() => provider.close())
                 })`,

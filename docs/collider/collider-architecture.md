@@ -127,7 +127,9 @@ by exact local selection and includes their transitive prerequisites.
 `web.host` consumes the Swift framework closure and JavaScriptKit independently
 of Skia. `web.renderer` consumes the framework closure and Skia independently
 of the host. Each `web.app.*` task emits the loader and Wasm in one tree.
-The suite exports the selected products and the separate JavaScript runtime.
+Each runnable page has a `web.site.*` task that assembles the link tree,
+matching runtime files and page resources into a self-contained site.
+The suite exports those sites and the separate measurement controls.
 The JavaScriptKit revision and runtime sources match the recording host. The native Vulkan
 WebGPU control and browser Emdawn provider never link into one artifact.
 Keep these experimental tools and GPU access out of ordinary Wasm checks.

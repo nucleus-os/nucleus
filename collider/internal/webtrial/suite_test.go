@@ -12,11 +12,9 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/webapp"
-	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
-	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
+	"github.com/nucleus-os/nucleus/collider/internal/website"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 )
 
@@ -28,16 +26,16 @@ const buildStages = `web-products webgpu-build native draw
 const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
- probe-orbit probe-pelagia probe-record-notes probe-notes probe-reference probe-land land-compare`
+ probe-orbit probe-pelagia probe-record-notes probe-static-notes probe-notes probe-reference probe-land land-compare`
 
-func applicationPath(name string) string { return "products/web.app." + name + "/" + name }
+func sitePath(d, name string) string { return filepath.Join(d, "products", website.Name(name)) }
 
 // Export all inputs first so a failed task never replaces a working preview.
 func webProducts(t *testing.T, root, d string) {
 	must := check(t)
-	names := []string{webskia.Name, webrender.Name, webport.Name, webruntime.Name, webkitbindings.Name}
-	for _, app := range webapp.Names {
-		names = append(names, "web.app."+app)
+	names := []string{webskia.Name, webrender.Name, webport.Name, "web.app.browser"}
+	for _, app := range website.Names {
+		names = append(names, website.Name(app))
 	}
 	temp, err := os.MkdirTemp(d, "stage-")
 	must(err)
@@ -79,14 +77,21 @@ func manifest(t *testing.T, d, tree string) string {
 	var result strings.Builder
 	fmt.Fprintln(&result, tree)
 	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba products/web.skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
-	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "products/web.javascriptkit/runtime.mjs", "stream.rgba")
-	for _, name := range webruntime.Files {
-		files = append(files, "products/web.runtime/"+name)
+	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "stream.rgba")
+	for _, name := range website.Names {
+		check(t)(filepath.WalkDir(sitePath(d, name), func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("unexpected site entry %s", path)
+			}
+			rel, err := filepath.Rel(d, path)
+			files = append(files, rel)
+			return err
+		}))
 	}
-	for _, name := range webapp.Names {
-		files = append(files, applicationPath(name)+".mjs", applicationPath(name)+".wasm")
-	}
-	for _, name := range strings.Fields("draw single") {
+	for _, name := range strings.Fields("draw single products/web.app.browser/browser") {
 		files = append(files, name+".mjs", name+".wasm")
 	}
 	for _, name := range files {

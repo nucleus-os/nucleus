@@ -14,7 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/webapp"
+	"github.com/nucleus-os/nucleus/collider/internal/website"
 )
 
 // Resolve the real Linux recipes only in the opt-in build. Substitute
@@ -25,9 +25,9 @@ func TestBrowserApplicationReuse(t *testing.T) {
 	}
 	root, err := filepath.Abs("../../..")
 	check(t)(err)
-	names := []string{"web.runtime"}
-	for _, name := range webapp.Names {
-		names = append(names, "web.app."+name)
+	names := []string{"web.app.browser"}
+	for _, name := range website.Names {
+		names = append(names, website.Name(name))
 	}
 	var products []task.Task
 	for _, p := range catalog.Local(framework.Release, names) {
@@ -66,10 +66,11 @@ func TestBrowserApplicationReuse(t *testing.T) {
 			t.Errorf("%s reached %v, want %v", path, changed, want)
 		}
 	}
-	verify("platforms/web/trial/Pelagia.swift", plan.EveryOutputFollowsItsKey, "web.app.pelagia")
-	verify("platforms/web/Runtime/canvas.js", plan.EveryOutputFollowsItsKey, "web.runtime")
+	verify("platforms/web/trial/Pelagia.swift", plan.EveryOutputFollowsItsKey, "web.app.pelagia", "web.site.pelagia")
+	verify("platforms/web/Runtime/canvas.js", plan.EveryOutputFollowsItsKey, "web.runtime", "web.site.land", "web.site.notes", "web.site.orbit", "web.site.pelagia", "web.site.showcase")
+	verify("platforms/web/trial/survey.txt", plan.EveryOutputFollowsItsKey, "web.site.notes")
 	const host = "platforms/web/Sources/NucleusWebHost/WebAppHost.swift"
-	verify(host, plan.EveryOutputFollowsItsKey, "web.app.notes", "web.app.orbit", "web.app.pelagia", "web.host")
+	verify(host, plan.EveryOutputFollowsItsKey, "web.app.notes", "web.app.orbit", "web.app.pelagia", "web.host", "web.site.notes", "web.site.orbit", "web.site.pelagia")
 	verify(host, func(producer, key, slot string) string {
 		return plan.EveryOutputFollowsItsKey(producer, baseline[producer].Key, slot)
 	}, "web.host")

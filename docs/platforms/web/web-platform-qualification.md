@@ -570,9 +570,9 @@ On Linux resolve the opt-in tasks by exact name. Inspect the first
 plan, then repeat the plan after building to verify reuse.
 
 ```sh
-collider plan web.app.notes web.runtime
-collider build web.app.notes web.runtime
-collider plan web.app.notes web.runtime
+collider plan web.site.notes
+collider build web.site.notes
+collider plan web.site.notes
 ```
 
 The [SDK](../../../collider/internal/websdk/sdk.go) builds the full Swift
@@ -599,23 +599,54 @@ its pinned digest. Acquisition precedes offline compilation.
 | web.host | Swift application host and document module. No Skia or fixture inputs. |
 | [web.renderer](../../../collider/internal/webrender/render.go) | Shared drawing and text objects, Swift macro plugin and adapted importer headers. |
 | [web.app.<name>](../../../collider/internal/webapp/app.go) | One matched loader and Wasm pair for each of browser, showcase, land, orbit, pelagia and notes. Only the last three consume the application host. |
+| [web.site.<name>](../../../collider/internal/website/site.go) | One static directory per runnable page, including its matched application, runtime files and resources. |
 
 The grouped build and `web-products` run `TestBrowserApplicationReuse`.
 Substitute a changed Pelagia source identity and require only its own
-application key to change. Change the host source identity and require
-the host and its three clients to change. Hold host bytes constant
+link and site keys to change. Change the survey and require only the
+Field Notes site to change. Change the host source identity and require
+the host, its three clients and their sites to change. Hold host bytes constant
 and require all clients to remain reusable. Compare the actual warm
-plan with the export run. The Linux replay reused all 15 products.
-The [trial](browser-graphite-trial.md#replay-on-linux) still supplies
-HTML, JavaScript entry points and fixture resources at serve time.
+plan with the export run. The warm Linux plan reused all 20 products.
 
 An edit to the [browser runtime](../../../collider/internal/webruntime/runtime.go)
-requires a fresh runtime export and host tests. It must leave all
+such as a canvas change requires a fresh runtime, all five sites and
+host tests. It must leave all
 binary products reusable. A changed SDK tree must reach JavaScriptKit.
 An unchanged tree after a recipe edit must leave JavaScriptKit reusable.
 Check these edges with `TestBrowserCrossBuildSelectionAndReuse` in the
 Collider catalog tests. The opt-in products require local Linux tools.
 No hosted or native configuration selects them implicitly.
+
+## Static browser sites
+
+Select `web.site.notes`, `web.site.orbit`, `web.site.pelagia`, `web.site.land`
+or `web.site.showcase`. The measurement harness uses `web.app.browser`
+directly. Export a site and serve the extracted directory on loopback.
+
+```sh
+collider build web.site.notes --output "web.site.notes:tree=$PWD/.nucleus/notes-site.tar"
+site=$(mktemp -d)
+tar -xf .nucleus/notes-site.tar -C "$site"
+python3 -m http.server 8000 --bind 127.0.0.1 --directory "$site"
+```
+
+Open [the directory](http://127.0.0.1:8000/) with its trailing slash.
+Use HTTPS outside loopback. Serve Wasm as `application/wasm` and modules
+as JavaScript. All paths resolve relative to the site or importing module.
+Field Notes serves `survey.txt` beside `index.html` for import.
+Revalidate both files. Executable assets share a directory named by the
+SHA-256 digest of the payload. Cache that directory immutably. Publish
+it before replacing the index and retain previous directories for clients
+still using earlier pages.
+
+The [grouped replay](browser-graphite-trial.md#replay-on-linux) exports
+`products/web.site.<name>/` under `.nucleus/web-trial/`. Chromium loads
+each site at `/apps/<name>/` through Python's static HTTP server.
+`probe-static-notes` checks the rendered page, imports the survey and
+reloads. Separate fault tests control request timing and failures.
+Exercise upgrades, missing assets and restrictive policies separately
+before claiming deployment support.
 
 ## Browser presentation
 
@@ -714,7 +745,8 @@ Native compilation alone does not establish runtime parity.
 
 Follow the [browser recipe](browser-graphite-trial.md#replay-on-linux).
 Install Ubuntu's `fonts-dejavu-core` for the digest-checked fallback.
-The grouped suite exports `web.app.notes` and runs both `probe-record-notes` and `probe-notes`.
+The grouped suite exports `web.site.notes` and runs `probe-static-notes`,
+`probe-record-notes` and `probe-notes`.
 To serve the verified snapshot, run the following from `collider/` and
 open [Field Notes](http://localhost:8792/).
 

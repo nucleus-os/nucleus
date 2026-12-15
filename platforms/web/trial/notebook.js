@@ -24,7 +24,7 @@ export function bindNotebook(signal) {
             const controller = new AbortController()
             const request = AbortSignal.any([controller.signal, signal])
             const result = action === "import"
-                ? services.load("/survey.txt", AbortSignal.any([request, AbortSignal.timeout(15000)]))
+                ? services.load("./survey.txt", AbortSignal.any([request, AbortSignal.timeout(15000)]))
                 : notebookFile(action, text, request)
             return { result, cancel: () => controller.abort() }
         },
