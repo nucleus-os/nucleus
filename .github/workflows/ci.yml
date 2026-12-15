@@ -259,7 +259,7 @@ jobs:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}
         run: python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/sdk" --revision "$GITHUB_SHA"
 
-  sdk-samples:
+  sdk-consumer:
     needs: [publish-sdk, linux-role]
     if: "!cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != ''"
     strategy:
@@ -267,7 +267,7 @@ jobs:
       matrix:
         runner: [ubuntu-26.04, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -282,6 +282,4 @@ jobs:
       - name: Resolve the public tag and exercise external clients
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-          # Reviewed native samples pinned to the first binary SDK.
-          NUCLEUS_SAMPLES_REVISION: 7f1eba9997297cb0916a0a8248d907324889888a
-        run: tools/collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture
+        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture

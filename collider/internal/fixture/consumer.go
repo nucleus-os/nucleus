@@ -36,8 +36,8 @@ type Record struct {
 // application developer to install, and the Vulkan driver the GPU client
 // renders through without a GPU.
 var LinuxPackages = []string{
-	"libfontconfig-dev", "libfreetype-dev", "libsystemd-dev", "libvulkan-dev",
-	"libwayland-dev", "libxkbcommon-dev", "mesa-vulkan-drivers", "zlib1g-dev",
+	"libdrm-dev", "libfontconfig-dev", "libfreetype-dev", "libsystemd-dev", "libvulkan-dev",
+	"libwayland-dev", "libxkbcommon-dev", "mesa-vulkan-drivers", "pkgconf", "zlib1g-dev",
 }
 
 // Consumer resolves the platform's SDK slice as the published package,

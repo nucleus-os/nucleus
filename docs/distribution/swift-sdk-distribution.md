@@ -108,10 +108,14 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
   than building it. It does not depend on the Linux package release authority,
   version reservation, or signing identities, so the engine never waits on
   Linux product delivery.
-- Each version exercises the external consumer and the reviewed revision
-  of `nucleus-os/samples` on Ubuntu and in one macOS job using the product
-  build's declared Xcode. CI reads the samples without changing
-  their tracked pins. Update the samples revision in CI as examples evolve.
+- Each version exercises the external consumer on Ubuntu and in one
+  macOS job using the product build's declared Xcode. Nucleus CI
+  requires no sample revision, checkout or credentials.
+- [Release discovery](https://github.com/nucleus-os/samples/actions/workflows/sdk-releases.yml)
+  in the samples repository checks public SDK tags hourly. It requests
+  a separate sample run for each new version in the last 30 days.
+  Inspect failed runs there and rerun them independently of publication.
+  Use a manual version dispatch to check older releases.
 
 Follow the [native qualification procedure](../collider/collider-build-qualification.md#native-sdk-delivery)
 for staged and published consumers. Repeating the publisher job at
@@ -217,9 +221,8 @@ repository as macOS.
   on the host against the Linux slice, then builds it offline in the Linux
   role's sandbox with the host's toolchain. It runs the GPU and foundation
   clients on both hosts and the desktop and session client on Linux.
-- **Samples.** After each publication, `sdk-samples` builds every
-  sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
-  x86_64 runners with the Linux role's pinned official toolchain. A sample's
-  `platforms` file limits where it builds; `cutaway` is macOS-only until its
-  renderer runs on the public GPU Vulkan backend. This limits the sample
-  matrix only. Linux SDK qualification proceeds with the Linux consumer.
+- **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+  builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
+  Repository changes exercise tracked pins. Release runs resolve the
+  selected tag in a disposable checkout. Each sample's `platforms` file
+  limits its supported hosts.

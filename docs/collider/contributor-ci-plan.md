@@ -3,7 +3,7 @@
 Status: active. Phase 1's external fork gate remains. Selective execution
 of Collider and hygiene checks is deferred pending approval and timing
 evidence. Full verification remains the default on both events.
-Phase 3's product chain is in `ci.yml`, and Phases 2 through 4
+Phase 3's product chain is in `ci.yml`, and Phases 2 and 3
 follow the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover.
 
 ## Invariant
@@ -168,27 +168,9 @@ Gate:
   those bytes, and the release joins them, shared within the run.
 - Each fetches every product of its merge base that it did not change.
 - A pull request's cache writes are invisible to every other pull request.
-
-## Phase 4: Check the Samples Against the Pull Request's SDK
-
-The samples compile only against a complete SDK distribution, so they wait for
-the release join, which awaits both platforms' slices through the run's
-artifacts as Phase 3 describes. A following job on a fresh `xcode-27` runner
-assembles that release into a local
-`nucleus-sdk` repository:
-
-- Its manifest names the binary artifacts by path.
-- It is tagged with the version after the latest published one.
-
-A SwiftPM mirror in the check's own configuration redirects the samples'
-`nucleus-sdk` dependency to that repository. Run the
-[external samples](collider-build-qualification.md#native-sdk-delivery)
-against both the macOS and Linux slices. Nothing reaches the
-`nucleus-sdk` repository, its releases, or its
-documentation site.
-
-Gate: a pull request that changes a public API a sample uses fails its samples
-check, and leaves `nucleus-sdk` untouched.
+- A change that breaks a supported external client fails the corresponding
+  [staged SDK consumer](collider-build-qualification.md#native-sdk-delivery).
+  Sample builds belong to the samples repository and use published SDKs.
 
 ## Explicit Non-Goals
 

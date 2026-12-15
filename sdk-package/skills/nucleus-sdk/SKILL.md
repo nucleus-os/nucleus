@@ -73,7 +73,7 @@ let package = Package(
   frameworks under `Contents/Frameworks` and use `@executable_path/../Frameworks`.
 - One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
   2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds need the
-  development packages for the libraries the SDK links: `libwayland-dev libvulkan-dev
+  development packages for the libraries the SDK links: `libdrm-dev pkgconf libwayland-dev libvulkan-dev
   libxkbcommon-dev libfontconfig-dev libfreetype-dev libsystemd-dev zlib1g-dev`, without which the
   link fails on a missing `-lwayland-client`, `-lvulkan`, or similar. Keep app code to Nucleus's API
   and put platform frameworks such as Metal behind `#if canImport(Metal)` so it builds on both.

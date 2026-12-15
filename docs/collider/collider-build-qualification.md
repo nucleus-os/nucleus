@@ -137,8 +137,8 @@ only the SDK README should reuse all framework products and both surface
 reports. Verify both consumers again when the package digest changes.
 For Linux runtime prefixes compare the installed interfaces with the
 public modules reachable from that prefix. Reject package and private
-interfaces. Exercise the [external samples](../distribution/swift-sdk-distribution.md#publication-contract)
-against a staged slice and repeat with the published tag.
+interfaces. Check each staged slice before publication. Repeat the
+focused external consumer checks against the published tag.
 
 Linux run `20261215T172445.058Z-4243442122` installed 11 public
 interfaces in the session prefix and 21 in the shell prefix. Neither
@@ -149,11 +149,10 @@ checks. The macOS slice linked 39 framework units. The local publisher
 test checks hidden package entries, a damaged download, idempotent
 publication and retention of the previous documentation site.
 
-From `collider/`, set `NUCLEUS_SAMPLES_REVISION` to the full reviewed
-commit in [CI](../../.github/workflows/ci.yml). Run
-`collider --go-tool test -v -count=1 -timeout 80m -run '^TestSamples$' ./internal/fixture`
-on each role. Without a version the fixture stages a local SwiftPM
-mirror. Repeat with `NUCLEUS_SDK_VERSION` set to the published tag.
+From `collider/`, set `NUCLEUS_SDK_VERSION` to the published tag and run
+`collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture`
+on each role. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+owns application builds and tests separately.
 Require a clean public resolution, an exact lockfile match for the SDK
 version and isolated build, cache, security and configuration directories.
 Check that macOS downloads XCFrameworks without compiling Nucleus

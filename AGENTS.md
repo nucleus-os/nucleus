@@ -52,8 +52,8 @@ implementation and qualification records.
 - `integration-tests/` exercises consumers and cross-product contracts.
   `sdk-package/` supplies the published SDK root and its agent skill.
 - Samples live in the separate public `nucleus-os/samples` repository and use
-  Nucleus only through the published SDK; CI builds them against each new
-  version.
+  Nucleus only through the published SDK. Their own CI tests each new
+  version. Keep Nucleus CI independent of the samples checkout.
 - `docs/`: every architecture, contract, plan, and research document.
 
 ## Engineering posture

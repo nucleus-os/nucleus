@@ -47,7 +47,7 @@ Both platforms use Swift 6.4 and `swift build`.
   SDK links:
 
   ```sh
-  sudo apt install libwayland-dev libvulkan-dev libxkbcommon-dev libfontconfig-dev \
+  sudo apt install libdrm-dev pkgconf libwayland-dev libvulkan-dev libxkbcommon-dev libfontconfig-dev \
     libfreetype-dev libsystemd-dev zlib1g-dev
   ```
 
