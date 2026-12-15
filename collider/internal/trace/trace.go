@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -353,13 +354,25 @@ func Load(directory string) (Run, error) {
 		return Run{}, err
 	}
 	defer file.Close()
+	run, err := Decode(file)
+	if run.Header.ID == "" {
+		run.Header.ID = filepath.Base(directory)
+	}
+	return run, err
+}
+
+// Decode accepts a trace stream without assuming a local run directory.
+func Decode(input io.Reader) (Run, error) {
 	var run Run
-	reader := bufio.NewReaderSize(file, 1<<16)
+	reader := bufio.NewReaderSize(input, 1<<16)
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 && line[len(line)-1] == '\n' {
 			var event Event
 			if json.Unmarshal(line, &event) == nil {
+				if event.Kind == KindTask && event.Result == nil || event.Kind == KindPressure && event.Pressure == nil {
+					return Run{}, fmt.Errorf("missing %s event data", event.Kind)
+				}
 				run.add(event)
 			}
 		}
@@ -369,9 +382,6 @@ func Load(directory string) (Run, error) {
 		if err != nil {
 			return Run{}, err
 		}
-	}
-	if run.Header.ID == "" {
-		run.Header.ID = filepath.Base(directory)
 	}
 	return run, nil
 }

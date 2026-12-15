@@ -1040,6 +1040,38 @@ keys and warm content used 4,873 requests and zero blob writes. The
 used 1,324 and 756 respectively. Measure real signing, transfer latency,
 concurrency and handoff in hosted runs.
 
+Compare the broad run above with [signed results](https://github.com/nucleus-os/nucleus/actions/runs/49617139814)
+using `collider report --jobs 'linux-*' --json RUN_URL`. Both Linux sets
+passed with 1,273 executions and 187 hits. The same 1,270 non-benchmark
+tasks returned identical output maps. Both workflows lost macOS capacity.
+The seven Linux traces include Android and exclude setup and the planner.
+
+| Linux observation | Detached proof | Signed result |
+| --- | ---: | ---: |
+| Wall seconds across traces | 1,203 | 931 |
+| Runner seconds | 6,615 | 2,899 |
+| Registry starts | 27,508 | 7,347 |
+| Upload and publication starts | 23,967 | 4,894 |
+| Linux tests trace seconds | 1,153 | 543 |
+| Linux tests seconds after last action | 315 | 2.6 |
+| ThreadSanitizer seconds after last action | 429 | 1.3 |
+| Summed slot wait seconds | 21,401 | 44,108 |
+| Summed publication prerequisite wait seconds | 220,127 | 11,640 |
+
+The new critical path spent 888 of 899 seconds executing Android tasks,
+including 722 in bindings. The six other jobs together finished in
+584 seconds. The prior critical path spent 924 seconds uploading and
+publishing. Neither run retried a throttled request. Summed waits
+overlap. Higher slot contention accompanied earlier readiness for work.
+
+Using the [handoff method](ci-diagnostic-artifacts-contract.md#reports),
+58 waits had a 121s median and 174s p95 before the change. The new
+48 waits had a 12.6s median and 44.4s p95. Neither set had late starts,
+missing or ambiguous matches or inversions. For 37 common pairs the
+median fell from 126.6s to 20.4s and p95 from 165s to 46.6s. Recheck
+lookup scheduling if these delays determine elapsed time. Repeat on
+cold content and narrow edits before generalizing the broad result.
+
 ### Linux environment and publication comparison
 
 Compare the [Foundation run](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)

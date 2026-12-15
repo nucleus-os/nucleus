@@ -103,6 +103,30 @@ closes the trace with the run's state.
 
 ### Reports
 
+Pass an explicit GitHub Actions run URL to read one hosted attempt.
+Append `/attempts/N` to select an earlier attempt. Otherwise Collider
+pins the latest attempt before fetching jobs. For example, run
+
+```sh
+collider report --jobs 'linux-*' https://github.com/nucleus-os/nucleus/actions/runs/49617139814
+```
+
+The [Actions reader](../../collider/internal/actionstrace/actions.go)
+uses the URL's repository, including a fork. It reads job status and
+timestamps independently of the workflow name or runner labels. The
+optional pattern selects job names and corresponding artifact suffixes.
+The JSON report adds `github` with workflow and job data. Jobs without
+uploaded traces still appear there. With no matching traces the report
+contains only GitHub data. Never infer success or zero work from a
+missing trace. Reruns exclude records from other attempts even when
+GitHub lists them together.
+
+Read only regular trace entries in memory, with a 64 MiB limit per
+archive and 128 MiB of expanded traces per report. Check the archive
+digest when available. No artifact can populate a build cache, grant
+publication authority or certify a revision. Local IDs and directories
+work offline without GitHub access or a particular CI provider.
+
 `collider report RUN...` reads traces. For one run it reports wall time,
 each kind of work, actions by class, executed time divided into reusable,
 duplicate, failed, cancelled, and abandoned, and the critical path: the
@@ -171,8 +195,12 @@ errors become annotations on the changed files.
 
 ## Boundaries
 
-Credentials reach Collider only through its environment and are never written
-into commands or logs. Free-form text in a trace or a result, such as an
+Build credentials reach Collider only through its environment. An explicit
+Actions report uses `GH_TOKEN`, then `GITHUB_TOKEN`, then an existing
+`gh` login for github.com when available. Otherwise it attempts anonymous
+reads. Artifact downloads may require Actions read access. Send the token
+only to the GitHub API and remove it on redirects. Never write credentials
+into command arguments or logs. Free-form text in a trace or a result, such as an
 error, passes through the report's redaction first: registered secrets are
 removed, the checkout's path becomes `.`, and the user's home becomes `~`,
 so a record names no host-specific path. Task logs are the tools' own

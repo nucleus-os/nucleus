@@ -197,12 +197,13 @@ Flags:
 
 ## `collider report`
 
-Read the traces of the named runs, by default this checkout's newest, and report the wall time, the time of each kind of work summed over the tasks that resolved at once, the actions by class with their processor time, and the critical path: the chain of waits and work that decided when the last task settled. Executed time is divided into reusable, duplicate, failed, cancelled, and abandoned. An interrupted run reports the spans it never ended as unknown. Several runs are joined as the jobs of one attempt, by the keys they exchanged: the path crosses from a job that awaited a product into the job that produced it. A RUN is an ID from collider runs, a run directory, or a directory of run directories such as a job's downloaded run records.
+Read the traces of the named runs, by default this checkout's newest, and report the wall time, the time of each kind of work summed over the tasks that resolved at once, the actions by class with their processor time, and the critical path: the chain of waits and work that decided when the last task settled. Executed time is divided into reusable, duplicate, failed, cancelled, and abandoned. An interrupted run reports the spans it never ended as unknown. Several runs are joined as the jobs of one attempt, by the keys they exchanged: the path crosses from a job that awaited a product into the job that produced it. A RUN is an ID from collider runs, a run directory, or a directory of run directories such as a job's downloaded run records. Alternatively, pass one GitHub Actions run URL with optional /attempts/N to read available Collider traces. Authentication uses GH_TOKEN, GITHUB_TOKEN or an existing gh login.
 
 Usage: `collider report [RUN...] [flags]`
 
 Flags:
 
+- `--jobs` `<string>`: Match GitHub Actions Collider job names with a shell pattern (default `*`)
 - `--json`: Print the report as JSON
 - `--trials`: Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on
 

@@ -4,14 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/actionstrace"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
@@ -224,9 +227,27 @@ func summarizeChanges(cmd *cobra.Command, before, after explain.Set, asJSON bool
 	return nil
 }
 
+// Protect terminal output from control sequences in third-party traces.
+// JSON encoding already escapes the control characters.
+type reportText struct{ io.Writer }
+
+func (w reportText) Write(p []byte) (int, error) {
+	clean := strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+			return '�'
+		}
+		return r
+	}, string(p))
+	if _, err := io.WriteString(w.Writer, clean); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 // reportCommand accounts for the time of recorded runs.
 func reportCommand() *cobra.Command {
 	var asJSON, trials bool
+	var jobs string
 	command := &cobra.Command{
 		Use:   "report [RUN...]",
 		Short: "Account for a run's time: its work by kind, its critical path, and what it left unknown",
@@ -240,7 +261,8 @@ func reportCommand() *cobra.Command {
 			"of one attempt, by the keys they exchanged: the path crosses from a job " +
 			"that awaited a product into the job that produced it. A RUN is an ID from " +
 			"collider runs, a run directory, or a directory of run directories such as " +
-			"a job's downloaded run records.",
+			"a job's downloaded run records. Alternatively, pass one GitHub Actions run URL " +
+			"with optional /attempts/N to read available Collider traces. Authentication uses GH_TOKEN, GITHUB_TOKEN or an existing gh login.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			if len(args) == 0 {
@@ -254,6 +276,32 @@ func reportCommand() *cobra.Command {
 				args = []string{history[0].ID}
 			}
 			var runs []trace.Run
+			var hosted *actionstrace.Attempt
+			output := cmd.OutOrStdout()
+			if len(args) == 1 && strings.HasPrefix(args[0], "https://") {
+				var err error
+				hosted, err = actionstrace.Load(cmd.Context(), args[0], jobs)
+				if err != nil {
+					return err
+				}
+				runs = hosted.Runs
+				if !asJSON {
+					output = reportText{output}
+					hosted.Write(output)
+				}
+				if len(runs) == 0 {
+					if trials {
+						return errors.New("no traces available to compare")
+					}
+					if asJSON {
+						return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"github": hosted})
+					}
+					return nil
+				}
+				args = nil
+			} else if cmd.Flags().Changed("jobs") {
+				return errors.New("--jobs requires a single GitHub Actions run URL")
+			}
 			for _, name := range args {
 				directory := recorded(workspace, name)
 				if _, err := os.Stat(filepath.Join(directory, trace.File)); err == nil {
@@ -284,19 +332,26 @@ func reportCommand() *cobra.Command {
 				if asJSON {
 					encoder := json.NewEncoder(cmd.OutOrStdout())
 					encoder.SetIndent("", "  ")
-					return encoder.Encode(repeated)
+					return encoder.Encode(struct {
+						trace.Trials
+						GitHub *actionstrace.Attempt `json:"github,omitempty"`
+					}{repeated, hosted})
 				}
-				return repeated.Write(cmd.OutOrStdout())
+				return repeated.Write(output)
 			}
 			summary := trace.Summarize(runs)
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")
-				return encoder.Encode(summary)
+				return encoder.Encode(struct {
+					trace.Summary
+					GitHub *actionstrace.Attempt `json:"github,omitempty"`
+				}{summary, hosted})
 			}
-			return summary.Write(cmd.OutOrStdout())
+			return summary.Write(output)
 		},
 	}
+	command.Flags().StringVar(&jobs, "jobs", "*", "Match GitHub Actions Collider job names with a shell pattern")
 	command.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON")
 	command.Flags().BoolVar(&trials, "trials", false, "Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on")
 	return command
