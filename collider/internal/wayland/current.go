@@ -57,7 +57,11 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 			if err := acquire.Download(ctx, url, checksum, download); err != nil {
 				return nil, err
 			}
-			build, prefix := filepath.Join(directory, "build"), filepath.Join(directory, "prefix")
+			// The cursor library compiles its prefix in. Configure for the
+			// system's and stage the installation, so the libraries are the
+			// same wherever the task runs.
+			build, staged := filepath.Join(directory, "build"), filepath.Join(directory, "staged")
+			prefix := filepath.Join(staged, "usr")
 			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21"}
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: directory, Env: variables, Isolated: true}
@@ -65,10 +69,10 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 			if err := env.Execute(ctx, []task.Action{
 				{Name: name + ".extract", Command: command("tar", "-xJf", download)},
 				{Name: name + ".configure", After: []string{name + ".extract"}, Command: command("meson",
-					"setup", build, release, "--prefix="+prefix, "--libdir=lib", "--buildtype=release",
+					"setup", build, release, "--prefix=/usr", "--libdir=lib", "--buildtype=release",
 					"-Dtests=false", "-Ddocumentation=false", "-Ddtd_validation=false", "-Dscanner=true")},
 				{Name: name + ".compile", After: []string{name + ".configure"}, Command: command("meson", "compile", "-C", build)},
-				{Name: name + ".install", After: []string{name + ".compile"}, Command: command("meson", "install", "-C", build, "--no-rebuild")},
+				{Name: name + ".install", After: []string{name + ".compile"}, Command: command("meson", "install", "-C", build, "--no-rebuild", "--destdir", staged)},
 			}); err != nil {
 				return nil, err
 			}
