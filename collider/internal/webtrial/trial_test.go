@@ -133,6 +133,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 			"-DSWIFT_STDLIB_HAS_STDIN=1", "-DLLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1", "-DNDEBUG",
 			"-I"+d+"/generated", "-I"+swiftSource+"/include", "-I"+swiftSource+"/stdlib/public/SwiftShims",
 			"-I/usr/lib/llvm-22/include", swiftSource+"/stdlib/public/stubs/Random.cpp",
+			swiftSource+"/stdlib/public/Concurrency/Clock.cpp",
 			swiftSource+"/stdlib/public/stubs/Stubs.cpp",
 			swiftSource+"/stdlib/public/CommandLineSupport/CommandLine.cpp")
 	case "sources":

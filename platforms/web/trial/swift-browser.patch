@@ -8,3 +8,28 @@
 @@ -105,1 +105,1 @@
 -#elif __has_include(<sys/random.h>) && (defined(__CYGWIN__) || defined(__Fuchsia__) || defined(__wasi__))
 +#elif __has_include(<sys/random.h>) && (defined(__CYGWIN__) || defined(__Fuchsia__) || defined(__wasi__) || defined(__EMSCRIPTEN__))
+--- a/stdlib/public/Concurrency/Clock.cpp
++++ b/stdlib/public/Concurrency/Clock.cpp
+@@ -55,1 +55,1 @@
+-#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__))
++#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__EMSCRIPTEN__))
+@@ -88,1 +88,1 @@
+-#elif defined(__wasi__)
++#elif defined(__wasi__) || defined(__EMSCRIPTEN__)
+@@ -118,1 +118,1 @@
+-#if defined(__linux__) || defined(__APPLE__) || defined(__wasi__) || defined(__OpenBSD__) || defined(__FreeBSD__)
++#if defined(__linux__) || defined(__APPLE__) || defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__OpenBSD__) || defined(__FreeBSD__)
+@@ -158,1 +158,1 @@
+-#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__))
++#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__EMSCRIPTEN__))
+@@ -181,1 +181,1 @@
+-#elif defined(__wasi__)
++#elif defined(__wasi__) || defined(__EMSCRIPTEN__)
+@@ -202,1 +202,1 @@
+-#if defined(__linux__) || defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__)
++#if defined(__linux__) || defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__EMSCRIPTEN__)
+@@ -224,1 +224,3 @@
+-#if defined(_WIN32)
++#if defined(__EMSCRIPTEN__)
++  swift_Concurrency_fatalError(0, "Blocking sleep in browser trial");
++#elif defined(_WIN32)
