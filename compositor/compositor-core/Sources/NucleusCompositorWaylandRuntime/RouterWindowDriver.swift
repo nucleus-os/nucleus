@@ -420,8 +420,7 @@ final class RouterWindowDriver {
     private func setMaximized(_ on: Bool, for toplevel: XdgToplevel) {
         let wm = windowManager
         guard let windowID = toplevelState[toplevel.id]?.windowID else { return }
-        if on { wm.server.window(id: windowID)?.requestedFullscreen = false }
-        wm.xdgRequestMaximize(windowID: windowID, requested: on)
+        guard wm.requestMaximize(windowID: windowID, requested: on, from: .xdg) else { return }
         toplevelState[toplevel.id]?.replanReason = on ? .maximize : .restore
     }
 
@@ -457,7 +456,10 @@ final class RouterWindowDriver {
     }
 
     func activateSurfaceImpl(surfaceId: UInt32) {
-        guard let windowID = windowID(forSurfaceId: surfaceId) else { return }
+        guard let windowID = windowID(forSurfaceId: surfaceId),
+            !model.sessionLockGate.blocksSurface(surfaceID: UInt64(surfaceId)),
+            windowManager.canActivate(windowID: windowID)
+        else { return }
         server.windows.raise(id: windowID)
         seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
     }
@@ -556,16 +558,11 @@ final class RouterWindowDriver {
         newToplevel?.xdgSurface?.configureToplevel(initial: false)
     }
 
-    /// Toggle the maximized state of the toplevel owning `surfaceId`, mutating the
-    /// model and re-driving a configure (the imperative analog of a client
-    /// set/unset_maximized, for a window-management shortcut).
     func toggleMaximize(surfaceId: UInt32) {
-        guard let toplevel = toplevel(forSurfaceId: surfaceId),
-            let windowID = windowID(forSurfaceId: surfaceId),
+        guard let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID)
         else { return }
-        setMaximized(!window.requestedMaximized, for: toplevel)
-        toplevel.xdgSurface?.configureToplevel(initial: false)
+        foreignSetMaximized(windowID: windowID, !window.requestedMaximized)
     }
 
     /// Toggle the fullscreen state of the toplevel owning `surfaceId`.
@@ -581,14 +578,14 @@ final class RouterWindowDriver {
 
     /// Ask the toplevel owning `surfaceId` to close (xdg_toplevel.close).
     func close(surfaceId: UInt32) {
-        toplevel(forSurfaceId: surfaceId)?.sendClose()
+        if let id = windowID(forSurfaceId: surfaceId) { foreignClose(windowID: id) }
     }
 
-    /// Keybind-driven tile/maximize for a router-owned xdg toplevel.
+    /// Keybind-driven layout changes use the same authority as desktop controls.
     func tile(surfaceId: UInt32, command: UInt32) -> Bool {
         let wm = windowManager
-        guard let toplevel = toplevel(forSurfaceId: surfaceId),
-            let windowID = windowID(forSurfaceId: surfaceId),
+        guard let windowID = windowID(forSurfaceId: surfaceId),
+            permitsDesktopControl(windowID),
             let window = wm.server.window(id: windowID),
             let cmd = TileCommand(rawValue: command)
         else { return false }
@@ -610,10 +607,9 @@ final class RouterWindowDriver {
         case .none:
             return false
         case .maximize:
-            setMaximized(true, for: toplevel)
-            toplevel.xdgSurface?.configureToplevel(initial: false)
-            return true
+            return maximizeFromDesktop(windowID: windowID, true)
         case .tile:
+            guard let toplevel = toplevel(forSurfaceId: surfaceId) else { return false }
             let request = ConfigureRequest(
                 windowID: windowID,
                 reason: .tile,
@@ -759,13 +755,13 @@ final class RouterWindowDriver {
 
     // MARK: - taskbar actions (foreign-toplevel control verbs, by model window id)
     //
-    // The taskbar funnels its handle verbs through the same window model + configure
-    // path the compositor's own chrome uses. Activate + minimize resolve by window id
-    // (so they cover xdg and xwayland); the configure-driven verbs (close / maximize /
-    // fullscreen) target the xdg toplevel and no-op for an xwayland window, whose
-    // equivalent control lands with the xwayland EWMH refinement.
+    private func permitsDesktopControl(_ windowID: UInt64) -> Bool {
+        !model.sessionLockGate.isActive()
+            && windowManager.allowsWindowRequest(windowID, from: .desktop)
+    }
 
     func foreignActivate(windowID: UInt64) {
+        guard permitsDesktopControl(windowID) else { return }
         guard let window = server.window(id: windowID), window.surfaceObjectId != 0
         else { return }
         // Activating a minimized window restores it first — a taskbar `activate` on a
@@ -776,24 +772,48 @@ final class RouterWindowDriver {
     }
 
     func foreignClose(windowID: UInt64) {
-        toplevel(forWindowId: windowID)?.sendClose()
+        guard permitsDesktopControl(windowID) else { return }
+        if let toplevel = toplevel(forWindowId: windowID) {
+            toplevel.sendClose()
+        } else {
+            xwaylandHost?.xwm?.requestClose(windowID: windowID)
+        }
     }
 
     func foreignSetMaximized(windowID: UInt64, _ on: Bool) {
-        guard let toplevel = toplevel(forWindowId: windowID) else { return }
-        setMaximized(on, for: toplevel)
-        toplevel.xdgSurface?.configureToplevel(initial: false)
+        _ = maximizeFromDesktop(windowID: windowID, on)
+    }
+
+    private func maximizeFromDesktop(windowID: UInt64, _ on: Bool) -> Bool {
+        guard permitsDesktopControl(windowID) else { return false }
+        if let toplevel = toplevel(forWindowId: windowID) {
+            guard toplevelState[toplevel.id]?.windowID == windowID,
+                windowManager.requestMaximize(windowID: windowID, requested: on, from: .desktop)
+            else { return false }
+            toplevelState[toplevel.id]?.replanReason = on ? .maximize : .restore
+            toplevel.xdgSurface?.configureToplevel(initial: false)
+        } else {
+            guard let xwm = xwaylandHost?.xwm,
+                windowManager.xwaylandRole(windowID: windowID) != nil,
+                windowManager.requestMaximize(windowID: windowID, requested: on, from: .desktop)
+            else { return false }
+            xwm.configureState(windowID: windowID)
+        }
+        return true
     }
 
     func foreignSetFullscreen(
         windowID: UInt64, _ on: Bool, outputID: UInt64?
     ) {
-        guard let toplevel = toplevel(forWindowId: windowID) else { return }
+        guard permitsDesktopControl(windowID), let toplevel = toplevel(forWindowId: windowID) else {
+            return
+        }
         setFullscreen(on, for: toplevel, outputID: outputID)
         toplevel.xdgSurface?.configureToplevel(initial: false)
     }
 
     func foreignSetMinimized(windowID: UInt64, _ on: Bool) {
+        guard permitsDesktopControl(windowID) else { return }
         if on { minimize(windowId: windowID) } else { unminimize(windowId: windowID) }
     }
 

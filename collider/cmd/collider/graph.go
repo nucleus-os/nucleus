@@ -60,11 +60,7 @@ func graphCommand() *cobra.Command {
 					if len(args) > 1 && (i+1 == len(path) || e.Name != path[i+1]) {
 						continue
 					}
-					fmt.Fprintf(out, "  %s -> %s", e.Use, e.Name)
-					if x := e.Migration; x != nil {
-						fmt.Fprintf(out, "  (phase %d, %s)", x.Phase, x.Reason)
-					}
-					fmt.Fprintln(out)
+					fmt.Fprintf(out, "  %s -> %s\n", e.Use, e.Name)
 				}
 			}
 			return nil

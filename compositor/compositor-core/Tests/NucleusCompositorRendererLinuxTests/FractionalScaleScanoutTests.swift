@@ -1,3 +1,4 @@
+import NucleusCompositorDisplayPlanning
 import Testing
 
 @testable import NucleusCompositorRendererLinux

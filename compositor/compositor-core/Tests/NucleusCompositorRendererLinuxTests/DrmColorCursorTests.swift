@@ -1,3 +1,4 @@
+internal import NucleusRendering
 import NucleusGraphics
 import NucleusCompositorDrmC
 import Testing

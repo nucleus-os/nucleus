@@ -1,26 +1,9 @@
-// Drives the authoritative Swift window model for router-attached Xwayland windows.
-// The Xwayland analog of RouterWindowDriver: where that adapts xdg-shell events,
-// this turns the in-process Swift XWM's lifecycle pushes (XwaylandXWM calls these
-// methods directly) into NucleusCompositorServer / WindowManager operations on a Swift
-// `Window` with source `.xwayland`.
-//
-// A paired X window is created bound to its router `WlSurface` (by surface object
-// id, resolved XWM-side from the xwayland_shell_v1 serial), and the SceneFeeder
-// authors it exactly like an xdg toplevel — the shared SurfaceSceneDelegate content
-// path (RouterWindowDriver.surfaceCommitted) authors any window bound by
-// surfaceObjectId, so an xwayland surface's buffer commits flow through with no
-// xwayland-specific handling. Metadata (title / class / EWMH state) is applied
-// through the existing window-id-keyed model APIs from the XWM sink directly; this
-// driver owns creation, geometry, map/unmap, and teardown — the parts that bind the
-// surface and author the scene.
-//
-// Isolation: the XWM calls the crossings from the compositor loop (the main actor);
-// reactor callbacks assume isolation and call these @MainActor methods. Only
-// Sendable scalars cross.
+// Bind X11 window lifetimes to live router surfaces. The scene and
+// transaction owners are shared with xdg toplevels.
 
 internal import NucleusCompositorServer
 internal import NucleusCompositorWindowManager
-import NucleusCompositorXcbC
+import NucleusCompositorXwayland
 internal import NucleusLayers
 
 @MainActor
@@ -56,14 +39,18 @@ final class RouterXwaylandDriver {
     }
 
     /// Create the model window for a freshly-paired X11 window, bound to its router
-    /// surface (`surfaceObjectId`). Returns the model window id (0 on failure). The
+    /// surface (`ticket`). Returns the model window id (0 on failure). The
     /// window starts unmapped at the X-requested geometry; `setMapped` authors the
     /// scene and takes focus once the XWM maps it.
     func createWindow(
-        surfaceObjectId: UInt32, x11WindowID: UInt64, overrideRedirect: Bool,
+        ticket: SurfaceTicket, x11WindowID: UInt64, overrideRedirect: Bool,
         x: Int32, y: Int32, w: UInt32, h: UInt32
     ) -> UInt64 {
-        guard surfaceObjectId != 0 else { return 0 }
+        let surfaceObjectId = ticket.objectID
+        guard surfaceObjectId != 0,
+            compositor.surface(id: surfaceObjectId)?.xwaylandAssociation?.ticket === ticket,
+            server.windows.window(bySurfaceObjectId: surfaceObjectId) == nil
+        else { return 0 }
         let wm = windowManager
         let windowID = wm.xwaylandCreated(
             x11WindowID: x11WindowID, overrideRedirect: overrideRedirect, wantsKeyboardFocus: true)
@@ -188,7 +175,7 @@ final class RouterXwaylandDriver {
                 y: rect.y,
                 width: Double(rect.width),
                 height: Double(rect.height))
-            if window.wantsKeyboardFocus {
+            if wm.canActivate(windowID: windowID), wm.shouldFocusOnMap(windowID: windowID) {
                 seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
             }
             RenderBridge.requestFrame(
@@ -237,7 +224,7 @@ final class RouterXwaylandDriver {
         let content = window.contentRect(forFrameRect: frame ?? window.frame)
         // The Swift XWM owns the X-side ConfigureNotify emission, keyed by X11 id.
         xwaylandHost?.xwm?.configureWindowById(
-            xcb_window_t(truncatingIfNeeded: x11WindowID),
+            UInt32(truncatingIfNeeded: x11WindowID),
             Int16(clamping: Int(content.x.rounded())), Int16(clamping: Int(content.y.rounded())),
             UInt16(clamping: Int(max(1, content.width))),
             UInt16(clamping: Int(max(1, content.height))))
@@ -283,21 +270,15 @@ final class RouterXwaylandDriver {
     /// EWMH activation uses the same family raise, model focus, and wl_keyboard
     /// focus transition as native click-to-focus.
     func activateWindow(windowID: UInt64) {
-        guard let window = server.window(id: windowID),
-            window.mapped, window.surfaceObjectId != 0
-        else { return }
-        server.windows.raise(id: windowID)
-        server.windows.focus(id: windowID)
-        if window.wantsKeyboardFocus {
-            seatDriver.setKeyboardFocus(toSurfaceId: UInt32(window.surfaceObjectId))
-        }
+        guard let window = server.window(id: windowID), window.source == .xwayland else { return }
+        windowDriver.activate(surfaceId: window.surfaceObjectId)
         RenderBridge.requestFrame(
             server: server,
             forWindowID: windowID)
     }
 
     func raiseWindow(windowID: UInt64) {
-        guard server.windows.raise(id: windowID) else { return }
+        guard !model.sessionLockGate.isActive(), server.windows.raise(id: windowID) else { return }
         RenderBridge.requestFrame(
             server: server,
             forWindowID: windowID)
@@ -338,5 +319,65 @@ final class RouterXwaylandDriver {
             server.spaces.assignToActiveSpace(
                 window: window.id, outputID: outputID)
         }
+    }
+}
+
+extension RouterXwaylandDriver: XwaylandWindowDriver {
+    var policy: any XwaylandPolicy { windowManager }
+
+    func updateCursor(width: UInt32, height: UInt32, hotX: Int32, hotY: Int32) {
+        let cursor = server.cursor
+        cursor.imageHandle = 0
+        cursor.width = width
+        cursor.height = height
+        cursor.hotSpotX = hotX
+        cursor.hotSpotY = hotY
+        RenderBridge.requestCursorFrame(server: server)
+    }
+
+    func shellFractionalScale() -> Double {
+        let layout = server.layout
+        guard let id = layout.primaryDisplayID(), let display = layout.display(id: id) else {
+            return layout.displays.first?.fractionalScale ?? 1.0
+        }
+        return display.fractionalScale
+    }
+
+    func desktopBounds() -> (x: Double, y: Double, w: Double, h: Double) {
+        guard let bounds = server.layout.desktopBounds() else { return (0, 0, 0, 0) }
+        return (bounds.x, bounds.y, bounds.width, bounds.height)
+    }
+
+    func desktopWorkarea() -> (
+        x: Double, y: Double, w: Double, h: Double
+    ) {
+        let layout = server.layout
+        guard !layout.displays.isEmpty else {
+            return desktopBounds()
+        }
+        var minX = Double.greatestFiniteMagnitude
+        var minY = Double.greatestFiniteMagnitude
+        var maxX = -Double.greatestFiniteMagnitude
+        var maxY = -Double.greatestFiniteMagnitude
+        for display in layout.displays {
+            let frame = display.logicalRect
+            let zones =
+                windowManager.layerShellPolicy
+                .recalcZones(outputID: display.id)
+                ?? LayerExclusiveZones()
+            let x = frame.x + Double(zones.left)
+            let y = frame.y + Double(zones.top)
+            let right = frame.maxX - Double(zones.right)
+            let bottom = frame.maxY - Double(zones.bottom)
+            minX = min(minX, x)
+            minY = min(minY, y)
+            maxX = max(maxX, right)
+            maxY = max(maxY, bottom)
+        }
+        return (
+            minX, minY,
+            max(0, maxX - minX),
+            max(0, maxY - minY)
+        )
     }
 }

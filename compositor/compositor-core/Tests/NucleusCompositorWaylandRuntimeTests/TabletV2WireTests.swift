@@ -1,3 +1,4 @@
+@testable import NucleusCompositorInput
 import NucleusCompositorWindowScene
 import NucleusLayers
 import Testing

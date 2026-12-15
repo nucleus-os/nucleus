@@ -1,6 +1,6 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 6 are complete. Phase 7 is next.
+Status: active. Phases 1 through 6 are complete. Phase 7 is in progress.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
 Complete Phases 7 through 10 before
@@ -424,6 +424,13 @@ Preserve the existing
 
 ## Phase 7 — Isolate compositor policy and mechanisms
 
+In progress. [Compositor ownership](nucleus-runtime-architecture.md#compositor-ownership)
+now separates native input and Xwayland from Wayland dispatch. Policy
+and the scene compile without a renderer. Display planning issues a
+single-primary offer for one output generation. Collider enforces these
+boundaries without migration exceptions. Keep physical presentation
+acceptance open until the changed paths run on a dedicated seat.
+
 Separate these responsibilities within the existing process and executor
 assignments. Keep a single authoritative model for each surface, window,
 seat and output. A protocol resource, a managed window and a scene node
@@ -580,8 +587,8 @@ Compare clean and incremental builds, startup, loaded libraries, memory,
 interaction and frame costs against both the Phase 1 and Phase 2 baselines
 under matched conditions. Replay the affected release paths to catch
 small costs that accumulated across successive module splits.
-Resolve regressions before acceptance. Remove all temporary edge exceptions
-and close the Phase 1 findings with their behavior and reuse evidence.
+Resolve regressions before acceptance. Keep the graph free of edge
+exceptions and close the Phase 1 findings with behavior and reuse evidence.
 Update the architecture documents and hand the ownership map to desktop
 concurrency. Recheck every pending plan against the resulting paths and API.
 

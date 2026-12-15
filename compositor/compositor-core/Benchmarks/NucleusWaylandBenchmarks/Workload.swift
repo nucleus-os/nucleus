@@ -93,11 +93,11 @@ final class Server {
         self.router = router
         let server = NucleusCompositorServer()
         let model = RouterModel(server: server, windowManager: WindowManager(server: server))
-        compositor = WlCompositor(model: model)
+        compositor = WlCompositor(scheduling: SurfaceScheduling(model))
         compositor.register(in: router)
         transfer = PixelTransfer(compositor: compositor, width: width, height: height)
         compositor.sceneDelegate = transfer
-        seat = WlSeat(model: model, display: router.display)
+        seat = WlSeat(inputState: model, display: router.display)
         seat.updateCapabilities(pointer: true, keyboard: false, touch: false)
         seat.register(in: router)
         var mode = DisplayMode()

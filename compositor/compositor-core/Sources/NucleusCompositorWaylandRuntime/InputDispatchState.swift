@@ -1,3 +1,4 @@
+internal import NucleusCompositorInput
 import Glibc
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes

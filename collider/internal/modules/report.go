@@ -11,9 +11,8 @@ import (
 // compile or link input to its caller. A shared unit contributes a load
 // without granting access to any of its other members' interfaces.
 type Edge struct {
-	Name      string
-	Use       string
-	Migration *Migration `json:",omitempty"`
+	Name string
+	Use  string
 }
 
 type Node struct {
@@ -52,11 +51,6 @@ func node(g framework.Graph, p framework.Platform, m framework.Module) Node {
 		}
 		if edge.Use == "" {
 			edge.Use = "import"
-		}
-		for i, x := range migrations {
-			if m.Name == x.From && e.Name == x.To {
-				edge.Migration = &migrations[i]
-			}
 		}
 		n.Direct = append(n.Direct, edge)
 	}

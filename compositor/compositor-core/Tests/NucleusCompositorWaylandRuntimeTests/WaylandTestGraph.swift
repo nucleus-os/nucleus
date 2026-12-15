@@ -37,11 +37,11 @@ final class WaylandTestGraph {
     }
 
     func compositor() -> WlCompositor {
-        WlCompositor(model: model)
+        WlCompositor(scheduling: SurfaceScheduling(model))
     }
 
     func seat(display: WaylandDisplay) -> WlSeat {
-        WlSeat(model: model, display: display)
+        WlSeat(inputState: model, display: display)
     }
 
     func surface(

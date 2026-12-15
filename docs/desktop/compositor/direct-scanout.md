@@ -45,9 +45,13 @@ holds them and runs the pure evaluator during the render loop.
 
 [Scanout facts](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
 identify a fullscreen root without popups or subsurfaces. Visible layer
-surfaces, lock and toplevel motion can block promotion. The runtime joins
-these facts to output geometry and sends candidates to the presenter.
-It also refreshes surface DMA-BUF feedback.
+surfaces, lock and toplevel motion can block promotion.
+[Display planning](../../../compositor/compositor-core/Sources/NucleusCompositorDisplayPlanning/PrimaryPlane.swift)
+joins those facts to output geometry and the binding generation. A
+notification on another output cannot hide a local sampling dependency.
+The presenter discards stale offers for both scanout and variable refresh.
+Surface DMA-BUF feedback advertises an opportunity. Only a presentation
+outcome establishes which attachment reached the primary plane.
 
 [Eligibility](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmScanout.swift)
 requires coverage at rest, no remapping or alpha modifier, an opaque

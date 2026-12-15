@@ -3,7 +3,7 @@ internal import NucleusAppHostBundle
 import NucleusCompositorPolicy
 internal import NucleusCompositorRenderRuntime
 import NucleusCompositorRenderSession
-internal import NucleusCompositorRendererLinux
+internal import NucleusCompositorDisplayPlanning
 internal import NucleusCompositorServer  // private framework implementation
 import NucleusCompositorServerTypes
 import NucleusCompositorSignalC
@@ -804,57 +804,21 @@ final class CompositorRuntime {
     /// fullscreen surfaces each output may scan out directly.
     private func prepareScanout(_ backend: DRMOutputBackend) {
         let facts = desktop.wayland.scanoutFacts()
-        backend.setScanoutCandidates(scanoutCandidates(facts))
-        desktop.wayland.refreshDmabufScanoutCandidates(facts)
-
-    }
-
-    /// Build this frame's per-output direct-scanout candidates (M2) by combining the
-    /// live window-model facts (`WaylandRuntime.scanoutFacts`) with each output's
-    /// geometry from the display layout. An output with no fullscreen root gets a
-    /// candidate with a nil surface (the evaluator blocks it); the whole map is empty
-    /// until the router is activated.
-    private func scanoutCandidates(
-        _ facts: [UInt64: OutputScanoutFacts]
-    ) -> [UInt64: ScanoutCandidate] {
-        guard !facts.isEmpty else { return [:] }
-        var result: [UInt64: ScanoutCandidate] = [:]
+        let generations = backend.bindingGenerations
+        var offers: [UInt64: ScanoutCandidate] = [:]
         for display in desktop.server.layout.displays {
-            guard let f = facts[display.id] else { continue }
-            let logical = display.logicalRect
-            let pixels = display.pixelSize
-            let root = f.fullscreenRoot
-            let candidate = FullscreenCandidate(
-                outputLogicalX: logical.x, outputLogicalY: logical.y,
-                outputLogicalWidth: logical.width, outputLogicalHeight: logical.height,
-                outputWidth: pixels.width, outputHeight: pixels.height,
-                layoutX: root?.layoutX ?? 0, layoutY: root?.layoutY ?? 0,
-                layoutWidth: root?.layoutWidth ?? 0, layoutHeight: root?.layoutHeight ?? 0,
-                animatedX: root?.animatedX ?? 0, animatedY: root?.animatedY ?? 0)
-            let inputs = ScanoutInputs(
-                sessionLocked: f.sessionLocked,
-                notificationCount: 0,
-                hotkeyHasContent: f.hotkeyHasContent,
-                layerShellActiveOnOutput: f.layerShellActiveOnOutput,
-                toplevelAnimationActiveOnOutput: f.toplevelAnimationActiveOnOutput,
-                isShellOutput: f.isShellOutput)
-            let surface: ScanoutSurfaceInfo? = root.map { r in
-                ScanoutSurfaceInfo(
-                    remapsBuffer: r.remapsBuffer,
-                    declaredOpaque: r.declaredOpaque,
-                    hasAlphaModifier: r.hasAlphaModifier,
-                    currentWidth: r.currentWidth, currentHeight: r.currentHeight,
-                    dmabuf: r.dmabuf.map {
-                        ScanoutDmabufInfo(
-                            format: $0.format, modifier: $0.modifier,
-                            width: $0.width, height: $0.height)
-                    })
+            guard let generation = generations[display.id], let scene = facts[display.id] else {
+                continue
             }
-            result[display.id] = ScanoutCandidate(
-                inputs: inputs, candidate: candidate, surface: surface,
-                rootClientSurfaceID: root?.rootClientSurfaceID ?? 0)
+            let rect = display.logicalRect
+            let pixels = display.pixelSize
+            offers[display.id] = scene.primaryPlane(
+                generation: generation,
+                x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                pixelWidth: pixels.width, pixelHeight: pixels.height)
         }
-        return result
+        backend.setScanoutCandidates(offers)
+        desktop.wayland.refreshDmabufScanoutCandidates(facts)
     }
 
     private static func monotonicNowNs() -> UInt64 {

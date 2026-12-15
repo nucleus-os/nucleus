@@ -13,7 +13,7 @@ enum XwaylandRuntimeDirectoryError: Error, Equatable {
     case invalidChildDirectory
 }
 
-final class XwaylandRuntimeDirectory {
+package final class XwaylandRuntimeDirectory {
     let fileDescriptor: Int32
 
     private init(fileDescriptor: Int32) {
@@ -24,7 +24,7 @@ final class XwaylandRuntimeDirectory {
         _ = close(fileDescriptor)
     }
 
-    static func openFromEnvironment() throws -> XwaylandRuntimeDirectory {
+    package static func openFromEnvironment() throws -> XwaylandRuntimeDirectory {
         guard let value = unsafe getenv("XDG_RUNTIME_DIR") else {
             throw XwaylandRuntimeDirectoryError.missingPath
         }

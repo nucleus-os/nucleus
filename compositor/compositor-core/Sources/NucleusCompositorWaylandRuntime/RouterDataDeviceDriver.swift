@@ -14,17 +14,16 @@
 // live hit-testing and button path. Generated dispatch enters the main actor before
 // the manager invokes this typed policy seam.
 
-internal import NucleusCompositorServer
 import WaylandServer
 
 @MainActor
 final class RouterDataDeviceDriver {
     private let compositor: WlCompositor
-    private let server: NucleusCompositorServer
+    private let focus: () -> UInt64
 
-    init(compositor: WlCompositor, server: NucleusCompositorServer) {
+    init(compositor: WlCompositor, focus: @escaping () -> UInt64) {
         self.compositor = compositor
-        self.server = server
+        self.focus = focus
     }
 
     /// Whether `clientKey` owns the surface that currently holds keyboard focus.
@@ -32,7 +31,7 @@ final class RouterDataDeviceDriver {
     /// truth the seat driver mirrors into) to its WlSurface and compares the
     /// surface's connection identity against `clientKey`.
     private func clientIsFocused(_ clientKey: WaylandClientID) -> Bool {
-        let focused = server.seatFocus.keyboardSurfaceID
+        let focused = focus()
         guard focused != 0,
             let surface = compositor.surface(id: UInt32(truncatingIfNeeded: focused)),
             let focusedClientKey = surface.protocolResource?.clientID

@@ -21,11 +21,14 @@ import WaylandTestSupport
 struct ColorManagementTests {
     private let graph = WaylandTestGraph()
 
+    private let renderer = RenderServiceSpy()
+
     // MARK: - Wire helpers
 
     private typealias Globals = [(name: UInt32, interface: String, version: UInt32)]
 
     private func runtime() throws -> WaylandRouterRuntime {
+        graph.server.renderService = renderer
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         return try #require(graph.routerRuntime(author: author))
     }

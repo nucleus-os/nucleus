@@ -1,3 +1,4 @@
+import NucleusRendering
 import NucleusCompositorServer
 import NucleusRenderer
 import NucleusCompositorServerTypes

@@ -1,3 +1,5 @@
+import NucleusCompositorServerTypes
+import NucleusCompositorXwayland
 // Xwayland integration manager. Owns the X11 display sockets (XwaylandDisplay), the Xwayland
 // subprocess (XwaylandProcess), and the in-process window manager (XwaylandXWM).
 //
@@ -15,7 +17,9 @@ import WaylandServer
 
 @MainActor
 final class XwaylandHost {
-    private let graph: WaylandRouterRuntime
+    private let routerDisplay: WaylandDisplay
+    private let driver: any XwaylandWindowDriver
+    private let selection: any ClipboardSelection
     private let executablePath: String
     private let traceEnabled: Bool
     private let runtimeDirectory: XwaylandRuntimeDirectory
@@ -25,12 +29,15 @@ final class XwaylandHost {
     private var processActive = false
 
     init(
-        graph: WaylandRouterRuntime,
+        routerDisplay: WaylandDisplay, driver: any XwaylandWindowDriver,
+        selection: any ClipboardSelection,
         executablePath: String,
         traceEnabled: Bool,
         runtimeDirectory: XwaylandRuntimeDirectory
     ) {
-        self.graph = graph
+        self.routerDisplay = routerDisplay
+        self.driver = driver
+        self.selection = selection
         self.executablePath = executablePath
         self.traceEnabled = traceEnabled
         self.runtimeDirectory = runtimeDirectory
@@ -60,7 +67,12 @@ final class XwaylandHost {
     private func spawnServer(on d: XwaylandDisplay) {
         guard !processActive else { return }
         let p = XwaylandProcess(
-            display: graph.router.display,
+            connect: { [weak self, display = routerDisplay] fd in
+                guard let peer = display.createManagedClient(fd: WaylandOwnedFileDescriptor(fd))
+                else { return nil }
+                self?.client = peer
+                return { peer.destroy() }
+            },
             executablePath: executablePath,
             runtimeDirectory: runtimeDirectory,
             traceEnabled: traceEnabled)
@@ -107,7 +119,7 @@ final class XwaylandHost {
             log.warning("the X server exited before it was ready: no X11 support")
             serverEnded(ran: false)
         case .ready(let wmFd):
-            guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else {
+            guard let x = XwaylandXWM(wmFd: wmFd, driver: driver, dataDevice: selection) else {
                 log.warning(
                     "the X server is ready but its window manager could not connect:"
                         + " no X11 support")
@@ -135,7 +147,8 @@ final class XwaylandHost {
     }
 
     /// The Wayland client the X server connected as, while it runs.
-    var clientID: WaylandClientID? { process?.clientID }
+    private weak var client: WaylandManagedClient?
+    var clientID: WaylandClientID? { client?.identity }
 
     /// Re-publish DPI/desktop state after a fractional-scale or layout change.
     func updateScale() { xwm?.refreshDesktopState() }
@@ -165,7 +178,8 @@ extension WaylandRuntime {
             return false
         }
         let xwaylandHost = XwaylandHost(
-            graph: host.runtime,
+            routerDisplay: host.runtime.router.display, driver: host.runtime.xwaylandDriver,
+            selection: host.runtime.dataDevice,
             executablePath: executablePath,
             traceEnabled: traceEnabled,
             runtimeDirectory: runtimeDirectory)

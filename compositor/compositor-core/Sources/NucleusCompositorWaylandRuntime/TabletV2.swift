@@ -1,10 +1,11 @@
+internal import NucleusCompositorInput
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
 @MainActor
 @safe final class TabletManager: ZwpTabletManagerV2Requests {
-    let model: RouterModel
+    let inputState: any SeatInputState
     private let hitTester: RouterHitTester
     private let seat: WlSeat
     private var bindings = WeakObjectList<TabletSeatBinding>()
@@ -12,8 +13,8 @@ import WaylandServerDispatch
     private var pads: [TabletDeviceID: TabletPadDescriptor] = [:]
     private var tools: [TabletToolID: (TabletDeviceID, TabletToolDescriptor)] = [:]
 
-    init(model: RouterModel, hitTester: RouterHitTester, seat: WlSeat) {
-        self.model = model
+    init(hitTester: RouterHitTester, seat: WlSeat) {
+        self.inputState = seat.inputState
         self.hitTester = hitTester
         self.seat = seat
     }
@@ -570,9 +571,7 @@ import WaylandServerDispatch
             let manager
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self) else {
-            RenderBridge.requestCursorFrame(server: manager.model.server)
-            manager.model.pointerCursorSurface.clear()
-            manager.model.server.cursor.hide()
+            manager.inputState.hideCursor()
             return
         }
         guard surface?.clientID == resource.clientID else { return }
@@ -580,10 +579,7 @@ import WaylandServerDispatch
             request.postError(.role, message: "cursor surface already has an incompatible role")
             return
         }
-        manager.model.pointerCursorSurface.bind(
-            surfaceId: surfaceObject.objectId, hotspotX: hotspot_x, hotspotY: hotspot_y)
-        manager.model.pointerCursorSurface.applyCommittedImage(surfaceObject)
-        RenderBridge.requestCursorFrame(server: manager.model.server)
+        manager.inputState.showCursor(surfaceObject, hotspotX: hotspot_x, hotspotY: hotspot_y)
     }
 
     private func sendAxes(_ axes: TabletAxes) {

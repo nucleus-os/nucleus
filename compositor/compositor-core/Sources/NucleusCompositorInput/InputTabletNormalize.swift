@@ -128,22 +128,22 @@ package struct TabletAxes: Equatable {
     }
 }
 
-struct TabletPadGroupDescriptor: Equatable {
-    let index: UInt32
-    let modeCount: UInt32
-    let buttons: [UInt32]
-    let rings: [UInt32]
-    let strips: [UInt32]
-    let dials: [UInt32]
+package struct TabletPadGroupDescriptor: Equatable {
+    package let index: UInt32
+    package let modeCount: UInt32
+    package let buttons: [UInt32]
+    package let rings: [UInt32]
+    package let strips: [UInt32]
+    package let dials: [UInt32]
 }
 
-struct TabletPadDescriptor: Equatable {
-    let device: TabletDeviceDescriptor
-    let buttonCount: UInt32
-    let ringCount: UInt32
-    let stripCount: UInt32
-    let dialCount: UInt32
-    let groups: [TabletPadGroupDescriptor]
+package struct TabletPadDescriptor: Equatable {
+    package let device: TabletDeviceDescriptor
+    package let buttonCount: UInt32
+    package let ringCount: UInt32
+    package let stripCount: UInt32
+    package let dialCount: UInt32
+    package let groups: [TabletPadGroupDescriptor]
 }
 
 package enum TabletPadControlSource: Equatable {
@@ -268,7 +268,14 @@ package enum NormalizedTabletEvent: Equatable {
         mode: UInt32)
 }
 
-struct TabletCoordinateSpace {
+package struct TabletCoordinateSpace {
+    package init(x: Double, y: Double, width: UInt32, height: UInt32) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
     let x: Double
     let y: Double
     let width: UInt32

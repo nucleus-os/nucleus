@@ -1,3 +1,4 @@
+package import NucleusRendering
 internal import NucleusDmaBufLayout
 package import NucleusGraphics
 internal import NucleusFramePlanning
@@ -83,6 +84,8 @@ extension CompositorRenderer: CompositorRenderService {
         guard id != 0 else { return }
         releaseSurfaceTexture(clientSurfaceID: UInt64(id))
     }
+
+    package func canConvert(_ space: SurfaceColorSpace) -> Bool { space.isConvertible }
 
     package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
         guard id != 0 else { return true }

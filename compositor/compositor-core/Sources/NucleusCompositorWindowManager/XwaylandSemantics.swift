@@ -63,7 +63,9 @@ extension WindowManager {
     }
 
     package func xwaylandHandleStateRequest(_ request: XwaylandStateRequest) -> XwaylandStatePlan {
-        guard let role = xwaylandRole(windowID: request.windowID),
+        guard request.action <= 2, !request.states.isEmpty,
+            allowsWindowRequest(request.windowID, from: .xwayland),
+            let role = xwaylandRole(windowID: request.windowID),
             let window = server.window(id: request.windowID)
         else { return XwaylandStatePlan() }
 
@@ -80,7 +82,8 @@ extension WindowManager {
             }
         }
 
-        if let fullscreen = target(.fullscreen) {
+        let fullscreenTarget = target(.fullscreen)
+        if let fullscreen = fullscreenTarget {
             requestConfigure = true
             window.requestedFullscreen = fullscreen
             if fullscreen {
@@ -97,7 +100,9 @@ extension WindowManager {
         let maximizedTarget = target(.maximizedVert) ?? target(.maximizedHorz)
         if let maximized = maximizedTarget {
             requestConfigure = true
-            window.requestedMaximized = maximized && !window.requestedFullscreen
+            requestMaximize(
+                windowID: request.windowID, requested: maximized && fullscreenTarget != true,
+                from: .xwayland)
             if window.requestedMaximized {
                 state.insert(.maximizedVert)
                 state.insert(.maximizedHorz)

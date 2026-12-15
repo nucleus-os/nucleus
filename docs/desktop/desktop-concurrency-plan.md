@@ -64,7 +64,7 @@ scheduling effects. A framework boundary alone never requires a new queue.
 Trace one pointer movement, keyboard press, surface commit, output change,
 frame copy, lock and shutdown from readiness through final disposal. Map
 the current owners in [CompositorRuntime](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/CompositorRuntime.swift),
-[InputHost](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/InputHost.swift),
+[InputHost](../../compositor/compositor-core/Sources/NucleusCompositorInput/InputHost.swift),
 [DisplayFrameDemand](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/DisplayFrameDemand.swift)
 and the application and shell loops. Include native callbacks, hidden waits
 in destructors and every operation still triggered only by a main-loop turn.

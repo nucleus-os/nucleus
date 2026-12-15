@@ -1,3 +1,4 @@
+internal import NucleusCompositorInput
 // InputClientPolicy — focused-client keyboard policy. Global session shortcuts run earlier in
 // the shortcut tap; this layer owns only the client-facing translation that happens
 // after a shortcut is allowed through: macOS-shaped Command chords become Linux
@@ -8,7 +9,6 @@
 // decision is owned by WindowManager (it keys on window identity).
 
 import Glibc
-internal import NucleusCompositorWindowManager
 import NucleusDiagnostics
 
 enum ClientKeyPolicy {
@@ -18,15 +18,15 @@ enum ClientKeyPolicy {
 
 @MainActor
 final class InputClientPolicy {
-    private let graph: WaylandRouterRuntime
+    private let nativeCommand: (UInt32) -> Bool
     private let seatDelivery: SeatDelivery
     /// Bitset of evdev keycodes < 128 whose press we translated, so the matching
     /// release is translated identically.
     private var translatedKeysLow: UInt128 = 0
     private var logCount: UInt32 = 0
 
-    init(graph: WaylandRouterRuntime, seatDelivery: SeatDelivery) {
-        self.graph = graph
+    init(seatDelivery: SeatDelivery, nativeCommand: @escaping (UInt32) -> Bool) {
+        self.nativeCommand = nativeCommand
         self.seatDelivery = seatDelivery
     }
 
@@ -36,11 +36,7 @@ final class InputClientPolicy {
     /// windows (shell layers, matched app identities) get raw chords; everyone else
     /// gets Command→Control translation.
     func policy(forSurfaceID surfaceID: UInt64) -> ClientKeyPolicy {
-        let windowDriver = graph.windowDriver
-        let windowID = windowDriver.windowId(forSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
-        if windowID == 0 { return .nativeCommand }
-        return graph.model.windowManager.nativeCommandPolicy(windowID: windowID)
-            ? .nativeCommand : .commandToControl
+        nativeCommand(UInt32(truncatingIfNeeded: surfaceID)) ? .nativeCommand : .commandToControl
     }
 
     /// Handle a focused-client key under the Command→Control policy. Returns true

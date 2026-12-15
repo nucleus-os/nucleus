@@ -8,17 +8,17 @@
 
 import Glibc
 import NucleusCompositorInputC
-import NucleusLinuxPrimitives
+package import NucleusLinuxPrimitives
 
 /// CGEventFlags-shaped modifier bit positions: the raw `UInt64` the event records
 /// and dispatch policy read.
-enum EventFlagBit {
-    static let alphaShift: UInt64 = 1 << 16
-    static let shift: UInt64 = 1 << 17
-    static let control: UInt64 = 1 << 18
-    static let alternate: UInt64 = 1 << 19
-    static let command: UInt64 = 1 << 20
-    static let numericPad: UInt64 = 1 << 21
+package enum EventFlagBit {
+    package static let alphaShift: UInt64 = 1 << 16
+    package static let shift: UInt64 = 1 << 17
+    package static let control: UInt64 = 1 << 18
+    package static let alternate: UInt64 = 1 << 19
+    package static let command: UInt64 = 1 << 20
+    package static let numericPad: UInt64 = 1 << 21
 }
 
 /// The five xkbcommon rule fields.
@@ -26,7 +26,7 @@ enum EventFlagBit {
 /// Each is independently optional: an empty field becomes NULL so xkbcommon
 /// resolves that one from its own defaults, rather than forcing a user who wants
 /// a layout to also name a model and a rule set.
-struct XkbRules: Equatable, Sendable {
+package struct XkbRules: Equatable, Sendable {
     var rules = ""
     var model = ""
     var layout = ""
@@ -72,11 +72,11 @@ private func withOptionalCString<R>(
 }
 
 @MainActor
-@safe final class XkbKeyboard {
+@safe package final class XkbKeyboard {
     /// XKB keycodes are evdev keycodes plus 8. Named rather than spelled `+ 8`
     /// at each call site, because getting it wrong silently yields the wrong
     /// character rather than an error.
-    static let evdevKeycodeOffset: UInt32 = 8
+    package static let evdevKeycodeOffset: UInt32 = 8
 
     private let context: OpaquePointer
     private var keymap: OpaquePointer
@@ -108,7 +108,7 @@ private func withOptionalCString<R>(
         self.init(rules: XkbRules())
     }
 
-    init?(rules: XkbRules) {
+    package init?(rules: XkbRules) {
         guard let ctx = unsafe xkb_context_new(XKB_CONTEXT_NO_FLAGS) else { return nil }
         guard
             let km = unsafe rules.withNativeNames({ names in
@@ -156,21 +156,21 @@ private func withOptionalCString<R>(
             bytes: bytes)
     }
 
-    var keymapSize: UInt32 {
+    package var keymapSize: UInt32 {
         guard let size = keymapFile?.size,
             let result = UInt32(exactly: size)
         else { return 0 }
         return result
     }
 
-    func duplicateKeymapDescriptor() -> LinuxOwnedFileDescriptor? {
+    package func duplicateKeymapDescriptor() -> LinuxOwnedFileDescriptor? {
         keymapFile?.duplicateDescriptor()
     }
 
     /// Adopt the XKB_V1 map supplied by a trusted virtual keyboard. A Wayland
     /// client receives this exact map from the seat after installation, so key
     /// codes and modifier masks cannot diverge across the injection boundary.
-    func installKeymap(descriptor: Int32, size: UInt32) -> Bool {
+    package func installKeymap(descriptor: Int32, size: UInt32) -> Bool {
         let maximumKeymapSize = 16 * 1024 * 1024
         guard descriptor >= 0, size > 0, size <= maximumKeymapSize else { return false }
         var bytes = [UInt8](repeating: 0, count: Int(size))
@@ -220,7 +220,7 @@ private func withOptionalCString<R>(
     /// Apply a physical key transition. `seatKeyCount` (libinput's per-seat count
     /// after the event) gates xkb updates to genuine first-press/last-release
     /// transitions so a key held on two devices does not double-toggle.
-    func updateKey(evdevKeycode: UInt32, pressed: Bool, seatKeyCount: UInt32?) {
+    package func updateKey(evdevKeycode: UInt32, pressed: Bool, seatKeyCount: UInt32?) {
         if let count = seatKeyCount {
             if pressed && count != 1 { return }
             if !pressed && count != 0 { return }
@@ -234,16 +234,16 @@ private func withOptionalCString<R>(
             state, evdevKeycode + Self.evdevKeycodeOffset, pressed ? XKB_KEY_DOWN : XKB_KEY_UP)
     }
 
-    func updateMask(depressed: UInt32, latched: UInt32, locked: UInt32, group: UInt32) {
+    package func updateMask(depressed: UInt32, latched: UInt32, locked: UInt32, group: UInt32) {
         _ = unsafe xkb_state_update_mask(
             state, depressed, latched, locked, 0, 0, group)
     }
 
-    func resetPressedKeys() { pressedKeysLow = 0 }
+    package func resetPressedKeys() { pressedKeysLow = 0 }
 
     /// The evdev keycodes currently held down (codes < 128, from the press bitmask),
     /// for wl_keyboard.enter's key array.
-    func pressedEvdevKeys() -> [UInt32] {
+    package func pressedEvdevKeys() -> [UInt32] {
         var out: [UInt32] = []
         var bits = pressedKeysLow
         while bits != 0 {
@@ -257,7 +257,7 @@ private func withOptionalCString<R>(
 
     /// The CGEventFlags-shaped modifier mask reflecting the current xkb logical
     /// state — what every event record carries in its `flags` field.
-    func flagsRaw() -> UInt64 {
+    package func flagsRaw() -> UInt64 {
         var raw: UInt64 = 0
         if modActive(Self.modCaps, locked: true) { raw |= EventFlagBit.alphaShift }
         if modActive(Self.modShift, locked: false) { raw |= EventFlagBit.shift }
@@ -270,7 +270,7 @@ private func withOptionalCString<R>(
 
     /// Modifier mask derived purely from the physically-held modifier keys, used to
     /// cross-check the logical state in diagnostics.
-    func physicalFlagsRaw() -> UInt64 {
+    package func physicalFlagsRaw() -> UInt64 {
         var raw: UInt64 = 0
         if isPressed(42) || isPressed(54) { raw |= EventFlagBit.shift }
         if isPressed(29) || isPressed(97) { raw |= EventFlagBit.control }
@@ -279,14 +279,14 @@ private func withOptionalCString<R>(
         return raw
     }
 
-    struct SerializedModifiers {
-        var depressed: UInt32 = 0
-        var latched: UInt32 = 0
-        var locked: UInt32 = 0
-        var group: UInt32 = 0
+    package struct SerializedModifiers {
+        package var depressed: UInt32 = 0
+        package var latched: UInt32 = 0
+        package var locked: UInt32 = 0
+        package var group: UInt32 = 0
     }
 
-    func serializedModifiers() -> SerializedModifiers {
+    package func serializedModifiers() -> SerializedModifiers {
         unsafe SerializedModifiers(
             depressed: xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED),
             latched: xkb_state_serialize_mods(state, XKB_STATE_MODS_LATCHED),
@@ -294,14 +294,14 @@ private func withOptionalCString<R>(
             group: xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_DEPRESSED))
     }
 
-    struct ModifierMasks {
-        var shift: UInt32 = 0
-        var control: UInt32 = 0
-        var alternate: UInt32 = 0
-        var command: UInt32 = 0
+    package struct ModifierMasks {
+        package var shift: UInt32 = 0
+        package var control: UInt32 = 0
+        package var alternate: UInt32 = 0
+        package var command: UInt32 = 0
     }
 
-    func modifierMasks() -> ModifierMasks {
+    package func modifierMasks() -> ModifierMasks {
         ModifierMasks(
             shift: modMask(Self.modShift),
             control: modMask(Self.modCtrl),
@@ -309,7 +309,7 @@ private func withOptionalCString<R>(
             command: modMask(Self.modLogo))
     }
 
-    func keyGetOneSym(xkbKeycode: UInt32) -> UInt32 {
+    package func keyGetOneSym(xkbKeycode: UInt32) -> UInt32 {
         unsafe xkb_state_key_get_one_sym(state, xkbKeycode)
     }
 
@@ -320,7 +320,7 @@ private func withOptionalCString<R>(
     /// it: the same physical key yields different text under a different
     /// layout, and dead-key sequences produce text on a *later* press than the
     /// one that started them.
-    func keyGetText(xkbKeycode: UInt32) -> String? {
+    package func keyGetText(xkbKeycode: UInt32) -> String? {
         // Ask for the size first; xkb writes a NUL-terminated string and
         // returns the length excluding it.
         let needed = unsafe xkb_state_key_get_utf8(

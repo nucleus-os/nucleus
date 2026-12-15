@@ -89,13 +89,13 @@ final class ExtImageCopyCaptureManager: ExtImageCopyCaptureManagerV1Requests,
         (0x3432_5258, .xrgb8888), (0x3432_5241, .argb8888),
     ]
 
-    let server: NucleusCompositorServer
+    let server: any CaptureSources
     weak var capture: RouterRenderDriver?
     /// The layers a capture of a window draws, nil while it has none.
     var windowLayers: (UInt64) -> WindowCaptureLayers? = { _ in nil }
     private var sessions: [WeakImageCopyCaptureSession] = []
 
-    init(server: NucleusCompositorServer) {
+    init(server: any CaptureSources) {
         self.server = server
     }
 
@@ -166,7 +166,7 @@ final class ExtImageCopyCaptureManager: ExtImageCopyCaptureManagerV1Requests,
     func constraints(of source: ImageCaptureSource) -> ImageCaptureConstraints? {
         switch source {
         case .output(let id):
-            guard let params = RenderBridge.screencopyParams(server: server, outputId: id)
+            guard let params = server.captureParameters(outputID: id)
             else { return nil }
             return ImageCaptureConstraints(width: params.width, height: params.height)
         case .toplevel(let id):
@@ -180,7 +180,7 @@ final class ExtImageCopyCaptureManager: ExtImageCopyCaptureManagerV1Requests,
     /// The DMA-BUF layouts a capture renders into: each capture format with
     /// the modifiers the renderer imports it with.
     func dmabufFormats() -> [(format: UInt32, modifiers: [UInt64])] {
-        let importable = server.renderService?.dmabufFormats() ?? []
+        let importable = server.captureFormats
         return Self.formats.map { format in
             var modifiers = importable.filter { $0.format == format.drm }.map(\.modifier)
             if !modifiers.contains(0) { modifiers.insert(0, at: 0) }
@@ -188,7 +188,7 @@ final class ExtImageCopyCaptureManager: ExtImageCopyCaptureManagerV1Requests,
         }
     }
 
-    var mainDevice: UInt64 { server.renderService?.dmabufMainDevice ?? 0 }
+    var mainDevice: UInt64 { server.captureDevice }
 
     /// `outputID` changed mode or scale: its sessions take new buffers.
     func outputChanged(_ outputID: UInt64) {

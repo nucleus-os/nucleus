@@ -1,3 +1,4 @@
+@testable import NucleusCompositorXwayland
 import Foundation
 import Glibc
 import NucleusCompositorServer

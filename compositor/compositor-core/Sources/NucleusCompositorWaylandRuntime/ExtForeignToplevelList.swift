@@ -11,12 +11,12 @@ import WaylandServerDispatch
 /// The list's global, shared by every client's projection.
 @MainActor
 final class ExtForeignToplevelList {
-    fileprivate let server: NucleusCompositorServer
+    fileprivate let server: any ToplevelInventory
     /// Distinguishes this compositor's windows from any earlier one's, whose
     /// window IDs start over.
     private let epoch = UInt64.random(in: 1...UInt64.max)
 
-    init(server: NucleusCompositorServer) {
+    init(server: any ToplevelInventory) {
         self.server = server
     }
 
@@ -70,13 +70,10 @@ final class ExtForeignToplevelList {
 
     /// The windows a taskbar lists: mapped application toplevels, not the
     /// shell's own layer surfaces.
-    private func qualifies(_ window: Window) -> Bool {
-        window.mapped && window.isManagedAppWindow() && window.layerHost == nil
-    }
 
     private func reconcile(_ windowID: UInt64) {
-        guard resource.isLive, let window = list.server.window(id: windowID) else { return }
-        guard qualifies(window) else { return close(windowID) }
+        guard resource.isLive else { return }
+        guard let window = list.server.listedWindow(id: windowID) else { return close(windowID) }
         let handle: ExtForeignToplevelListHandle
         if let listed = handles.value(forKey: windowID) {
             handle = listed

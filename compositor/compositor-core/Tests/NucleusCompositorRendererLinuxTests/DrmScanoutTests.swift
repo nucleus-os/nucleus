@@ -1,3 +1,4 @@
+import NucleusCompositorDisplayPlanning
 import Testing
 
 @testable import NucleusCompositorRendererLinux
@@ -31,31 +32,31 @@ import Testing
     }
 
     @Test func blockReasonGate() {
-        #expect(scanoutBlockReason(ScanoutInputs()) == nil, "gate-unblocked")
+        #expect(scanoutBlockReason(OutputScanoutFacts()) == nil, "gate-unblocked")
         // Ordering: lock wins over everything.
-        var locked = ScanoutInputs()
+        var locked = OutputScanoutFacts()
         locked.sessionLocked = true
         locked.layerShellActiveOnOutput = true
         #expect(scanoutBlockReason(locked) == .sessionLocked, "gate-lock-first")
         // Notifications only block the shell output.
-        var notif = ScanoutInputs()
+        var notif = OutputScanoutFacts()
         notif.notificationCount = 1
         #expect(scanoutBlockReason(notif) == nil, "gate-notif-non-shell")
         notif.isShellOutput = true
         #expect(scanoutBlockReason(notif) == .nativeOverlay, "gate-notif-shell")
         // Hotkey content, shell output → native overlay.
-        var hotkey = ScanoutInputs()
+        var hotkey = OutputScanoutFacts()
         hotkey.hotkeyHasContent = true
         hotkey.isShellOutput = true
         #expect(scanoutBlockReason(hotkey) == .nativeOverlay, "gate-hotkey-shell")
         // Layer-shell and animation block any output.
-        var layer = ScanoutInputs()
+        var layer = OutputScanoutFacts()
         layer.layerShellActiveOnOutput = true
         #expect(scanoutBlockReason(layer) == .layerShell, "gate-layer-shell")
-        var anim = ScanoutInputs()
+        var anim = OutputScanoutFacts()
         anim.toplevelAnimationActiveOnOutput = true
         #expect(
-            scanoutBlockReason(anim) == .toplevelAnimation && scanoutBlocked(anim), "gate-animation"
+            scanoutBlockReason(anim) == .toplevelAnimation, "gate-animation"
         )
     }
 

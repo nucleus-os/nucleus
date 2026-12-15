@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorXwayland
 
 @Suite struct XwaylandSettingsTests {
     struct Setting: Equatable {

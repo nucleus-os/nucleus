@@ -1,3 +1,4 @@
+package import NucleusCompositorDisplayPlanning
 internal import NucleusDmaBufLayout
 package import NucleusGraphics
 package import NucleusRendering
@@ -78,10 +79,17 @@ extension DRMScanoutPresenter {
             }
     }
 
+    private func currentCandidate(_ outputID: UInt64) -> ScanoutCandidate? {
+        guard let binding = bindings[outputID], let offer = scanoutCandidates[outputID],
+            offer.matches(generation: binding.generation)
+        else { return nil }
+        return offer
+    }
+
     func evaluateScanout(
         _ outputID: UInt64
     ) -> ScanoutEligibility? {
-        guard let candidate = scanoutCandidates[outputID],
+        guard let candidate = currentCandidate(outputID),
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
         // A buffer goes to the screen as it is in the space the output shows
@@ -400,7 +408,7 @@ extension DRMScanoutPresenter {
         // A converted fullscreen client composes through the final pass, and
         // the display still follows its cadence.
         let vrr = binding.drm.requestedVrr(
-            clientFillsOutput: scanoutCandidates[outputID]?.clientFillsOutput ?? false)
+            clientFillsOutput: currentCandidate(outputID)?.clientFillsOutput ?? false)
         let planeColor = compositionPlaneColors.removeValue(forKey: outputID)
         let result = binding.drm.commitScanout(
             retaining: frame.reservation,

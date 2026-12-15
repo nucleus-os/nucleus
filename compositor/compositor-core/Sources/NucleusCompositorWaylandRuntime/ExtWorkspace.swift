@@ -23,11 +23,11 @@ import WaylandServerDispatch
 @MainActor
 final class ExtWorkspaceManager {
     private let compositor: WlCompositor
-    fileprivate let server: NucleusCompositorServer
+    fileprivate let projection: WorkspaceProjection
 
-    init(compositor: WlCompositor, server: NucleusCompositorServer) {
+    init(compositor: WlCompositor, projection: WorkspaceProjection) {
         self.compositor = compositor
-        self.server = server
+        self.projection = projection
     }
 
     fileprivate func outputResource(
@@ -57,12 +57,7 @@ final class ExtWorkspaceManager {
     private var groups = WeakObjectMap<DisplayID, ExtWorkspaceGroup>()
     private var workspaces = WeakObjectMap<SpaceID, ExtWorkspaceHandle>()
 
-    fileprivate enum PendingRequest {
-        case activate(space: SpaceID, output: DisplayID)
-        case createWorkspace(output: DisplayID)
-        case remove(space: SpaceID)
-    }
-    private var pending: [PendingRequest] = []
+    private var pending: [WorkspaceRequest] = []
     private var finished = false
 
     init(
@@ -73,9 +68,9 @@ final class ExtWorkspaceManager {
         self.manager = manager
         version = resource.version ?? 1
     }
-    func start() { manager.server.addObserver(self) }
+    func start() { manager.projection.addObserver(self) }
 
-    private var spaces: Spaces { manager.server.spaces }
+    private var spaces: WorkspaceProjection { manager.projection }
 
     private func group(_ outputID: DisplayID) -> ExtWorkspaceGroup? {
         groups.value(forKey: outputID)
@@ -104,7 +99,7 @@ final class ExtWorkspaceManager {
 
     private func reconcileWorkspace(_ spaceID: SpaceID) -> Bool {
         guard resource.isLive,
-            let space = spaces.spaces.first(where: { $0.id == spaceID })
+            let space = spaces.space(spaceID)
         else {
             return dropWorkspace(spaceID)
         }
@@ -238,34 +233,14 @@ final class ExtWorkspaceManager {
     private func applyPending() {
         let requests = pending
         pending.removeAll(keepingCapacity: true)
-        let spaces = manager.server.spaces
-        for request in requests {
-            switch request {
-            case .activate(let space, let output):
-                if spaces.setActiveSpace(space, forDisplay: output) {
-                    RenderBridge.requestFrame(server: manager.server, outputId: output)
-                }
-            case .createWorkspace(let output):
-                if spaces.appendWorkspace(onOutput: output) != 0 {
-                    RenderBridge.requestFrame(server: manager.server, outputId: output)
-                }
-            case .remove(let space):
-                let output =
-                    spaces.spaces.first {
-                        $0.id == space
-                    }?.outputID ?? 0
-                if spaces.removeSpace(space) {
-                    RenderBridge.requestFrame(server: manager.server, outputId: output)
-                }
-            }
-        }
+        manager.projection.apply(requests)
     }
 
     fileprivate func commitRequests() { applyPending() }
     fileprivate func stopProjection() {
         finished = true
         pending.removeAll()
-        manager.server.removeObserver(self)
+        manager.projection.removeObserver(self)
         resource.sendFinished()
     }
 

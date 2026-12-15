@@ -1,3 +1,4 @@
+import NucleusCompositorInput
 #if os(Linux)
 import Glibc
 import NucleusCompositorRenderRuntime

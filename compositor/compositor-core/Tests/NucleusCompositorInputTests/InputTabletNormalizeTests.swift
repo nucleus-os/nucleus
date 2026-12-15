@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorInput
 
 private let tabletDevice = TabletDeviceID(rawValue: 101)
 private let tabletTool = TabletToolDescriptor(

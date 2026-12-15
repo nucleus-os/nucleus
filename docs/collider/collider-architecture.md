@@ -217,7 +217,7 @@ edge path and supplies the SDK, editor, development runtime, tests and
 packaging. `collider graph MODULE [DEPENDENCY] --platform linux` explains
 a shortest path and lists affected roots. Select `macos` or `android` for
 the other targets. `--json` includes the closure, direct edges, owner
-paths, public surface, native modules, link units and migration reasons.
+paths, public surface, native modules and link units.
 Use `collider plan` and `collider explain` for action inputs and actual
 reuse. Declared test reach alone says nothing about execution.
 
@@ -227,9 +227,11 @@ values and controls cannot select a graphics backend. A binding cannot
 import its client. The compositor cannot acquire the application host or
 Wayland client through another owner. Keep test helpers out of production.
 The shared GPU mechanisms, public GPU product and desktop renderer remain
-independently usable. Each temporary mixed responsibility names its exact
-edge, reason and [system phase](../architecture/nucleus-system-architecture-plan.md).
-Removing that edge requires deleting its exception.
+independently usable. No edge bypasses the domain rules. The Wayland
+adapter imports normalized input and the Xwayland adapter. Only those
+owners reach the native input and XCB bindings. Compositor policy cannot
+import either adapter or a drawing backend. Display planning uses model
+values, and the Linux display backend cannot import window policy.
 
 Native hosts drive lifecycle and call their platform presentation module.
 Only the presenter reaches the drawing backend and its native device API

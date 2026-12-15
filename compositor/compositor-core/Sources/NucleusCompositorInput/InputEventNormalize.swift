@@ -8,19 +8,31 @@
 // future tap/filter points run (mirroring the central dispatcher's contract).
 
 import NucleusCompositorInputC
-import NucleusCompositorServerTypes
+package import NucleusCompositorServerTypes
 
 /// The stream state a translation reads: the central cursor/flags plus the button
 /// state that decides whether motion is a move or a drag.
-struct InputStreamSnapshot {
-    var cursorX: Double = 0
-    var cursorY: Double = 0
+package struct InputStreamSnapshot {
+    package init(
+        cursorX: Double = 0, cursorY: Double = 0, flags: UInt64 = 0,
+        leftDown: Bool = false, rightDown: Bool = false, otherCount: UInt8 = 0
+    ) {
+        self.cursorX = cursorX
+        self.cursorY = cursorY
+        self.flags = flags
+        self.leftDown = leftDown
+        self.rightDown = rightDown
+        self.otherCount = otherCount
+    }
+
+    package var cursorX: Double = 0
+    package var cursorY: Double = 0
     var flags: UInt64 = 0
     var leftDown: Bool = false
     var rightDown: Bool = false
     var otherCount: UInt8 = 0
 
-    var dragKind: WireEventKind {
+    package var dragKind: WireEventKind {
         if leftDown { return .leftMouseDragged }
         if rightDown { return .rightMouseDragged }
         if otherCount > 0 { return .otherMouseDragged }
@@ -35,7 +47,14 @@ struct NormalizedEventBatch {
     var needsPointerFrame: Bool = false
 }
 
-struct TouchCoordinateSpace {
+package struct TouchCoordinateSpace {
+    package init(x: Double, y: Double, width: UInt32, height: UInt32) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
     var x: Double
     var y: Double
     var width: UInt32

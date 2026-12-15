@@ -262,7 +262,7 @@ owns duplication and close. A failed duplication creates no owner.
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
   - a `RenderSnapshot` retains the render service that releases it.
-  - a [client upload](../../core/swift/Sources/NucleusRenderer/render/ClientUpload.swift)
+  - a [client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
     retains its lease, the Swift server's charged snapshot, until the
     transfer that reads its staging completes. Wayland translates the
     wire format to premultiplied BGRA or opaque BGRX. Uploads and raw
@@ -309,6 +309,35 @@ owns duplication and close. A failed duplication creates no owner.
   mid-selection, mid-lock, and with Xwayland running, and the compositor
   runtime after a failed bring-up and mid-frame. They run under the address
   and undefined-behavior sanitizers and the Vulkan validation layer.
+
+## Compositor ownership
+
+The compositor keeps its model, protocol dispatch and display coordination
+on the main actor. A protocol resource can disappear before a window or
+its last presented image. A window ID identifies one managed lifetime.
+Transactions match the window and its configure serial or X11 content size.
+Destroying a window cancels its waiting transaction.
+
+- `NucleusCompositorInput` owns libseat, libinput, device settings and XKB.
+  It drains native events in order and passes normalized values to the
+  router. Seat transitions invalidate input serials, cancel gestures and
+  reset focus before subsequent device events.
+- `NucleusCompositorXwayland` owns the X server process, XCB, X11
+  properties, selection transfers and the X window manager. The Wayland
+  adapter consumes the server socket and ties its managed client to that
+  process. A committed role supplies a [ticket](../../compositor/compositor-core/Sources/NucleusCompositorXwayland/SurfacePairings.swift).
+  Losing either side retires the match, including an unpaired ticket.
+- `NucleusCompositorWindowManager` checks request origin, role and mapping.
+  An application can request maximization before mapping. Desktop actions
+  require a live managed window and an unlocked session. Seat focus drives
+  X11 keyboard focus. Protocol replies and configure ordering stay with the
+  peer adapter.
+- The [surface scheduler](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceScheduling.swift)
+  exposes timing, placement, readiness and transaction queries. Desktop
+  protocol objects read [projections](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/DesktopProjections.swift)
+  and submit requests by identity. Cursor images and upload descriptors
+  live in `NucleusRendering`. The active render service checks client color
+  conversion support.
 
 ## Rendering and presentation
 

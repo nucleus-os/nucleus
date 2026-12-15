@@ -1,3 +1,4 @@
+package import NucleusCompositorDisplayPlanning
 import Glibc
 package import NucleusRendering
 package import NucleusCompositorRendererLinux
@@ -5,7 +6,7 @@ package import NucleusCompositorServer
 internal import NucleusLayers
 import NucleusRenderHost
 package import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderer
 import Tracy
 
 // The DRM output backend: brings up the Swift render path over a DRM master fd,
@@ -440,9 +441,8 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.renderer.setLockComposition(perOutput)
     }
 
-    /// Push this frame's per-output direct-scanout candidates, built by the
-    /// composition root from the live window model. The backend evaluates each against
-    /// its cached primary-plane formats and promotes eligible buffers during presentation.
+    package var bindingGenerations: [UInt64: UInt64] { presenter?.bindingGenerations ?? [:] }
+
     package func setScanoutCandidates(_ perOutput: [UInt64: ScanoutCandidate]) {
         presenter?.setScanoutCandidates(perOutput)
     }

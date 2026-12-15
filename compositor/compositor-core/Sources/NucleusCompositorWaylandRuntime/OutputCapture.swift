@@ -1,3 +1,4 @@
+internal import NucleusRendering
 // Output captures into client buffers: the one path wlr-screencopy and
 // ext-image-copy-capture copy an output's frames through. A capture copies
 // the output's next frame, or the next that changes what it shows, into a
@@ -5,7 +6,6 @@
 // changed since the frame the consumer copied before.
 
 import NucleusCompositorServer
-import NucleusRenderer
 import NucleusLinuxPrimitives
 import WaylandServer
 import WaylandServerDispatch

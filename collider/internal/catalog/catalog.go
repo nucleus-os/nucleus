@@ -255,7 +255,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "linux-accessibility-wire", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
 	{sanitizer: "address", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
-	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorWaylandRuntimeTests", suite: "SeatSessionOwnershipTests"},
+	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorInputTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "NucleusCompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "NucleusWindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
 	{sanitizer: "undefined", name: "core-boundaries", product: "NucleusRendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},

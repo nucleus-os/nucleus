@@ -1,3 +1,4 @@
+package import NucleusRendering
 // Frame copies: an output's next presented frame copied, in that frame's own
 // GPU submission, into a destination a consumer gave. A composited frame
 // draws its copies after composing, in the recording that composes it; a

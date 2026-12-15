@@ -1,3 +1,4 @@
+internal import NucleusRendering
 internal import NucleusRenderer
 
 /// Exactly one image path per output. The display retains its previous

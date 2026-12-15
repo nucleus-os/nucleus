@@ -1,3 +1,4 @@
+internal import NucleusRendering
 @testable import NucleusFramePlanning
 import Foundation
 import Glibc

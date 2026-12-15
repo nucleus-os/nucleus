@@ -1,3 +1,4 @@
+internal import NucleusCompositorInput
 // The compositor model the router graph drives, and the composition root that
 // owns the graph and the subsystems built on it.
 //
@@ -19,7 +20,7 @@ import WaylandServer
 /// model, the window manager, and the router's own shared state. It retains
 /// nothing that is built on it.
 @MainActor
-final class RouterModel {
+final class RouterModel: SeatInputState {
     let server: NucleusCompositorServer
     let windowManager: WindowManager
     let diagnostics: WaylandRuntimeDiagnostics
@@ -148,5 +149,23 @@ package final class RouterHost {
         let client = trustedSyntheticInputClient
         trustedSyntheticInputClient = nil
         client?.destroy()
+    }
+}
+
+extension RouterModel {
+    func pressedKeys() -> [UInt32] { server.inputControl?.currentPressedEvdevKeys() ?? [] }
+
+    func hideCursor() {
+        pointerCursorSurface.clear()
+        server.cursor.hide()
+        RenderBridge.requestCursorFrame(server: server)
+    }
+
+    func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32) {
+        pointerCursorSurface.bind(
+            surfaceId: surface.objectId, hotspotX: hotspotX, hotspotY: hotspotY)
+        // A client can commit the buffer before it sets the cursor.
+        pointerCursorSurface.applyCommittedImage(surface)
+        RenderBridge.requestCursorFrame(server: server)
     }
 }

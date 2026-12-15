@@ -1,5 +1,5 @@
 package import NucleusGraphics
-internal import NucleusRendering
+package import NucleusRendering
 import NucleusDiagnostics
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge

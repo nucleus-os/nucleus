@@ -8,12 +8,12 @@
 
 import Glibc
 import NucleusCompositorXcbC
-import WaylandServer
 
 @MainActor
-final class XwaylandProcess {
-    /// The router's display, which Xwayland connects to as a client.
-    private let display: WaylandDisplay
+package final class XwaylandProcess {
+    /// Consumes the socket even on failure. The returned action disconnects the peer.
+    package typealias Connect = @MainActor (Int32) -> (@MainActor () -> Void)?
+    private let connect: Connect
     private let launchConfiguration: XwaylandLaunchConfiguration
     private let runtimeDirectory: XwaylandRuntimeDirectory
     private let traceEnabled: Bool
@@ -23,19 +23,19 @@ final class XwaylandProcess {
     private(set) var tracePipeRd: Int32 = -1
     private var readiness = XwaylandReadiness(display: 0)
     private var traceSink: XwaylandTraceSink?
-    private var waylandClient: WaylandManagedClient?
+    private var disconnect: (@MainActor () -> Void)?
 
     private var sockType: Int32 { Int32(SOCK_STREAM.rawValue) }
     private var cloexec: Int32 { Int32(SOCK_CLOEXEC.rawValue) }
     private var nonblock: Int32 { Int32(SOCK_NONBLOCK.rawValue) }
 
-    init(
-        display: WaylandDisplay,
+    package init(
+        connect: @escaping Connect,
         executablePath: String,
         runtimeDirectory: XwaylandRuntimeDirectory,
         traceEnabled: Bool
     ) {
-        self.display = display
+        self.connect = connect
         self.launchConfiguration = XwaylandLaunchConfiguration(
             executablePath: executablePath,
             displayNumber: 0)
@@ -46,7 +46,7 @@ final class XwaylandProcess {
     /// Spawn Xwayland on `displayNum` using the pre-bound listen fds. Returns false on
     /// failure. On success the wl parent end is adopted as a router client; the WM fd +
     /// readiness pipe are owned here until readiness / teardown.
-    func spawn(displayNum: UInt8, abstractFd: Int32, fsFd: Int32) -> Bool {
+    package func spawn(displayNum: UInt8, abstractFd: Int32, fsFd: Int32) -> Bool {
         guard pid == 0 else { return false }
         let ownedDescriptors = XwaylandOwnedFileDescriptors()
         let launch = XwaylandLaunchConfiguration(
@@ -214,14 +214,11 @@ final class XwaylandProcess {
         // descriptor-only and prevents a failed launch from leaving a live
         // server-side Wayland client behind.
         ownedDescriptors.relinquish(wlPair[0])
-        guard
-            let waylandClient = display.createManagedClient(
-                fd: WaylandOwnedFileDescriptor(wlPair[0]))
-        else {
+        guard let disconnect = connect(wlPair[0]) else {
             terminateFailedSpawn(child)
             return false
         }
-        self.waylandClient = waylandClient
+        self.disconnect = disconnect
 
         // Parent: close child-only ends, keep the WM parent + readiness read.
         ownedDescriptors.close(wlChild)
@@ -243,13 +240,13 @@ final class XwaylandProcess {
         return true
     }
 
-    func readyFd() -> Int32? { displayPipeRd >= 0 ? displayPipeRd : nil }
-    func traceFd() -> Int32? { tracePipeRd >= 0 ? tracePipeRd : nil }
-    var traceDroppedBytes: UInt64 {
+    package func readyFd() -> Int32? { displayPipeRd >= 0 ? displayPipeRd : nil }
+    package func traceFd() -> Int32? { tracePipeRd >= 0 ? tracePipeRd : nil }
+    package var traceDroppedBytes: UInt64 {
         traceSink?.droppedBytes ?? 0
     }
 
-    func drainTrace() -> Bool {
+    package func drainTrace() -> Bool {
         guard tracePipeRd >= 0, let traceSink else { return false }
         let remainsOpen = traceSink.drain(tracePipeRd)
         if !remainsOpen {
@@ -260,7 +257,7 @@ final class XwaylandProcess {
     }
 
     /// How far the X server's start has got.
-    enum Startup {
+    package enum Startup {
         /// It has not yet said it is ready.
         case pending
         /// It exited, or wrote something else, before it was ready.
@@ -271,7 +268,7 @@ final class XwaylandProcess {
     }
 
     /// Read what the X server wrote to its readiness pipe.
-    func pollStartup() -> Startup {
+    package func pollStartup() -> Startup {
         guard displayPipeRd >= 0 else { return .pending }
         let result = readiness.read(from: displayPipeRd)
         guard result != .pending else { return .pending }
@@ -283,14 +280,10 @@ final class XwaylandProcess {
         return .ready(windowManagerFD: fd)
     }
 
-    /// The Wayland client Xwayland connected as, while it runs.
-    var clientID: WaylandClientID? { waylandClient?.identity }
-
     /// Releasing the process destroys Xwayland's Wayland client, closes the
     /// pipes, and terminates the X server.
     isolated deinit {
-        waylandClient?.destroy()
-        waylandClient = nil
+        disconnect?()
         if displayPipeRd >= 0 {
             close(displayPipeRd)
             displayPipeRd = -1

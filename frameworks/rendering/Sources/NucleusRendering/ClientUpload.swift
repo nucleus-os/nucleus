@@ -32,7 +32,7 @@ package final class ClientUploadReceipt {
 
     package init() {}
 
-    func resolve(_ state: State) { self.state = state }
+    package func resolve(_ state: State) { self.state = state }
 }
 
 /// Little-endian BGRA with premultiplied alpha, or BGRX with ignored X, staged
@@ -84,7 +84,7 @@ package struct ClientUpload {
     }
 
     /// The bytes the transfer reads.
-    var transferBytes: UInt64 {
+    package var transferBytes: UInt64 {
         let count = rows?.reduce(0) { $0 + $1.count } ?? Int(height)
         return UInt64(count) * UInt64(width) * 4
     }

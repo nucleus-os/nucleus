@@ -39,7 +39,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class WlSeat {
-    let model: RouterModel
+    let inputState: any SeatInputState
 
     private let display: WaylandDisplay
 
@@ -106,8 +106,8 @@ import WaylandServerDispatch
         let objectId: UInt32
     }
 
-    init(model: RouterModel, display: WaylandDisplay) {
-        self.model = model
+    init(inputState: any SeatInputState, display: WaylandDisplay) {
+        self.inputState = inputState
         self.display = display
     }
 
@@ -645,7 +645,7 @@ import WaylandServerDispatch
         // while a key is physically down sees correct key state instead of an empty
         // set (which desyncs the client's repeat/stuck-key handling).
         let pressed =
-            model.server.inputControl?.currentPressedEvdevKeys() ?? []
+            inputState.pressedKeys()
         let serial = nextSerial()
         for keyboard in resources {
             keyboard.sendEnter(
@@ -938,23 +938,14 @@ extension WlPointer: WlPointerRequests {
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self)
         else {
-            RenderBridge.requestCursorFrame(server: seat.model.server)
-            seat.model.pointerCursorSurface.clear()
-            seat.model.server.cursor.hide()
+            seat.inputState.hideCursor()
             return
         }
         guard surfaceObject.claimCursorRole() else {
             request.postError(.role, message: "cursor surface already has an incompatible role")
             return
         }
-        seat.model.pointerCursorSurface.bind(
-            surfaceId: surfaceObject.objectId,
-            hotspotX: hotspot_x,
-            hotspotY: hotspot_y)
-        // Realize the surface's current buffer immediately (client may have committed
-        // it before set_cursor); later commits refresh it via the commit hook.
-        seat.model.pointerCursorSurface.applyCommittedImage(surfaceObject)
-        RenderBridge.requestCursorFrame(server: seat.model.server)
+        seat.inputState.showCursor(surfaceObject, hotspotX: hotspot_x, hotspotY: hotspot_y)
     }
 }
 
@@ -1022,4 +1013,11 @@ final class WlShortcutsInhibitor {
     isolated deinit {
         seat?.unregisterInhibitor(clientKey: clientKey, objectId: objectId)
     }
+}
+
+@MainActor
+protocol SeatInputState: AnyObject {
+    func pressedKeys() -> [UInt32]
+    func hideCursor()
+    func showCursor(_ surface: WlSurface, hotspotX: Int32, hotspotY: Int32)
 }

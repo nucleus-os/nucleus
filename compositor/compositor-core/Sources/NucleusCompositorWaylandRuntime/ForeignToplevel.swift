@@ -40,9 +40,9 @@ protocol ForeignToplevelActions: AnyObject {
     weak var actions: (any ForeignToplevelActions)?
     /// Resolves a client's bound wl_output for a display id (output_enter/leave).
     private let compositor: WlCompositor
-    fileprivate let server: NucleusCompositorServer
+    fileprivate let server: any ToplevelInventory
 
-    init(compositor: WlCompositor, server: NucleusCompositorServer) {
+    init(compositor: WlCompositor, server: any ToplevelInventory) {
         self.compositor = compositor
         self.server = server
     }
@@ -117,17 +117,9 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
         }
     }
 
-    /// A window the taskbar should list: a mapped, managed application toplevel. The
-    /// shell's own layer-shell surfaces are excluded so it never enumerates itself.
-    private func qualifies(_ window: Window) -> Bool {
-        window.mapped && window.isManagedAppWindow() && window.layerHost == nil
-    }
-
     private func reconcile(_ windowID: UInt64) {
-        guard resource.isLive,
-            let window = manager.server.window(id: windowID)
-        else { return }
-        guard qualifies(window) else {
+        guard resource.isLive else { return }
+        guard let window = manager.server.listedWindow(id: windowID) else {
             closeHandle(windowID)
             return
         }
@@ -154,7 +146,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
     /// own handle map — the toplevel-manager protocol reports parentage as a peer
     /// handle, so an unmapped/unenumerated parent projects as null (and re-emits once
     /// the parent later reconciles and this window's parent is re-evaluated).
-    private func syncParent(_ handle: ForeignToplevelHandle, window: Window) {
+    private func syncParent(_ handle: ForeignToplevelHandle, window: ListedWindow) {
         guard handle.resource.supportsParent else { return }
         let target: UInt64 = window.parentWindowID ?? 0
         if handle.parentSent == target { return }
@@ -174,7 +166,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
     /// Emit output_leave/output_enter when a window's output changes (or on first
     /// projection). An unresolved (unbound) output leaves the membership unset so the
     /// next change retries the enter.
-    private func syncOutput(_ handle: ForeignToplevelHandle, window: Window) {
+    private func syncOutput(_ handle: ForeignToplevelHandle, window: ListedWindow) {
         let target = window.currentOutputID
         guard handle.outputDisplayID != target else { return }
         let client = handle.resource.clientID
@@ -221,7 +213,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
             let shouldActivate = (windowID == focused)
             guard handle.activated != shouldActivate else { continue }
             handle.activated = shouldActivate
-            guard let window = manager.server.window(id: windowID) else { continue }
+            guard let window = manager.server.listedWindow(id: windowID) else { continue }
             sendState(
                 handle.resource, window: window,
                 activated: shouldActivate)
@@ -236,7 +228,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
     private func sendState(
         _ resource:
             WaylandResourceHandle<ZwlrForeignToplevelHandleV1Server>,
-        window: Window,
+        window: ListedWindow,
         activated: Bool
     ) {
         var states: [UInt32] = []

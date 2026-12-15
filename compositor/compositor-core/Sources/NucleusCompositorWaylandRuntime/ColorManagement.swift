@@ -10,7 +10,6 @@ import NucleusGraphics
 import Glibc
 import NucleusCompositorServer
 import NucleusLinuxPrimitives
-import NucleusRenderer
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -243,6 +242,11 @@ func supportedTransferFunctions(version: Int32) -> [WpColorManagerV1TransferFunc
 
 @MainActor
 final class WpColorManager {
+    typealias ConversionCheck = @MainActor (SurfaceColorSpace) -> Bool
+    private let canConvert: ConversionCheck
+
+    init(canConvert: @escaping ConversionCheck) { self.canConvert = canConvert }
+
     /// Advertise what the compositor supports to a freshly bound manager.
     func advertise(to handle: WaylandResourceHandle<WpColorManagerV1Server>) {
         let version = handle.version ?? 1
@@ -313,7 +317,7 @@ extension WpColorManager: WpColorManagerV1Requests {
         _ request: WaylandRequest<WpColorManagerV1Server>,
         obj: WlNewId<WpImageDescriptionCreatorIccV1Server>
     ) {
-        obj.create(owner: { _ in WpImageDescriptionCreatorIcc() })
+        obj.create(owner: { _ in WpImageDescriptionCreatorIcc(canConvert: self.canConvert) })
     }
 
     func createParametricCreator(
@@ -321,7 +325,9 @@ extension WpColorManager: WpColorManagerV1Requests {
         obj: WlNewId<WpImageDescriptionCreatorParamsV1Server>
     ) {
         let version = request.version
-        obj.create(owner: { _ in WpImageDescriptionCreatorParams(version: version) })
+        obj.create(owner: { _ in
+            WpImageDescriptionCreatorParams(version: version, canConvert: self.canConvert)
+        })
     }
 
     func createWindowsScrgb(
@@ -485,6 +491,10 @@ final class ImageDescriptionInfo {
 
 @MainActor
 final class WpImageDescriptionCreatorIcc {
+    private let canConvert: WpColorManager.ConversionCheck
+
+    init(canConvert: @escaping WpColorManager.ConversionCheck) { self.canConvert = canConvert }
+
     /// The largest profile the protocol allows.
     static let maximumSize = 32 * 1024 * 1024
 
@@ -495,7 +505,7 @@ final class WpImageDescriptionCreatorIcc {
     }
 
     /// The profile's bytes, or why they cannot describe a buffer.
-    static func validate(_ profile: [UInt8]) -> SurfaceColorSpace? {
+    private func validate(_ profile: [UInt8]) -> SurfaceColorSpace? {
         // ICC.1 header: major version at 8, class at 12, data color space at 16.
         guard profile.count >= 128, profile[8] == 2 || profile[8] == 4 else { return nil }
         let deviceClass = Array(profile[12..<16])
@@ -504,7 +514,7 @@ final class WpImageDescriptionCreatorIcc {
             colorSpace == Array("RGB ".utf8)
         else { return nil }
         let space = SurfaceColorSpace.icc(profile)
-        return !space.isConvertible ? nil : space
+        return canConvert(space) ? space : nil
     }
 }
 
@@ -568,7 +578,7 @@ extension WpImageDescriptionCreatorIcc: WpImageDescriptionCreatorIccV1Requests {
         if read < profile.count {
             WpImageDescription.create(
                 image_description, failure: (.operatingSystem, "reading the ICC file failed"))
-        } else if let space = Self.validate(profile) {
+        } else if let space = validate(profile) {
             WpImageDescription.create(
                 image_description, record: ImageDescriptionRecord(space: space, information: nil))
         } else {
@@ -595,7 +605,10 @@ final class WpImageDescriptionCreatorParams {
     private var maxCLL: UInt32?
     private var maxFALL: UInt32?
 
-    init(version: Int32) {
+    private let canConvert: WpColorManager.ConversionCheck
+
+    init(version: Int32, canConvert: @escaping WpColorManager.ConversionCheck) {
+        self.canConvert = canConvert
         self.version = version
     }
 
@@ -755,7 +768,7 @@ extension WpImageDescriptionCreatorParams: WpImageDescriptionCreatorParamsV1Requ
             targetLuminance: masteringLuminance ?? (luminances.minimum, luminances.maximum),
             maxCLL: maxCLL, maxFALL: maxFALL)
         let space = description.space
-        if !space.isConvertible {
+        if !canConvert(space) {
             WpImageDescription.create(
                 image_description,
                 failure: (.unsupported, "the primaries or transfer function do not convert"))

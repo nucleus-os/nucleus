@@ -2,7 +2,6 @@ internal import NucleusFramePlanning
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusRenderModel
-internal import NucleusRenderer
 
 /// Compare the union of one surface's views in logical square pixels.
 /// Keep the previous clock through small changes around the boundary.
@@ -48,7 +47,7 @@ extension WlCompositor {
     /// extra planning. Never compare areas from unrelated submissions.
     func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<UInt32>]?) {
         guard let feeder else { return }
-        let displays = model.server.layout.displays.filter { !$0.clock.suspended }
+        let displays = scheduling.displays.filter { !$0.clock.suspended }
         let timing = surfacesWithTimingDemand()
         guard !timing.isEmpty else { return }
         let roots = Dictionary(
@@ -102,7 +101,7 @@ extension WlCompositor {
     }
 
     func estimateCallbacks(outputID: UInt64, targetNs: UInt64) {
-        guard let display = model.server.layout.display(id: outputID), !display.clock.suspended,
+        guard let display = scheduling.display(id: outputID), !display.clock.suspended,
             let feeder
         else { return }
         let shown = shownSurfaceIDs(rootSurfaceIDs: feeder.shownRootSurfaceIDs(outputID: outputID))
@@ -132,7 +131,7 @@ extension WlCompositor {
         for (id, tick) in estimates
         where tick.deadline <= nowNs && (outputs?.contains(tick.output) ?? true) {
             estimates[id] = nil
-            guard let display = model.server.layout.display(id: tick.output),
+            guard let display = scheduling.display(id: tick.output),
                 !display.clock.suspended, let surface = surface(id: id.rawValue),
                 surface.presentation.pacingOutput == tick.output
             else { continue }

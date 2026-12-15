@@ -26,13 +26,13 @@ extension WlCompositor {
     static func timestampSlack(refreshNs: UInt64) -> UInt64 { refreshNs / 4 }
 
     /// The time the outputs' clocks read.
-    func contentClockNow() -> UInt64 { model.server.layout.now() }
+    func contentClockNow() -> UInt64 { scheduling.now() }
 
     /// The outputs whose frames show `surface`'s window.
-    func displaysShowing(_ surface: WlSurface) -> [Display] {
+    func displaysShowing(_ surface: WlSurface) -> [SurfaceOutput] {
         guard let feeder else { return [] }
         let root = rootSurface(of: surface).objectId
-        return model.server.layout.displays.filter {
+        return scheduling.displays.filter {
             feeder.shownRootSurfaceIDs(outputID: $0.id).contains(root)
         }
     }
@@ -54,7 +54,7 @@ extension WlCompositor {
         if let answer = layoutAnswer(update, of: surface) {
             guard let latch else { return false }
             guard
-                model.transactions.appliesHeldAnswer(
+                scheduling.appliesHeldAnswer(
                     answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size,
                     nowNs: latch.nowNs, held: holdsLayoutAnswer)
             else { return false }
@@ -90,7 +90,7 @@ extension WlCompositor {
     /// commit acknowledging the configure the transaction sent, or an
     /// Xwayland window's buffer at the size it asked the X client for.
     func layoutAnswer(_ update: SurfaceTransaction, of surface: WlSurface) -> LayoutAnswer? {
-        guard let window = model.server.windows.window(bySurfaceObjectId: surface.objectId)
+        guard let window = scheduling.owner(of: surface.objectId)
         else { return nil }
         let answer: LayoutAnswer
         if let serial = update.roleState.acknowledgedConfigureSerial {
@@ -106,7 +106,7 @@ extension WlCompositor {
             return nil
         }
         guard
-            model.transactions.answersWaitingEntry(
+            scheduling.answersWaitingEntry(
                 answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size)
         else { return nil }
         return answer
@@ -115,8 +115,8 @@ extension WlCompositor {
     /// Whether `windowID`'s surface holds a commit answering its layout
     /// transaction.
     private func holdsLayoutAnswer(_ windowID: WindowID) -> Bool {
-        guard let window = model.server.window(id: windowID),
-            let surface = surface(id: window.surfaceObjectId)
+        guard let id = scheduling.surfaceID(for: windowID),
+            let surface = surface(id: id)
         else { return false }
         return surface.contentQueue.contains { layoutAnswer($0, of: surface) != nil }
     }
@@ -137,8 +137,8 @@ extension WlCompositor {
         for surface in liveTimedSurfaces() where !surface.contentQueue.isEmpty {
             armLatch(for: surface)
         }
-        if let deadline = model.transactions.nextDeadlineNs {
-            for display in model.server.layout.displays { display.wake(atNanoseconds: deadline) }
+        if let deadline = scheduling.nextDeadlineNs {
+            for display in scheduling.displays { display.wake(atNanoseconds: deadline) }
         }
     }
 
@@ -234,11 +234,11 @@ extension WlCompositor {
         // A held answer waits for the latch that applies its transaction: the
         // next one once every window of it has answered, or the timeout's.
         if let answer = layoutAnswer(head, of: surface) {
-            if model.transactions.appliesHeldAnswer(
+            if scheduling.appliesHeldAnswer(
                 answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size,
                 nowNs: contentClockNow(), held: holdsLayoutAnswer)
             {
-                for display in model.server.layout.displays {
+                for display in scheduling.displays {
                     display.wake(atNanoseconds: display.now())
                 }
             }

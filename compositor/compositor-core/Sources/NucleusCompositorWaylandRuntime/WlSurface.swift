@@ -1,3 +1,4 @@
+internal import NucleusRendering
 // wl_surface on the router — the compositor's content-update transaction model
 // (boundary plan line 207: "Preserve pending/committed wl_surface transaction
 // semantics in Swift. Libwayland owns message/resource mechanics, not compositor
@@ -11,7 +12,6 @@
 // The scene delegate is the seam to the live retained scene author. It receives
 // immutable commits and drives surface attach, content, layout, and damage.
 
-import NucleusRenderer
 import NucleusCompositorServerTypes
 import NucleusRenderModel
 import NucleusGraphics
@@ -292,6 +292,7 @@ import WaylandServerDispatch
     // `role`/`already_constructed` invariants are enforced by the role factory).
     // The role's protocol resource owns it.
     weak var role: (any WlSurfaceRole)?
+    var xwaylandAssociation: XwaylandAssociation?
     private(set) var roleIdentity: SurfaceRoleIdentity?
     private var hasXdgConstructionClaim = false
     var hasRole: Bool { roleIdentity != nil }
@@ -596,12 +597,7 @@ import WaylandServerDispatch
     private func outputBeforeShown(_ compositor: WlCompositor) -> UInt64? {
         if let layer = role as? ZwlrLayerSurface { return layer.outputID }
         if let lock = role as? ExtSessionLockSurface { return lock.outputID }
-        let server = compositor.model.server
-        guard let window = server.windows.window(bySurfaceObjectId: objectId) else {
-            return nil
-        }
-        return server.spaces.placementOutput(
-            for: window, layout: server.layout, fullscreen: false)?.id
+        return compositor.scheduling.placementOutput(surfaceID: objectId)
     }
 
     /// Send the preferred buffer and fractional scale where they changed.
@@ -1109,6 +1105,8 @@ import WaylandServerDispatch
         // Other owners may retain the surface beyond protocol destruction.
         retireSurfaceContent()
         fifoBarrierSetNs = nil
+        xwaylandAssociation?.withdraw()
+        xwaylandAssociation = nil
         role?.roleSurfaceDestroyed(self)
         detachFromParent()
         detachSubsurfaceChildren()

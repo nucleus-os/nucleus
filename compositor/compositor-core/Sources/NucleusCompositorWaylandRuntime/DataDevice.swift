@@ -1,3 +1,4 @@
+import NucleusCompositorServerTypes
 // wl_data_device_manager on the router — clipboard (selection) and drag-and-drop.
 // The router owns the protocol mechanics: data_source mime accumulation, minting a
 // data_offer for the focused client, relaying the receiving client's fd back to the
@@ -47,34 +48,13 @@ private final class ActiveWaylandDrag {
     }
 }
 
-/// A clipboard selection's data source, abstracted over the protocol that owns it
-/// (wl_data_source or ext_data_control_source_v1) so the focus-gated wl_data_device
-/// and the always-on ext-data-control manager project one shared selection.
-@MainActor
-protocol SelectionSource: AnyObject {
-    var selectionMimeTypes: [String] { get }
-    /// Relay a receiving client's fd to the source (the data pipe). The source client
-    /// writes + closes; this call owns the fd (dups or closes it).
-    func sendSelection(mime: String, fd: Int32)
-    /// The source is no longer the selection (it was replaced): notify its client so
-    /// it can drop the source (wl_data_source.cancelled / ext_data_control_source.cancelled).
-    func selectionCancelled()
-}
-
-/// An always-on observer of the clipboard selection (the ext-data-control manager),
-/// re-projected on every change regardless of focus. Held weakly.
-@MainActor
-protocol SelectionObserver: AnyObject {
-    func clipboardSelectionChanged(_ source: (any SelectionSource)?)
-}
-
 private final class WeakSelectionObserver {
     weak var observer: (any SelectionObserver)?
     init(_ observer: any SelectionObserver) { self.observer = observer }
 }
 
 @MainActor
-@safe final class WlDataDeviceManager {
+@safe final class WlDataDeviceManager: ClipboardSelection {
     weak var delegate: (any DataDeviceDelegate)?
     private let compositor: WlCompositor
     fileprivate let hitTester: RouterHitTester

@@ -1,3 +1,4 @@
+internal import NucleusRendering
 // Per-output hardware KMS cursor plane.
 //
 // A GBM cursor BO (linear ARGB8888, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE) with a

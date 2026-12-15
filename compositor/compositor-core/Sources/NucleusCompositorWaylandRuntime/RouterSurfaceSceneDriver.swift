@@ -1,3 +1,4 @@
+internal import NucleusRendering
 internal import NucleusDmaBufLayout
 // The surface-import / scene-publish half of the router's window driving, split out
 // of RouterWindowDriver (which keeps the xdg-shell configure / window-model adapter).
@@ -22,7 +23,6 @@ import NucleusDiagnostics
 internal import NucleusGraphics
 internal import NucleusLayers
 import NucleusRenderModel
-import NucleusRenderer
 import WaylandServer
 
 private extension WaylandShmMetadata {

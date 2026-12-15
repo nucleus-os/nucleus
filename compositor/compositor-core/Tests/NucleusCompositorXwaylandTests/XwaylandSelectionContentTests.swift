@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorXwayland
 
 /// An outgoing transfer an expectation can advance: an expectation's own
 /// operands cannot be mutated, and each step changes the transfer.

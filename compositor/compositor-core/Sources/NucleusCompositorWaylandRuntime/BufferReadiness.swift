@@ -55,16 +55,15 @@ extension WlCompositor {
         of buffer: WaylandResourceReference<WlBufferServer>?, acquire: RenderSyncPoint?,
         outputIDs: Set<UInt64>
     ) -> BufferReadiness? {
-        guard let service = model.server.renderService else { return nil }
-        let deadlineNs = nextLatchNs(outputIDs: outputIDs)
+        let deadlineNs = scheduling.nextLatchNs(outputIDs: outputIDs)
         let descriptor: Int32?
         if let acquire {
-            descriptor = service.readinessDescriptor(acquire: acquire, deadlineNs: deadlineNs)
+            descriptor = scheduling.readinessDescriptor(acquire: acquire, deadlineNs: deadlineNs)
         } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.attrs.planes
             .first
         {
             descriptor = plane.withBorrowedDescriptor {
-                service.readinessDescriptor(dmabufPlane: $0.rawValue, deadlineNs: deadlineNs)
+                scheduling.readinessDescriptor(dmabufPlane: $0.rawValue, deadlineNs: deadlineNs)
             }
         } else {
             descriptor = nil
@@ -72,15 +71,5 @@ extension WlCompositor {
         guard let descriptor else { return nil }
         let readiness = BufferReadiness(owning: descriptor)
         return readiness.isReady ? nil : readiness
-    }
-
-    /// The earliest next latch among the outputs `outputIDs` name, or the
-    /// primary output's when they name none on the desktop.
-    private func nextLatchNs(outputIDs: Set<UInt64>) -> UInt64 {
-        let layout = model.server.layout
-        let latches = layout.displays.filter { outputIDs.contains($0.id) }.map(\.nextLatchNs)
-        if let earliest = latches.min() { return earliest }
-        return layout.primaryDisplayID().flatMap { layout.display(id: $0) }?.nextLatchNs
-            ?? layout.now()
     }
 }

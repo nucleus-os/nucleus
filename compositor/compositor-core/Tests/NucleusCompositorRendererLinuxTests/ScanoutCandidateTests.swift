@@ -1,3 +1,4 @@
+import NucleusCompositorDisplayPlanning
 import Testing
 
 @testable import NucleusCompositorRendererLinux
@@ -12,11 +13,11 @@ import Testing
     static let modifier: UInt64 = 0x0100_0000_0000_0001  // an arbitrary explicit modifier
 
     static func candidate(
-        inputs: ScanoutInputs = ScanoutInputs(),
+        inputs: OutputScanoutFacts = OutputScanoutFacts(),
         surface: ScanoutSurfaceInfo? = defaultSurface()
     ) -> ScanoutCandidate {
         ScanoutCandidate(
-            inputs: inputs,
+            inputs: inputs, outputGeneration: 3,
             candidate: FullscreenCandidate(
                 outputLogicalX: 0, outputLogicalY: 0,
                 outputLogicalWidth: 1920, outputLogicalHeight: 1080,
@@ -25,6 +26,22 @@ import Testing
                 animatedX: 0, animatedY: 0),
             surface: surface,
             rootClientSurfaceID: 42)
+    }
+
+    @Test func staleBindingRejectsTheOfferEvenWhenTheOutputIDIsReused() {
+        let candidate = Self.candidate()
+        #expect(candidate.matches(generation: 3))
+        #expect(!candidate.matches(generation: 4))
+    }
+
+    @Test func remoteOverlayDoesNotMaskALocalSamplingDependency() {
+        var facts = OutputScanoutFacts()
+        facts.notificationCount = 1
+        facts.layerShellActiveOnOutput = true
+        #expect(scanoutBlockReason(facts) == .layerShell)
+        facts.layerShellActiveOnOutput = false
+        facts.toplevelAnimationActiveOnOutput = true
+        #expect(scanoutBlockReason(facts) == .toplevelAnimation)
     }
 
     static func defaultSurface() -> ScanoutSurfaceInfo {
@@ -52,7 +69,7 @@ import Testing
         // No dmabuf to scan out, as for a buffer the final pass must convert:
         // the window still fills the output, so the display follows it.
         #expect(Self.candidate(surface: nil).clientFillsOutput)
-        var overlaid = ScanoutInputs()
+        var overlaid = OutputScanoutFacts()
         overlaid.layerShellActiveOnOutput = true
         #expect(!Self.candidate(inputs: overlaid).clientFillsOutput)
         var moving = Self.candidate()
@@ -66,7 +83,7 @@ import Testing
     @Test func outputGateWinsOverSurfaceCheck() {
         // Session locked AND no surface: the output gate must fire first, so the
         // reason is the output block, not the missing dmabuf.
-        var inputs = ScanoutInputs()
+        var inputs = OutputScanoutFacts()
         inputs.sessionLocked = true
         let decision = Self.candidate(inputs: inputs, surface: nil)
             .evaluate(primaryPlaneFormats: Self.planeFormats())
@@ -75,7 +92,7 @@ import Testing
     }
 
     @Test func layerShellBlocksOutput() {
-        var inputs = ScanoutInputs()
+        var inputs = OutputScanoutFacts()
         inputs.layerShellActiveOnOutput = true
         let decision = Self.candidate(inputs: inputs).evaluate(
             primaryPlaneFormats: Self.planeFormats())

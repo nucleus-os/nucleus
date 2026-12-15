@@ -96,11 +96,11 @@ package final class WaylandRouterRuntime {
         let feeder = SceneFeeder(author: author, model: model)
 
         // Protocol impls.
-        let compositor = WlCompositor(model: model, feeder: feeder)
+        let compositor = WlCompositor(scheduling: SurfaceScheduling(model), feeder: feeder)
         let hitTester = RouterHitTester(
             server: server, compositor: compositor, gate: model.sessionLockGate)
         let subcompositor = WlSubcompositor()
-        let seat = WlSeat(model: model, display: router.display)
+        let seat = WlSeat(inputState: model, display: router.display)
         let xdgShell = XdgShell(display: router.display)
         let layerShell = ZwlrLayerShell(display: router.display)
         let xdgOutput = XdgOutputManager()
@@ -111,7 +111,9 @@ package final class WaylandRouterRuntime {
         let viewporter = WpViewporter()
         let fractionalScale = WpFractionalScaleManager()
         let alphaModifier = WpAlphaModifierManager()
-        let colorManager = WpColorManager()
+        let colorManager = WpColorManager { [weak server] in
+            server?.renderService?.canConvert($0) == true
+        }
         let colorRepresentation = WpColorRepresentationManager()
         let idle = IdleManager()
         let blur = OrgKdeKwinBlurManager()
@@ -135,7 +137,7 @@ package final class WaylandRouterRuntime {
             display: router.display)
         let relativePointer = RelativePointerManager()
         let pointerGestures = PointerGestureManager(seat: seat)
-        let tablet = TabletManager(model: model, hitTester: hitTester, seat: seat)
+        let tablet = TabletManager(hitTester: hitTester, seat: seat)
         let virtualKeyboard = VirtualKeyboardManager(seat: seat)
         let virtualPointer = VirtualPointerManager(seat: seat)
         let pointerConstraints = PointerConstraintsManager()
@@ -149,7 +151,7 @@ package final class WaylandRouterRuntime {
         let imageCopyCapture = ExtImageCopyCaptureManager(server: server)
         // Workspace / virtual-desktop pager projection of the Spaces model.
         let extWorkspace = ExtWorkspaceManager(
-            compositor: compositor, server: server)
+            compositor: compositor, projection: WorkspaceProjection(model))
         // Privileged clipboard manager — shares the wl_data_device selection.
         let extDataControl = ExtDataControlManager(dataDevice: dataDevice)
 
@@ -166,8 +168,9 @@ package final class WaylandRouterRuntime {
             model: model)
         let frameCopies = FrameCopyScheduler(server: server)
         let renderDriver = RouterRenderDriver(server: server, frameCopies: frameCopies)
-        let dataDeviceDriver = RouterDataDeviceDriver(
-            compositor: compositor, server: server)
+        let dataDeviceDriver = RouterDataDeviceDriver(compositor: compositor) { [weak server] in
+            server?.seatFocus.keyboardSurfaceID ?? 0
+        }
         let sessionLockDriver = RouterSessionLockDriver(
             gate: model.sessionLockGate, feeder: feeder, seatDriver: seatDriver,
             sceneDriver: windowDriver.sceneDriver, sessionLock: sessionLock)

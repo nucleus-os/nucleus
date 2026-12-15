@@ -1,6 +1,5 @@
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
-import NucleusRenderer
 import NucleusGraphics
 import NucleusWindowing
 import WaylandServer

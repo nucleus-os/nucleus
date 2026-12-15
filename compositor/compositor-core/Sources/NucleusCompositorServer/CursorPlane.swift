@@ -1,4 +1,4 @@
-package import NucleusRenderer
+package import NucleusRendering
 
 extension NucleusCompositorServer {
     /// Project the hot spot once, in output pixels. Either edge can

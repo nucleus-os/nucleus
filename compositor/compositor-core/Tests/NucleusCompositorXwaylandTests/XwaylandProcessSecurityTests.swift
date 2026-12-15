@@ -2,7 +2,7 @@ import Foundation
 import Glibc
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorXwayland
 
 @Suite(.serialized)
 struct XwaylandProcessSecurityTests {
@@ -17,8 +17,22 @@ struct XwaylandProcessSecurityTests {
             #expect(readiness.read(from: ends[0]) == expected)
         }
         _ = close(ends[1])
-        var truncated = XwaylandReadiness(display: 0)
-        #expect(truncated.read(from: ends[0]) == .failed)
+
+        // A concurrent fork can retain a pipe writer until exec. Half-close a
+        // socket instead so EOF is independent of other descriptor owners.
+        var pair: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0, &pair) == 0)
+        defer {
+            _ = close(pair[0])
+            _ = close(pair[1])
+        }
+        var truncated = XwaylandReadiness(display: 12)
+        try #require(unsafe Glibc.write(pair[1], "12", 2) == 2)
+        try #require(shutdown(pair[1], Int32(SHUT_WR)) == 0)
+        #expect(truncated.read(from: pair[0]) == .pending)
+        #expect(truncated.read(from: pair[0]) == .failed)
     }
 
     @Test func productionLaunchUsesAbsoluteExecutableAndMinimalContract() {

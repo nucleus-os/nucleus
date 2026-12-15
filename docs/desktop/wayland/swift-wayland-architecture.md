@@ -29,8 +29,9 @@ lifetime. The server exports no C ABI, and there is one server.
   creation. Opcode switches, argument schemas and event writers come from
   the same XML. Protocol behavior stays in handlers. Generated core
   handlers register through the same typed interface as compositor globals.
-- **NucleusCompositorWaylandRuntime** owns desktop policy, including output
-  retirement, security contexts and the timing of surface updates. The
+- **NucleusCompositorWaylandRuntime** owns protocol objects, configure
+  ordering, security contexts and the timing of surface updates. It submits
+  window requests to the [compositor policy owners](../../architecture/nucleus-runtime-architecture.md#compositor-ownership). The
   host reactor watches one pollable server descriptor. Only owned data and
   completion identities cross to I/O workers.
 

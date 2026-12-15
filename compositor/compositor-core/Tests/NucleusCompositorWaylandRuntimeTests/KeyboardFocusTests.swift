@@ -23,7 +23,6 @@ private final class FocusScene {
     let keyboard: UInt32 = 5
     private let compositorObject: UInt32 = 3
     private var nextObjectID: UInt32 = 6
-    private var nextWindowID: UInt64 = 7_000
 
     var server: NucleusCompositorServer { graph.server }
     var seatDriver: RouterSeatDriver { runtime.seatDriver }
@@ -62,8 +61,9 @@ private final class FocusScene {
     /// stacked on top, and returns its surface's object id and its model.
     func mapWindow() throws -> (surface: UInt32, wire: UInt32, window: Window) {
         let (wire, surface) = try makeSurface()
-        let window = server.createWindow(source: .xdg, id: nextWindowID)
-        nextWindowID += 1
+        let id = graph.windowManager.xdgCreated(
+            xdgToplevelID: XdgToplevelID(UInt64(surface.objectId)))
+        let window = try #require(server.window(id: id))
         window.managedAppWindow = true
         window.surfaceObjectId = surface.objectId
         window.setFrame(WindowRect(x: 40, y: 40, width: 200, height: 100))

@@ -1,3 +1,4 @@
+internal import NucleusRendering
 internal import NucleusFramePlanning
 internal import NucleusGraphics
 internal import NucleusRenderModel

@@ -1,3 +1,4 @@
+internal import NucleusCompositorDisplayPlanning
 internal import NucleusGraphics
 // The DRM/KMS presenter: puts a `CompositorRenderer`'s frames on connectors. It
 // owns the GBM device, a `DrmOutput` (KMS atomic flip) per output with a

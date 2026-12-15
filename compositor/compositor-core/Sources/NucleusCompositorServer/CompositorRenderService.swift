@@ -1,5 +1,5 @@
+package import NucleusRendering
 package import NucleusGraphics
-package import NucleusRenderer
 /// One DMA-BUF plane. The file descriptor is borrowed for the synchronous
 /// service call; the render owner duplicates it before returning when retained.
 package struct RenderDmabufPlane: Equatable, Sendable {
@@ -319,6 +319,7 @@ package protocol CompositorRenderService: AnyObject {
         _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
     ) -> UInt32
     func releaseClientSurface(_ id: UInt32)
+    func canConvert(_ space: SurfaceColorSpace) -> Bool
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil
     /// reads them as sRGB. Returns false, reading them as sRGB, when the
     /// renderer cannot convert from `space`.

@@ -1,5 +1,9 @@
 package import NucleusCompositorServer
 
+package enum WindowRequestOrigin {
+    case xdg, xwayland, desktop
+}
+
 package protocol WindowRole: AnyObject {
     var windowID: UInt64 { get }
 }
@@ -102,8 +106,43 @@ extension WindowManager {
         xdgRole(windowID: windowID)?.requestedFullscreenTarget = nil
     }
 
-    package func xdgRequestMaximize(windowID: UInt64, requested: Bool) {
-        server.window(id: windowID)?.requestedMaximized = requested
+    /// Client requests may precede the first map. Desktop actions require a
+    /// live managed target, even if a stale taskbar entry still names it.
+    package func allowsWindowRequest(_ id: UInt64, from origin: WindowRequestOrigin) -> Bool {
+        guard let window = server.window(id: id), window.managedAppWindow else { return false }
+        if origin == .desktop && (!window.mapped || window.surfaceObjectId == 0) { return false }
+        switch window.source {
+        case .xdg: return origin != .xwayland && xdgRole(windowID: id) != nil
+        case .xwayland:
+            return origin != .xdg && xwaylandRole(windowID: id)?.overrideRedirect == false
+        default: return false
+        }
+    }
+
+    @discardableResult
+    package func requestMaximize(
+        windowID: UInt64, requested: Bool, from origin: WindowRequestOrigin
+    ) -> Bool {
+        guard allowsWindowRequest(windowID, from: origin),
+            let window = server.window(id: windowID)
+        else { return false }
+        if requested {
+            window.requestedFullscreen = false
+            window.fullscreenTarget = .automatic
+            xdgRole(windowID: windowID)?.requestedFullscreenTarget = nil
+        }
+        window.requestedMaximized = requested
+        return true
+    }
+
+    package func canActivate(windowID: UInt64) -> Bool {
+        guard let window = server.window(id: windowID), window.eligibleForInput(),
+            window.wantsKeyboardFocus, window.surfaceObjectId != 0
+        else { return false }
+        switch window.source {
+        case .xdg, .xwayland: return allowsWindowRequest(windowID, from: .desktop)
+        default: return true
+        }
     }
 
     package func xdgRole(windowID: UInt64) -> XdgRole? {
@@ -133,6 +172,7 @@ extension WindowManager {
     }
 
     package func xwaylandDestroyed(windowID: UInt64) {
+        if activeXwaylandWindowID == windowID { activeXwaylandWindowID = nil }
         if let xid = xwaylandXIDByWindow.removeValue(forKey: windowID) {
             xwaylandWindowByXID[xid] = nil
         }

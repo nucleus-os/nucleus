@@ -1,3 +1,4 @@
+internal import NucleusCompositorInput
 // InputDispatch — the compositor's central input-routing orchestration,
 // incorporating the EventShortcutTap session tap. It is the spine that turns a
 // normalized WireEventRecord into focus
@@ -151,10 +152,14 @@ final class InputDispatch {
     init(xkb: XkbKeyboard, graph: WaylandRouterRuntime) {
         self.xkb = xkb
         self.graph = graph
-        let seatDelivery = SeatDelivery(graph: graph)
+        let seatDelivery = SeatDelivery(
+            compositor: graph.compositor, seat: graph.seat, constraints: graph.pointerConstraints)
         self.seatDelivery = seatDelivery
-        self.clientPolicy = InputClientPolicy(
-            graph: graph, seatDelivery: seatDelivery)
+        self.clientPolicy = InputClientPolicy(seatDelivery: seatDelivery) {
+            [driver = graph.windowDriver, policy = graph.model.windowManager] surface in
+            let id = driver.windowId(forSurfaceId: surface)
+            return id == 0 || policy.nativeCommandPolicy(windowID: id)
+        }
     }
 
     func attach(inputHost: InputHost?) { self.inputHost = inputHost }

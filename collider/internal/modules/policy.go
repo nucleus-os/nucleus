@@ -59,7 +59,7 @@ func Domain(m framework.Module) string {
 	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
 		"NucleusPresentation", "NucleusRendering", "NucleusTransfer", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
 		"NucleusLayers", "NucleusRenderModel", "NucleusDmaBufLayout", "NucleusFramePlanning", "NucleusAppHostBundle", "NucleusRenderHost",
-		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes",
+		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes", "NucleusCompositorDisplayPlanning",
 		"NucleusCompositorRenderSession", "NucleusConfig", "NucleusConfigSyntax", "NucleusThemeAssetIO":
 		return "model"
 	case "NucleusSecureMemoryC", "NucleusBlockingSynchronizationC":
@@ -88,6 +88,20 @@ func Domain(m framework.Module) string {
 		return "android-presentation"
 	case "NucleusWindowClientRender":
 		return "presentation"
+	case "NucleusCompositorDrmC":
+		return "drm"
+	case "NucleusCompositorRendererLinux":
+		return "display-backend"
+	case "NucleusCompositorXcbC":
+		return "xcb"
+	case "NucleusCompositorXwayland":
+		return "xwayland"
+	case "NucleusCompositorInputC":
+		return "input-native"
+	case "NucleusCompositorInput":
+		return "input"
+	case "NucleusCompositorWaylandRuntime":
+		return "wayland-adapter"
 	case "NucleusCompositorServer", "NucleusCompositorWindowManager", "NucleusCompositorWindowScene", "NucleusCompositorPolicy":
 		return "policy"
 	case "NucleusShellProduct", "NucleusShellServices", "NucleusShellAuth", "NucleusShellAuthWire":
@@ -152,21 +166,15 @@ var grants = map[string]string{
 	"android-presentation": "model drawing vulkan vulkan-binding platform skia",
 	"presentation":         "foundation model text client wayland-client wayland-types surface ui drm drawing vulkan vulkan-binding instrumentation platform",
 	"host":                 "foundation model ui client platform wayland-client accessibility presentation mac-presentation android-presentation",
+	"display-backend":      "foundation model drm drawing vulkan vulkan-binding instrumentation package",
+	"xcb":                  "",
+	"xwayland":             "foundation model policy platform package xcb",
+	"input-native":         "",
+	"input":                "foundation model platform input-native",
+	"wayland-adapter":      "foundation model policy platform package input wayland-server wayland-types instrumentation xwayland",
 	"policy":               "foundation model service package instrumentation",
-	"compositor":           "foundation model policy platform drm drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
+	"compositor":           "display-backend foundation model policy platform drm drawing vulkan vulkan-binding instrumentation package",
 	"shell":                "foundation model editing service ui platform",
-}
-
-// An exception is consumed by exactly one still-forbidden edge. Removing
-// the edge, or changing the rule to allow it, makes the exception stale.
-type Migration struct {
-	From, To string
-	Phase    int
-	Reason   string
-}
-
-var migrations = []Migration{
-	{"NucleusCompositorServer", "NucleusRenderer", 7, "server state still carries renderer values"},
 }
 
 func allowed(from, to string) bool {
@@ -185,11 +193,6 @@ func allowed(from, to string) bool {
 // Validate checks the assembled graph before planning any subset. A shared
 // unit confers runtime reach to all of its members, including native code.
 func Validate(g framework.Graph) error {
-	return validate(g, migrations)
-}
-
-func validate(g framework.Graph, exceptions []Migration) error {
-	used := make([]bool, len(exceptions))
 	for _, m := range g.Modules {
 		from := Domain(m)
 		if from == "" {
@@ -214,19 +217,9 @@ func validate(g framework.Graph, exceptions []Migration) error {
 			default:
 				return fmt.Errorf("%s: invalid dependency use %q", m.Name, e.Use)
 			}
-			if allowed(from, to) {
-				continue
-			}
-			i := slices.IndexFunc(exceptions, func(x Migration) bool { return x.From == m.Name && x.To == e.Name })
-			if i < 0 || used[i] || e.Use != "" || len(e.Platforms) != 0 {
+			if !allowed(from, to) {
 				return fmt.Errorf("%s (%s): forbidden %s -> %s dependency %s -> %s", m.Name, m.Path, from, to, m.Name, e.Name)
 			}
-			used[i] = true
-		}
-	}
-	for i, x := range exceptions {
-		if !used[i] {
-			return fmt.Errorf("obsolete phase %d exception %s -> %s", x.Phase, x.From, x.To)
 		}
 	}
 	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS, framework.Android} {

@@ -18,6 +18,22 @@ import Testing
             deadlineNs: nowNs + Self.timeout, answered: nil)
     }
 
+    @Test func disconnectAndLateCommitCannotAnswerAReplacementWindowsConfigure() {
+        let transactions = WindowTransactions()
+        let rect = WindowRect(x: 10, y: 20, width: 400, height: 300)
+        transactions.add(entry(1, rect, wait: .configure(serial: 7)))
+        transactions.cancel(1)
+        transactions.add(entry(2, rect, wait: .configure(serial: 7)))
+        let size = RenderSize(w: 400, h: 300)
+        #expect(
+            transactions.clientCommitted(1, ackedSerial: 7, x11Size: nil, frameSize: size) == .none)
+        #expect(transactions.latch(nowNs: 1).isEmpty)
+        #expect(
+            transactions.clientCommitted(2, ackedSerial: 7, x11Size: nil, frameSize: size)
+                == .answered)
+        #expect(transactions.latch(nowNs: 2).map(\.frame) == [rect])
+    }
+
     @Test func aMoveAppliesAtTheNextLatch() {
         let transactions = WindowTransactions()
         let target = WindowRect(x: 960, y: 0, width: 960, height: 540)

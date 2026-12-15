@@ -1,3 +1,4 @@
+internal import NucleusRendering
 import NucleusFramePlanning
 import NucleusSkiaGraphiteBridge
 import Testing

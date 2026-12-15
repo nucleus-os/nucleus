@@ -19,19 +19,29 @@ func TestDomainBoundaries(t *testing.T) {
 		{Name: "WaylandClientDispatch"},
 		{Name: "NucleusRendererTests", Kind: TestSuite, Imports: Imports("NucleusUI", "Vulkan")},
 	}
-	check := func(t *testing.T, mods []Module, exceptions []Migration, want string) {
+	check := func(t *testing.T, mods []Module, want string) {
 		t.Helper()
 		g, err := NewGraph(Declarations{Modules: mods, Products: []Import{Only("Nucleus", Linux)}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = validate(g, exceptions)
+		err = Validate(g)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Fatalf("want %q, got %v", want, err)
 		}
 	}
-	check(t, base, nil, "")
+	check(t, base, "")
 	for _, edge := range []struct{ host, backend string }{
+		{"NucleusCompositorServer", "NucleusRenderer"},
+		{"NucleusCompositorWaylandRuntime", "NucleusCompositorXcbC"},
+		{"NucleusCompositorWaylandRuntime", "NucleusCompositorInputC"},
+		{"NucleusCompositorWaylandRuntime", "NucleusRenderer"},
+		{"NucleusCompositorInput", "WaylandServer"},
+		{"NucleusCompositorXwayland", "WaylandServer"},
+		{"NucleusCompositorWindowManager", "NucleusCompositorXwayland"},
+		{"NucleusCompositorWindowScene", "NucleusDrm"},
+		{"NucleusCompositorRendererLinux", "NucleusCompositorWindowManager"},
+		{"NucleusCompositorDisplayPlanning", "NucleusDrm"},
 		{"NucleusLinuxHost", "NucleusRendererVulkan"},
 		{"NucleusWindowClientHost", "NucleusTextBackend"},
 		{"NucleusMacHost", "NucleusRendererMetal"},
@@ -42,7 +52,7 @@ func TestDomainBoundaries(t *testing.T) {
 			{Name: edge.host, Imports: Imports(edge.backend)},
 			{Name: edge.backend},
 		}
-		check(t, mods, nil, edge.host+" -> "+edge.backend)
+		check(t, mods, edge.host+" -> "+edge.backend)
 	}
 	for _, c := range []struct {
 		from int
@@ -57,12 +67,11 @@ func TestDomainBoundaries(t *testing.T) {
 		mods := slices.Clone(base)
 		m := &mods[c.from]
 		m.Imports = append(slices.Clone(m.Imports), c.edge)
-		check(t, mods, nil, m.Name+" -> "+c.edge.Name)
+		check(t, mods, m.Name+" -> "+c.edge.Name)
 	}
 	mods := slices.Clone(base)
 	mods[2].Unit = "Vulkan"
-	check(t, mods, nil, "through unit Vulkan")
-	check(t, base, []Migration{{"NucleusRenderModel", "Vulkan", 4, "old"}}, "obsolete")
+	check(t, mods, "through unit Vulkan")
 }
 
 func TestFoundationRejectsHostAndDrawingContracts(t *testing.T) {
@@ -77,7 +86,7 @@ func TestFoundationRejectsHostAndDrawingContracts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := validate(g, nil); err == nil || !strings.Contains(err.Error(), "NucleusFoundation -> "+dependency) {
+		if err := Validate(g); err == nil || !strings.Contains(err.Error(), "NucleusFoundation -> "+dependency) {
 			t.Fatalf("expected forbidden Foundation edge to %s, got %v", dependency, err)
 		}
 	}
@@ -106,7 +115,7 @@ func TestProductRejectsIndirectPlatformReach(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := strings.Join([]string{tc.owner, tc.through, tc.leaf}, " -> ")
-			if err := validate(g, nil); err == nil || !strings.Contains(err.Error(), want) {
+			if err := Validate(g); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("expected forbidden path %s, got %v", want, err)
 			}
 		})

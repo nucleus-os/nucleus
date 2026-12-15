@@ -1,7 +1,7 @@
 import NucleusCompositorInputC
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorInput
 
 @MainActor
 @Suite(.serialized)

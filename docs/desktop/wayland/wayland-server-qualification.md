@@ -16,7 +16,8 @@ or the compositor's protocol handlers.
 ```sh
 collider build wayland.generated-check
 collider test 'wayland-generator.*' 'WaylandWireTests.*' 'WaylandServerTests.*' \
-  'WaylandLoopbackTests.*' 'NucleusCompositorWaylandRuntimeTests.*' 'libwayland-*'
+  'WaylandLoopbackTests.*' 'NucleusCompositorWaylandRuntimeTests.*' 'libwayland-*' \
+  'NucleusCompositorInputTests.*' 'NucleusCompositorXwaylandTests.*'
 collider test 'session-kms*'
 ```
 

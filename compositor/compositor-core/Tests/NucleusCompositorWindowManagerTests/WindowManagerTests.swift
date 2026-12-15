@@ -777,6 +777,70 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
+    @Test func managedWindowRequestsRespectRoleMappingAndDestruction() throws {
+        let xdg = windowManager.xdgCreated(xdgToplevelID: XdgToplevelID(1))
+        let x11 = windowManager.xwaylandCreated(
+            x11WindowID: 42, overrideRedirect: false, wantsKeyboardFocus: true)
+        for id in [xdg, x11] {
+            let window = try #require(server.window(id: id))
+            #expect(!windowManager.canActivate(windowID: id))
+            #expect(!windowManager.requestMaximize(windowID: id, requested: true, from: .desktop))
+            #expect(
+                !windowManager.requestMaximize(
+                    windowID: id, requested: true, from: id == xdg ? .xwayland : .xdg))
+            #expect(!window.requestedMaximized)
+            window.surfaceObjectId = UInt32(id)
+            window.mapped = true
+            #expect(windowManager.canActivate(windowID: id))
+            if id == xdg {
+                #expect(windowManager.requestMaximize(windowID: id, requested: true, from: .xdg))
+            } else {
+                let plan = windowManager.xwaylandHandleStateRequest(
+                    XwaylandStateRequest(
+                        windowID: id, action: 1,
+                        stateMask: UInt64(xwaylandNetStateMaximizedVert), sourceIndication: 1))
+                #expect(plan.requestConfigure)
+            }
+            #expect(window.requestedMaximized)
+            #expect(windowManager.requestMaximize(windowID: id, requested: false, from: .desktop))
+            #expect(!window.requestedMaximized)
+            window.minimized = true
+            #expect(!windowManager.canActivate(windowID: id))
+            window.minimized = false
+            if id == xdg {
+                windowManager.xdgDestroyed(windowID: id)
+            } else {
+                windowManager.xwaylandDestroyed(windowID: id)
+            }
+            #expect(!windowManager.canActivate(windowID: id))
+            #expect(!windowManager.requestMaximize(windowID: id, requested: true, from: .desktop))
+            server.destroyWindow(id: id)
+            #expect(server.window(id: id) == nil)
+        }
+    }
+
+    @Test func unmanagedWindowsAndInvalidStateMessagesCannotRequestLayout() throws {
+        for unmanaged in [true, false] {
+            let id = windowManager.xwaylandCreated(
+                x11WindowID: unmanaged ? 1 : 2, overrideRedirect: unmanaged,
+                wantsKeyboardFocus: true)
+            let window = try #require(server.window(id: id))
+            window.mapped = true
+            window.surfaceObjectId = UInt32(id)
+            let plan = windowManager.xwaylandHandleStateRequest(
+                XwaylandStateRequest(
+                    windowID: id, action: unmanaged ? 1 : 3,
+                    stateMask: UInt64(xwaylandNetStateMaximizedVert), sourceIndication: 1))
+            #expect(!plan.handled && !plan.activate && !plan.raise && !plan.requestConfigure)
+            #expect(!window.requestedMaximized)
+            if unmanaged {
+                #expect(!windowManager.canActivate(windowID: id))
+                #expect(
+                    !windowManager.requestMaximize(windowID: id, requested: true, from: .desktop))
+            }
+        }
+    }
+
     @Test func maximizePlanSurvivesOutputMigration() throws {
         server.serverReset()
         windowManager.reset()
@@ -1185,7 +1249,6 @@ struct WindowManagerBehaviorTests {
         server.window(id: windowID)?.appId = "org.example.Terminal"
         windowManager.xdgSetParent(windowID: windowID, parentWindowID: 42)
         windowManager.xdgRequestFullscreen(windowID: windowID, target: 7)
-        windowManager.xdgRequestMaximize(windowID: windowID, requested: true)
 
         let role = windowManager.xdgRole(windowID: windowID)
         #expect(server.window(id: windowID)?.title == "Terminal")
@@ -1193,10 +1256,13 @@ struct WindowManagerBehaviorTests {
         #expect(role?.parentWindowID == 42)
         #expect(role?.requestedFullscreenTarget == 7)
         #expect(server.window(id: windowID)?.requestedFullscreen == true)
+        windowManager.requestMaximize(windowID: windowID, requested: true, from: .xdg)
+        #expect(role?.requestedFullscreenTarget == nil)
+        #expect(server.window(id: windowID)?.requestedFullscreen == false)
         #expect(server.window(id: windowID)?.requestedMaximized == true)
 
         windowManager.xdgUnsetFullscreen(windowID: windowID)
-        windowManager.xdgRequestMaximize(windowID: windowID, requested: false)
+        windowManager.requestMaximize(windowID: windowID, requested: false, from: .xdg)
         #expect(server.window(id: windowID)?.requestedFullscreen == false)
         #expect(server.window(id: windowID)?.requestedMaximized == false)
 

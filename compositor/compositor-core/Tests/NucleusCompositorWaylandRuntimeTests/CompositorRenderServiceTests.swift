@@ -1,3 +1,4 @@
+import NucleusRendering
 internal import NucleusDmaBufLayout
 import NucleusGraphics
 import Glibc
@@ -105,6 +106,8 @@ final class RenderServiceSpy: CompositorRenderService {
 
     /// Each surface's color space, as the router last set it.
     var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
+
+    func canConvert(_ space: SurfaceColorSpace) -> Bool { space.isConvertible }
 
     func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
         surfaceColorSpaces[id] = .some(space)

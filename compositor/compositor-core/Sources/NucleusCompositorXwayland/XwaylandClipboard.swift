@@ -1,3 +1,4 @@
+import NucleusCompositorServerTypes
 // The clipboard between X clients and Wayland clients.
 //
 // X keeps a selection in the X server: its owner is a window, and a paste is a
@@ -53,7 +54,7 @@ final class XwaylandSelectionSource: SelectionSource {
 }
 
 @MainActor
-@safe final class XwaylandClipboard: SelectionObserver {
+@safe package final class XwaylandClipboard: SelectionObserver {
     /// One property write or read, and the most content a transfer holds.
     nonisolated static let pieceBytes = 64 * 1024
     /// The transfers in flight in each direction; a request past it is refused.
@@ -114,7 +115,7 @@ final class XwaylandSelectionSource: SelectionSource {
     private let atoms: AtomTable
     private let rootWindow: xcb_window_t
     private let rootVisual: xcb_visualid_t
-    private let dataDevice: WlDataDeviceManager
+    private let dataDevice: any ClipboardSelection
     /// Whether an X window holds the seat's keyboard focus.
     private let xWindowFocused: @MainActor () -> Bool
     /// Whether the window manager already hears `window`'s property changes.
@@ -137,7 +138,7 @@ final class XwaylandSelectionSource: SelectionSource {
 
     init(
         conn: OpaquePointer, atoms: AtomTable, rootWindow: xcb_window_t,
-        rootVisual: xcb_visualid_t, dataDevice: WlDataDeviceManager,
+        rootVisual: xcb_visualid_t, dataDevice: any ClipboardSelection,
         xWindowFocused: @escaping @MainActor () -> Bool,
         isManaged: @escaping @MainActor (xcb_window_t) -> Bool
     ) {
@@ -526,7 +527,7 @@ final class XwaylandSelectionSource: SelectionSource {
 
     /// The pipes to wait on: a source's while its transfer has room, a
     /// receiver's while something is left to write to it.
-    var pipeInterests: [(fileDescriptor: Int32, events: Int16)] {
+    package var pipeInterests: [(fileDescriptor: Int32, events: Int16)] {
         outgoing.filter { $0.pipe >= 0 && $0.content.capacity > 0 }
             .map { ($0.pipe, Int16(POLLIN)) }
             + incoming.filter { $0.written < $0.pending.count }
@@ -534,7 +535,7 @@ final class XwaylandSelectionSource: SelectionSource {
     }
 
     /// `pipe` can be read, written, or was closed at its other end.
-    func pipeReady(_ pipe: Int32) {
+    package func pipeReady(_ pipe: Int32) {
         if let transfer = outgoing.first(where: { $0.pipe == pipe }) {
             fill(transfer)
         } else if let transfer = incoming.first(where: { $0.pipe == pipe }) {
@@ -544,14 +545,14 @@ final class XwaylandSelectionSource: SelectionSource {
     }
 
     /// When the transfer that has waited longest ends for want of progress.
-    var nextDeadlineNs: UInt64? {
+    package var nextDeadlineNs: UInt64? {
         (outgoing.map(\.lastProgressNs) + incoming.map(\.lastProgressNs)).min().map {
             $0 + Self.stallLimitNs
         }
     }
 
     /// End every transfer that made no progress for `stallLimitNs`.
-    func expire(nowNs: UInt64) {
+    package func expire(nowNs: UInt64) {
         for transfer in outgoing where nowNs >= transfer.lastProgressNs + Self.stallLimitNs {
             abandon(transfer)
         }

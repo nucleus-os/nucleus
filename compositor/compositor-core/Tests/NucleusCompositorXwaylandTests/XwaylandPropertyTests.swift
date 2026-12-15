@@ -1,7 +1,7 @@
 import Testing
 @unsafe import NucleusCompositorXcbC
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorXwayland
 
 @Suite struct XwaylandPropertyTests {
     @Test func atomLookup() {

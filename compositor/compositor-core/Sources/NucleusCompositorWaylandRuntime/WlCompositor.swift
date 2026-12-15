@@ -10,7 +10,6 @@ internal import NucleusFramePlanning
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
-internal import NucleusRenderer
 import WaylandServer
 import WaylandProtocolTypes
 import WaylandServerDispatch
@@ -68,7 +67,7 @@ private final class WeakSurface {
 
 @MainActor
 final class WlCompositor {
-    let model: RouterModel
+    let scheduling: SurfaceScheduling
     /// The scene feeder, which knows the surfaces each output shows. Nil in
     /// protocol-only fixtures, which publish no scene.
     let feeder: SceneFeeder?
@@ -112,8 +111,8 @@ final class WlCompositor {
     var timedSurfaces: [WeakReference<WlSurface>] = []
     let bufferUses = SurfaceBufferUses()
 
-    init(model: RouterModel, feeder: SceneFeeder? = nil) {
-        self.model = model
+    init(scheduling: SurfaceScheduling, feeder: SceneFeeder? = nil) {
+        self.scheduling = scheduling
         self.feeder = feeder
     }
 
@@ -557,9 +556,7 @@ final class WlCompositor {
         if surface.hasKnownOutputMembership {
             return surface.overlapsOutput(outputID)
         }
-        if let window = model.server.windows.window(bySurfaceObjectId: surface.objectId),
-            let currentOutputID = window.currentOutputID
-        {
+        if let currentOutputID = scheduling.currentOutput(surfaceID: surface.objectId) {
             return currentOutputID == outputID
         }
         // No membership reported yet and no owning window: keep the callback

@@ -1,7 +1,7 @@
 import NucleusConfig
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorInput
 
 // Which settings a device class receives, and what happens to values libinput
 // would reject. Classification itself needs a live device; everything that

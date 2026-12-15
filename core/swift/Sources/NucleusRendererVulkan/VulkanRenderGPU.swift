@@ -1,4 +1,4 @@
-internal import NucleusRendering
+package import NucleusRendering
 // The Vulkan render GPU: the device and its graphics queue, the Graphite context
 // over them, and every Vulkan resource the render core's client
 // surfaces need — imported DMA-BUF images and the acquire semaphores imported

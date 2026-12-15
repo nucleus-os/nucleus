@@ -12,13 +12,13 @@ import NucleusCompositorXcbC
 private let maxDisplay: UInt8 = 32
 
 @MainActor
-@safe final class XwaylandDisplay {
-    let number: UInt8
+@safe package final class XwaylandDisplay {
+    package let number: UInt8
     let lockPath: String
     let fsPath: String
-    let abstractFd: Int32
-    let fsFd: Int32
-    private(set) var listening = false
+    package let abstractFd: Int32
+    package let fsFd: Int32
+    package private(set) var listening = false
 
     private init(number: UInt8, lockPath: String, fsPath: String, abstractFd: Int32, fsFd: Int32) {
         self.number = number
@@ -29,7 +29,7 @@ private let maxDisplay: UInt8 = 32
     }
 
     /// Scan for a free display slot, claim its lock, and bind both sockets.
-    static func bind() -> XwaylandDisplay? {
+    package static func bind() -> XwaylandDisplay? {
         var n: UInt8 = 0
         while n < maxDisplay {
             defer { n += 1 }
@@ -59,22 +59,22 @@ private let maxDisplay: UInt8 = 32
         return nil
     }
 
-    func startListening() { listening = true }
+    package func startListening() { listening = true }
 
     /// Whether a client's connection waits on either socket for a server to
     /// accept it.
-    var hasWaitingClient: Bool {
+    package var hasWaitingClient: Bool {
         var sockets = [
             pollfd(fd: abstractFd, events: Int16(POLLIN), revents: 0),
             pollfd(fd: fsFd, events: Int16(POLLIN), revents: 0),
         ]
         return unsafe poll(&sockets, nfds_t(sockets.count), 0) > 0
     }
-    func stopListening() { listening = false }
+    package func stopListening() { listening = false }
 
     /// True if `fd` is one of our listen sockets and we were still listening (the
     /// first-client edge). Stops listening on that edge — the caller spawns Xwayland.
-    func isFirstClient(_ fd: Int32) -> Bool {
+    package func isFirstClient(_ fd: Int32) -> Bool {
         guard listening, fd == abstractFd || fd == fsFd else { return false }
         stopListening()
         return true

@@ -1,7 +1,7 @@
 import NucleusCompositorServerTypes
 import Testing
 
-@testable import NucleusCompositorWaylandRuntime
+@testable import NucleusCompositorInput
 
 @Suite struct InputGestureNormalizeTests {
     private let firstDevice = NormalizedGestureDeviceID(rawValue: 11)

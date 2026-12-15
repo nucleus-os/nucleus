@@ -23,7 +23,7 @@ struct WmProtocols: Equatable {
 }
 
 /// WM_NORMAL_HINTS size constraints + resize steps (ICCCM §4.1.2.3). Zero = unset.
-struct SizeHints: Equatable {
+package struct SizeHints: Equatable {
     /// The user chose the window's position (`USPosition`), as with a
     /// `-geometry` argument: the desktop leaves it where it asked to be.
     var userPosition = false
@@ -43,7 +43,9 @@ struct SizeHints: Equatable {
     /// whole number of its resize steps past its base size, which is its
     /// minimum when it names no base, and never under its minimum, which is
     /// its base when it names no minimum.
-    func largestSize(within width: UInt32, _ height: UInt32) -> (width: UInt32, height: UInt32) {
+    package func largestSize(within width: UInt32, _ height: UInt32) -> (
+        width: UInt32, height: UInt32
+    ) {
         func fit(_ limit: UInt32, min: UInt16, base: UInt16, step: UInt16) -> UInt32 {
             let floor = UInt32(min != 0 ? min : base)
             let origin = UInt32(base != 0 ? base : min)

@@ -1,3 +1,4 @@
+import NucleusCompositorWindowManager
 // Wire-level protocol behavior over the independent socketpair peer.
 // Connection, input and shell cases extend this suite in separate files.
 
@@ -2908,7 +2909,8 @@ struct WaylandProtocolConformanceTests {
             model: graph.model)
         let server = graph.server
 
-        let window = server.createWindow(source: .xdg)
+        let id = graph.windowManager.xdgCreated(xdgToplevelID: XdgToplevelID(1))
+        let window = try #require(server.window(id: id))
         window.managedAppWindow = true
         window.surfaceObjectId = 7777
         window.mapped = true

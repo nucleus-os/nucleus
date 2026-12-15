@@ -6,7 +6,6 @@ import NucleusGraphics
 // The output is the `OutputState` the output topology owner applies; every
 // change replaces it whole and re-advertises it to each binding.
 
-import NucleusRenderer
 import NucleusCompositorServer
 import NucleusRenderModel
 import WaylandServer

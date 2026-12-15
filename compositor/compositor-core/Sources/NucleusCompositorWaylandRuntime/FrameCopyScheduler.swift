@@ -1,6 +1,6 @@
+package import NucleusRendering
 import NucleusDiagnostics
 package import NucleusCompositorServer
-package import NucleusRenderer
 package import WaylandServer
 
 /// The presentation that showed a copied frame.

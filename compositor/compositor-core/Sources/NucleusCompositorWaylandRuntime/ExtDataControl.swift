@@ -1,3 +1,4 @@
+import NucleusCompositorServerTypes
 // ext_data_control_v1 on the router — the privileged clipboard-manager protocol.
 //
 // Unlike wl_data_device (focus-gated: a client sees the selection only while

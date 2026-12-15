@@ -1,27 +1,23 @@
-// SeatDelivery — the callable Swift seam from the input dispatch to the router
-// WlSeat, by surface wire id. This is the direct-call form of the seat half of
-// RouterInputBridge's seat-delivery seam: the dispatch calls
-// these directly rather than through the thunks. Enter/leave key on
-// the focused surface; the per-event sends resolve that surface to its client key
-// (the router keys device resources by wl_client).
-//
-// All entries resolve through the injected runtime graph and no-op before it is
-// constructed. Single-threaded on the compositor main actor.
+// Resolve the focused surface and client at delivery. No event retains
+// a protocol resource across a disconnect.
 
 import NucleusCompositorServerTypes
 import WaylandServer
 
 @MainActor
 final class SeatDelivery {
-    private let graph: WaylandRouterRuntime
-    private var seat: WlSeat? { graph.seat }
+    private let compositor: WlCompositor
+    private let seat: WlSeat
+    private let constraints: PointerConstraintsManager
 
-    init(graph: WaylandRouterRuntime) {
-        self.graph = graph
+    init(compositor: WlCompositor, seat: WlSeat, constraints: PointerConstraintsManager) {
+        self.compositor = compositor
+        self.seat = seat
+        self.constraints = constraints
     }
 
     private func surface(_ id: UInt64) -> WlSurface? {
-        graph.compositor.surface(id: UInt32(truncatingIfNeeded: id))
+        compositor.surface(id: UInt32(truncatingIfNeeded: id))
     }
 
     private func clientKey(_ surface: WlSurface) -> WaylandClientID? {
@@ -30,23 +26,23 @@ final class SeatDelivery {
 
     private func pointerDeliverySurface(_ id: UInt64) -> WlSurface? {
         guard let target = surface(id) else { return nil }
-        return seat?.popupGrabDeliverySurface(fallback: target) ?? target
+        return seat.popupGrabDeliverySurface(fallback: target)
     }
 
     // MARK: - pointer
 
     func pointerEnter(surfaceID: UInt64, x: Double, y: Double) {
-        guard let s = pointerDeliverySurface(surfaceID), let seat else { return }
+        guard let s = pointerDeliverySurface(surfaceID) else { return }
         _ = seat.pointerEnter(s, surfaceX: x, surfaceY: y)
     }
 
     func pointerLeave(surfaceID: UInt64) {
-        guard let s = pointerDeliverySurface(surfaceID), let seat else { return }
+        guard let s = pointerDeliverySurface(surfaceID) else { return }
         seat.pointerLeave(s)
     }
 
     func pointerGesture(_ event: NormalizedGestureEvent) {
-        seat?.pointerGestures?.handle(event)
+        seat.pointerGestures?.handle(event)
     }
 
     /// One pointer-motion sample to the focused surface: the seat emits
@@ -57,7 +53,7 @@ final class SeatDelivery {
         surfaceID: UInt64, timeMsec: UInt32, surfaceX: Double, surfaceY: Double,
         dx: Double, dy: Double, dxUnaccel: Double, dyUnaccel: Double
     ) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s), let seat else {
+        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
             return
         }
         seat.pointerMotionRaw(
@@ -68,7 +64,7 @@ final class SeatDelivery {
     /// Returns the button event serial (0 if undelivered), for interactive-grab serials.
     func pointerButton(surfaceID: UInt64, timeMsec: UInt32, button: UInt32, state: UInt32) -> UInt32
     {
-        guard let original = surface(surfaceID), let seat else { return 0 }
+        guard let original = surface(surfaceID) else { return 0 }
         if state != 0, seat.dismissPopupGrabIfOutside(original) { return 0 }
         let s = seat.popupGrabDeliverySurface(fallback: original)
         guard let key = clientKey(s) else { return 0 }
@@ -81,7 +77,7 @@ final class SeatDelivery {
         surfaceID: UInt64, timeMsec: UInt32, axis: UInt32, delta: Double, value120: Int32,
         source: UInt32
     ) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s), let seat else {
+        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
             return
         }
         seat.pointerAxis(
@@ -90,7 +86,7 @@ final class SeatDelivery {
     }
 
     func pointerFrame(surfaceID: UInt64) {
-        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s), let seat else {
+        guard let s = pointerDeliverySurface(surfaceID), let key = clientKey(s) else {
             return
         }
         seat.pointerFrame(clientKey: key)
@@ -99,7 +95,6 @@ final class SeatDelivery {
     /// The active pointer-constraint kind on `surfaceID` (0 none, 1 locked, 2 confined).
     func pointerConstraintKind(surfaceID: UInt64) -> UInt32 {
         guard let s = surface(surfaceID) else { return 0 }
-        let constraints = graph.pointerConstraints
         switch constraints.activeConstraintKind(for: s) {
         case .locked: return 1
         case .confined: return 2
@@ -110,17 +105,17 @@ final class SeatDelivery {
     // MARK: - keyboard
 
     func keyboardEnter(surfaceID: UInt64) {
-        guard let s = surface(surfaceID), let seat else { return }
+        guard let s = surface(surfaceID) else { return }
         seat.keyboardEnter(s)
     }
 
     func keyboardLeave(surfaceID: UInt64) {
-        guard let s = surface(surfaceID), let seat else { return }
+        guard let s = surface(surfaceID) else { return }
         seat.keyboardLeave(s)
     }
 
     func keyboardKey(surfaceID: UInt64, timeMsec: UInt32, keycode: UInt32, keyState: UInt32) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         if keycode == 1, keyState != 0 {
             seat.cancelPopupGrabs()
             return
@@ -131,7 +126,7 @@ final class SeatDelivery {
     func keyboardModifiers(
         surfaceID: UInt64, depressed: UInt32, latched: UInt32, locked: UInt32, group: UInt32
     ) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.keyboardModifiers(
             clientKey: key, depressed: depressed, latched: latched,
             locked: locked, group: group)
@@ -139,7 +134,7 @@ final class SeatDelivery {
 
     /// Whether `surfaceID` currently owns an active keyboard-shortcuts inhibitor.
     func isInhibited(surfaceID: UInt64) -> Bool {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return false }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return false }
         return seat.isInhibited(clientKey: key, surfaceId: UInt32(truncatingIfNeeded: surfaceID))
     }
 
@@ -148,31 +143,31 @@ final class SeatDelivery {
     func touchDown(
         surfaceID: UInt64, timeMsec: UInt32, id: Int32, x: Double, y: Double
     ) {
-        guard let original = surface(surfaceID), let seat else { return }
+        guard let original = surface(surfaceID) else { return }
         if seat.dismissPopupGrabIfOutside(original) { return }
         let s = seat.popupGrabDeliverySurface(fallback: original)
         _ = seat.touchDown(s, timeMsec: timeMsec, id: id, surfaceX: x, surfaceY: y)
     }
 
     func touchUp(surfaceID: UInt64, timeMsec: UInt32, id: Int32) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.touchUp(clientKey: key, timeMsec: timeMsec, id: id)
     }
 
     func touchMotion(
         surfaceID: UInt64, timeMsec: UInt32, id: Int32, x: Double, y: Double
     ) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.touchMotion(clientKey: key, timeMsec: timeMsec, id: id, x: x, y: y)
     }
 
     func touchFrame(surfaceID: UInt64) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.touchFrame(clientKey: key)
     }
 
     func touchCancel(surfaceID: UInt64) {
-        guard let s = surface(surfaceID), let key = clientKey(s), let seat else { return }
+        guard let s = surface(surfaceID), let key = clientKey(s) else { return }
         seat.touchCancel(clientKey: key)
     }
 }

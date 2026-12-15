@@ -46,7 +46,7 @@ with the tests and explain any path excluded from the migration.
 ## Phase 2 — Bound file work from admission through delivery
 
 Move the reads and validation in [ColorManagement.swift](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ColorManagement.swift)
-and [InputXkb.swift](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/InputXkb.swift)
+and [InputXkb.swift](../../../compositor/compositor-core/Sources/NucleusCompositorInput/InputXkb.swift)
 off the actor. Include seekability and extent checks. Preserve the existing
 32 MiB ICC and 16 MiB keymap ceilings and enforce the smaller applicable
 aggregate allowance before allocating. Account for parsed storage as well
@@ -84,9 +84,9 @@ recovery of charges after the last worker relinquishes its result.
 
 Give one I/O owner the XCB connection, cookies, reply storage and flushes.
 Keep XWM policy on the compositor actor. Replace synchronous reply retrieval
-in [property refresh](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/XwaylandPropertyIO.swift),
+in [property refresh](../../../compositor/compositor-core/Sources/NucleusCompositorXwayland/XwaylandPropertyIO.swift),
 atom setup, extension discovery, cursor queries and the
-[clipboard](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/XwaylandClipboard.swift)'s
+[clipboard](../../../compositor/compositor-core/Sources/NucleusCompositorXwayland/XwaylandClipboard.swift)'s
 atom names and property reads with bounded requests and typed results. Cover initial connection, outbound backpressure and
 shutdown as well as steady state. No actor waits for a reply or joins a
 blocked owner. Supervise Xwayland independently through exit and restart.
