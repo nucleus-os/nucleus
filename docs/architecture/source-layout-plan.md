@@ -1,6 +1,7 @@
 # Source ownership and repository layout
 
-Status: active. Phase 1 is next in the [execution order](../README.md#source-ownership-and-repository-layout).
+Status: active. Phase 1 recorded the baseline at `4fcf4d3e`. Phase 2 is
+next in the [execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
 
@@ -133,6 +134,42 @@ toolchains, backend configurations and unrelated roles whenever their
 inputs stay fixed. Never clear caches to conceal an invalidation error.
 
 ## Phase 1 — Establish the ownership and build baseline
+
+Complete at `4fcf4d3e`. The inventory covers 2,709 tracked files. The
+mapping moves 985 of them with their owner, eight are the residue Phase 3
+reviews and the rest keep their path. No destination collides with
+another file, an existing path or a retained directory, with or without
+case. `RenderServerTestSupport` is the only declared root that overlaps
+other modules: it is rooted at `compositor/compositor-core/Tests` with
+one source directory and sibling exclusions. The five reference
+distributions under `compositor/compositor-core/Benchmarks/Reference`
+have no reader except [render benchmarking](../graphics/render-benchmarking.md)
+and move beside `WaylandBenchmarks` in Phase 7. The untracked
+`core/android` directory stays in place.
+
+The architecture report holds 244 first-party modules among 255
+declarations, 1,643 release and 2,027 debug tasks, and the closure sizes
+below without change. The mapping still moves 156 roots. Hosted CI passed
+the revision and plans no further work for it. Under their hosts'
+toolchains the Linux role resolved 1,421 tasks and the macOS role 300,
+covering both SDK surfaces, consumers and release checks, both
+development prefixes, the sanitizer selections, Android staging and the
+Wasm controls. Every lane passed except one pacing expectation of
+`SessionIntegrationTests` in `test.session-kms`: after an unplug, the
+remaining virtual connector presented 41 of the 45 frames required in
+its measured second, on a desktop shared with other work. The effective
+domain and target support of every declaration are recorded for the
+Phase 2 comparison.
+
+Two discrepancies predate the migration. The Windows graphics fixture's
+module map names `SecureMemoryC` under `core/swift/Sources`, which the
+typography owner replaced. `TracyBridge` keys its own directory and its
+header search string, never the Tracy pin, so a changed Tracy checkout
+leaves its compile key in place. Phase 2 repairs the first and Phase 3
+the second. The linked worktree for the Windows cross-build experiment is
+clean and merged. Checkout mirrors follow this checkout. The samples
+consume only the published SDK, whose staged layout is independent of
+source paths.
 
 Inventory every tracked source, test, fixture, generated root, native
 input, deployment file, notice and local configuration under the roots
