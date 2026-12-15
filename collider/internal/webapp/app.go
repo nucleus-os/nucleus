@@ -177,8 +177,14 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 			if err != nil {
 				return err
 			}
-			// Give the Swift importer a single owner for the C++ types.
-			mod := strings.NewReplacer("header \"Nucleus", "header \"/render/include/Nucleus", "header \"../", "header \"/render/", "    export *", "    header \""+src+"WebImage.hpp\"\n    export *").Replace(string(data))
+			// The map moves from /render/include to /work. Resolve the
+			// original headers there regardless of private module names.
+			// Keep the image extension in the same Clang module.
+			mod := strings.NewReplacer(
+				`header "../`, `header "/render/`,
+				`header "`, `header "/render/include/`,
+				"    export *", "    header \""+src+"WebImage.hpp\"\n    export *",
+			).Replace(string(data))
 			if err = os.WriteFile(w.Dir+"/Notes.modulemap", []byte(mod), 0644); err != nil {
 				return err
 			}
