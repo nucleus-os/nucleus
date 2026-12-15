@@ -13,12 +13,11 @@ private final class Notebook: View {
     private let heading = Label("Tide pools")
     private let field = TextField()
     private let add = Button(title: "Add note")
-    private let scroll = ScrollView()
-    private let paper = View()
+    private let scroll = ListView()
     // Append-only storage gives each observation a stable identity even
     // when a new entry changes its position or its row leaves the viewport.
     private var notes: [String] = []
-    private var mounted: [Int: Label] = [:]
+    private var searchText: [CollectionItemID: String] = [:]
     private let find = Button(title: "Find")
     private let copy = Button(title: "Copy")
     private let paste = Button(title: "Paste")
@@ -66,7 +65,31 @@ private final class Notebook: View {
         status.textColor = section.textColor
         receive.isEnabled = false
         receive.onPress { [weak self] _ in self?.receiveObservation() }
-        scroll.documentView = paper
+        status.accessibilityProperties.liveRegion = .polite
+        scroll.accessibilityLabel = "Observations"
+        scroll.rowHeight = 60
+        scroll.makeRow = { [context = uiContext] in
+            let label = context.construct { Label() }
+            label.fontSize = 18
+            label.numberOfLines = 2
+            label.lineBreakMode = .byWordWrapping
+            // ListView owns each semantic item independently of this recycled label.
+            label.isAccessibilityElement = false
+            return label
+        }
+        scroll.configureRow = { [weak self] row, _, index in
+            guard let self else { return }
+            (row as? Label)?.text = notes[notes.count - index - 1]
+        }
+        scroll.updateRowState = { row, state in
+            row.backgroundColor = state.isSelected ? Color(0.09, 0.34, 0.33, 1) : Color(0, 0, 0, 0)
+        }
+        scroll.itemSearchText = { [weak self] item in self?.searchText[item.id] }
+        scroll.accessibilityItemProperties = { [weak self] _, index in
+            guard let self else { return AccessibilityProperties() }
+            return AccessibilityProperties(
+                isElement: true, label: notes[notes.count - index - 1], role: .listItem)
+        }
         for item: View in [
             section, heading, cover, field, query, add, count, toggle, find, copy, paste, status,
             receive, scroll,
@@ -92,14 +115,14 @@ private final class Notebook: View {
             self?.search()
         }
         query.onSubmit = { [weak self] _ in self?.submit() }
-        scroll.onScroll = { [weak self] _ in self?.setNeedsLayout() }
         for text in [
             "Low tide    ·    06:12", "شاطئ البحر    ·    08:15", "Café de la mer",
             "A small octopus under the shelf", "Kelp forest    ·    12 m",
             "Pacific sand dollars", "Rock pools after the rain", "Sea stars on basalt",
             "Marea baja    ·    18:24", "Cormorants returning", "Last light on the reef",
             "Bioluminescence    ·    22:10    🌘",
-        ].reversed() { prepend(text) }
+        ].reversed() { notes.append(text) }
+        updateRows()
         sampleCount = notes.count
         restore()
     }
@@ -132,7 +155,8 @@ private final class Notebook: View {
                     throw NotebookError.invalidData
                 }
                 guard let self, !Task.isCancelled else { return }
-                for row in rows { prepend(row) }
+                notes.append(contentsOf: rows)
+                updateRows()
                 restored = true
                 savedCount = notes.count
                 storage = nil
@@ -196,8 +220,8 @@ private final class Notebook: View {
             status.text = "Notebook full"
             return false
         }
-        prepend(text)
-        scroll.contentOffset = .zero
+        notes.append(text)
+        updateRows()
         if searching { search() }
         save()
         return true
@@ -270,9 +294,11 @@ private final class Notebook: View {
     }
 
     private func reveal() {
+        scroll.setSelectedItemIDs([])
         if let id = selectedNote {
             count.text = "\(match + 1) of \(matches.count)"
-            scroll.contentOffset = Point(x: 0, y: Double(notes.count - 1 - id) * 60)
+            scroll.selectItem(id: CollectionItemID(id))
+            scroll.scrollSelectionToVisible()
         } else if searching && !query.stringValue.isEmpty {
             count.text = "No matches"
         } else {
@@ -298,6 +324,10 @@ private final class Notebook: View {
         guard record(field.stringValue) else { return }
         field.stringValue = ""
         pulse?.cancel()
+        guard !uiContext.environment.reducesMotion else {
+            count.textColor = section.textColor
+            return
+        }
         var start: UInt64?
         pulse = requestFrames { [weak self] frame in
             guard let self else { return }
@@ -310,51 +340,71 @@ private final class Notebook: View {
         }
     }
 
-    private func prepend(_ text: String) {
-        notes.append(text)
+    private func updateRows() {
+        // Insertion indices are unique by construction and survive prepends.
+        for index in searchText.count..<notes.count {
+            searchText[CollectionItemID(index)] = notes[index]
+        }
+        scroll.applySnapshot(try! CollectionSnapshot(ids: Array(notes.indices.reversed())))
+        scroll.contentOffset = .zero
         showCount()
         setNeedsLayout()
+    }
+
+    override var environmentDependencies: UIEnvironmentChanges {
+        super.environmentDependencies.union([.textScale, .reducedMotion])
+    }
+
+    override func environmentDidChange(_ changes: UIEnvironmentChanges) {
+        super.environmentDidChange(changes)
+        if changes.contains(.textScale) { setNeedsLayout() }
+        if changes.contains(.reducedMotion), uiContext.environment.reducesMotion {
+            pulse?.cancel()
+            count.textColor = section.textColor
+        }
     }
 
     override func layout() {
         let width = max(260, min(720, bounds.size.width - 48))
         let left = (bounds.size.width - width) / 2
-        section.frame = Rect(x: left, y: 36, width: width, height: 20)
-        heading.frame = Rect(x: left, y: 68, width: width, height: 52)
-        cover.frame = Rect(x: left + width - 108, y: 65, width: 108, height: 54)
-        field.frame = Rect(x: left, y: 144, width: width - 120, height: 44)
+        let scale = max(1, uiContext.environment.textScale)
+        let extra = scale - 1
+        let action = min(width - 100, 108 + 62 * extra)
+        let stacked = width < 290 * scale
+        let compact = bounds.size.height < 460
+        section.isHidden = compact || width < 255 * scale
+        heading.isHidden = compact
+        cover.isHidden = compact || width < 175 * scale + 116
+        let top: Double = section.isHidden ? 12 : 68 + 18 * extra
+        section.frame = Rect(x: left, y: 36, width: width, height: 20 * scale)
+        heading.frame = Rect(x: left, y: top, width: width, height: 52 * scale)
+        cover.frame = Rect(x: left + width - 108, y: top - 3, width: 108, height: 54)
+        let editorTop = compact ? 8 : top + 76 + 44 * extra
+        let height = 36 + 18 * extra
+        field.frame = Rect(x: left, y: editorTop, width: width - action - 12, height: height + 8)
         query.frame = field.frame
-        add.frame = Rect(x: left + width - 108, y: 144, width: 108, height: 44)
-        count.frame = Rect(x: left, y: 210, width: width - 120, height: 22)
-        toggle.frame = Rect(x: left + width - 108, y: 202, width: 108, height: 36)
+        add.frame = Rect(x: left + width - action, y: editorTop, width: action, height: height + 8)
+        let second = editorTop + height + 22
+        count.frame = Rect(
+            x: left, y: second + 8, width: width - (stacked ? 0 : action + 12), height: 22 * scale)
+        toggle.isHidden = cover.isHidden
+        toggle.frame = Rect(x: left + width - action, y: second, width: action, height: height)
+        let third = second + height + 10
         let actionWidth = (width - 24) / 3
         for (index, button) in [find, copy, paste].enumerated() {
             button.frame = Rect(
-                x: left + Double(index) * (actionWidth + 12), y: 248, width: actionWidth, height: 36
+                x: left + Double(index) * (actionWidth + 12), y: third, width: actionWidth,
+                height: height
             )
         }
-        status.frame = Rect(x: left, y: 298, width: width - 120, height: 24)
-        receive.frame = Rect(x: left + width - 108, y: 292, width: 108, height: 36)
-        scroll.frame = Rect(x: left, y: 340, width: width, height: max(1, bounds.size.height - 364))
-        paper.frame = Rect(x: 0, y: 0, width: width, height: Double(notes.count) * 60)
-        let first = min(notes.count, max(0, Int(scroll.contentOffset.y / 60) - 1))
-        let end = min(notes.count, first + Int(scroll.frame.size.height / 60) + 4)
-        let visible = (first..<end).map { notes.count - 1 - $0 }
-        let live = Set(visible)
-        for id in mounted.keys where !live.contains(id) {
-            mounted.removeValue(forKey: id)?.removeFromSuperview()
-        }
-        for (index, id) in visible.enumerated() {
-            if mounted[id] == nil {
-                let label = uiContext.construct { Label(self.notes[id]) }
-                label.fontSize = 18
-                paper.insertSubview(label, at: index)
-                mounted[id] = label
-            }
-            let note = mounted[id]!
-            note.backgroundColor =
-                selectedNote == id ? Color(0.09, 0.34, 0.33, 1) : Color(0, 0, 0, 0)
-            note.frame = Rect(x: 0, y: Double(first + index) * 60, width: width - 16, height: 56)
-        }
+        let fourth = third + height + 8
+        let importTop = fourth + (stacked ? height : 0)
+        status.frame = Rect(
+            x: left, y: fourth + 6, width: width - (stacked ? 0 : action + 12), height: 24 * scale)
+        receive.frame = Rect(x: left + width - action, y: importTop, width: action, height: height)
+        let listTop = importTop + height + 12
+        scroll.rowHeight = 60 * scale
+        scroll.frame = Rect(
+            x: left, y: listTop, width: width, height: max(1, bounds.size.height - listTop - 24))
     }
 }

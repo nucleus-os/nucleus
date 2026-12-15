@@ -78,6 +78,8 @@ enum WebDocument {
     static func publish(_ scene: WindowScene) {
         let document = JSObject.global.nucleusDocument.object!
         let update = scene.accessibilityTree.publish()
+        let snapshot = scene.accessibilityTree.snapshot
+        var lists: Set<AccessibilityID> = []
         for id in update.removed {
             targets[id.pathComponent] = nil
             _ = document.removeNode!(id.pathComponent)
@@ -85,34 +87,71 @@ enum WebDocument {
         for node in update.inserted + update.updated {
             let id = node.id.pathComponent
             targets[id] = node.id
+            if node.role == .listItem, let parent = node.parentID {
+                lists.insert(parent)
+                continue
+            }
+            if node.role == .list { lists.insert(node.id) }
             let frame = node.frameInScene
             let secure = node.state.contains(.secure)
             _ = document.project!(
-                id, node.role.rawValue, node.label ?? "", node.state.contains(.focused),
+                id, node.role.rawValue, secure ? "" : node.label ?? "",
+                node.state.contains(.focused),
                 node.state.contains(.enabled), secure, frame.origin.x, frame.origin.y,
                 frame.size.width, frame.size.height)
+            if node.liveRegion != .off { _ = document.live!(id, node.liveRegion.rawValue) }
             if node.role == .textField, !node.state.contains(.focused), !secure {
                 _ = document.syncEditor!(id, node.value ?? "", 0, 0)
             }
         }
+        // Keep the complete logical collection in Swift. Only intersecting
+        // options and the active selection need mounted DOM descendants.
+        for list in lists {
+            guard let parent = snapshot.nodes[list], parent.role == .list else { continue }
+            let bounds = parent.frameInScene
+            let key = list.pathComponent
+            var visible: [String] = []
+            for (index, child) in parent.childIDs.enumerated() {
+                guard let item = snapshot.nodes[child], item.role == .listItem,
+                    !item.state.contains(.secure)
+                else { continue }
+                let selected = item.state.contains(.selected)
+                let frame = item.frameInScene
+                let top = frame.origin.y - bounds.origin.y
+                guard selected || (top < bounds.size.height && top + frame.size.height > 0) else {
+                    continue
+                }
+                visible.append(child.pathComponent)
+                _ = document.option!(
+                    key, child.pathComponent, item.label ?? "", selected,
+                    index + 1, parent.childIDs.count, top, frame.size.height)
+            }
+            _ = document.options!(key, visible.joined(separator: " "))
+        }
         if !update.inserted.isEmpty || !update.removed.isEmpty {
-            let snapshot = scene.accessibilityTree.snapshot
             var order: [String] = []
             func visit(_ id: AccessibilityID) {
                 guard let node = snapshot.nodes[id] else { return }
                 order.append(id.pathComponent)
+                if node.role == .list { return }
                 for child in node.childIDs { visit(child) }
             }
             for root in snapshot.rootIDs { visit(root) }
             _ = document.order!(order.joined(separator: " "))
         }
+        syncEditor(scene, focus: false)
+    }
+
+    static func syncEditor(_ scene: WindowScene, focus: Bool) {
         if let field = scene.windows.first?.textInputContext.activeClient as? TextField,
             !field.isSecure, !field.hasMarkedText
         {
-            let range = field.selectedRange
+            let document = JSObject.global.nucleusDocument.object!
+            let selection = field.model.selection
+            let range = selection.range
             _ = document.syncEditor!(
                 field.accessibilityID.pathComponent, field.stringValue, range.lowerBound,
-                range.upperBound)
+                range.upperBound, selection.head < selection.anchor, focus)
         }
     }
 }
@@ -123,6 +162,13 @@ public func webEvent() {
         let event = JSObject.global.nucleusDocument.object?.current.object,
         let kind = event.kind.string
     else { return }
+    if kind == "environment" {
+        scene.uiContext.updateEnvironment(
+            UIEnvironment(
+                reducesMotion: event.reduced.boolean == true,
+                textScale: event.scale.number ?? 1))
+        return
+    }
     if kind == "background" || kind == "active" {
         scene.transition(to: kind == "active" ? .active : .background)
         if kind == "active" { scene.windows.first?.makeKey() }
@@ -137,7 +183,8 @@ public func webEvent() {
         let key = Event(
             type: kind == "keydown" ? .keyDown : .keyUp, modifierFlags: flags,
             timestampNanoseconds: UInt64(event.time.number! * 1_000_000),
-            keyCode: WebDocument.position(event.code.string ?? ""))
+            keyCode: WebDocument.position(event.code.string ?? ""),
+            characters: event.key.string.flatMap { $0.count == 1 ? $0 : nil })
         event.handled = .boolean(scene.dispatchEvent(key) != .notHandled)
         return
     }
@@ -160,6 +207,11 @@ public func webEvent() {
                 activeButtons: pressed ? .left : [], pressure: event.pressure.number!,
                 pointerTool: touch ? .finger : (event.tool.string == "pen" ? .stylus : .mouse),
                 clickCount: 1))
+        // The browser can deliver text before the next render turn. Focus
+        // the mounted editor during the gesture, with Swift's new selection.
+        if kind == "pointerdown" || kind == "pointerup" {
+            WebDocument.syncEditor(scene, focus: true)
+        }
         return
     }
     if kind == "wheel" {
@@ -184,9 +236,23 @@ public func webEvent() {
         let start = Int(event.start.number!)
         let end = Int(event.end.number!)
         guard start >= 0, start <= end, end <= field.stringValue.utf16.count else { return }
+        if event.composing.boolean == true {
+            // Chromium publishes the preedit selection after compositionupdate.
+            // Ignore offsets that do not fit the current marked text.
+            guard let marked = field.markedRange, start >= marked.lowerBound,
+                end <= marked.upperBound,
+                event.length.number == Double(field.stringValue.utf16.count)
+            else { return }
+        }
         // A selection echo from projecting focus must not advance the
         // editor generation and invalidate a suspended paste.
-        if field.selectedRange != start..<end { field.setSelectedRange(start..<end) }
+        let backwards = event.backwards.boolean == true
+        let anchor = backwards ? end : start
+        let head = backwards ? start : end
+        if field.model.selection.anchor != anchor || field.model.selection.head != head {
+            field.model.setSelection(.init(anchor: anchor, head: head))
+            field.editorDidChangeSelection()
+        }
     case "commit": field.insertText(event.text.string!)
     case "mark": field.setMarkedText(event.text.string!, selectedRange: nil)
     case "cancel": field.unmarkText()

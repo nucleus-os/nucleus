@@ -8,7 +8,9 @@ Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-t
 and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
 Phase 5 is in progress. [Field Notes](web-platform-qualification.md#field-notes)
 uses the shared application entry, searches unmounted notes and reaches
-the browser clipboard. The [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
+the browser clipboard. The [interaction checks](web-platform-qualification.md#field-notes-interaction)
+cover keyboard traversal, virtual list announcements, text scaling and
+composition across resize. The [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
 restores submitted rows and imports a survey entry through the same
 Swift contract on Web and Linux. Complete interaction, service and
 equivalence checks before closing the phase.

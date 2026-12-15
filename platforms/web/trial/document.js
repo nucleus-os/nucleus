@@ -5,6 +5,11 @@ import { documentServices } from "./services.js"
 export function bindDocument(app, root, schedule) {
     const nodes = new Map()
     let projecting = false
+    function focusNode(node) {
+        if (document.activeElement === node) return
+        projecting = true
+        try { node.focus({ preventScroll: true }) } finally { projecting = false }
+    }
     function dispatch(kind, target, data = {}) {
         const adapter = globalThis.nucleusDocument
         adapter.current = Object.assign(data, { kind, target })
@@ -20,8 +25,9 @@ export function bindDocument(app, root, schedule) {
         let composing = false
         let previous = ""
         function selection() {
-            if (!projecting && !composing && document.activeElement === node && node.value === previous)
-                dispatch("selection", id, { start: node.selectionStart, end: node.selectionEnd })
+            if (projecting || document.activeElement !== node || (!composing && node.value !== previous)) return
+            dispatch("selection", id, { start: node.selectionStart, end: node.selectionEnd,
+                backwards: node.selectionDirection === "backward", composing, length: node.value.length })
         }
         node.addEventListener("selectionchange", selection)
         // Chromium can defer selectionchange beyond the next animation
@@ -79,12 +85,14 @@ export function bindDocument(app, root, schedule) {
             dispatch("selection", id, { start, end })
             dispatch("commit", id, { text: next.slice(start, stop) })
         })
-        return (text, start, end) => {
+        return (text, start, end, backwards) => {
             if (composing) return
             previous = text
             if (node.value !== text) node.value = text
-            if (node.selectionStart !== start || node.selectionEnd !== end)
-                node.setSelectionRange(start, end)
+            const direction = backwards ? "backward" : "forward"
+            if (node.selectionStart !== start || node.selectionEnd !== end ||
+                (start !== end && node.selectionDirection !== direction))
+                node.setSelectionRange(start, end, direction)
         }
     }
     const services = documentServices()
@@ -119,8 +127,52 @@ export function bindDocument(app, root, schedule) {
             nodes.get(id)?.node.remove()
             nodes.delete(id)
         },
+        live(id, mode) {
+            nodes.get(id)?.node.setAttribute("aria-live", mode)
+        },
+        option(parent, id, name, selected, position, total, top, height) {
+            const list = nodes.get(parent)
+            if (!list) return
+            let option = list.items.get(id)
+            if (!option) {
+                option = document.createElement("span")
+                option.id = "note-" + id
+                option.setAttribute("role", "option")
+                option.onclick = () => {
+                    dispatch("focus", id)
+                    dispatch("select", id)
+                }
+                list.items.set(id, option)
+            }
+            if (option.textContent !== name) option.textContent = name
+            for (const [key, value] of [["selected", selected], ["posinset", position], ["setsize", total]]) {
+                const attr = "aria-" + key
+                if (option.getAttribute(attr) !== String(value)) option.setAttribute(attr, value)
+            }
+            Object.assign(option.style, { position: "absolute", left: 0, width: "100%", top: top + "px", height: height + "px" })
+        },
+        options(parent, ids) {
+            const list = nodes.get(parent)
+            if (!list) return
+            const visible = new Set(ids ? ids.split(" ") : [])
+            for (const [id, item] of list.items) {
+                if (visible.has(id)) continue
+                item.remove()
+                list.items.delete(id)
+            }
+            let before = list.node.firstChild, active
+            for (const id of visible) {
+                const item = list.items.get(id)
+                if (item !== before) list.node.insertBefore(item, before)
+                before = item.nextSibling
+                if (item.getAttribute("aria-selected") === "true") active = item.id
+            }
+            if (!active) list.node.removeAttribute("aria-activedescendant")
+            else if (list.node.getAttribute("aria-activedescendant") !== active)
+                list.node.setAttribute("aria-activedescendant", active)
+        },
         project(id, role, name, focused, enabled, secure, x, y, width, height) {
-            const tag = { textField: "input", staticText: "span", button: "button", image: "div" }[role]
+            const tag = { textField: "input", staticText: "span", button: "button", image: "div", list: "div" }[role]
             if (!tag || secure) return this.removeNode(id)
             if (!nodes.has(id)) {
                 const node = document.createElement(tag)
@@ -128,10 +180,15 @@ export function bindDocument(app, root, schedule) {
                 if (tag === "button") node.onclick = () => dispatch("press", id)
                 node.onfocus = () => { if (!projecting) dispatch("focus", id) }
                 root.append(node)
-                nodes.set(id, { node, sync })
+                nodes.set(id, { node, sync, items: role === "list" ? new Map() : undefined })
             }
             const { node } = nodes.get(id)
-            if (tag === "div") {
+            if (role === "list") {
+                node.setAttribute("role", "listbox")
+                node.setAttribute("aria-label", name)
+                node.tabIndex = enabled ? 0 : -1
+                node.style.overflow = "clip"
+            } else if (tag === "div") {
                 node.setAttribute("role", "img")
                 node.setAttribute("aria-label", name)
                 node.hidden = !name
@@ -141,10 +198,7 @@ export function bindDocument(app, root, schedule) {
             Object.assign(node.style, {
                 left: x + "px", top: y + "px", width: width + "px", height: height + "px",
             })
-            if (focused && document.activeElement !== node) {
-                projecting = true
-                try { node.focus({ preventScroll: true }) } finally { projecting = false }
-            }
+            if (focused) focusNode(node)
         },
         order(ids) {
             let before = root.firstChild
@@ -155,12 +209,24 @@ export function bindDocument(app, root, schedule) {
                 before = item.node.nextSibling
             }
         },
-        syncEditor(id, text, start, end) {
-            nodes.get(id)?.sync?.(text, start, end)
+        syncEditor(id, text, start, end, backwards, focus) {
+            const item = nodes.get(id)
+            if (!item?.sync) return
+            if (focus) focusNode(item.node)
+            item.sync(text, start, end, backwards)
         },
     }
     const scope = new AbortController()
     const options = { signal: scope.signal }
+    const typeSize = document.getElementById("type-size")
+    const motion = matchMedia("(prefers-reduced-motion: reduce)")
+    function environment() {
+        dispatch("environment", "", {
+            scale: typeSize.getBoundingClientRect().width / 16,
+            reduced: motion.matches,
+        })
+    }
+    const metrics = new ResizeObserver(environment)
     document.addEventListener("visibilitychange", () => {
         dispatch(document.hidden ? "background" : "active")
     }, options)
@@ -173,13 +239,16 @@ export function bindDocument(app, root, schedule) {
             if (event.target instanceof HTMLInputElement && !command && event.key !== "Enter") return
             if (event.target instanceof HTMLButtonElement && ["Enter", " "].includes(event.key)) return
             if (dispatch(type, "", {
-                time: event.timeStamp, code: event.code,
+                time: event.timeStamp, code: event.code, key: event.key,
                 ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey, alt: event.altKey,
             })) event.preventDefault()
         }, options)
     }
     return {
         attach(canvas, signal) {
+            metrics.observe(typeSize)
+            motion.addEventListener("change", environment, { signal })
+            environment()
             const active = new Map()
             const position = (event) => {
                 const rect = canvas.getBoundingClientRect()
@@ -222,6 +291,7 @@ export function bindDocument(app, root, schedule) {
             }, { once: true })
         },
         detach() {
+            metrics.disconnect()
             services.close()
             scope.abort()
             root.replaceChildren()

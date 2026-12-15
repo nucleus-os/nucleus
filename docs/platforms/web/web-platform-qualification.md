@@ -578,8 +578,10 @@ Run `collider build framework.FieldNotes.release.linux-x86_64` on Linux
 and `collider build framework.FieldNotes.release.macos-arm64` on macOS.
 The Linux virtual compositor check is
 `collider test gpu-drm.linux-x86_64 --filter gpuDRM_fieldNotesPresentsItsCover`.
-Select the qualified DRM node. Check the orange sun at 1.5× and a clean
-exit. The Linux check passed. The same source built on macOS arm64.
+Select the qualified DRM node. Check the orange sun at 1.5×, focus the
+editor and send seven Tabs through the virtual seat. Verify the selected
+row on screen after End, Up and Home and check for a clean exit.
+The Linux check passed. The same source built on macOS arm64.
 Native compilation alone does not establish runtime parity.
 
 Follow the [browser recipe](browser-graphite-trial.md#replay-on-linux).
@@ -620,9 +622,7 @@ On wasm32 the old caret query compiled to an unconditional trap because
 `Int(UInt32.max)` overflows. Clamping directly to UInt32 restored text
 editing. Roboto alone lacked Arabic and supplementary glyphs. Embedded
 DejaVu Sans rendered the mixed Arabic and numeric row and the moon glyph.
-The original wave emoji remains outside this font set. Test late fonts,
-relayout, selection direction, mobile keyboards, secure input, virtual
-children and assistive navigation beyond these controls before claiming equivalence.
+The original wave emoji remains outside this font set.
 
 Use Find to search the Swift observation model. The app holds a separate
 query editor, so Done restores the draft. Enter and Next wrap across
@@ -631,8 +631,37 @@ model uses insertion indices for identity. The probe checks that the last
 observation is absent from the DOM, searches for “BIOLUM”, verifies the
 row appears and samples its highlight on the canvas. It traverses three
 matches, wraps, tries a missing query and checks the original draft.
-Each result denotes a row. Substring geometry, normalized case folding
-and persistent accessibility identity across unmounts remain open.
+Each result denotes a row. Substring geometry and normalized case folding
+remain open.
+
+## Field Notes interaction
+
+The Swift list owns selection and one Tab stop. Project visible options
+and the active option with stable IDs, positions and the full list size.
+Check Tab order from the editor through Add note, Hide cover, Find, Copy,
+Paste and Import to Observations, then reverse direction. In `probe-notes`
+check the selected option in Chrome's accessibility tree, sample the End
+highlight and verify that Home restores the first option's ID after recycling.
+Orca announced “Observations” and “List with 14 items”. End, Up and Home
+announced Bioluminescence, Last light on the reef and Second entry.
+Typing logical “p” on physical KeyQ selected Pacific sand dollars.
+
+Type immediately after clicking the editor. Waiting for the next frame
+to focus the DOM input sometimes sent the first keystroke to the previous
+button. The adapter now synchronizes focus during the pointer gesture.
+
+Increase the root font from 16 to 24 CSS pixels. The field grew from
+44 to 53 pixels and rows from 60 to 90. Check the selection pixels and
+select the moon backwards at UTF-16 offsets 7 to 5 in “Café 🌕 شاطئ”.
+Update marked text from “か” to “かな”, resize from 390 × 820 to 390 × 420,
+commit “é” and undo. Check both text and selection direction. The matching
+`TextFieldTests.mixedScriptCompositionSurvivesTextScalingAndResize` trace
+passed in NucleusUITests on Linux x86_64 and macOS arm64.
+
+Synthetic composition leaves system IME candidate placement and mobile
+keyboards open. Check native macOS window interaction, late fonts,
+bidirectional wrapping, larger scales, contrast, secure input and
+assistive navigation beyond these controls before claiming equivalence.
 
 ## Browser service trials
 

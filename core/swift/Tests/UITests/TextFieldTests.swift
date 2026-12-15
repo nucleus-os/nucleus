@@ -117,6 +117,32 @@ import Testing
         #expect(!window.makeFirstResponder(field))
     }
 
+    @Test func mixedScriptCompositionSurvivesTextScalingAndResize() {
+        let text = "Café 🌕 شاطئ"
+        let (field, window) = makeField(text)
+        #expect(window.makeFirstResponder(field))
+        field.model.setSelection(.init(anchor: 7, head: 5))
+        field.editorDidChangeSelection()
+        let original = field.textInputCaretRect
+        field.uiContext.updateEnvironment(UIEnvironment(reducesMotion: true, textScale: 1.5))
+        #expect(field.textInputCaretRect.size.height > original.size.height)
+        #expect(field.model.selection.anchor == 7)
+        #expect(field.model.selection.head == 5)
+        field.setMarkedText("か", selectedRange: 1..<1)
+        field.setMarkedText("かな", selectedRange: 1..<1)
+        field.frame = Rect(x: 0, y: 0, width: 150, height: 53)
+        #expect(field.stringValue == "Café かな شاطئ")
+        #expect(field.markedRange == 5..<7)
+        #expect(field.selectedRange == 6..<6)
+        field.insertText("é")
+        #expect(!field.hasMarkedText)
+        #expect(field.stringValue == "Café é شاطئ")
+        #expect(field.performAction(.undo, event: key(.letterZ, .control, characters: "z")))
+        #expect(field.stringValue == text)
+        #expect(field.model.selection.anchor == 7)
+        #expect(field.model.selection.head == 5)
+    }
+
     @Test func resigningFocusDeactivatesTheInputContext() {
         let (field, window) = makeField()
         #expect(window.makeFirstResponder(field))

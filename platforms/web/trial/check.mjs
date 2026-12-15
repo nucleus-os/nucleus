@@ -114,6 +114,7 @@ let id = 0,
     buf = "",
     sessionId
 const pending = new Map()
+const exceptions = []
 function send(method, params = {}) {
     return new Promise((resolve, reject) => {
         pending.set(++id, { resolve, reject })
@@ -129,8 +130,10 @@ chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
         if (msg.method === "Tracing.tracingComplete") traced.resolve(msg.params)
         if (msg.method === "Runtime.consoleAPICalled")
             console.log(...msg.params.args.map((a) => a.value))
-        if (msg.method === "Runtime.exceptionThrown")
+        if (msg.method === "Runtime.exceptionThrown") {
+            exceptions.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text)
             console.log(msg.params.exceptionDetails.exception?.description)
+        }
         if (!msg.id) continue
         const p = pending.get(msg.id)
         pending.delete(msg.id)
@@ -180,6 +183,7 @@ try {
     }
     if (probe === "find") await exerciseFind()
     else await openApp()
+    if (probe === "notes" && exceptions.length) throw Error(exceptions.join("\n"))
 } finally {
     chrome.kill()
     reader?.kill()
@@ -274,6 +278,7 @@ async function exerciseNotes() {
                 return {
                     active: document.activeElement === field,
                     text: field?.value, caret: field?.selectionStart, end: field?.selectionEnd,
+                    direction: field?.selectionDirection,
                     name: field?.getAttribute("aria-label"),
                     labels: [...document.querySelectorAll("main span")].map(n => n.textContent),
                     status: document.querySelector("aside").hidden,
@@ -354,6 +359,7 @@ async function exerciseNotes() {
     if (!narrow.labels.includes("Second entry") || !narrow.labels.includes("14 observations"))
         throw Error("Narrow layout submission")
     await shot("mobile")
+    await exerciseNavigation(shortcut, state)
     await send("Emulation.setTouchEmulationEnabled", { enabled: true })
     await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 306, y: 217 }] })
     await send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] })
@@ -456,6 +462,98 @@ async function exerciseNotes() {
     if (!detached.result.value) throw Error("Document did not detach cleanly")
     console.log("Field Notes editing, accessibility, scrolling and recovery passed")
 }
+async function exerciseNavigation(shortcut, state) {
+    async function inspect() {
+        await wait(100)
+        const { result } = await send("Runtime.evaluate", {
+            expression: `(() => {
+                const focus = document.activeElement
+                const list = document.querySelector('[role="listbox"]')
+                const options = [...document.querySelectorAll('[role="option"]')]
+                return {
+                    focus: focus.getAttribute("aria-label") || (focus.tagName === "BUTTON" ? focus.textContent : focus.tagName),
+                    first: options[0]?.id, size: options[0]?.getAttribute("aria-setsize"),
+                    count: options.length, active: list?.getAttribute("aria-activedescendant"),
+                    selected: options.find(n => n.getAttribute("aria-selected") === "true")?.textContent,
+                }
+            })()`,
+            returnByValue: true,
+        })
+        return result.value
+    }
+    const order = ["Add note", "Hide cover", "Find", "Copy", "Paste", "Import", "Observations"]
+    for (const name of order) {
+        await shortcut("Tab", "Tab", 9)
+        const item = await inspect()
+        if (item.focus !== name) throw Error("Expected Tab to " + name + " " + JSON.stringify(item))
+    }
+    const top = await inspect()
+    if (!top.first || top.size !== "14" || top.count >= 14) throw Error("Unbounded list " + JSON.stringify(top))
+    const enter = orca && await waitForSpeech(lines =>
+        lines.some(line => line.includes("Observations")) && lines.some(line => line.includes("List with 14 items")))
+    await shortcut("End", "End", 35)
+    const last = await inspect()
+    if (!last.active || !last.selected?.includes("Bioluminescence") || last.first === top.first)
+        throw Error("End did not reveal the final row " + JSON.stringify(last))
+    await shot("keyboard-end")
+    if (orca) await waitForSpeech(lines => lines.slice(enter.length).some(line => line.includes("Bioluminescence")))
+    await shortcut("ArrowUp", "ArrowUp", 38)
+    if (!(await inspect()).selected?.includes("Last light")) throw Error("Arrow navigation")
+    await shortcut("Home", "Home", 36)
+    const home = await inspect()
+    if (home.active !== top.first || home.selected !== "Second entry")
+        throw Error("Row identity changed " + JSON.stringify(home))
+    // Use different logical and physical keys. Type-ahead follows the text.
+    await shortcut("KeyQ", "p", 81)
+    if ((await inspect()).selected !== "Pacific sand dollars") throw Error("List type-ahead failed")
+    if (orca) await waitForSpeech(lines => lines.slice(enter.length).some(line => line.includes("Pacific sand dollars")))
+    const { nodes } = await send("Accessibility.getFullAXTree")
+    const selected = nodes.filter(n => n.role.value === "option" &&
+        n.properties.some(p => p.name === "selected" && p.value.value))
+    if (selected.length !== 1 || selected[0].name.value !== "Pacific sand dollars")
+        throw Error("Selection absent from Chromium's accessibility tree")
+    await shortcut("Home", "Home", 36)
+    for (const name of [...order.slice(0, -1).reverse(), "Observation"]) {
+        await shortcut("Tab", "Tab", 9, 8)
+        if ((await inspect()).focus !== name) throw Error("Expected Shift+Tab to " + name)
+    }
+    if (!(await state()).active) throw Error("Focus did not return")
+    const mixed = "Café 🌕 شاطئ"
+    await send("Input.insertText", { text: mixed })
+    await send("Runtime.evaluate", { expression: `document.querySelector("input").setSelectionRange(5, 7, "backward")` })
+    await wait(120)
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+    await send("Runtime.evaluate", { expression: 'document.documentElement.style.fontSize = "24px"' })
+    await shot("large-text")
+    const scaled = await state()
+    if (scaled.text !== mixed || !scaled.active || scaled.caret !== 5 || scaled.end !== 7 ||
+        scaled.direction !== "backward") throw Error("Relayout changed the selection " + JSON.stringify(scaled))
+    const dimensions = await send("Runtime.evaluate", {
+        expression: `[document.querySelector("input").offsetHeight, document.querySelector('[role="option"]').offsetHeight,
+            document.querySelector('[aria-live="polite"]')?.textContent]`, returnByValue: true,
+    })
+    if (dimensions.result.value[0] !== 53 || dimensions.result.value[1] !== 90 || !dimensions.result.value[2])
+        throw Error("Text scaling or live region failed " + JSON.stringify(dimensions.result.value))
+    await send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 })
+    await send("Input.imeSetComposition", { text: "かな", selectionStart: 1, selectionEnd: 1 })
+    await size(390, 420)
+    const composing = await state()
+    if (composing.text !== "Café かな شاطئ" || composing.caret !== 6 || composing.end !== 6)
+        throw Error("Lost preedit " + JSON.stringify(composing))
+    await send("Input.insertText", { text: "é" })
+    if ((await state()).text !== "Café é شاطئ") throw Error("IME replacement did not commit once")
+    await shortcut("KeyZ", "z", 90, 2)
+    const undone = await state()
+    if (undone.text !== mixed || undone.caret !== 5 || undone.end !== 7 || undone.direction !== "backward")
+        throw Error("IME undo did not restore the original range " + JSON.stringify(undone))
+    await shortcut("KeyA", "a", 65, 2)
+    await shortcut("Backspace", "Backspace", 8)
+    await send("Runtime.evaluate", { expression: 'document.documentElement.style.fontSize = ""' })
+    await send("Emulation.setEmulatedMedia", { features: [] })
+    await size(390, 820)
+    if ((await state()).text !== "") throw Error("Editor reset failed")
+    console.log("Keyboard traversal, virtual list, text scaling and mixed-script composition passed")
+}
 async function exerciseNotebook(click, state, first) {
     async function expect(label) {
         let snapshot
@@ -522,7 +620,12 @@ async function exerciseNotebook(click, state, first) {
         return result.value
     }
     async function submit(text) {
+        await evaluate(`window.addEventListener("pointerup", () => {
+            window.focusAfterClick = document.activeElement.tagName
+        }, { once: true })`)
         await click(85, 164)
+        const tag = await evaluate("focusAfterClick")
+        if (tag !== "INPUT") throw Error("DOM focus at pointer release: " + tag)
         await send("Input.insertText", { text })
         await click(300, 164)
     }

@@ -4,6 +4,7 @@ import NucleusGraphics
 import Glibc
 import CompositorRenderRuntime
 import CompositorServer
+import CompositorServerTypes
 import CompositorWaylandRuntime
 import NucleusConfig
 import NucleusDiagnostics
@@ -21,10 +22,12 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct LinuxHostPresentationTests {
-    /// The external Web application must also paint its decoded cover through
-    /// the ordinary Linux application host, with no instrumentation in the app.
+    /// Check the decoded image and keyboard selection in the ordinary Linux
+    /// application host without instrumentation in the application.
     @Test func gpuDRM_fieldNotesPresentsItsCover() throws {
         let app = try LaunchedApp(test: self, executable: "FieldNotes")
+        app.fixture.desktop.wayland.declareVirtualDevices(
+            pointer: true, keyboard: true, touch: false)
         var lastPixel: [UInt8] = []
         var nextSample: UInt64 = 0
         var found = false
@@ -48,11 +51,81 @@ struct LinuxHostPresentationTests {
             lastPixel = Array(capture.pixels[offset..<(offset + 4)])
             found = lastPixel[2] > 220 && lastPixel[1] > 140 && lastPixel[0] < 165
         }
+        if found { checkNotebookNavigation(app) }
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         let transcript = app.finish()
         #expect(found, "Missing sunset thumbnail, BGRA \(lastPixel)\n\(transcript)")
         try expectCleanExit(app, transcript)
+    }
+
+    private func checkNotebookNavigation(_ app: LaunchedApp) {
+        guard
+            let window = app.fixture.desktop.server.windows.windows.first(where: {
+                $0.title == "Field Notes"
+            })
+        else { Issue.record("Field Notes closed before navigation"); return }
+        let rect = window.contentRect(forFrameRect: window.frame)
+        let wayland = app.fixture.desktop.wayland
+        let now = app.fixture.nowNs
+        let x = Double(rect.x) + Double(rect.width) / 2
+        let y = Double(rect.y) + 165
+        let events = app.fixture.desktop.server.events
+        let dx = (x - events.cursorX).bitPattern
+        let dy = (y - events.cursorY).bitPattern
+        wayland.dispatchInputEvent(
+            WireEventRecord(
+                kind: .mouseMoved, timestampNs: now,
+                x: x, y: y, data0: dx, data1: dy, data2: dx, data3: dy), pointerFrame: true)
+        for down in [true, false] {
+            wayland.dispatchInputEvent(
+                WireEventRecord(
+                    kind: down ? .leftMouseDown : .leftMouseUp,
+                    timestampNs: now, x: x, y: y, data0: 0x110, data1: 1), pointerFrame: true)
+        }
+        func key(_ code: UInt64) {
+            for down in [true, false] {
+                wayland.dispatchInputEvent(
+                    WireEventRecord(
+                        kind: down ? .keyDown : .keyUp,
+                        timestampNs: app.fixture.nowNs, data0: code, data2: down ? 1 : 0),
+                    pointerFrame: false)
+            }
+        }
+        // The same teal selection as the browser must move between rows
+        // after passing through the virtual seat and real Wayland client.
+        func checkSelection(_ rowY: Double) {
+            let deadline = monotonicNanoseconds() + 5_000_000_000
+            var next: UInt64 = 0
+            var pixel: [UInt8] = []
+            var selected = false
+            app.run(until: { selected || monotonicNanoseconds() >= deadline }) {
+                app.serve()
+                let time = monotonicNanoseconds()
+                guard time >= next else { return }
+                next = time + 100_000_000
+                guard let capture = app.fixture.capture(outputID: 7) else { return }
+                let sx = Int(x * 1.5)
+                let sy = Int((Double(rect.y) + rowY) * 1.5)
+                guard (0..<capture.width).contains(sx), (0..<capture.height).contains(sy) else {
+                    return
+                }
+                let offset = (sy * capture.width + sx) * 4
+                pixel = Array(capture.pixels[offset..<(offset + 4)])
+                selected = pixel[2] < 40 && pixel[1] > 70 && pixel[0] > 70
+            }
+            #expect(
+                selected,
+                "Expected selection at \(rowY), BGRA \(pixel), window \(rect), \(app.transcript)")
+        }
+        for _ in 0..<7 { key(15) }  // Tab from the editor to the list.
+        key(107)  // End
+        let bottom = min(340 + 12 * 60, Double(rect.height) - 24)
+        checkSelection(bottom - 12)
+        key(103)  // Up
+        checkSelection(bottom - 72)
+        key(102)  // Home
+        checkSelection(388)
     }
 
     /// The window client presents only through a GPU whose DRM node the

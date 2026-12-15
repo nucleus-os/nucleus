@@ -84,13 +84,30 @@ func checkNotes(t *testing.T, dir string) {
 		t.Fatal("cover cancellation or reloading failed")
 	}
 	// The final virtual row must be revealed and highlighted in the canvas.
-	match := color.RGBAModel.Convert(frame("match").At(322, 778)).(color.RGBA)
-	if match.R > 40 || match.G < 70 || match.B < 70 {
-		t.Fatalf("missing search highlight: %v", match)
+	for _, name := range []string{"match", "keyboard-end"} {
+		match := color.RGBAModel.Convert(frame(name).At(322, 778)).(color.RGBA)
+		if match.R > 40 || match.G < 70 || match.B < 70 {
+			t.Fatalf("%s: missing final row highlight: %v", name, match)
+		}
+	}
+	// The selected moon must also have visible selection coverage in
+	// the scaled editor, independently of the input's DOM selection.
+	scaled := frame("large-text")
+	coverage := 0
+	for y := 110; y < 163; y++ {
+		for x := 25; x < 210; x++ {
+			p := color.RGBAModel.Convert(scaled.At(x, y)).(color.RGBA)
+			if p.B > 110 && p.B > p.G && p.G > p.R && p.R < 100 {
+				coverage++
+			}
+		}
+	}
+	if coverage < 200 {
+		t.Fatalf("missing scaled editor selection: %d pixels", coverage)
 	}
 	added, scrolled := frame("added"), frame("scroll")
 	changed := 0
-	for y := 300; y < 790; y++ {
+	for y := 340; y < 790; y++ {
 		for x := 310; x < 760; x++ {
 			if added.At(x, y) != scrolled.At(x, y) {
 				changed++
