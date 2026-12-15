@@ -213,7 +213,7 @@ func TestReadsAndReturnedCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The shared base contributes only one lookup.
-	if jobs[0].RequestsPerMinute != 30+1740*(23+3*7)/(46+3*7) || jobs[1].RequestsPerMinute != 30+1740*23/(46+3*7) {
+	if jobs[0].RequestsPerMinute != 30+1740*(22+3*7)/(44+3*7) || jobs[1].RequestsPerMinute != 30+1740*22/(44+3*7) {
 		t.Fatalf("unexpected allocation %+v", jobs)
 	}
 	shares := map[string]int{"a": 300, "b": 400, "c": 500, "d": 600}
@@ -236,5 +236,24 @@ func TestReadsAndReturnedCapacity(t *testing.T) {
 		if _, err := Rate(invalid, "a", nil); err == nil {
 			t.Fatalf("accepted %v", invalid)
 		}
+	}
+}
+
+func TestPeerDemandIncludesTransitiveProducersOnlyOnce(t *testing.T) {
+	catalog := []task.Task{
+		{Name: "cached"}, {Name: "base", Needs: []string{"cached"}},
+		{Name: "lib", Needs: []string{"base"}}, {Name: "local"},
+		{Name: "read", Needs: []string{"lib", "base"}},
+	}
+	jobs := []Job{{Name: "producer", Tasks: "base lib local"}, {Name: "consumer", Tasks: "read"}}
+	if err := Budget(jobs, catalog); err != nil {
+		t.Fatal(err)
+	}
+	if jobs[0].Shared != "base lib" || jobs[1].Shared != "" {
+		t.Fatalf("wrong shared products: %+v", jobs)
+	}
+	const reads = 22 + 3*7 + 2*5
+	if jobs[1].RequestsPerMinute != 30+1740*reads/(reads+3*22+7) {
+		t.Fatalf("wrong peer demand: %+v", jobs)
 	}
 }

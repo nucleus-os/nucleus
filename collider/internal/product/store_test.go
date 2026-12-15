@@ -10,6 +10,7 @@ import (
 
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2"
+	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/content/memory"
 	"oras.land/oras-go/v2/errdef"
 )
@@ -98,7 +99,11 @@ func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	if err != nil || retry.Digest != descriptor.Digest {
 		t.Fatalf("retry changed manifest: %s, %v", retry.Digest, err)
 	}
-	metadata, err := readMetadata(ctx, store, descriptor, key)
+	manifest, err := content.FetchAll(ctx, store, descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := readMetadata(ctx, store, manifest, key)
 	if err != nil {
 		t.Fatal(err)
 	}

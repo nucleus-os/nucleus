@@ -68,7 +68,7 @@ type compilation struct {
 
 // compilation resolves module's compile.
 func (build Build) compilation(module Module) compilation {
-	platform := build.platform()
+	platform := build.Platform()
 	c := compilation{
 		variant: build.variant(), Module: module.Name, Kind: module.Kind, Package: module.Package,
 		Path: module.Path, Sources: module.Sources, Exclude: settings(module.Exclude, platform),
@@ -187,12 +187,12 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 		return identity.Inputs{}, err
 	}
 	for producer, slot := range c.keyed() {
-		if err := consume(env, consumed, slot, producer); err != nil {
+		if err := Consume(env, consumed, slot, producer); err != nil {
 			return identity.Inputs{}, err
 		}
 	}
 	if c.Skia != "" {
-		if err := consume(env, consumed, "tree", c.Skia); err != nil {
+		if err := Consume(env, consumed, "tree", c.Skia); err != nil {
 			return identity.Inputs{}, err
 		}
 	}
@@ -216,7 +216,7 @@ func (build Build) compile(module Module) task.Task {
 	}[module.Kind]
 	return build.checked(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: outputs, Tools: build.tools(),
+		Needs: c.needs(), Recipe: recipe, Outputs: outputs, Tools: build.RequiredTools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
@@ -232,7 +232,7 @@ func (build Build) objects(module Module) task.Task {
 	c := build.compilation(module)
 	return build.checked(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"}, Tools: build.tools(),
+		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"}, Tools: build.RequiredTools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},

@@ -108,6 +108,7 @@ func resolveCommand(mode mode) *cobra.Command {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
 		}
 		options.Job = os.Getenv("COLLIDER_JOB")
+		options.Shared = strings.Fields(os.Getenv("COLLIDER_SHARED_TASKS"))
 		if expectPath != "" {
 			data, err := os.ReadFile(expectPath)
 			if err != nil {

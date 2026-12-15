@@ -22,6 +22,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
@@ -113,9 +114,9 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	// The builds the lanes run, then the default development runtime, so a
 	// change that breaks it fails before anyone runs it (collider run adds
 	// the other selections), then the lanes, one of which runs the runtime.
-	laneTasks := framework.Tasks(graph, lanes)
+	laneTasks := testlane.Tasks(graph, lanes)
 	isLane := func(t task.Task) bool {
-		return slices.ContainsFunc(lanes, func(lane framework.Lane) bool { return lane.Name == t.Name })
+		return slices.ContainsFunc(lanes, func(lane testlane.Lane) bool { return lane.Name == t.Name })
 	}
 	tasks = Merge(tasks, slices.DeleteFunc(slices.Clone(laneTasks), isLane))
 	runtime, err := devruntime.Tasks(graph, devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
@@ -328,18 +329,18 @@ func EditorBuild(name string) (framework.Build, error) {
 
 // Lanes are every test, benchmark, and sanitizer run on both roles, with
 // the tests built in test: Release, or Debug for a developer debugging.
-func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []framework.Lane {
+func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
 	macOS := macOSBuild(graph, test, macOSSkia)
 	linux := func(configuration framework.Configuration) framework.Build {
 		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
 	}
-	var lanes []framework.Lane
+	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {
 		if !slices.Contains(appleGPUTests, suite) {
-			lanes = append(lanes, framework.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}})
+			lanes = append(lanes, testlane.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}})
 		}
 	}
-	lanes = append(lanes, framework.Lane{
+	lanes = append(lanes, testlane.Lane{
 		Name: "test.apple-gpu." + role.MacOS, Build: macOS, Suites: appleGPUTests, Hardware: "an Apple GPU family",
 	})
 	for _, suite := range suites(graph, framework.Linux) {
@@ -350,7 +351,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		if suite == "WaylandLoopbackTests" {
 			skips = append(skips, "(baseline|surfaceRelease|current)LibraryNegotiation")
 		}
-		lanes = append(lanes, framework.Lane{
+		lanes = append(lanes, testlane.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: skips},
 			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland", "libegl1", "libegl-mesa0"},
@@ -358,12 +359,12 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	}
 	lanes = append(lanes,
 		// The Vulkan loader, linked and dispatching without a device.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.gpu-loader." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
 		},
 		// Rendering on Mesa's software Vulkan driver.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
 			Tools:     []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
@@ -371,7 +372,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware. A virtual display on the
 		// test seat takes the GPU's frames over PRIME.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 1,
@@ -382,7 +383,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// The session as it ships: nucleus session on the test seat's vkms
 		// displays, rendering on the GPU, driven through uinput devices and
 		// observed through its control socket.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.session-kms." + role.Linux, Build: linux(test),
 			Suites: sessionTests, RenderNode: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
@@ -394,7 +395,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// from a VT with a logind session: the suites that make sense on real
 		// hardware, and the checks vkms cannot model. It takes over the
 		// display, so it runs only when named and confirmed.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.session-seat." + role.Linux, Build: linux(test),
 			Suites: sessionTests, RenderNode: true, OwnSeat: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
@@ -404,19 +405,19 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		},
 		// Only the client loopback and independent C oracle load libwayland.
 		// Each pin runs the same binaries with its own negotiation assertion.
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.libwayland-baseline." + role.Linux, Build: linux(test),
 			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests"},
 			Selection: task.TestSelection{Skips: []string{"(current|surfaceRelease)LibraryNegotiation"}},
 			Libraries: "wayland.libwayland-baseline",
 		},
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.libwayland-1.25." + role.Linux, Build: linux(test),
 			Suites:    []string{"WaylandLoopbackTests"},
 			Selection: task.TestSelection{Filters: []string{"surfaceReleaseLibraryNegotiation"}},
 			Libraries: "wayland.libwayland-1.25",
 		},
-		framework.Lane{
+		testlane.Lane{
 			Name: "test.libwayland-current." + role.Linux, Build: linux(test),
 			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests"},
 			Selection: task.TestSelection{Skips: []string{"(baseline|surfaceRelease)LibraryNegotiation"}},
@@ -425,12 +426,12 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	)
 	// Benchmarks: each run is recorded against the products it measured.
 	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}, {"wayland", "NucleusWaylandBenchmarks"}} {
-		lanes = append(lanes, framework.Lane{
+		lanes = append(lanes, testlane.Lane{
 			Name: "benchmark." + benchmark[0] + "." + role.Linux, Build: linux(framework.Release),
 			Executables: []string{benchmark[1]}, Measure: true,
 		})
 	}
-	lanes = append(lanes, framework.Lane{
+	lanes = append(lanes, testlane.Lane{
 		Name: "benchmark.shm." + role.Linux, Build: linux(framework.Release),
 		Executables: []string{"WaylandShmProbe"}, Measure: true,
 		Hardware: "two physical CPU cores for isolated SHM placement trials",
@@ -439,7 +440,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		"address": framework.Address, "undefined": framework.Undefined, "thread": framework.Thread,
 	}
 	for _, workload := range sanitized {
-		lane := framework.Lane{
+		lane := testlane.Lane{
 			Name:  "sanitize." + workload.sanitizer + "." + workload.name + "." + role.Linux,
 			Build: linux(configurations[workload.sanitizer]), Executables: workload.executables,
 			Tools: workload.tools,

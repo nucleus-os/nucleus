@@ -1,6 +1,7 @@
 package product
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
+	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 )
 
@@ -140,7 +142,14 @@ func (s *Staged) Publish(ctx context.Context, proven func(oci.Descriptor) (bool,
 	if err := prove(descriptor); err != nil {
 		return oci.Descriptor{}, err
 	}
-	if err := whileTransient(ctx, func() error { return s.target.Tag(ctx, descriptor, s.tag) }); err != nil {
+	if err := whileTransient(ctx, func() error {
+		// Repository.Tag fetches the manifest again. We still own the
+		// exact bytes whose digest the signer just proved.
+		if registryTarget, ok := s.target.(registry.ReferencePusher); ok {
+			return registryTarget.PushReference(ctx, descriptor, bytes.NewReader(s.manifest), s.tag)
+		}
+		return s.target.Tag(ctx, descriptor, s.tag)
+	}); err != nil {
 		return oci.Descriptor{}, err
 	}
 	return descriptor, nil
@@ -206,7 +215,7 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 		return VerifiedProduct{}, err
 	}
 	started := time.Now()
-	subject, err := verifier.find(ctx, repository, tag)
+	subject, data, err := fetchManifest(ctx, repository, tag)
 	found := VerifiedProduct{Resolved: time.Since(started)}
 	if err != nil {
 		return found, err
@@ -218,7 +227,7 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 	err = verifier.prove(ctx, repository, subject)
 	var metadata Metadata
 	if err == nil {
-		metadata, err = readMetadata(ctx, repository, subject, key)
+		metadata, err = readMetadata(ctx, repository, data, key)
 	}
 	found.Verified = time.Since(started)
 	if err != nil {
@@ -228,9 +237,27 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 	return found, nil
 }
 
-func readMetadata(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, key string) (Metadata, error) {
+// Fetch the tag and its manifest in one request. Bind the bounded bytes
+// to the descriptor before verifying the proof and interpreting metadata.
+func fetchManifest(ctx context.Context, repository registry.ReferenceFetcher, tag string) (oci.Descriptor, []byte, error) {
+	desc, body, err := repository.FetchReference(ctx, tag)
+	if body != nil {
+		defer body.Close()
+	}
+	subject, err := manifestDescriptor(desc, err)
+	if err != nil {
+		return oci.Descriptor{}, nil, fmt.Errorf("%s: %w", tag, err)
+	}
+	if subject.Size < 0 || subject.Size > maxProofBytes {
+		return oci.Descriptor{}, nil, fmt.Errorf("manifest %s exceeds size limit", subject.Digest)
+	}
+	data, err := content.ReadAll(body, subject)
+	return subject, data, err
+}
+
+func readMetadata(ctx context.Context, source content.Fetcher, data []byte, key string) (Metadata, error) {
 	var manifest oci.Manifest
-	if err := fetchProofJSON(ctx, source, descriptor, &manifest); err != nil {
+	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Metadata{}, err
 	}
 	if manifest.SchemaVersion != 2 || manifest.ArtifactType != productType || manifest.Config.MediaType != configType {

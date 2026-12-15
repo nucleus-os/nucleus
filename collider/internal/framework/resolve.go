@@ -72,7 +72,8 @@ type Build struct {
 	Tools []string
 }
 
-func (build Build) platform() Platform { return platformOf(build.Role) }
+// Platform is the target platform of this build.
+func (build Build) Platform() Platform { return platformOf(build.Role) }
 
 // platformOf is the platform a role builds for itself.
 func platformOf(owner string) Platform {
@@ -161,7 +162,7 @@ func (build Build) Tasks(roots []string) []task.Task {
 
 // closure is roots and everything they import on the role, lowest first.
 func (build Build) closure(roots []string) []string {
-	platform := build.platform()
+	platform := build.Platform()
 	reached := map[string]bool{}
 	var visit func(name string)
 	visit = func(name string) {
@@ -198,7 +199,7 @@ func (build Build) linkDependencies(module Module) []string {
 }
 
 func (build Build) reachable(module Module, includeLinkOnly bool) []string {
-	platform := build.platform()
+	platform := build.Platform()
 	reached := map[string]bool{}
 	var visit func(edge Import)
 	visit = func(edge Import) {
@@ -234,7 +235,7 @@ func (build Build) reachable(module Module, includeLinkOnly bool) []string {
 func (build Build) executables(module Module) []string {
 	var names []string
 	for _, owner := range append(build.linkDependencies(module), module.Name) {
-		for _, name := range build.Graph.imports(build.Graph.Module(owner), build.platform()) {
+		for _, name := range build.Graph.imports(build.Graph.Module(owner), build.Platform()) {
 			if build.Graph.Module(name).Kind == Executable && !slices.Contains(names, name) {
 				names = append(names, name)
 			}
@@ -261,7 +262,7 @@ func (build Build) units(dependencies []string) []string {
 // system are the pkg-config modules of the system libraries among
 // dependencies, in order, where the role reads them: on Linux.
 func (build Build) system(dependencies []string) []string {
-	if build.platform() != Linux {
+	if build.Platform() != Linux {
 		return nil
 	}
 	var names []string
@@ -273,7 +274,8 @@ func (build Build) system(dependencies []string) []string {
 	return names
 }
 
-func (build Build) tools() []string {
+// RequiredTools identifies the tools that build and run this configuration.
+func (build Build) RequiredTools() []string {
 	if build.Role == role.MacOS {
 		return []string{"xcode"}
 	}
@@ -338,8 +340,8 @@ func definitions(ctx context.Context, env *task.Env, system []string) ([]identit
 // label names a consumed output in a key.
 func label(producer, slot string) string { return producer + "." + slot }
 
-// consume records the digest of each producer's slot in consumed.
-func consume(env *task.Env, consumed map[string]string, slot string, producers ...string) error {
+// Consume records the digest of each producer's slot in consumed.
+func Consume(env *task.Env, consumed map[string]string, slot string, producers ...string) error {
 	for _, producer := range producers {
 		digest, err := env.Digest(producer, slot)
 		if err != nil {
@@ -352,3 +354,22 @@ func consume(env *task.Env, consumed map[string]string, slot string, producers .
 
 // short is a digest without its algorithm.
 func short(digest string) string { return strings.TrimPrefix(digest, "sha256:") }
+
+// RuntimeLibraries returns the link units loaded by roots and the programs they launch.
+func (build Build) RuntimeLibraries(roots []string) []string {
+	var units []string
+	add := func(name string) {
+		for _, unit := range build.units(build.linkDependencies(build.Graph.Module(name))) {
+			if !slices.Contains(units, unit) {
+				units = append(units, unit)
+			}
+		}
+	}
+	for _, root := range roots {
+		add(root)
+		for _, executable := range build.executables(build.Graph.Module(root)) {
+			add(executable)
+		}
+	}
+	return units
+}

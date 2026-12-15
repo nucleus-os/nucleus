@@ -35,6 +35,7 @@ requires each task's key and its run to read one description on both roles.
 | Public or package interface, serialized body | Every compile, link and lane that consumes the framework | Frameworks below it and beside it |
 | Test source | That suite's objects, link and lanes | Every framework and every other program |
 | Native dependency definition | The Linux tasks that ask pkg-config about it | macOS tasks, and Linux tasks that link no such library |
+| Lane execution or session prefix installation recipe | Test and sanitizer lanes | Frameworks, program objects and links |
 | Sanitizer runtime policy | The address lanes | Every build task and every other lane |
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
 | Framework compiler mount policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
@@ -830,6 +831,23 @@ output slots, 2,365 matched. Only the three benchmark measurements
 changed. Recheck both the surviving pairs and the total runner work
 when changing placement. The longer elapsed time followed the
 [benchmark path](#benchmark-critical-path).
+
+### Shared dependency delivery
+
+The [Phase 8 run](https://github.com/nucleus-os/nucleus/actions/runs/49457176680)
+rebuilt framework products for a lane change. The benchmark job spent
+17m21s between starting Collider and starting its first compile. Its
+117 shared hits incurred 551 requests during waits. The Wayland program
+fetched 55 compile and link inputs with 281 seconds of dispatch wait.
+The three measurements ran for 40.6 seconds combined.
+
+On a broad rebuild compare the producer's link, upload, prerequisite
+wait and publication with the consumer's verified hit, first transfer
+and first compile. Inspect both jobs' traces. Transfers can overlap, so
+use the union of their intervals for elapsed time. Check request counts
+per published task, retries and the last finishing job. Compare warm
+selections separately. A lane edit must preserve compilation and linking
+in the invalidation matrix.
 
 ### Benchmark critical path
 

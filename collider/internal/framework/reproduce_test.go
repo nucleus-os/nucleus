@@ -12,6 +12,7 @@ import (
 	. "github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"oras.land/oras-go/v2/registry/remote"
 )
 
@@ -73,12 +74,12 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var lanes []Lane
+		var lanes []testlane.Lane
 		for _, config := range []Configuration{Release, Address} {
 			build := Build{Graph: graph, Configuration: config, Role: role.Linux}
-			lanes = append(lanes, Lane{Name: "test.other." + config.Name, Build: build, Suites: []string{"OtherTests"}})
+			lanes = append(lanes, testlane.Lane{Name: "test.other." + config.Name, Build: build, Suites: []string{"OtherTests"}})
 		}
-		session, err := plan.Run(t.Context(), options, Tasks(graph, lanes), []string{"test.other.*"})
+		session, err := plan.Run(t.Context(), options, testlane.Tasks(graph, lanes), []string{"test.other.*"})
 		if session != nil {
 			// Keep the first session open so the second build in this
 			// checkout has to use a different work directory.

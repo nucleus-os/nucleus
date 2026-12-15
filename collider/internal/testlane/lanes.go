@@ -1,4 +1,5 @@
-package framework
+// Package testlane runs built programs and test suites.
+package testlane
 
 import (
 	"context"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -25,7 +27,7 @@ import (
 // configuration on one role.
 type Lane struct {
 	Name  string
-	Build Build
+	Build framework.Build
 	// Suites are the test suites it runs; Executables the programs it runs
 	// instead, such as benchmarks and sanitizer harnesses.
 	Suites      []string
@@ -81,27 +83,6 @@ type Record struct {
 
 // Roots are what the lane builds.
 func (lane Lane) Roots() []string { return append(slices.Clone(lane.Suites), lane.Executables...) }
-
-// libraries are the units the lane's products load: its roots' and those of
-// the executables its test suites launch.
-func (lane Lane) libraries() []string {
-	build := lane.Build
-	var units []string
-	add := func(name string) {
-		for _, unit := range build.units(build.linkDependencies(build.Graph.Module(name))) {
-			if !slices.Contains(units, unit) {
-				units = append(units, unit)
-			}
-		}
-	}
-	for _, root := range lane.Roots() {
-		add(root)
-		for _, executable := range build.executables(build.Graph.Module(root)) {
-			add(executable)
-		}
-	}
-	return units
-}
 
 func (lane Lane) group() string {
 	if lane.Measure {
@@ -167,7 +148,8 @@ type run struct {
 // consumed outputs beside it, so a changed library reaches the runs whether
 // or not it changed a program's bytes.
 type execution struct {
-	variant
+	Configuration  string   `json:"configuration"`
+	Role           string   `json:"role"`
 	Lane           string   `json:"lane"`
 	Runs           []run    `json:"runs"`
 	Libraries      []string `json:"libraries,omitempty"`
@@ -181,7 +163,7 @@ type execution struct {
 func (lane Lane) execution() execution {
 	build := lane.Build
 	e := execution{
-		variant: build.variant(), Lane: lane.Name, Libraries: lane.libraries(), Sanitizer: build.Configuration.Sanitizer,
+		Configuration: build.Configuration.Name, Role: build.Role, Lane: lane.Name, Libraries: build.RuntimeLibraries(lane.Roots()), Sanitizer: build.Configuration.Sanitizer,
 		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat,
 	}
 	for _, root := range lane.Roots() {
@@ -190,7 +172,7 @@ func (lane Lane) execution() execution {
 		if product == "" {
 			product = module.Name
 		}
-		e.Runs = append(e.Runs, run{Root: root, Product: product, Suite: module.Kind == TestSuite, StartsSessions: module.StartsSessions})
+		e.Runs = append(e.Runs, run{Root: root, Product: product, Suite: module.Kind == framework.TestSuite, StartsSessions: module.StartsSessions})
 	}
 	return e
 }
@@ -230,18 +212,18 @@ func (lane Lane) Task() task.Task {
 	}
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware, Configuration: build.Configuration.Name,
-		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: recipe, Outputs: outputs,
-		Tools: append(build.tools(), lane.Tools...),
+		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
+		Tools: append(build.RequiredTools(), lane.Tools...),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
 			for _, root := range lane.Roots() {
-				if err := consume(env, consumed, "tree", build.ProductTask(root)); err != nil {
+				if err := framework.Consume(env, consumed, "tree", build.ProductTask(root)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
 			for _, unit := range libraries {
-				if err := consume(env, consumed, "tree", build.LinkTask(unit)); err != nil {
+				if err := framework.Consume(env, consumed, "tree", build.LinkTask(unit)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -277,7 +259,7 @@ func (lane Lane) Task() task.Task {
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			chain, err := newToolchain(ctx, build.Role, env.Workspace)
+			chain, err := build.RunEnvironment(ctx, env.Workspace)
 			if err != nil {
 				return nil, err
 			}
@@ -377,7 +359,7 @@ func (lane Lane) Task() task.Task {
 				// display there, and expects the name back when it ends. A
 				// measurement runs as its references were taken.
 				environment := variables
-				private := chain.isolated && lane.Runtime == "" && !lane.Measure
+				private := chain.Isolated && lane.Runtime == "" && !lane.Measure
 				if run.StartsSessions && private {
 					// The host's user manager starts applications outside
 					// the test's mount namespace. Share only the fixture
@@ -394,7 +376,7 @@ func (lane Lane) Task() task.Task {
 				}
 				command := process.Command{
 					Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-					Env: environment, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
+					Env: environment, Isolated: chain.Isolated, DeviceEvents: lane.Runtime != "",
 					Delegated: run.StartsSessions, Succeeds: succeeds,
 				}
 				if private {
@@ -468,16 +450,16 @@ func testMounts(command process.Command) []process.Mount {
 }
 
 // variables are the runs' environment.
-func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) ([]string, error) {
+func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.RunEnvironment) ([]string, error) {
 	build := lane.Build
-	variables := append(slices.Clone(chain.variables), chain.runtimeVariables...)
+	variables := append(slices.Clone(chain.Variables), chain.RuntimeVariables...)
 	sanitizer := build.Configuration.Sanitizer
 	if build.Role == role.Linux && sanitizer == "" {
 		// A crashing test prints the crashed thread's backtrace into its
 		// log; sanitized lanes keep their sanitizer's own report. The
 		// backtracer is named, not looked up, so a toolchain without it
 		// fails here instead of crashing silently.
-		backtracer := filepath.Join(filepath.Dir(filepath.Dir(chain.swiftc)), "libexec", "swift", "linux", "swift-backtrace-static")
+		backtracer := filepath.Join(filepath.Dir(filepath.Dir(chain.Swiftc)), "libexec", "swift", "linux", "swift-backtrace-static")
 		if _, err := os.Stat(backtracer); err != nil {
 			return nil, fmt.Errorf("%s: the toolchain has no backtracer: %w", lane.Name, err)
 		}
@@ -514,11 +496,11 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 			return nil, err
 		}
 		variables = slices.DeleteFunc(variables, func(variable string) bool { return strings.HasPrefix(variable, "LD_LIBRARY_PATH=") })
-		variables = append(variables, "LD_LIBRARY_PATH="+filepath.Join(libraries, "lib")+":"+chain.runtime)
+		variables = append(variables, "LD_LIBRARY_PATH="+filepath.Join(libraries, "lib")+":"+chain.Runtime)
 	}
 	if lane.Measure {
-		version := exec.CommandContext(ctx, chain.swiftc, "--version")
-		version.Env = chain.variables
+		version := exec.CommandContext(ctx, chain.Swiftc, "--version")
+		version.Env = chain.Variables
 		reported, err := version.Output()
 		if err != nil {
 			return nil, fmt.Errorf("%s: read the Swift version: %w", lane.Name, err)
@@ -635,12 +617,12 @@ func readWritable(node string) error {
 
 // Tasks declares every lane's runs and the builds they need, each build
 // once however many lanes share it.
-func Tasks(graph Graph, lanes []Lane) []task.Task {
-	tasks := PackageTasks(graph.Packages)
+func Tasks(graph framework.Graph, lanes []Lane) []task.Task {
+	tasks := framework.PackageTasks(graph.Packages)
 	seen := map[string]bool{}
 	type key struct{ configuration, role string }
 	roots := map[key][]string{}
-	builds := map[key]Build{}
+	builds := map[key]framework.Build{}
 	var order []key
 	for _, lane := range lanes {
 		k := key{lane.Build.Configuration.Name, lane.Build.Role}
@@ -655,7 +637,7 @@ func Tasks(graph Graph, lanes []Lane) []task.Task {
 		// so each module an editor serves has a task, whether or not a
 		// lane reaches it.
 		if build := builds[k]; build.Configuration.Sanitizer == "" {
-			roots[k] = append(roots[k], build.Graph.Roots(build.platform())...)
+			roots[k] = append(roots[k], build.Graph.Roots(build.Platform())...)
 		}
 		for _, built := range builds[k].Tasks(roots[k]) {
 			if !seen[built.Name] {

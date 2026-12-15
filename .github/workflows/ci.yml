@@ -155,6 +155,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     env:
+      COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
       PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     steps:

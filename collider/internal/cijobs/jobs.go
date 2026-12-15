@@ -22,6 +22,7 @@ type Job struct {
 	Role              string `json:"role"`
 	Runner            string `json:"runner"`
 	Tasks             string `json:"tasks"`
+	Shared            string `json:"shared"`
 	RequestsPerMinute int    `json:"requestsPerMinute"`
 }
 
@@ -105,8 +106,8 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 }
 
 // Budget estimates starts from the job's distinct reads and writes. The
-// paced Linux runs used 17 requests per publication plus 4–10 for upload.
-// Reads resolve a tag, its proof and metadata, sometimes also a layer.
+// plan distinguishes existing hits from products a peer must still publish.
+// Mark every such producer, including its transitive prerequisites.
 func Budget(jobs []Job, catalog []task.Task) error {
 	if len(jobs) == 0 {
 		return nil
@@ -115,6 +116,13 @@ func Budget(jobs []Job, catalog []task.Task) error {
 	for _, t := range catalog {
 		needs[t.Name] = t.Needs
 	}
+	owner := map[string]string{}
+	for _, job := range jobs {
+		for name := range strings.FieldsSeq(job.Tasks) {
+			owner[name] = job.Name
+		}
+	}
+	shared := map[string]bool{}
 	total := 0
 	for i, job := range jobs {
 		seen := map[string]bool{}
@@ -135,7 +143,14 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		for _, name := range roots {
 			visit(name)
 		}
-		cost := 23*len(roots) + 7*(len(seen)-len(roots))
+		cost := 22*len(roots) + 7*(len(seen)-len(roots))
+		for name := range seen {
+			if producer, ok := owner[name]; ok && producer != job.Name {
+				shared[name] = true
+				// Polls and failure checks while a peer builds this input.
+				cost += 5
+			}
+		}
 		jobs[i].RequestsPerMinute = cost
 		total += cost
 	}
@@ -145,6 +160,13 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		return fmt.Errorf("too many publishers: %d", len(jobs))
 	}
 	for i := range jobs {
+		var priority []string
+		for name := range strings.FieldsSeq(jobs[i].Tasks) {
+			if shared[name] {
+				priority = append(priority, name)
+			}
+		}
+		jobs[i].Shared = strings.Join(priority, " ")
 		jobs[i].RequestsPerMinute = reserve + (RegistryLimit-reserve*len(jobs))*jobs[i].RequestsPerMinute/total
 	}
 	return nil

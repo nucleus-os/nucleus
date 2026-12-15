@@ -296,10 +296,11 @@ tests run again, and none of their sources recompile. A lane's key reads
 its programs and every library they load, so a changed library reaches its
 tests whether or not a program's bytes changed.
 
-Test suites, benchmarks, and
-sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
-those frameworks, and the development runtime installs their libraries and
-executables. Every Linux lane renders on one GPU: the render node
+The catalog assembles test suites, benchmarks and sanitizer workloads
+as lanes. The execution recipe in `internal/testlane` imports the build
+model in `internal/framework`. Compiler and linker recipes never import
+lane execution or session installation. Edits to either preserve build
+keys. The development runtime installs libraries and executables. Every Linux lane renders on one GPU: the render node
 `NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
@@ -428,8 +429,10 @@ estimates the longest remaining chain from each selected producer by
 counting downstream edges. Builds waiting on other jobs count consumers
 across the hosted catalog and exclude hardware lanes. Local builds count
 the selected tasks. CPU slots and paced registry requests use separate
-[queues](../../collider/internal/admission/queue.go). Give priority to ready
-work with the longest remaining chain and break ties in arrival order.
+[queues](../../collider/internal/admission/queue.go). Hosted jobs prioritize the producers
+that other scheduled jobs need, including their prerequisites. Within
+each group prefer the longest remaining chain and resolve ties in
+arrival order.
 Admit the oldest eligible CPU request at least every eighth grant and
 the oldest registry request at least every other start. A transfer or
 verification may return to the registry queue several times. Keep one
@@ -468,7 +471,8 @@ its references were taken. A delegated test that starts sessions receives
 a short, private host directory as `TMPDIR`. A bind mount makes that
 directory visible inside the sandbox at the same path so the user manager
 can open application logs and working directories. The lane removes it
-after the runner exits. Framework recipes select compiler and test mounts.
+after the runner exits. The framework and lane recipes select compiler and test mounts
+respectively.
 The shared process implementation applies the ordered mounts and owns
 network isolation. A policy change in the framework leaves Skia reusable.
 

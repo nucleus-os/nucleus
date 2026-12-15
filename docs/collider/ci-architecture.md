@@ -163,10 +163,23 @@ cancelled run can leave untagged blobs. These grant no authority to reuse
 a task. Other jobs still require a verified product. A job succeeds only
 after every required publication succeeds.
 
+The planner marks each assigned task in another scheduled job's
+dependency closure. Both action and registry queues prioritize these
+producers. A protected consumer starts transferring each verified
+`tree` directly needed by a scheduled local task while other prerequisites
+settle. Demand reads join the same transfer and can retry failed
+prefetches. Verification, failure propagation and final publication
+still follow the dependency graph.
+
+Publish the tag from the same manifest bytes used for the digest and
+proof. Read a task tag and its manifest together. Check size and digest
+and verify provenance before interpreting its metadata.
+
 The planner divides 1,800 registry requests per minute among active
 publisher jobs. Reserve 30 per job for polling and retries. Weight the
-rest by 23 starts per assigned task and seven per other distinct task in
-its dependency closure. These estimates include tag resolution, proofs,
+rest by 22 starts per assigned task and seven per other distinct task in
+its dependency closure. Add five for each input another job must still
+publish to account for polling and failure checks. These estimates include tag resolution, proofs,
 metadata, layers and publication. Recalibrate from the
 [trace](ci-diagnostic-artifacts-contract.md#reports) on broad runs.
 

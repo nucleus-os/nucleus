@@ -13,7 +13,7 @@ import (
 // EditorModules are the modules an editor works in on this build's
 // platform: every module with sources of its own.
 func (build Build) EditorModules() []Module {
-	present := build.Graph.Present(build.platform())
+	present := build.Graph.Present(build.Platform())
 	var modules []Module
 	for _, module := range build.Graph.Modules {
 		if present[module.Name] && module.Kind != SystemLibrary && module.Package == "" {

@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 )
 
 // The invalidation matrix: each row changes one thing about a checkout and
@@ -143,7 +144,7 @@ func (f *fixture) tasks() []task.Task {
 		return Build{Graph: graph, Configuration: configuration, Role: role.Linux}
 	}
 	macOS := Build{Graph: graph, Configuration: f.release, Role: role.MacOS}
-	return Tasks(graph, []Lane{
+	return testlane.Tasks(graph, []testlane.Lane{
 		{Name: "test.CoreTests.linux", Build: linux(f.release), Suites: []string{"CoreTests"}},
 		{Name: "test.OtherTests.linux", Build: linux(f.release), Suites: []string{"OtherTests"}},
 		{Name: "sanitize.core.linux", Build: linux(Address), Suites: []string{"CoreTests"}},
@@ -302,6 +303,18 @@ func TestInvalidationMatrix(t *testing.T) {
 			change:    func(f *fixture) { f.edit("tools/lsan-suppressions.txt", "leak:known\n") },
 			reaches:   []string{"sanitize.core.linux"},
 			preserves: []string{"framework.*", "test.*"},
+		},
+		{
+			name:      "lane execution",
+			change:    func(f *fixture) { f.edit("collider/internal/testlane/lanes.go", "\n// Edited.\n") },
+			reaches:   []string{"test.*", "sanitize.*"},
+			preserves: []string{"framework.*"},
+		},
+		{
+			name:      "session assembly",
+			change:    func(f *fixture) { f.edit("collider/internal/sessionprefix/install.go", "\n// Edited.\n") },
+			reaches:   []string{"test.*", "sanitize.*"},
+			preserves: []string{"framework.*"},
 		},
 		{
 			name:    "recipe",

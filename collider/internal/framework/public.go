@@ -55,10 +55,10 @@ func (build Build) public(module Module) task.Task {
 	}
 	return task.Task{
 		Name: e.publicTask(e.Module), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"record"}, Tools: build.tools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"record"}, Tools: build.RequiredTools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
-			if err := consume(env, consumed, "interface", needs...); err != nil {
+			if err := Consume(env, consumed, "interface", needs...); err != nil {
 				return identity.Inputs{}, err
 			}
 			arguments, err := described(e)

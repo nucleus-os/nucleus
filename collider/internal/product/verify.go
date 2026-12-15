@@ -61,23 +61,22 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 // Resolve finds a tag once and verifies an attached provenance bundle for that
 // exact manifest digest before making its descriptor available to the caller.
 func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
-	subject, err := verifier.find(ctx, repository, reference)
+	subject, err := manifestDescriptor(repository.Resolve(ctx, reference))
 	if err != nil {
-		return oci.Descriptor{}, err
+		return oci.Descriptor{}, fmt.Errorf("%s: %w", reference, err)
 	}
 	return subject, verifier.prove(ctx, repository, subject)
 }
 
-// find resolves reference to its manifest, which is not yet trusted.
-func (verifier *Verifier) find(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
-	subject, err := repository.Resolve(ctx, reference)
+// The descriptor remains untrusted until its provenance verifies.
+func manifestDescriptor(subject oci.Descriptor, err error) (oci.Descriptor, error) {
 	if errors.Is(err, errdef.ErrNotFound) {
-		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, ErrMissing)
+		return oci.Descriptor{}, fmt.Errorf("resolve product: %w", ErrMissing)
 	}
 	if err != nil {
-		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, err)
+		return oci.Descriptor{}, fmt.Errorf("resolve product: %w", err)
 	}
-	if subject.MediaType != oci.MediaTypeImageManifest || subject.Digest.Algorithm() != "sha256" {
+	if subject.MediaType != oci.MediaTypeImageManifest || subject.Digest.Validate() != nil || subject.Digest.Algorithm() != "sha256" {
 		return oci.Descriptor{}, fmt.Errorf("unexpected product manifest %s (%s)", subject.Digest, subject.MediaType)
 	}
 	return subject, nil

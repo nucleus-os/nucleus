@@ -84,6 +84,8 @@ type Options struct {
 	Attempt string
 	// Job names this run among the attempt's jobs, in its record.
 	Job string
+	// Shared names products in this job that another active job needs.
+	Shared []string
 	// Expect holds each task's key as another host derived it, which this
 	// host must derive too: every role computes every key alike.
 	Expect map[string]string
@@ -885,8 +887,27 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		// A local leaf can start a long chain in another hosted job.
 		// Include the other runners' consumers when ranking producers.
 		p.priority = downstreamDepth(catalog, true)
+		// One tier above every local chain, preserving depth within each tier.
+		for _, name := range p.Shared {
+			p.priority[name] += len(catalog)
+		}
 	} else {
 		p.priority = downstreamDepth(order, false)
+	}
+	// A hosted job names only unresolved tasks. Stage their direct tree
+	// inputs as each becomes trusted, overlapping other prerequisite waits.
+	// A hit behind another hit needs no payload.
+	readers := map[string]string{}
+	if p.Publish && p.Await > 0 && !p.DryRun {
+		for _, t := range order {
+			if !p.awaited(t) {
+				for _, need := range t.Needs {
+					if readers[need] == "" || p.priority[t.Name] > p.priority[readers[need]] {
+						readers[need] = t.Name
+					}
+				}
+			}
+		}
 	}
 	var failures []error
 	var failuresMu sync.Mutex
@@ -921,6 +942,19 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 				}
 			}
 			p.settle(ctx, t, waited)
+			if reader := readers[t.Name]; reader != "" && p.awaited(t) && err == nil {
+				p.mu.Lock()
+				_, tree := p.remote[t.Name].Outputs["tree"]
+				p.mu.Unlock()
+				if tree {
+					// Release the dependency immediately. A demand fetch joins
+					// this transfer under fetchFor's lock or retries a failed
+					// speculation. Only a required read can fail the build.
+					wait.Go(func() {
+						_, _ = p.fetchFor(product.WithPriority(ctx, p.priority[reader]), reader, t.Name, "tree")
+					})
+				}
+			}
 			if err != nil {
 				failuresMu.Lock()
 				failures = append(failures, fmt.Errorf("%s: %w", t.Name, err))

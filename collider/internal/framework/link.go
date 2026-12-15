@@ -42,7 +42,7 @@ type linkage struct {
 
 // linkage resolves unit's link.
 func (build Build) linkage(unit string) linkage {
-	platform := build.platform()
+	platform := build.Platform()
 	names := build.Graph.members(unit)
 	l := linkage{
 		variant: build.variant(), Unit: unit, Sanitizer: build.Configuration.Sanitizer,
@@ -84,21 +84,21 @@ func (build Build) link(unit string) task.Task {
 	}
 	return task.Task{
 		Name: l.linkTask(unit), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.tools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.RequiredTools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			for _, member := range l.Members {
-				if err := consume(env, consumed, "objects", l.compileTask(member.Module)); err != nil {
+				if err := Consume(env, consumed, "objects", l.compileTask(member.Module)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
 			for _, dependency := range l.Units {
-				if err := consume(env, consumed, "tree", l.linkTask(dependency)); err != nil {
+				if err := Consume(env, consumed, "tree", l.linkTask(dependency)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
 			if l.Skia != "" {
-				if err := consume(env, consumed, "tree", l.Skia); err != nil {
+				if err := Consume(env, consumed, "tree", l.Skia); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -315,7 +315,7 @@ func (build Build) program(module Module) program {
 	}
 	return program{
 		variant: build.variant(), Module: module.Name, Kind: module.Kind, Product: product,
-		Link:  settings(module.Link, build.platform()),
+		Link:  settings(module.Link, build.Platform()),
 		Swift: build.Configuration.Swift, Cxx: module.Cxx, Sanitizer: build.Configuration.Sanitizer,
 		Units: build.units(dependencies), System: build.system(dependencies),
 		Executables: build.executables(module),
@@ -336,19 +336,19 @@ func (build Build) product(module Module) task.Task {
 	}
 	return task.Task{
 		Name: p.productTask(p.Module), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.tools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.RequiredTools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
-			if err := consume(env, consumed, "objects", p.objectsTask(p.Module)); err != nil {
+			if err := Consume(env, consumed, "objects", p.objectsTask(p.Module)); err != nil {
 				return identity.Inputs{}, err
 			}
 			for _, unit := range p.Units {
-				if err := consume(env, consumed, "tree", p.linkTask(unit)); err != nil {
+				if err := Consume(env, consumed, "tree", p.linkTask(unit)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
 			for _, executable := range p.Executables {
-				if err := consume(env, consumed, "tree", p.productTask(executable)); err != nil {
+				if err := Consume(env, consumed, "tree", p.productTask(executable)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}

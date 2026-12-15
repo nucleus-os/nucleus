@@ -76,7 +76,7 @@ func (build Build) checked(m Module, c compilation, t task.Task) task.Task {
 	}
 	var direct []string
 	for _, edge := range m.Imports {
-		if edge.Use == "" && on(edge.Platforms, build.platform()) && build.Graph.Module(edge.Name).Kind != Executable {
+		if edge.Use == "" && on(edge.Platforms, build.Platform()) && build.Graph.Module(edge.Name).Kind != Executable {
 			direct = append(direct, edge.Name)
 		}
 	}

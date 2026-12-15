@@ -3,6 +3,7 @@ package product
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -144,5 +145,53 @@ func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
 	}
 	if hidden.Load() >= 0 {
 		t.Fatalf("the subject never resolved as not found; the test did not exercise the wait")
+	}
+}
+
+func TestManifestTagReusesProvenBytesAndLookupReadsOnce(t *testing.T) {
+	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+	var gets, heads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/manifests/") {
+			switch r.Method {
+			case http.MethodGet:
+				gets.Add(1)
+			case http.MethodHead:
+				heads.Add(1)
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	repo, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.PlainHTTP = true
+	key := strings.Repeat("c", 64)
+	ctx := t.Context()
+	tag, _ := taskTag(key)
+	if _, _, err := fetchManifest(ctx, repo, tag); !errors.Is(err, ErrMissing) {
+		t.Fatalf("missing tag: %v", err)
+	}
+	gets.Store(0)
+	n := &notary{proven: map[string]bool{}}
+	subject, err := publish(ctx, repo, n, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gets.Load() != 0 {
+		t.Fatal("tagging fetched the manifest again")
+	}
+	heads.Store(0)
+	desc, data, err := fetchManifest(ctx, repo, tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desc.Digest != subject.Digest || gets.Load() != 1 || heads.Load() != 0 {
+		t.Fatalf("digest %v GETs %d HEADs %d", desc.Digest, gets.Load(), heads.Load())
+	}
+	if _, err := readMetadata(ctx, repo, data, key); err != nil {
+		t.Fatal(err)
 	}
 }

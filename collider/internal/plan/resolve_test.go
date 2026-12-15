@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -609,5 +610,68 @@ func TestDownstreamDepth(t *testing.T) {
 	}
 	if local := downstreamDepth(order, false); local["base"] != 4 || local["validation"] != 1 {
 		t.Fatal(local)
+	}
+}
+
+// A blocked consumer must not delay staging, and a transfer still in
+// flight must not delay deriving that consumer's key.
+func TestPeerTreeStagesDuringPrerequisiteWait(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	// Bound a deadlock if the dependency and transfer wait for one another.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	started, release := make(chan struct{}), make(chan struct{})
+	var transfers atomic.Int32
+	const payload = "verified tree"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if transfers.Add(1) == 1 {
+			close(started)
+		}
+		select {
+		case <-release:
+			io.WriteString(w, payload)
+		case <-ctx.Done():
+		}
+	}))
+	defer server.Close()
+	defer cancel()
+	repo, err := product.OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.PlainHTTP = true
+	p := testPlanner(t, root, baseline, role.Linux, Options{Publish: true, Await: time.Minute, Repository: repo, Shared: []string{"consumer"}})
+	p.named["consumer"] = true
+	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key, Outputs: map[string]oci.Descriptor{
+			"tree": {Digest: digest.FromString(payload), Size: int64(len(payload)), MediaType: "application/octet-stream"},
+		}}}, nil
+	}
+	catalog, selected := publicationChain("peer", "consumer")
+	catalog[0].Outputs = []string{"tree"}
+	catalog[1].Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		select {
+		case <-started:
+			close(release)
+		case <-ctx.Done():
+			return identity.Inputs{}, ctx.Err()
+		}
+		return identity.Inputs{}, nil
+	}
+	catalog[1].Verify = func(_ map[string]string, fetch func(string) (string, error)) error {
+		path, err := p.fetchFor(ctx, "consumer", "peer", "tree")
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if string(data) != payload {
+			return fmt.Errorf("got %q", data)
+		}
+		return err
+	}
+	if err := p.resolveAll(ctx, catalog, selected); err != nil {
+		t.Fatal(err)
+	}
+	if transfers.Load() != 1 || p.priority["consumer"] <= p.priority["peer"] {
+		t.Fatalf("transfers=%d priorities=%v", transfers.Load(), p.priority)
 	}
 }

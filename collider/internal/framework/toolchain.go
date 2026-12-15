@@ -212,3 +212,21 @@ func Toolchain(ctx context.Context, owner, workspace string) (string, []string, 
 		"PKG_CONFIG_PATH="+filepath.Join(workspace, "swift-sdk", "pkgconfig"),
 	), nil
 }
+
+// RunEnvironment contains the toolchain settings needed to launch a built program.
+type RunEnvironment struct {
+	Swiftc, Runtime             string
+	Variables, RuntimeVariables []string
+	Isolated                    bool
+}
+
+func (build Build) RunEnvironment(ctx context.Context, workspace string) (RunEnvironment, error) {
+	chain, err := newToolchain(ctx, build.Role, workspace)
+	if err != nil {
+		return RunEnvironment{}, err
+	}
+	return RunEnvironment{
+		Swiftc: chain.swiftc, Runtime: chain.runtime, Isolated: chain.isolated,
+		Variables: chain.variables, RuntimeVariables: chain.runtimeVariables,
+	}, nil
+}

@@ -14,9 +14,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
 
@@ -175,7 +175,7 @@ func setupCommand() *cobra.Command {
 				fmt.Fprintf(out, "\nPut Swift %s first on PATH, for example with swiftly, to build under the declared keys.\n", baseline.SwiftLinux)
 			}
 			// The test seat the GPU and session lanes run on.
-			if err := framework.TestSeatReady(workspace); err != nil {
+			if err := testlane.TestSeatReady(workspace); err != nil {
 				if !install {
 					fmt.Fprintf(out, "\nThe test seat is not installed (%v).\n", err)
 					fmt.Fprintln(out, testSeatPieces)
