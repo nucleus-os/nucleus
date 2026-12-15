@@ -32,6 +32,6 @@ struct NotebookCheck {
             _ = try await provider.restore()
             fatalError("Accepted malformed UTF-8")
         } catch NotebookError.invalidData {}
-        print("Linux notebook storage, UTF-8 and survey checks passed")
+        print("Native notebook storage, UTF-8 and survey checks passed")
     }
 }

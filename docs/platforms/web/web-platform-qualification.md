@@ -658,8 +658,26 @@ commit “é” and undo. Check both text and selection direction. The matching
 `TextFieldTests.mixedScriptCompositionSurvivesTextScalingAndResize` trace
 passed in NucleusUITests on Linux x86_64 and macOS arm64.
 
-Synthetic composition leaves system IME candidate placement and mobile
-keyboards open. Check native macOS window interaction, late fonts,
+Run `probe-ime-notes` separately on Linux with IBus, its GTK input
+module and Unicode extension, dbus-run-session, XTest and libpng.
+The isolated X display and private bus start IBus with the US layout.
+XTest sends Ctrl+Shift+U and 1f315 twice. Check the intermediate
+“u1f315” both times. Escape cancels the first and Return commits the
+second. Require exactly two composition endings, empty then 🌕, a
+UTF-16 caret at 2 and an empty editor after Ctrl+Z. This passed with
+IBus 1.5.34 and Linux Chrome 159.0.8154.58. GTK simple alone committed
+the character without exposing those preedit updates.
+
+On macOS run `collider test NucleusMacHostTests.macos-arm64`.
+`editorAndVirtualListShareKeyboardFocus` passed with native key records
+for an unmapped key carrying “é”, Tab, End, Up, Home, logical “p” on
+physical Q and Shift+Tab. The in-memory scene checks focus, selection,
+scroll and preserved editor text. The [AppKit view](../../../platforms/macos/Sources/NucleusMacHost/MacSceneView.swift)
+forwards key records and lacks an NSTextInputClient implementation.
+Keep marked-text integration with the Mac host.
+
+Check system IME candidate placement, mobile keyboards, native macOS
+window interaction, late fonts,
 bidirectional wrapping, larger scales, contrast, secure input and
 assistive navigation beyond these controls before claiming equivalence.
 
@@ -694,10 +712,17 @@ require the fetch to fail. Override the origin quota to 1 KiB, attempt
 a 64 KiB overwrite, restore quota and verify the original file before
 removing it. Never expose a provider handle to application code.
 
+The provider also reads a user-selected UTF-8 file. Check denial without
+activation, exact survey contents, cancellation and rejection over 64 KiB.
+DevTools supplies activation and intercepts Chrome's file chooser in the
+isolated namespace. Explicitly cancel the chooser. Assigning an empty
+file list to a fresh input produced no event. This provider check leaves
+the application's Import action on its loopback survey.
+
 Cancellation suppresses delivery and cannot retract a completed write
-or dismiss a browser prompt. Check delayed activation, user-selected
-files, storage across browser restarts, multiple regions and navigation
-during writes before claiming equivalence.
+or dismiss a browser prompt. Check human picker interaction, activation
+expiry, multiple regions and navigation during writes before claiming
+equivalence.
 
 ## Notebook storage and import
 
@@ -738,15 +763,20 @@ The grouped `build` and `qualify` suites include these checks.
 - `probe-notes` cancels a partially delivered response, checks that
   Chrome closes the stream, takes networking offline and retries on
   reconnection. Impose a one-byte origin quota, import, verify the
-  unsaved row, remove the quota and retry. Reload the document and
-  check exact rows and an empty draft. Hold the Web Lock across two
+  unsaved row, remove the quota and retry. Close Chrome, wait for process
+  exit and restart with the same disposable profile and origin. Check
+  exact rows and an empty draft. Hold the Web Lock across two
   edits, verify their file order and simulate a competing writer.
   Replace the isolated test file with malformed records and confirm
   that retry restores the repaired file without losing the draft.
 
-The Linux provider check and the Chromium application check passed.
-The native window test checks presentation separately. macOS runtime
-behavior and user-controlled storage eviction remain unqualified.
+On macOS run `WEB_TRIAL=macos-notebook collider --go-tool test -v -count=1 ./internal/webtrial`
+from `collider/`. The same provider check passed on Linux and macOS.
+Opening a missing notebook returned Cocoa's `fileNoSuchFile` on macOS
+and `fileReadNoSuchFile` on Linux. Both mean an empty first launch.
+Other errors still fail restoration. Chrome passed the restart check.
+Native window presentation and user-controlled eviction require
+separate checks.
 
 ## Chromium Find
 

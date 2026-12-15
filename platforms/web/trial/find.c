@@ -19,7 +19,14 @@ int main(int argc, char **argv) {
     if (argc != 2) return 1;
     Display *d = XOpenDisplay(NULL);
     if (!d) return 2;
-    if (!strcmp(argv[1], "search")) {
+    if (!strcmp(argv[1], "unicode")) {
+        XTestFakeKeyEvent(d, XKeysymToKeycode(d, XK_Shift_L), True, 0);
+        key(d, XK_u, XK_Control_L);
+        XTestFakeKeyEvent(d, XKeysymToKeycode(d, XK_Shift_L), False, 0);
+        for (char *c = "1f315"; *c; ++c) key(d, *c, 0);
+    } else if (!strcmp(argv[1], "undo")) {
+        key(d, XK_z, XK_Control_L);
+    } else if (!strcmp(argv[1], "search")) {
         key(d, XK_f, XK_Control_L);
         key(d, XK_a, XK_Control_L);
         for (char *c = "coral"; *c; ++c) key(d, *c, 0);

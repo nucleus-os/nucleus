@@ -52,6 +52,10 @@ func TestBrowser(t *testing.T) {
 	runStage(t, root, d, src, stage)
 }
 func runStage(t *testing.T, root, d, src, stage string) {
+	if stage == "linux-notebook" || stage == "linux-notebook-check" || stage == "macos-notebook" {
+		nativeNotebook(t, root, d, src, stage)
+		return
+	}
 	ctx := t.Context()
 	must := check(t)
 	node, err := exec.LookPath("node")
@@ -82,7 +86,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
-	case "probe-find":
+	case "probe-find", "probe-ime-notes":
 		run(d, "/usr/bin/clang-21", src+"/find.c", "-o", "find-bar", "-lX11", "-lXtst", "-lpng")
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "port":
@@ -181,7 +185,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 			root+"/core/swift/Sources/Renderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
 			"-module-name", "TrialRenderer", "-emit-object", "-o", "Paint.o", "-load-plugin-library",
 			d+"/libSwiftMacros.so")
-	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run", "linux-notebook", "linux-notebook-check":
+	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run":
 		linuxTrial(t, root, d, src, bridge, stage)
 	case "native":
 		c := exec.CommandContext(ctx, "collider", "build", "skia.prebuilt.linux-x86_64", "--output", "skia.prebuilt.linux-x86_64:tree="+d+"/native")

@@ -1,5 +1,6 @@
 // Run inside the trial's isolated GPU namespace. Use its loopback and a disposable profile.
 import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
@@ -46,12 +47,13 @@ const mode = process.argv[2]
 const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
 const orca = mode === "probe-orca-notes"
+const ime = mode === "probe-ime-notes"
 const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default" || mode === "probe-find"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
-    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca)-/, "")
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance|orca|ime)-/, "")
 const args = normal
     ? []
     : [
@@ -64,8 +66,20 @@ const args = normal
       ]
 const installed = process.argv[2] !== "view-vulkan"
 let reader
+if (ime || orca) execFileSync("dbus-uuidgen", ["--ensure"])
+if (ime) {
+    execFileSync("ibus-daemon", ["--daemonize", "--panel=disable", "--config=disable"], { stdio: "inherit" })
+    for (let attempt = 0; ; ++attempt) {
+        await wait(100)
+        try {
+            execFileSync("ibus", ["engine", "xkb:us::eng"], { timeout: 2000 })
+            break
+        } catch (error) {
+            if (attempt === 19) throw error
+        }
+    }
+}
 if (orca) {
-    execFileSync("dbus-uuidgen", ["--ensure"])
     reader = spawn("orca", ["--debug-file=/tmp/orca.log"], { stdio: "inherit" })
     await waitForSpeech(lines => lines.some(line => line.includes("Screen reader on")))
 }
@@ -85,7 +99,7 @@ async function waitForSpeech(matches) {
     }
     throw Error("Expected Orca speech missing")
 }
-const chrome = spawn(
+const launch = () => spawn(
     installed ? "/chrome/chrome" : "/browser/chrome-headless-shell",
     [
         ...(wayland
@@ -99,7 +113,8 @@ const chrome = spawn(
             : probe && mode !== "probe-headless"
               ? ["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check"]
               : ["--headless"]),
-        ...(orca ? ["--force-renderer-accessibility", "--password-store=basic"] : []),
+        ...(orca ? ["--force-renderer-accessibility"] : []),
+        ...(orca || ime ? ["--password-store=basic"] : []),
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-background-networking",
@@ -114,6 +129,7 @@ let id = 0,
     buf = "",
     sessionId
 const pending = new Map()
+let chooser
 const exceptions = []
 function send(method, params = {}) {
     return new Promise((resolve, reject) => {
@@ -121,13 +137,14 @@ function send(method, params = {}) {
         chrome.stdio[3].write(JSON.stringify({ method, params, id, sessionId }) + "\0")
     })
 }
-chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
+function receiveChrome(data) {
     buf += data
     while (buf.includes("\0")) {
         const n = buf.indexOf("\0"),
             msg = JSON.parse(buf.slice(0, n))
         buf = buf.slice(n + 1)
         if (msg.method === "Tracing.tracingComplete") traced.resolve(msg.params)
+        if (msg.method === "Page.fileChooserOpened") chooser?.resolve(msg.params.backendNodeId)
         if (msg.method === "Runtime.consoleAPICalled")
             console.log(...msg.params.args.map((a) => a.value))
         if (msg.method === "Runtime.exceptionThrown") {
@@ -140,7 +157,9 @@ chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
         if (msg.error) p.reject(Error(msg.error.message))
         else p.resolve(msg.result)
     }
-})
+}
+let chrome = launch()
+chrome.stdio[4].setEncoding("utf8").on("data", receiveChrome)
 const size = (width, height) =>
     send("Emulation.setDeviceMetricsOverride", {
         width,
@@ -171,6 +190,16 @@ try {
         )
             throw Error("Expected hardware WebGPU with Vulkan/GL interop")
     }
+    await attach()
+    if (probe === "find") await exerciseFind()
+    else await openApp()
+    if (probe === "notes" && exceptions.length) throw Error(exceptions.join("\n"))
+} finally {
+    chrome.kill()
+    reader?.kill()
+    server.close()
+}
+async function attach() {
     const { targetId } = await send("Target.createTarget", {
         url: "about:blank",
         ...(probe === "adapter" ? { hidden: true, background: true } : { newWindow: wayland }),
@@ -181,13 +210,6 @@ try {
         console.log("starting", probe, (await send("Browser.getVersion")).product)
         if (!wayland) await send("Page.bringToFront")
     }
-    if (probe === "find") await exerciseFind()
-    else await openApp()
-    if (probe === "notes" && exceptions.length) throw Error(exceptions.join("\n"))
-} finally {
-    chrome.kill()
-    reader?.kill()
-    server.close()
 }
 async function openApp() {
     await size(1340, 820)
@@ -297,6 +319,7 @@ async function exerciseNotes() {
     await click(400, 165)
     const field = await state()
     if (!field.active || field.name !== "Observation") throw Error("Missing editor focus")
+    if (ime) await exerciseSystemIME(state)
     const { nodes } = await send("Accessibility.getFullAXTree")
     for (const [role, name] of [["textbox", "Observation"], ["button", "Add note"]]) {
         if (nodes.filter(n => n.role.value === role && n.name?.value === name).length !== 1)
@@ -462,6 +485,27 @@ async function exerciseNotes() {
     if (!detached.result.value) throw Error("Document did not detach cleanly")
     console.log("Field Notes editing, accessibility, scrolling and recovery passed")
 }
+async function exerciseSystemIME(state) {
+    // Only XTest sends keys here. DevTools observes the resulting document.
+    await send("Runtime.evaluate", { expression: `{
+        const input = document.querySelector("input")
+        window.imeEnds = []
+        input.addEventListener("compositionend", e => imeEnds.push(e.data))
+    }` })
+    for (const [key, expected] of [
+        ["unicode", "u1f315"], ["escape", ""], ["unicode", "u1f315"], ["next", "🌕"], ["undo", ""],
+    ]) {
+        execFileSync("/find-bar", [key])
+        for (let attempt = 0; ; ++attempt) {
+            const { active, text, caret } = await state()
+            if (active && text === expected && caret === expected.length) break
+            if (attempt === 30) throw Error("IBus " + key + " produced " + JSON.stringify({active, text, caret}))
+        }
+    }
+    const { result } = await send("Runtime.evaluate", { expression: "imeEnds", returnByValue: true })
+    if (JSON.stringify(result.value) !== JSON.stringify(["", "🌕"])) throw Error("Unexpected IBus commits " + result.value)
+    console.log("IBus Unicode preedit, cancellation, commit and undo passed")
+}
 async function exerciseNavigation(shortcut, state) {
     async function inspect() {
         await wait(100)
@@ -595,8 +639,20 @@ async function exerciseNotebook(click, state, first) {
     }
     await receive()
     await expect("Saved")
-    async function reload() {
-        await send("Page.reload", { ignoreCache: true })
+    async function reload(restart = false) {
+        if (restart) {
+            // A fresh process reopens only the disposable profile and origin.
+            sessionId = undefined
+            const closed = once(chrome, "close")
+            await send("Browser.close")
+            const [code] = await closed
+            if (code !== 0 || pending.size || buf) throw Error("Incomplete browser shutdown")
+            chrome = launch()
+            chrome.stdio[4].setEncoding("utf8").on("data", receiveChrome)
+            await attach()
+            await size(390, 820)
+            await send("Page.navigate", { url: origin + "/#notes" })
+        } else await send("Page.reload", { ignoreCache: true })
         for (let i = 0; i < 100; ++i) {
             await wait(100)
             const { result } = await send("Runtime.evaluate", {
@@ -606,11 +662,12 @@ async function exerciseNotebook(click, state, first) {
         }
         throw Error("Field Notes did not reload")
     }
-    await reload()
+    await reload(mode === "probe-notes")
     const restored = await expect("Restored")
     if (!restored.labels.includes("15 observations") || !restored.labels.includes(first) ||
         !restored.labels.includes("Second entry") || !restored.labels.includes(sample) || restored.text !== "")
         throw Error("Reload changed saved rows or persisted the draft " + JSON.stringify(restored))
+    if (mode === "probe-notes") console.log("Field Notes restored after browser restart")
     await shot("restored")
     async function evaluate(expression) {
         const { result, exceptionDetails } = await send("Runtime.evaluate", {
@@ -681,6 +738,43 @@ async function exerciseServices() {
         if (JSON.stringify(actual) !== JSON.stringify(expected))
             throw Error("Services expected " + JSON.stringify(expected) + ", received " + JSON.stringify(actual))
     }
+    expect(await run(owner => owner.chooseText()), { status: "denied" })
+    await send("Page.enable")
+    try {
+        for (const [file, expected] of [
+            ["/trial/survey.txt", { status: "ok", value: readFileSync("/trial/survey.txt", "utf8") }],
+            [null, { status: "cancelled" }],
+            ["/notes.wasm", { status: "too-large" }],
+        ]) {
+            // Setting an empty file list produces no event on a fresh input.
+            // Use Chrome's explicit picker cancellation instead.
+            await send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: !file })
+            chooser = Promise.withResolvers()
+            const selection = await send("Runtime.evaluate", {
+                expression: `import("/services.js").then(({documentServices}) => {
+                    const provider = documentServices()
+                    window.chosen = provider.chooseText().finally(() => provider.close())
+                })`,
+                userGesture: true, awaitPromise: true,
+            })
+            if (selection.exceptionDetails) throw Error(selection.exceptionDetails.text)
+            if (file) {
+                const backendNodeId = await Promise.race([chooser.promise, wait(2000)])
+                if (!backendNodeId) throw Error("Missing file chooser")
+                await send("DOM.setFileInputFiles", { backendNodeId, files: [file] })
+            }
+            const { result } = await send("Runtime.evaluate", {
+                expression: "Promise.race([chosen, new Promise(r => setTimeout(() => r('timeout'), 2000))])",
+                awaitPromise: true, returnByValue: true,
+            })
+            if (result.value === "timeout") throw Error("No chooser result for " + file)
+            expect(result.value, expected)
+        }
+    } finally {
+        chooser = null
+        await send("Page.setInterceptFileChooserDialog", { enabled: false })
+    }
+    console.log("Browser file selection, denial, cancellation and size limit passed")
     expect(await run(async owner => [
         await owner.load("/sample"),
         await owner.load("/missing"),

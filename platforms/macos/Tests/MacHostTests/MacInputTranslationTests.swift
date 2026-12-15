@@ -7,6 +7,57 @@ import Testing
 /// AppKit event values translate into NucleusUI events with no window server:
 /// each test feeds the values the view reads from an `NSEvent`.
 @Suite struct MacInputTranslationTests {
+    @Test @MainActor func editorAndVirtualListShareKeyboardFocus() throws {
+        let scene = WindowScene(inMemoryWindows: [])
+        let (window, editor, list) = try scene.uiContext.construct {
+            let window = Window(title: "Observations")
+            let content = View()
+            let editor = TextField()
+            let list = ListView()
+            editor.frame = Rect(x: 0, y: 0, width: 300, height: 44)
+            list.frame = Rect(x: 0, y: 44, width: 300, height: 120)
+            list.rowHeight = 60
+            list.makeRow = { View() }
+            list.applySnapshot(try CollectionSnapshot(ids: Array(0..<14)))
+            list.itemSearchText = { $0.id == CollectionItemID(6) ? "Pacific" : "Reef" }
+            content.addSubview(editor)
+            content.addSubview(list)
+            window.setContentView(content)
+            window.setFrame(Rect(x: 0, y: 0, width: 300, height: 164))
+            window.orderFront()
+            return (window, editor, list)
+        }
+        scene.addWindow(window)
+        scene.transition(to: .active)
+        MacInputTranslation.setKey(true, for: window)
+        try #require(window.makeFirstResponder(editor))
+        func press(_ code: UInt16, _ text: String, shift: Bool = false) {
+            for kind in [MacInputKind.keyDown, .keyUp] {
+                MacInputTranslation.deliver(
+                    MacInputRecord(
+                        kind: kind, modifierFlags: shift ? MacModifierFlag.shift : 0,
+                        keyCode: code, characters: text), to: window)
+            }
+        }
+        press(0xFF, "é")
+        press(0x30, "\t")
+        try #require(window.firstResponder === list)
+        press(0x77, "\u{F72B}")
+        #expect(list.selectedItemIDs == [CollectionItemID(13)])
+        #expect(list.contentOffset.y > 0)
+        press(0x7E, "\u{F700}")
+        #expect(list.selectedItemIDs == [CollectionItemID(12)])
+        press(0x73, "\u{F729}")
+        #expect(list.selectedItemIDs == [CollectionItemID(0)])
+        #expect(list.contentOffset.y == 0)
+        press(0x0C, "p")
+        #expect(list.selectedItemIDs == [CollectionItemID(6)])
+        press(0x30, "\u{19}", shift: true)
+        #expect(window.firstResponder === editor)
+        #expect(editor.stringValue == "é")
+        try scene.disconnect()
+    }
+
     @Test @MainActor func routedKeysAndCompositionFollowWindowFocus() throws {
         let replay = ResponderReplay()
         try replay.verify(

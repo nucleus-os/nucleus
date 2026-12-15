@@ -53,7 +53,9 @@ private actor NotebookDisk {
         let handle: FileHandle
         do {
             handle = try FileHandle(forReadingFrom: location())
-        } catch CocoaError.fileReadNoSuchFile { return nil }
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return nil
+        }
         defer { try? handle.close() }
         var data = Data()
         while data.count <= 65536, let chunk = try handle.read(upToCount: 65537 - data.count),

@@ -87,14 +87,18 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		if stage == "probe-find" {
 			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar")
 		} else {
+			if stage == "probe-ime-notes" {
+				args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--setenv", "GTK_IM_MODULE", "ibus")
+			}
 			args = append(args, "--ro-bind", d+app+".mjs", app+".mjs", "--ro-bind", d+app+".wasm", app+".wasm")
 		}
 		if stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 		}
-		// Orca, the accessibility bus and Chrome share a disposable session.
+		// Orca or IBus and Chrome share a disposable session.
 		// No host bus, sound devices or user preferences enter this namespace.
-		if stage == "probe-orca-notes" {
+		privateBus := stage == "probe-orca-notes" || stage == "probe-ime-notes"
+		if privateBus {
 			args = append(args, "--ro-bind-data", "0", "/etc/passwd",
 				"--tmpfs", "/sys/kernel/security", "--dir", "/var/lib/dbus",
 				"--perms", "0700", "--dir", "/run/trial",
@@ -123,12 +127,12 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		} else {
 			args = append(args, "--")
 		}
-		if stage == "probe-orca-notes" {
+		if privateBus {
 			args = append(args, "dbus-run-session", "--")
 		}
 		args = append(args, "/node", "/trial/check.mjs", stage, string(model[1]))
 		cmd := exec.CommandContext(timeout, "bwrap", args...)
-		if stage == "probe-orca-notes" {
+		if privateBus {
 			// The private bus resolves its UID. Give it only the test account.
 			cmd.Stdin = strings.NewReader(fmt.Sprintf("trial:x:%d:%d::/tmp:/bin/false\n", os.Getuid(), os.Getgid()))
 		}

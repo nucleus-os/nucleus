@@ -62,6 +62,30 @@ export function documentServices(name = "observations.txt") {
             await board.writeText(text)
             return { status: "ok" }
         }),
+        chooseText: request => run(request, async signal => {
+            const input = document.createElement("input")
+            input.type = "file"
+            if (!input.showPicker) return { status: "unsupported" }
+            if (!navigator.userActivation.isActive) return { status: "denied" }
+            input.hidden = true
+            document.body.append(input)
+            let abort
+            try {
+                const file = await new Promise((resolve, reject) => {
+                    input.onchange = () => resolve(input.files[0])
+                    input.oncancel = () => resolve(null)
+                    abort = () => reject(signal.reason)
+                    signal.addEventListener("abort", abort, { once: true })
+                    input.showPicker()
+                })
+                if (!file) return { status: "cancelled" }
+                if (file.size > limit) return { status: "too-large" }
+                return { status: "ok", value: await readText(file.stream(), signal) }
+            } finally {
+                signal.removeEventListener("abort", abort)
+                input.remove()
+            }
+        }),
         load: (path, request) => run(request, async signal => {
             const url = new URL(path, location.href)
             if (url.origin !== location.origin || url.protocol !== location.protocol)
