@@ -166,7 +166,7 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 				}
 			}
 			for _, read := range record.Reads {
-				if !edit.signature && (read.Slot == "interface" || read.Slot == "module") {
+				if !edit.signature && (read.Slot == "interface" || read.Slot == "contract" || read.Slot == "module") {
 					continue
 				}
 				if changed[i][read.Producer] {

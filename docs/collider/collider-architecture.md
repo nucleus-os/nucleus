@@ -274,7 +274,13 @@ A Swift framework compiles with library evolution and
 `-package-name Nucleus`. First-party compiles also write the normalized
 `imports` evidence. Its clients' compiles key on its
 `interface`, which library evolution makes a complete description of what
-they may depend on, and load its binary `module`. The compiler omits
+they may depend on, and load its binary `module`. On macOS, first-party release
+framework compiles consume a `contract` fingerprint over all interface files.
+It excludes the Apple compiler build comment and the patch number in the
+ignorable interface compiler version. Preserve the major and minor versions,
+all other flags and every declaration and serialized body. Keep the original
+`interface` archive intact for the compiler and public checks.
+The compiler omits
 `.swiftsourceinfo` from shared products because it records absolute
 source paths and timestamps. An executable or a test suite builds in two tasks.
 Its `objects` task compiles its sources, each into its own object, against
