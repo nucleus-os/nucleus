@@ -274,6 +274,15 @@ async function start() {
             testingLoss = true
             schedule()
         }
+    if (probe === "pelagia")
+        window.frameSample = () => ({
+            generation, submittedFrames, publishedFrame, inFlight, stopped,
+            visible: !document.hidden,
+            heap: app.HEAPU8.byteLength,
+            allocated: app._allocatedBytes(),
+            context: app._contextBytes(0),
+            recorder: app._recorderBytes(0),
+        })
     attach()
     document.addEventListener("visibilitychange", invalidate)
     schedule()

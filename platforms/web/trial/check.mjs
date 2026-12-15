@@ -24,12 +24,13 @@ const server = createServer((req, res) => {
 server.listen(8787, "127.0.0.1")
 const mode = process.argv[2]
 const pacing = mode.endsWith("-pace-pelagia")
+const endurance = mode === "probe-endurance-pelagia"
 const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
 const normal = wayland || mode === "view" || mode === "probe-default"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
-    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^pace-/, "")
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance)-/, "")
 const args = normal
     ? []
     : [
@@ -170,10 +171,51 @@ async function capture() {
     if (!probe || probe === "motion") await exercise(initial)
     if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
-    if (pacing) await measurePelagia()
+    if (endurance) await exerciseLifetime()
+    else if (pacing) await measurePelagia()
     else if (probe === "pelagia") await exercisePelagia(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function exerciseLifetime() {
+    const sample = async () => {
+        const { result } = await send("Runtime.evaluate", {
+            expression: "window.frameSample()", returnByValue: true,
+        })
+        const s = result.value
+        if (!s || s.stopped || s.inFlight > 2 || s.submittedFrames - s.publishedFrame > 2)
+            throw Error("Unhealthy frame queue " + JSON.stringify(s))
+        return s
+    }
+    async function advance(count) {
+        const first = await sample()
+        const deadline = Date.now() + 90000
+        let last = first
+        while (last.publishedFrame - first.publishedFrame < count) {
+            await wait(500)
+            last = await sample()
+            if (!last.visible || last.generation !== first.generation || Date.now() > deadline)
+                throw Error("Unexpected loss or stalled animation " + JSON.stringify(last))
+        }
+        console.log("endurance", JSON.stringify(last))
+        return last
+    }
+    await advance(600)
+    const baseline = await advance(1200)
+    for (let i = 0; i < 4; i++) {
+        await send("Page.setWebLifecycleState", { state: "frozen" })
+        await wait(1000)
+        await send("Page.setWebLifecycleState", { state: "active" })
+        await send("Page.bringToFront")
+        await advance(120)
+        await size(1920, 1080)
+        await advance(600)
+        await size(1340, 820)
+        await advance(1200)
+    }
+    await replaceDevice()
+    const end = await advance(1800)
+    console.log("retained growth", end.allocated - baseline.allocated, end.heap - baseline.heap)
 }
 async function measurePelagia() {
     await send("Tracing.start", {

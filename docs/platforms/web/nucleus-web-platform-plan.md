@@ -6,7 +6,8 @@ Phase 3 passed the [returning application](web-platform-qualification.md#returni
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
 Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
 and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
-Phase 5 is next.
+Phase 5 is in progress. Establish browser lifetime and application entry
+before qualifying interaction and application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).

@@ -91,7 +91,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		run(d, "unzip", "-oq", a.Path, "-d", "wgpu")
 	case "webgpu-build":
 		run(d, "/usr/bin/clang++-21", "-std=c++20", "-O2", "-Iwgpu/include", src+"/Offscreen.cpp", "-Lwgpu/lib", "-lwgpu_native", "-o", "offscreen")
-	case "offscreen", "probe-pace-pelagia", "probe-wayland-pace-pelagia":
+	case "offscreen", "probe-pace-pelagia", "probe-wayland-pace-pelagia", "probe-endurance-pelagia":
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "serve":
 		serveShowcase(t, src, d)

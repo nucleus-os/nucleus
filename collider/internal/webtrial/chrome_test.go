@@ -44,7 +44,11 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 	}
 	page := "<!doctype html><body><script>const mode='" + stage + "',expectedGPU=" + string(expected) + ";\n" + runtime + "</script><script type=module src='trial/run.js'></script>"
 	must(os.WriteFile(d+"/index.html", []byte(page), 0600))
-	timeout, cancel := context.WithTimeout(ctx, 60*time.Second)
+	limit := time.Minute
+	if stage == "probe-endurance-pelagia" {
+		limit = 15 * time.Minute
+	}
+	timeout, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	// Chromium cannot nest its sandbox here. Expose only this GPU, the
 	// pinned browser and read-only inputs inside a fresh offline namespace.
@@ -116,7 +120,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 			return
 		}
 		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)
-		if strings.HasSuffix(stage, "-pace-pelagia") {
+		if strings.HasSuffix(stage, "-pace-pelagia") || stage == "probe-endurance-pelagia" {
 			return
 		}
 		if strings.HasSuffix(stage, "-motion") || app == "/orbit" || app == "/land" || app == "/pelagia" {
