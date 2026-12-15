@@ -1,5 +1,4 @@
 import Foundation
-import NucleusLinuxDBus
 internal import NucleusShellProduct
 internal import NucleusShellServices
 internal import NucleusUI
@@ -45,14 +44,7 @@ extension ShellHost {
     }
 
     func setupServices() {
-        guard let bus = try? DBusConnection(.system) else {
-            Self.log.warning("shell: no system bus; running without system services")
-            return
-        }
-        systemBus = bus
-
-        let upower = UPowerService(connection: bus)
-        upower.onChange = { [weak self] reading in
+        power.onChange = { [weak self] reading in
             self?.productController?.updateBattery(
                 BatteryLevel(
                     fraction: reading.percentage / 100,
@@ -61,12 +53,7 @@ extension ShellHost {
                     secondsRemaining: reading.secondsRemaining))
             self?.requestRender()
         }
-        do {
-            try upower.start()
-        } catch {
-            Self.log.warning("shell: UPower unavailable: \(error)")
-        }
-        self.upower = upower
+        power.process()
     }
 
     // MARK: - Native bars

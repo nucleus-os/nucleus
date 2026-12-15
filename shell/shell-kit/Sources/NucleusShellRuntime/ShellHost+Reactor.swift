@@ -1,5 +1,4 @@
 import Glibc
-import NucleusLinuxDBus
 import NucleusLinuxReactor
 import NucleusShellAuth
 internal import NucleusShellServices
@@ -88,23 +87,11 @@ extension ShellHost {
             relativeNanoseconds:
                 authenticator?.nanosecondsUntilDeadline(
                     nowNanoseconds: nowNanoseconds))
-        if let systemBus {
-            let fileDescriptor = systemBus.fileDescriptor
-            let events = systemBus.pollEvents
-            if NucleusWindowClientPollInterestPolicy.shouldRegister(
-                fileDescriptor: fileDescriptor,
-                events: events)
-            {
-                interests.append(
-                    LinuxReactorInterest(
-                        token: Self.reactorToken(.systemBus),
-                        fileDescriptor: fileDescriptor,
-                        events: events))
-            }
-            deadlines.add(
-                relativeMicroseconds:
-                    systemBus.timeoutMicroseconds())
-        }
+        appendLinuxReactorInterest(
+            power,
+            token: Self.reactorToken(.systemBus),
+            interests: &interests,
+            deadlines: &deadlines)
         appendLinuxReactorInterest(
             accessibilityAdapter,
             token: Self.reactorToken(.accessibility),
@@ -226,20 +213,10 @@ extension ShellHost {
                 }
             case .systemBus:
                 outcome.processedSystemBus = true
-                if result.isTerminal {
-                    closeSystemBusIntegration(
-                        reason: "system bus descriptor closed")
-                } else if let systemBus {
-                    do {
-                        if try systemBus.process() {
-                            requestRender()
-                        }
-                        outcome.hadHostEvent = true
-                    } catch {
-                        closeSystemBusIntegration(
-                            reason: "system bus error: \(error)")
-                    }
-                }
+                outcome.hadHostEvent =
+                    processLinuxReactorSource(
+                        power, result: result, failureOperation: "system bus descriptor closed")
+                    || outcome.hadHostEvent
             case .accessibility:
                 outcome.processedAccessibility = true
                 outcome.hadHostEvent =
@@ -317,19 +294,11 @@ extension ShellHost {
         after outcome: ShellReactorBatchOutcome
     ) -> Bool {
         var hadHostEvent = outcome.hadHostEvent
-        if !outcome.processedSystemBus,
-            let systemBus,
-            systemBus.timeoutMicroseconds() == 0
-        {
-            do {
-                if try systemBus.process() {
-                    requestRender()
-                }
-                hadHostEvent = true
-            } catch {
-                closeSystemBusIntegration(
-                    reason: "system bus error: \(error)")
-            }
+        if !outcome.processedSystemBus {
+            hadHostEvent =
+                processLinuxReactorSource(
+                    power, result: nil, failureOperation: "system bus descriptor closed")
+                || hadHostEvent
         }
         if !outcome.processedAccessibility {
             hadHostEvent =
@@ -349,12 +318,6 @@ extension ShellHost {
                 || hadHostEvent
         }
         return hadHostEvent
-    }
-
-    func closeSystemBusIntegration(reason: String) {
-        Self.log.warning("nucleus-shell: \(reason)")
-        upower = nil
-        systemBus = nil
     }
 
     func appendLinuxReactorInterest<Source: LinuxReactorSource>(

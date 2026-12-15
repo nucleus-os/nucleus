@@ -221,6 +221,13 @@ paths, public surface, native modules and link units.
 Use `collider plan` and `collider explain` for action inputs and actual
 reuse. Declared test reach alone says nothing about execution.
 
+The Linux session and compositor install from `runtime.linux-x86_64`.
+The native shell and its PAM helper install from
+`shell.runtime.linux-x86_64`. Each prefix contains its own runtime
+libraries. Both use the same framework producers. `collider run` and
+the session test lanes extract the shell under `shell/` and link the
+default executable into `bin/`. Each lane consumes both archive digests.
+
 The [domain rules](../../collider/internal/modules/policy.go) apply to
 each consumer, including link-only edges and runtime helpers. Portable
 values and controls cannot select a graphics backend. A binding cannot
@@ -232,6 +239,11 @@ adapter imports normalized input and the Xwayland adapter. Only those
 owners reach the native input and XCB bindings. Compositor policy cannot
 import either adapter or a drawing backend. Display planning uses model
 values, and the Linux display backend cannot import window policy.
+
+Session messages and control messages depend on model values. Channel
+transport depends on the messages. Service clients cannot import their
+servers, and shell views depend on UI alone. Compositor policy reads
+session messages without the channel transport.
 
 Native hosts drive lifecycle and call their platform presentation module.
 Only the presenter reaches the drawing backend and its native device API

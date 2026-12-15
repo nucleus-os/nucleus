@@ -18,6 +18,7 @@ import NucleusRenderHost
 internal import NucleusRenderModel
 internal import NucleusSessionProtocol
 internal import NucleusControlProtocol
+internal import NucleusControlTransport
 import Tracy
 
 // The compositor runtime root. `CompositorRuntime` owns the awaitable Linux host

@@ -26,21 +26,29 @@ const sessionPackage = "compositor/packages/session"
 // executable is a runtime module and where the prefix holds it.
 type executable struct{ module, path string }
 
-var executables = []executable{
+var sessionExecutables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
-	{"NucleusShell", "bin/NucleusShell"},
 	{"NucleusCommandLine", "bin/nucleus"},
 	{"WaylandShmWorker", "bin/WaylandShmWorker"},
-	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
 	{"NucleusGPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }
 
+var shellExecutables = []executable{
+	{"NucleusShell", "bin/NucleusShell"},
+	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
+}
+
+type integrationFile struct{ source, path string }
+
 // sessionFiles are copied from the session package into the prefix.
-var sessionFiles = []struct{ source, path string }{
+var sessionFiles = []integrationFile{
 	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
-	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
 	{"nucleus-gpu-performance.socket", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.socket"},
 	{"nucleus-gpu-performance.service.in", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.service.in"},
+}
+
+var shellFiles = []integrationFile{
+	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
 }
 
 // Selection is how a runtime is built.
@@ -105,30 +113,46 @@ func (s Selection) arguments() []string {
 	return arguments
 }
 
-// Tasks are the runtime for s, as a "runtime" tree in the prefix layout,
-// and the framework builds it installs; skia is the Linux Skia prebuilt and
-// tools the role's declarations the builds read.
+// ShellName identifies the independently installable native shell.
+func (s Selection) ShellName() string {
+	return "shell." + s.Name()
+}
+
+// Tasks builds two self-contained prefixes. Shared frameworks compile once,
+// but neither archive depends on the other product's private libraries.
 func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]task.Task, error) {
 	configuration, err := s.configuration()
 	if err != nil {
 		return nil, err
 	}
 	build := framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: skia, Tools: tools}
+	all := slices.Concat(sessionExecutables, shellExecutables)
+	tasks := build.Tasks(roots(all))
+	return append(tasks,
+		s.prefix(build, s.Name(), sessionExecutables, sessionFiles),
+		s.prefix(build, s.ShellName(), shellExecutables, shellFiles)), nil
+}
+
+func roots(executables []executable) []string {
 	var modules []string
 	for _, e := range executables {
 		modules = append(modules, e.module)
 	}
-	built := build.Tasks(modules)
+	return modules
+}
+
+func (s Selection) prefix(build framework.Build, name string, executables []executable, files []integrationFile) task.Task {
+	built := build.Tasks(roots(executables))
 	var needs []string
 	for _, t := range built {
 		if t.Outputs[0] == "tree" {
 			needs = append(needs, t.Name)
 		}
 	}
-	runtime := task.Task{
-		Name:    s.Name(),
+	return task.Task{
+		Name:    name,
 		Role:    role.Linux,
-		Group:   configuration.Group,
+		Group:   build.Configuration.Group,
 		Needs:   needs,
 		Recipe:  recipe,
 		Outputs: []string{"runtime"},
@@ -142,7 +166,11 @@ func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]t
 				}
 				consumed[producer] = digest
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{sessionPackage})
+			var paths []string
+			for _, f := range files {
+				paths = append(paths, filepath.Join(sessionPackage, f.source))
+			}
+			sources, err := identity.GitSources(ctx, env.Workspace, paths)
 			return identity.Inputs{Arguments: s.arguments(), Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -174,7 +202,7 @@ func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]t
 				if err != nil {
 					return nil, err
 				}
-				product := graph.Module(e.module).Product
+				product := build.Graph.Module(e.module).Product
 				if product == "" {
 					product = e.module
 				}
@@ -182,7 +210,7 @@ func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]t
 					return nil, err
 				}
 			}
-			for _, f := range sessionFiles {
+			for _, f := range files {
 				if err := install(filepath.Join(env.Workspace, sessionPackage, f.source), filepath.Join(stage, f.path), 0644); err != nil {
 					return nil, err
 				}
@@ -195,7 +223,6 @@ func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]t
 			return map[string]string{"runtime": output}, archive.Write(stage, output)
 		},
 	}
-	return append(built, runtime), nil
 }
 
 // installAll copies the shared libraries in from into to.

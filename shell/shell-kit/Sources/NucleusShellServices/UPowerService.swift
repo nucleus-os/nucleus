@@ -1,4 +1,4 @@
-package import NucleusLinuxDBus
+import NucleusLinuxDBus
 
 /// What UPower reports a battery is doing. Values match
 /// `org.freedesktop.UPower.Device.State`.
@@ -66,25 +66,35 @@ package struct BatteryReading: Sendable, Equatable {
 /// no UPower, or UPower with no battery, and neither is a failure to report as
 /// one.
 @MainActor
-package final class UPowerService {
-    package static let serviceName = "org.freedesktop.UPower"
-    package static let displayDevicePath = "/org/freedesktop/UPower/devices/DisplayDevice"
-    package static let deviceInterface = "org.freedesktop.UPower.Device"
+final class UPowerService: PowerConnection {
+    static let serviceName = "org.freedesktop.UPower"
+    static let displayDevicePath = "/org/freedesktop/UPower/devices/DisplayDevice"
+    static let deviceInterface = "org.freedesktop.UPower.Device"
 
     /// The most recent reading, or `nil` before the first successful read.
-    package private(set) var reading: BatteryReading?
+    private(set) var reading: BatteryReading?
 
     /// Whether UPower answered at all. `false` means no service on the bus —
     /// render as absent, not as broken.
-    package private(set) var isAvailable = false
+    private(set) var isAvailable = false
 
     /// Called after each successful read, including the first.
-    package var onChange: ((BatteryReading) -> Void)?
+    var onChange: ((BatteryReading) -> Void)?
 
     private let connection: DBusConnection
     private var subscription: DBusSubscription?
+    private var ownerSubscription: DBusSubscription?
 
-    package init(connection: DBusConnection) {
+    static func open() throws -> UPowerService {
+        try UPowerService(connection: DBusConnection(.system))
+    }
+
+    var fileDescriptor: Int32 { connection.fileDescriptor }
+    var pollEvents: Int16 { connection.pollEvents }
+    func timeoutMicroseconds() -> UInt64? { connection.timeoutMicroseconds() }
+    func dispatch() throws -> Bool { try connection.process() }
+
+    init(connection: DBusConnection) {
         self.connection = connection
     }
 
@@ -93,7 +103,14 @@ package final class UPowerService {
     /// Does not throw when UPower is absent: that is a configuration, not an
     /// error, and a caller that treated it as one would have to special-case the
     /// most ordinary failure. It throws only when the *bus* misbehaves.
-    package func start() throws(DBusError) {
+    func start() throws(DBusError) {
+        ownerSubscription = try connection.subscribe(
+            matching: "type='signal',sender='org.freedesktop.DBus',"
+                + "interface='org.freedesktop.DBus',member='NameOwnerChanged',"
+                + "arg0='\(Self.serviceName)'"
+        ) { [weak self] in
+            self?.refresh()
+        }
         subscription = try connection.subscribe(
             matching: DBusConnection.propertiesChangedRule(
                 service: UPowerService.serviceName,
@@ -111,7 +128,7 @@ package final class UPowerService {
     /// and re-reading the handful of values shown is both simpler and more
     /// correct than trusting a payload that may list a property as merely
     /// invalidated.
-    package func refresh() {
+    func refresh() {
         do {
             let reading = try read()
             isAvailable = true

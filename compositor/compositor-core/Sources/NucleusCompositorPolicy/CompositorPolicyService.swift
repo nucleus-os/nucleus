@@ -1,7 +1,7 @@
 package import NucleusCompositorServer
 package import NucleusCompositorServerTypes
 package import NucleusConfig
-package import NucleusSessionProtocol
+package import NucleusSessionMessages
 
 /// Server-owned physical-input policy and the narrow publication seam to the
 /// supervisor-provisioned out-of-process shell.

@@ -12,6 +12,37 @@ extension SessionTests {
     @MainActor
     @Suite(.kmsTier)
     struct SessionEnvironmentTests {
+        /// The fixture acknowledges its configuration and readiness but draws
+        /// no surfaces. An ordinary client still gets a working desktop.
+        @Test func aSelectedShellReplacesTheNativeUI() async throws {
+            let products = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent()
+            let fixture = products.appendingPathComponent("NucleusSessionFixture")
+            try await TestSession.run(shell: fixture.path) { session in
+                #expect(session.processID(of: "NucleusSessionFixture") != nil)
+                #expect(session.processID(of: "NucleusShell") == nil)
+                let app = try session.launch(
+                    products.appendingPathComponent("NucleusLinuxHostFixtureApp").path)
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.focused
+                }
+                #expect(window.title == "Linux host fixture")
+                let deadline = Date().addingTimeInterval(10)
+                while !app.log.contains("thread main window first"), Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                #expect(app.log.contains("thread main window first"), "\(app.log)")
+                #expect(session.processID(of: "NucleusShell") == nil)
+            }
+        }
+
+        @Test func aMissingSelectionRecoversWithTheInstalledNativeShell() async throws {
+            try await TestSession.run(shell: "/nonexistent/nucleus-test/MissingShell") { session in
+                #expect(session.processID(of: "NucleusShell") != nil)
+                #expect(session.processID(of: "NucleusCompositor") != nil)
+            }
+        }
+
         /// Before anything is launched, the supervisor's children are the
         /// session bus, the accessibility bus, the compositor, and the shell,
         /// and no other Nucleus program runs; each bus starts the services

@@ -3,6 +3,7 @@ import Foundation
 import Glibc
 import NucleusControlClient
 import NucleusControlProtocol
+import NucleusControlTransport
 import NucleusPresentation
 import NucleusIPCTransport
 import NucleusSessionProtocol

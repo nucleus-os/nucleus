@@ -1,5 +1,5 @@
 import NucleusConfig
-package import NucleusSessionProtocol
+package import NucleusSessionMessages
 
 package enum ShellFeedbackState: Sendable, Equatable {
     case hidden

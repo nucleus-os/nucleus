@@ -88,7 +88,7 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 8 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+3. Complete Phases 9 and 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Preserve the [Web portability checks](#web-applications) from Foundation.
    [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
    passed in system Phase 4 alongside portable frame preparation. Preserve the

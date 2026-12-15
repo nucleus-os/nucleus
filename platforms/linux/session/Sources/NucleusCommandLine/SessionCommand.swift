@@ -51,7 +51,7 @@ struct Session: ParsableCommand {
     @Option(help: "How long the compositor and the shell may each take to start.")
     var startupTimeoutSeconds: Int32 = 30
 
-    @Option(help: "The shell executable, which replaces NucleusShell.")
+    @Option(help: "The shell executable. If missing, the installed NucleusShell handles recovery.")
     var shell: String?
 
     @Flag(
@@ -101,7 +101,7 @@ struct Session: ParsableCommand {
         let options = SessionOptions(
             statusFile: statusFile,
             configuration: configuration,
-            shell: shell ?? directory + "/NucleusShell",
+            nativeShell: directory + "/NucleusShell", selectedShell: shell,
             compositor: compositor.isEmpty ? [directory + "/NucleusCompositor"] : compositor,
             startupTimeoutMilliseconds: startupTimeoutSeconds * 1_000)
         MainActor.assumeIsolated {

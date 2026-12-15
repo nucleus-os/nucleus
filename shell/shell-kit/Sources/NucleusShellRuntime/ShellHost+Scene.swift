@@ -1,7 +1,6 @@
 import NucleusAppHostBundle
 import NucleusLayers
 import NucleusLinuxAccessibility
-import NucleusLinuxDBus
 import NucleusLinuxEnvironment
 import NucleusLinuxReactor
 import NucleusRenderHost
@@ -34,8 +33,12 @@ extension ShellHost {
                 textSystem: textSystem,
                 pasteboard: Pasteboard(
                     adapter: UnavailablePasteboardAdapter()),
-                imageSourceResolver:
-                    iconSourceResolver.imageSourceResolver,
+                imageSourceResolver: ImageSourceResolver { [iconSourceResolver] query in
+                    guard case .icon(let name, let theme) = query.source else { return nil }
+                    return await iconSourceResolver.resolve(
+                        name: name, theme: theme,
+                        pixelSize: max(query.targetPixelWidth, query.targetPixelHeight))
+                },
                 externalImages: engine.externalImages,
                 diagnosticSink: { diagnostic in
                     Self.log.error("shell UI service failure: \(diagnostic)")

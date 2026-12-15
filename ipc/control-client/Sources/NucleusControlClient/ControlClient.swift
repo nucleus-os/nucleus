@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 package import NucleusControlProtocol
+package import NucleusControlTransport
 import NucleusIPCTransport
 
 package enum ControlSocket {

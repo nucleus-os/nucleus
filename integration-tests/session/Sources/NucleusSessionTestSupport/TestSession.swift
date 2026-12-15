@@ -130,10 +130,12 @@ package final class TestSession {
         connectors: Int = 1,
         configuration: String? = nil,
         wallpaper: TestWallpaper = .solid,
+        shell: String? = nil,
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
         let session = try await TestSession(
-            connectors: connectors, configuration: configuration, wallpaper: wallpaper)
+            connectors: connectors, configuration: configuration, wallpaper: wallpaper, shell: shell
+        )
         let result: Result
         do {
             result = try await body(session)
@@ -153,9 +155,9 @@ package final class TestSession {
         return result
     }
 
-    private init(connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper)
-        async throws
-    {
+    private init(
+        connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper, shell: String?
+    ) async throws {
         guard (1...4).contains(connectors) else {
             throw TestSessionFailure("a session has 1 to 4 connectors, not \(connectors)")
         }
@@ -206,6 +208,10 @@ package final class TestSession {
             "--wallpaper", wallpaper.path, "--xwayland", "/usr/bin/Xwayland",
         ]
         var variables = environment
+        if let shell {
+            arguments += ["--shell", shell]
+            variables["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
+        }
         variables["XDG_RUNTIME_DIR"] = directory.path
         variables["HOME"] = directory.appendingPathComponent("home").path
         variables["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path

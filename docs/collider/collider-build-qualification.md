@@ -77,6 +77,9 @@ Android stages only the Vulkan sources selected for that target.
 | Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
 | Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |
 | Linux DMA-BUF import | Linux integration and affected client and compositor checks | Android host and its shared Vulkan compilation | 6 |
+| Shell bar implementation or PAM template | Native shell prefix | Session and compositor prefix | 8 |
+| Supervisor implementation or session desktop entry | Session and compositor prefix | Native shell prefix | 8 |
+| Compositor control channel interface | Transport tests and session prefix | Control message module and tests, session messages | 8 |
 | Public GPU device implementation | GPU backend and affected standalone and exchange fixtures | Desktop renderer compilation and independent renderer tests | 9 |
 
 Compare actual compile, link and validation keys and run the affected

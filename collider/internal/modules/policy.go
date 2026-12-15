@@ -104,7 +104,17 @@ func Domain(m framework.Module) string {
 		return "wayland-adapter"
 	case "NucleusCompositorServer", "NucleusCompositorWindowManager", "NucleusCompositorWindowScene", "NucleusCompositorPolicy":
 		return "policy"
-	case "NucleusShellProduct", "NucleusShellServices", "NucleusShellAuth", "NucleusShellAuthWire":
+	case "NucleusSessionMessages", "NucleusControlProtocol":
+		return "messages"
+	case "NucleusIPCTransport", "NucleusIPCTransportC", "NucleusControlTransport", "NucleusSessionProtocol":
+		return "transport"
+	case "NucleusControlClient", "NucleusShellServices":
+		return "service-client"
+	case "NucleusConfigIO", "NucleusConfigService", "NucleusControlService":
+		return "service"
+	case "NucleusShellProduct":
+		return "shell-ui"
+	case "NucleusShellAuth", "NucleusShellAuthWire":
 		return "shell"
 	case "Nucleus", "NucleusDesktop", "NucleusShell", "NucleusShellRuntime", "NucleusCompositor", "NucleusRenderServerRuntime",
 		"NucleusAndroidJNI", "NucleusAndroidDeployment", "NucleusCommandLine", "NucleusSession", "NucleusGPUPerformanceService", "NucleusShellPamHelper":
@@ -127,8 +137,6 @@ func Domain(m framework.Module) string {
 		return "gpu-performance"
 	case strings.HasPrefix(n, "NucleusLinux"):
 		return "platform"
-	case strings.HasPrefix(n, "NucleusIPC"), strings.HasPrefix(n, "NucleusControl"), strings.HasPrefix(n, "NucleusConfig"), n == "NucleusSessionProtocol":
-		return "service"
 	}
 	return ""
 }
@@ -160,7 +168,10 @@ var grants = map[string]string{
 	"gpu-performance":      "",
 	"desktop-adapter":      "ui platform",
 	"accessibility":        "ui platform",
-	"service":              "foundation model platform",
+	"messages":             "model",
+	"transport":            "messages",
+	"service-client":       "foundation model platform messages transport",
+	"service":              "foundation model platform messages transport",
 	"client":               "foundation model wayland-client wayland-types platform ui",
 	"mac-presentation":     "foundation model ui drawing metal surface text",
 	"android-presentation": "model drawing vulkan vulkan-binding platform skia",
@@ -172,9 +183,10 @@ var grants = map[string]string{
 	"input-native":         "",
 	"input":                "foundation model platform input-native",
 	"wayland-adapter":      "foundation model policy platform package input wayland-server wayland-types instrumentation xwayland",
-	"policy":               "foundation model service package instrumentation",
+	"policy":               "foundation model messages package instrumentation",
 	"compositor":           "display-backend foundation model policy platform drm drawing vulkan vulkan-binding instrumentation package",
-	"shell":                "foundation model editing service ui platform",
+	"shell-ui":             "ui",
+	"shell":                "editing shell-ui platform",
 }
 
 func allowed(from, to string) bool {
@@ -198,7 +210,7 @@ func Validate(g framework.Graph) error {
 		if from == "" {
 			return fmt.Errorf("%s (%s): unknown domain", m.Name, m.Path)
 		}
-		if (from == "foundation" || from == "model" || from == "editing" || from == "ui" || from == "policy" || from == "shell") &&
+		if slices.Contains([]string{"foundation", "model", "editing", "ui", "policy", "shell", "shell-ui", "messages", "service-client"}, from) &&
 			(m.Skia || m.PkgConfig != "" || len(m.Link) > 0 || m.Kind == framework.SystemLibrary || m.Kind == framework.CLibrary) {
 			return fmt.Errorf("%s (%s): %s cannot acquire native code directly", m.Name, m.Path, from)
 		}

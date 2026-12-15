@@ -976,3 +976,40 @@ Run `20261215T003137.762Z-3845043680` passed the focused suites,
 including stale X11 pairings, rejected window requests, disconnect
 during configure, capture removal, output generation and libwayland
 negotiation. Track physical retirement separately from protocol results.
+
+### Shell and session isolation
+
+Run `collider graph NucleusShellServices --platform linux` and inspect
+`NucleusCompositorPolicy`, `NucleusControlProtocol` and
+`NucleusSessionMessages` on the same target. Shell services must not
+reach UI. Policy and message definitions must not reach IPC transport.
+Run the [install checks](../collider/collider-build-qualification.md#independence-fixtures)
+and compare `collider plan runtime.linux-x86_64 shell.runtime.linux-x86_64`
+with the resolved archive keys after editing one owner.
+
+Use the Linux session, shell, configuration, control, public source,
+Wayland and host integration suites. Verify that a wrong-role
+configuration subscription and an unauthorized mutation fail. Deliver
+a delayed battery update after replacing the connection and check that
+the current reading survives. Exercise fresh lock coverage after
+replacement and exactly one capture release across terminal events.
+
+Use `collider test session-kms.linux-x86_64 --filter SessionEnvironmentTests --filter SessionSupervisionTests`
+on the virtual seat. The alternate shell fixture subscribes to
+configuration, accepts the private channels and reports readiness
+without drawing. Require the native shell to stay absent while an
+ordinary Nucleus application maps and draws. Repeat with a missing
+selection and require native recovery. Kill a running shell and require
+the clients and their application units to survive.
+
+On December 14, 2026, run `20261215T034035.661Z-788626193` passed
+20 focused Linux lanes including the external source consumer. Run
+`20261215T034057.877Z-4211514569` passed the staged Linux SDK consumer.
+The RTX 4090 ran 57 GPU and DRM tests successfully in
+`20261215T033114.674Z-2810483792`. The virtual seat in that run passed
+lock coverage through output removal and shell restart. A drag skipped
+two refreshes and an output transition counted 63 fast frames against
+a minimum of 66. Both passed with unchanged thresholds alongside the
+selection, application and recovery cases in the 11-test run
+`20261215T034130.147Z-3171776554`. It reused the session prefix
+`4c731177a5d8` while rebuilding the shell prefix `a7a938a5a862`.

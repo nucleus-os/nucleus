@@ -3,7 +3,6 @@ import NucleusAppHostBundle
 import NucleusConfig
 import NucleusDiagnostics
 import NucleusLinuxAccessibility
-import NucleusLinuxDBus
 import NucleusLinuxEnvironment
 import NucleusLinuxReactor
 import NucleusRenderModel
@@ -11,7 +10,7 @@ import NucleusRenderer
 package import NucleusSessionProtocol
 import NucleusShellAuth
 internal import NucleusShellProduct
-package import NucleusShellServices
+internal import NucleusShellServices
 import NucleusWindowClientProcessC
 package import NucleusUI
 import NucleusUIEmbedder
@@ -116,10 +115,7 @@ package final class ShellHost {
     package internal(set) var lockController: ShellLockController?
     var authenticator: PamAuthenticator?
 
-    /// The system bus and the services on it. Opened lazily: a session with no
-    /// bus is unusual but not fatal, and the shell renders either way.
-    var systemBus: DBusConnection?
-    package internal(set) var upower: UPowerService?
+    let power = ShellPowerMonitor(nowNanoseconds: monotonicNowNs)
     var toplevels: NucleusDesktopForeignToplevelManager?
     var idleNotification: NucleusDesktopIdleNotification?
     var running = false

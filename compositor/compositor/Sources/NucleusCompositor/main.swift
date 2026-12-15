@@ -1,7 +1,7 @@
 import NucleusDiagnostics
 import NucleusLinuxReactor
 internal import NucleusRenderServerRuntime
-import NucleusControlProtocol
+import NucleusControlTransport
 import NucleusSessionProtocol
 
 // Keep process policy here: decode launch state, enter the framework, map exit.

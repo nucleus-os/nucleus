@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/sessionprefix"
 	"github.com/nucleus-os/nucleus/collider/internal/systrace"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
@@ -85,9 +86,8 @@ func runCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runtimeTask := runtime[len(runtime)-1]
 			tasks := catalog.Merge(catalog.Tasks(configuration(selection.Debug)), runtime)
-			selected := []string{runtimeTask.Name}
+			selected := []string{selection.Name(), selection.ShellName()}
 			receivers := tracy.Task()
 			if profile {
 				selected = append(selected, receivers.Name)
@@ -100,11 +100,17 @@ func runCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tree, err := session.Fetch(cmd.Context(), runtimeTask.Name, "runtime")
+			tree, err := session.Fetch(cmd.Context(), selection.Name(), "runtime")
 			if err != nil {
 				return err
 			}
-			prefix, err := materialize(options.Workspace, runtimeTask.Name, tree)
+			shell, err := session.Fetch(cmd.Context(), selection.ShellName(), "runtime")
+			if err != nil {
+				return err
+			}
+			prefix, err := materialize(options.Workspace, selection.Name(), func(prefix string) error {
+				return sessionprefix.Install(prefix, tree, shell)
+			})
 			if err != nil {
 				return err
 			}
@@ -141,7 +147,9 @@ func runCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tools, err := materialize(options.Workspace, receivers.Name, tree)
+			tools, err := materialize(options.Workspace, receivers.Name, func(prefix string) error {
+				return archive.Extract(tree, prefix)
+			})
 			if err != nil {
 				return err
 			}
@@ -182,7 +190,7 @@ func runCommand() *cobra.Command {
 
 // materialize places the runtime tree at a stable per-variant prefix,
 // replacing what a previous run left.
-func materialize(workspace, name, tree string) (string, error) {
+func materialize(workspace, name string, install func(string) error) (string, error) {
 	root := filepath.Join(workspace, ".nucleus", "runtime")
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return "", err
@@ -192,7 +200,7 @@ func materialize(workspace, name, tree string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(staging)
-	if err := archive.Extract(tree, filepath.Join(staging, "prefix")); err != nil {
+	if err := install(filepath.Join(staging, "prefix")); err != nil {
 		return "", err
 	}
 	prefix := filepath.Join(root, name)

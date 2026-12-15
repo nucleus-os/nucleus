@@ -23,6 +23,19 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"compositor/packages/session/nucleus.pam.in",
+			[]string{"shell.runtime" + linux}, []string{"runtime" + linux}, false},
+		{"compositor/packages/session/nucleus-wayland.desktop",
+			[]string{"runtime" + linux}, []string{"shell.runtime" + linux}, false},
+		{"shell/shell-kit/Sources/NucleusShellRuntime/ShellHost+Bar.swift",
+			[]string{"shell.runtime" + linux, "test.session-kms" + linux},
+			[]string{"runtime" + linux, "framework.NucleusCompositor.release" + linux}, false},
+		{"platforms/linux/session/Sources/NucleusSession/SessionSupervisor.swift",
+			[]string{"runtime" + linux, "test.session-kms" + linux},
+			[]string{"shell.runtime" + linux, "framework.NucleusShell.release" + linux}, false},
+		{"ipc/control-protocol/Sources/NucleusControlTransport/CompositorControlChannel.swift",
+			[]string{"runtime" + linux, "test.NucleusControlTransportTests" + linux},
+			[]string{"test.NucleusControlProtocolTests" + linux, "framework.NucleusControlProtocol.release" + linux, "framework.NucleusSessionMessages.release" + linux}, true},
 		{"integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift",
 			[]string{"sdk.consumer" + linux, "sdk.consumer" + mac, "test.PublicSourceContractTests" + linux},
 			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.release" + mac, "wasm.app", android}, false},

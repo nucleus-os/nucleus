@@ -1,5 +1,4 @@
 import Foundation
-import NucleusUI
 import Testing
 
 @testable import NucleusShellServices
@@ -275,7 +274,7 @@ import Darwin
             ])
     }
 
-    @Test func portableImageQueriesResolveOffTheUIActor() async {
+    @Test func iconLookupUsesTheRequestedThemeAndPixelSize() async {
         let fixture = Fixture()
         fixture.add(
             theme: "Adwaita",
@@ -283,15 +282,7 @@ import Darwin
             name: "browser")
         let owner = ShellIconSourceResolver(
             roots: [fixture.root])
-        let source = await owner.imageSourceResolver.resolve(
-            ImageSourceQuery(
-                source: .icon(
-                    name: "browser",
-                    theme: "Adwaita"),
-                targetPixelWidth: 22,
-                targetPixelHeight: 22,
-                appearance: .dark,
-                iconThemeGeneration: 1))
+        let source = await owner.resolve(name: "browser", theme: "Adwaita", pixelSize: 22)
         #expect(source?.contains("22x22") == true)
     }
 }

@@ -140,11 +140,38 @@ shape change updates every caller in the same change. The current encoder still
 carries legacy magic and version fields; removing those fields and updating its
 behavioral tests is required cleanup, not a supported compatibility decision.
 
-The native supervisor publishes typed readiness. Compositor readiness follows
-the first physical KMS presentation; shell readiness follows a GPU-resident
-wallpaper and accepted wallpaper/bar presentation on every live output. Startup
-is bounded. A shell that exits is relaunched alone; a compositor that exits is
-relaunched with a fresh shell.
+## Shell selection and recovery
+
+The supervisor waits for the compositor's first KMS presentation before
+starting a shell. `nucleus session --shell PATH` selects one executable.
+The supervisor gives that generation its configuration subscription,
+private Wayland connection, policy endpoint, control capability and
+one-shot readiness descriptor. An ordinary application receives none of
+those grants. The receiving service checks the capability and role on
+each request. Importing a message type grants no authority.
+
+The selected executable reports `shellReady` for its own role. The native
+shell waits for a GPU-resident wallpaper and accepted wallpaper and bar
+presentation on every live output. The supervisor has no dependency on
+those surfaces. A replacement can satisfy the same readiness contract
+without starting the native UI.
+
+With no selection, the supervisor starts `NucleusShell` beside `nucleus`.
+If spawning the selection returns `ENOENT`, no child received its
+descriptors. The supervisor retries with that installed native executable
+once, using the same descriptors. A missing executable interpreter can
+also produce this error. Permission failures, invalid readiness and
+startup timeouts remain failures. Once a child starts, only a fresh
+generation can replace it. A shell exit leaves applications and the
+compositor alive. A compositor exit replaces both children. The existing
+[relaunch limit](../../architecture/nucleus-runtime-architecture.md#session-processes)
+applies to either role.
+
+`NucleusSessionMessages` owns the values and codecs. The supported
+`NucleusSessionProtocol` facade re-exports those values and provides
+the inherited channels. The supervisor owns persistence through the
+configuration service. Clients receive validated projections and track
+their epoch and generation.
 
 ## Modes
 

@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 import NucleusConfigService
-import NucleusControlProtocol
+import NucleusControlTransport
 import NucleusControlService
 import NucleusDiagnostics
 import NucleusIPCTransport
@@ -70,19 +70,22 @@ package struct SessionOptions {
     /// `reason=<description>`.
     package var statusFile: String?
     package var configuration: SessionConfiguration
-    /// The shell executable, which a third-party shell replaces.
-    package var shell: String
+    /// Only the installed native shell can recover a missing selection.
+    package var nativeShell: String
+    package var selectedShell: String?
     /// The compositor command and its arguments.
     package var compositor: [String]
     package var startupTimeoutMilliseconds: Int32 = 30_000
 
     package init(
-        statusFile: String?, configuration: SessionConfiguration, shell: String,
+        statusFile: String?, configuration: SessionConfiguration,
+        nativeShell: String, selectedShell: String?,
         compositor: [String], startupTimeoutMilliseconds: Int32 = 30_000
     ) {
         self.statusFile = statusFile
         self.configuration = configuration
-        self.shell = shell
+        self.nativeShell = nativeShell
+        self.selectedShell = selectedShell
         self.compositor = compositor
         self.startupTimeoutMilliseconds = startupTimeoutMilliseconds
     }
@@ -569,7 +572,7 @@ package final class SessionSupervisor {
         let session = try issueShellSession(to: attachments)
         return try spawn(
             role: .shell,
-            command: [arguments.shell],
+            command: [arguments.selectedShell ?? arguments.nativeShell],
             inheritedDescriptors: [
                 InheritedDescriptor(
                     source: configurationDescriptor,
@@ -791,18 +794,28 @@ package final class SessionSupervisor {
             ]
         }
         childArguments += command.dropFirst()
-        let storage: [UnsafeMutablePointer<CChar>?] =
-            unsafe childArguments.map { unsafe strdup($0) } + [nil]
-        defer { unsafe storage.forEach { unsafe free($0) } }
         var exitDescriptor: Int32 = -1
-        let result = storage.withUnsafeBufferPointer { buffer in
-            unsafe nucleus_session_pidfd_spawnp(
-                &exitDescriptor,
-                buffer[0]!,
-                &actions,
-                &attributes,
-                UnsafeMutablePointer(mutating: buffer.baseAddress!),
-                environ)
+        func launch() -> Int32 {
+            let storage: [UnsafeMutablePointer<CChar>?] =
+                unsafe childArguments.map { unsafe strdup($0) } + [nil]
+            defer { unsafe storage.forEach { unsafe free($0) } }
+            return storage.withUnsafeBufferPointer { buffer in
+                unsafe nucleus_session_pidfd_spawnp(
+                    &exitDescriptor,
+                    buffer[0]!,
+                    &actions,
+                    &attributes,
+                    UnsafeMutablePointer(mutating: buffer.baseAddress!),
+                    environ)
+            }
+        }
+        var result = launch()
+        // ENOENT created no child. The supervisor still owns the whole
+        // descriptor set. Never hand a second shell a live generation.
+        if result == ENOENT, role == .shell, childArguments[0] != arguments.nativeShell {
+            log("selected shell missing; starting the installed native shell")
+            childArguments[0] = arguments.nativeShell
+            result = launch()
         }
         _ = close(pipeDescriptors.1)
         if let configurationPair { _ = close(configurationPair.0) }
@@ -811,7 +824,7 @@ package final class SessionSupervisor {
             _ = close(pipeDescriptors.0)
             if let configurationPair { _ = close(configurationPair.1) }
             throw SupervisorFailure.system(
-                "launching \(command[0])",
+                "launching \(childArguments[0])",
                 Int32(result))
         }
         let processID = nucleus_session_pidfd_getpid(exitDescriptor)

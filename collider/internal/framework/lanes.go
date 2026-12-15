@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sessionprefix"
 	"github.com/nucleus-os/nucleus/collider/internal/systrace"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -47,6 +48,8 @@ type Lane struct {
 	// udev's device events, as a session on a seat does, so they stay off
 	// the network through a socket filter rather than a network namespace.
 	Runtime string
+	// Shell supplies the native shell for a session lane.
+	Shell string
 	// OwnSeat runs the Runtime's sessions on this machine's own GPU,
 	// connectors, and seat0, each from a VT with a logind session through
 	// tools/session-testing's nucleus-test-session@ unit, instead of on the
@@ -210,7 +213,7 @@ func (lane Lane) Task() task.Task {
 		needs = append(needs, lane.Libraries)
 	}
 	if lane.Runtime != "" {
-		needs = append(needs, lane.Runtime)
+		needs = append(needs, lane.Runtime, lane.Shell)
 	}
 	outputs := []string{"record"}
 	if lane.Measure {
@@ -248,6 +251,9 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			if lane.Runtime != "" {
+				if consumed["shell"], err = env.Digest(lane.Shell, "runtime"); err != nil {
+					return identity.Inputs{}, err
+				}
 				if consumed["runtime"], err = env.Digest(lane.Runtime, "runtime"); err != nil {
 					return identity.Inputs{}, err
 				}
@@ -289,8 +295,12 @@ func (lane Lane) Task() task.Task {
 				if err != nil {
 					return nil, err
 				}
+				shell, err := env.Fetch(ctx, lane.Shell, "runtime")
+				if err != nil {
+					return nil, err
+				}
 				prefix := filepath.Join(directory, "runtime")
-				if err := archive.Extract(archived, prefix); err != nil {
+				if err := sessionprefix.Install(prefix, archived, shell); err != nil {
 					return nil, err
 				}
 				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix)

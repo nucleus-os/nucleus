@@ -1,7 +1,7 @@
 package import NucleusCompositorServer
 package import NucleusCompositorWindowManager
 package import NucleusConfig
-package import NucleusSessionProtocol
+package import NucleusSessionMessages
 
 /// Complete server-policy graph. It contains no shell UI or shell service.
 @MainActor

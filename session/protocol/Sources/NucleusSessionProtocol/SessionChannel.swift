@@ -1,3 +1,4 @@
+@_exported public import NucleusSessionMessages
 internal import NucleusIPCTransport
 
 public enum SessionChannel {

@@ -1,9 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 7 are complete. Phase 8 is next.
+Status: active. Phases 1 through 8 are complete. Phase 9 is next.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phases 8 through 10 before
+Complete Phases 9 and 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -474,6 +474,13 @@ late completion after window replacement. Require independent server
 interoperability and unchanged physical presentation behavior.
 
 ## Phase 8 — Separate shell, session and services
+
+Complete. The [session contract](../desktop/session/nucleus-session-contract.md#shell-selection-and-recovery)
+defines independent shell selection, readiness and native recovery.
+The [isolation checks](system-architecture-qualification.md#shell-and-session-isolation)
+covered separate install prefixes, application presentation without the
+native UI, restart with live clients, service reconnection, authorization,
+lock coverage and capture retirement.
 
 Give shell features UI, typed service projections and desktop surface
 capabilities. Keep host-loop integration in one assembly point. Share

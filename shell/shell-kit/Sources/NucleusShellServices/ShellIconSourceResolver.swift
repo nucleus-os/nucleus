@@ -1,5 +1,4 @@
 import NucleusThemeAssetIO
-package import NucleusUI
 internal import NucleusSynchronization
 
 /// Bounded icon lookup whose filesystem work runs only on ThemeAssetIO workers.
@@ -37,21 +36,13 @@ package final class ShellIconSourceResolver: Sendable {
         }
     }
 
-    package var imageSourceResolver: ImageSourceResolver {
-        let owner = self
-        return ImageSourceResolver { query in
-            guard case .icon(let name, let theme) = query.source else {
-                return nil
-            }
-            return await owner.io.resolve(
-                Key(
-                    name: name,
-                    theme: theme,
-                    pixelSize: max(
-                        query.targetPixelWidth,
-                        query.targetPixelHeight),
-                    generation: owner.generation.withLock { $0 }))?.path
-        }
+    package func resolve(name: String, theme: String, pixelSize: UInt32) async -> String? {
+        await io.resolve(
+            Key(
+                name: name,
+                theme: theme,
+                pixelSize: pixelSize,
+                generation: generation.withLock { $0 }))?.path
     }
 
     package func invalidate() async -> UInt64 {

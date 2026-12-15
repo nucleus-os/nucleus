@@ -23,12 +23,25 @@ NucleusShellRuntime.NativeSurfaceRegistry
   WindowScene + surface geometry + input association
                   │
                   ▼
-NucleusShellRender
+NucleusWindowClientRender
   Skia Graphite + client-owned DMA-BUF buffers
                   │
                   ▼
              Wayland compositor
 ```
+
+The shell and ordinary Linux applications each create a
+`NucleusDesktopHost` and a render wake sink. The shell supplies its
+private Wayland descriptor and drives its own reactor in `ShellHost`.
+The [session contract](../session/nucleus-session-contract.md#shell-selection-and-recovery)
+defines how it receives that descriptor and reports readiness.
+
+`NucleusShellServices` resolves icon names, themes and pixel sizes to
+paths. The scene adapter translates UI image queries. The power monitor
+owns the system bus connection and watches UPower ownership and property
+changes. On disconnect it clears the reading, ignores callbacks from the
+retired connection and schedules a bounded retry through the host
+reactor. An absent device on a live connection requires no retry timer.
 
 `ShellProductController` retains product state across output hotplug and creates
 one `ShellBarProduct` view tree per output. `ForeignToplevelManager` and Linux
@@ -43,7 +56,7 @@ presenter identifier, and removes all of them in reverse order.
 
 `WindowScenePublicationContext` supplies the authoritative semantic and visual
 contexts. The reactor publishes that scene on explicit state or animation
-demand, then `ShellRenderEngine` renders each configured surface's buffer presenter. Clock,
+demand, then `NucleusWindowClientRenderEngine` renders each configured surface's buffer presenter. Clock,
 input-repeat, tooltip, service, authentication, and presentation deadlines are
 folded into the reactor wait plan; idle operation does not redraw periodically.
 

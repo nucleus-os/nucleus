@@ -1,5 +1,5 @@
 import NucleusConfig
-import NucleusSessionProtocol
+import NucleusSessionMessages
 import Testing
 
 @testable import NucleusShellServices

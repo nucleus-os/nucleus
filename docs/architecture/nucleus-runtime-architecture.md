@@ -67,14 +67,16 @@ that only separates responsibilities is a module boundary instead.
 - **The compositor is apart from everything else.** It holds DRM master and
   every client dies with it, so it never parses configuration, manages
   processes, or serves the control socket.
-- **The shell is apart from the compositor.** The compositor is
-  shell-agnostic, and a third-party shell replaces the first-party one over
-  Wayland alone.
+- **The shell is apart from the compositor.** A shell presents through
+  Wayland. The supervisor owns [selection, private capabilities and
+  recovery](../desktop/session/nucleus-session-contract.md#shell-selection-and-recovery).
+  The compositor presents before the shell starts.
 - **The session process is the root.** It outlives both children, so it
   relaunches either; it holds a connection to each, so it serves their
   configuration and the control socket itself, from the one reactor wait on
   the main run loop that also watches its children and its bus. There is no
-  broker process and no attachment protocol between processes it owns.
+  broker process. The supervisor attaches a new policy and Wayland
+  endpoint pair to the compositor for each shell generation.
 - **The PAM helper is apart from the shell.** A PAM module that hangs or
   crashes ends one authentication, never the shell holding the lock screen.
 - **Relaunch is bounded.** A shell or compositor that exits again within ten

@@ -2,6 +2,7 @@ import Glibc
 internal import NucleusCompositorServer
 internal import NucleusCompositorWaylandRuntime
 internal import NucleusControlProtocol
+internal import NucleusControlTransport
 
 // Recordings: every frame an output shows, copied on the GPU into a ring of
 // shared-memory slots the client reads. A recording keeps one copy waiting
