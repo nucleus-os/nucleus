@@ -1,8 +1,8 @@
-public import NucleusGeometry
+internal import NucleusGeometry
 
 @MainActor
-public final class LayerHost: Layer, ~Sendable {
-    public init(context: Context, targetContextID: ContextID, frame: GeometryRect = .zero) {
+package final class LayerHost: Layer, ~Sendable {
+    package init(context: Context, targetContextID: ContextID, frame: GeometryRect = .zero) {
         super.init(
             context: context,
             id: context.allocateLayerID(),

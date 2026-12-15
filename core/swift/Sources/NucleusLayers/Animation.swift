@@ -1,38 +1,38 @@
-public import NucleusGeometry
-public import NucleusAnimation
-public import NucleusComposition
+internal import NucleusGeometry
+package import NucleusAnimation
+package import NucleusComposition
 
 // Authored animation properties pass unchanged through the commit stage.
-public typealias LayerAnimationKeyPath = NucleusComposition.LayerAnimationKeyPath
+package typealias LayerAnimationKeyPath = NucleusComposition.LayerAnimationKeyPath
 
 /// Animation timing descriptor. Carries one of: linear (no
 /// params), cubic-bezier control points, or spring physics parameters —
 /// the consumer evaluator switches exhaustively over the enum.
-public typealias AnimationCurve = NucleusAnimation.AnimationCurve
+package typealias AnimationCurve = NucleusAnimation.AnimationCurve
 
 /// Producer-owned animation value. Associated values prevent a scalar
 /// animation from carrying unused geometry and transform storage.
-public enum AnimationEndpoint: Sendable, Equatable {
+package enum AnimationEndpoint: Sendable, Equatable {
     case scalar(Double)
     case transform(GeometryTransform)
 
-    public static let zero = AnimationEndpoint.scalar(0)
+    package static let zero = AnimationEndpoint.scalar(0)
 }
 
 /// Producer-side animation specification. Keyed by `keyPath`; the
 /// consumer reads `from`/`to` against the endpoint case that matches the
 /// key path. `curve` selects the per-frame sampling rule (linear,
 /// cubic-bezier, or spring physics — all evaluated consumer-side).
-public struct Animation: Sendable, Equatable {
-    public var id: UInt64
-    public var completionToken: UInt64
-    public var keyPath: LayerAnimationKeyPath
-    public var duration: Double
-    public var fromEndpoint: AnimationEndpoint
-    public var toEndpoint: AnimationEndpoint
-    public var curve: AnimationCurve
+package struct Animation: Sendable, Equatable {
+    package var id: UInt64
+    package var completionToken: UInt64
+    package var keyPath: LayerAnimationKeyPath
+    package var duration: Double
+    package var fromEndpoint: AnimationEndpoint
+    package var toEndpoint: AnimationEndpoint
+    package var curve: AnimationCurve
 
-    public init(
+    package init(
         id: UInt64 = 0,
         completionToken: UInt64 = 0,
         keyPath: LayerAnimationKeyPath = .opacity,
@@ -53,7 +53,7 @@ public struct Animation: Sendable, Equatable {
     /// Convenience: scalar animation on a property whose endpoint is
     /// read via `endpoint.scalar` (opacity, corner_radius, scroll_offset_*,
     /// position_*, anchor_point_*, bounds_*, border_*_width).
-    public static func scalar(
+    package static func scalar(
         keyPath: LayerAnimationKeyPath,
         from: Double,
         to: Double,
@@ -71,7 +71,7 @@ public struct Animation: Sendable, Equatable {
 
     /// Complete 4×4 transform animation. The model transform remains the final
     /// value while the renderer owns the in-flight presentation override.
-    public static func transform(
+    package static func transform(
         from: GeometryTransform,
         to: GeometryTransform,
         duration: Double,

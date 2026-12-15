@@ -1,11 +1,11 @@
-public enum ImageRegistrationError: Error, Sendable, Equatable {
+package enum ImageRegistrationError: Error, Sendable, Equatable {
     case invalidHandle
     case invalidArgument
     case outOfMemory
     case backendFailure
 }
 
-public enum PaintContentRegistrationError: Error, Sendable, Equatable {
+package enum PaintContentRegistrationError: Error, Sendable, Equatable {
     case invalidHandle
     case invalidArgument
     case outOfMemory
@@ -18,7 +18,7 @@ package enum RuntimeEffectRegistrationError: Error, Sendable, Equatable {
 }
 
 /// Why a client surface could not be bound as layer content.
-public enum ClientSurfaceBindError: Error, Sendable, Equatable {
+package enum ClientSurfaceBindError: Error, Sendable, Equatable {
     /// The id is zero, which names no surface.
     case invalidArgument
 }
@@ -37,7 +37,7 @@ public enum ClientSurfaceBindError: Error, Sendable, Equatable {
 /// caller's storage instead of copying it, and a caller that keeps its array
 /// holds the same bytes, not a second copy.
 @MainActor
-public protocol ImageRegistrar: AnyObject {
+package protocol ImageRegistrar: AnyObject {
     /// Register the file at `path`, to decode within `maxWidth` by
     /// `maxHeight` pixels.
     func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError)
@@ -68,7 +68,7 @@ public protocol ImageRegistrar: AnyObject {
 /// A registration takes the arrays it is given: the host retains `commands`
 /// and `payload` without copying them.
 @MainActor
-public protocol PaintContentRegistrar: AnyObject {
+package protocol PaintContentRegistrar: AnyObject {
     /// Register a drawing `width` by `height` points in size.
     ///
     /// `payload` carries the variable-length data commands reference through
@@ -95,17 +95,17 @@ package protocol RuntimeEffectRegistrar: AnyObject {
 /// Binds client surfaces, content a client or the compositor owns outside
 /// the layer tree, for layers to show.
 @MainActor
-public protocol ClientSurfaceBinder: AnyObject {
+package protocol ClientSurfaceBinder: AnyObject {
     /// The handle layer content names the surface `clientSurfaceID` by.
     func bind(clientSurfaceID: UInt64) throws(ClientSurfaceBindError) -> UInt64
 }
 
-public protocol PaintContentLifecycle: AnyObject, Sendable {
+package protocol PaintContentLifecycle: AnyObject, Sendable {
     func retain(resourceHostHandle: UInt64, handle: UInt64)
     func release(resourceHostHandle: UInt64, handle: UInt64)
 }
 
-public protocol ImageLifecycle: AnyObject, Sendable {
+package protocol ImageLifecycle: AnyObject, Sendable {
     func retain(resourceHostHandle: UInt64, handle: UInt64)
     func release(resourceHostHandle: UInt64, handle: UInt64)
 }
@@ -118,13 +118,13 @@ package protocol RuntimeEffectLifecycle: AnyObject, Sendable {
     func release(handle: UInt64)
 }
 
-public protocol SnapshotLifecycle: AnyObject, Sendable {
+package protocol SnapshotLifecycle: AnyObject, Sendable {
     func retain(resourceHostHandle: UInt64, handle: UInt64)
     func release(resourceHostHandle: UInt64, handle: UInt64)
 }
 
 /// Keeps a bound client surface for as long as layer content names it.
-public protocol ClientSurfaceLifecycle: AnyObject, Sendable {
+package protocol ClientSurfaceLifecycle: AnyObject, Sendable {
     /// Keep the surface `handle` names for one more holder.
     func retain(handle: UInt64)
     /// Give up one holder's claim on the surface `handle` names.

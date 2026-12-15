@@ -21,6 +21,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
+	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
@@ -197,6 +198,11 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 			Binary: binary.Name, Native: products, Target: binary.Target, Configuration: test.Name, Package: packageName,
 		}
 		tasks = append(tasks, binary, comparison.Task())
+	}
+	if test.Name == framework.Release.Name {
+		tasks = append(tasks,
+			surface.Report(framework.Build{Graph: graph, Role: role.Linux, Configuration: test}),
+			surface.Report(framework.Build{Graph: graph, Role: role.MacOS, Configuration: test}))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {

@@ -1,4 +1,4 @@
-public enum LayerAnimationKeyPath: Swift.CaseIterable, Swift.Hashable, Swift.Sendable {
+package enum LayerAnimationKeyPath: Swift.CaseIterable, Swift.Hashable, Swift.Sendable {
     case none
     case opacity
     case cornerRadius
@@ -17,29 +17,29 @@ public enum LayerAnimationKeyPath: Swift.CaseIterable, Swift.Hashable, Swift.Sen
     case borderLeftWidth
 }
 
-public enum ImplicitActionKeyPath: Swift.Sendable {
+package enum ImplicitActionKeyPath: Swift.Sendable {
     case frame
     case opacity
 }
 
-public enum ImplicitActionKind: Swift.Sendable {
+package enum ImplicitActionKind: Swift.Sendable {
     case spring
     case scalar
 }
 
-public struct ImplicitActionRow: Swift.Equatable, Swift.Sendable {
-    public var role: LayerRole
-    public var keyPath: ImplicitActionKeyPath
-    public var kind: ImplicitActionKind
-    public var mass: Swift.Float
-    public var stiffness: Swift.Float
-    public var damping: Swift.Float
-    public var duration: Swift.Double
-    public var c1x: Swift.Float
-    public var c1y: Swift.Float
-    public var c2x: Swift.Float
-    public var c2y: Swift.Float
-    public init(
+package struct ImplicitActionRow: Swift.Equatable, Swift.Sendable {
+    package var role: LayerRole
+    package var keyPath: ImplicitActionKeyPath
+    package var kind: ImplicitActionKind
+    package var mass: Swift.Float
+    package var stiffness: Swift.Float
+    package var damping: Swift.Float
+    package var duration: Swift.Double
+    package var c1x: Swift.Float
+    package var c1y: Swift.Float
+    package var c2x: Swift.Float
+    package var c2y: Swift.Float
+    package init(
         role: LayerRole = .generic, keyPath: ImplicitActionKeyPath = .frame,
         kind: ImplicitActionKind = .spring,
         mass: Swift.Float = 0, stiffness: Swift.Float = 0, damping: Swift.Float = 0,
@@ -61,6 +61,6 @@ public struct ImplicitActionRow: Swift.Equatable, Swift.Sendable {
 }
 
 @MainActor
-public protocol ImplicitActionRegistrar: AnyObject {
+package protocol ImplicitActionRegistrar: AnyObject {
     func register(rows: Span<NucleusComposition.ImplicitActionRow>)
 }

@@ -1,8 +1,8 @@
 @MainActor
-public enum Group {
+package enum Group {
     private static var nextID: UInt64 = 1
 
-    public static func atomic(hosts: [Context], _ body: () throws -> Void) rethrows {
+    package static func atomic(hosts: [Context], _ body: () throws -> Void) rethrows {
         let activeGroup = ActiveGroup(id: allocateGroupID())
         let previous = hosts.map { ($0, $0.activeGroup) }
         for host in hosts {

@@ -3,7 +3,6 @@
 @_exported import NucleusComposition
 @_exported import NucleusPresentation
 @_exported import NucleusRendering
-@_exported import NucleusTransfer
 @_exported import NucleusWindowing
 @_exported import NucleusWindowClientContracts
 @_exported import NucleusWindowClientHost

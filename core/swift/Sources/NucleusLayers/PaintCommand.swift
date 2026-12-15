@@ -1,10 +1,10 @@
-public import NucleusGraphics
+package import NucleusGraphics
 
 // Paint commands pass unchanged from recording to the paint-content registrar.
-public typealias PaintCommandKind = NucleusGraphics.PaintCommandKind
-public typealias PaintCommand = NucleusGraphics.PaintCommand
-public typealias PaintCommandFlags = NucleusGraphics.PaintCommandFlags
-public typealias PaintBlendMode = NucleusGraphics.PaintBlendMode
+package typealias PaintCommandKind = NucleusGraphics.PaintCommandKind
+package typealias PaintCommand = NucleusGraphics.PaintCommand
+package typealias PaintCommandFlags = NucleusGraphics.PaintCommandFlags
+package typealias PaintBlendMode = NucleusGraphics.PaintBlendMode
 
 // `Color` is the normalized shared render color.
-public typealias Color = NucleusGraphics.Color
+package typealias Color = NucleusGraphics.Color

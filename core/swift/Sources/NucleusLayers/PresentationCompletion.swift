@@ -1,5 +1,5 @@
 /// Terminal result for work accepted by the retained renderer.
-public enum PresentationCompletionResult: Sendable, Equatable {
+package enum PresentationCompletionResult: Sendable, Equatable {
     case completed
     case cancelled
     case superseded
@@ -8,10 +8,10 @@ public enum PresentationCompletionResult: Sendable, Equatable {
 }
 
 /// Opaque identity joining a producer request to its renderer acknowledgement.
-public struct PresentationCompletionToken: RawRepresentable, Hashable, Sendable, Equatable {
-    public let rawValue: UInt64
+package struct PresentationCompletionToken: RawRepresentable, Hashable, Sendable, Equatable {
+    package let rawValue: UInt64
 
-    public init(rawValue: UInt64) {
+    package init(rawValue: UInt64) {
         precondition(rawValue != 0, "presentation completion token zero is reserved")
         self.rawValue = rawValue
     }
@@ -24,15 +24,15 @@ public struct PresentationCompletionToken: RawRepresentable, Hashable, Sendable,
 /// Tokens are unique within this registry and never reused. Raw tokens cross
 /// only the matching runtime's producer/store boundary.
 @MainActor
-public final class PresentationCompletionRegistry: ~Sendable {
+package final class PresentationCompletionRegistry: ~Sendable {
     private var nextToken: UInt64 = 1
     private var callbacks:
         [PresentationCompletionToken: @MainActor (PresentationCompletionResult) -> Void] = [:]
     private var isLive = true
 
-    public init() {}
+    package init() {}
 
-    public func register(
+    package func register(
         _ callback: @escaping @MainActor (PresentationCompletionResult) -> Void
     ) -> PresentationCompletionToken {
         precondition(isLive, "cannot register completion after runtime teardown")
@@ -43,7 +43,7 @@ public final class PresentationCompletionRegistry: ~Sendable {
         return token
     }
 
-    public func resolve(
+    package func resolve(
         _ token: PresentationCompletionToken,
         result: PresentationCompletionResult
     ) {
@@ -51,7 +51,7 @@ public final class PresentationCompletionRegistry: ~Sendable {
         callback(result)
     }
 
-    public func resolve(
+    package func resolve(
         rawToken: UInt64,
         result: PresentationCompletionResult
     ) {
@@ -59,13 +59,13 @@ public final class PresentationCompletionRegistry: ~Sendable {
         resolve(PresentationCompletionToken(rawValue: rawToken), result: result)
     }
 
-    public func discard(_ token: PresentationCompletionToken) {
+    package func discard(_ token: PresentationCompletionToken) {
         callbacks[token] = nil
     }
 
     /// Tear down the rendezvous without retaining producer callback state.
     /// Any later native/store acknowledgement is rejected as an unknown token.
-    public func invalidate(
+    package func invalidate(
         result: PresentationCompletionResult = .cancelled
     ) {
         guard isLive else { return }

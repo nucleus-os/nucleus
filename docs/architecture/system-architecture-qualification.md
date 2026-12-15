@@ -256,6 +256,53 @@ hosts runs its camera calculation inside a profiling zone and checks the
 result without importing Tracy. Neither the profile nor math API requires
 an application host.
 
+### Product interfaces
+
+Run `collider build sdk.surface.linux-x86_64` and its Mac counterpart.
+Export the `api` and `abi` outputs with `--output`. Each digester loads
+the entire product closure from public Swift interfaces with no binary
+modules, private interfaces or package interfaces. Count re-export-only
+facades through their import records. Check a module's extensions on types
+owned by other modules as well as its own root nodes.
+
+The graph has 254 declarations, 31 public across the two native targets.
+The Linux products reach 29 public modules and the Mac products 22.
+The additional Mac DMA-BUF interface check belongs to UI tests. The
+Mac SDK does not export that adapter. The table groups the digester
+reports by owner. Names in the table omit the common `Nucleus` prefix
+except on products and the unprefixed GPU modules.
+
+| Client and targets | Public modules and uses |
+| --- | --- |
+| NucleusFoundation, both | Geometry and Diagnostics supply headless values and logging. Native descriptor redirection borrows its destination. Browser code installs a receiver. |
+| Nucleus, both | App, UI, Animation, Graphics, Composition and Input supply scene construction, controls, curves, colors, paint, view effects and physical keys. Geometry and Diagnostics are shared with the foundation product. |
+| Nucleus text, both | Typography, TextEditing and TextMetrics supply attributed text, fonts, selection, secure editing, glyph and caret geometry. |
+| Nucleus host values, both | Presentation and Windowing carry output and surface geometry. Rendering exposes the asynchronous wake sink. Host installation and retained layer operations stay inside the package. |
+| Nucleus external images | DmaBuf on Linux and Metal on Mac extend the same view. Check availability before allocation and preserve ownership on failed presentation. |
+| NucleusDesktop, Linux | ApplicationEvents, WindowClientContracts, WindowClientHost and WindowClientWayland add input, host configuration, capability discovery and surface handles. The client converts a logical region to pixels and exercises pasteboard shutdown. |
+| NucleusSessionProtocol, Linux | Config and SessionMessages carry configuration projections, readiness and policy messages. SessionProtocol supplies the endpoints. Check inherited, absent and invalid descriptors. |
+| NucleusGPU | GPUCore, GPUMath and GPUProfile on both hosts. GPUMetal on Mac. Shader source and libraries belong to the client. |
+
+The audit removed the unused synchronous pasteboard protocol and its
+module. Use `PasteboardAdapter` and await transfers through `Pasteboard`.
+Unconnected window lifecycle, topology provider, synchronization token
+and upload declarations had no callers. Window and popup events come
+from the desktop host. Input routing, graphics registration, context
+allocation, implicit actions, resizing and clipping implementation are
+package operations. Compare every public symbol identity in both native
+reports. The shared Nucleus modules differed only in the extensions
+on `ExternalImageView` and their native types. Review configuration
+extensions on Swift arrays with the Linux session API.
+
+The ten Chromium comparisons ran in an isolated local cache with the
+native Swift 6.4.3 controls. The nine small executables imported 14
+WASI calls each. The returning application imported 17 plus JavaScript
+and bridge functions. It returned control, resumed input and discarded
+a cancelled fetch. Browser path reads return `.unresolved` without
+filesystem access. This diagnostic harness cannot qualify a browser SDK.
+Keep the [zero-WASI gate](../platforms/web/web-platform-qualification.md#browser-runtime)
+and the separate staged application checks with Web delivery.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and
@@ -576,6 +623,27 @@ no useful tail estimate or hosted runner budget.
   The copied bytes matched the declared digests `d630aaaafa2b` and
   `6c43af87fa55`. Keep these checks separate from cold timing.
 
+### Post-split build comparison
+
+On `8543223a`, two isolated account caches on each host used the same
+trial checkout and the documented seeds. The second pair retained the
+checkout's extracted trees. Each warm repeat executed zero tasks. Every
+key and output digest matched between cold runs on that host.
+
+| Host | Cold critical path, median [range] | Warm critical path | Executed / total | Outputs |
+| --- | --- | --- | --- | --- |
+| Linux | 99.7 s [94.6–104.7] | 1.5–1.6 s | 277 / 282 | 619 |
+| Mac | 60.3 s [59.8–60.8] | 1.9 s | 96 / 97 | 224 |
+
+Linux finished below both earlier cold ranges. Mac cold time overlapped
+both ranges, with the viewport and separate GPU suites now in the
+selection. Mac warm planning now resolves 97 tasks against 65 in
+[Phase 2](#matched-cache-trials). The additional 0.6–0.7 s on the warm
+path included no compiler or test execution. Summed execution grew
+to 172.5 s on Mac and 614.6 s on Linux. Keep this additional work
+visible separately from elapsed time. These local runs establish
+neither a tail estimate nor a hosted runner budget.
+
 ### Real compiler edits
 
 Use a clean source between edits and retain the baseline cache. Run
@@ -789,6 +857,29 @@ or first-frame timing. Repeat on application fixtures before judging those
 hosts. Keep the [native render workloads](../graphics/native-render-qualification.md)
 and the [server client matrix](../desktop/wayland/wayland-server-qualification.md#client-matrix)
 for changes that affect delivery or interoperability.
+
+### Post-split process observations
+
+The two-output virtual test on the RTX 4090 passed four times. The
+first pair reached shell readiness in 1.053 and 0.990 s. After correcting
+the temporary probe to handle spaces before mapped paths, the second
+pair took 1.234 and 1.417 s. Read the process maps after readiness.
+The compositor loaded server dispatch and the shell loaded client
+dispatch and UI. Both loaded the Vulkan renderer.
+
+| Process | RSS in KiB, second pair | Executable paths |
+| --- | --- | ---: |
+| Supervisor | 36,116 and 36,240 | 51 |
+| Compositor | 311,380 and 311,440 | 179 |
+| Shell | 285,464 and 285,492 | 172 |
+
+Two Mac click translations reached test entry in 0.236 and 0.143 s,
+with peak RSS 11,649,024 and 11,567,104 bytes and 482 images each.
+Both passed. These are test process measurements. Compare the
+[earlier observations](#device-observations) before inferring changes
+in application launch. Supervisor RSS and Mac image count increased.
+Readiness varied across the pairs. Keep those observations open for
+matched controls under the same background load.
 
 ## Phase 2 graph
 

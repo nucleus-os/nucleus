@@ -1,37 +1,37 @@
-public import NucleusGeometry
-public import NucleusComposition
-public import NucleusGraphics
+internal import NucleusGeometry
+package import NucleusComposition
+internal import NucleusGraphics
 
-public struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
-    public var rawValue: UInt64
+package struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
+    package var rawValue: UInt64
 
-    public init(rawValue: UInt64) {
+    package init(rawValue: UInt64) {
         self.rawValue = rawValue
     }
 }
 
 // Values that pass unchanged through authoring and commit use the shared leaf
 // vocabulary. Producer-owned composites remain in NucleusLayers.
-public typealias LayerKind = NucleusComposition.LayerKind
-public typealias LayerRole = NucleusComposition.LayerRole
-public typealias ActionPolicy = NucleusComposition.ActionPolicy
-public typealias ForegroundVibrancyMode = NucleusComposition.ForegroundVibrancyMode
-public typealias AutoresizingMask = NucleusComposition.AutoresizingMask
-public typealias LayerResizing = NucleusComposition.LayerResizing
+package typealias LayerKind = NucleusComposition.LayerKind
+package typealias LayerRole = NucleusComposition.LayerRole
+package typealias ActionPolicy = NucleusComposition.ActionPolicy
+package typealias ForegroundVibrancyMode = NucleusComposition.ForegroundVibrancyMode
+package typealias AutoresizingMask = NucleusComposition.AutoresizingMask
+package typealias LayerResizing = NucleusComposition.LayerResizing
 
-public struct LayerDescriptor: Sendable, Equatable {
-    public var kind: LayerKind
-    public var role: LayerRole
-    public var frame: GeometryRect
-    public var opacity: Double
-    public var isHidden: Bool
-    public var backdropMaterial: BackdropMaterial
-    public var backdropGroupID: UInt64
-    public var shadow: Shadow
-    public var targetContextID: ContextID?
-    public var initialContent: LayerContent
+package struct LayerDescriptor: Sendable, Equatable {
+    package var kind: LayerKind
+    package var role: LayerRole
+    package var frame: GeometryRect
+    package var opacity: Double
+    package var isHidden: Bool
+    package var backdropMaterial: BackdropMaterial
+    package var backdropGroupID: UInt64
+    package var shadow: Shadow
+    package var targetContextID: ContextID?
+    package var initialContent: LayerContent
 
-    public init(
+    package init(
         kind: LayerKind = .container,
         role: LayerRole = .generic,
         frame: GeometryRect = .zero,
@@ -58,34 +58,34 @@ public struct LayerDescriptor: Sendable, Equatable {
 
 /// Per-corner radii bundle. One mask bit gates all four. Layered on top
 /// of the layer's clip / decoration shape.
-public struct CornerRadii: Sendable, Equatable {
-    public var tl: Float, tr: Float, br: Float, bl: Float
+package struct CornerRadii: Sendable, Equatable {
+    package var tl: Float, tr: Float, br: Float, bl: Float
 
-    public static let zero = CornerRadii(uniform: 0)
+    package static let zero = CornerRadii(uniform: 0)
 
-    public init(tl: Float, tr: Float, br: Float, bl: Float) {
+    package init(tl: Float, tr: Float, br: Float, bl: Float) {
         self.tl = tl
         self.tr = tr
         self.br = br
         self.bl = bl
     }
 
-    public init(uniform: Float) {
+    package init(uniform: Float) {
         self.init(tl: uniform, tr: uniform, br: uniform, bl: uniform)
     }
 }
 
-public struct ContentSample: Sendable, Equatable {
-    public var sourceSurfaceID: UInt64
-    public var srcX: Float
-    public var srcY: Float
-    public var srcWidth: Float
-    public var srcHeight: Float
-    public var logicalWidth: Float
-    public var logicalHeight: Float
-    public var opaqueFullSurface: Bool
+package struct ContentSample: Sendable, Equatable {
+    package var sourceSurfaceID: UInt64
+    package var srcX: Float
+    package var srcY: Float
+    package var srcWidth: Float
+    package var srcHeight: Float
+    package var logicalWidth: Float
+    package var logicalHeight: Float
+    package var opaqueFullSurface: Bool
 
-    public init(
+    package init(
         sourceSurfaceID: UInt64 = 0,
         srcX: Float = 0,
         srcY: Float = 0,
@@ -106,13 +106,13 @@ public struct ContentSample: Sendable, Equatable {
     }
 }
 
-public struct BackgroundEffectRect: Sendable, Equatable {
-    public var x: Float
-    public var y: Float
-    public var width: Float
-    public var height: Float
+package struct BackgroundEffectRect: Sendable, Equatable {
+    package var x: Float
+    package var y: Float
+    package var width: Float
+    package var height: Float
 
-    public init(x: Float = 0, y: Float = 0, width: Float = 0, height: Float = 0) {
+    package init(x: Float = 0, y: Float = 0, width: Float = 0, height: Float = 0) {
         self.x = x
         self.y = y
         self.width = width
@@ -120,11 +120,11 @@ public struct BackgroundEffectRect: Sendable, Equatable {
     }
 }
 
-public struct BackgroundEffectRegions: Sendable, Equatable {
-    public var rects: [BackgroundEffectRect]
-    public var wholeSurface: Bool
+package struct BackgroundEffectRegions: Sendable, Equatable {
+    package var rects: [BackgroundEffectRect]
+    package var wholeSurface: Bool
 
-    public init(rects: [BackgroundEffectRect] = [], wholeSurface: Bool = false) {
+    package init(rects: [BackgroundEffectRect] = [], wholeSurface: Bool = false) {
         self.rects = rects
         self.wholeSurface = wholeSurface
     }
@@ -132,7 +132,7 @@ public struct BackgroundEffectRegions: Sendable, Equatable {
 
 /// An authored clip mutation. Absence from `LayerPropertyUpdate` means no
 /// change; clearing is explicit rather than represented by a degenerate rectangle.
-public enum ClipMutation: Sendable, Equatable {
+package enum ClipMutation: Sendable, Equatable {
     case set(ClipOp)
     case clear
 }
@@ -140,41 +140,41 @@ public enum ClipMutation: Sendable, Equatable {
 /// Sparse property mutation. A non-`nil` field replaces that property.
 /// Compound frame writes expand to synchronized `position` + `bounds`
 /// mutations before commit.
-public struct LayerPropertyUpdate: Sendable, Equatable {
-    public var opacity: Double?
-    public var isHidden: Bool?
-    public var actionPolicy: ActionPolicy
-    public var foregroundVibrancy: ForegroundVibrancyMode?
-    public var backdropMaterial: BackdropMaterial?
-    public var backdropGroupID: UInt64?
-    public var shadow: Shadow?
-    public var position: GeometryPoint?
-    public var bounds: GeometrySize?
-    public var anchorPoint: GeometryPoint?
-    public var scrollOffset: GeometryPoint?
+package struct LayerPropertyUpdate: Sendable, Equatable {
+    package var opacity: Double?
+    package var isHidden: Bool?
+    package var actionPolicy: ActionPolicy
+    package var foregroundVibrancy: ForegroundVibrancyMode?
+    package var backdropMaterial: BackdropMaterial?
+    package var backdropGroupID: UInt64?
+    package var shadow: Shadow?
+    package var position: GeometryPoint?
+    package var bounds: GeometrySize?
+    package var anchorPoint: GeometryPoint?
+    package var scrollOffset: GeometryPoint?
     /// How the layer follows its superlayer's presented bounds. A layer
     /// starts with `.none`.
-    public var resizing: LayerResizing?
-    public var transform: GeometryTransform?
-    public var clip: ClipMutation?
-    public var cornerRadii: CornerRadii?
-    public var borderTop: BorderEdge?
-    public var borderRight: BorderEdge?
-    public var borderBottom: BorderEdge?
-    public var borderLeft: BorderEdge?
-    public var content: LayerContent?
+    package var resizing: LayerResizing?
+    package var transform: GeometryTransform?
+    package var clip: ClipMutation?
+    package var cornerRadii: CornerRadii?
+    package var borderTop: BorderEdge?
+    package var borderRight: BorderEdge?
+    package var borderBottom: BorderEdge?
+    package var borderLeft: BorderEdge?
+    package var content: LayerContent?
     /// Layer-local logical region whose pixels changed with `content`.
     ///
     /// `nil` means the complete content bounds. The field is meaningful only
     /// when `content` is present; keeping it on the content update makes damage
     /// a per-layer publication fact rather than metadata baked into a reusable
     /// paint registration.
-    public var contentDamage: GeometryRect?
-    public var contentSample: ContentSample?
-    public var backgroundEffect: Bool?
-    public var backgroundEffectRegions: BackgroundEffectRegions?
+    package var contentDamage: GeometryRect?
+    package var contentSample: ContentSample?
+    package var backgroundEffect: Bool?
+    package var backgroundEffectRegions: BackgroundEffectRegions?
 
-    public init(
+    package init(
         isHidden: Bool? = nil,
         opacity: Double? = nil,
         backdropMaterial: BackdropMaterial? = nil,
@@ -228,7 +228,7 @@ public struct LayerPropertyUpdate: Sendable, Equatable {
 
     /// Producer-side convenience that decomposes a frame rect into a
     /// position + bounds pair.
-    public static func decomposedFrame(_ rect: GeometryRect, actionPolicy: ActionPolicy = .none)
+    package static func decomposedFrame(_ rect: GeometryRect, actionPolicy: ActionPolicy = .none)
         -> LayerPropertyUpdate
     {
         LayerPropertyUpdate(
@@ -239,7 +239,7 @@ public struct LayerPropertyUpdate: Sendable, Equatable {
     }
 }
 
-public enum LayerMutation: Sendable, Equatable {
+package enum LayerMutation: Sendable, Equatable {
     case created(LayerID, LayerDescriptor)
     case inserted(layer: LayerID, parent: LayerID?, index: UInt32)
     case removed(LayerID)
@@ -280,17 +280,17 @@ extension LayerMutation {
 }
 
 @MainActor
-open class Layer: ~Sendable {
+package class Layer: ~Sendable {
     /// Borrowed owning context.
     ///
     /// The context retains every live layer. A layer must not be used after its
     /// context is released; keeping only a layer reference does not extend the
     /// native commit sink or context lifetime.
-    public unowned let context: Context
-    public let id: LayerID
-    public private(set) var descriptor: LayerDescriptor
-    public private(set) weak var parent: Layer?
-    public private(set) var sublayers: [Layer]
+    package unowned let context: Context
+    package let id: LayerID
+    package private(set) var descriptor: LayerDescriptor
+    package private(set) weak var parent: Layer?
+    package private(set) var sublayers: [Layer]
     private var sublayerIndices: [LayerID: Int]
 
     package init(context: Context, id: LayerID, descriptor: LayerDescriptor) {
@@ -306,37 +306,37 @@ open class Layer: ~Sendable {
         descriptor.initialContent.releaseHandle()
     }
 
-    public var frame: GeometryRect { descriptor.frame }
-    public var opacity: Double { descriptor.opacity }
-    public var isHidden: Bool { descriptor.isHidden }
+    package var frame: GeometryRect { descriptor.frame }
+    package var opacity: Double { descriptor.opacity }
+    package var isHidden: Bool { descriptor.isHidden }
 
     /// CALayer-style split shadow accessors. Each setter writes the
     /// matching component of the layer's `Shadow` composite and commits a
     /// property update. To set multiple shadow properties atomically, use
     /// `setProperties(.init(shadow: ...))` or batch in a `LayerTransaction`.
-    public var shadowColor: Color { descriptor.shadow.color }
-    public var shadowOpacity: Double { descriptor.shadow.opacity }
-    public var shadowOffset: GeometrySize {
+    package var shadowColor: Color { descriptor.shadow.color }
+    package var shadowOpacity: Double { descriptor.shadow.opacity }
+    package var shadowOffset: GeometrySize {
         GeometrySize(
             width: descriptor.shadow.offsetX,
             height: descriptor.shadow.offsetY
         )
     }
-    public var shadowRadius: Double { descriptor.shadow.blurRadius }
+    package var shadowRadius: Double { descriptor.shadow.blurRadius }
 
-    public func setShadowColor(_ color: Color) throws(LayerError) {
+    package func setShadowColor(_ color: Color) throws(LayerError) {
         try setShadow(descriptor.shadow.withColor(color))
     }
 
-    public func setShadowOpacity(_ opacity: Double) throws(LayerError) {
+    package func setShadowOpacity(_ opacity: Double) throws(LayerError) {
         try setShadow(descriptor.shadow.withOpacity(opacity))
     }
 
-    public func setShadowOffset(_ offset: GeometrySize) throws(LayerError) {
+    package func setShadowOffset(_ offset: GeometrySize) throws(LayerError) {
         try setShadow(descriptor.shadow.withOffset(x: offset.width, y: offset.height))
     }
 
-    public func setShadowRadius(_ radius: Double) throws(LayerError) {
+    package func setShadowRadius(_ radius: Double) throws(LayerError) {
         try setShadow(descriptor.shadow.withBlurRadius(radius))
     }
 
@@ -345,7 +345,7 @@ open class Layer: ~Sendable {
         try setProperties(LayerPropertyUpdate(shadow: next))
     }
 
-    public func setProperties(_ properties: LayerPropertyUpdate) throws(LayerError) {
+    package func setProperties(_ properties: LayerPropertyUpdate) throws(LayerError) {
         var transaction = LayerTransaction(context: context)
         try transaction.setProperties(properties, for: self)
         try transaction.commit()
@@ -354,7 +354,7 @@ open class Layer: ~Sendable {
     /// Producer-side convenience: writes `position` + `bounds` in one
     /// transaction. This follows `CALayer`'s frame behavior by expanding into
     /// `position` + `bounds` writes underneath.
-    public func setFrame(_ rect: GeometryRect) throws(LayerError) {
+    package func setFrame(_ rect: GeometryRect) throws(LayerError) {
         try setProperties(.decomposedFrame(rect))
     }
 

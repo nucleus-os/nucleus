@@ -1,12 +1,12 @@
-public import NucleusGraphics
+internal import NucleusGraphics
 
-public enum LayerContent: Sendable, Equatable {
+package enum LayerContent: Sendable, Equatable {
     case none
     case paint(PaintContent)
     case external(ClientSurfaceContent)
     case snapshot(SnapshotContent)
 
-    public static func == (lhs: LayerContent, rhs: LayerContent) -> Bool {
+    package static func == (lhs: LayerContent, rhs: LayerContent) -> Bool {
         switch (lhs, rhs) {
         case (.none, .none):
             true
@@ -60,12 +60,12 @@ public enum LayerContent: Sendable, Equatable {
     }
 }
 
-public final class PaintContent: Sendable {
-    public let handle: UInt64
+package final class PaintContent: Sendable {
+    package let handle: UInt64
     package let resourceHostHandle: UInt64
     package let resourceLifetime: LayerResourceLifetime?
 
-    public init(
+    package init(
         handle: UInt64, resourceHostHandle: UInt64,
         resourceLifetime: LayerResourceLifetime? = nil,
         retain: Bool = true
@@ -87,7 +87,7 @@ public final class PaintContent: Sendable {
     }
 
     @MainActor
-    public static func register(
+    package static func register(
         _ commands: [PaintCommand], payload: [UInt8] = [],
         width: Float, height: Float, in context: Context
     ) throws(LayerError) -> PaintContent {
@@ -136,12 +136,12 @@ private func paintContentLayerError(from err: PaintContentRegistrationError) -> 
     }
 }
 
-public final class SnapshotContent: Sendable {
-    public let handle: UInt64
+package final class SnapshotContent: Sendable {
+    package let handle: UInt64
     package let resourceHostHandle: UInt64
     package let resourceLifetime: LayerResourceLifetime?
 
-    public init(
+    package init(
         handle: UInt64, resourceHostHandle: UInt64,
         resourceLifetime: LayerResourceLifetime? = nil,
         retain: Bool = true
@@ -167,14 +167,14 @@ public final class SnapshotContent: Sendable {
 /// Layer content that shows a client surface: pixels a client or the
 /// compositor owns outside the layer tree. It keeps the surface bound until
 /// the last reference to it goes.
-public final class ClientSurfaceContent: Sendable {
+package final class ClientSurfaceContent: Sendable {
     /// The handle the host bound the surface under. Zero shows nothing.
-    public let handle: UInt64
+    package let handle: UInt64
     package let resourceLifetime: LayerResourceLifetime?
 
     /// Content for a surface already bound as `handle`. With `retain`, it
     /// takes its own claim on the surface through `resourceLifetime`.
-    public init(
+    package init(
         handle: UInt64,
         resourceLifetime: LayerResourceLifetime? = nil,
         retain: Bool = true
@@ -195,7 +195,7 @@ public final class ClientSurfaceContent: Sendable {
     /// Bind the client surface `id` through the context's host. Zero is
     /// reserved and throws.
     @MainActor
-    public static func bind(
+    package static func bind(
         id: UInt64, in context: Context
     ) throws(LayerError) -> ClientSurfaceContent {
         let binder = context.runtimeHost.operations.clientSurfaceBinder

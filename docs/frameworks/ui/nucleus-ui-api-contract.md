@@ -13,8 +13,9 @@ activation, environment sources, and teardown.
 `View`, `Window`, `WindowScene`, controllers, and mutable UI services are
 main-actor objects. Every view and window belongs to one `UIContext`. A
 renderable `WindowScene` is created from an explicit `UIContext` and visual
-`NucleusLayers.Context` pair. It never creates an in-memory renderer as a
-fallback.
+`NucleusLayers.Context` pair inside the package. Applications use the
+scene and view interfaces. The host owns layer creation and registration.
+It never creates an in-memory renderer as a fallback.
 
 Construction closures install their context task-locally for the complete
 synchronous or asynchronous operation. Async child tasks inherit the scope;

@@ -1,20 +1,20 @@
-public import NucleusComposition
+package import NucleusComposition
 
-public struct Settings: Sendable, Equatable {
-    public var reduceMotion: Bool
+package struct Settings: Sendable, Equatable {
+    package var reduceMotion: Bool
 
-    public init(reduceMotion: Bool = false) {
+    package init(reduceMotion: Bool = false) {
         self.reduceMotion = reduceMotion
     }
 }
 
-public struct CubicBezier: Sendable, Equatable {
-    public let c1x: Float
-    public let c1y: Float
-    public let c2x: Float
-    public let c2y: Float
+package struct CubicBezier: Sendable, Equatable {
+    package let c1x: Float
+    package let c1y: Float
+    package let c2x: Float
+    package let c2y: Float
 
-    public init(_ c1x: Float, _ c1y: Float, _ c2x: Float, _ c2y: Float) {
+    package init(_ c1x: Float, _ c1y: Float, _ c2x: Float, _ c2y: Float) {
         self.c1x = c1x
         self.c1y = c1y
         self.c2x = c2x
@@ -22,19 +22,19 @@ public struct CubicBezier: Sendable, Equatable {
     }
 }
 
-public enum ImplicitActionTemplate: Sendable, Equatable {
+package enum ImplicitActionTemplate: Sendable, Equatable {
     case spring(mass: Float, stiffness: Float, damping: Float)
     case scalar(duration: Double, timingFunction: CubicBezier)
 }
 
-public struct ImplicitActionEntry: Sendable, Equatable {
-    public typealias KeyPath = NucleusComposition.ImplicitActionKeyPath
+package struct ImplicitActionEntry: Sendable, Equatable {
+    package typealias KeyPath = NucleusComposition.ImplicitActionKeyPath
 
-    public let role: LayerRole
-    public let keyPath: KeyPath
-    public let template: ImplicitActionTemplate
+    package let role: LayerRole
+    package let keyPath: KeyPath
+    package let template: ImplicitActionTemplate
 
-    public init(role: LayerRole, keyPath: KeyPath, template: ImplicitActionTemplate) {
+    package init(role: LayerRole, keyPath: KeyPath, template: ImplicitActionTemplate) {
         self.role = role
         self.keyPath = keyPath
         self.template = template
@@ -45,8 +45,8 @@ public struct ImplicitActionEntry: Sendable, Equatable {
 /// The layers substrate receives this table only at installation/settings
 /// changes and owns the live-value read, animation expansion, retargeting,
 /// and per-frame evaluation.
-public enum ImplicitActionPolicy {
-    public static func entries(settings: Settings) -> [ImplicitActionEntry] {
+package enum ImplicitActionPolicy {
+    package static func entries(settings: Settings) -> [ImplicitActionEntry] {
         guard !settings.reduceMotion else { return [] }
 
         // Window spring tuning:
@@ -86,7 +86,7 @@ public enum ImplicitActionPolicy {
         ]
     }
 
-    public static func rows(settings: Settings) -> [NucleusComposition.ImplicitActionRow] {
+    package static func rows(settings: Settings) -> [NucleusComposition.ImplicitActionRow] {
         entries(settings: settings).map(row)
     }
 
@@ -114,7 +114,7 @@ public enum ImplicitActionPolicy {
 }
 
 @MainActor
-public func registerImplicitActionSettings(
+package func registerImplicitActionSettings(
     _ settings: Settings,
     using registrar: any ImplicitActionRegistrar
 ) {

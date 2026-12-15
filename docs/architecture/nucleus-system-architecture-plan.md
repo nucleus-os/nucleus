@@ -99,7 +99,7 @@ sanitizer harnesses with their owner.
 | --- | --- |
 | `frameworks/foundation`, `system`, `diagnostics` under `frameworks/` | Portable values, clocks, synchronization, resource ownership and observation from `foundation/` and the portable parts of `core/foundation/` |
 | `frameworks/graphics`, `typography`, `animation`, `composition`, `rendering`, `presentation` | Portable drawing, text, scene, frame planning and presentation contracts and algorithms from core |
-| `frameworks/input`, `accessibility`, `windowing`, `transfer`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
+| `frameworks/input`, `accessibility`, `windowing`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
 | `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
 | `frameworks/gpu` | General GPU contracts, math and profiling |
 | `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. `backends/metal/` owns the general Metal implementation |
@@ -247,18 +247,19 @@ Helpers and extensions follow the values they implement.
 | Graphics | `Color.swift`, `ColorSpace.swift`, `Handles.swift`, `PaintCommands.swift` and `PaintPayload.swift`. Include color primaries, transfer functions, color descriptions, buffer pixel geometry and buffer identity. |
 | Animation | Animation, Bézier and spring curves in `AnimationValues.swift`. |
 | Composition | Layer key paths and implicit actions in [ImplicitAction.swift](../../frameworks/composition/Sources/NucleusComposition/ImplicitAction.swift), layer and backdrop values, and context identity. Keep the choice to use the shell overlay in desktop assembly. |
-| Windowing | Surface identity, surface and global logical geometry, window lifecycle events and updates. Input targets may name a surface without acquiring its host. |
+| Windowing | Surface identity, surface and global logical geometry. Input targets may name a surface without acquiring its host. |
 | Input | Seat, device and input sequence identity, event kinds, modifiers, pointer buttons and tools, physical keys, scroll source and phase, and `ApplicationInputEvent`. Composed text travels separately from the physical key. |
 | Presentation | Output identity, transform, scale, refresh rate, descriptor, output pixel geometry, global-to-output conversion and output damage. |
-| Rendering | Upload kinds and records, synchronization tokens and the obligations to signal work and release uploaded data. |
+| Rendering | Client upload records, retirement obligations and the host wake operation. |
 
 Host operations follow the same owners. Graphics takes pixel format, image, paint,
 effect, snapshot and client surface registration and lifetimes.
 Composition takes context allocation and implicit action registration.
 Errors live with the operation that reports them. Presentation owns
 frame targets, presentation clocks, topology and input latency records.
-Application and windowing own their respective event sinks. Transfer
-owns pasteboard access. Rendering defines upload and wake requirements.
+Application events own input delivery. UI owns the asynchronous pasteboard
+adapter. The desktop host reports window and popup lifecycle events.
+Rendering defines upload and wake requirements.
 Hosts supply the event-loop wake operation at assembly.
 
 The [evdev edit](../collider/collider-build-qualification.md#independence-fixtures)

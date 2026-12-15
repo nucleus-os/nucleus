@@ -1,4 +1,4 @@
-public enum LayerError: Error, Equatable, Sendable {
+package enum LayerError: Error, Equatable, Sendable {
     case invalidHandle(detail: String?)
     case outOfMemory
     case invalidArgument(detail: String?)

@@ -57,7 +57,7 @@ func Domain(m framework.Module) string {
 	}
 	switch n {
 	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
-		"NucleusPresentation", "NucleusRendering", "NucleusTransfer", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
+		"NucleusPresentation", "NucleusRendering", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
 		"NucleusLayers", "NucleusRenderModel", "NucleusDmaBufLayout", "NucleusFramePlanning", "NucleusAppHostBundle", "NucleusRenderHost",
 		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes", "NucleusCompositorDisplayPlanning",
 		"NucleusCompositorRenderSession", "NucleusConfig", "NucleusConfigSyntax", "NucleusThemeAssetIO":

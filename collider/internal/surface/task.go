@@ -1,0 +1,128 @@
+// Package surface measures the API and ABI a native SDK client can import.
+package surface
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// Report loads all public interfaces of a platform together. Passing the entire
+// set to each digester amortizes the cost of loading Swift and the system SDK.
+func Report(build framework.Build) task.Task {
+	roots := sdk.Products(build.Graph, build.Platform())
+	var modules, needs []string
+	for _, name := range build.Graph.Closure(roots, build.Platform()) {
+		if build.Graph.Module(name).Public {
+			modules = append(modules, name)
+		}
+	}
+	slices.Sort(modules)
+	for _, name := range modules {
+		needs = append(needs, build.CompileTask(name))
+	}
+	name := "sdk.surface." + build.Role
+	return task.Task{
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
+		Needs: needs, Recipe: identity.Module + "/internal/surface", Outputs: []string{"api", "abi"}, Tools: build.RequiredTools(),
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			consumed := map[string]string{}
+			if err := framework.Consume(env, consumed, "interface", needs...); err != nil {
+				return identity.Inputs{}, err
+			}
+			return identity.Inputs{Arguments: modules, Consumed: consumed}, nil
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			interfaces := filepath.Join(directory, "interfaces")
+			if err := os.Mkdir(interfaces, 0755); err != nil {
+				return nil, err
+			}
+			swift, variables, err := framework.Toolchain(ctx, build.Role, env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			executable := filepath.Join(filepath.Dir(swift), "swift-api-digester")
+			var args []string
+			if build.Role == role.MacOS {
+				executable = "/usr/bin/xcrun"
+				args = []string{"--sdk", "macosx", "swift-api-digester", "-target", "arm64-apple-macos27"}
+			}
+			args = append(args, "-dump-sdk", "-abort-on-module-fail", "-avoid-location", "-avoid-tool-args", "-swift-version", "6", "-I", interfaces, "-module-cache-path", filepath.Join(directory, "cache"))
+			for i, module := range modules {
+				tree, err := env.Fetch(ctx, needs[i], "interface")
+				if err != nil {
+					return nil, err
+				}
+				stage := filepath.Join(directory, module)
+				if err := archive.Extract(tree, stage); err != nil {
+					return nil, err
+				}
+				file := module + ".swiftinterface"
+				if err := os.Rename(filepath.Join(stage, file), filepath.Join(interfaces, file)); err != nil {
+					return nil, err
+				}
+				args = append(args, "-module", module)
+			}
+			outputs := map[string]string{}
+			var actions []task.Action
+			for _, mode := range []string{"api", "abi"} {
+				outputs[mode] = filepath.Join(directory, mode+".json")
+				flags := append(slices.Clone(args), "-o", outputs[mode])
+				action := task.Action{Name: name + "." + mode}
+				if mode == "abi" {
+					flags = append(flags, "-abi")
+					action.After = []string{name + ".api"}
+				}
+				action.Command = process.Command{Path: executable, Args: flags, Dir: directory, Env: variables, Isolated: build.Role == role.Linux}
+				actions = append(actions, action)
+			}
+			if err := env.Execute(ctx, actions); err != nil {
+				return nil, err
+			}
+			for _, mode := range []string{"api", "abi"} {
+				data, err := os.ReadFile(outputs[mode])
+				if err != nil {
+					return nil, err
+				}
+				if err := verify(data, modules); err != nil {
+					return nil, fmt.Errorf("%s %s: %w", name, mode, err)
+				}
+			}
+			return outputs, nil
+		},
+	}
+}
+
+// A facade with only re-exports still has import nodes. Extensions of
+// system types can also contribute nodes owned by their original module.
+func verify(data []byte, modules []string) error {
+	var report struct {
+		ABIRoot struct {
+			Children []struct{ ModuleName string }
+		}
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, node := range report.ABIRoot.Children {
+		seen[node.ModuleName] = true
+	}
+	for _, module := range modules {
+		if !seen[module] {
+			return fmt.Errorf("digester omitted public module %s", module)
+		}
+	}
+	return nil
+}

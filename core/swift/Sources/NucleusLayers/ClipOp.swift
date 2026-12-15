@@ -1,5 +1,5 @@
-public import NucleusGeometry
-public import NucleusComposition
+internal import NucleusGeometry
+package import NucleusComposition
 
 /// Composition-time rounded-rect clip applied to a layer's subtree.
 /// Corresponds to the rect+per-corner-radii+local-transform shape used by Skia
@@ -10,10 +10,10 @@ public import NucleusComposition
 /// `antiAlias` is a `Bool`, and `transform` contains the row-major 3×3 matrix).
 /// The named-field initializer and `GeometryRect` convenience live here with
 /// the layer-authoring API.
-public typealias ClipOp = NucleusComposition.ClipOp
+package typealias ClipOp = NucleusComposition.ClipOp
 
 extension NucleusComposition.ClipOp {
-    public init(
+    package init(
         rectX: Float, rectY: Float, rectW: Float, rectH: Float,
         radiusTL: Float = 0, radiusTR: Float = 0, radiusBR: Float = 0, radiusBL: Float = 0,
         antiAlias: Bool = true,
@@ -35,7 +35,7 @@ extension NucleusComposition.ClipOp {
 
     /// Convenience constructor for the common case: axis-aligned rounded
     /// rect with uniform corner radius and identity transform.
-    public init(rect: GeometryRect, cornerRadius: Float, antiAlias: Bool = true) {
+    package init(rect: GeometryRect, cornerRadius: Float, antiAlias: Bool = true) {
         self.init(
             rectX: Float(rect.x), rectY: Float(rect.y),
             rectW: Float(rect.width), rectH: Float(rect.height),

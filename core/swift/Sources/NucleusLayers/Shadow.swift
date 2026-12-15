@@ -1,3 +1,3 @@
-public import NucleusComposition
+package import NucleusComposition
 
-public typealias Shadow = NucleusComposition.Shadow
+package typealias Shadow = NucleusComposition.Shadow

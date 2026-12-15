@@ -7,14 +7,14 @@ public enum ActionPolicy: Swift.Sendable {
     case explicit
 }
 
-public enum ForegroundVibrancyMode: Swift.Sendable {
+package enum ForegroundVibrancyMode: Swift.Sendable {
     case inherit
     case none
     case light
     case dark
 }
 
-public enum LayerKind: Swift.Sendable {
+package enum LayerKind: Swift.Sendable {
     case none
     case container
     case backdrop
@@ -28,23 +28,23 @@ public enum LayerKind: Swift.Sendable {
 /// in proportion to their current lengths, or equally when they are all zero,
 /// and likewise for its height. An axis with no flexible part keeps the
 /// layer's frame.
-public struct AutoresizingMask: Swift.OptionSet, Swift.Sendable {
-    public let rawValue: Swift.UInt8
+package struct AutoresizingMask: Swift.OptionSet, Swift.Sendable {
+    package let rawValue: Swift.UInt8
 
-    public init(rawValue: Swift.UInt8) { self.rawValue = rawValue }
+    package init(rawValue: Swift.UInt8) { self.rawValue = rawValue }
 
     /// The distance from the superlayer's left edge stretches.
-    public static let flexibleLeftMargin = AutoresizingMask(rawValue: 1 << 0)
+    package static let flexibleLeftMargin = AutoresizingMask(rawValue: 1 << 0)
     /// The layer's width stretches.
-    public static let flexibleWidth = AutoresizingMask(rawValue: 1 << 1)
+    package static let flexibleWidth = AutoresizingMask(rawValue: 1 << 1)
     /// The distance from the superlayer's right edge stretches.
-    public static let flexibleRightMargin = AutoresizingMask(rawValue: 1 << 2)
+    package static let flexibleRightMargin = AutoresizingMask(rawValue: 1 << 2)
     /// The distance from the superlayer's top edge stretches.
-    public static let flexibleTopMargin = AutoresizingMask(rawValue: 1 << 3)
+    package static let flexibleTopMargin = AutoresizingMask(rawValue: 1 << 3)
     /// The layer's height stretches.
-    public static let flexibleHeight = AutoresizingMask(rawValue: 1 << 4)
+    package static let flexibleHeight = AutoresizingMask(rawValue: 1 << 4)
     /// The distance from the superlayer's bottom edge stretches.
-    public static let flexibleBottomMargin = AutoresizingMask(rawValue: 1 << 5)
+    package static let flexibleBottomMargin = AutoresizingMask(rawValue: 1 << 5)
 }
 
 /// How a layer's geometry follows its superlayer while the superlayer's
@@ -53,7 +53,7 @@ public struct AutoresizingMask: Swift.OptionSet, Swift.Sendable {
 /// presented bounds, so the layer cannot drift from its superlayer. Resizing
 /// is presentation: it never changes the layer's model values and is never
 /// itself animated.
-public enum LayerResizing: Swift.Equatable, Swift.Sendable {
+package enum LayerResizing: Swift.Equatable, Swift.Sendable {
     /// The layer keeps its own geometry.
     case none
     /// The layer's frame, authored against its superlayer's model bounds, is
@@ -87,14 +87,14 @@ public struct BorderEdge: Swift.Equatable, Swift.Sendable {
     }
 }
 
-public struct ClipOp: Swift.Equatable, Swift.Sendable {
-    public let rect: SIMD4<Float>
-    public let radii: SIMD4<Float>
-    public let antiAlias: Swift.Bool
+package struct ClipOp: Swift.Equatable, Swift.Sendable {
+    package let rect: SIMD4<Float>
+    package let radii: SIMD4<Float>
+    package let antiAlias: Swift.Bool
     /// Row-major 3×3 transform applied to the clip path.
-    public let transform: [Swift.Float]
+    package let transform: [Swift.Float]
 
-    public init(
+    package init(
         rect: SIMD4<Float> = SIMD4<Float>(repeating: 0),
         radii: SIMD4<Float> = SIMD4<Float>(repeating: 0),
         antiAlias: Swift.Bool = false,

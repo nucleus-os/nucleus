@@ -1,13 +1,13 @@
-public import NucleusGeometry
+package import NucleusGeometry
 
 // Geometry values are shared unchanged between layer authoring and UI.
 
 /// A position in layer coordinates.
-public typealias GeometryPoint = NucleusGeometry.Point
+package typealias GeometryPoint = NucleusGeometry.Point
 /// A two-dimensional layer extent.
-public typealias GeometrySize = NucleusGeometry.Size
+package typealias GeometrySize = NucleusGeometry.Size
 /// An axis-aligned rectangle in layer coordinates.
-public typealias GeometryRect = NucleusGeometry.Rect
+package typealias GeometryRect = NucleusGeometry.Rect
 
-public typealias Rect = GeometryRect
-public typealias Size = GeometrySize
+package typealias Rect = GeometryRect
+package typealias Size = GeometrySize

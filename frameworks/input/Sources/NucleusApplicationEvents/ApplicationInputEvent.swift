@@ -192,6 +192,6 @@ public struct ApplicationInputEvent: Sendable, Equatable {
 }
 
 @MainActor
-public protocol ApplicationEventSink: AnyObject {
+package protocol ApplicationEventSink: AnyObject {
     func receive(_ event: ApplicationInputEvent)
 }

@@ -119,7 +119,7 @@ describes the target hierarchy.
 | Current sources | Responsibility |
 | --- | --- |
 | `foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
-| `frameworks/` | Graphics, animation, composition, input events, windowing, transfer, presentation and rendering contracts |
+| `frameworks/` | Graphics, animation, composition, input events, windowing, presentation and rendering contracts |
 | `core/` | Layers, rendering, UI, app model and native bridges |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
 | `platforms/linux/window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
@@ -130,6 +130,11 @@ describes the target hierarchy.
 | `backends/metal/` | Metal 4 implementation of the GPU contracts |
 | `products/Sources/NucleusGPU/` | Standalone facade for GPU consumers |
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
+| `platforms/web/` | Browser loader, bindings, host and qualification assets |
+| `collider/`, `swift-sdk/`, `tools/` | Build graph, pinned toolchain definitions and bootstrap, generation and installation commands |
+| `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
+| `sdk-package/` | SDK documentation, contributor skill and distribution metadata |
+| `third-party/`, `swift-tracy/third-party/tracy` | Pinned external inputs, each with its own license |
 
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
@@ -137,7 +142,7 @@ contracts such as the session launcher's options and supervisor status file.
 [NucleusGeometry](../../foundation/Sources/NucleusGeometry/Geometry.swift)
 owns Point, Size, Rect and Transform. Nucleus and NucleusFoundation
 re-export the module so clients can name these values in public signatures.
-UI and layers name the same values through their public aliases.
+UI exposes the same values through public aliases. The layer implementation uses package aliases.
 Host events, rendering and the Wayland seat can use the geometry directly
 without importing UI. Coordinate spaces tied to surfaces, outputs and
 buffers remain separate.
@@ -146,7 +151,7 @@ buffers remain separate.
 closure adds synchronization. The [domain declarations](../../collider/internal/modules/frameworks.go)
 specify the dependencies of the former shared values and host operations.
 Applications use `import Nucleus` for animation and graphics. Desktop clients
-use `import NucleusDesktop` for windowing, application events, transfer,
+use `import NucleusDesktop` for windowing, application events,
 composition, output topology and the render wake sink. The facade also
 exports the window, popup and subsurface handles returned by the host.
 The Wayland adapter keeps seats, outputs, layer surfaces, session locks,
@@ -215,7 +220,9 @@ published root and display target to the [window output](../../platforms/macos/S
 The [Metal adapter](../../platforms/macos/Sources/NucleusMacPresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
 The controller stops its clock and drains the output before disconnecting
-the scene and detaching its output. Each window owns its pasteboard.
+the scene and detaching its output. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
+asynchronous transfer, cancellation and shutdown. The desktop product uses
+the same adapter through its application facade.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
@@ -239,7 +246,7 @@ A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compil
 
 - **Callbacks into Swift.** A Swift→C++ callback seam is a `std::function` typedef in the public header, which Swift satisfies with `.init { … }` over a thick closure. Swift implements a C++ virtual interface through an abstract base in the header and a bridge subclass holding those closures, file-local behind a `noexcept` factory returning `shared_ptr` or constructed directly.
 - **No manual context.** A first-party seam carries no `void *` context, no paired release callback, and no `@convention(c)` trampoline: `std::function` owns its captures and destroys them. That destruction can run arbitrary Swift deinitializers, so a replaced or cleared callable drops outside any lock the seam holds.
-- **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`RenderUploadSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
+- **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`AsyncRenderWakeSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
 - **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`NucleusLinuxDBusC.h`) need no guards.
 - **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
 

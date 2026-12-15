@@ -17,6 +17,5 @@ var frameworkModules = []Module{
 	{Name: "NucleusGraphics", Kind: Library, Public: true, Path: "frameworks/graphics/Sources/NucleusGraphics"},
 	{Name: "NucleusPresentation", Kind: Library, Public: true, Path: "frameworks/presentation/Sources/NucleusPresentation", Imports: Imports("NucleusGraphics", "NucleusWindowing")},
 	{Name: "NucleusRendering", Kind: Library, Public: true, Path: "frameworks/rendering/Sources/NucleusRendering", Imports: Imports("NucleusGraphics")},
-	{Name: "NucleusTransfer", Kind: Library, Public: true, Path: "frameworks/transfer/Sources/NucleusTransfer"},
 	{Name: "NucleusWindowing", Kind: Library, Public: true, Path: "frameworks/windowing/Sources/NucleusWindowing"},
 }

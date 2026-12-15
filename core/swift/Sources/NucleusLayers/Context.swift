@@ -1,15 +1,15 @@
-import NucleusComposition
+internal import NucleusComposition
 
-public struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
-    public var rawValue: UInt32
+package struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
+    package var rawValue: UInt32
 
-    public init(rawValue: UInt32) {
+    package init(rawValue: UInt32) {
         self.rawValue = rawValue
     }
 
-    public static let root = ContextID(rawValue: NucleusComposition.rootContextId)
-    public static let shellOverlay = ContextID(rawValue: NucleusComposition.shellOverlayContextId)
-    public static let compositor = ContextID(rawValue: 63)
+    package static let root = ContextID(rawValue: NucleusComposition.rootContextId)
+    package static let shellOverlay = ContextID(rawValue: NucleusComposition.shellOverlayContextId)
+    package static let compositor = ContextID(rawValue: 63)
 }
 
 /// Stack of mutation buffers used by ambient and explicit transactions.
@@ -72,10 +72,10 @@ package final class ActiveGroup: ~Sendable {
 }
 
 @MainActor
-public final class Context: ~Sendable {
-    public let id: ContextID
-    public var commitSink: any CommitSink
-    public let runtimeHost: LayerRuntimeHost
+package final class Context: ~Sendable {
+    package let id: ContextID
+    package var commitSink: any CommitSink
+    package let runtimeHost: LayerRuntimeHost
     private nonisolated let lifecycleHost: LifecycleHost
     private let releasesContextOnDeinit: Bool
     package var nextLayerOrdinal: UInt32
@@ -115,11 +115,11 @@ public final class Context: ~Sendable {
         self.activeGroup = nil
     }
 
-    public convenience init(id: ContextID, commitSink: any CommitSink) throws(LayerError) {
+    package convenience init(id: ContextID, commitSink: any CommitSink) throws(LayerError) {
         try self.init(id: id, commitSink: commitSink, releasesContextOnDeinit: false)
     }
 
-    public convenience init(commitSink: any CommitSink) throws(LayerError) {
+    package convenience init(commitSink: any CommitSink) throws(LayerError) {
         let allocator = commitSink.runtimeHost.operations.contextIDAllocator
         let contextID: UInt32
         do {
@@ -137,7 +137,7 @@ public final class Context: ~Sendable {
             releasesContextOnDeinit: true)
     }
 
-    public convenience init(contextID: UInt32, commitSink: any CommitSink) throws(LayerError) {
+    package convenience init(contextID: UInt32, commitSink: any CommitSink) throws(LayerError) {
         try self.init(id: ContextID(rawValue: contextID), commitSink: commitSink)
     }
 
@@ -147,7 +147,7 @@ public final class Context: ~Sendable {
         }
     }
 
-    public func makeLayer(_ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
+    package func makeLayer(_ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
         let layer = Layer(context: self, id: allocateLayerID(), descriptor: descriptor)
         layers[layer.id] = layer
         return layer
@@ -160,7 +160,8 @@ public final class Context: ~Sendable {
         return value
     }
 
-    public func makeLayer(id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
+    package func makeLayer(id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer
+    {
         precondition(
             layers[id] == nil,
             "duplicate layer identity \(id.rawValue) in context \(self.id.rawValue)")
@@ -173,7 +174,7 @@ public final class Context: ~Sendable {
         return layer
     }
 
-    public func importExistingLayer(id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor())
+    package func importExistingLayer(id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor())
         -> Layer
     {
         precondition(
@@ -188,11 +189,11 @@ public final class Context: ~Sendable {
         return layer
     }
 
-    public func modelState(for id: LayerID) -> LayerDescriptor? {
+    package func modelState(for id: LayerID) -> LayerDescriptor? {
         layers[id]?.descriptor
     }
 
-    public func transaction(_ body: (inout LayerTransaction) throws -> Void) throws {
+    package func transaction(_ body: (inout LayerTransaction) throws -> Void) throws {
         var transaction = LayerTransaction(context: self)
         try body(&transaction)
         try transaction.commit()

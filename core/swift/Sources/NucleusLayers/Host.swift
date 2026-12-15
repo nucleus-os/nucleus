@@ -1,5 +1,5 @@
-public import NucleusComposition
-public import NucleusGraphics
+package import NucleusComposition
+package import NucleusGraphics
 internal import NucleusSynchronization
 
 /// Runtime registry of the host-protocol references that NucleusLayers
@@ -13,14 +13,14 @@ internal import NucleusSynchronization
 /// NucleusLayers imports graphics and composition protocols but never `NucleusAppHostBundle` (the production
 /// assembly). The dep direction is core → protocols ← assembly.
 @MainActor
-public struct Host: Sendable {
-    public let imageRegistrar: any ImageRegistrar
-    public let paintContentRegistrar: any PaintContentRegistrar
+package struct Host: Sendable {
+    package let imageRegistrar: any ImageRegistrar
+    package let paintContentRegistrar: any PaintContentRegistrar
     package let runtimeEffectRegistrar: any RuntimeEffectRegistrar
     /// Binds client surfaces for layers to show.
-    public let clientSurfaceBinder: any ClientSurfaceBinder
-    public let contextIDAllocator: any ContextIDAllocator
-    public let implicitActionRegistrar: any ImplicitActionRegistrar
+    package let clientSurfaceBinder: any ClientSurfaceBinder
+    package let contextIDAllocator: any ContextIDAllocator
+    package let implicitActionRegistrar: any ImplicitActionRegistrar
 
     package init(
         imageRegistrar: any ImageRegistrar,
@@ -39,14 +39,14 @@ public struct Host: Sendable {
     }
 }
 
-public struct LifecycleHost: Sendable {
-    public let imageLifecycle: any ImageLifecycle
-    public let paintContentLifecycle: any PaintContentLifecycle
+package struct LifecycleHost: Sendable {
+    package let imageLifecycle: any ImageLifecycle
+    package let paintContentLifecycle: any PaintContentLifecycle
     package let runtimeEffectLifecycle: any RuntimeEffectLifecycle
-    public let snapshotLifecycle: any SnapshotLifecycle
+    package let snapshotLifecycle: any SnapshotLifecycle
     /// Keeps bound client surfaces while layer content names them.
-    public let clientSurfaceLifecycle: any ClientSurfaceLifecycle
-    public let contextIDAllocator: any ContextIDAllocator
+    package let clientSurfaceLifecycle: any ClientSurfaceLifecycle
+    package let contextIDAllocator: any ContextIDAllocator
 
     package init(
         imageLifecycle: any ImageLifecycle,
@@ -69,13 +69,13 @@ public struct LifecycleHost: Sendable {
 /// layers context. Lifecycle conformers are retained by resource values instead
 /// of being rediscovered from a mutable process registry during deinit.
 @MainActor
-public final class LayerRuntimeHost: ~Sendable {
-    public let operations: Host
-    public let presentationCompletions: PresentationCompletionRegistry
-    public nonisolated let lifecycle: LifecycleHost
-    public nonisolated let resourceLifetime: LayerResourceLifetime
+package final class LayerRuntimeHost: ~Sendable {
+    package let operations: Host
+    package let presentationCompletions: PresentationCompletionRegistry
+    package nonisolated let lifecycle: LifecycleHost
+    package nonisolated let resourceLifetime: LayerResourceLifetime
 
-    public init(
+    package init(
         operations: Host,
         lifecycle: LifecycleHost,
         presentationCompletions: PresentationCompletionRegistry =
@@ -88,10 +88,10 @@ public final class LayerRuntimeHost: ~Sendable {
     }
 }
 
-public final class LayerResourceLifetime: Sendable {
-    public let lifecycle: LifecycleHost
+package final class LayerResourceLifetime: Sendable {
+    package let lifecycle: LifecycleHost
 
-    public init(lifecycle: LifecycleHost) {
+    package init(lifecycle: LifecycleHost) {
         self.lifecycle = lifecycle
     }
 }
@@ -235,7 +235,7 @@ private final class InMemoryClientSurfaceLifecycle: ClientSurfaceLifecycle {
 
 @MainActor
 extension LayerRuntimeHost {
-    public static func inMemory() -> LayerRuntimeHost {
+    package static func inMemory() -> LayerRuntimeHost {
         let identities = InMemoryIdentityAllocator()
         let allocator = InMemoryContextIDAllocator(identities: identities)
         return LayerRuntimeHost(

@@ -1,24 +1,24 @@
-public import NucleusComposition
-public import NucleusGraphics
+internal import NucleusComposition
+internal import NucleusGraphics
 
-public struct LayerTransactionBatch: Sendable {
-    public var contextID: ContextID
-    public var transactionID: UInt64
-    public var groupID: UInt64
-    public var groupSequence: UInt32
-    public var revision: UInt32
-    public var completionToken: UInt64
-    public var created: [(LayerID, LayerDescriptor)]
-    public var inserted: [(layer: LayerID, parent: LayerID?, index: UInt32)]
-    public var removed: [LayerID]
-    public var detached: [LayerID]
-    public var propertyUpdates: [(layer: LayerID, properties: LayerPropertyUpdate)]
-    public var animationsAdded: [(layer: LayerID, animation: Animation)]
-    public var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)]
+package struct LayerTransactionBatch: Sendable {
+    package var contextID: ContextID
+    package var transactionID: UInt64
+    package var groupID: UInt64
+    package var groupSequence: UInt32
+    package var revision: UInt32
+    package var completionToken: UInt64
+    package var created: [(LayerID, LayerDescriptor)]
+    package var inserted: [(layer: LayerID, parent: LayerID?, index: UInt32)]
+    package var removed: [LayerID]
+    package var detached: [LayerID]
+    package var propertyUpdates: [(layer: LayerID, properties: LayerPropertyUpdate)]
+    package var animationsAdded: [(layer: LayerID, animation: Animation)]
+    package var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)]
 }
 
 @MainActor
-public protocol CommitSink: AnyObject {
+package protocol CommitSink: AnyObject {
     var resourceHostHandle: UInt64 { get }
     var runtimeHost: LayerRuntimeHost { get }
 
@@ -26,16 +26,16 @@ public protocol CommitSink: AnyObject {
 }
 
 @MainActor
-public final class InMemoryCommitSink: CommitSink, ~Sendable {
-    public private(set) var transactions: [LayerTransactionBatch] = []
-    public let resourceHostHandle: UInt64 = 0
-    public let runtimeHost: LayerRuntimeHost
+package final class InMemoryCommitSink: CommitSink, ~Sendable {
+    package private(set) var transactions: [LayerTransactionBatch] = []
+    package let resourceHostHandle: UInt64 = 0
+    package let runtimeHost: LayerRuntimeHost
 
-    public init(runtimeHost: LayerRuntimeHost = .inMemory()) {
+    package init(runtimeHost: LayerRuntimeHost = .inMemory()) {
         self.runtimeHost = runtimeHost
     }
 
-    public func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
+    package func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
         transactions.append(transaction)
         runtimeHost.presentationCompletions.resolve(
             rawToken: transaction.completionToken,
@@ -48,19 +48,19 @@ public final class InMemoryCommitSink: CommitSink, ~Sendable {
     }
 }
 
-public typealias Transaction = LayerTransaction
+package typealias Transaction = LayerTransaction
 
 @MainActor
-public struct LayerTransaction: ~Copyable, ~Sendable {
-    public let context: Context
-    public var transactionID: UInt64
-    public var groupID: UInt64
-    public var groupSequence: UInt32
-    public var completionToken: UInt64
+package struct LayerTransaction: ~Copyable, ~Sendable {
+    package let context: Context
+    package var transactionID: UInt64
+    package var groupID: UInt64
+    package var groupSequence: UInt32
+    package var completionToken: UInt64
     package var mutations: [LayerMutation]
     private var completed: Bool
 
-    public init(
+    package init(
         context: Context,
         transactionID: UInt64 = 0,
         groupID: UInt64 = 0,
@@ -89,13 +89,15 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         // single-consumption value drops the journal and is the abort path.
     }
 
-    public mutating func createLayer(_ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
+    package mutating func createLayer(_ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
         let layer = context.makeLayer(descriptor)
         mutations.append(.created(layer.id, descriptor))
         return layer
     }
 
-    public mutating func createLayer(id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor())
+    package mutating func createLayer(
+        id: LayerID, _ descriptor: LayerDescriptor = LayerDescriptor()
+    )
         -> Layer
     {
         let layer = context.makeLayer(id: id, descriptor)
@@ -103,12 +105,12 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         return layer
     }
 
-    public mutating func createExisting(_ layer: Layer) throws(LayerError) {
+    package mutating func createExisting(_ layer: Layer) throws(LayerError) {
         try requireSameContext(layer)
         mutations.append(.created(layer.id, layer.descriptor))
     }
 
-    public mutating func insert(
+    package mutating func insert(
         _ layer: Layer, into parent: Layer? = nil, at index: UInt32 = UInt32.max
     ) throws(LayerError) {
         try requireSameContext(layer)
@@ -119,7 +121,7 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         mutations.append(.inserted(layer: layer.id, parent: parent?.id, index: index))
     }
 
-    public mutating func setProperties(_ properties: LayerPropertyUpdate, for layer: Layer)
+    package mutating func setProperties(_ properties: LayerPropertyUpdate, for layer: Layer)
         throws(LayerError)
     {
         try requireSameContext(layer)
@@ -131,32 +133,32 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         mutations.append(.properties(layer: layer.id, committedProperties))
     }
 
-    public mutating func detach(_ layer: Layer) throws(LayerError) {
+    package mutating func detach(_ layer: Layer) throws(LayerError) {
         try requireSameContext(layer)
         layer.detach()
         mutations.append(.detached(layer.id))
     }
 
-    public mutating func remove(_ layer: Layer) throws(LayerError) {
+    package mutating func remove(_ layer: Layer) throws(LayerError) {
         try requireSameContext(layer)
         layer.detach()
         context.layers[layer.id] = nil
         mutations.append(.removed(layer.id))
     }
 
-    public mutating func add(_ animation: Animation, to layer: Layer) throws(LayerError) {
+    package mutating func add(_ animation: Animation, to layer: Layer) throws(LayerError) {
         try requireSameContext(layer)
         mutations.append(.animationAdded(layer: layer.id, animation))
     }
 
-    public mutating func removeAnimation(for keyPath: LayerAnimationKeyPath, from layer: Layer)
+    package mutating func removeAnimation(for keyPath: LayerAnimationKeyPath, from layer: Layer)
         throws(LayerError)
     {
         try requireSameContext(layer)
         mutations.append(.animationRemoved(layer: layer.id, keyPath))
     }
 
-    public mutating func setPaintCommands(
+    package mutating func setPaintCommands(
         _ commands: [PaintCommand],
         payload: [UInt8] = [],
         width: Float,
@@ -168,13 +170,13 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         try setContent(.paint(content), for: layer)
     }
 
-    public mutating func setContent(_ content: LayerContent, for layer: Layer) throws(LayerError) {
+    package mutating func setContent(_ content: LayerContent, for layer: Layer) throws(LayerError) {
         try requireSameContext(layer)
         let update = LayerPropertyUpdate(content: content)
         try setProperties(update, for: layer)
     }
 
-    public mutating func commit() throws(LayerError) {
+    package mutating func commit() throws(LayerError) {
         let batch = self.materializedBatch()
         _ = context.nextRevision()
         try context.submit(batch)
@@ -185,7 +187,7 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
     /// rolled back — corresponds to `CATransaction`, where calling `commit` /
     /// abandoning the transaction does not undo property writes already
     /// made on the layer model. Once you set `position`, it stays set.
-    public mutating func abort() {
+    package mutating func abort() {
         mutations.removeAll()
         completed = true
     }
@@ -215,7 +217,7 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
     /// as their event-model flush trigger; the ambient buffer never
     /// auto-commits on its own.
     @MainActor
-    public static func flushImplicit(in context: Context) throws(LayerError) {
+    package static func flushImplicit(in context: Context) throws(LayerError) {
         let drained = context.transactionStack.drainImplicit()
         if drained.isEmpty {
             return

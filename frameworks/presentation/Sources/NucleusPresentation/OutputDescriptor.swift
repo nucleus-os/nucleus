@@ -160,7 +160,3 @@ private func saturatedExtent(_ value: Double) -> UInt32 {
     if rounded >= Double(UInt32.max) { return .max }
     return UInt32(rounded)
 }
-
-public protocol OutputTopologyProvider: AnyObject, Sendable {
-    var outputs: [OutputDescriptor] { get }
-}
