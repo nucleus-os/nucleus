@@ -368,13 +368,22 @@ and resizes, VT focus recovery, output attachment, fullscreen kitty at
 variable refresh. A virtual session suite was also inspecting a recording.
 The original desktop resumed and no test login remained.
 
+At `a808fce9` run `20261215T003244.568Z-4099458966` passed all 57 GPU
+and DRM tests and 59 applicable virtual KMS tests. The session suite
+skipped ten physical cases and the Windows Graphite case.
+
 Keep VT retirement open. On pause, the atomic disable returned
 `EACCES` and the presenter retained the output. The display reattached
 and keyboard input resumed. During teardown the renderer logged two
 attempts to drain a pending flip. The kernel reported one NVIDIA DRM
 flip event timeout on head 0 at 00:30:56 UTC on December 15, about
-three seconds after the session stop request. The unit exited with
-status 143. The session log lacks a completed shutdown and DRM release.
+three seconds after the session stop request. The driver waited for the
+head's pending flip list to empty, then drained it on timeout. The kernel
+logged a warning 138 microseconds later in the flip callback at
+`nvidia-drm-crtc.h:371`, where the 620.73.04 driver found no queued
+flip. This is consistent with a late event. The journal does not identify
+which display commit produced it. The unit exited with status 143.
+The session log lacks a completed shutdown and DRM release.
 No NVIDIA Xid appeared during this boot through the check.
 
 Repeat the VT case on an exclusive seat with timestamps on submission,

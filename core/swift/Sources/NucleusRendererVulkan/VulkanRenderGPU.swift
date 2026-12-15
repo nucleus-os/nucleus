@@ -1,4 +1,3 @@
-package import NucleusRendering
 // The Vulkan render GPU: the device and its graphics queue, the Graphite context
 // over them, and every Vulkan resource the render core's client
 // surfaces need — imported DMA-BUF images and the acquire semaphores imported
@@ -7,6 +6,11 @@ package import NucleusRendering
 
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
+#if os(Linux)
+package import NucleusRendering
+#else
+internal import NucleusRendering
+#endif
 package import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import Vulkan
