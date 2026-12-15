@@ -1,8 +1,11 @@
-import { hardwareDevice, startGraphite, configure, complete } from "./gpu.js"
+import { hardwareDevice, startGraphite, beginDrawing, configure, complete } from "./gpu.js"
 import { SwiftRuntime } from "./runtime.mjs"
 
 let canvas = document.querySelector("canvas")
 const sample = canvas.dataset.sample ?? "orbit"
+const moving = sample === "pelagia"
+const drawing = moving ? { analytic: false, tileWidth: 1024 } : {}
+const frameLimit = moving ? 2 : 1
 const status = document.querySelector("aside")
 let stopped = false
 function fail(reason) {
@@ -48,7 +51,7 @@ async function start() {
                 .catch(failed.reject)
             return {}
         },
-    })
+    }, drawing)
     const app = await Promise.race([loading, failed.promise])
     const launched = Promise.withResolvers()
     globalThis.orbitDriver = {
@@ -78,25 +81,23 @@ async function start() {
     })
     let width, height
     const input = []
-    let pending = false,
+    let submittedFrames = 0,
+        publishedFrame = 0,
+        inFlight = 0,
+        animating = false,
+        pending = false,
         dirty = true
     function schedule() {
-        if (pending || stopped || document.hidden || !device) return
+        if (pending || stopped || document.hidden || !device || inFlight >= frameLimit) return
         pending = true
         ticket = requestAnimationFrame((time) => render(time).catch(fail))
     }
     async function render(time) {
-        if (stopped) return
-        if (document.hidden) {
-            pending = false
-            return
-        }
+        pending = false
+        if (stopped || document.hidden || !device) return
         const submitted = device
         if (dirty) {
-            if (!canvas.clientWidth || !canvas.clientHeight) {
-                pending = false
-                return
-            }
+            if (!canvas.clientWidth || !canvas.clientHeight) return
             dirty = false
             width = Math.max(320, canvas.clientWidth)
             height = canvas.clientHeight
@@ -125,12 +126,21 @@ async function start() {
             return
         }
         const stale = () => stopped || submitted !== device
+        // Each submission owns its queue fence. Allow one later animation frame
+        // without making the older fence wait for the entire context to idle.
+        const frame = ++submittedFrames
+        inFlight++
+        animating = moving && (selection & 1)
+        if (animating) schedule()
         try {
-            await complete(submitted, app, stale)
+            await complete(submitted, app, stale, () => frame < submittedFrames)
         } catch (error) {
             if (!stale()) throw error
         }
         if (stale()) return
+        inFlight--
+        if (frame <= publishedFrame) return
+        publishedFrame = frame
         if (probe && !canvas.dataset.generation)
             console.log(
                 "Orbit completion",
@@ -142,8 +152,7 @@ async function start() {
         canvas.dataset.selection = selection
         document.body.dataset.completed = sample
         status.hidden = true
-        pending = false
-        if (dirty || input.length || (sample === "pelagia" && (selection & 1))) schedule()
+        if (dirty || input.length || animating) schedule()
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
@@ -214,7 +223,9 @@ async function start() {
         device = next
         generation++
         app.preinitializedWebGPUDevice = next
-        if (!app._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite reconstruction failed")
+        inFlight = 0
+        animating = false
+        beginDrawing(app, drawing)
         const replacement = canvas.cloneNode(false)
         delete replacement.dataset.selection
         delete replacement.dataset.generation
@@ -228,7 +239,7 @@ async function start() {
         pending = false
         invalidate()
     }
-    if (probe === "orbit")
+    if (probe === "orbit" || probe === "pelagia")
         window.loseAfterSubmit = () => {
             testingLoss = true
             schedule()

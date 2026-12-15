@@ -170,6 +170,23 @@ async function capture() {
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
 }
+async function replaceDevice() {
+    const result = await send("Runtime.evaluate", {
+        awaitPromise: true,
+        expression: `(async () => {
+            const old = document.querySelector("canvas")
+            if (old.dataset.generation !== "1") return false
+            window.loseAfterSubmit()
+            for (let i = 0; i < 100; i++) {
+                await new Promise(resolve => setTimeout(resolve, 80))
+                if (!old.isConnected && document.querySelector("canvas").dataset.generation === "2")
+                    return true
+            }
+            return false
+        })()`,
+    })
+    if (!result.result.value) throw Error("Device replacement failed")
+}
 async function exercisePelagia(initial) {
     const gesture = async (x, y, u = x, v = y) => {
         const mouse = (type, x, y, buttons) =>
@@ -190,6 +207,12 @@ async function exercisePelagia(initial) {
     await gesture(1204, 743)
     const paused = await verify("pause", 0)
     if (paused !== (await verify("still", 0))) throw Error("Motion during pause")
+    await size(3840, 2160)
+    const tiled = await verify("tiled", 0)
+    await replaceDevice()
+    if (tiled !== (await verify("recovered", 0))) throw Error("Tiled recovery changed pixels")
+    await size(1340, 820)
+    if (paused !== (await verify("returned", 0))) throw Error("Resize changed paused scene")
     await gesture(702, 306, 390, 260)
     if (paused === (await verify("guide", 2))) throw Error("No movement after drag")
     await gesture(1266, 743)
@@ -349,21 +372,8 @@ async function exerciseOrbit(initial) {
     if (initial === (await shot("lagoon")) || (await state()) !== 1181)
         throw Error("palette action")
     if (!wayland) {
-        const result = await send("Runtime.evaluate", {
-            awaitPromise: true,
-            expression: `(async () => {
-                const old = document.querySelector("canvas")
-                if (old.dataset.generation !== "1") return false
-                window.loseAfterSubmit()
-                for (let i = 0; i < 100; i++) {
-                    await new Promise(resolve => setTimeout(resolve, 80))
-                    if (!old.isConnected && document.querySelector("canvas").dataset.generation === "2")
-                        return true
-                }
-                return false
-            })()`,
-        })
-        if (!result.result.value || (await state()) !== 1181)
+        await replaceDevice()
+        if ((await state()) !== 1181)
             throw Error("lost scene on device replacement")
         await shot("restored")
         if (!captures.get("restored").equals(captures.get("lagoon"))) {

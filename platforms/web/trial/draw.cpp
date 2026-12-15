@@ -37,6 +37,7 @@ static bool paint(SkSurface *, unsigned, int frame);
 #include "include/gpu/graphite/dawn/DawnBackendContext.h"
 #include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 #include "include/ports/SkFontMgr_data.h"
+#include <algorithm>
 #include <emscripten.h>
 #include <malloc.h>
 
@@ -147,6 +148,31 @@ static bool insert() {
     return context->insertRecording(info) == InsertStatus::kSuccess;
 }
 
+// Replay a single pointwise recording under disjoint device clips. Snap
+// between regions so Graphite can reuse smaller multisample attachments.
+static bool playRegions(SkSurface *surface, SkPictureRecorder &group) {
+    auto c = surface->getCanvas();
+    auto matrix = c->getLocalToDevice();
+    auto picture = group.finishRecordingAsPicture();
+    if (!picture || !picture->approximateOpCount())
+        return false;
+    if (!insert())
+        return false;
+    for (int y = 0; y < surface->height(); y += 1024) {
+        for (int x = 0; x < surface->width(); x += tileWidth) {
+            c->save();
+            c->resetMatrix();
+            c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, 1024));
+            c->setMatrix(matrix);
+            picture->playback(c);
+            c->restore();
+            if (!insert())
+                return false;
+        }
+    }
+    return true;
+}
+
 #ifdef SHOWCASE
 #include "Showcase.hpp"
 #endif
@@ -161,13 +187,25 @@ extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double 
         return -4;
     auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
     impl->surface = surface;
-    auto canvas = nucleus::skia::Surface(impl).getCanvas();
-    surface->getCanvas()->clear(0xff101014);
-    surface->getCanvas()->scale(surface->width() / width, surface->height() / height);
-    int result = paintUI(&canvas, surface->getCanvas(), width, height, time, action, x, y);
+    auto targetCanvas = surface->getCanvas();
+    targetCanvas->clear(0xff101014);
+    targetCanvas->scale(surface->width() / width, surface->height() / height);
+    // Only Pelagia opts in. A backdrop needs its full source neighborhood.
+    const bool tiled = tileWidth && std::max(surface->width(), surface->height()) > 2048;
+    SkPictureRecorder group;
+    int result;
+    {
+        // Borrow the canvas for this call only. Finish recording after the wrapper dies.
+        auto local = std::make_shared<nucleus::skia::Canvas::Impl>();
+        local->surface = impl;
+        local->canvas = tiled ? group.beginRecording(width, height) : targetCanvas;
+        auto canvas = nucleus::skia::Canvas(local);
+        result = paintUI(&canvas, local->canvas, width, height, time, action, x, y);
+    }
     if (result < 0)
         return result;
-    return insert() && context->submit() ? result : -5;
+    bool recorded = tiled ? playRegions(surface.get(), group) : insert();
+    return recorded && context->submit() ? result : -5;
 }
 #else
 extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
@@ -291,30 +329,9 @@ static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
 template <class F> static bool regions(SkSurface *surface, F drawGroup) {
 #ifdef __EMSCRIPTEN__
     if (tileWidth && surface->width() > 2048) {
-        auto c = surface->getCanvas();
-        auto matrix = c->getLocalToDevice();
-        // Prepare one local-space display list before splitting its coverage.
-        // Replay with each device clip so Graphite can bound its attachments.
         SkPictureRecorder group;
         drawGroup(group.beginRecording(128, 96));
-        auto picture = group.finishRecordingAsPicture();
-        if (!picture || !picture->approximateOpCount())
-            return false;
-        if (!insert())
-            return false;
-        for (int y = 0; y < surface->height(); y += 1024) {
-            for (int x = 0; x < surface->width(); x += tileWidth) {
-                c->save();
-                c->resetMatrix();
-                c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, 1024));
-                c->setMatrix(matrix);
-                picture->playback(c);
-                c->restore();
-                if (!insert())
-                    return false;
-            }
-        }
-        return true;
+        return playRegions(surface, group);
     }
 #endif
     drawGroup(surface->getCanvas());

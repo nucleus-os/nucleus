@@ -296,8 +296,51 @@ Drag to steer the lead jellyfish. Tap the water to release bubbles.
 Use the circular controls to freeze the scene and cycle its light.
 The `probe-pelagia` virtual display check locates the bell before and
 after a paused drag, requires identical idle captures and checks motion,
-palette changes and narrow layout. Rebuild with `pelagia-paint` then
-`pelagia-link` after changing the view.
+palette changes and narrow layout. Require identical 4K captures across
+device replacement and the original paused pixels on return to 1340 × 820.
+Rebuild with `pelagia-paint` then `pelagia-link` after changing the view.
+
+### Pelagia frame pacing
+
+Use multisampling for this moving path workload. The analytic path
+spent CPU samples in Skia mask rasterization and upload preparation.
+At 1920 × 1080 it copied 22.1 million R8 texels per frame from buffers
+to textures and averaged 47.79 ms between frame starts. Changing only
+the Graphite mode reduced those copies to 16,272 texels per frame and
+the interval to 16.67 ms. At 4K the analytic interval was 139.83 ms.
+
+Above 2048 pixels on either axis, record the scene once and replay it
+under disjoint 1024 × 1024 device clips. Preserve the logical transform
+and submit once. Only Pelagia opts in among the interactive scenes.
+Keep up to two frames outstanding. Retire each submission asynchronously
+and poll Graphite without waiting for newer submissions to finish.
+Recreate the same configuration on device loss.
+
+Installed Chrome 159.0.8154.58 on the RTX 4090 with forced Vulkan and a
+60 Hz virtual display produced these 3840 × 2160 samples. Desktop apps
+shared the GPU. Times are mean milliseconds. The last column reports
+Graphite context budgeted bytes in decimal MB after resize.
+
+| Multisampled path | Intervals | Frame interval | Acquire through submit | Queue wait | Context MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full size, serialized | 90 | 32.97 | 2.67 | 23.48 | 402.66 |
+| Tiled, serialized | 163 | 18.61 | 4.80 | 13.25 | 188.82 |
+| Tiled, two outstanding | 185 | 16.67 | 4.49 | 9.46 | 188.82 |
+
+For diagnosis, sample frame starts before current texture acquisition,
+submission on return from `_uiFrame` and completion at the queue promise.
+Run 1340 × 820, 1080p and 4K at scale one, dropping six frames per
+extent. Count multisample texture creations and R8 buffer copies. The
+full-size run created 97 depth attachments at 4096 × 3072. The tiled
+run reused 1024 × 1024 and 1024 × 128 attachments. These short samples
+measure submission pacing. Queue wait includes browser work and the
+results do not establish Wayland presentation rate or total GPU memory.
+
+With frame time fixed at zero, 366 of 8,294,400 captured pixels differed
+between tiled and full-size multisampling. The peak channel change was
+37. Three pixels differed within one pixel of internal tile boundaries.
+Recheck coverage and pacing on Skia changes. Reopen tiling if playback
+dominates preparation or the scene gains a neighborhood effect.
 
 ## Orbit Studio
 
