@@ -562,6 +562,81 @@ is scoped to its presentation opportunity. Demonstrate redraw with no
 preservation, stale completion rejection and bounded resources. Separate
 pixel correctness, queue progress and observed display behavior.
 
+## Field Notes
+
+Compile the [external client](../../../integration-tests/web-application/FieldNotes.swift)
+unchanged with only `import Nucleus`. Its `App.main()` selects the
+platform host. The [browser assembly](../../../platforms/web/trial/OrbitApp.swift)
+installs the executor and host first. The first scene occupies one owned
+document region. Reject a second scene. A canvas replacement retains the
+scene, semantic elements and image source. Release device textures before
+retiring Graphite. Terminal detach disconnects the scene and input listeners.
+
+Run `collider build framework.FieldNotes.release.linux-x86_64` on Linux
+and `collider build framework.FieldNotes.release.macos-arm64` on macOS.
+The Linux virtual compositor check is
+`collider test gpu-drm.linux-x86_64 --filter gpuDRM_fieldNotesPresentsItsCover`.
+Select the qualified DRM node. Check the orange sun at 1.5× and a clean
+exit. Native compilation alone does not establish runtime parity.
+
+Follow the [browser recipe](browser-graphite-trial.md#replay-on-linux).
+Install Ubuntu's `fonts-dejavu-core` for the digest-checked fallback.
+The grouped suite includes `notes-paint`, `notes-link` and `probe-notes`.
+To serve the verified snapshot, run the following from `collider/` and
+open [Field Notes](http://localhost:8792/).
+
+```sh
+WEB_TRIAL=notes collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+The Chromium probe uses an isolated X display and the hardware adapter.
+It checks a single accessible textbox and add button, pointer focus,
+IME cancellation and commit, combining marks and a surrogate pair,
+UTF-16 caret position, undo and redo, click and keyboard submission,
+wheel movement, touch cancellation, narrow layout, device replacement
+and a cancellable thumbnail request. Compare the 108 × 54 image region
+before and after replacement, and check the sun disappears on cancellation
+and returns on reload. The fixture uses a bounded PNG decoder and uploads
+once per live handle and device. The [document adapter](../../../platforms/web/trial/document.js)
+uses the real input as its accessible editor. The Swift semantic tree
+owns identity and actions. Keep secure fields out of this limited projection.
+
+On wasm32 the old caret query compiled to an unconditional trap because
+`Int(UInt32.max)` overflows. Clamping directly to UInt32 restored text
+editing. Roboto alone lacked Arabic and supplementary glyphs. Embedded
+DejaVu Sans rendered the mixed Arabic and numeric row and the moon glyph.
+The original wave emoji remains outside this font set. Test late fonts,
+relayout, selection direction, mobile keyboards, secure input, virtual
+children and real assistive technology before claiming equivalence.
+The current fixture keeps notes in memory and does not qualify persistent
+storage, permission denial, remote operations or multiple regions.
+
+## Chromium Find
+
+Run `probe-find` through the same opt-in Web trial with XTest and libpng
+development headers. The [fixture](../../../platforms/web/trial/find.html)
+runs on loopback in Xvfb with a disposable installed Chrome profile using
+default graphics settings. The [driver](../../../platforms/web/trial/find.c)
+uses Ctrl+F, Return, Shift+Return and Escape. Inspect the browser bar and
+page in the PNGs under `.nucleus/web-trial/probe-find`. Compare the DOM
+focus, scroll and selection log. An exit code alone cannot qualify the bar.
+
+| Chrome 159.0.8154.58 on Linux | Matches | Reveal | Canvas highlight |
+| --- | ---: | --- | --- |
+| Canvas only | 0 | None | None |
+| Mounted semantic text | 4 | Scrolled the DOM section 315 px | None |
+| Reading order including unmounted text | 5 | Scrolled to 320 px without mounting the missing paragraph | None |
+
+Both projections found the split styled match and the independent root.
+Neither exposed the synthetic secure sentinel. Forward traversal wrapped
+and reverse traversal returned to the previous match. After resize, edit
+and removal the displayed totals stayed at four and five in these
+captures. While Find owned focus, page selection was empty. Escape
+returned focus to the section with the match selected, or to the original
+button on canvas alone. Keep the browser shortcut and implement separate
+application search for reliable reveal and highlights. Reopen this decision
+if supported APIs expose a live active range or canvas highlighting.
+
 ## Application and delivery
 
 Use an identical source digest with only `import Nucleus`. Compare logical

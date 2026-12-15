@@ -82,8 +82,12 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
 			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs")
 		}
-		args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+app+".mjs", app+".mjs",
-			"--ro-bind", d+app+".wasm", app+".wasm", "--bind", capture, "/capture")
+		args = append(args, "--ro-bind", node, "/node", "--bind", capture, "/capture")
+		if stage == "probe-find" {
+			args = append(args, "--ro-bind", d+"/find-bar", "/find-bar")
+		} else {
+			args = append(args, "--ro-bind", d+app+".mjs", app+".mjs", "--ro-bind", d+app+".wasm", app+".wasm")
+		}
 		if stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 		}
@@ -116,7 +120,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		must(cmd.Run())
-		if stage == "probe-wayland-adapter" {
+		if stage == "probe-find" || stage == "probe-wayland-adapter" {
 			return
 		}
 		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)

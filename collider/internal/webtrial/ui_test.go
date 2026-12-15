@@ -45,6 +45,12 @@ func trialFont(t *testing.T, text, out, font string) {
 	registry = replaceOnce(t, registry, `return SkFontMgr_New_FontConfig(
       FcConfigReference(FcConfigGetCurrent()),
       SkFontScanner_Make_FreeType());`, `auto data = SkData::MakeFromFileName("`+font+`");
+  #ifdef __EMSCRIPTEN__
+  if (auto fallback = SkData::MakeFromFileName("/fallback.ttf")) {
+    sk_sp<SkData> fonts[] = {data, fallback};
+    return SkFontMgr_New_Custom_Data(fonts);
+  }
+  #endif
   return SkFontMgr_New_Custom_Data({&data, 1});`)
 	if err := os.WriteFile(out+"/TextRegistry.cpp", []byte(registry), 0644); err != nil {
 		t.Fatal(err)

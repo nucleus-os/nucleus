@@ -82,6 +82,9 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
+	case "probe-find":
+		run(d, "/usr/bin/clang-21", src+"/find.c", "-o", "find-bar", "-lX11", "-lXtst", "-lpng")
+		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "port":
 		run(d+"/emdawnwebgpu_pkg", "patch", "--batch", "--fuzz=0", "-p1", "-i", src+"/device-loss.patch")
 	case "webgpu-sdk":

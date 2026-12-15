@@ -18,6 +18,7 @@ private final class Notebook: View {
     private var notes: [Label] = []
     private let count = Label()
     private let cover = ImageView()
+    private let toggle = Button(title: "Hide cover")
     private var pulse: FrameRequest?
 
     override init() {
@@ -36,15 +37,25 @@ private final class Notebook: View {
         count.fontSize = 14
         count.textColor = section.textColor
         scroll.documentView = paper
-        for item: View in [section, heading, field, add, count, scroll, cover] { addSubview(item) }
+        for item: View in [section, heading, cover, field, add, count, toggle, scroll] {
+            addSubview(item)
+        }
+        let image = cover.source
+        toggle.onPress { [weak self] _ in
+            guard let self else { return }
+            // Clearing the source cancels this view's in-flight image request.
+            cover.source = cover.source == nil ? image : nil
+            toggle.title = cover.source == nil ? "Show cover" : "Hide cover"
+            cover.accessibilityLabel = cover.source == nil ? nil : "Sunset above the coastal shelf"
+        }
         add.onPress { [weak self] _ in self?.submit() }
         field.onSubmit = { [weak self] _ in self?.submit() }
         for text in [
-            "Low tide    ·    06:12", "Anemones in the shallows", "Café de la mer",
+            "Low tide    ·    06:12", "شاطئ البحر    ·    08:15", "Café de la mer",
             "A small octopus under the shelf", "Kelp forest    ·    12 m",
             "Pacific sand dollars", "Rock pools after the rain", "Sea stars on basalt",
             "Marea baja    ·    18:24", "Cormorants returning", "Last light on the reef",
-            "Bioluminescence    ·    22:10",
+            "Bioluminescence    ·    22:10    🌘",
         ].reversed() { prepend(text) }
     }
 
@@ -71,7 +82,7 @@ private final class Notebook: View {
     private func prepend(_ text: String) {
         let label = uiContext.construct { Label(text) }
         label.fontSize = 18
-        paper.addSubview(label)
+        paper.insertSubview(label, at: 0)
         notes.insert(label, at: 0)
         count.text = "\(notes.count) observations"
         setNeedsLayout()
@@ -85,11 +96,12 @@ private final class Notebook: View {
         cover.frame = Rect(x: left + width - 108, y: 65, width: 108, height: 54)
         field.frame = Rect(x: left, y: 144, width: width - 120, height: 44)
         add.frame = Rect(x: left + width - 108, y: 144, width: 108, height: 44)
-        count.frame = Rect(x: left, y: 210, width: width, height: 22)
+        count.frame = Rect(x: left, y: 210, width: width - 120, height: 22)
+        toggle.frame = Rect(x: left + width - 108, y: 202, width: 108, height: 36)
         scroll.frame = Rect(x: left, y: 246, width: width, height: max(1, bounds.size.height - 270))
         paper.frame = Rect(x: 0, y: 0, width: width, height: Double(notes.count) * 60)
         for (index, note) in notes.enumerated() {
-            note.frame = Rect(x: 0, y: Double(index) * 60, width: width, height: 56)
+            note.frame = Rect(x: 0, y: Double(index) * 60, width: width - 16, height: 56)
         }
     }
 }

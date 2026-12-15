@@ -77,6 +77,12 @@ func checkNotes(t *testing.T, dir string) {
 	if sun.R < 220 || sun.G < 140 || sun.B > 165 {
 		t.Fatalf("missing sunset thumbnail: %v", sun)
 	}
+	if frame("touch-cancel").At(329, 86) != mobile.At(329, 86) {
+		t.Fatal("cancelled touch toggled cover")
+	}
+	if frame("cancelled").At(329, 86) == mobile.At(329, 86) || frame("reloaded").At(329, 86) != mobile.At(329, 86) {
+		t.Fatal("cover cancellation or reloading failed")
+	}
 	added, scrolled := frame("added"), frame("scroll")
 	changed := 0
 	for y := 246; y < 790; y++ {

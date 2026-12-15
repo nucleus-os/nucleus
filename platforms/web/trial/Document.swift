@@ -54,6 +54,17 @@ enum WebDocument {
                 _ = document.syncEditor!(id, node.value ?? "", 0, 0)
             }
         }
+        if !update.inserted.isEmpty || !update.removed.isEmpty {
+            let snapshot = scene.accessibilityTree.snapshot
+            var order: [String] = []
+            func visit(_ id: AccessibilityID) {
+                guard let node = snapshot.nodes[id] else { return }
+                order.append(id.pathComponent)
+                for child in node.childIDs { visit(child) }
+            }
+            for root in snapshot.rootIDs { visit(root) }
+            _ = document.order!(order.joined(separator: " "))
+        }
         if let field = scene.windows.first?.textInputContext.activeClient as? TextField,
             !field.isSecure, !field.hasMarkedText
         {
@@ -87,6 +98,27 @@ public func webEvent() {
             timestampNanoseconds: UInt64(event.time.number! * 1_000_000),
             keyCode: WebDocument.position(event.code.string ?? ""))
         event.handled = .boolean(scene.dispatchEvent(key) != .notHandled)
+        return
+    }
+    if kind.hasPrefix("pointer") {
+        let touch = event.tool.string == "touch"
+        let pressed = event.pressed.boolean == true
+        let type: EventType
+        switch kind {
+        case "pointerdown": type = touch ? .touchDown : .pointerDown
+        case "pointermove": type = touch ? .touchMoved : (pressed ? .pointerDragged : .pointerMoved)
+        case "pointerup": type = touch ? .touchUp : .pointerUp
+        case "pointercancel": type = touch ? .touchCancelled : .pointerCancelled
+        default: return
+        }
+        scene.receiveInput(
+            Event(
+                type: type, location: Point(x: event.x.number!, y: event.y.number!),
+                timestampNanoseconds: UInt64(event.time.number! * 1_000_000),
+                sequenceID: touch ? .init(rawValue: UInt64(event.id.number!)) : .primaryPointer,
+                activeButtons: pressed ? .left : [], pressure: event.pressure.number!,
+                pointerTool: touch ? .finger : (event.tool.string == "pen" ? .stylus : .mouse),
+                clickCount: 1))
         return
     }
     if kind == "wheel" {

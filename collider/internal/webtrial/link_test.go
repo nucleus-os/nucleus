@@ -1,6 +1,9 @@
 package webtrial
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +49,15 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 			} else {
 				exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
 				if stage == "notes-link" {
+					// Pin Ubuntu's packaged font, independent of user Fontconfig overrides.
+					const fallback = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+					data, err := os.ReadFile(fallback)
+					must(err)
+					sum := sha256.Sum256(data)
+					if hex.EncodeToString(sum[:]) != "9c3dac8639c6f7bf623fe78ef941a8cc47d5147d27a2427b55635ad48ce442b3" {
+						t.Fatal("unexpected fonts-dejavu-core input")
+					}
+					flags = append(flags, "--embed-file", fallback+"@/fallback.ttf")
 					exports += ",_webEvent,_releaseWebImages"
 					output = "notes.mjs"
 					paint = "browser/NotesHost.o"

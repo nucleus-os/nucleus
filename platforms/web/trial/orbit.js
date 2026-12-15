@@ -196,11 +196,11 @@ async function start() {
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
-        if (documentHost) listen("wheel", (event) => {
-            if (event.ctrlKey) return
-            event.preventDefault()
-            documentHost.wheel(event, event.offsetX, event.offsetY)
-        })
+        if (documentHost) {
+            documentHost.attach(canvas, listeners.signal)
+            resize.observe(canvas)
+            return
+        }
         for (const [type, action] of Object.entries({
             pointerdown: 1,
             pointerup: 2,
@@ -235,7 +235,7 @@ async function start() {
             "Home",
             "End",
         ]
-        if (!documentHost) for (const type of ["keydown", "keyup"]) {
+        for (const type of ["keydown", "keyup"]) {
             listen(type, (event) => {
                 const index = keys.indexOf(event.code)
                 if (index < 0 || event.ctrlKey || event.altKey || event.metaKey) return

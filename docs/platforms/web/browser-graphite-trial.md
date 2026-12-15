@@ -315,6 +315,45 @@ rejection. This reproduces the failure path seen after leaving Pelagia
 open. The original texture properties were unavailable. Capture the
 warning and any device loss or WebGPU errors if it recurs.
 
+### Pelagia allocation lifetime
+
+Run `probe-endurance-pelagia` separately on the virtual display. Compare
+live allocations at the same extent after warmup, including four tab
+background, freeze, resume and resize cycles. Replace the device and
+require continued animation. Check both queue depth and frame progress.
+The shorter `probe-pelagia` checks live growth over 180 completed submissions
+against 16 MiB, allowing temporary staging with two frames outstanding.
+Here the counter tracks completed submissions, not physical scanout.
+
+On Chrome 159.0.8154.58 with the RTX 4090, the original run rose from
+134,184,000 live bytes at frame 648 to 374,856,016 at frame 1,858.
+Graphite reported a stable 50,405,804 context bytes. Seven registered
+paint handles stayed live. Tracking one frame's allocations through
+38 later frames found 167,423 bytes from SkPath construction and 18,020
+from linear gradient creation alone. The observed growth can exhaust
+Wasm memory. The earlier rejected canvas texture had no allocation
+trace, so its cause remains unconfirmed.
+
+The Swift snapshot imported the bridge values as pairs of plain
+pointers. Even unoptimized IR omitted their destructors. In Swift's
+`lib/ClangImporter/ImportDecl.cpp`, `setIsCxxNonTrivial` follows
+`!canPassInRegisters()`. Emscripten libc++ ABI v2 marks
+`shared_ptr` with `trivial_abi`. A minimal upstream reproducer should
+return a class containing one shared pointer from C++, drop it in Swift
+and observe destruction using a weak reference. Test copy lifetime too.
+The [bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/include/NucleusSkiaGraphite/Graphite.hpp)
+now explicitly declares destruction and defaults copy and move operations.
+The release object references `__release_weak` and the sampled frame
+retained no traced allocations after the change. Reconsider the explicit
+destructor only when both ownership and the endurance check pass without it.
+
+The repaired run completed 11,502 submissions with a 21,364,736-byte
+linear heap at every checkpoint. Live allocations were 5,818,656 bytes
+after warmup and 6,545,080 at the final checkpoint. The 1080p resize
+raised Graphite's reported context bytes to 151,069,100. Device replacement
+returned them to 50,405,804 at 1340 × 820. These observations bound this
+run only. They exclude browser process memory and physical GPU allocations.
+
 ### Pelagia frame pacing
 
 Use multisampling for this moving path workload. The analytic path

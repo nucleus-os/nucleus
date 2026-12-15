@@ -21,6 +21,40 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct LinuxHostPresentationTests {
+    /// The external Web application must also paint its decoded cover through
+    /// the ordinary Linux application host, with no instrumentation in the app.
+    @Test func gpuDRM_fieldNotesPresentsItsCover() throws {
+        let app = try LaunchedApp(test: self, executable: "FieldNotes")
+        var lastPixel: [UInt8] = []
+        var nextSample: UInt64 = 0
+        var found = false
+        app.run(until: { found }) {
+            app.serve()
+            let now = monotonicNanoseconds()
+            guard now >= nextSample,
+                let window = app.fixture.desktop.server.windows.windows.first(where: {
+                    $0.title == "Field Notes"
+                })
+            else { return }
+            nextSample = now + 100_000_000
+            let rect = window.contentRect(forFrameRect: window.frame)
+            guard let capture = app.fixture.capture(outputID: 7) else { return }
+            let width = Double(rect.width)
+            let page = max(260, min(720, width - 48))
+            let x = Int(((Double(rect.x) + (width + page) / 2 - 37) * 1.5).rounded())
+            let y = Int(((Double(rect.y) + 86) * 1.5).rounded())
+            guard x >= 0, x < capture.width, y >= 0, y < capture.height else { return }
+            let offset = (y * capture.width + x) * 4
+            lastPixel = Array(capture.pixels[offset..<(offset + 4)])
+            found = lastPixel[2] > 220 && lastPixel[1] > 140 && lastPixel[0] < 165
+        }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        #expect(found, "Missing sunset thumbnail, BGRA \(lastPixel)\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     /// The window client presents only through a GPU whose DRM node the
     /// compositor names as its dma-buf main device, so this runs on the
     /// provisioned render node.

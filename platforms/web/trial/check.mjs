@@ -1,11 +1,14 @@
 // Run inside the trial's isolated GPU namespace. Use its loopback and a disposable profile.
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
 const app = ["land", "orbit", "pelagia", "notes"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
 const script = ["orbit", "pelagia", "notes"].includes(app) ? "orbit" : "host"
 const files = {
+    "/canvas": ["/trial/find.html", "text/html"],
+    "/semantic": ["/trial/find.html", "text/html"],
+    "/reading": ["/trial/find.html", "text/html"],
     ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
@@ -28,7 +31,7 @@ const pacing = mode.endsWith("-pace-pelagia")
 const endurance = mode === "probe-endurance-pelagia"
 const traced = Promise.withResolvers()
 const wayland = mode.startsWith("probe-wayland-")
-const normal = wayland || mode === "view" || mode === "probe-default"
+const normal = wayland || mode === "view" || mode === "probe-default" || mode === "probe-find"
 const probe = ["probe-default", "probe-headless"].includes(mode)
     ? "clear"
     : mode.split(wayland ? "probe-wayland-" : "probe-")[1]?.replace(/^(pace|endurance)-/, "")
@@ -135,6 +138,13 @@ try {
         console.log("starting", probe, (await send("Browser.getVersion")).product)
         if (!wayland) await send("Page.bringToFront")
     }
+    if (probe === "find") await exerciseFind()
+    else await openApp()
+} finally {
+    chrome.kill()
+    server.close()
+}
+async function openApp() {
     await size(1340, 820)
     const hash = pacing ? "#pace-pelagia" : probe ? "#" + probe : ""
     await send("Page.navigate", { url: "http://127.0.0.1:8787/" + hash })
@@ -156,9 +166,44 @@ try {
     }
     if (probe !== "adapter") await capture()
     else console.log("Adapter and device ready")
-} finally {
-    chrome.kill()
-    server.close()
+}
+async function exerciseFind() {
+    const bar = (key) => execFileSync("/find-bar", [key], { maxBuffer: 8 * 1024 * 1024 })
+    for (const variant of ["canvas", "semantic", "reading"]) {
+        await send("Page.navigate", { url: "http://127.0.0.1:8787/" + variant + "#" + variant })
+        await wait(500)
+        const capture = async (step) => {
+            await wait(450)
+            const image = bar("capture")
+            writeFileSync("/capture/" + variant + "-" + step + ".png", image)
+            const { result } = await send("Runtime.evaluate", {
+                expression: `JSON.stringify([document.activeElement.tagName, document.hasFocus(),
+                    document.querySelector("section").scrollTop, getSelection().toString()])`,
+            })
+            console.log("Find", variant, step, result.value)
+        }
+        bar("search")
+        await capture(0)
+        if (variant !== "canvas") {
+            for (let step = 1; step <= 5; step++) {
+                bar("next")
+                await capture(step)
+            }
+            bar("previous")
+            await capture("reverse")
+            for (const [step, expression] of [
+                ["resize", 'document.querySelector("section").style.height = "210px"'],
+                ["edit", 'document.querySelector("section div").textContent = "Edited"'],
+                ["remove", 'document.querySelectorAll("section")[1].remove()'],
+            ]) {
+                await send("Runtime.evaluate", { expression })
+                bar("next")
+                await capture(step)
+            }
+        }
+        bar("escape")
+        await capture("dismiss")
+    }
 }
 async function capture() {
     const initial = await shot("studio")
@@ -213,7 +258,7 @@ async function exerciseNotes() {
     await send("Input.imeSetComposition", { text: "ab", selectionStart: 2, selectionEnd: 2 })
     await send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 })
     if ((await state()).text !== "") throw Error("Composition cancellation")
-    const text = "Café 🌊 e\u0301"
+    const text = "Café 🌕 e\u0301"
     await send("Input.imeSetComposition", { text: "Cafe", selectionStart: 4, selectionEnd: 4 })
     await send("Input.insertText", { text })
     const edit = await state()
@@ -245,6 +290,28 @@ async function exerciseNotes() {
     if (!narrow.labels.includes("Second entry") || !narrow.labels.includes("14 observations"))
         throw Error("Narrow layout submission")
     await shot("mobile")
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true })
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 306, y: 217 }] })
+    await send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] })
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false })
+    await shot("touch-cancel")
+    const toggle = async (count) => {
+        const { result } = await send("Runtime.evaluate", {
+            expression: `(() => {
+                const button = [...document.querySelectorAll("main button")].find(
+                    b => b.textContent.includes("cover"))
+                for (let i = 0; i < ${count}; ++i) button.click()
+                return true
+            })()`,
+        })
+        if (!result.value) throw Error("Missing accessible cover action")
+    }
+    // Hide, request and cancel again before the next frame can publish.
+    await toggle(3)
+    await shot("cancelled")
+    await toggle(1)
+    await shot("reloaded")
+    await state()
     console.log("Field Notes editing, accessibility, scrolling and recovery passed")
 }
 async function exerciseLifetime() {

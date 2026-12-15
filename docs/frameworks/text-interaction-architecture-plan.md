@@ -1,7 +1,9 @@
 # Text interaction architecture plan
 
-Status: deferred. Start with the Chromium Find experiment in Phase 1.
-It can run independently of [Web Phase 4](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing).
+Status: active. Phase 1 is in progress. The
+[Chromium Find experiment](../platforms/web/web-platform-qualification.md#chromium-find)
+qualified discovery separately from reveal and highlighting. Logical
+range and geometry checks remain open.
 
 ## Invariant
 

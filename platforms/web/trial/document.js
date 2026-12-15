@@ -82,7 +82,7 @@ export function bindDocument(app, root, schedule) {
             nodes.delete(id)
         },
         project(id, role, name, focused, enabled, secure, x, y, width, height) {
-            const tag = { textField: "input", staticText: "span", button: "button" }[role]
+            const tag = { textField: "input", staticText: "span", button: "button", image: "div" }[role]
             if (!tag || secure) return this.removeNode(id)
             if (!nodes.has(id)) {
                 const node = document.createElement(tag)
@@ -93,7 +93,11 @@ export function bindDocument(app, root, schedule) {
                 nodes.set(id, { node, sync })
             }
             const { node } = nodes.get(id)
-            if (tag === "input") node.setAttribute("aria-label", name)
+            if (tag === "div") {
+                node.setAttribute("role", "img")
+                node.setAttribute("aria-label", name)
+                node.hidden = !name
+            } else if (tag === "input") node.setAttribute("aria-label", name)
             else if (node.textContent !== name) node.textContent = name
             if (tag !== "span") node.disabled = !enabled
             Object.assign(node.style, {
@@ -102,6 +106,15 @@ export function bindDocument(app, root, schedule) {
             if (focused && document.activeElement !== node) {
                 projecting = true
                 try { node.focus({ preventScroll: true }) } finally { projecting = false }
+            }
+        },
+        order(ids) {
+            let before = root.firstChild
+            for (const id of ids.split(" ")) {
+                const item = nodes.get(id)
+                if (!item) continue
+                if (item.node !== before) root.moveBefore(item.node, before)
+                before = item.node.nextSibling
             }
         },
         syncEditor(id, text, start, end) {
@@ -128,12 +141,47 @@ export function bindDocument(app, root, schedule) {
         }, options)
     }
     return {
-        wheel(event, x, y) {
-            const page = event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            dispatch("wheel", "", {
-                time: event.timeStamp, lines: event.deltaMode === WheelEvent.DOM_DELTA_LINE,
-                x, y, dx: event.deltaX * (page ? innerWidth : 1), dy: event.deltaY * (page ? innerHeight : 1),
-            })
+        attach(canvas, signal) {
+            const active = new Map()
+            const position = (event) => {
+                const rect = canvas.getBoundingClientRect()
+                return {
+                    x: (event.clientX - rect.left) * Math.max(320, rect.width) / rect.width,
+                    y: event.clientY - rect.top, time: event.timeStamp,
+                }
+            }
+            canvas.addEventListener("wheel", (event) => {
+                if (event.ctrlKey) return
+                event.preventDefault()
+                const page = event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+                dispatch("wheel", "", {
+                    ...position(event), lines: event.deltaMode === WheelEvent.DOM_DELTA_LINE,
+                    dx: event.deltaX * (page ? canvas.clientWidth : 1),
+                    dy: event.deltaY * (page ? canvas.clientHeight : 1),
+                })
+            }, { signal, passive: false })
+            for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "lostpointercapture"]) {
+                canvas.addEventListener(type, (event) => {
+                    const id = event.pointerId
+                    if (type === "pointerdown") {
+                        if (event.button !== 0) return
+                        event.preventDefault()
+                        canvas.setPointerCapture(id)
+                    } else if (type !== "pointermove" && !active.has(id)) return
+                    const sample = {
+                        ...position(event), id, tool: event.pointerType,
+                        pressed: Boolean(event.buttons & 1), pressure: event.pressure,
+                    }
+                    if (type === "pointerdown" || (type === "pointermove" && active.has(id)))
+                        active.set(id, sample)
+                    else active.delete(id)
+                    dispatch(type === "lostpointercapture" ? "pointercancel" : type, "", sample)
+                }, { signal })
+            }
+            signal.addEventListener("abort", () => {
+                for (const sample of active.values()) dispatch("pointercancel", "", sample)
+                active.clear()
+            }, { once: true })
         },
         detach() {
             scope.abort()

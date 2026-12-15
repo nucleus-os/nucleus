@@ -177,8 +177,8 @@ owning contracts change. Keep the native desktop sequence above.
 ### Text interaction
 
 The [text interaction plan](frameworks/text-interaction-architecture-plan.md)
-is deferred until its Chromium Find experiment starts. Run that experiment
-independently of Web Phase 4. Carry its results into Web Phase 5 and
+is in Phase 1. Carry the [Chromium Find results](platforms/web/web-platform-qualification.md#chromium-find)
+into Web Phase 5 and
 qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
