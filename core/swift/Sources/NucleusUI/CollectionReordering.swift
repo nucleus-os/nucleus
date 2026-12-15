@@ -53,7 +53,7 @@ package struct CollectionReorderPayload: Equatable {
 }
 
 @MainActor
-package final class CollectionInsertionPreview: View {
+final class CollectionInsertionPreview: View {
     override init() {
         super.init()
         isAccessibilityElement = false
@@ -61,7 +61,7 @@ package final class CollectionInsertionPreview: View {
         isHidden = true
     }
 
-    package override func draw(in context: GraphicsContext) {
+    override func draw(in context: GraphicsContext) {
         context.fillColor = resolve(.role(.primary))
         context.fill(bounds)
     }

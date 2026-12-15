@@ -273,6 +273,23 @@ compressed baseline separately and requires a diagnostic naming the
 function. Recording the change must pass. The catalog independence
 fixture covers edits to each role's baseline.
 
+### Package interface reload
+
+Check package interfaces separately from the public descriptors. In
+`20261215T063719.646Z-1785944438`, loading Xcode 27.2 interfaces with
+Xcode 27.3 implicitly lost package declarations from NucleusLayers when
+reloading NucleusUI. Explicit dependency-order compilation of the package
+interfaces in `20261215T063943.452Z-4260334260` resolved those types and
+isolated a second failure. The compiler emitted a nonisolated destructor
+on the collection insertion preview derived from a main-actor view.
+The preview belongs entirely to NucleusUI. Keep it internal.
+
+The application suite now imports NucleusApp normally. All 13 tests
+passed on both hosts. Linux ran 752 UI tests and the Mac reused its UI
+result. Both API and ABI digests on each host matched the staged
+descriptors byte for byte. Require the separate cross-compiler run
+before claiming reuse of the declared libraries.
+
 ### Product interfaces
 
 Run `collider build sdk.surface.linux-x86_64` and its Mac counterpart.

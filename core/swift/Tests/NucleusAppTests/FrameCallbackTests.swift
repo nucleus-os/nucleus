@@ -1,7 +1,6 @@
+import NucleusApp
 import NucleusUI
 import Testing
-
-@testable import NucleusApp
 
 /// Per-frame view callbacks, driven the way every host drives them: the host
 /// installs a frame-request handler on the scene's UI context and calls

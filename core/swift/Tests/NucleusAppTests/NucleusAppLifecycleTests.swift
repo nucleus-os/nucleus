@@ -1,7 +1,6 @@
+import NucleusApp
 import NucleusUI
 import Testing
-
-@testable import NucleusApp
 
 @MainActor
 @Suite struct NucleusAppLifecycleTests {
