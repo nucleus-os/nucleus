@@ -1,0 +1,118 @@
+// The render core's Vulkan-only surface: bring-up over a `VulkanBootstrap`,
+// client DMA-BUF import with explicit-sync acquires, and
+// accumulator capture into a client DMA-BUF. The state behind each lives in
+// `VulkanRenderGPU`.
+
+#if os(Linux) || os(Android)
+package import NucleusRendering
+import NucleusDiagnostics
+package import RenderModel
+package import Renderer
+
+#if os(Linux)
+package import DmaBufLayout
+import Glibc
+#endif
+
+@MainActor
+extension RenderCore where GPU == VulkanRenderGPU {
+    /// Bring up the render core over `bootstrap`'s instance and the device
+    /// `qualification` admits, then finalize the bootstrap.
+    package static func create(
+        bootstrap: VulkanBootstrap,
+        qualification: VulkanPresentationQualification,
+        store: RetainedTreeStore,
+        resourceHost: SwiftResourceHost,
+        asyncRenderWakeSink: any AsyncRenderWakeSink
+    ) -> RenderCore? {
+        guard
+            let gpu = VulkanRenderGPU.create(
+                bootstrap: bootstrap, qualification: qualification)
+        else { return nil }
+        guard
+            let core = RenderCore(
+                gpu: gpu, store: store, resourceHost: resourceHost,
+                asyncRenderWakeSink: asyncRenderWakeSink)
+        else { return nil }
+        bootstrap.finalized = true
+        return core
+    }
+
+    #if os(Linux)
+    // MARK: - Client DMA-BUFs
+
+    /// Import a committed client DMA-BUF as the content of `clientSurfaceID`. The
+    /// caller keeps its buffer fds; `acquireFenceFd`, when present, is consumed
+    /// on every path and gates the first submission that samples the image.
+    package func registerSurfaceTexture(
+        clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
+        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
+        contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil
+    ) -> Bool {
+        let allocation = DmaBufImageDescriptor(
+            fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
+            planes: planes)
+        guard clientSurfaceID != 0, allocation.hasValidLayout else {
+            if acquireFenceFd >= 0 { close(acquireFenceFd) }
+            NucleusLogger(subsystem: "surface-texture").error(
+                "failed stage=invalid-client-layout id=\(clientSurfaceID)")
+            return false
+        }
+        let acquire: ClientAcquireSemaphore?
+        if acquireFenceFd >= 0 {
+            guard let imported = gpu.importClientAcquire(consumingSyncFd: acquireFenceFd)
+            else {
+                NucleusLogger(subsystem: "surface-texture").error(
+                    "failed stage=acquire-semaphore-import id=\(clientSurfaceID)")
+                return false
+            }
+            acquire = imported
+        } else {
+            acquire = nil
+        }
+        return registerClientSurfaceImage(
+            clientSurfaceID: clientSurfaceID,
+            image: VulkanClientImage(allocation: allocation, acquire: acquire, owner: owner),
+            width: width, height: height,
+            contentGeneration: contentGeneration)
+    }
+
+    /// The renderer device's importable sampled dmabuf format/modifier table.
+    package func dmabufSupportedFormats() -> [DmaBufFormatModifier] {
+        gpu.sampledDmaBufFormats
+    }
+
+    /// Probe the complete Vulkan external-memory path without registering client
+    /// content. The caller retains its fds; duplicates are consumed by the probe.
+    package func canImportSurfaceDmaBuf(
+        fd: Int32,
+        width: UInt32,
+        height: UInt32,
+        drmFormat: UInt32,
+        modifier: UInt64,
+        planes: [DmaBufPlane]
+    ) -> Bool {
+        gpu.canImport(
+            fd: fd, width: width, height: height, drmFormat: drmFormat,
+            modifier: modifier, planes: planes)
+    }
+
+    // MARK: - Capture
+
+    /// Import a client DMA-BUF as a frame copy's destination. The caller keeps
+    /// `fd` and the plane fds; the import consumes duplicates. Nil when the
+    /// buffer cannot be a render target.
+    package func frameCopyTarget(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane]
+    ) -> FrameCopyDestination<VulkanFrameTarget>? {
+        guard
+            let imported = gpu.importCaptureTarget(
+                fd: fd, width: width, height: height, drmFormat: drmFormat,
+                modifier: modifier, planes: planes)
+        else { return nil }
+        return .target(imported.target, retaining: imported.backing)
+    }
+    #endif
+}
+#endif

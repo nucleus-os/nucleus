@@ -1,11 +1,11 @@
-import NucleusAppHostBundle
-internal import NucleusFramePlanning
-import NucleusLayers
+import AppHostBundle
+internal import FramePlanning
+import Layers
 import NucleusPresentation
-import NucleusRenderHost
-import NucleusRenderModel
-import NucleusSkiaGraphiteBridge
-import NucleusTextBackend
+import RenderHost
+import RenderModel
+import SkiaGraphiteBridge
+import TextBackend
 import NucleusUI
 import NucleusWindowing
 #if LANDSCAPE
@@ -40,7 +40,7 @@ private final class TrialScene {
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
-        let visual = try NucleusLayers.Context(id: .root, commitSink: sink)
+        let visual = try Layers.Context(id: .root, commitSink: sink)
         let text = TextSystem()
         precondition(SkiaTextLayoutBackend.install(in: text))
         let services = UIHostServices(
@@ -49,7 +49,7 @@ private final class TrialScene {
         let ui = UIContext(
             services: services, resourceHostHandle: resources.identity.rawValue,
             runtimeHost: bundle.layersHost)
-        let registered = try NucleusLayers.RuntimeEffect.register(sksl: terrainSource, in: visual)
+        let registered = try Layers.RuntimeEffect.register(sksl: terrainSource, in: visual)
         effectID = registered.handle
         let source = Array(terrainSource.utf8)
         let compiled = nucleus.skia.makeRuntimeEffect(source.span)
@@ -137,7 +137,7 @@ private final class TrialScene {
         )
         let plan = PresentationWalk.buildFramePlan(
             tree: store.snapshot(), target: target, frame: FrameInfo(outputId: 1),
-            rootContexts: [.init(raw: NucleusLayers.ContextID.root.rawValue)])
+            rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
         guard !plan.ops.isEmpty else { return -2 }
         var ops = plan.ops.makeIterator()
         while let op = ops.next() {

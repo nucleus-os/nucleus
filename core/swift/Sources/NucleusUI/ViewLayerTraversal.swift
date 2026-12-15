@@ -1,4 +1,4 @@
-internal import NucleusLayers
+internal import Layers
 
 internal import enum NucleusComposition.LayerAnimationKeyPath
 internal import struct NucleusGeometry.Rect

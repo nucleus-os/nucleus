@@ -1,11 +1,11 @@
-package import NucleusLayers
+package import Layers
 
 internal import protocol NucleusComposition.ContextIDAllocator
 
 /// Stable semantic identity for a `View`.
 ///
 /// A view ID belongs to the UI model. It is deliberately unrelated to a
-/// `NucleusLayers.LayerID`: a publisher may materialize the same semantic tree
+/// `Layers.LayerID`: a publisher may materialize the same semantic tree
 /// into different visual contexts, and each visual context owns its own layer
 /// namespace.
 public struct ViewID: RawRepresentable, Hashable, Sendable, Equatable {

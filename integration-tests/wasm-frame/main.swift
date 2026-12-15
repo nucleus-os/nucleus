@@ -1,7 +1,7 @@
-import NucleusFramePlanning
+import FramePlanning
 import NucleusGraphics
 import NucleusPresentation
-import NucleusRenderModel
+import RenderModel
 import NucleusRendering
 import NucleusSynchronization
 import NucleusTextMetrics

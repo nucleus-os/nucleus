@@ -1,0 +1,4 @@
+module CompositorLcmsC {
+    header "CompositorLcmsC.h"
+    export *
+}

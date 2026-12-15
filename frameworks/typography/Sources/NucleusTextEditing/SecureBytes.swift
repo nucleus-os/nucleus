@@ -1,4 +1,4 @@
-internal import NucleusSecureMemoryC
+internal import SecureMemoryC
 
 /// A uniquely owned heap buffer that is zeroed before its allocation is released.
 ///

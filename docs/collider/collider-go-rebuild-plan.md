@@ -204,7 +204,7 @@ keys. `internal/catalog` declares the lanes:
 - In hosted CI, `test.core.macos-arm64` passes on Xcode 27.2 once every
   Linux-only target compiles to nothing off its platforms, and
   `test.gpu-loader` and `test.libwayland-current` pass on Linux.
-- Open: `NucleusUITests`'s
+- Open: `UITests`'s
   `animatedUpdateIsEagerButCompletionWaitsForAcceptance` once lost an
   observed update on hosted Linux. The test yielded on the main actor for
   17 seconds and the write never reached the view; the rerun and six
@@ -258,7 +258,7 @@ Current evidence. On a Mac with Xcode 27.3 against the declared 27.2,
 `collider test core.macos-arm64` executed the macOS manifest, Skia, and the
 fourteen-suite core lane under observed keys and stored each as a local
 result; an unchanged rerun resolved all three as `cached` and executed
-nothing. A one-line edit to `NucleusUITests` changed
+nothing. A one-line edit to `UITests` changed
 `test.core.macos-arm64`'s observed key and left `test.apple-gpu.macos-arm64`'s
 unchanged. Remaining: `--publish` refusing local results (covered so far
 only by unit tests) and the Ubuntu host checks.

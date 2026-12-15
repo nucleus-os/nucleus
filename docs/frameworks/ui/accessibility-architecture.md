@@ -20,7 +20,7 @@ authority.
 stable IDs, roles, traits, state, values, text selection, relationships,
 announcements, focus, actions, and incremental subtree reuse.
 
-`NucleusLinuxAccessibility` implements the AT-SPI2 application boundary over
+`LinuxAccessibility` implements the AT-SPI2 application boundary over
 the accessibility bus. It owns:
 
 - accessible, application, component, action, text, editable-text, value,

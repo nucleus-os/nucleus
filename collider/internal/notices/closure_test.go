@@ -23,7 +23,7 @@ func TestSDKLicenses(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "WaylandServerDispatch") {
 		t.Fatalf("expected server dispatch to be excluded from the SDK: %v", err)
 	}
-	for _, name := range []string{"NucleusCompositorPolicy", "NucleusShellProduct", "NucleusShellPamHelper"} {
+	for _, name := range []string{"CompositorPolicy", "ShellProduct", "NucleusShellPamHelper"} {
 		err := notices.CheckSDK(root, graph, framework.Linux, []string{name})
 		if err == nil || !strings.Contains(err.Error(), "GPL-3.0-only") {
 			t.Errorf("expected %s to be excluded from the SDK: %v", name, err)

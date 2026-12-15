@@ -8,16 +8,43 @@ import (
 	. "github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
+func TestModuleIdentities(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		modules []Module
+		want    string
+	}{
+		{"private", []Module{{Name: "NucleusWidgetTests", Kind: TestSuite}}, "NucleusWidgetTests"},
+		{"SDK", []Module{{Name: "NucleusGraphics", Kind: Library, Public: true}}, ""},
+		{"Swift collision", []Module{{Name: "NucleusSynchronization", Kind: Library, Path: "foundation/Sources/NucleusSynchronization"}}, ""},
+		{"installed helper", []Module{{Name: "NucleusShellPamHelper", Kind: Executable}}, ""},
+		{"redirected helper", []Module{{Name: "NucleusShellPamHelper", Kind: Executable, Product: "other"}}, "NucleusShellPamHelper"},
+		{"case collision", []Module{{Name: "Widget"}, {Name: "widget"}}, "collide"},
+		{"output collision", []Module{{Name: "Entry", Kind: Executable, Product: "run"}, {Name: "Run", Kind: Executable}}, "both produce"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := NewGraph(Declarations{Modules: tc.modules})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = validateNames(g)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestDomainBoundaries(t *testing.T) {
 	base := []Module{
-		{Name: "Nucleus", Imports: Imports("NucleusUI", "NucleusWindowClientRender")},
-		{Name: "NucleusUI", Imports: Imports("NucleusRenderModel")},
-		{Name: "NucleusRenderModel"},
-		{Name: "NucleusWindowClientRender", Imports: Imports("NucleusRendererVulkan", "WaylandClientDispatch")},
-		{Name: "NucleusRendererVulkan", Imports: Imports("Vulkan")},
+		{Name: "Nucleus", Public: true, Imports: Imports("NucleusUI", "WindowClientRender")},
+		{Name: "NucleusUI", Public: true, Imports: Imports("RenderModel")},
+		{Name: "RenderModel"},
+		{Name: "WindowClientRender", Imports: Imports("RendererVulkan", "WaylandClientDispatch")},
+		{Name: "RendererVulkan", Imports: Imports("Vulkan")},
 		{Name: "Vulkan"},
 		{Name: "WaylandClientDispatch"},
-		{Name: "NucleusRendererTests", Kind: TestSuite, Imports: Imports("NucleusUI", "Vulkan")},
+		{Name: "RendererTests", Kind: TestSuite, Imports: Imports("NucleusUI", "Vulkan")},
 	}
 	check := func(t *testing.T, mods []Module, want string) {
 		t.Helper()
@@ -32,27 +59,27 @@ func TestDomainBoundaries(t *testing.T) {
 	}
 	check(t, base, "")
 	for _, edge := range []struct{ host, backend string }{
-		{"NucleusCompositorServer", "NucleusRenderer"},
-		{"NucleusCompositorWaylandRuntime", "NucleusCompositorXcbC"},
-		{"NucleusCompositorWaylandRuntime", "NucleusCompositorInputC"},
-		{"NucleusCompositorWaylandRuntime", "NucleusRenderer"},
-		{"NucleusCompositorInput", "WaylandServer"},
-		{"NucleusCompositorXwayland", "WaylandServer"},
-		{"NucleusCompositorWindowManager", "NucleusCompositorXwayland"},
-		{"NucleusCompositorWindowScene", "NucleusDrm"},
-		{"NucleusCompositorRendererLinux", "NucleusCompositorWindowManager"},
-		{"NucleusCompositorDisplayPlanning", "NucleusDrm"},
-		{"NucleusShellServices", "NucleusUI"},
-		{"NucleusShellProduct", "NucleusLinuxDBus"},
-		{"NucleusControlClient", "NucleusControlService"},
-		{"NucleusConfig", "NucleusConfigIO"},
-		{"NucleusSessionMessages", "NucleusIPCTransport"},
-		{"NucleusControlProtocol", "NucleusControlTransport"},
-		{"NucleusCompositorPolicy", "NucleusSessionProtocol"},
-		{"NucleusLinuxHost", "NucleusRendererVulkan"},
-		{"NucleusWindowClientHost", "NucleusTextBackend"},
-		{"NucleusMacHost", "NucleusRendererMetal"},
-		{"NucleusAndroidCore", "VulkanC"},
+		{"CompositorServer", "Renderer"},
+		{"CompositorWaylandRuntime", "CompositorXcbC"},
+		{"CompositorWaylandRuntime", "CompositorInputC"},
+		{"CompositorWaylandRuntime", "Renderer"},
+		{"CompositorInput", "WaylandServer"},
+		{"CompositorXwayland", "WaylandServer"},
+		{"CompositorWindowManager", "CompositorXwayland"},
+		{"CompositorWindowScene", "Drm"},
+		{"CompositorRendererLinux", "CompositorWindowManager"},
+		{"CompositorDisplayPlanning", "Drm"},
+		{"ShellServices", "NucleusUI"},
+		{"ShellProduct", "LinuxDBus"},
+		{"DesktopControlClient", "ControlService"},
+		{"NucleusConfig", "ConfigIO"},
+		{"NucleusSessionMessages", "IPCTransport"},
+		{"ControlProtocol", "ControlTransport"},
+		{"CompositorPolicy", "NucleusSessionProtocol"},
+		{"LinuxHost", "RendererVulkan"},
+		{"NucleusWindowClientHost", "TextBackend"},
+		{"MacHost", "RendererMetal"},
+		{"AndroidCore", "VulkanC"},
 	} {
 		mods := []Module{
 			{Name: "Nucleus", Imports: Imports(edge.host)},
@@ -65,11 +92,11 @@ func TestDomainBoundaries(t *testing.T) {
 		from int
 		edge Import
 	}{
-		{2, Import{Name: "NucleusRendererVulkan"}},
+		{2, Import{Name: "RendererVulkan"}},
 		{2, Import{Name: "Vulkan", Use: LinkOnly}},
 		{4, Import{Name: "WaylandClientDispatch"}},
-		{5, Import{Name: "NucleusRenderModel"}},
-		{3, Import{Name: "NucleusRendererTests"}},
+		{5, Import{Name: "RenderModel"}},
+		{3, Import{Name: "RendererTests"}},
 	} {
 		mods := slices.Clone(base)
 		m := &mods[c.from]
@@ -82,7 +109,7 @@ func TestDomainBoundaries(t *testing.T) {
 }
 
 func TestFoundationRejectsHostAndDrawingContracts(t *testing.T) {
-	for _, dependency := range []string{"NucleusGraphics", "NucleusApplicationEvents", "NucleusRendering", "NucleusPresentation", "NucleusWindowing", "NucleusUI", "NucleusLinuxHost"} {
+	for _, dependency := range []string{"NucleusGraphics", "NucleusApplicationEvents", "NucleusRendering", "NucleusPresentation", "NucleusWindowing", "NucleusUI", "LinuxHost"} {
 		g, err := NewGraph(Declarations{
 			Products: []Import{Only("NucleusFoundation", Linux)},
 			Modules: []Module{
@@ -100,14 +127,18 @@ func TestFoundationRejectsHostAndDrawingContracts(t *testing.T) {
 }
 
 func TestProductRejectsIndirectPlatformReach(t *testing.T) {
+	owners, err := NewGraph(Declared())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Each assembly point may select an implementation. Its selection
 	// still has to be valid for every product that ships it.
 	for _, tc := range []struct {
 		name, owner, through, leaf string
 		use                        Use
 	}{
-		{"client", "NucleusCompositor", "NucleusRenderServerRuntime", "WaylandClientDispatch", LinkOnly},
-		{"foreign host", "NucleusDesktop", "Nucleus", "NucleusMacHost", ""},
+		{"client", "NucleusCompositor", "RenderServerRuntime", "WaylandClientDispatch", LinkOnly},
+		{"foreign host", "NucleusDesktop", "Nucleus", "MacHost", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, err := NewGraph(Declarations{
@@ -115,7 +146,7 @@ func TestProductRejectsIndirectPlatformReach(t *testing.T) {
 				Modules: []Module{
 					{Name: tc.owner, Imports: Imports(tc.through)},
 					{Name: tc.through, Imports: []Import{{Name: tc.leaf, Use: tc.use}}},
-					{Name: tc.leaf},
+					{Name: tc.leaf, Path: owners.Module(tc.leaf).Path},
 				},
 			})
 			if err != nil {

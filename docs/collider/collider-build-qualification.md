@@ -109,7 +109,7 @@ loopback lanes beside the address wire lane, 47 tasks:
 ### Mac package interfaces
 
 Use a newer Xcode than the declared release. Run
-`collider build test.NucleusAppTests.macos-arm64` on a revision with
+`collider build test.AppTests.macos-arm64` on a revision with
 attested macOS frameworks. Compare `collider plan` with the resolved
 keys and action records. Expect library hits and package interface
 reloads, with no framework source compiles. Compile the tests again in
@@ -208,8 +208,8 @@ collider build \
   test.WaylandWireTests.linux-x86_64 \
   test.WaylandLoopbackTests.linux-x86_64 \
   test.WaylandServerTests.linux-x86_64 \
-  test.NucleusRenderServerRuntimeTests.linux-x86_64 \
-  test.NucleusCompositorWaylandRuntimeTests.linux-x86_64 \
+  test.RenderServerRuntimeTests.linux-x86_64 \
+  test.CompositorWaylandRuntimeTests.linux-x86_64 \
   test.libwayland-current.linux-x86_64 \
   sanitize.address.wayland-wire.linux-x86_64 \
   sanitize.address.wayland-resource-failure.linux-x86_64 \
@@ -382,7 +382,7 @@ and `uprv_getWindowsTimeZoneInfo`. Prefix these private Skia ICU names
 in the Windows consumer flags. Check the symbol tables again when
 either pin changes. Package Skia's own `icudtl.dat` beside the image.
 
-The fixture builds the full NucleusUI and NucleusTextBackend Swift
+The fixture builds the full NucleusUI and TextBackend Swift
 modules for desktop Windows, with the source-built Core and concurrency
 libraries and the SDK's static Foundation and CRT. The launcher checks
 registry lifetime through the C++ fixture. Importing the native layout
@@ -409,7 +409,7 @@ and import checks passed at `e6152c6b8037`. The next plan reused all
 five results and the prebuilt keys above remained unchanged.
 
 The [retained panel trial](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
-added NucleusRenderModel, NucleusRenderHost and NucleusAppHostBundle to
+added RenderModel, RenderHost and AppHostBundle to
 the Windows application step. The render model uses CRT math on Windows.
 Both Skia configurations reused the existing Dawn product and reported
 no Ninja work. The Android host rebuilt at `01f4ba84c73e`. Linux ran
@@ -420,7 +420,7 @@ Android host and both Linux and Android Skia prebuilts.
 
 Live publication added NucleusWindowing and NucleusPresentation to the
 Windows Swift build. The launcher compiles the presentation planner with
-the rasterizer. The planner uses NucleusTime directly for resource summary
+the rasterizer. The planner uses TimeConversion directly for resource summary
 timing so it can build independently of FrameDriver. The paint reveal fix
 rebuilt the Linux renderer at `e2ca9237b394` and all 91 renderer tests
 passed at `dbe852f84e44`. The Android host rebuilt at `59e7e5be000b`.
@@ -607,7 +607,7 @@ the 0.6s all-local observation.
 
 For debug use `collider build --debug` with
 `test.WaylandServerTests.linux-x86_64` and
-`test.NucleusMacHostTests.macos-arm64` on the respective hosts.
+`test.MacHostTests.macos-arm64` on the respective hosts.
 Seed only Mac Skia. All 21 Linux and 46 Mac debug keys and every
 digest repeated. No warm run in the table executed a task.
 
@@ -678,12 +678,12 @@ reproduced the burst before pacing. Join all ten traces. Wall time was
 24m12s and the critical path was 23m53s. The jobs executed 1,206 tasks
 and reused 341. Publication counted 10,057 throttle retries, 1,319
 restarts and three other transient retries. The Linux tests job exhausted
-the upload of `NucleusGPUPerformance` locations after 167s, 22 throttles
+the upload of `GPUPerformance` locations after 167s, 22 throttles
 and 11 restarts. The runtime job awaited that same key. Ten downstream
 tasks were blocked across the two jobs. The other eight producers passed.
 The 1,045 polls in 262 waits are separate from the publication retries.
 The benchmark's critical path included a 14.8s handoff from the tests
-job for `NucleusWaylandBenchmarks` objects.
+job for `WaylandBenchmarks` objects.
 For each `await` that ended in a hit, join by full key to the successful
 producer's `publish` end. Use each trace's UTC start plus its monotonic
 offset. Exclude waits beginning after publication and report clock
@@ -747,7 +747,7 @@ Linux tests job. ThreadSanitizer published NucleusTypes in 25.4s.
 Publishing the benchmark executable itself rose from 37.0s to 217.7s,
 but it finished 1,347s into the producing job, down from 1,467s.
 Its handoff took 9.9s. The longest wait after publication was 367.2s
-for runtime assembly to receive NucleusGPUPerformanceC in three polls.
+for runtime assembly to receive GPUPerformanceC in three polls.
 
 Each registry operation takes multiple turns. In
 `TestVerificationUnderSustainedPublication` run four writers with 32
@@ -893,7 +893,7 @@ action through a build slot. Compare the same lane with the
 | Wait for prerequisites | 1,414.0s | 1,441.6s |
 | Resolve the lane key and look up the result | 1.3s | 1.8s |
 | Prepare executable and libraries | 66.6s | 62.4s |
-| Run NucleusWaylandBenchmarks | 492.4s | 569.5s |
+| Run WaylandBenchmarks | 492.4s | 569.5s |
 | Store and publish results | 32.6s | 18.1s |
 
 Join the producer and consumer traces with `collider report --json`.
@@ -915,7 +915,7 @@ matched. Sum `roundTripNS` across samples in the trial files only.
 Both runs measured 860,160 protocol exchanges and 276,480 full-image
 exchanges on each of the socket and storage paths. Timed exchanges
 took 288.8s and 329.3s. The two 4K capture series rose from 86.8s to
-121.9s together. The [measurement loop](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/Measurements.swift)
+121.9s together. The [measurement loop](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/Measurements.swift)
 also warms up, validates resources and pixels, computes distributions
 and writes results. It does not time each of those steps separately.
 The same executable previously spent 335.0s in timed exchanges at
@@ -1169,7 +1169,7 @@ queue delay.
 ### Swift test compilation
 
 On Linux at `8b2b4bc8` with the proposed recipes, compare the
-`framework.NucleusUITests.objects.release.linux-x86_64.compile`
+`framework.UITests.objects.release.linux-x86_64.compile`
 action and the suite action separately. Exclude checkout locks, product
 lookups, prerequisites and linking. Keep the libraries at `-O`.
 

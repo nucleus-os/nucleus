@@ -187,10 +187,10 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			root+"/integration-tests/wasm-frame/main.swift", src+"/Batch.swift", src+"/Jobs.swift", src+"/FrameStream.swift", "-o", "Frame.o")...)
 		return
 	}
-	bridge := root + "/core/swift/Sources/NucleusSkiaGraphite/cxx"
+	bridge := root + "/core/swift/Sources/SkiaGraphite/cxx"
 	// This snapshot treats the two Swift ownership annotations as duplicates.
-	const header = "/include/NucleusSkiaGraphite/Graphite.hpp"
-	module := "/include/NucleusSkiaGraphiteBridge.modulemap"
+	const header = "/include/SkiaGraphite/Graphite.hpp"
+	module := "/include/SkiaGraphiteBridge.modulemap"
 	data, e := os.ReadFile(bridge + header)
 	if e != nil {
 		t.Fatal(e)
@@ -234,11 +234,11 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			}
 			// This Swift snapshot imports libc++'s optional.value as a borrowed
 			// pointer. Copy each scalar result while the C++ optional lives.
-			backend, e := os.ReadFile(root + "/core/swift/Sources/NucleusTextBackend/SkiaTextLayoutBackend.swift")
+			backend, e := os.ReadFile(root + "/core/swift/Sources/TextBackend/SkiaTextLayoutBackend.swift")
 			if e != nil {
 				t.Fatal(e)
 			}
-			source := replaceOnce(t, string(backend), "internal import NucleusTextBackendNative", "package import NucleusSkiaGraphiteBridge")
+			source := replaceOnce(t, string(backend), "internal import TextBackendNative", "package import SkiaGraphiteBridge")
 			source = replaceOnce(t, source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in")
 			for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
 				header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
@@ -261,13 +261,13 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			if e := os.WriteFile(out+"/TextLayoutBuilder.hpp", []byte(strings.ReplaceAll(string(header), "SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED", "SWIFT_SELF_CONTAINED")), 0644); e != nil {
 				t.Fatal(e)
 			}
-			mapping := `module NucleusTextRenderingBridge { requires cplusplus header "` + root + `/core/swift/Sources/NucleusTextRenderingBridge/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp" export * }`
+			mapping := `module TextRenderingBridge { requires cplusplus header "` + root + `/core/swift/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp" export * }`
 			if e := os.WriteFile(out+"/Text.modulemap", []byte(mapping), 0644); e != nil {
 				t.Fatal(e)
 			}
-			run(out, bin+"/swiftc", append(flags, "-module-name", "NucleusTextBackend", "-cxx-interoperability-mode=default",
+			run(out, bin+"/swiftc", append(flags, "-module-name", "TextBackend", "-cxx-interoperability-mode=default",
 				"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
-				"-emit-module", "-emit-module-path", "NucleusTextBackend.swiftmodule", out+"/SkiaTextLayoutBackend.swift", "-o", "NucleusTextBackend.o")...)
+				"-emit-module", "-emit-module-path", "TextBackend.swiftmodule", out+"/SkiaTextLayoutBackend.swift", "-o", "TextBackend.o")...)
 			return
 		}
 		flags = append(flags, "-I", src, src+"/UIHost.swift")
@@ -295,7 +295,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	}
 	run(out, bin+"/swiftc", append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default",
 		"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
-		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", "-o", object)...)
+		root+"/core/swift/Sources/Renderer/render/PaintRasterizer.swift", "-o", object)...)
 }
 
 func replaceOnce(t *testing.T, source, old, replacement string) string {

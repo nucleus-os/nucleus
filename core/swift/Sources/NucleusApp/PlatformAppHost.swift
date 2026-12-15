@@ -10,7 +10,7 @@
 // the protocol; the platform side conforms and registers.
 
 import NucleusDiagnostics
-package import NucleusLayers
+package import Layers
 import NucleusUI
 
 public struct SceneID: RawRepresentable, Hashable, Sendable {

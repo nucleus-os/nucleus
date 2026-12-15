@@ -26,10 +26,10 @@ and draws capsule and hover chrome in an underlay; the vertical axis and
 every setting are unused. The startup tracker requires a bar on every
 output and checks only the first matching bar.
 
-The [bar](../../../shell/shell-kit/Sources/NucleusShellRuntime/ShellLayerSurfacePolicy.swift)
-uses the top layer and reserves its height. [Fullscreen occlusion](../../../compositor/compositor-core/Sources/NucleusCompositorServer/Window.swift)
+The [bar](../../../shell/shell-kit/Sources/ShellRuntime/ShellLayerSurfacePolicy.swift)
+uses the top layer and reserves its height. [Fullscreen occlusion](../../../compositor/compositor-core/Sources/CompositorServer/Window.swift)
 covers that layer and leaves the overlay layer visible. A mapped
-overlay can [block direct scanout](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
+overlay can [block direct scanout](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
 even when it draws nothing.
 
 ## Phase 1 — Bars from configuration

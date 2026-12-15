@@ -15,8 +15,8 @@ import NucleusGeometry
 import NucleusInput
 package import NucleusApplicationEvents
 internal import NucleusWindowing
-import NucleusWindowClientRuntime
-import NucleusWindowClientXkbC
+import WindowClientRuntime
+import WindowClientXkbC
 import WaylandClient
 package import WaylandClientDispatch
 import WaylandProtocolTypes

@@ -68,10 +68,10 @@ one group translation. Report index updates separately from visible draws.
 ## Phase 2 — Derive visible work and sparse damage
 
 Start from the [mixed-refresh and rejected composition cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
-Today [frame planning](../../frameworks/rendering/Sources/NucleusFramePlanning/FramePlan.swift)
-can cull occluded operations. The [frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+Today [frame planning](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
+can cull occluded operations. The [frame driver](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
 still resolves resources before computing damage and clips composition
-to one bounding rectangle. The [color pass](../../core/swift/Sources/NucleusRenderer/render/FinalPass.swift)
+to one bounding rectangle. The [color pass](../../core/swift/Sources/Renderer/render/FinalPass.swift)
 draws the entire target. Use the per-buffer history in wlroots
 `types/wlr_damage_ring.c` and the clipped draws in `render/vulkan/pass.c`
 as references for preserving sparse changes through the last write.
@@ -110,7 +110,7 @@ latest scene delta is empty. Invalidate history on renderer replacement.
 
 Carry bounded, disjoint regions across each boundary.
 
-1. The [Linux presenter](../../platforms/linux/window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
+1. The [Linux presenter](../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
    currently damages the whole buffer. Report changes since the previous
    surface commit in buffer coordinates. Repair the acquired client image
    from its own history. Repainting an older pool slot can touch unchanged
@@ -121,7 +121,7 @@ Carry bounded, disjoint regions across each boundary.
    working-space composition. Visit only contributors needed for repair
    or a separate copy.
 3. Carry destination repair through output conversion, PRIME transfers
-   and capture where contents survive. The [DRM render target](../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererSubmission.swift)
+   and capture where contents survive. The [DRM render target](../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererSubmission.swift)
    currently starts in `VK_IMAGE_LAYOUT_UNDEFINED`. Prove preservation,
    load and ownership transitions before clipping a pass. Otherwise draw
    the full target. Reconvert all affected pixels when the output profile,

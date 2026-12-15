@@ -198,7 +198,7 @@ state is required. Bound the backlog of non-coalescible events and terminate
 explicitly if it cannot be preserved. Never let a later event cross an
 earlier configure, input or object-lifetime barrier.
 
-Switch NucleusLinuxHost and the shell frame loop together. Preserve one
+Switch LinuxHost and the shell frame loop together. Preserve one
 ordered stream for UI and render requests. Reject superseded submissions
 before encoding. Keep proxies and mutable protocol state on the connection
 owner. Deliver owned values bearing connection and surface generations.

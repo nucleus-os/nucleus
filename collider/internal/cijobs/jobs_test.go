@@ -173,7 +173,7 @@ func TestBenchmarkProgramsStayWithMeasurements(t *testing.T) {
 		}
 		job := byName(jobs)["linux-x86_64-benchmark"]
 		want := map[string]bool{}
-		for lane, program := range map[string]string{"core": "NucleusHeadlessBenchmarks", "linux": "NucleusLinuxBenchmarks", "wayland": "NucleusWaylandBenchmarks"} {
+		for lane, program := range map[string]string{"core": "HeadlessBenchmarks", "linux": "LinuxBenchmarks", "wayland": "WaylandBenchmarks"} {
 			want["benchmark."+lane+".linux-x86_64"] = true
 			want["framework."+program+".objects.release.linux-x86_64"] = true
 			want["framework."+program+".release.linux-x86_64"] = true

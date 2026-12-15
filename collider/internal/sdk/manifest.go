@@ -129,12 +129,12 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		swift = append(swift, ".strictMemorySafety()", ".treatAllWarnings(as: .error)", `.treatWarning("StrictLanguageFeatures", as: .error)`)
 	}
 	flags := values(module.Link, platform)
-	if root && module.Unit == framework.SkiaUnit && module.Name == "NucleusSkiaGraphiteBridge" {
+	if root && module.Unit == framework.SkiaUnit && module.Name == "SkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaPackageLink()...)
 	}
 	// The SDK's Skia binary carries Skia alone; its clients link the system
 	// libraries Skia calls.
-	if !root && module.Name == "NucleusSkiaGraphiteBridge" {
+	if !root && module.Name == "SkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaSystemLink(platform)...)
 	}
 	for i := 0; i < len(flags); i++ {

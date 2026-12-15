@@ -1,4 +1,4 @@
-import NucleusLinuxReactor
-import NucleusShellRuntime
+import LinuxReactor
+import ShellRuntime
 
 LinuxMainRunLoop.run { await runShell() }

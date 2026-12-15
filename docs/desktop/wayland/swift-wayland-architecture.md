@@ -29,7 +29,7 @@ lifetime. The server exports no C ABI, and there is one server.
   creation. Opcode switches, argument schemas and event writers come from
   the same XML. Protocol behavior stays in handlers. Generated core
   handlers register through the same typed interface as compositor globals.
-- **NucleusCompositorWaylandRuntime** owns protocol objects, configure
+- **CompositorWaylandRuntime** owns protocol objects, configure
   ordering, security contexts and the timing of surface updates. It submits
   window requests to the [compositor policy owners](../../architecture/nucleus-runtime-architecture.md#compositor-ownership). The
   host reactor watches one pollable server descriptor. Only owned data and
@@ -111,7 +111,7 @@ and prevent later returns from repopulating the cache.
 An idle slot can supply unchanged rows only when its last successful
 [generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)
 is one of the same surface's two preceding attachments with the same
-layout and mapping. At commit, project [damage](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceShmDamage.swift)
+layout and mapping. At commit, project [damage](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
 through the final viewport, scale and transform onto whole buffer rows.
 For a slot two generations behind, read the union of both changes from
 the new buffer. Neither the buffer ID nor the file identifies an image.
@@ -339,7 +339,7 @@ Run the host suites and the pinned peer lanes with Collider.
 
 ```sh
 collider test 'wayland-generator.*' 'WaylandWireTests.*' 'WaylandServerTests.*' \
-  'WaylandLoopbackTests.*' 'NucleusCompositorWaylandRuntimeTests.*' 'libwayland-*'
+  'WaylandLoopbackTests.*' 'CompositorWaylandRuntimeTests.*' 'libwayland-*'
 collider build 'sanitize.address.wayland-wire.*' 'sanitize.address.wayland-resource-failure.*'
 ```
 

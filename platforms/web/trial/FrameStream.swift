@@ -1,6 +1,6 @@
-import NucleusFramePlanning
+import FramePlanning
 import NucleusGraphics
-import NucleusRenderModel
+import RenderModel
 import NucleusTextMetrics
 import TrialDraw
 

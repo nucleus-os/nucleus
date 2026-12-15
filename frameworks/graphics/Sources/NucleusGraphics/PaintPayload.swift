@@ -12,7 +12,7 @@ import Swift
 //
 // Encoder and decoder live together here because they are one format. Both the
 // authoring side (`NucleusUI.GraphicsContext`) and the rasterizing side
-// (`NucleusRenderer`) depend on `NucleusGraphics`, so neither can drift from the
+// (`Renderer`) depend on `NucleusGraphics`, so neither can drift from the
 // other without this file changing.
 
 /// How a draw's interior is filled. `.color` uses the command's `color`; the

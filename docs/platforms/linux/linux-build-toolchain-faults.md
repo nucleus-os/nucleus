@@ -39,7 +39,7 @@ and survives 300 instances with `DISPLAY` set.
 The [resource lifetime contract](../../architecture/nucleus-runtime-architecture.md#resource-lifetime)
 keeps loaded driver libraries resident across Vulkan instances. Check
 `gpuHeadless_devicesSurviveManyInstances` in the
-[renderer resource tests](../../../compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests/NucleusVulkanResourcesTests.swift)
+[renderer resource tests](../../../compositor/compositor-core/Tests/CompositorRendererLinuxTests/NucleusVulkanResourcesTests.swift)
 when investigating a recurrence. Record loader and driver versions, display
 availability, device counts and process lifetime. A fresh process can mask
 the failure.

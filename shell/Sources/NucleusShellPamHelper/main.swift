@@ -16,8 +16,8 @@
 // Protocol: request on stdin, response on stdout, both length-prefixed. Exits 0
 // accepted, 1 rejected, 2 unavailable. The password is scrubbed on every path.
 
-import NucleusShellAuthWire
-import NucleusShellPamC
+import ShellAuthWire
+import ShellPamC
 
 #if canImport(Glibc)
 import Glibc

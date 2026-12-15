@@ -36,107 +36,105 @@ func Domain(m framework.Module) string {
 	switch {
 	case m.Package != "":
 		return "package"
-	case m.Kind == framework.TestSuite || m.Client || strings.Contains(m.Path, "/Tests/") || strings.Contains(n, "Test") ||
-		strings.Contains(n, "Fixture") || strings.Contains(n, "Benchmark") ||
-		strings.Contains(n, "Harness") || strings.Contains(n, "Probe") || n == "GPUProfileSmoke":
+	case m.Kind == framework.TestSuite || m.Client || n == "GPUProfileSmoke" || n == "SessionTestSupport":
+		return "validation"
+	case strings.Contains(m.Path+"/", "/Tests/"), strings.Contains(m.Path, "/Benchmarks/"),
+		strings.Contains(m.Path, "/SanitizerHarnesses/"), strings.Contains(m.Path, "/Fixtures/"):
 		return "validation"
 	case strings.HasPrefix(m.Path, "foundation/"):
 		return "foundation"
-	case strings.HasPrefix(n, "Tracy"):
-		return "instrumentation"
-	case strings.HasPrefix(n, "Vulkan"):
-		return "vulkan-binding"
-	case strings.HasPrefix(n, "WaylandClient") || n == "WaylandProtocolsC":
-		return "wayland-client"
-	case n == "WaylandProtocolTypes":
-		return "wayland-types"
-	case strings.HasPrefix(n, "Wayland"):
-		return "wayland-server"
 	case strings.HasPrefix(m.Path, "frameworks/gpu/") || n == "GPUMetal" || n == "NucleusGPU":
 		return "gpu"
 	}
 	switch n {
+	case "Tracy", "TracyBridge":
+		return "instrumentation"
+	case "Vulkan", "VulkanC":
+		return "vulkan-binding"
+	case "AndroidC", "LinuxDBus", "LinuxDBusC", "LinuxPrimitives",
+		"LinuxPrimitivesC", "LinuxReactor", "LinuxReactorC", "LinuxSessionC",
+		"ShellPamC", "ShellProcessC":
+		return "platform"
+	case "WindowClientInput", "WindowClientPasteboard", "WindowClientProcessC",
+		"WindowClientRuntime", "NucleusWindowClientWayland", "WindowClientXkbC":
+		return "client"
+	case "WaylandClient", "WaylandClientC", "WaylandClientDispatch", "WaylandProtocolsC":
+		return "wayland-client"
+	case "WaylandProtocolTypes":
+		return "wayland-types"
+	case "CompositorDrmC", "Drm", "DrmC":
+		return "drm"
+	case "GPUPerformance", "GPUPerformanceC":
+		return "gpu-performance"
+	case "WaylandServer", "WaylandServerDispatch", "WaylandShmWorker", "WaylandSocketC", "WaylandWire":
+		return "wayland-server"
+	case "CompositorColorProfile", "CompositorLcmsC", "CompositorRenderRuntime", "CompositorSignalC":
+		return "compositor"
 	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
 		"NucleusPresentation", "NucleusRendering", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
-		"NucleusLayers", "NucleusRenderModel", "NucleusDmaBufLayout", "NucleusFramePlanning", "NucleusAppHostBundle", "NucleusRenderHost",
-		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes", "NucleusCompositorDisplayPlanning",
-		"NucleusCompositorRenderSession", "NucleusConfig", "NucleusConfigSyntax", "NucleusThemeAssetIO":
+		"Layers", "RenderModel", "DmaBufLayout", "FramePlanning", "AppHostBundle", "RenderHost",
+		"NucleusWindowClientContracts", "AndroidHostLifecycle", "CompositorServerTypes", "CompositorDisplayPlanning",
+		"CompositorRenderSession", "NucleusConfig", "ConfigSyntax", "ThemeAssetIO":
 		return "model"
-	case "NucleusSecureMemoryC", "NucleusBlockingSynchronizationC":
+	case "SecureMemoryC", "BlockingSynchronizationC":
 		return "mechanism"
 	case "NucleusTextEditing":
 		return "editing"
-	case "NucleusUI", "NucleusUIEmbedder", "NucleusApp":
+	case "NucleusUI", "UIEmbedder", "NucleusApp":
 		return "ui"
-	case "NucleusRenderer":
+	case "Renderer":
 		return "drawing"
-	case "NucleusRendererVulkan", "NucleusRendererVulkanC":
+	case "RendererVulkan", "RendererVulkanC":
 		return "vulkan"
-	case "NucleusRendererMetal":
+	case "RendererMetal":
 		return "metal"
-	case "NucleusSkiaGraphiteBridge", "NucleusTextBackendNative", "NucleusTextRenderingBridge":
+	case "SkiaGraphiteBridge", "TextBackendNative", "TextRenderingBridge":
 		return "skia"
-	case "NucleusTextBackend":
+	case "TextBackend":
 		return "text"
 	case "NucleusDmaBuf", "NucleusMetal":
 		return "surface"
-	case "NucleusLinuxHost", "NucleusMacHost", "NucleusWindowClientHost", "NucleusAndroidCore":
+	case "LinuxHost", "MacHost", "NucleusWindowClientHost", "AndroidCore":
 		return "host"
-	case "NucleusMacPresentation":
+	case "MacPresentation":
 		return "mac-presentation"
-	case "NucleusAndroidPresentation":
+	case "AndroidPresentation":
 		return "android-presentation"
-	case "NucleusWindowClientRender":
+	case "WindowClientRender":
 		return "presentation"
-	case "NucleusCompositorDrmC":
-		return "drm"
-	case "NucleusCompositorRendererLinux":
+	case "CompositorRendererLinux":
 		return "display-backend"
-	case "NucleusCompositorXcbC":
+	case "CompositorXcbC":
 		return "xcb"
-	case "NucleusCompositorXwayland":
+	case "CompositorXwayland":
 		return "xwayland"
-	case "NucleusCompositorInputC":
+	case "CompositorInputC":
 		return "input-native"
-	case "NucleusCompositorInput":
+	case "CompositorInput":
 		return "input"
-	case "NucleusCompositorWaylandRuntime":
+	case "CompositorWaylandRuntime":
 		return "wayland-adapter"
-	case "NucleusCompositorServer", "NucleusCompositorWindowManager", "NucleusCompositorWindowScene", "NucleusCompositorPolicy":
+	case "CompositorServer", "CompositorWindowManager", "CompositorWindowScene", "CompositorPolicy":
 		return "policy"
-	case "NucleusSessionMessages", "NucleusControlProtocol":
+	case "NucleusSessionMessages", "ControlProtocol":
 		return "messages"
-	case "NucleusIPCTransport", "NucleusIPCTransportC", "NucleusControlTransport", "NucleusSessionProtocol":
+	case "IPCTransport", "IPCTransportC", "ControlTransport", "NucleusSessionProtocol":
 		return "transport"
-	case "NucleusControlClient", "NucleusShellServices":
+	case "DesktopControlClient", "ShellServices":
 		return "service-client"
-	case "NucleusConfigIO", "NucleusConfigService", "NucleusControlService":
+	case "ConfigIO", "ConfigService", "ControlService":
 		return "service"
-	case "NucleusShellProduct":
+	case "ShellProduct":
 		return "shell-ui"
-	case "NucleusShellAuth", "NucleusShellAuthWire":
+	case "ShellAuth", "ShellAuthWire":
 		return "shell"
-	case "Nucleus", "NucleusDesktop", "NucleusShell", "NucleusShellRuntime", "NucleusCompositor", "NucleusRenderServerRuntime",
-		"NucleusAndroidJNI", "NucleusAndroidDeployment", "NucleusCommandLine", "NucleusSession", "NucleusGPUPerformanceService", "NucleusShellPamHelper":
+	case "Nucleus", "NucleusDesktop", "NucleusShell", "ShellRuntime", "NucleusCompositor", "RenderServerRuntime",
+		"AndroidJNI", "AndroidDeployment", "SessionCommand", "SessionSupervision", "GPUPerformanceService", "NucleusShellPamHelper":
 		return "assembly"
-	case "NucleusLinuxAccessibility":
+	case "LinuxAccessibility":
 		return "accessibility"
-	case "NucleusLinuxEnvironment":
+	case "LinuxEnvironment":
 		return "desktop-adapter"
-	case "NucleusShellPamC", "NucleusShellProcessC", "NucleusAndroidC":
-		return "platform"
-	}
-	switch {
-	case strings.HasPrefix(n, "NucleusWindowClient"):
-		return "client"
-	case strings.HasPrefix(n, "NucleusCompositor"):
-		return "compositor"
-	case strings.HasPrefix(n, "NucleusDrm"):
-		return "drm"
-	case strings.HasPrefix(n, "NucleusGPUPerformance"):
-		return "gpu-performance"
-	case strings.HasPrefix(n, "NucleusLinux"):
-		return "platform"
 	}
 	return ""
 }
@@ -202,6 +200,47 @@ func allowed(from, to string) bool {
 	return slices.Contains(strings.Fields(grants[from]), to)
 }
 
+// Keep the product prefix for SDK imports and installed entry points.
+// Swift already owns Synchronization, so removing the qualifier there
+// would make the lock module shadow the system module in UI and renderer builds.
+func validateNames(g framework.Graph) error {
+	modules := map[string]string{}
+	executables := map[string]string{}
+	for _, m := range g.Modules {
+		id := strings.ToLower(m.Name)
+		if prior, ok := modules[id]; ok {
+			return fmt.Errorf("module names %s and %s collide on case-insensitive filesystems", prior, m.Name)
+		}
+		modules[id] = m.Name
+		if m.Kind == framework.Executable {
+			output := m.Product
+			if output == "" {
+				output = m.Name
+			}
+			key := strings.ToLower(output)
+			if prior, ok := executables[key]; ok {
+				return fmt.Errorf("%s and %s both produce executable %s", prior, m.Name, output)
+			}
+			executables[key] = m.Name
+		}
+		if m.Public || m.Package != "" || !strings.HasPrefix(id, "nucleus") {
+			continue
+		}
+		switch m.Name {
+		case "NucleusSynchronization":
+			if m.Kind == framework.Library && m.Path == "foundation/Sources/NucleusSynchronization" {
+				continue
+			}
+		case "NucleusCompositor", "NucleusShell", "NucleusShellPamHelper":
+			if m.Kind == framework.Executable && m.Product == "" {
+				continue
+			}
+		}
+		return fmt.Errorf("%s (%s): private module must use a domain name without the Nucleus prefix", m.Name, m.Path)
+	}
+	return nil
+}
+
 // Validate checks the assembled graph before planning any subset. A shared
 // unit confers runtime reach to all of its members, including native code.
 func Validate(g framework.Graph) error {
@@ -241,7 +280,7 @@ func Validate(g framework.Graph) error {
 			}
 			for _, name := range g.Closure([]string{root}, platform) {
 				m := g.Module(name)
-				if !supports(name, platform) || Domain(m) == "validation" || (root == "NucleusCompositor" && (Domain(m) == "wayland-client" || Domain(m) == "ui" || name == "Nucleus")) {
+				if !supports(m, platform) || Domain(m) == "validation" || (root == "NucleusCompositor" && (Domain(m) == "wayland-client" || Domain(m) == "ui" || name == "Nucleus")) {
 					return fmt.Errorf("%s (%s): forbidden runtime path on %s: %s", root, m.Path, platform, strings.Join(Paths(g, platform, root)[name], " -> "))
 				}
 			}
@@ -261,19 +300,33 @@ func Validate(g framework.Graph) error {
 			}
 		}
 	}
-	return nil
+	return validateNames(g)
 }
 
-func supports(name string, p framework.Platform) bool {
-	switch {
-	case strings.HasPrefix(name, "Wayland"), strings.HasPrefix(name, "NucleusLinux"), strings.HasPrefix(name, "NucleusCompositor"),
-		strings.HasPrefix(name, "NucleusDrm"), strings.HasPrefix(name, "NucleusGPUPerformance"), name == "NucleusDmaBuf", name == "NucleusDmaBufLayout", strings.HasPrefix(name, "NucleusWindowClient") && name != "NucleusWindowClientContracts":
+func supports(m framework.Module, p framework.Platform) bool {
+	if len(m.Platforms) != 0 && !slices.Contains(m.Platforms, p) {
+		return false
+	}
+	// Shared values can live beside the Linux adapters that own them.
+	switch m.Name {
+	case "NucleusWindowClientContracts", "ThemeAssetIO":
+		return true
+	case "NucleusDmaBuf", "DmaBufLayout":
 		return p == framework.Linux
-	case strings.HasPrefix(name, "NucleusAndroid"):
-		return p == framework.Android
-	case name == "NucleusMacHost" || name == "NucleusMacPresentation" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "GPUMetal":
+	case "NucleusMetal", "RendererMetal", "GPUMetal":
 		return p == framework.MacOS
-	case strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
+	case "RendererVulkan", "RendererVulkanC":
+		return p != framework.MacOS
+	}
+	switch {
+	case strings.HasPrefix(m.Path, "platforms/linux/"), strings.HasPrefix(m.Path, "compositor/"),
+		strings.HasPrefix(m.Path, "bindings/wayland/"):
+		return p == framework.Linux
+	case strings.HasPrefix(m.Path, "platforms/android/"):
+		return p == framework.Android
+	case strings.HasPrefix(m.Path, "platforms/macos/"):
+		return p == framework.MacOS
+	case strings.HasPrefix(m.Path, "bindings/vulkan/"):
 		return p != framework.MacOS
 	}
 	return true
@@ -284,8 +337,8 @@ func Roots(g framework.Graph, p framework.Platform) []string {
 	roots := g.Roots(p)
 	if p == framework.Android {
 		roots = slices.DeleteFunc(roots, func(n string) bool { return g.Module(n).Kind == framework.Library })
-		if g.Declared("NucleusAndroidDeployment") {
-			roots = append(roots, "NucleusAndroidDeployment")
+		if g.Declared("AndroidDeployment") {
+			roots = append(roots, "AndroidDeployment")
 		}
 	}
 	return roots

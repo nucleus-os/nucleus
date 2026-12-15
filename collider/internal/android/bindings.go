@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	jniModule = "NucleusAndroidJNI"
+	jniModule = "AndroidJNI"
 	swiftJava = "third-party/swift-java"
 	jniCore   = "third-party/swift-java-jni-core"
 )

@@ -61,7 +61,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 			for _, name := range graph.ui {
 				flags = append(flags, "browser/"+name+".o")
 			}
-			for _, name := range strings.Fields("Tracy TraceBridge SystemTraceMarkers Secure NucleusUI NucleusTextBackend TextRegistry skia_text_backend TextRenderingBridge") {
+			for _, name := range strings.Fields("Tracy TraceBridge SystemTraceMarkers Secure NucleusUI TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 				flags = append(flags, "browser/"+name+".o")
 			}
 		}

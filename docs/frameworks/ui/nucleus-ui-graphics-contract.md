@@ -31,9 +31,9 @@ handles, buffer coordinates, paint commands and payloads. `NucleusAnimation`
 owns timing curves and `NucleusComposition` owns layer values and actions.
 Windowing and presentation each own their respective coordinate spaces.
 
-`NucleusLayers` commits `LayerTransactionBatch` directly to a Swift
+`Layers` commits `LayerTransactionBatch` directly to a Swift
 `CommitSink`. `NucleusUI` exposes the shared geometry and color vocabulary and
-retains only UI-specific semantics. `NucleusRenderModel` owns values whose
+retains only UI-specific semantics. `RenderModel` owns values whose
 meaning changes during lowering; conversions such as layer animation keys to
 render animation keys are exhaustive semantic conversions rather than raw-value
 casts. `RenderTransactionLowering` is the single lowering surface from retained

@@ -1,4 +1,4 @@
-internal import NucleusLayers
+internal import Layers
 
 internal import enum NucleusComposition.LayerKind
 internal import struct NucleusGeometry.Point
@@ -157,7 +157,7 @@ extension ViewLayerPublisher {
     func policy(
         for domain: ViewDirtyDomain,
         snapshot: ViewLayerSnapshot
-    ) -> NucleusLayers.ActionPolicy {
+    ) -> Layers.ActionPolicy {
         snapshot.actionPolicies[domain] ?? .none
     }
 }

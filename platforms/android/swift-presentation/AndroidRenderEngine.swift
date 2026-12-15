@@ -1,9 +1,9 @@
-internal import NucleusAndroidC
+internal import AndroidC
 package import NucleusRendering
-package import NucleusRenderModel
-internal import NucleusRenderer
-internal import NucleusRendererVulkan
-internal import NucleusTextRenderingBridge
+package import RenderModel
+internal import Renderer
+internal import RendererVulkan
+internal import TextRenderingBridge
 internal import Vulkan
 internal import VulkanC
 

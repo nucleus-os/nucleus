@@ -23,7 +23,7 @@ func landscapeSources(t *testing.T, src, out string) []string {
 func textNative(t *testing.T, root, d, include string, run func(string, string, ...string)) {
 	out := d + "/browser"
 	text := root + "/core/render-cxx/skia"
-	bridge := root + "/core/swift/Sources/NucleusTextRenderingBridge"
+	bridge := root + "/core/swift/Sources/TextRenderingBridge"
 	trialFont(t, text, out, "/font.ttf")
 	for _, file := range []string{out + "/TextRegistry.cpp", text + "/skia_text_backend.cpp", bridge + "/TextRenderingBridge.cpp"} {
 		run(out, d+"/install/emscripten/em++", "-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-fno-rtti",
@@ -63,7 +63,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 		}
 	}
 	graph := resolveModules(t)
-	secure := filepath.Join(root, graph.graph.Module("NucleusSecureMemoryC").Path)
+	secure := filepath.Join(root, graph.graph.Module("SecureMemoryC").Path)
 	tracy := root + "/bindings/tracy/Sources/TracyBridge"
 	flags = append(flags, uiImports(root, out)...)
 	build := func(name string, files []string) {
@@ -76,8 +76,8 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 	}
 	if stage == "ui-deps" {
 		em := d + "/install/emscripten/"
-		must(os.WriteFile(out+"/Secure.modulemap", []byte(`module NucleusSecureMemoryC { header "`+secure+`/include/NucleusSecureMemoryC.h" export * }`), 0644))
-		run(out, em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/NucleusSecureMemoryC.c", "-o", "Secure.o")
+		must(os.WriteFile(out+"/Secure.modulemap", []byte(`module SecureMemoryC { header "`+secure+`/include/SecureMemoryC.h" export * }`), 0644))
+		run(out, em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/SecureMemoryC.c", "-o", "Secure.o")
 		for _, name := range []string{"TraceBridge", "SystemTraceMarkers"} {
 			run(out, em+"em++", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/"+name+".cpp", "-o", name+".o")
 		}

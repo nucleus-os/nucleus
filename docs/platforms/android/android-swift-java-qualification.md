@@ -6,8 +6,8 @@ Status: active.
 
 The Android library uses generated swift-java bindings for ordinary Swift/Java
 API and a narrow handwritten JNI surface only for Android platform objects that
-the generated interface cannot represent directly. `NucleusAndroidJNI` imports
-`NucleusAndroidCore` through the selected swift-java and JNI-core commits; there
+the generated interface cannot represent directly. `AndroidJNI` imports
+`AndroidCore` through the selected swift-java and JNI-core commits; there
 is no separate C facade between those Swift targets.
 
 Generated `AndroidHost` calls carry ordinary values. Handwritten Surface and

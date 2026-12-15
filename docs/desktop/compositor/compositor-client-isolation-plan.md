@@ -45,8 +45,8 @@ with the tests and explain any path excluded from the migration.
 
 ## Phase 2 — Bound file work from admission through delivery
 
-Move the reads and validation in [ColorManagement.swift](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ColorManagement.swift)
-and [InputXkb.swift](../../../compositor/compositor-core/Sources/NucleusCompositorInput/InputXkb.swift)
+Move the reads and validation in [ColorManagement.swift](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/ColorManagement.swift)
+and [InputXkb.swift](../../../compositor/compositor-core/Sources/CompositorInput/InputXkb.swift)
 off the actor. Include seekability and extent checks. Preserve the existing
 32 MiB ICC and 16 MiB keymap ceilings and enforce the smaller applicable
 aggregate allowance before allocating. Account for parsed storage as well
@@ -61,7 +61,7 @@ isolation for work that must be interruptible but cannot be cancelled safely
 in a worker. A timeout invalidates delivery. It cannot release the charge
 for a descriptor, running task or retained result still in use.
 
-Move [gamma](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/Gamma.swift)
+Move [gamma](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/Gamma.swift)
 onto the same accounting contract. Its current worker count drops before
 the actor consumes the result. Charge through disposal and release exactly
 once on cancellation, failure or adoption. Bound completion processing per
@@ -84,9 +84,9 @@ recovery of charges after the last worker relinquishes its result.
 
 Give one I/O owner the XCB connection, cookies, reply storage and flushes.
 Keep XWM policy on the compositor actor. Replace synchronous reply retrieval
-in [property refresh](../../../compositor/compositor-core/Sources/NucleusCompositorXwayland/XwaylandPropertyIO.swift),
+in [property refresh](../../../compositor/compositor-core/Sources/CompositorXwayland/XwaylandPropertyIO.swift),
 atom setup, extension discovery, cursor queries and the
-[clipboard](../../../compositor/compositor-core/Sources/NucleusCompositorXwayland/XwaylandClipboard.swift)'s
+[clipboard](../../../compositor/compositor-core/Sources/CompositorXwayland/XwaylandClipboard.swift)'s
 atom names and property reads with bounded requests and typed results. Cover initial connection, outbound backpressure and
 shutdown as well as steady state. No actor waits for a reply or joins a
 blocked owner. Supervise Xwayland independently through exit and restart.

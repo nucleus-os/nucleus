@@ -204,7 +204,7 @@ This test leaves the standard Linux App host and Vulkan path unqualified.
 Two effects need trial-specific support.
 
 - [Terrain](../../../platforms/web/trial/landscape/Terrain.swift) uses
-  the original SkSL. The host registers the program with NucleusLayers,
+  the original SkSL. The host registers the program with Layers,
   compiles it once and resolves its handle during PaintRasterizer replay.
   Public Shading exposes colors and gradients. Collider appends a
   [package extension](../../../platforms/web/trial/EffectRecording.swift)
@@ -500,7 +500,7 @@ It keeps the native source tree unchanged.
   the shared implementations with the private WasmLibc module alias.
   Resolve the portable import order from Collider, including
   NucleusTextEditing after NucleusTextMetrics. Both hosts use the
-  typography framework's NucleusSecureMemoryC.
+  typography framework's SecureMemoryC.
 - Replace Fontconfig discovery with the embedded font manager. Give the
   textual C++ standard headers a single module owner across drawing and
   text. Copy three optional C++ results into Swift-owned values before
@@ -806,8 +806,8 @@ only in the importer copy of Graphite.hpp. These are trial inputs.
 Require an unmodified SDK and a single compatible header before adoption.
 
 The [paint client](../../../platforms/web/trial/Renderer.swift) calls
-the existing [PaintRasterizer](../../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift)
-and [Drawing.cpp](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
+the existing [PaintRasterizer](../../../core/swift/Sources/Renderer/render/PaintRasterizer.swift)
+and [Drawing.cpp](../../../core/swift/Sources/SkiaGraphite/cxx/Drawing.cpp)
 for the gradient path, transformed multiply shape, sampled image and
 runtime shader. C++ lends handles during each synchronous group. Keep
 the remaining shaping, backdrop and mask orchestration in the fixture.

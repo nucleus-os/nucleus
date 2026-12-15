@@ -32,9 +32,9 @@ owning moves and update the links with each move.
 
 ## Phase 1 — Reconcile feature selection and enablement
 
-The [renderer contract](../../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift)
+The [renderer contract](../../core/swift/Sources/RendererVulkan/NucleusVulkanRequirements.swift)
 leaves synchronization2 disabled. The
-[feature query](../../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanResources.swift)
+[feature query](../../core/swift/Sources/RendererVulkan/NucleusVulkanResources.swift)
 rejects missing requested bits only. Enable synchronization2 with its
 first consumer in Phase 5.
 
@@ -166,7 +166,7 @@ through execution. End or abandon recording explicitly. A binding call
 never submits work implicitly or waits to reclaim scratch storage.
 
 Require and enable synchronization2 with its first consumer. Migrate
-[the cross-device copy](../../core/swift/Sources/NucleusRendererVulkan/DmaBufImageCopy.swift)
+[the cross-device copy](../../core/swift/Sources/RendererVulkan/DmaBufImageCopy.swift)
 to `vkCmdPipelineBarrier2` and `vkQueueSubmit2`. Preserve the Graphite
 signal, foreign ownership transfers, layout transitions, sync file and
 per-slot fence. Migrate related submissions only where their contracts

@@ -246,6 +246,14 @@ libraries. Both use the same framework producers. `collider run` and
 the session test lanes extract the shell under `shell/` and link the
 default executable into `bin/`. Each lane consumes both archive digests.
 
+Validate names on the complete graph before selecting a workload.
+Public declarations and upstream packages supply their own identities.
+Private modules use [domain names](../architecture/nucleus-runtime-architecture.md#product-identity).
+Reject unexplained product prefixes and case-insensitive collisions
+between modules or between executable outputs. Classify validation
+by kind, owner directory and explicit fixtures. A binding's spelling
+alone never grants access to its domain or determines target support.
+
 The [domain rules](../../collider/internal/modules/policy.go) apply to
 each consumer, including link-only edges and runtime helpers. Portable
 values and controls cannot select a graphics backend. A binding cannot
@@ -308,7 +316,7 @@ fixed batches, preserving the configuration's defines and sanitizer.
 Release libraries, helper executables and benchmarks retain `-O`.
 A suite measuring its own generated code retains the configured optimizer.
 GPUMetalTests measures allocations in its encoding loops.
-NucleusLinuxHostIntegrationTests samples motion while scanning each
+LinuxHostIntegrationTests samples motion while scanning each
 captured frame for content and tab-bar pixels.
 Its link reads the objects, the libraries, and the
 executables launched by the program or its linked libraries. Place each

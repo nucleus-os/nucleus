@@ -1,4 +1,4 @@
-package import NucleusLayers
+package import Layers
 public import NucleusComposition
 
 /// Immutable mutation policy for one scoped semantic transaction.

@@ -23,14 +23,14 @@ func resolveModules(t *testing.T) trialModules {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := []string{"NucleusFramePlanning", "NucleusRendering", "NucleusTextMetrics"}
+	roots := []string{"FramePlanning", "NucleusRendering", "NucleusTextMetrics"}
 	m := trialModules{graph: graph, frame: graph.Closure(roots, "")}
-	for _, name := range graph.Closure([]string{"NucleusUI", "NucleusRenderHost", "NucleusAppHostBundle"}, "") {
-		if !slices.Contains(m.frame, name) && name != "NucleusUI" && name != "NucleusSecureMemoryC" {
+	for _, name := range graph.Closure([]string{"NucleusUI", "RenderHost", "AppHostBundle"}, "") {
+		if !slices.Contains(m.frame, name) && name != "NucleusUI" && name != "SecureMemoryC" {
 			m.ui = append(m.ui, name)
 		}
 	}
-	built := slices.Concat(m.frame, m.ui, []string{"NucleusUI", "NucleusSecureMemoryC"})
+	built := slices.Concat(m.frame, m.ui, []string{"NucleusUI", "SecureMemoryC"})
 	for _, name := range graph.Closure([]string{"NucleusApp"}, "") {
 		if !slices.Contains(built, name) {
 			m.app = append(m.app, name)
@@ -66,7 +66,7 @@ func (m trialModules) arguments(name string) []string {
 
 func TestTrialModules(t *testing.T) {
 	m := resolveModules(t)
-	built := map[string]bool{"NucleusSecureMemoryC": true}
+	built := map[string]bool{"SecureMemoryC": true}
 	for _, name := range slices.Concat(m.frame, m.ui, []string{"NucleusUI"}, m.app) {
 		if built[name] {
 			t.Fatal("duplicate compilation", name)

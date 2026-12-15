@@ -1,3 +1,3 @@
 #if os(Android)
-import NucleusAndroidJNI
+import AndroidJNI
 #endif

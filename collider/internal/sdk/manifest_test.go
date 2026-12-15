@@ -59,7 +59,7 @@ func TestLinuxSystemLibrariesNameTheirPkgConfigPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(section, `.systemLibrary(name: "NucleusDrmC", pkgConfig: "libdrm")`) {
+	if !strings.Contains(section, `.systemLibrary(name: "DrmC", pkgConfig: "libdrm")`) {
 		t.Errorf("the Linux section declares libdrm without its pkg-config package:\n%s", section)
 	}
 }

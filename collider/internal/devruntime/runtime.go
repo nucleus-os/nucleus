@@ -29,9 +29,9 @@ type executable struct{ module, path string }
 
 var sessionExecutables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
-	{"NucleusCommandLine", "bin/nucleus"},
+	{"SessionCommand", "bin/nucleus"},
 	{"WaylandShmWorker", "bin/WaylandShmWorker"},
-	{"NucleusGPUPerformanceService", "libexec/nucleus-gpu-performance"},
+	{"GPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }
 
 var shellExecutables = []executable{

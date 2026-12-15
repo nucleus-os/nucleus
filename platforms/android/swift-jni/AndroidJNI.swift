@@ -15,7 +15,7 @@
 //   JNIEnv* / jobject / jclass / jstring -> UnsafeMutableRawPointer?
 //   jint -> Int32, jlong -> Int64, jfloat -> Float, jboolean -> UInt8
 
-import NucleusAndroidC
+import AndroidC
 
 public enum NucleusAndroidSmoke {
     public static let linkedMarker: Int32 = 4

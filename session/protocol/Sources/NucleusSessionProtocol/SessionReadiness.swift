@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusIPCTransport
+internal import IPCTransport
 public import NucleusSessionMessages
 
 /// The one-shot child side of the supervisor readiness pipe.

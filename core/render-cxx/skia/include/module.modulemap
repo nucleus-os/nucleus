@@ -1,4 +1,4 @@
-module NucleusTextBackendNative {
+module TextBackendNative {
     requires cplusplus
     header "nucleus/text/TextLayoutBuilder.hpp"
     export *

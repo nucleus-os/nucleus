@@ -1,4 +1,4 @@
-internal import NucleusLayers
+internal import Layers
 
 internal import struct NucleusGraphics.Color
 internal import enum NucleusGraphics.PaintBlendMode

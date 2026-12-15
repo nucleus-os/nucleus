@@ -26,7 +26,7 @@ const (
 	// product is the Android host library, and target the module it builds
 	// from.
 	product = "nucleus-android"
-	target  = "NucleusAndroidDeployment"
+	target  = "AndroidDeployment"
 	// pins are the resolved versions of the packages swift-java depends
 	// on, which the bindings generator resolves before its offline build.
 	pins = "platforms/android/Package.resolved"

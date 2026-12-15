@@ -1,4 +1,4 @@
-internal import NucleusLayers
+internal import Layers
 public import NucleusGeometry
 public import NucleusComposition
 

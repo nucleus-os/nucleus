@@ -92,13 +92,13 @@ Record the first move, resize acknowledgement, each presentation and
 settlement. Report the longest interval during motion, skipped refreshes
 and the distribution of intervals relative to the output period. Separate
 cold pipeline compilation and the wait for client content. Use presentation
-feedback for cadence. The [pixel checks](../../integration-tests/window-client-conformance/Tests/NucleusLinuxHostIntegrationTests/KittyWindowMotionTests.swift)
+feedback for cadence. The [pixel checks](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/KittyWindowMotionTests.swift)
 scan two full images on the serving thread, so capture completion times
 include observer work. Keep timing out of the visual pass criteria.
 
 ### Choose a pacing output
 
-Use the [pacing fixture](../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/SurfacePacingTests.swift)
+Use the [pacing fixture](../../compositor/compositor-core/Tests/CompositorWaylandRuntimeTests/SurfacePacingTests.swift)
 before the broader performance
 comparison. Span 60 Hz and 144 Hz outputs with a callback-paced client.
 Reverse submission and flip order independently. Move from a sliver on
@@ -205,8 +205,8 @@ mkdir -p "$out"
 collider build benchmark.wayland.linux-x86_64 \
   --results "$out/inputs.json" \
   --output "benchmark.wayland.linux-x86_64:results=$out/results.tar" \
-  --output "framework.NucleusWaylandBenchmarks.release.linux-x86_64:tree=$out/executable.tar"
-tar -xOf "$out/results.tar" NucleusWaylandBenchmarks/distribution.json
+  --output "framework.WaylandBenchmarks.release.linux-x86_64:tree=$out/executable.tar"
+tar -xOf "$out/results.tar" WaylandBenchmarks/distribution.json
 ```
 
 The executable uses Collider's shared libraries. Retain the library trees
@@ -214,7 +214,7 @@ identified by the task inputs alongside the executable for replay. A benchmark
 run requires the same CPU, toolchain, optimization, library versions and
 workload parameters for each side of a comparison.
 
-The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks)
+The [driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks)
 runs the production handlers on a single thread pinned within the process's
 allowed CPU set. One independent socketpair client sends one batch, waits
 for its responses and verifies them before proceeding. Each timing starts
@@ -324,7 +324,7 @@ system, Rust on logical CPU 2. Use ten pairs per process, 256 warmups
 and 2,048 measured exchanges per side. Report the median of the 40
 trial means for dispatch, pointer emission when applicable and flush.
 
-Use the five non-pixel [request batches](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/Workload.swift).
+Use the five non-pixel [request batches](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/Workload.swift).
 Check reply size, callback and deletion order, pointer timestamps and
 registry groups. Give each of 16 registries seven globals including
 `wl_fixes`. This yields 4,288 reply bytes, matching the Swift candidate.
@@ -521,7 +521,7 @@ worker nor the protocol reached the archived 752 imports/s at 4K.
 The local archive at `.nucleus/wayland-reference/cutover-4` retains the
 measured binaries, all 66 verified library trees, session logs and
 transfer probe logs. These measurements precede the
-[timestamp regression fix](../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/PresentationTimingTests.swift).
+[timestamp regression fix](../../compositor/compositor-core/Tests/CompositorWaylandRuntimeTests/PresentationTimingTests.swift).
 The measured clients do not request commit timestamps.
 
 | Artifact | SHA-256 |
@@ -649,7 +649,7 @@ instrumentation. Keep them separate.
 
 ### Swift SHM storage measurements
 
-The [worker driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
+The [worker driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
 runs after the socket workloads with the same dimensions, warmups, sample
 counts, iterations and byte patterns. Each exchange admits one job and
 waits for the scheduler to deliver its result. Include the poll in
@@ -702,7 +702,7 @@ presentations.
 | 1 | 3.95 / 4.06 | 4.41 | 4.02 | 0 / 0 |
 | 2 | 3.91 / 4.03 | 4.28 | 3.98 | 0 / 0 |
 
-To reproduce, read `NucleusWaylandBenchmarks/storage-3840x2160-wayland-{0,1,2}.json`
+To reproduce, read `WaylandBenchmarks/storage-3840x2160-wayland-{0,1,2}.json`
 from the raw archive below. Select `shmImport` on both sides of all ten
 pairs. Restart zero-based sample indices in each 256-sample trial. Split
 `roundTripNS` by index parity and divide summed trial `cpuNS` by 5,120
@@ -710,7 +710,7 @@ per iteration. In iteration 0 the median service interval was 914 µs on
 even samples and 17 µs on odd ones. The larger time outside service on
 odd samples includes worker execution, scheduling and wakeup.
 
-The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
+The [driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
 holds the previous image until the next delivery. The [worker](../../bindings/wayland/Sources/WaylandServer/WaylandShmStorage.swift)
 allocates a fresh array for each read. Alternating allocation and last
 release are plausible contributors. The samples lack page-fault counts,
@@ -890,7 +890,7 @@ stages a matching texture, draws to the same offscreen target, submits
 and waits for completion. Check readback with zero in X. The RGBA
 control swaps channels and sets alpha in place before publication.
 Both paths use one 33,177,600-byte CPU image and stage the same number
-of visible bytes. The [bridge](../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+of visible bytes. The [bridge](../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
 borrows a strided pixmap. Graphite consumes the rows during the update.
 Count this payload separately from the adapter's owned row copy.
 
@@ -940,7 +940,7 @@ GPU readback to the intended image afterward.
 Invert every pixel for the full control. Change a 2 × 24 caret, scroll
 a 1280 × 384 rectangle up one row, or change two separated 64 × 32
 rectangles at opposite corners. Supply whole affected row ranges. The
-[compositor mapping](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceShmDamage.swift)
+[compositor mapping](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
 runs separately in the protocol tests. Check both initial full reads
 before expecting sparse transfers.
 
@@ -964,7 +964,7 @@ gates independent and repeat after a change to staging or slot reuse.
 The local archive `.nucleus/wayland-reference/sparse-1/damage.tar.gz`
 (SHA-256 `d11a5fa03cb9442b7ba4f5e0ca62f06d33be0dbe7aecaa45829eb0c2ad5c42fb`)
 includes the temporary comparison, test dependency, sources and logs.
-Run the archived fixture with `collider test NucleusCompositorRendererLinuxTests.linux-x86_64 --filter compareShmDamage --repeat 3`.
+Run the archived fixture with `collider test CompositorRendererLinuxTests.linux-x86_64 --filter compareShmDamage --repeat 3`.
 Each `SHMBAND` record gives workload index in table order, pair index,
 candidate bit, bytes read, then nanoseconds for worker round trip,
 stage, draw through completion, total and process CPU.
@@ -980,7 +980,7 @@ The same directory holds `verification.tar.gz` (SHA-256
 
 ## Wayland session delivery
 
-Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
+Run the [external peer](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
 against the shipped session on the virtual KMS seat. Keep unrelated builds
 and other benchmarks idle.
 
@@ -1225,7 +1225,7 @@ and 156 of 159 respectively. Neither run compiled pipelines.
 
 ### Resident images, fresh uploads and capture at 4K
 
-On `5c50c3f2` a temporary variant of the [delivery client](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
+On `5c50c3f2` a temporary variant of the [delivery client](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
 held one populated 3840 × 2160 XRGB buffer constant. Alternate the
 surface alpha multiplier between `0xf0000000` and `0xb0000000` and
 damage the full surface every commit. Either leave the texture resident
@@ -1270,9 +1270,9 @@ among sends within 0.5 ms, fresh frames missed 140 of 269 and resident
 frames missed 0 of 283.
 
 The reference router copied newly attached rows before queueing the
-image. The [integrated router](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
+image. The [integrated router](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
 queues the worker's immutable snapshot.
-[Frame recording](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+[Frame recording](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 stages coalesced uploads after target validation, on the drawing recorder.
 In the sequential comparison the paired increase was 2.095 ms from
 composition start to display commit and 5.953 ms from commit to readiness.
@@ -1320,7 +1320,7 @@ work would have to arrive. Count a previous refresh as a candidate
 only if the measured start-to-ready duration and commit margin also
 fit. Confirm any improvement with actual flips.
 
-At 3840 × 2160 the [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+At 3840 × 2160 the [clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
 scheduled all 500 compositions at its maximum lead of 15.672 ms. All
 committed before target and none compiled pipelines. Of 209 misses, 204
 became ready after target. Of 291 hits, one became ready after target.

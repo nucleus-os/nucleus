@@ -30,7 +30,7 @@ and ordered by which consumer needs them first.
 
 ## Current state
 
-`NucleusLinuxDBus` calls methods, reads single properties and subscribes to
+`LinuxDBus` calls methods, reads single properties and subscribes to
 signals. The session's `AccessibilityBus` already requests `org.a11y.Bus`
 and registers an object handler through `SDBusConnection`. The shell lacks
 a reusable API for managing name ownership and exporting services.
@@ -39,7 +39,7 @@ NetworkManager, BlueZ, MPRIS, the tray, logind or the Secret Service.
 
 ## Phase 1 — D-Bus service foundation
 
-Extend `NucleusLinuxDBus` with name ownership (request, queue, loss and
+Extend `LinuxDBus` with name ownership (request, queue, loss and
 release), typed object export with properties, signals and introspection,
 `ObjectManager` and `Properties` caches, name-owner tracking, variants,
 dictionaries and arrays, and file descriptor passing. Move the accessibility

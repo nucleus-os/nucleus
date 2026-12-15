@@ -1,4 +1,4 @@
-package import NucleusLayers
+package import Layers
 
 extension ViewLayerPublisher {
     package func ensureRootAttached() throws(UIError) -> Layer {

@@ -68,8 +68,8 @@ delays during continuous updates even when the output keeps its mode.
 
 ### Explain the active display path
 
-Extend [desktop observation](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/DesktopObservation.swift)
-and the [control protocol](../../../ipc/control-protocol/Sources/NucleusControlProtocol/ControlObservation.swift).
+Extend [desktop observation](../../../compositor/compositor-core/Sources/RenderServerRuntime/DesktopObservation.swift)
+and the [control protocol](../../../ipc/control-protocol/Sources/ControlProtocol/ControlObservation.swift).
 Give `nucleus msg outputs` and [Settings](../shell/shell-settings-application-plan.md#phase-4--desktop-pages)
 one snapshot per output generation. Show requested and active HDR, VRR
 and link depth, render and display devices, transfer path, active color
@@ -97,9 +97,9 @@ hardware cases open in [hardware qualification](compositor-hardware-qualificatio
 ## Phase 2 — Keep imports for the lifetime of reusable storage
 
 After the GPU and display owners separate, run the controls again.
-The [client pool](../../../platforms/linux/window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
-reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/NucleusRendererVulkan/VulkanRenderGPU.swift)
-wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
+The [client pool](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/RendererVulkan/VulkanRenderGPU.swift)
+wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
 replaces its scanout reference. Follow the per-buffer ownership in
 wlroots `render/vulkan/texture.c` and `backend/drm/fb.c`. Separate three
 lifetimes.
@@ -129,9 +129,9 @@ independently of import compatibility.
 
 ### Stabilize allocation feedback
 
-Today the [candidate list](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
+Today the [candidate list](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
 follows fullscreen roots. A popup can remove a candidate. The
-[protocol owner](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/Dmabuf.swift)
+[protocol owner](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/Dmabuf.swift)
 sends each changed scanout tranche immediately. The native pool's layout
 includes the scanout flag and ordered modifier list, so a temporary change
 can retire a usable pool and lose its warm imports.
@@ -166,7 +166,7 @@ lasting change, CPU cost and input tails against Phase 1.
 
 ## Phase 3 — Restore idle windows after renderer loss
 
-First replace an unusable [Graphite context](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreBringup.swift)
+First replace an unusable [Graphite context](../../../core/swift/Sources/Renderer/render/RenderCoreBringup.swift)
 on a healthy device. Then handle loss of the render device while the
 compositor process survives. Keep Wayland connections, transactions,
 layout, focus, input and lock authority with their existing owners.
@@ -291,7 +291,7 @@ and lock transitions with full composition under the hardware procedure.
 ## Phase 5 — Avoid the cross-device copy where it pays
 
 Prefer composition on the GPU driving each output when it supports the
-scene and meets the deadline. Today [device discovery](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmDevice.swift)
+scene and meets the deadline. Today [device discovery](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmDevice.swift)
 chooses one pair at session startup and pairs a physical display with
 its own GPU by default. Reevaluate placement when a connector moves
 between GPUs. Respect explicit device selections. If a move changes
@@ -300,7 +300,7 @@ cost of importing client buffers locally with transferring the completed
 output, including contention on the other GPU.
 
 Keep the [qualified PRIME copy](../../graphics/swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
-as the control. Today [output setup](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererTopology.swift)
+as the control. Today [output setup](../../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererTopology.swift)
 withholds direct scanout when render and display devices differ.
 Evaluate the actual client allocation on the display device. Start with
 one fullscreen image. Extend to Phase 4 assignments only after that passes.

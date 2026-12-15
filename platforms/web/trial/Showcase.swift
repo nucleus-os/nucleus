@@ -1,5 +1,5 @@
 internal import NucleusGraphics
-import NucleusSkiaGraphiteBridge
+import SkiaGraphiteBridge
 internal import NucleusSynchronization
 internal import TrialShow
 

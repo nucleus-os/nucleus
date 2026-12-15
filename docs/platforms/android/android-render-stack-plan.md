@@ -15,7 +15,7 @@ qualifies application operations in Phase 5 after this baseline.
 ## Landed foundation
 
 - The Android host package Collider generates from its framework declarations cross-compiles the portable render modules and Skia Graphite for Android/arm64.
-- `NucleusAndroidPresentation` uses the generated instance dispatch and
+- `AndroidPresentation` uses the generated instance dispatch and
   imported Android surface structure. The Vulkan surface retains its own
   window reference until destruction. The JNI header carries no Vulkan ABI.
 - `AndroidVulkanPresenter` adapts the shared `SwapchainPresenter` to the Android surface lifecycle.

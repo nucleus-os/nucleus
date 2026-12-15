@@ -1,4 +1,0 @@
-module NucleusDrmC {
-    header "NucleusDrmC.h"
-    export *
-}

@@ -137,18 +137,18 @@ func TestWindowsNative(t *testing.T) {
 	})
 	build, flags := windowsBuild(t, root, fixture, combined)
 	core := filepath.Join(root, "../../core/swift/Sources")
-	bridge := core + "/NucleusSkiaGraphite/cxx"
-	render := core + "/NucleusRenderer/render"
+	bridge := core + "/SkiaGraphite/cxx"
+	render := core + "/Renderer/render"
 	text := filepath.Join(core, "../../render-cxx/skia")
-	rendering := core + "/NucleusTextRenderingBridge"
+	rendering := core + "/TextRenderingBridge"
 	workspace := filepath.Join(root, "../..")
 	paths := map[string]string{}
 	for _, module := range modules.Nucleus {
 		paths[module.Name] = filepath.Join(workspace, module.Path)
 	}
-	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization",
-		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusTextMetrics", "NucleusTextEditing", "NucleusTypography", "NucleusUI", "NucleusTextBackend",
-		"NucleusRendering", "NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle", "NucleusWindowing", "NucleusPresentation", "NucleusFramePlanning"}
+	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "TimeConversion", "NucleusSynchronization",
+		"NucleusAnimation", "NucleusComposition", "Tracy", "Layers", "NucleusTextMetrics", "NucleusTextEditing", "NucleusTypography", "NucleusUI", "TextBackend",
+		"NucleusRendering", "RenderModel", "RenderHost", "AppHostBundle", "NucleusWindowing", "NucleusPresentation", "FramePlanning"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -168,7 +168,7 @@ func TestWindowsNative(t *testing.T) {
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
 			"--ro-bind", bridge, bridge, "--ro-bind", render, render,
 			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
-		for _, name := range append(ui, "TracyBridge", "NucleusSecureMemoryC", "NucleusBlockingSynchronizationC") {
+		for _, name := range append(ui, "TracyBridge", "SecureMemoryC", "BlockingSynchronizationC") {
 			dir := paths[name]
 			sandbox = append(sandbox, "--ro-bind", dir, dir)
 		}
@@ -238,7 +238,7 @@ func TestWindowsNative(t *testing.T) {
 		"-I", root + "/swift-games/Core", "-I", root + "/swift-games/Concurrency",
 		"-I", root + "/sdk/usr/lib/swift_static/windows", "-I", build, "-static", "-swift-version", "6", "-package-name", "Nucleus", "-whole-module-optimization",
 		"-I", paths["TracyBridge"] + "/include", "-Xcc", "-fmodule-map-file=" + paths["TracyBridge"] + "/include/TracyBridge.modulemap",
-		"-Xcc", "-fmodule-map-file=" + fixture + "/UI.modulemap", "-I", paths["NucleusSecureMemoryC"] + "/include", "-I", rendering + "/include"}
+		"-Xcc", "-fmodule-map-file=" + fixture + "/UI.modulemap", "-I", paths["SecureMemoryC"] + "/include", "-I", rendering + "/include"}
 	for _, dir := range []string{vc + "/include", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/shared", sdk + "/Include/10.0.26100/um", sdk + "/Include/10.0.26100/winrt"} {
 		swift = append(swift, "-Xcc", "-isystem", "-Xcc", dir)
 	}
@@ -250,10 +250,10 @@ func TestWindowsNative(t *testing.T) {
 					t.Fatal(name, err)
 				}
 				module := append(swift, "-module-name", name, "-emit-module", "-emit-module-path", build+"/"+name+".swiftmodule", "-emit-object", "-o", build+"/"+name+".obj")
-				if name == "NucleusAppHostBundle" {
+				if name == "AppHostBundle" {
 					module = append(module, "-enable-upcoming-feature", "InternalImportsByDefault")
 				}
-				if name == "NucleusTextBackend" {
+				if name == "TextBackend" {
 					module = append(module, "-I", text+"/include", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+toolchain+"/include")
 				}
 				run(t, append(module, files...)...)
@@ -295,7 +295,7 @@ func TestWindowsNative(t *testing.T) {
 		for _, unit := range []string{"TraceBridge", "SystemTraceMarkers"} {
 			run(t, append(args, "/I"+tracy+"/include", "/Fo"+build+"/"+unit+".obj", tracy+"/"+unit+".cpp")...)
 		}
-		for _, name := range []string{"NucleusSecureMemoryC", "NucleusBlockingSynchronizationC"} {
+		for _, name := range []string{"SecureMemoryC", "BlockingSynchronizationC"} {
 			run(t, toolchain+"/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/O2", "/MD",
 				"-imsvc", vc+"/include", "-imsvc", sdk+"/Include/10.0.26100/ucrt",
 				"-imsvc", sdk+"/Include/10.0.26100/um", "-imsvc", sdk+"/Include/10.0.26100/shared",
@@ -313,7 +313,7 @@ func TestWindowsNative(t *testing.T) {
 			files = append(files, render+"/"+name+".swift")
 		}
 		args := append(swift, "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
-			"-Xcc", "-I"+toolchain+"/include", "-Xcc", "-I"+bridge+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
+			"-Xcc", "-I"+toolchain+"/include", "-Xcc", "-I"+bridge+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/SkiaGraphiteBridge.modulemap",
 			"-I", text+"/include", "-enable-upcoming-feature", "InternalImportsByDefault",
 			"-emit-object", "-o", build+"/launch.obj")
 		run(t, append(args, files...)...)
@@ -327,7 +327,7 @@ func TestWindowsNative(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
 			t.Fatal(err)
 		}
-		objects := []string{"/libpath:" + root + "/sdk/usr/lib/swift_static/windows/x86_64", build + "/TraceBridge.obj", build + "/SystemTraceMarkers.obj", build + "/NucleusSecureMemoryC.obj", build + "/NucleusBlockingSynchronizationC.obj"}
+		objects := []string{"/libpath:" + root + "/sdk/usr/lib/swift_static/windows/x86_64", build + "/TraceBridge.obj", build + "/SystemTraceMarkers.obj", build + "/SecureMemoryC.obj", build + "/BlockingSynchronizationC.obj"}
 		for _, name := range ui {
 			objects = append(objects, build+"/"+name+".obj")
 		}

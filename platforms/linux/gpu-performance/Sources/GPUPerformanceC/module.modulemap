@@ -1,0 +1,5 @@
+module GPUPerformanceC [system] {
+    header "GPUPerformanceC.h"
+    link "systemd"
+    export *
+}

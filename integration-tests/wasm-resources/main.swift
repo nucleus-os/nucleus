@@ -1,4 +1,4 @@
-import NucleusResources
+import ResourceOwnership
 
 final class Counter {
     var releases = 0

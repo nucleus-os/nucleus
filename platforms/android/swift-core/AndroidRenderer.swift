@@ -1,9 +1,9 @@
 internal import Android
-internal import NucleusAndroidC
+internal import AndroidC
 internal import NucleusPresentation
 internal import NucleusRendering
-internal import NucleusRenderModel
-internal import NucleusAndroidPresentation
+internal import RenderModel
+internal import AndroidPresentation
 internal import NucleusSynchronization
 
 // The Android renderer: lifecycle bookkeeping over the shared render stack. Each

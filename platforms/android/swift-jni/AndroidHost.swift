@@ -3,7 +3,7 @@
 // swift-java (jextract, JNI mode) generates the Java binding + Java_… thunks from
 // this type's `public` surface. The generated thunks spell JNI types through
 // swift-java-jni-core's C-mode `JNITypes` and `JNIInterface`, so they compile
-// under C++ interop, which this target needs because it imports NucleusAndroidCore:
+// under C++ interop, which this target needs because it imports AndroidCore:
 // the facade holds a strong AndroidHostCore and calls its Swift API. There is no
 // C-ABI seam — the former nucleus_core_* @_cdecl/@_silgen_name boundary is gone.
 //
@@ -15,8 +15,8 @@
 // AndroidJNI.swift; they retain a registry lookup for the call and invoke the
 // `internal` owner-checked forwarders below.
 
-import NucleusAndroidC
-import NucleusAndroidCore
+import AndroidC
+import AndroidCore
 
 public final class AndroidHost {
     let core: AndroidHostCore

@@ -1,12 +1,12 @@
 #if os(Linux)
-package import NucleusAppHostBundle
+package import AppHostBundle
 public import NucleusRendering
 import NucleusDiagnostics
-package import NucleusLinuxReactor
-package import NucleusRenderModel
+package import LinuxReactor
+package import RenderModel
 package import NucleusUI
 public import NucleusWindowClientContracts
-package import NucleusWindowClientRender
+package import WindowClientRender
 public import NucleusWindowClientWayland
 
 public struct NucleusDesktopHostConfiguration: Sendable, Equatable {

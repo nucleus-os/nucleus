@@ -28,8 +28,8 @@ scene and transaction latch throughout.
 
 ## Phase 1 — Restore displaced workspaces
 
-Today [output topology](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/OutputTopology.swift)
-remembers display coordinates. [Window migration](../../../compositor/compositor-core/Sources/NucleusCompositorWindowManager/LayoutActions.swift)
+Today [output topology](../../../compositor/compositor-core/Sources/RenderServerRuntime/OutputTopology.swift)
+remembers display coordinates. [Window migration](../../../compositor/compositor-core/Sources/CompositorWindowManager/LayoutActions.swift)
 translates placement and restore geometry onto the fallback display.
 Keep a separate origin for an involuntarily displaced workspace and its
 windows. Preserve order, grouping, layout, normal bounds relative to the
@@ -106,7 +106,7 @@ Measure GPU work and retained bytes against independent thumbnail copies.
 
 ## Phase 5 — Navigate windows and spaces
 
-Connect the [existing gesture state](../../../compositor/compositor-core/Sources/NucleusCompositorPolicy/CompositorGesturePolicy.swift)
+Connect the [existing gesture state](../../../compositor/compositor-core/Sources/CompositorPolicy/CompositorGesturePolicy.swift)
 to the retained scene. The windows view places live cards near their
 origins, minimizing crossings and keeping dialogs with parents. Keep
 slots stable as neighboring content changes. The spaces view shows

@@ -1,11 +1,11 @@
 import JavaScriptEventLoop
 import JavaScriptKit
 import NucleusApp
-import NucleusAppHostBundle
-import NucleusRenderModel
-import NucleusLayers
-import NucleusRenderHost
-import NucleusTextBackend
+import AppHostBundle
+import RenderModel
+import Layers
+import RenderHost
+import TextBackend
 import NucleusUI
 
 @main
@@ -29,7 +29,7 @@ private struct OrbitApplication: App {
 final class OrbitHost: PlatformAppHost {
     let lifetime = ApplicationLifetime()
     let store: RetainedTreeStore
-    private let visual: NucleusLayers.Context
+    private let visual: Layers.Context
     private(set) var scene: WindowScene?
     private var task: Task<Void, Never>?
     private(set) var ready = false
@@ -40,10 +40,10 @@ final class OrbitHost: PlatformAppHost {
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
-        visual = try! NucleusLayers.Context(id: .root, commitSink: sink)
+        visual = try! Layers.Context(id: .root, commitSink: sink)
     }
 
-    func makeContext(for request: ScenePresentationRequest) -> NucleusLayers.Context {
+    func makeContext(for request: ScenePresentationRequest) -> Layers.Context {
         visual
     }
 

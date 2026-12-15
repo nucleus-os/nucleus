@@ -51,7 +51,7 @@ carries it, so `nucleus msg version` reports a session's device and driver.
 
 Gate evidence:
 
-- `VulkanDeviceIdentityTests` pass in the `NucleusRendererVulkanTests` lane.
+- `VulkanDeviceIdentityTests` pass in the `RendererVulkanTests` lane.
 - On the Ubuntu 26.10 NVIDIA developer machine, both `gpu-drm` suites log
   `selected NVIDIA GeForce RTX 4070 Ti [10de:2782] driver NVIDIA 620.73.04`.
 
@@ -78,7 +78,7 @@ covers every advertised format at its exact and one-byte-short stride, a
 format outside the table, and planes that overrun their buffer. The protocol
 conformance fixtures now size their stand-in buffers to the planes they
 describe. Every Linux `NucleusCompositor*`, `NucleusWindowClient*`, and
-`NucleusRenderer*` lane passes.
+`Renderer*` lane passes.
 
 ## Phase 3 — Allocate every buffer from negotiated modifiers
 
@@ -133,7 +133,7 @@ Gate evidence:
   implicit layout and imports one in a render-target layout, leaving the
   client's descriptor open either way.
 - **Lanes.** Every Linux `NucleusCompositor*`, `NucleusWindowClient*`,
-  `NucleusRenderer*`, and `NucleusLinuxHost*` lane passes.
+  `Renderer*`, and `LinuxHost*` lane passes.
 - **Remaining.** The chosen-modifier log from a session at a seat on that
   machine joins the frameworks plan's seat check.
 
@@ -170,7 +170,7 @@ Gate evidence:
 
   Default feedback created meanwhile carries no scanout tranche.
 - **Lanes.** Every Linux `NucleusCompositor*`, `NucleusWindowClient*`,
-  `NucleusRenderer*`, and `NucleusLinuxHost*` lane and `gpu-drm` pass.
+  `Renderer*`, and `LinuxHost*` lane and `gpu-drm` pass.
 - **Remaining.** A buffer allocated from the tranche and scanned out needs KMS
   master, which the render-node `gpu-drm` lane lacks. It joins the frameworks
   plan's seat check with Phase 3's modifier log.

@@ -1,0 +1,5 @@
+module SkiaGraphiteBridge {
+    requires cplusplus
+    header "SkiaGraphite/Graphite.hpp"
+    export *
+}

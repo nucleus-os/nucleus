@@ -1,4 +1,4 @@
-package import NucleusLayers
+package import Layers
 public import NucleusGeometry
 public import NucleusComposition
 public import NucleusGraphics
@@ -10,7 +10,7 @@ open class View: Responder, Accessible, ~Sendable {
     public let uiContext: UIContext
     /// Distinguish work for an earlier attachment of the same view.
     var attachmentGeneration: UInt64 = 0
-    package let semanticLayerKind: NucleusLayers.LayerKind
+    package let semanticLayerKind: Layers.LayerKind
     package var semanticBackdropMaterial: BackdropMaterial
     package weak var parentView: View? {
         didSet { updateAppearanceInheritance() }

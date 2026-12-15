@@ -3,13 +3,13 @@ import NucleusGPU
 import NucleusGraphics
 import NucleusMetal
 import NucleusRendering
-import NucleusRenderModel
-import NucleusRenderer
-import NucleusRendererMetal
-import NucleusRendererMetalTestSupport
+import RenderModel
+import Renderer
+import RendererMetal
+import RendererMetalTestSupport
 import Testing
 
-@testable import NucleusMacPresentation
+@testable import MacPresentation
 
 private struct OffscreenWake: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}

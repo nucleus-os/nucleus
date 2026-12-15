@@ -163,7 +163,7 @@ across four frameworks and the shell.
 
 ## Phase 5 — Share each toolchain's module cache
 
-Complete. Warm recompilation of NucleusRenderer fell from 14.9 to 11.7
+Complete. Warm recompilation of Renderer fell from 14.9 to 11.7
 seconds on macOS and from 12.1 to 10.3 seconds on Ubuntu 26.10 with
 Swift 6.4.3. These are host-specific observations. Compiler validation
 and task identity continue to govern reuse.

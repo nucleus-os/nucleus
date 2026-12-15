@@ -2,16 +2,16 @@ module WindowsMainQueue {
   header "MainQueue.h"
   export *
 }
-module NucleusBlockingSynchronizationC {
-  header "../../../../../../core/swift/Sources/NucleusBlockingSynchronizationC/include/NucleusBlockingSynchronizationC.h"
+module BlockingSynchronizationC {
+  header "../../../../../../core/swift/Sources/BlockingSynchronizationC/include/BlockingSynchronizationC.h"
   export *
 }
-module NucleusSecureMemoryC {
-  header "../../../../../../core/swift/Sources/NucleusSecureMemoryC/include/NucleusSecureMemoryC.h"
+module SecureMemoryC {
+  header "../../../../../../core/swift/Sources/SecureMemoryC/include/SecureMemoryC.h"
   export *
 }
-module NucleusTextRenderingBridge {
+module TextRenderingBridge {
   requires cplusplus
-  header "../../../../../../core/swift/Sources/NucleusTextRenderingBridge/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp"
+  header "../../../../../../core/swift/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp"
   export *
 }

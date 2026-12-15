@@ -1,5 +1,5 @@
 import NucleusUI
-import NucleusLayers
+import Layers
 
 // Both hosts supply their own measurements and window operation. All content,
 // interaction and animation use the same retained scene.

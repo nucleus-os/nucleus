@@ -110,7 +110,7 @@ func TestWindowsProbe(t *testing.T) {
 		generateDawn(t, dir)
 		flags := append(clang, "/I"+skia, "/I"+dawn+"/include", "/I"+dir+"/include",
 			"/DSK_GRAPHITE", "/DSK_DAWN", "/GR-")
-		bridge := filepath.Join(root, "../../core/swift/Sources/NucleusSkiaGraphite/cxx")
+		bridge := filepath.Join(root, "../../core/swift/Sources/SkiaGraphite/cxx")
 		path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 		if err != nil {
 			t.Fatal(err)

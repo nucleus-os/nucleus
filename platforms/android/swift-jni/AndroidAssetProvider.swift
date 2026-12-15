@@ -4,7 +4,7 @@
 // `nucleus_android_asset_open`. The djb2-ish checksum and path normalization
 // are bit-exact.
 
-import NucleusAndroidC
+import AndroidC
 
 private let AASSET_MODE_BUFFER: Int32 = 3
 

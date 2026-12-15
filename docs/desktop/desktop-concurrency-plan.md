@@ -63,9 +63,9 @@ scheduling effects. A framework boundary alone never requires a new queue.
 
 Trace one pointer movement, keyboard press, surface commit, output change,
 frame copy, lock and shutdown from readiness through final disposal. Map
-the current owners in [CompositorRuntime](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/CompositorRuntime.swift),
-[InputHost](../../compositor/compositor-core/Sources/NucleusCompositorInput/InputHost.swift),
-[DisplayFrameDemand](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/DisplayFrameDemand.swift)
+the current owners in [CompositorRuntime](../../compositor/compositor-core/Sources/RenderServerRuntime/CompositorRuntime.swift),
+[InputHost](../../compositor/compositor-core/Sources/CompositorInput/InputHost.swift),
+[DisplayFrameDemand](../../compositor/compositor-core/Sources/RenderServerRuntime/DisplayFrameDemand.swift)
 and the application and shell loops. Include native callbacks, hidden waits
 in destructors and every operation still triggered only by a main-loop turn.
 
@@ -136,7 +136,7 @@ running, cancelled and completed work in the same bound.
 | Lock, revocation, device loss and shutdown | Keep independently observable control state with generation and acknowledgement. Reserve service even when data queues are full. |
 | Diagnostics | Bound storage, count drops and forbid backpressure on frame or input work. |
 
-Use the existing [render wake](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/CompositorRenderWakeSink.swift)
+Use the existing [render wake](../../compositor/compositor-core/Sources/RenderServerRuntime/CompositorRenderWakeSink.swift)
 as the first exercised boundary. Publish work before waking. Coalesce
 redundant wakes without losing a transition between empty-check and sleep.
 Drain a budget, self-signal remaining runnable work, and wait for actual
@@ -243,9 +243,9 @@ surface. Record the acquisition placement decision and its measured cost.
 
 ## Phase 5 — Keep the cursor responsive during rendering
 
-Preserve [immediate cursor requests](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RenderBridge.swift),
-[deferred movement after a flip](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift)
-and [cursor-only atomic commits](../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmOutput.swift).
+Preserve [immediate cursor requests](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/RenderBridge.swift),
+[deferred movement after a flip](../../compositor/compositor-core/Sources/RenderServerRuntime/Desktop.swift)
+and [cursor-only atomic commits](../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmOutput.swift).
 Move arbitration to the display owner. Send a coherent authorized cursor
 state including visibility, image generation, hotspot, exact position,
 output transforms, old and new bounds and the seat and lock generations.

@@ -118,9 +118,9 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 						return nil, err
 					}
 					dest := filepath.Join(dir, imports[i]+".swiftmodule")
-					if imports[i] == "NucleusSecureMemoryC" && slot == "module" {
+					if imports[i] == "SecureMemoryC" && slot == "module" {
 						dest = filepath.Join(dir, imports[i]+".h")
-						contents := []byte("module NucleusSecureMemoryC { header \"NucleusSecureMemoryC.h\" export * }\n")
+						contents := []byte("module SecureMemoryC { header \"SecureMemoryC.h\" export * }\n")
 						if err := os.WriteFile(filepath.Join(dir, "module.modulemap"), contents, 0600); err != nil {
 							return nil, err
 						}
@@ -171,7 +171,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				return nil, err
 			}
 			object := filepath.Join(dir, module+".o")
-			if module == "NucleusSecureMemoryC" {
+			if module == "SecureMemoryC" {
 				// The volatile wipe requires only the compiler's stddef.h.
 				header := filepath.Join(dir, module+".h")
 				data, err := os.ReadFile(filepath.Join(path, "include", module+".h"))

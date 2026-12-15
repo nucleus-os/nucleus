@@ -13,7 +13,7 @@ wallpaper, and tray.
 
 Two consequences follow:
 
-- **One desktop model.** `NucleusCompositorServer` is the single authoritative, observable
+- **One desktop model.** `CompositorServer` is the single authoritative, observable
   model of desktop state — the live windows (`WindowList`), their metadata and state
   (`Window`), the workspaces (`Spaces`), focus, and outputs. Every external-shell protocol
   router is a *thin projection* over it: on bind it snapshots the model and replays it as
@@ -133,7 +133,7 @@ semantics, and nothing is device-specific.
   sequence start and delivers through end or cancellation; a second device cancels the prior
   seat sequence, and focus loss or resource and client destruction retire state once.
 
-The [overview policy](../../../compositor/compositor-core/Sources/NucleusCompositorPolicy/CompositorGesturePolicy.swift)
+The [overview policy](../../../compositor/compositor-core/Sources/CompositorPolicy/CompositorGesturePolicy.swift)
 publishes progress for windows and spaces. The desktop has no renderer
 for these views yet. [Compositor navigation](compositor-navigation-plan.md)
 owns their presentation and the shell handoff.
@@ -182,8 +182,8 @@ owns the per-window relay and its first consumer.
   state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
-- **Pending changes.** [Output management](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/OutputManagement.swift)
-  requires every head and the published serial. [Topology](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/OutputTopology.swift)
+- **Pending changes.** [Output management](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/OutputManagement.swift)
+  requires every head and the published serial. [Topology](../../../compositor/compositor-core/Sources/RenderServerRuntime/OutputTopology.swift)
   stages the edits separately from applied overrides. A test validates
   all changed pipelines on their device without publishing them.
   While flips drain the request remains pending. Recheck the client
@@ -231,7 +231,7 @@ owns the per-window relay and its first consumer.
 
 - **One keyboard-focus owner.** Every focus change (a window mapping, a click, a shell
   activation, a minimize, the session lock) goes through `RouterSeatDriver`. The seat
-  focus in `NucleusCompositorServer` is the only stored focus; the driver keeps the model's
+  focus in `CompositorServer` is the only stored focus; the driver keeps the model's
   focused window, the `wl_keyboard` leave/enter pair, and the xdg `activated` state in step
   with it. While the session is locked only a lock surface takes focus, and unlocking
   returns focus to the window that held it. A layer surface gets the keyboard as it asks:
@@ -321,7 +321,7 @@ per-frame clear), never a compositor-owned wallpaper.
 
 ## Protocol ownership
 
-The model-and-projection architecture is shipped: `NucleusCompositorServer` is the one model;
+The model-and-projection architecture is shipped: `CompositorServer` is the one model;
 foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
 served; the installed session launches the native `nucleus-shell`, whose bar and lock surfaces
 use the same public protocol set as third-party shells. Remaining shell-facing work includes the

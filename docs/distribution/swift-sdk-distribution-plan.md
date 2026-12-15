@@ -254,7 +254,7 @@ repository as macOS.
   declares it as a remote binary target, so the package repository holds only
   sources.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
-  with `NucleusLinuxHost` as the default host. Linux also exports
+  with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
   carries math, GPU interfaces and profiling after system architecture
   Phase 9. Its Vulkan backend joins with

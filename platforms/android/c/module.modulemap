@@ -1,4 +1,4 @@
-module NucleusAndroidC {
+module AndroidC {
     header "nucleus_android_jni.h"
     export *
 }

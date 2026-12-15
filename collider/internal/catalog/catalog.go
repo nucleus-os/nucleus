@@ -135,14 +135,14 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	for _, fixture := range []struct{ id, module string }{
 		{"input", "NucleusInput"},
 		{"geometry", "NucleusGeometry"},
-		{"time", "NucleusTime"},
+		{"time", "TimeConversion"},
 		{"paint", "NucleusGraphics"},
-		{"frame", "NucleusFramePlanning"},
+		{"frame", "FramePlanning"},
 		{"app", "NucleusApp"},
 		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
-		{"resources", "NucleusResources"},
+		{"resources", "ResourceOwnership"},
 	} {
 		// Native and portable closures differ when an adapter such as
 		// Tracy is available only on native targets.
@@ -171,7 +171,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 				continue
 			}
 			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public, Client: m.Client}
-			if name == "NucleusSecureMemoryC" {
+			if name == "SecureMemoryC" {
 				plain.Kind = framework.CLibrary
 			}
 			for _, dep := range m.Imports {
@@ -262,24 +262,24 @@ var sanitized = []struct {
 }{
 	{sanitizer: "address", name: "wayland-wire", product: "WaylandWireTests", suite: "WaylandWireTests"},
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
-	{sanitizer: "address", name: "core-runtime-graph", product: "NucleusRuntimeGraphTests", suite: "NucleusRuntimeGraphTests"},
-	{sanitizer: "address", name: "core-publication-lifetime", product: "NucleusUITests", suite: "NucleusFoundationPublicationStressTests"},
-	{sanitizer: "address", name: "linux-dbus", product: "NucleusLinuxDBusTests", suite: "DBusConnectionTests"},
-	{sanitizer: "address", name: "linux-accessibility-wire", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
-	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
-	{sanitizer: "address", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
-	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorInputTests", suite: "SeatSessionOwnershipTests"},
-	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "NucleusCompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
-	{sanitizer: "address", name: "shell-transfer-lifetime", product: "NucleusWindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
-	{sanitizer: "undefined", name: "core-boundaries", product: "NucleusRendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},
-	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "NucleusRenderModelTests", suite: "RawPixelBufferTests"},
-	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
-	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "NucleusCompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
-	{sanitizer: "undefined", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
-	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "NucleusWindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
+	{sanitizer: "address", name: "core-runtime-graph", product: "RuntimeGraphTests", suite: "RuntimeGraphTests"},
+	{sanitizer: "address", name: "core-publication-lifetime", product: "UITests", suite: "NucleusFoundationPublicationStressTests"},
+	{sanitizer: "address", name: "linux-dbus", product: "LinuxDBusTests", suite: "DBusConnectionTests"},
+	{sanitizer: "address", name: "linux-accessibility-wire", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
+	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "CompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
+	{sanitizer: "address", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
+	{sanitizer: "address", name: "compositor-seat-open-failure", product: "CompositorInputTests", suite: "SeatSessionOwnershipTests"},
+	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
+	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
+	{sanitizer: "undefined", name: "core-boundaries", product: "RendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},
+	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "RenderModelTests", suite: "RawPixelBufferTests"},
+	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
+	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "CompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
+	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
+	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
-		"NucleusCoreThreadSanitizerHarness", "NucleusLinuxThreadSanitizerHarness",
-		"NucleusRenderServerThreadSanitizerHarness", "NucleusShellThreadSanitizerHarness",
+		"CoreThreadSanitizerHarness", "LinuxThreadSanitizerHarness",
+		"RenderServerThreadSanitizerHarness", "ShellThreadSanitizerHarness",
 	}},
 }
 
@@ -294,12 +294,12 @@ var LinuxTools = []string{
 }
 
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
-var appleGPUTests = []string{"GPUMetalTests", "NucleusRendererMetalTests", "GPUViewportTests"}
+var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewportTests"}
 
 // sessionTests run the shipped session: on the test seat in the session-kms
 // lane, on the machine's own seat in the session-seat lane. Each test
 // declares the tiers it runs on, so both lanes run the whole suite.
-var sessionTests = []string{"NucleusSessionTests"}
+var sessionTests = []string{"SessionIntegrationTests"}
 
 // macOSBuild selects the linker policy for Collider's Mac products.
 // N_OSO records otherwise inherit the extraction times of cached objects.
@@ -372,12 +372,12 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	lanes = append(lanes,
 		// The Vulkan loader, linked and dispatching without a device.
 		testlane.Lane{
-			Name: "test.gpu-loader." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Name: "test.gpu-loader." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
 		},
 		// Rendering on Mesa's software Vulkan driver.
 		testlane.Lane{
-			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
 			Tools:     []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
 		},
@@ -386,7 +386,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// test seat takes the GPU's frames over PRIME.
 		testlane.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
-			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
+			Suites:    []string{"CompositorRendererLinuxTests", "LinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 1,
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.
@@ -437,7 +437,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		},
 	)
 	// Benchmarks: each run is recorded against the products it measured.
-	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}, {"wayland", "NucleusWaylandBenchmarks"}} {
+	for _, benchmark := range [][2]string{{"core", "HeadlessBenchmarks"}, {"linux", "LinuxBenchmarks"}, {"wayland", "WaylandBenchmarks"}} {
 		lanes = append(lanes, testlane.Lane{
 			Name: "benchmark." + benchmark[0] + "." + role.Linux, Build: linux(framework.Release),
 			Executables: []string{benchmark[1]}, Measure: true,

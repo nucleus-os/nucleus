@@ -496,7 +496,7 @@ done
 
 Compare the two PE hashes per package. The [local runner](../../windows_session_linux_test.go)
 selects only the KMS lane and gives the session a fresh exchange directory.
-The [session test](../../../../../integration-tests/session/Tests/NucleusSessionTests/WindowsPanelTests.swift)
+The [session test](../../../../../integration-tests/session/Tests/SessionIntegrationTests/WindowsPanelTests.swift)
 gets DISPLAY from a session client. The isolated Proton process receives
 only that X11 socket. Keep its network namespace private and its GPU
 bindings identical to the Xvfb control.
@@ -517,13 +517,13 @@ that filter for execution alone. Compile
 the complete [NucleusGraphics](../../../../../frameworks/graphics/Sources/NucleusGraphics)
 Swift module for Windows with `-static`. Its linear gray check exercises
 the Windows CRT power function. Compile the production
-[PaintRasterizer](../../../../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift)
+[PaintRasterizer](../../../../../core/swift/Sources/Renderer/render/PaintRasterizer.swift)
 with the Swift launch consumer and import the existing Skia bridge.
-Link [Drawing.cpp](../../../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
+Link [Drawing.cpp](../../../../../core/swift/Sources/SkiaGraphite/cxx/Drawing.cpp)
 with the fixture's Dawn device and recorder. Inside each texture access
 interval, lend the recorder and imported surface to Swift. Produce
 offscreen paint textures with the same recorder and composite them
-with [FramePlanRenderer](../../../../../core/swift/Sources/NucleusRenderer/render/Renderer.swift).
+with [FramePlanRenderer](../../../../../core/swift/Sources/Renderer/render/Renderer.swift).
 Never retain the imported surface beyond write access. Use the
 bundled Roboto file through DirectWrite, with
 `icudtl.dat` beside the executable. The desktop Swift modules import
@@ -537,7 +537,7 @@ worker events before Dawn write access. Require the Swift main actor to
 resume on the window thread after sleeping. A redundant wake after frame
 0 must leave the output idle. After both device generations, cancel a
 suspended main-actor task on quit and drain its cancellation on that thread.
-Run [PresentationWalk](../../../../../frameworks/rendering/Sources/NucleusFramePlanning/PresentationWalk.swift)
+Run [PresentationWalk](../../../../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
 requests and retain their values and images through the corresponding slot fence.
 Keep one panel recorder and transparent output accumulator per device.

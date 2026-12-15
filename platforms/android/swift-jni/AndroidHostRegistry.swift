@@ -1,5 +1,5 @@
-import NucleusAndroidC
-import NucleusAndroidHostLifecycle
+import AndroidC
+import AndroidHostLifecycle
 
 enum AndroidHostRegistry {
     private static let hosts = WeakHostRegistry<AndroidHost>()

@@ -1,13 +1,13 @@
-internal import NucleusFramePlanning
+internal import FramePlanning
 import CRT
 import GraphicsLaunch
-import NucleusAppHostBundle
+import AppHostBundle
 import NucleusGraphics
-import NucleusLayers
-import NucleusRenderHost
-import NucleusRenderModel
-import NucleusSkiaGraphiteBridge
-import NucleusTextBackend
+import Layers
+import RenderHost
+import RenderModel
+import SkiaGraphiteBridge
+import TextBackend
 import NucleusUI
 import NucleusRendering
 import WinSDK
@@ -411,7 +411,7 @@ private final class Panel: FrameResourceResolver {
         let published = try publisher.publish(roots: [root])
         let metrics = publisher.lastMetrics
         if resourceOnly && metrics.commits != 0 { return false }
-        let context = NucleusRenderModel.ContextID(raw: publisher.context.id.rawValue)
+        let context = RenderModel.ContextID(raw: publisher.context.id.rawValue)
         guard let content = published.first, content.visible, store.revision == expectedRevision,
             store.presentDirty, store.tree.contains(content.rootLayerID, in: context)
         else { return false }
@@ -668,7 +668,7 @@ struct Launch {
             let runtime = NucleusAppHostBundle(resourceHost: resources).layersHost
             let store = RetainedTreeStore(resourceHost: resources)
             let sink = RenderCommitSink(store: store, resourceHost: resources, runtimeHost: runtime)
-            let layers = try NucleusLayers.Context(commitSink: sink)
+            let layers = try Layers.Context(commitSink: sink)
             let publisher = ViewLayerPublisher(context: layers)
             let ui = UIContext(services: services, runtimeHost: runtime)
             let panel = ui.construct { Panel(publisher: publisher, store: store) }

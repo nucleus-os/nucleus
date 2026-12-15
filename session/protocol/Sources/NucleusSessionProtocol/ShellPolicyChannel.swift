@@ -1,6 +1,6 @@
 import Foundation
 public import NucleusSessionMessages
-internal import NucleusIPCTransport
+internal import IPCTransport
 
 public enum ShellPolicyChannelFailure: Error, CustomStringConvertible {
     case invalidDescriptor(String)

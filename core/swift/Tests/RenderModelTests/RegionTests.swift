@@ -1,0 +1,109 @@
+import Testing
+
+@testable import RenderModel
+
+@Suite("Region algebra")
+struct RegionTests {
+    @Test("union coalesces adjacent coverage")
+    func unionCoalesces() {
+        var region = Region(RegionRect(x: 0, y: 0, width: 10, height: 10))
+        region.formUnion(RegionRect(x: 10, y: 0, width: 10, height: 10))
+
+        #expect(region.rectangles == [RegionRect(x: 0, y: 0, width: 20, height: 10)])
+    }
+
+    @Test("subtract produces exact disjoint coverage")
+    func subtractIsExact() {
+        var region = Region(RegionRect(x: 0, y: 0, width: 20, height: 20))
+        region.subtract(RegionRect(x: 5, y: 5, width: 10, height: 10))
+
+        #expect(region.contains(x: 2, y: 2))
+        #expect(!region.contains(x: 10, y: 10))
+        #expect(region.contains(x: 18, y: 18))
+        #expect(region.rectangleCount == 4)
+    }
+
+    @Test("later union fills subtracted coverage")
+    func unionFillsHole() {
+        var region = Region(RegionRect(x: 0, y: 0, width: 20, height: 20))
+        let hole = RegionRect(x: 5, y: 5, width: 10, height: 10)
+        region.subtract(hole)
+        region.formUnion(hole)
+
+        #expect(region.rectangles == [RegionRect(x: 0, y: 0, width: 20, height: 20)])
+        #expect(region.contains(RegionRect(x: 0, y: 0, width: 20, height: 20)))
+    }
+
+    @Test("intersection clips coverage")
+    func intersectionClips() {
+        let lhs = Region(RegionRect(x: -10, y: -10, width: 20, height: 20))
+        let rhs = Region(RegionRect(x: 0, y: 0, width: 20, height: 20))
+
+        #expect(lhs.intersection(rhs).rectangles == [RegionRect(x: 0, y: 0, width: 10, height: 10)])
+    }
+
+    @Test("damage complexity fallback remains conservative")
+    func conservativeFallback() {
+        let region = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 2, height: 2),
+            RegionRect(x: 10, y: 10, width: 2, height: 2),
+        ])
+        let simplified = region.conservative(maxRectangles: 1)
+
+        #expect(simplified.rectangles == [RegionRect(x: 0, y: 0, width: 12, height: 12)])
+    }
+}
+
+extension RegionTests {
+    @Test func aWideUnionKeepsEveryRepresentablePixel() {
+        var region = Region(RegionRect(x: -.max, y: 0, width: .max, height: 1))
+        region.formUnion(RegionRect(x: 0, y: 0, width: .max, height: 1))
+        #expect(region.contains(x: -1, y: 0))
+        #expect(region.contains(x: 1, y: 0))
+        #expect(region.rectangleCount == 2)
+    }
+}
+
+extension RegionTests {
+    @Test func fragmentationRejectsTheWholeEditAtTheLimit() {
+        let row = RegionRect(x: 0, y: 0, width: 31, height: 1)
+        var region = Region(row)
+        for x in stride(from: 1, through: 13, by: 2) {
+            let cut = RegionRect(x: Int32(x), y: 0, width: 1, height: 1)
+            let accepted = region.apply(cut, subtracting: true, maximum: 8)
+            #expect(accepted)
+        }
+        #expect(region.rectangleCount == 8)
+        let snapshot = region
+        let accepted = region.apply(
+            RegionRect(x: 15, y: 0, width: 1, height: 1), subtracting: true, maximum: 8)
+        #expect(!accepted)
+        #expect(region == snapshot)
+        let filled = region.apply(row, subtracting: false, maximum: 8)
+        #expect(filled)
+        #expect(region == Region(row))
+    }
+
+    @Test func sweepMatchesAnIndependentPixelGridAfterEveryMutation() {
+        var region = Region()
+        var grid = [Bool](repeating: false, count: 256)
+        var seed: UInt64 = 0xace5
+        func draw(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int(seed >> 32) % bound
+        }
+        for _ in 0..<300 {
+            let x = draw(16), y = draw(16)
+            let w = 1 + draw(16 - x), h = 1 + draw(16 - y)
+            let subtract = draw(2) == 1
+            let rect = RegionRect(x: Int32(x), y: Int32(y), width: Int32(w), height: Int32(h))
+            let accepted = region.apply(rect, subtracting: subtract, maximum: 256)
+            #expect(accepted)
+            for j in y..<(y + h) { for i in x..<(x + w) { grid[j * 16 + i] = !subtract } }
+            let observed = grid.indices.map {
+                region.contains(x: Double($0 % 16), y: Double($0 / 16))
+            }
+            #expect(observed == grid)
+        }
+    }
+}

@@ -1,5 +1,5 @@
 internal import NucleusGraphics
-import NucleusSkiaGraphiteBridge
+import SkiaGraphiteBridge
 
 // C++ owns both values until this call returns. Never suspend or retain a pointer.
 @c(paintGroup)

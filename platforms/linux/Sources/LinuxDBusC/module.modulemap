@@ -1,0 +1,5 @@
+module LinuxDBusC [system] {
+    header "LinuxDBusC.h"
+    link "systemd"
+    export *
+}

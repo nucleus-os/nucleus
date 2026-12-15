@@ -1,7 +1,7 @@
 #if os(Linux) || os(macOS) || os(Android) || os(Windows)
 internal import Foundation
 #endif
-package import NucleusLayers
+package import Layers
 public import NucleusGeometry
 
 /// Stable identity for one retained image consumer.

@@ -131,7 +131,7 @@ through six tiles on the KMS tier and on the seat tier at 3840×2160 and
 120 Hz: no frame is lost, every frame carries its presentation, the output
 presents at every refresh with at most one missed deadline, and the last
 frame shows kitty where its window rests. `ControlProtocolTests` hands a ring
-slot between the two sides. `NucleusLinuxSessionTests` runs `nucleus msg
+slot between the two sides. `LinuxSessionTests` runs `nucleus msg
 record` through the real supervisor and writes the frames and a timeline that
 counts the lost frame.
 

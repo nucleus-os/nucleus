@@ -1,5 +1,5 @@
 #pragma once
-#include <NucleusSkiaGraphite/Graphite.hpp>
+#include <SkiaGraphite/Graphite.hpp>
 #include <functional>
 
 namespace graphics {

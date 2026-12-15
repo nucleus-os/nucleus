@@ -1,0 +1,140 @@
+#if os(Linux)
+import Glibc
+import RenderServerTestSupport
+import NucleusWindowClientContracts
+import NucleusWindowClientWayland
+import Testing
+import WaylandClientDispatch
+import WaylandProtocolTypes
+
+enum ShmClientFailure: Error { case mapping }
+
+/// An in-process client with one xdg_toplevel presenting wl_shm buffers.
+@MainActor
+@safe final class ShmClient {
+    let connection: NucleusDesktopConnection
+    let window: NucleusDesktopWindow
+    /// Each surface's last pool and buffer, kept alive while it shows them.
+    private var buffers:
+        [ObjectIdentifier: (WaylandProxy<WlShmPoolClient>, WaylandProxy<WlBufferClient>)] = [:]
+
+    init(fixture: WaylandRouterTestFixture, title: String = "shm-fractional") throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX,
+                Int32(SOCK_STREAM.rawValue) | O_NONBLOCK | Int32(SOCK_CLOEXEC.rawValue),
+                0, &sockets) == 0)
+        try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
+        connection = try #require(
+            NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        for _ in 0..<32 {
+            _ = Self.read(connection)
+            fixture.runtime.dispatchClientsNonBlocking()
+        }
+        window = try connection.createWindow(
+            configuration: NucleusDesktopWindowConfiguration(
+                title: title, applicationID: "dev.nucleus.\(title)"))
+    }
+
+    /// Fill a `width` × `height` buffer of `format` (XRGB8888, or ARGB8888
+    /// for a translucent one) with `color` (BGRA bytes), attach it at
+    /// `logicalWidth` × `logicalHeight`, and commit.
+    func present(
+        width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
+        color: [UInt8], format: WlShmFormat = .xrgb8888
+    ) throws {
+        try present(
+            width: width, height: height, logicalWidth: logicalWidth,
+            logicalHeight: logicalHeight, format: format, pixel: { _, _ in color })
+    }
+
+    /// Fill a `width` × `height` buffer with `pixel(x, y)` (BGRA bytes) per
+    /// buffer pixel, attach it at `logicalWidth` × `logicalHeight`, and
+    /// commit.
+    func present(
+        width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
+        format: WlShmFormat = .xrgb8888, pixel: (Int, Int) -> [UInt8]
+    ) throws {
+        try present(
+            on: window.surface, width: width, height: height, format: format,
+            showAtLogicalSize: {
+                try window.setDestinationSize(width: logicalWidth, height: logicalHeight)
+            },
+            pixel: pixel)
+    }
+
+    /// Fill a `width` × `height` buffer with `pixel(x, y)` (BGRA bytes),
+    /// attach it to `surface` after `showAtLogicalSize` sets the size it
+    /// shows at, and commit.
+    func present(
+        on surface: WaylandProxy<WlSurfaceClient>, width: Int32, height: Int32,
+        format: WlShmFormat = .xrgb8888, showAtLogicalSize: () throws -> Void,
+        pixel: (Int, Int) -> [UInt8]
+    ) throws {
+        let shm = try #require(connection.shm)
+        let stride = width * 4
+        let size = Int(stride * height)
+        let descriptor = unsafe memfd_create("shm-fractional", UInt32(MFD_CLOEXEC))
+        try #require(descriptor >= 0)
+        try #require(ftruncate(descriptor, off_t(size)) == 0)
+        guard
+            let mapping = unsafe mmap(nil, size, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0),
+            unsafe mapping != MAP_FAILED
+        else { throw ShmClientFailure.mapping }
+        let bytes = unsafe mapping.bindMemory(to: UInt8.self, capacity: size)
+        for y in 0..<Int(height) {
+            for x in 0..<Int(width) {
+                let color = pixel(x, y)
+                let index = y * Int(width) + x
+                for channel in 0..<4 { unsafe bytes[index * 4 + channel] = color[channel] }
+            }
+        }
+        unsafe munmap(mapping, size)
+        let pool = try shm.createPool(
+            fd: WaylandClientOwnedFileDescriptor(descriptor), size: Int32(size))
+        let buffer = try pool.createBuffer(
+            offset: 0, width: width, height: height, stride: stride, format: format)
+        buffers[ObjectIdentifier(surface)] = (pool, buffer)
+        try showAtLogicalSize()
+        try surface.attach(buffer: buffer, x: 0, y: 0)
+        try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+        try surface.commit()
+    }
+
+    func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {
+        let deadline = ContinuousClock.now + .seconds(3)
+        for _ in 0..<64 {
+            _ = Self.read(connection)
+            fixture.runtime.dispatchClientsNonBlocking()
+            while fixture.runtime.hasPendingStorage && ContinuousClock.now < deadline {
+                usleep(100)
+                fixture.runtime.dispatchClientsNonBlocking()
+            }
+            _ = Self.read(connection)
+            if done() { return }
+        }
+    }
+
+    func close(fixture: WaylandRouterTestFixture) {
+        for (pool, buffer) in buffers.values {
+            try? buffer.destroy()
+            try? pool.destroy()
+        }
+        buffers = [:]
+        window.close()
+        pump(fixture)
+    }
+
+    private static func read(_ connection: NucleusDesktopConnection) -> Int32 {
+        guard let preparation = connection.prepareRead() else { return -1 }
+        if connection.flush() < 0, errno != EAGAIN {
+            preparation.read.cancel()
+            return -1
+        }
+        var descriptor = pollfd(fd: connection.fd, events: Int16(POLLIN), revents: 0)
+        let readable = unsafe poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLIN) != 0
+        return preparation.read.complete(readable: readable)
+    }
+}
+#endif

@@ -1,0 +1,671 @@
+// The Vulkan render GPU: the device and its graphics queue, the Graphite context
+// over them, and every Vulkan resource the render core's client
+// surfaces need — imported DMA-BUF images and the acquire semaphores imported
+// from their producers' sync_files. Linux (DRM/KMS, Wayland clients) and Android
+// render through it.
+
+#if os(Linux) || os(Android)
+import NucleusDiagnostics
+#if os(Linux)
+package import NucleusRendering
+#else
+internal import NucleusRendering
+#endif
+package import Renderer
+import SkiaGraphiteBridge
+package import Vulkan
+import VulkanC
+
+#if os(Linux)
+package import DmaBufLayout
+import Glibc
+
+extension VkRequirements.PresentationMode {
+    func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
+        sampled: [DmaBufFormatModifier], renderTarget: [DmaBufFormatModifier],
+        copyDestination: [DmaBufFormatModifier]
+    ) {
+        guard self == .dmaBuf else { return ([], [], []) }
+        return (query(.sampled), query(.renderTarget), query(.copyDestination))
+    }
+}
+
+/// A client DMA-BUF committed to a surface. The fds are borrowed from the
+/// caller, which keeps them open across the import; the acquire semaphore was
+/// imported from the producer's sync_file and is consumed by the first
+/// submission that samples the image.
+@safe package struct VulkanClientImage {
+    let allocation: DmaBufImageDescriptor
+    var acquire: ClientAcquireSemaphore?
+    var owner: AnyObject?
+}
+
+// Both integrations draw on a device. Only Linux receives external
+// images and staged uploads or hands an image to scanout.
+package typealias VulkanDeviceCapabilities =
+    RenderDevice & GraphiteDrawing & GraphiteImageExchange & ClientUploadQueue
+    & ScanoutImageExchange
+#else
+package typealias VulkanDeviceCapabilities = RenderDevice & GraphiteDrawing
+#endif
+
+/// The Vulkan device every Linux and Android renderer records on.
+///
+/// Main-actor isolation serializes every raw handle and C++ RAII value. Every
+/// resource it owns retains the device, and Graphite's context retains it too,
+/// so releasing them in any order never reaches a destroyed device.
+@MainActor
+@safe
+package final class VulkanRenderGPU: VulkanDeviceCapabilities {
+    #if os(Linux)
+    package typealias ClientImage = VulkanClientImage
+    #endif
+    package typealias FrameTarget = VulkanFrameTarget
+
+    /// The device, its graphics queue, and the instance it was created on. A
+    /// presentation backend that shares this device (the WSI swapchain
+    /// presenter, DRM scanout) creates its resources on it and submits and
+    /// presents on its queue.
+    package let device: VulkanDeviceLifetime
+    /// The selected device and its driver, recorded as qualification evidence.
+    package let deviceIdentity: VulkanDeviceIdentity
+    /// Whether the device presents a swapchain's images at an absolute time
+    /// (`VK_EXT_present_timing`), so a frame can wait for the presentation
+    /// it was rendered for.
+    package let presentsAtAbsoluteTime: Bool
+    private let vulkanContract: VkRequirements.Contract
+    package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+    #if os(Linux)
+    /// The DMA-BUF formats and modifiers the device imports as sampled client
+    /// content.
+    package let sampledDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers the device imports as render targets:
+    /// scanout slots and capture targets.
+    package let renderTargetDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers this device can copy a frame into,
+    /// for a display on another device whose layouts it cannot render in.
+    package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
+
+    /// One attachment, including the allocation borrowed by its Graphite
+    /// image. A direct frame can admit new copies after the client has
+    /// replaced the surface. Each such copy extends the retirement serial.
+    @safe private final class ImportedImage {
+        let image: VkOwned<VkImage>
+        let owner: AnyObject?
+        var acquire: ClientAcquireSemaphore?
+        weak var source: ScanoutSource?
+        var lastCopy: UInt64 = 0
+
+        init(_ image: consuming VkOwned<VkImage>, client: VulkanClientImage) {
+            unsafe self.image = image
+            owner = client.owner
+            acquire = client.acquire
+        }
+    }
+
+    private var importedSurfaceImages: [UInt64: ImportedImage] = [:]
+    private struct RetiredSurfaceImage {
+        var serial: UInt64
+        var image: ImportedImage
+        var releaseID: UInt64
+    }
+    private var retiredSurfaceImages: [RetiredSurfaceImage] = []
+    private var retiredClientAcquireSemaphores:
+        [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
+    /// The transfers of staged client images into their textures, made with
+    /// the first upload.
+    private var clientTransfers: ClientTransfers?
+    #endif
+
+    /// Where the Graphite context's pipeline cache is kept between runs; nil
+    /// keeps none.
+    private let pipelineCache: VulkanPipelineCache?
+
+    private init(
+        device: VulkanDeviceLifetime, deviceIdentity: VulkanDeviceIdentity,
+        presentsAtAbsoluteTime: Bool, pipelineCache: VulkanPipelineCache?,
+        context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
+    ) {
+        self.device = device
+        self.deviceIdentity = deviceIdentity
+        self.pipelineCache = pipelineCache
+        self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
+        self.vulkanContract = vulkanContract
+        unsafe self.graphiteContext = unsafe context
+        #if os(Linux)
+        let formats = vulkanContract.presentation.discoverFormats { use in
+            unsafe queryDmaBufFormats(
+                physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
+                use: use)
+        }
+        sampledDmaBufFormats = formats.sampled
+        renderTargetDmaBufFormats = formats.renderTarget
+        copyDestinationDmaBufFormats = formats.copyDestination
+        #endif
+    }
+
+    /// Select the physical device `bootstrap`'s contract and `qualification`
+    /// admit, create its device, and build the Graphite context over it.
+    /// Returns nil when the GPU stack is unavailable. The caller finalizes the
+    /// bootstrap once the render core accepts the device.
+    static func create(
+        bootstrap: VulkanBootstrap,
+        qualification: VulkanPresentationQualification
+    ) -> VulkanRenderGPU? {
+        guard !bootstrap.finalized else { return nil }
+        let contract = bootstrap.contract
+        let instance = bootstrap.instance
+        let requiredSurface: VkSurfaceKHR?
+        let probe: ((VkInstance, VkPhysicalDevice, UInt32) -> Bool)?
+        switch qualification {
+        case .none:
+            unsafe requiredSurface = nil
+            unsafe probe = nil
+        case .platformProbe(let body):
+            unsafe requiredSurface = nil
+            unsafe probe = { instance, device, family in
+                unsafe body(
+                    VulkanInstanceHandle(instance), VulkanPhysicalDeviceHandle(device), family)
+            }
+        case .surface(let surface):
+            guard surface.instance === instance else { return nil }
+            unsafe requiredSurface = surface.handle
+            unsafe probe = nil
+        }
+        guard
+            let selection = unsafe VulkanDeviceLifetime.selectPhysicalDevice(
+                instance: instance, contract: contract,
+                requiredPresentationSurface: requiredSurface,
+                queueFamilyPresentationSupport: probe
+            )
+        else { return nil }
+        guard
+            let device = unsafe VulkanDeviceLifetime.create(
+                selection: selection)
+        else { return nil }
+        let pipelineCachePath = bootstrap.pipelineCache?.path(for: selection.identity)
+        let pipelineCacheSource = bootstrap.pipelineCache?.source(for: selection.identity)
+        let context = unsafe device.makeGraphiteContext(
+            contract: selection.contract, pipelineCachePath: pipelineCachePath,
+            pipelineCacheSource: pipelineCacheSource)
+        guard unsafe context.isValid() else { return nil }
+        NucleusLogger(subsystem: "vulkan-device").info(
+            "selected \(selection.identity); pipeline cache "
+                + (pipelineCachePath.map { path in
+                    "\(path), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
+                        + (pipelineCacheSource.flatMap { $0 == path ? nil : " from \($0)" } ?? "")
+                } ?? "none"))
+        return unsafe VulkanRenderGPU(
+            device: device, deviceIdentity: selection.identity,
+            presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
+            pipelineCache: bootstrap.pipelineCache,
+            context: context, vulkanContract: selection.contract)
+    }
+
+    package func recreateGraphiteContext() -> Bool {
+        unsafe graphiteContext = unsafe device.makeGraphiteContext(
+            contract: vulkanContract, pipelineCachePath: pipelineCache?.path(for: deviceIdentity),
+            pipelineCacheSource: pipelineCache?.source(for: deviceIdentity))
+        return unsafe graphiteContext.isValid()
+    }
+
+    // MARK: - Frame targets and submission
+
+    package func makeSurface(
+        for target: VulkanFrameTarget,
+        recorder: nucleus.skia.Recorder
+    ) -> nucleus.skia.Surface? {
+        // A DRM target without its required exportable signal semaphore is
+        // invalid; it must never degrade into an ordinary submit.
+        if target.kind == .drmScanout || target.kind == .drmScanoutCopySource,
+            unsafe target.signalSemaphore == nil
+        {
+            return nil
+        }
+        let params = unsafe ScanoutImageParams(
+            image: target.image, memory: nil, allocSize: 0,
+            width: target.width, height: target.height, format: target.format,
+            tiling: target.tiling, initialLayout: target.initialLayout,
+            usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
+            hasAlpha: target.hasAlpha)
+        let surface = unsafe ScanoutSurface.wrap(recorder: recorder, params: params)
+        return unsafe surface.isValid() ? surface : nil
+    }
+
+    /// The swapchain path submits for presentation (acquire/present semaphores
+    /// and the PRESENT_SRC transition). DRM signals an exportable semaphore that
+    /// KMS waits on via IN_FENCE_FD; a copy source ends ready for its copy and
+    /// signals the semaphore the copy waits on; a client backing store signals the one its
+    /// presenter attaches as the buffer's acquire point, when it carries one.
+    /// An offscreen target signals nothing.
+    package func submit(
+        _ recording: nucleus.skia.Recording,
+        into target: VulkanFrameTarget,
+        surface: nucleus.skia.Surface,
+        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult {
+        #if os(Linux)
+        var waits = clientAcquireWaits(clientSurfaceIDs)
+        #else
+        var waits: [UInt] = []
+        #endif
+        let result: nucleus.skia.SubmissionResult
+        switch target.kind {
+        case .swapchainColor:
+            if let wait = unsafe target.waitSemaphore {
+                unsafe waits.append(UInt(bitPattern: UnsafeMutableRawPointer(wait)))
+            }
+            let signal =
+                unsafe target.signalSemaphore.map {
+                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
+                } ?? 0
+            result = unsafe graphiteContext.submitTransitioningTarget(
+                surface, recording, waits.span, signal,
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR.rawValue, target.queueFamily,
+                submissionSerial, true)
+        case .drmScanoutCopySource:
+            guard let signalSemaphore = unsafe target.signalSemaphore else {
+                return nucleus.skia.SubmissionResult()
+            }
+            let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
+            result = unsafe graphiteContext.submitTransitioningTarget(
+                surface, recording, waits.span, signal,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL.rawValue, target.queueFamily,
+                submissionSerial, true)
+        case .drmScanout:
+            guard let signalSemaphore = unsafe target.signalSemaphore else {
+                return nucleus.skia.SubmissionResult()
+            }
+            let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
+            result = unsafe graphiteContext.submitWithSemaphores(
+                recording, waits.span, signal, submissionSerial, true)
+        case .clientBackingStore:
+            let signal =
+                unsafe target.signalSemaphore.map {
+                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
+                } ?? 0
+            result = unsafe graphiteContext.submitWithSemaphores(
+                recording, waits.span, signal, submissionSerial, false)
+        case .offscreen:
+            result = unsafe graphiteContext.submitWithSemaphores(
+                recording, waits.span, 0, submissionSerial, false)
+        }
+        #if os(Linux)
+        if result.isOk() {
+            retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
+        }
+        #endif
+        return result
+    }
+
+    package func submitOffscreen(
+        _ recording: nucleus.skia.Recording,
+        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
+        submissionSerial: UInt64
+    ) -> nucleus.skia.SubmissionResult {
+        #if os(Linux)
+        let waits = clientAcquireWaits(clientSurfaceIDs)
+        #else
+        let waits: [UInt] = []
+        #endif
+        let result = unsafe graphiteContext.submitWithSemaphores(
+            recording, waits.span, 0, submissionSerial, false)
+        #if os(Linux)
+        if result.isOk() {
+            retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
+        }
+        #endif
+        return result
+    }
+
+    #if os(Linux)
+    /// The opaque bit patterns of the pending acquire semaphores of
+    /// `clientSurfaceIDs`, borrowed for one submission.
+    private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt] {
+        clientSurfaceIDs.compactMap { id in
+            guard let acquire = importedSurfaceImages[id]?.acquire else { return nil }
+            return unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore))
+        }
+    }
+
+    /// A submission consumed these acquires; their semaphores stay alive until
+    /// it completes.
+    private func retireClientAcquires(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
+        for id in clientSurfaceIDs {
+            if let backing = importedSurfaceImages[id], let semaphore = backing.acquire {
+                backing.acquire = nil
+                retiredClientAcquireSemaphores.append((serial, semaphore))
+            }
+        }
+    }
+
+    // MARK: - Client surfaces
+
+    package func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool {
+        importedSurfaceImages[clientSurfaceID]?.acquire != nil
+    }
+
+    /// Import the producer's sync_file as a binary semaphore. The fd is consumed
+    /// on every path.
+    func importClientAcquire(consumingSyncFd fd: Int32) -> ClientAcquireSemaphore? {
+        ClientAcquireSemaphore(device: device, consumingSyncFd: fd)
+    }
+
+    package func importClientImage(
+        _ commit: VulkanClientImage,
+        forClientSurface clientSurfaceID: UInt64,
+        recorder: nucleus.skia.Recorder,
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> nucleus.skia.Image? {
+        let image = commit.allocation
+        func logFailure(_ stage: String) {
+            NucleusLogger(subsystem: "surface-texture").error(
+                "failed stage=\(stage) id=\(clientSurfaceID) size=\(image.width)x\(image.height) "
+                    + "format=\(image.drmFormat) modifier=\(image.modifier) "
+                    + "planes=\(image.planes.count)")
+        }
+        guard
+            let descriptor = Self.duplicatedImportDescriptor(
+                fd: image.fd, width: image.width, height: image.height,
+                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes)
+        else {
+            logFailure("dup-fd")
+            return nil
+        }
+        guard
+            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+        else {
+            logFailure("vulkan-import")
+            return nil
+        }
+
+        let params = unsafe ScanoutImageParams(
+            image: imported.handle, memory: nil, allocSize: 0,
+            width: Int32(image.width), height: Int32(image.height),
+            format: vulkanFormatForDrm(image.drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: device.graphicsQueueFamily,
+            hasAlpha: DrmFourcc.hasAlpha(image.drmFormat))
+        var sampling = unsafe ScanoutSurface.descriptor(params)
+        // A format without alpha leaves those bits to the client, so the
+        // image samples as opaque whatever they hold.
+        unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(image.drmFormat)
+        let wrapped = unsafe recorder.wrapBackendImage(sampling)
+        // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
+        guard unsafe wrapped.isValid() else {
+            logFailure("graphite-wrap")
+            return nil
+        }
+
+        retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
+        importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: commit)
+        // The surface displays its import now, not a texture uploads filled.
+        clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
+        return unsafe wrapped
+    }
+
+    /// Probe the complete Vulkan external-memory path without registering client
+    /// content. The caller retains its fds; duplicates are consumed by the probe.
+    func canImport(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane]
+    ) -> Bool {
+        guard width > 0, height > 0, !planes.isEmpty,
+            sampledDmaBufFormats.contains(
+                DmaBufFormatModifier(format: drmFormat, modifier: modifier)),
+            let descriptor = Self.duplicatedImportDescriptor(
+                fd: fd, width: width, height: height, drmFormat: drmFormat,
+                modifier: modifier, planes: planes)
+        else { return false }
+        return unsafe importDmaBufImage(device: device, descriptor: descriptor) != nil
+    }
+
+    /// A sampled-image import descriptor over duplicates of the caller's fds,
+    /// one duplicate per distinct source fd. The import consumes the duplicates;
+    /// nil means duplication failed and every duplicate made so far is closed.
+    private static func duplicatedImportDescriptor(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane], use: DmaBufImageUse = .sampled
+    ) -> DmaBufImageDescriptor? {
+        var importedFdBySource: [Int32: Int32] = [:]
+        var importPlanes: [DmaBufPlane] = []
+        importPlanes.reserveCapacity(planes.count)
+        for plane in planes {
+            let sourceFd = plane.fd >= 0 ? plane.fd : fd
+            if importedFdBySource[sourceFd] == nil {
+                let imported = dup(sourceFd)
+                guard imported >= 0 else {
+                    for duplicate in importedFdBySource.values { close(duplicate) }
+                    return nil
+                }
+                importedFdBySource[sourceFd] = imported
+            }
+            importPlanes.append(
+                DmaBufPlane(
+                    fd: importedFdBySource[sourceFd] ?? -1,
+                    offset: plane.offset,
+                    rowPitch: plane.rowPitch))
+        }
+        guard let importFd = importPlanes.first?.fd, importFd >= 0 else {
+            for duplicate in importedFdBySource.values { close(duplicate) }
+            return nil
+        }
+        return DmaBufImageDescriptor(
+            fd: importFd, width: width, height: height, drmFormat: drmFormat,
+            modifier: modifier, planes: importPlanes, use: use)
+    }
+
+    /// Import a client DMA-BUF as a render target for a capture blit, or nil
+    /// when its format and modifier are outside the render-target table. The
+    /// caller keeps its fds: the client's `wl_buffer` still owns them, so the
+    /// import consumes duplicates.
+    func importCaptureTarget(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane]
+    ) -> (target: VulkanFrameTarget, backing: VkOwnedImageBox)? {
+        guard
+            renderTargetDmaBufFormats.contains(
+                DmaBufFormatModifier(format: drmFormat, modifier: modifier))
+        else {
+            NucleusLogger(subsystem: "dmabuf-import").error(
+                "capture target refused: format=\(drmFormat) modifier=\(modifier) "
+                    + "is not a render-target layout on this device")
+            return nil
+        }
+        guard
+            let descriptor = Self.duplicatedImportDescriptor(
+                fd: fd, width: width, height: height, drmFormat: drmFormat,
+                modifier: modifier, planes: planes, use: .renderTarget)
+        else { return nil }
+        guard
+            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+        else { return nil }
+        let target = unsafe VulkanFrameTarget(
+            image: imported.handle,
+            width: Int32(width),
+            height: Int32(height),
+            format: vulkanFormatForDrm(drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
+            queueFamily: device.graphicsQueueFamily,
+            hasAlpha: false,
+            kind: .clientBackingStore)
+        return unsafe (target, VkOwnedImageBox(consuming: imported))
+    }
+
+    /// A context reset may have discarded the texture while a KMS
+    /// reference still exists. Only offer a buffer with a live copy path.
+    package func hasImport(forClientSurface clientSurfaceID: UInt64, retaining owner: AnyObject)
+        -> Bool
+    {
+        importedSurfaceImages[clientSurfaceID]?.owner === owner
+    }
+
+    package func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource? {
+        guard let backing = importedSurfaceImages[clientSurfaceID] else { return nil }
+        if let source = backing.source { return source }
+        let source = unsafe ScanoutSource { [self, backing] recording, serial in
+            var waits: [UInt] = []
+            if let acquire = backing.acquire {
+                waits.append(unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore)))
+            }
+            let result = unsafe graphiteContext.submitWithSemaphores(
+                recording, waits.span, 0, serial, false)
+            if result.isOk() {
+                backing.lastCopy = serial
+                if let acquire = backing.acquire {
+                    backing.acquire = nil
+                    retiredClientAcquireSemaphores.append((serial, acquire))
+                }
+            }
+            return result
+        }
+        backing.source = source
+        return source
+    }
+
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+        ClientStagingBuffer.allocate(device: device, byteCount: byteCount)
+    }
+
+    package func stageClientUpload(
+        _ upload: ClientUpload,
+        forClientSurface clientSurfaceID: UInt64,
+        recorder: nucleus.skia.Recorder,
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> nucleus.skia.Image? {
+        if clientTransfers == nil { clientTransfers = ClientTransfers(device: device) }
+        return unsafe clientTransfers?.stage(
+            upload, forClientSurface: clientSurfaceID, recorder: recorder,
+            retiringPreviousAt: previousRetirementSerial)
+    }
+
+    package func submitClientUploads() -> Bool {
+        clientTransfers?.submit() ?? true
+    }
+
+    package func retireClientImage(
+        forClientSurface clientSurfaceID: UInt64,
+        at submissionSerial: UInt64
+    ) {
+        if let image = importedSurfaceImages.removeValue(forKey: clientSurfaceID) {
+            retiredSurfaceImages.append(
+                RetiredSurfaceImage(
+                    serial: submissionSerial,
+                    image: image,
+                    releaseID: clientSurfaceID))
+        }
+    }
+
+    package func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64) {
+        retireClientImage(forClientSurface: clientSurfaceID, at: submissionSerial)
+        clientTransfers?.release(clientSurface: clientSurfaceID, at: submissionSerial)
+    }
+
+    /// A direct frame may still admit copies. Only its replacement or
+    /// removal can make that import eligible, so it needs no idle polling.
+    package var hasRetiringClientImages: Bool {
+        retiredSurfaceImages.contains { $0.image.source == nil }
+    }
+
+    package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] {
+        // Release outside the mutation. Dropping the attachment can
+        // synchronously return storage to a client.
+        var completed: [RetiredSurfaceImage] = []
+        retiredSurfaceImages.removeAll { retired in
+            guard retired.image.source == nil,
+                ClientResourceRetirement(
+                    submissionSerial: max(retired.serial, retired.image.lastCopy)
+                )
+                .isComplete(completedSubmissionSerial: completedSerial)
+            else { return false }
+            completed.append(retired)
+            return true
+        }
+        let releasedIDs = completed.map(\.releaseID)
+        retiredClientAcquireSemaphores.removeAll {
+            ClientResourceRetirement(
+                submissionSerial: $0.serial
+            ).isComplete(completedSubmissionSerial: completedSerial)
+        }
+        clientTransfers?.release(completedThrough: completedSerial)
+        return releasedIDs
+    }
+
+    package func releaseAllClientResources() -> [UInt64] {
+        clientTransfers?.releaseAll()
+        retiredClientAcquireSemaphores.removeAll()
+        importedSurfaceImages.removeAll()
+        var releasedIDs: [UInt64] = []
+        for index in retiredSurfaceImages.indices {
+            releasedIDs.append(retiredSurfaceImages[index].releaseID)
+        }
+        retiredSurfaceImages.removeAll()
+        return releasedIDs
+    }
+
+    #else
+    // A swapchain owns its images. There are no imported clients to retire.
+    package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] { [] }
+    package func releaseAllClientResources() -> [UInt64] { [] }
+    #endif
+
+    package func waitForIdle() {
+        _ = unsafe device.dispatch.vkQueueWaitIdle?(device.graphicsQueue)
+    }
+
+    /// Waits for the queue before its stored properties release: client
+    /// images and acquire semaphores may still be in use by submitted work.
+    /// Each of them, and the Graphite context, retains the device, which is
+    /// destroyed after the last of them.
+    isolated deinit {
+        waitForIdle()
+    }
+}
+
+extension VulkanDeviceLifetime {
+    /// Build a Graphite context over the device, which the context retains for
+    /// as long as any of its objects lives, with its pipeline cache synced
+    /// to `pipelineCachePath` when one is given, after loading
+    /// `pipelineCacheSource`. The device-extension pointer and the paths are
+    /// needed only for the make call, so the context is created inside
+    /// their scopes and its value copied out.
+    package func makeGraphiteContext(
+        contract: VkRequirements.Contract, pipelineCachePath: String?,
+        pipelineCacheSource: String? = nil
+    ) -> nucleus.skia.GraphiteContext {
+        unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
+            var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
+            unsafe descriptor.deviceOwner = Unmanaged.passRetained(self).toOpaque()
+            unsafe descriptor.releaseDeviceOwner = { owner in
+                guard let owner = unsafe owner else { return }
+                unsafe Unmanaged<VulkanDeviceLifetime>.fromOpaque(owner).release()
+            }
+            unsafe descriptor.instance = UnsafeMutableRawPointer(instance.handle)
+            unsafe descriptor.physicalDevice = UnsafeMutableRawPointer(physicalDevice)
+            unsafe descriptor.device = UnsafeMutableRawPointer(handle)
+            unsafe descriptor.queue = UnsafeMutableRawPointer(graphicsQueue)
+            unsafe descriptor.graphicsQueueIndex = graphicsQueueFamily
+            unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
+            unsafe descriptor.deviceExtensions = extPtr
+            unsafe descriptor.deviceExtensionCount = extCount
+            guard let pipelineCachePath else {
+                return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+            }
+            return pipelineCachePath.withCString { path in
+                unsafe descriptor.pipelineCachePath = path
+                guard let pipelineCacheSource else {
+                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                }
+                return pipelineCacheSource.withCString { source in
+                    unsafe descriptor.pipelineCacheSourcePath = source
+                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                }
+            }
+        }
+    }
+}
+#endif

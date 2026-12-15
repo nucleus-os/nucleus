@@ -12,18 +12,18 @@ including specialized components authored directly in Swift.
 ## Ownership graph
 
 ```text
-NucleusShellProduct
+ShellProduct
   Swift views + typed state + typed user actions
                   │
                   ▼
              NucleusUI
                   │
                   ▼
-NucleusShellRuntime.NativeSurfaceRegistry
+ShellRuntime.NativeSurfaceRegistry
   WindowScene + surface geometry + input association
                   │
                   ▼
-NucleusWindowClientRender
+WindowClientRender
   Skia Graphite + client-owned DMA-BUF buffers
                   │
                   ▼
@@ -36,7 +36,7 @@ private Wayland descriptor and drives its own reactor in `ShellHost`.
 The [session contract](../session/nucleus-session-contract.md#shell-selection-and-recovery)
 defines how it receives that descriptor and reports readiness.
 
-`NucleusShellServices` resolves icon names, themes and pixel sizes to
+`ShellServices` resolves icon names, themes and pixel sizes to
 paths. The scene adapter translates UI image queries. The power monitor
 owns the system bus connection and watches UPower ownership and property
 changes. On disconnect it clears the reading, ignores callbacks from the

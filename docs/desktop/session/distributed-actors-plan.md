@@ -91,7 +91,7 @@ mechanism its owning document defines.
 ## Phase 1 — Build the actor system
 
 `ipc/actors` holds `NucleusIPCActors`, with `PacketActorSystem` over
-`NucleusIPCTransport`. The system matches replies to calls, starts calls in
+`IPCTransport`. The system matches replies to calls, starts calls in
 arrival order, scopes actors to their connection, carries descriptor
 arguments, sends cancellation across the connection, and fails pending calls
 when the connection ends.

@@ -1,4 +1,4 @@
-package import NucleusLayers
+package import Layers
 public import NucleusGraphics
 
 /// AppKit-shaped semantic backdrop view. Apps name the

@@ -225,11 +225,11 @@ inconsistent verb and point counts before mutating the recording.
 Decoding checks the range and exact region sizes before reserving
 storage. A malformed slice drops that draw and leaves other slices usable.
 
-[NucleusTime](../../foundation/Sources/NucleusTime/Nanoseconds.swift)
+[TimeConversion](../../foundation/Sources/TimeConversion/Nanoseconds.swift)
 converts elapsed durations and finite second readings into bounded
 nanoseconds. It has no clock source or epoch. [UIClock](../../core/swift/Sources/NucleusUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
-sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/NucleusMacHost/MacDisplayLinkClock.swift)
+sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/MacHost/MacDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
@@ -238,7 +238,7 @@ Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../fo
 NucleusUI re-exports NucleusInput so an application importing only
 Nucleus can use the key in its own public declarations.
 The [Wayland client](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
-translates evdev positions. The [Mac host](../../platforms/macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+translates evdev positions. The [Mac host](../../platforms/macos/Sources/MacHost/MacVirtualKey.swift)
 translates virtual keys. Both use `.unknown` for unmapped positions.
 Text consumers insert the composed characters supplied by the input
 method independently of the physical key.
@@ -252,7 +252,7 @@ application available for subsequent turns. Detach closes admission,
 disconnects the scenes and then releases the application. A failed
 launch unwinds adopted scenes through the same path.
 
-[Linux assembly](../../platforms/linux/window-client/Sources/NucleusLinuxHost/LinuxApplicationAssembly.swift)
+[Linux assembly](../../platforms/linux/window-client/Sources/LinuxHost/LinuxApplicationAssembly.swift)
 blocks process signals before creating the shared Wayland desktop and
 its rendering workers. The loop receives a connected desktop, wake
 source and exit descriptor. The seat owns one selection across windows.
@@ -266,15 +266,15 @@ Each Vulkan integration declares its mode before device selection.
 Linux applications and the compositor share DMA-BUF allocation, import
 and retirement. The Wayland presenter owns surface commits and release
 points. DRM owns plane assignment. Android lifecycle code hands a window
-generation to NucleusAndroidPresentation, which holds its own reference
+generation to AndroidPresentation, which holds its own reference
 through swapchain teardown. Offscreen devices need neither integration.
 
-[Mac assembly](../../platforms/macos/Sources/NucleusMacHost/MacApplicationAssembly.swift)
-creates [presentation services](../../platforms/macos/Sources/NucleusMacPresentation/MacApplicationServices.swift)
+[Mac assembly](../../platforms/macos/Sources/MacHost/MacApplicationAssembly.swift)
+creates [presentation services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
 that select the device, render core, text backend and external images.
 The controller supplies a window layer, logical size, backing scale,
-published root and display target to the [window output](../../platforms/macos/Sources/NucleusMacHost/MacSceneController.swift).
-The [Metal adapter](../../platforms/macos/Sources/NucleusMacPresentation/MetalLayerPresenter.swift)
+published root and display target to the [window output](../../platforms/macos/Sources/MacHost/MacSceneController.swift).
+The [Metal adapter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
 The controller stops its clock and drains the output before disconnecting
 the scene and detaching its output. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
@@ -283,7 +283,7 @@ the same adapter through its application facade.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
-A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
+A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `RenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
 
 A platform-specific module is reached only through imports conditioned on its platforms, and its sources also compile to nothing on every other platform: Swift files sit under `#if os(Linux)` (`#if os(Linux) || os(Android)` for the Vulkan renderer), and C sources and public headers under `#if defined(__linux__) && !defined(__ANDROID__)`, since Clang defines `__linux__` for Android as well. The SDK's generated package conditions dependency edges but not targets, and a SwiftPM build for another platform may still plan a conditioned target, so the guard keeps every build correct whatever its build system plans. The Wayland generator emits the guard on client dispatch, and Collider's Wayland generation adds it to `wayland-scanner`'s protocol sources.
 
@@ -304,7 +304,7 @@ A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compil
 - **Callbacks into Swift.** A Swift→C++ callback seam is a `std::function` typedef in the public header, which Swift satisfies with `.init { … }` over a thick closure. Swift implements a C++ virtual interface through an abstract base in the header and a bridge subclass holding those closures, file-local behind a `noexcept` factory returning `shared_ptr` or constructed directly.
 - **No manual context.** A first-party seam carries no `void *` context, no paired release callback, and no `@convention(c)` trampoline: `std::function` owns its captures and destroys them. That destruction can run arbitrary Swift deinitializers, so a replaced or cleared callable drops outside any lock the seam holds.
 - **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`AsyncRenderWakeSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
-- **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`NucleusLinuxDBusC.h`) need no guards.
+- **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`LinuxDBusC.h`) need no guards.
 - **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
 
 ## Resource lifetime
@@ -314,10 +314,10 @@ resource retains that parent, so no order of releases destroys a parent
 before its children, and releasing the root of a graph releases it correctly
 from any state it can reach, including a failed bring-up and a thrown error.
 
-For independent handles, [OwnedHandle](../../foundation/Sources/NucleusResources/OwnedHandle.swift)
+For independent handles, [OwnedHandle](../../foundation/Sources/ResourceOwnership/OwnedHandle.swift)
 holds the closing obligation. A consuming transfer hands the raw handle
 and obligation to the recipient. Explicit disposal or destruction runs
-the adapter's release operation once. The [Linux adapter](../../platforms/linux/Sources/NucleusLinuxPrimitives/LinuxRuntimePrimitives.swift)
+the adapter's release operation once. The [Linux adapter](../../platforms/linux/Sources/LinuxPrimitives/LinuxRuntimePrimitives.swift)
 validates descriptors before adoption, scopes each syscall borrow and
 owns duplication and close. A failed duplication creates no owner.
 
@@ -389,23 +389,23 @@ its last presented image. A window ID identifies one managed lifetime.
 Transactions match the window and its configure serial or X11 content size.
 Destroying a window cancels its waiting transaction.
 
-- `NucleusCompositorInput` owns libseat, libinput, device settings and XKB.
+- `CompositorInput` owns libseat, libinput, device settings and XKB.
   It drains native events in order and passes normalized values to the
   router. Seat transitions invalidate input serials, cancel gestures and
   reset focus before subsequent device events.
-- `NucleusCompositorXwayland` owns the X server process, XCB, X11
+- `CompositorXwayland` owns the X server process, XCB, X11
   properties, selection transfers and the X window manager. The Wayland
   adapter consumes the server socket and ties its managed client to that
-  process. A committed role supplies a [ticket](../../compositor/compositor-core/Sources/NucleusCompositorXwayland/SurfacePairings.swift).
+  process. A committed role supplies a [ticket](../../compositor/compositor-core/Sources/CompositorXwayland/SurfacePairings.swift).
   Losing either side retires the match, including an unpaired ticket.
-- `NucleusCompositorWindowManager` checks request origin, role and mapping.
+- `CompositorWindowManager` checks request origin, role and mapping.
   An application can request maximization before mapping. Desktop actions
   require a live managed window and an unlocked session. Seat focus drives
   X11 keyboard focus. Protocol replies and configure ordering stay with the
   peer adapter.
-- The [surface scheduler](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceScheduling.swift)
+- The [surface scheduler](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceScheduling.swift)
   exposes timing, placement, readiness and transaction queries. Desktop
-  protocol objects read [projections](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/DesktopProjections.swift)
+  protocol objects read [projections](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/DesktopProjections.swift)
   and submit requests by identity. Cursor images and upload descriptors
   live in `NucleusRendering`. The active render service checks client color
   conversion support.
@@ -423,9 +423,9 @@ connects it to views, focus, clipboard services and input methods.
 [Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
 carry line geometry and source positions without a live backend.
 
-The [frame planner](../../frameworks/rendering/Sources/NucleusFramePlanning/PresentationWalk.swift)
+The [frame planner](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 walks the retained revision for one target. It keeps ordered appearances
-separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/NucleusFramePlanning/PaintProduction.swift)
+separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift)
 binds local commands and their image dependencies to a revision, damage
 and scaled extent. A tinted image samples coverage. Destination blends
 read the earlier paint in that local image. Backdrop operations sample
@@ -435,13 +435,13 @@ records passes and submits them in dependency order. Graphics describes
 and [source encoding](../../frameworks/graphics/Sources/NucleusGraphics/SurfaceColorSpace.swift).
 The backend determines whether it can perform the conversion.
 
-The [render core](../../core/swift/Sources/NucleusRenderer/render/RenderCore.swift)
+The [render core](../../core/swift/Sources/Renderer/render/RenderCore.swift)
 uses one device for queue retirement, Graphite drawing and image exchange.
-The [presenter](../../core/swift/Sources/NucleusRenderer/render/PresentationBackend.swift)
+The [presenter](../../core/swift/Sources/Renderer/render/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
-The [DMA-BUF layout](../../frameworks/rendering/Sources/NucleusDmaBufLayout/DmaBufImageDescriptor.swift)
+The [DMA-BUF layout](../../frameworks/rendering/Sources/DmaBufLayout/DmaBufImageDescriptor.swift)
 separates dimensions, format, modifier, planes and intended use from
 the Vulkan image, acquire wait and attachment release. The caller owns
 borrowed descriptors. The Vulkan import consumes one duplicate per
@@ -459,26 +459,26 @@ submission. A direct or unchanged frame uses a separate submission
 for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
 
-The [backend](../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/OutputBackend.swift)
+The [backend](../../compositor/compositor-core/Sources/CompositorRenderRuntime/OutputBackend.swift)
 reports each due output's binding generation, target, revision and
-outcome. The [desktop](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift)
+outcome. The [desktop](../../compositor/compositor-core/Sources/RenderServerRuntime/Desktop.swift)
 freezes sampled commits synchronously on acceptance. A rejected promotion
 followed by composition contributes one submission. Only a proven
 unchanged image settles motion against an earlier flip. A copy taken for
 a new submission must match that pass. A subsequent frame cannot supply
 its timestamp.
 
-Each display gets one [cursor image](../../compositor/compositor-core/Sources/NucleusCompositorServer/CursorPlane.swift)
+Each display gets one [cursor image](../../compositor/compositor-core/Sources/CompositorServer/CursorPlane.swift)
 in output pixels. Project the hot spot with that display's scale and
 clip the image at its edges. Lock and unlock revoke the previous
 client's cursor binding and outstanding image read. A hardware plane
 can carry a pointer move independently. Otherwise the
-[output pass](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+[output pass](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
 repairs both cursor bounds and blends the image before color conversion.
 The retained scene stays cursor-free. A capture that includes the
 pointer takes the latched image once and freezes it with the copy.
 Composition and capture draw the pointer from one
-[texture](../../core/swift/Sources/NucleusRenderer/render/CursorTexture.swift),
+[texture](../../core/swift/Sources/Renderer/render/CursorTexture.swift),
 converted and uploaded when the image changes and never per frame.
 Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor-plane)
 requires a validated replacement of the primary image.
@@ -489,16 +489,16 @@ validation and submission share a full [atomic proposal](../desktop/compositor/d
 Only application changes the advertised layout. A cleared modeset
 buffer establishes no client timing or session-lock evidence.
 
-The [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+The [clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
 preserves demand on failure. A blocked output waits for credit from its
 binding. A rejected commit or failed attempt gets up to two automatic
 retries at least one refresh apart. After that, new content, input or
 output recovery can restart it. Another output can present and sleep
 independently.
 
-The [render loop](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+The [render loop](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 publishes each revision's transient damage to every attached output
-before checking readiness. Each [binding](../../core/swift/Sources/NucleusRenderer/render/OutputPresentationLedger.swift)
+before checking readiness. Each [binding](../../core/swift/Sources/Renderer/render/OutputPresentationLedger.swift)
 unions changes in layer-local coordinates until its own acknowledgement.
 An output projects these changes through every appearance of the layer.
 History that outgrows the live tree requires full repair. Detach drops
@@ -506,7 +506,7 @@ that history. Producer completions wait for every remaining binding.
 
 A texture holds what was recorded into it only once the recording that
 carries the upload or the drawing is submitted. The
-[frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+[frame driver](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
 alone turns recorded work into a recording, and tells every owner of
 recorded content whether it was submitted. An owner keeps no texture from
 a recording that was not: decoded images return to awaiting upload and
@@ -522,7 +522,7 @@ The last accepted direct source remains available until its replacement
 succeeds. Returning to composition requires full repair. See the
 [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 
-The [lock gate](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SessionLockGate.swift)
+The [lock gate](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SessionLockGate.swift)
 tracks the exact composed submission on each live binding under the
 active lock generation. Only its flip establishes coverage. A VT switch
 invalidates pending coverage. Confirmed topology application replaces the
@@ -767,7 +767,7 @@ The compositor's contracts to clients:
   before an output's repaint deadline appears at that output's next
   presentation.
 - A frame callback requests a repaint opportunity on one
-  [pacing output](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePacing.swift).
+  [pacing output](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfacePacing.swift).
   A submission on that clock takes the callbacks of the trees it shows.
   Its flip completes them, and discard returns them. On an unchanged
   output a shared deadline services the latched callbacks at the target,
@@ -780,11 +780,11 @@ The compositor's contracts to clients:
   contribution qualifies for zero-copy feedback.
   Superseded content no frame showed receives a discard.
 
-[Callback visibility](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SceneFeeder.swift)
+[Callback visibility](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
 uses scene visibility, window overlap, lock state and fullscreen
-occlusion. [Submission](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/WlCompositor.swift)
+occlusion. [Submission](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/WlCompositor.swift)
 includes the shown roots' descendants for callbacks. It freezes each
-commit and attachment with its [views](../../frameworks/rendering/Sources/NucleusFramePlanning/FrameSampling.swift)
+commit and attachment with its [views](../../frameworks/rendering/Sources/FramePlanning/FrameSampling.swift)
 on the accepted path. The source and destination describe each mapping.
 Visible regions exclude proven opaque coverage in output pixels.
 Backdrop inputs can survive even with no directly visible pixels.
@@ -800,7 +800,7 @@ keeps a sliver on the faster display from taking over and avoids
 switching back and forth near equal coverage. Scale preference, color,
 damage and retirement remain independent.
 
-The [feedback implementation](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePresentationState.swift)
+The [feedback implementation](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfacePresentationState.swift)
 reports the chosen submission's timing and every client binding of
 that output as soon as its flip arrives. A superseded commit seen only
 on another display uses that display's flip. Output generation and
@@ -882,11 +882,17 @@ configurability: the definition is not a rebranding switch.
 | Class | Treatment |
 |---|---|
 | Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
-| Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
+| Other source or binary contracts (`NucleusConfig`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
 | User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |
 | Internal implementation | Domain names (`SessionSupervisor`, `SupervisedChild`), never a product prefix to show ownership. |
 | Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
+
+Use the domain name for private imports, generated targets, tests and
+dedicated source directories. Keep the installed executable basenames
+including `NucleusShellPamHelper`. Keep `NucleusSynchronization` distinct
+from Swift's `Synchronization`, both reachable from the UI framework. `ControlProtocol`
+is a package module. Its wire contract is independent of the module name.
 
 Protocol-local names stay neutral where their boundary already disambiguates
 them: `control.sock`, `wayland-0`, `environment.sh`. A rename migrates
@@ -1097,7 +1103,7 @@ than `tools/session-testing`, fails naming it.
 
 ### The harness
 
-`NucleusSessionTestSupport`'s `TestSession` owns a session's life:
+`SessionTestSupport`'s `TestSession` owns a session's life:
 
 - **Start.** Build the display device and the test's uinput keyboard and
   pointer before the session starts, since a sandboxed lane hears no udev

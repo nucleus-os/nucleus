@@ -1,0 +1,5 @@
+// CompositorInputC: importer façade over libinput/libudev/libseat/libxkbcommon.
+module CompositorInputC {
+    header "CompositorInputC.h"
+    export *
+}

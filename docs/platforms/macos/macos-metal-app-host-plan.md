@@ -55,15 +55,15 @@ Make the portable closure compile against Darwin:
 
 - `NucleusFoundation`, `NucleusDiagnostics`, `NucleusGraphics`,
   `NucleusAnimation`, `NucleusComposition`, `NucleusPresentation` and `NucleusRendering`;
-- `NucleusLayers`, `NucleusUI`, `NucleusRenderModel`, `NucleusRenderHost`;
-- `NucleusApp`, `NucleusUIEmbedder`, `NucleusAppHostBundle`, `Tracy`.
+- `Layers`, `NucleusUI`, `RenderModel`, `RenderHost`;
+- `NucleusApp`, `UIEmbedder`, `AppHostBundle`, `Tracy`.
 
 The core component gains a `macos-arm64` lane. It runs as a host Swift action
 on `ExecutionPlatform.macOSARM64Native`, invokes SwiftPM with the `swiftbuild`
 build system and the Xcode toolchain, and builds only that closure and its
-Skia-free tests: `NucleusAppTests`, `NucleusRenderModelTests`,
-`NucleusRenderHostTests`, `NucleusDiagnosticsTests`, `NucleusUIEmbedderTests`,
-and `NucleusRuntimeGraphTests`.
+Skia-free tests: `AppTests`, `RenderModelTests`,
+`RenderHostTests`, `DiagnosticsTests`, `UIEmbedderTests`,
+and `RuntimeGraphTests`.
 
 Gate: the `macos-arm64` core lane passes those tests. The Linux and Android core
 lanes are unchanged.
@@ -96,7 +96,7 @@ acquisition remains the existing host step.
 `TextRegistry.cpp` creates its platform font manager with
 `SkFontMgr_New_CoreText` on Apple targets.
 
-`NucleusSkiaGraphiteBridge` gains a Metal context and Metal texture wrapping:
+`SkiaGraphiteBridge` gains a Metal context and Metal texture wrapping:
 
 - `MetalContextDescriptor` carries the device and command queue as opaque
   retained `CFTypeRef` values.
@@ -114,7 +114,7 @@ The phase opens with a Collider test running under the builder identity. It
 creates the system default Metal device, encodes an offscreen clear, and
 observes command-buffer completion. That result gates the rest of the phase.
 
-Gate: `NucleusSkiaGraphiteTests` and `NucleusUITests` pass on the `macos-arm64`
+Gate: `SkiaGraphiteTests` and `UITests` pass on the `macos-arm64`
 lane against offscreen Metal render targets. Geometry golden images are shared
 with Linux and text golden images are recorded per platform.
 
@@ -149,8 +149,8 @@ Status: complete. Linux and Android pass in protected-main verification of
   answer.
 - Evidence: `collider test macos`, as `nucleus-builder`, builds Skia through
   the graph and passes all six bundles, including the 50
-  `NucleusSkiaGraphiteTests` (`MetalGraphiteTests` among them) and the 743
-  `NucleusUITests`. Both Collider host packages pass `swift test`.
+  `SkiaGraphiteTests` (`MetalGraphiteTests` among them) and the 743
+  `UITests`. Both Collider host packages pass `swift test`.
 
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
@@ -194,7 +194,7 @@ backend. `PresentationBackend` gains `associatedtype GPU: RenderGPU`;
 `acquireTarget` returns `GPU.FrameTarget`, and `renderReady` is generic over
 the backend instead of taking an existential.
 
-`NucleusRendererVulkan` (Linux and Android) holds `VulkanRenderGPU`:
+`RendererVulkan` (Linux and Android) holds `VulkanRenderGPU`:
 
 - the Vulkan instance and device owners, `NucleusVulkanResources`,
   `NucleusVulkanRequirements`, and `VulkanPresentation`;
@@ -203,23 +203,23 @@ the backend instead of taking an existential.
   semaphores, and DMA-BUF capture;
 - `SwapchainPresenter` and `ScanoutSurface`.
 
-`NucleusRendererMetal` (Apple) holds `MetalRenderGPU` over `MTLDevice` and
+`RendererMetal` (Apple) holds `MetalRenderGPU` over `MTLDevice` and
 `MTLCommandQueue`. Its `MetalFrameTarget` carries the target texture.
-`NucleusMacPresentation` retains the drawable. Its marker follows
+`MacPresentation` retains the drawable. Its marker follows
 Graphite on the same queue and schedules display or waits for scheduling
 before presenting in the live-resize transaction.
 
 `Graphite.hpp` stays one header with per-platform seams, as Phase 2 left it.
 The compositor's `RendererDevice`, the window-client render engine, and the
 Android render engine and presenter move to `RenderCore<VulkanRenderGPU>` and
-`NucleusRendererVulkan` in the same change. There is no compatibility alias.
+`RendererVulkan` in the same change. There is no compatibility alias.
 
 Gate:
 
 - The Linux renderer, compositor renderer, window-client, and Android renderer
   tests pass, including the `gpu-headless` lane.
-- On the `macos-arm64` lane, `NucleusRendererTests` pass, and
-  `NucleusRendererMetalTests` render a retained tree through
+- On the `macos-arm64` lane, `RendererTests` pass, and
+  `RendererMetalTests` render a retained tree through
   `RenderCore<MetalRenderGPU>` into an offscreen Metal target and read back the
   expected pixels.
 - A Metal presentation backend over offscreen targets passes the
@@ -229,7 +229,7 @@ Gate:
 
 Status: complete. The user qualified `NucleusMacSample` on the Mac. It now
 lives on as the cross-platform `ui-basics` sample in `nucleus-os/samples`.
-`NucleusMacHost` is the first production `PlatformAppHost` and presents
+`MacHost` is the first production `PlatformAppHost` and presents
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
 host wins. Wayland does not yet produce `magnify` or `rotate`, because the
@@ -237,10 +237,10 @@ window client receives no pointer-gesture events. Native frame pacing
 follows the presentation clocks of the
 [runtime architecture](../../architecture/nucleus-runtime-architecture.md). Gate evidence: the
 twelve macOS-lane bundles pass under plain SwiftPM, including 19
-`NucleusMacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
+`MacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
 test on the Skia text stack.
 
-`platforms/macos/` owns `NucleusMacHost`, which conforms to
+`platforms/macos/` owns `MacHost`, which conforms to
 `PlatformAppHost`.
 
 - **Run loop.** `run()` blocks on `NSApplication.run()`.
@@ -260,7 +260,7 @@ test on the Skia text stack.
 - **Magnify and rotate.** NucleusUI gains `magnify` and `rotate` event types
   carrying `magnification` and `rotation`. AppKit's events and the Wayland
   pointer-gestures protocol both produce them.
-- **Keyboard.** The [Mac host](../../../platforms/macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+- **Keyboard.** The [Mac host](../../../platforms/macos/Sources/MacHost/MacVirtualKey.swift)
   maps virtual key codes to `PhysicalKey` and forwards composed text separately.
 - **Cursor and appearance.**
   - NucleusUI `Cursor` values map to `NSCursor`.
@@ -273,7 +273,7 @@ test on the Skia text stack.
 - **Tabular digits.** `FontDescriptor` gains a tabular-digits feature, which
   SkParagraph applies as the OpenType `tnum` feature.
 
-The `Nucleus` product's macOS closure includes `NucleusMacHost`. On macOS the
+The `Nucleus` product's macOS closure includes `MacHost`. On macOS the
 umbrella resolves the AppKit host as the default for `App.main()`. `NucleusApp`
 depends on no platform host. A `NucleusMacSample` executable target exercises
 the host.

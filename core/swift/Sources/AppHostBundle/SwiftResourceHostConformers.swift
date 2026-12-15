@@ -1,0 +1,216 @@
+//
+// Each conforms to a domain registration or lifecycle protocol
+// and reads/writes its explicitly owned `SwiftResourceHost` (paint content,
+// images, snapshots, implicit actions) — the GPU-independent Swift stores the
+// renderer reads at frame time. The host-bundle install wires these into the
+// resource-host slots.
+
+import NucleusComposition
+import NucleusGraphics
+import RenderModel
+
+// MARK: - Images
+
+/// `ImageRegistrar` over `SwiftResourceHost.images`. Registration is by
+/// description (the renderer decodes lazily), so it is GPU-independent, and it
+/// retains the caller's bytes without reading or copying them.
+final class SwiftImageRegistrar: ImageRegistrar {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError)
+        -> UInt64
+    {
+        guard !path.isEmpty, maxWidth > 0, maxHeight > 0
+        else { throw ImageRegistrationError.invalidArgument }
+        guard resourceHost.isLive else { throw .invalidHandle }
+        return resourceHost.images.register(
+            ImageSource(path: path, maxWidth: maxWidth, maxHeight: maxHeight))
+    }
+
+    func register(
+        encoded: [UInt8], maxWidth: UInt32, maxHeight: UInt32
+    ) throws(ImageRegistrationError) -> UInt64 {
+        guard !encoded.isEmpty, maxWidth > 0, maxHeight > 0
+        else { throw ImageRegistrationError.invalidArgument }
+        guard resourceHost.isLive else { throw .invalidHandle }
+        return resourceHost.images.register(
+            ImageSource(
+                content: .encoded(bytes: encoded), maxWidth: maxWidth, maxHeight: maxHeight))
+    }
+
+    func register(
+        pixels: [UInt8], width: UInt32, height: UInt32, rowStride: UInt32,
+        order: PixelChannelOrder, isPremultiplied: Bool
+    ) throws(ImageRegistrationError) -> UInt64 {
+        guard !pixels.isEmpty, width > 0, height > 0
+        else { throw ImageRegistrationError.invalidArgument }
+
+        let buffer = RawPixelBuffer(
+            width: Int(width), height: Int(height), rowStride: Int(rowStride),
+            order: order, isPremultiplied: isPremultiplied, pixels: pixels)
+        // Reject a buffer that does not describe itself consistently here, rather
+        // than registering a handle that can only ever fail to draw.
+        guard buffer.isWellFormed else { throw ImageRegistrationError.invalidArgument }
+        guard resourceHost.isLive else { throw .invalidHandle }
+        return resourceHost.images.register(ImageSource(content: .raw(buffer)))
+    }
+}
+
+/// `ImageLifecycle` over `SwiftResourceHost.images`.
+final class SwiftImageLifecycle: ImageLifecycle {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func retain(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        resourceHost.images.retain(handle)
+    }
+    func release(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        resourceHost.images.release(handle)
+    }
+}
+
+// MARK: - Runtime effects
+
+/// `RuntimeEffectRegistrar` over `SwiftResourceHost.runtimeEffects`.
+/// Registration is by SkSL source (the renderer compiles lazily), so it is
+/// GPU-independent — the same posture as `SwiftImageRegistrar`.
+final class SwiftRuntimeEffectRegistrar: RuntimeEffectRegistrar {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func register(sksl: String) throws(RuntimeEffectRegistrationError) -> UInt64 {
+        guard !sksl.isEmpty else { throw RuntimeEffectRegistrationError.invalidArgument }
+        guard resourceHost.isLive else { throw .invalidHandle }
+        return resourceHost.runtimeEffects.register(
+            RuntimeEffectSource(sksl: sksl))
+    }
+}
+
+/// `RuntimeEffectLifecycle` over `SwiftResourceHost.runtimeEffects`.
+final class SwiftRuntimeEffectLifecycle: RuntimeEffectLifecycle {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func retain(handle: UInt64) {
+        guard resourceHost.isLive else { return }
+        resourceHost.runtimeEffects.retain(handle)
+    }
+    func release(handle: UInt64) {
+        guard resourceHost.isLive else { return }
+        resourceHost.runtimeEffects.release(handle)
+    }
+}
+
+// MARK: - Paint content
+
+/// `PaintContentRegistrar` over `SwiftResourceHost.paintContents`. Every
+/// command is validated before the content is registered, and the caller's
+/// arrays are retained without a copy.
+final class SwiftPaintContentRegistrar: PaintContentRegistrar {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func register(
+        resourceHostHandle: UInt64,
+        width: Float,
+        height: Float,
+        commands: [NucleusGraphics.PaintCommand],
+        payload: [UInt8]
+    ) throws(PaintContentRegistrationError) -> UInt64 {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else {
+            throw PaintContentRegistrationError.invalidHandle
+        }
+        for command in commands {
+            guard command.hasValidFlags,
+                command.hasValidPayloadRange(count: payload.count)
+            else {
+                throw PaintContentRegistrationError.invalidArgument
+            }
+        }
+        return resourceHost.paintContents.register(
+            commands, payload: payload,
+            width: width, height: height
+        ).raw
+    }
+}
+
+/// `PaintContentLifecycle` over `SwiftResourceHost.paintContents`.
+final class SwiftPaintContentLifecycle: PaintContentLifecycle {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func retain(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        resourceHost.paintContents.retain(PaintContentHandle(raw: handle))
+    }
+    func release(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        resourceHost.paintContents.release(PaintContentHandle(raw: handle))
+    }
+}
+
+// MARK: - Snapshots
+
+/// `SnapshotLifecycle` over `SwiftResourceHost.snapshots`. Release drops the
+/// snapshot's backing texture handle (the renderer's registry release is driven
+/// by the renderer-side `releaseSnapshot`; here we only drop the metadata ref).
+final class SwiftSnapshotLifecycle: SnapshotLifecycle {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func retain(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        resourceHost.snapshots.retain(SnapshotHandle(raw: handle))
+    }
+    func release(resourceHostHandle: UInt64, handle: UInt64) {
+        guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
+        _ = resourceHost.snapshots.release(SnapshotHandle(raw: handle))
+    }
+}
+
+// MARK: - Implicit actions
+
+/// `ImplicitActionRegistrar` over `SwiftResourceHost.implicitActions`.
+final class SwiftImplicitActionRegistrar: ImplicitActionRegistrar {
+    private let resourceHost: SwiftResourceHost
+
+    init(resourceHost: SwiftResourceHost) {
+        self.resourceHost = resourceHost
+    }
+
+    func register(rows: Span<NucleusComposition.ImplicitActionRow>) {
+        var values: [RenderModel.ImplicitActionRow] = []
+        values.reserveCapacity(rows.count)
+        for i in 0..<rows.count {
+            values.append(rows[i])
+        }
+        var table = ImplicitActionTable()
+        table.replace(values)
+        guard resourceHost.isLive else { return }
+        resourceHost.replaceImplicitActions(table)
+    }
+}

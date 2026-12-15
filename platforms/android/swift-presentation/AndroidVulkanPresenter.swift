@@ -1,10 +1,10 @@
 internal import NucleusGraphics
-internal import NucleusRenderer
-internal import NucleusRendererVulkan
+internal import Renderer
+internal import RendererVulkan
 internal import VulkanC
 
 // The Android presentation backend — a thin adapter over the shared `SwapchainPresenter`
-// (in NucleusRendererVulkan). Android surface creation and physical-device qualification happen
+// (in RendererVulkan). Android surface creation and physical-device qualification happen
 // during render-engine bootstrap; this adapter supplies only opaque composite alpha. All the
 // swapchain machinery (create/acquire/present/recreate and teardown) lives
 // in `SwapchainPresenter` and releases when the presenter does. It conforms to

@@ -35,9 +35,9 @@ frame running on the main thread, in protected-main run 47876933885 on `6f231fa7
 26.10 developer machine with NVIDIA's 620 driver, and the presentation test
 passes 22 consecutive runs, 12 of them with an empty shader cache.
 
-`NucleusLinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
+`LinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
 the window-client layer beside `NucleusWindowClientHost`, and `Nucleus`
-selects it as the default host on Linux the way it selects `NucleusMacHost` on
+selects it as the default host on Linux the way it selects `MacHost` on
 macOS. It hard-requires xdg-shell, `wp_viewporter`, and
 `wp_fractional_scale_manager_v1`, which every current compositor provides.
 
@@ -76,7 +76,7 @@ pen, a pinch, and a hold through the headless compositor's seat into a client
 window's views, including a hold stopping a fling, and copy in one client
 window and paste in the next one focused; `MacInputTranslationTests` observe
 `mayBegin` arriving as that phase. `collider test gpu-drm.linux-x86_64`,
-`NucleusUITests` on Linux and macOS, and `NucleusMacHostTests` pass.
+`UITests` on Linux and macOS, and `MacHostTests` pass.
 
 The application host binds one `NucleusDesktopSeat` for every window, and the
 input router delivers each event to the scene of the window whose surface it
@@ -90,7 +90,7 @@ applications copy on release and asynchronously. A host's `pointerEntered`
 now reaches the view under the pointer once, and its `pointerExited` leaves
 the tracked view, so the next arrival enters it again.
 
-Seat input from `NucleusWindowClientInput` reaches NucleusUI as the same
+Seat input from `WindowClientInput` reaches NucleusUI as the same
 `Event` values the macOS host produces: pointer, scroll, and keys with xkb
 keymaps and repeat. Touch from `wl_touch` arrives as touch events, and stylus
 input from the tablet protocol (`zwp_tablet_manager_v2`) as pointer events
@@ -100,7 +100,7 @@ because Wayland's pinch carries scale and rotation together, and a hold as a
 scroll in a new `mayBegin` phase. The macOS host forwards AppKit's `mayBegin`
 in the same phase instead of dropping it, so on both hosts fingers landing on
 a trackpad stop a scroll view's fling. Text input uses text-input-v3, the
-clipboard uses `NucleusWindowClientPasteboard`, and cursors use
+clipboard uses `WindowClientPasteboard`, and cursors use
 cursor-shape-v1.
 
 Frame pacing and input coalescing follow the presentation clocks of the

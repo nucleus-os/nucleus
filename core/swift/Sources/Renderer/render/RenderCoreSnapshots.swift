@@ -1,0 +1,144 @@
+internal import RenderModel
+import SkiaGraphiteBridge
+import Tracy
+
+@MainActor
+extension RenderCore {
+    // MARK: - Snapshots
+
+    /// Copy the current client-surface image into a renderer-owned immutable
+    /// texture and register it as a retained snapshot. The copy is queued on the
+    /// renderer's graphics queue under its own submission serial. Callers may
+    /// retire the client's surface reference immediately: normal serial-based GPU
+    /// retirement keeps the source backing alive until the copy completes.
+    package func captureSurfaceSnapshot(clientSurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
+        Trace.zone("renderer.snapshot_capture", color: Trace.Color.blue) {
+            snapshotTelemetry.captureAttempts &+= 1
+            Trace.plot(
+                "swift.nucleus.renderer.snapshot_capture_attempts",
+                snapshotTelemetry.captureAttempts)
+            var succeeded = false
+            defer {
+                if !succeeded {
+                    snapshotTelemetry.capturesFailed &+= 1
+                    Trace.plot(
+                        "swift.nucleus.renderer.snapshot_capture_failures",
+                        snapshotTelemetry.capturesFailed)
+                }
+            }
+            // The latest upload may still wait for a frame because no output
+            // was ready. Transfer it before resolving the transition boundary.
+            submitPendingClientUploads(only: clientSurfaceID)
+            guard clientSurfaceID != 0,
+                let driver = frameDriver,
+                let source = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
+                unsafe source.isValid()
+            else { return nil }
+            let width = unsafe source.width()
+            let height = unsafe source.height()
+            guard width > 0, height > 0,
+                let registeredWidth = UInt32(exactly: width),
+                let registeredHeight = UInt32(exactly: height)
+            else { return nil }
+
+            let revision = nextSnapshotContentRevision
+            nextSnapshotContentRevision &+= 1
+            if nextSnapshotContentRevision == 0 {
+                nextSnapshotContentRevision = 1
+            }
+            guard
+                let textureHandle = unsafe SnapshotCapture.captureDeviceRect(
+                    recorder: driver.recorder,
+                    source: source,
+                    srcX: 0,
+                    srcY: 0,
+                    width: width,
+                    height: height,
+                    into: driver.registry,
+                    contentRevision: revision)
+            else { return nil }
+
+            // Submit as standalone ordered GPU work. A closing client can destroy
+            // its surface immediately after capture while serial retirement keeps
+            // the source backing alive until this copy finishes.
+            frameSerial &+= 1
+            let captureSerial = frameSerial
+            let submission = unsafe driver.submitRecording { recording in
+                unsafe gpu.submitOffscreen(
+                    recording,
+                    waitingOnClientSurfaces: [clientSurfaceID],
+                    submissionSerial: captureSerial)
+            }
+            guard let submission, acceptGraphiteSubmission(submission) else {
+                // The copy never ran: the texture holds nothing.
+                _ = driver.registry.release(.renderer(textureHandle))
+                return nil
+            }
+            lastSubmittedSerial = captureSerial
+
+            let snapshotHandle = snapshots.registerTextureHandle(
+                RenderModel.TextureHandle(raw: textureHandle),
+                size: Bounds(w: Float(width), h: Float(height)),
+                provenance: .renderTexture
+            ).raw
+            Trace.plot(
+                "swift.nucleus.renderer.live_snapshots",
+                UInt64(snapshots.liveCount))
+            succeeded = true
+            snapshotTelemetry.capturesSucceeded &+= 1
+            Trace.plot(
+                "swift.nucleus.renderer.snapshot_captures",
+                snapshotTelemetry.capturesSucceeded)
+            return RenderCoreCapturedSnapshot(
+                handle: snapshotHandle,
+                width: registeredWidth,
+                height: registeredHeight)
+        }
+    }
+
+    /// Current retained snapshot count for lifecycle telemetry and structural
+    /// tests.
+    package var liveSnapshotCount: Int { snapshots.liveCount }
+
+    /// Register a captured/imported registry texture as a refcounted snapshot,
+    /// returning the snapshot handle a layer's `.snapshot` content references.
+    @discardableResult
+    package func registerSnapshot(textureHandle: UInt64, width: Float, height: Float) -> UInt64 {
+        let handle = snapshots.registerTextureHandle(
+            RenderModel.TextureHandle(raw: textureHandle),
+            size: Bounds(w: width, h: height)
+        ).raw
+        Trace.plot(
+            "swift.nucleus.renderer.live_snapshots",
+            UInt64(snapshots.liveCount))
+        return handle
+    }
+
+    /// Drop one ref on a snapshot; on the final ref, evict its backing registry
+    /// texture too.
+    package func releaseSnapshot(_ snapshotHandle: UInt64) {
+        if let texture = snapshots.release(SnapshotHandle(raw: snapshotHandle)) {
+            _ = frameDriver?.registry.release(.renderer(texture.raw))
+            snapshotTelemetry.retirements &+= 1
+            Trace.plot(
+                "swift.nucleus.renderer.snapshot_retirements",
+                snapshotTelemetry.retirements)
+        }
+        Trace.plot(
+            "swift.nucleus.renderer.live_snapshots",
+            UInt64(snapshots.liveCount))
+    }
+}
+
+/// A client surface copied into a retained snapshot texture.
+package struct RenderCoreCapturedSnapshot: Sendable, Equatable {
+    package let handle: UInt64
+    package let width: UInt32
+    package let height: UInt32
+
+    package init(handle: UInt64, width: UInt32, height: UInt32) {
+        self.handle = handle
+        self.width = width
+        self.height = height
+    }
+}

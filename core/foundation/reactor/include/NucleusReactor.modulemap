@@ -1,4 +1,0 @@
-module NucleusCompositorReactor {
-    header "NucleusCompositorReactor.h"
-    export *
-}

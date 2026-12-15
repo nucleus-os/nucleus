@@ -1,5 +1,5 @@
 @_exported public import NucleusSessionMessages
-internal import NucleusIPCTransport
+internal import IPCTransport
 
 public enum SessionChannel {
     public static func socketPair() throws -> (Int32, Int32) {

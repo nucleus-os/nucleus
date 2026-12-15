@@ -1,10 +1,10 @@
 // The host state machine + 65 diagnostic codes + error codes. AndroidHostCore
 // is the C++-interop-side host (it owns the renderer/runtime/Vulkan sub-states
-// that require cxx-interop). The non-cxx NucleusAndroidJNI facade `AndroidHost`
+// that require cxx-interop). The non-cxx AndroidJNI facade `AndroidHost`
 // wraps an instance of this and is what swift-java extracts; this type carries
 // the whole state machine.
 
-internal import NucleusAndroidHostLifecycle
+internal import AndroidHostLifecycle
 internal import NucleusPresentation
 
 package enum AndroidErrorCode: Int32 {

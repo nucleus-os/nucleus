@@ -104,7 +104,7 @@ func TestCatalogKeys(t *testing.T) {
 func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Declarations, before explain.Set) {
 	// Both desktops and Android consume the renderer. Portable rendering
 	// contracts reject conditional imports before key resolution.
-	name, wayland := "NucleusRenderer", "WaylandWire"
+	name, wayland := "Renderer", "WaylandWire"
 	subject := slices.IndexFunc(declared.Modules, func(m framework.Module) bool { return m.Name == name })
 	if subject < 0 {
 		t.Fatal("missing shared renderer")

@@ -14,7 +14,7 @@ layer model.
 
 The pipeline is whole, and this is the correction that resizes this work:
 
-- `ImageStore` (`NucleusRenderModel/RenderImageStore.swift`) refcounts `ImageSource`
+- `ImageStore` (`RenderModel/RenderImageStore.swift`) refcounts `ImageSource`
   (path + max bounds), shares one registration per path and bounds, and evicts through
   `onEvict`.
 - `SwiftImageRegistrar` implements the `ImageRegistrar` protocol seam; the host bundle

@@ -1,4 +1,4 @@
-internal import NucleusTime
+internal import TimeConversion
 package import NucleusAnimation
 
 #if canImport(Glibc)

@@ -13,7 +13,7 @@ activation, environment sources, and teardown.
 `View`, `Window`, `WindowScene`, controllers, and mutable UI services are
 main-actor objects. Every view and window belongs to one `UIContext`. A
 renderable `WindowScene` is created from an explicit `UIContext` and visual
-`NucleusLayers.Context` pair inside the package. Applications use the
+`Layers.Context` pair inside the package. Applications use the
 scene and view interfaces. The host owns layer creation and registration.
 It never creates an in-memory renderer as a fallback.
 
@@ -57,7 +57,7 @@ use different backends.
 | `NSWindowScene` / scene session | `WindowScene` | Explicit semantic and visual ownership, multiple windows, activation transitions, input routing, publication, and teardown. |
 | `NSGraphicsContext` / `CGContext` | `GraphicsContext` | Records a whole-view immutable command list in logical `Double` coordinates. It is not an immediate framebuffer context; safe local invalidations can be replayed under a damage clip while preserving untouched backing pixels. |
 | `CGPath` | `Path` | Value geometry for move, line, quadratic/cubic curve, arc, close, and winding/even-odd fill. It is not toll-free bridged and carries no paint state. |
-| `CALayer` | `NucleusLayers.Layer` | Retained geometry, transform, clip, shadow, backdrop, content, and ordered children. Nucleus exposes only properties required by its renderer. |
+| `CALayer` | `Layers.Layer` | Retained geometry, transform, clip, shadow, backdrop, content, and ordered children. Nucleus exposes only properties required by its renderer. |
 | `CATransaction` | `LayerTransaction` and NucleusUI `Transaction` | Eager model writes with batched publication. Completion means accepted/terminal presentation according to the documented animation path, not arbitrary run-loop drainage. |
 | `CABasicAnimation` / spring animation | Nucleus layer and view animation APIs | Presentation-time interpolation for frame, opacity, corner radius, backdrop opacity, and transform. Layout and arbitrary custom properties use main-actor value animation. |
 | `NSVisualEffectView` / `UIVisualEffectView` | `VisualEffectView` | Semantic material, blend scope, active state, emphasis, mask, radius, and opacity. The host renderer resolves these into Nucleus backdrop parameters rather than Apple material internals. |

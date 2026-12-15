@@ -7,12 +7,12 @@
 
 #if os(macOS)
 @_exported import NucleusMetal
-internal import NucleusMacHost
+internal import MacHost
 #endif
 
 #if os(Linux)
 @_exported import NucleusDmaBuf
-internal import NucleusLinuxHost
+internal import LinuxHost
 #endif
 
 // The application entry point lives here rather than in `NucleusApp` because

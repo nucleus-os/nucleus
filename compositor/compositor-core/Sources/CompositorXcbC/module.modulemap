@@ -1,0 +1,4 @@
+module CompositorXcbC {
+    header "CompositorXcbC.h"
+    export *
+}

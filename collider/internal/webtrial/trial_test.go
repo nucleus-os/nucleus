@@ -71,7 +71,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 	sk := d + "/skia"
 	sdk := d + "/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 	lib := sdk + "/swift.xctoolchain/usr/lib/swift_static"
-	bridge := root + "/core/swift/Sources/NucleusSkiaGraphite/cxx"
+	bridge := root + "/core/swift/Sources/SkiaGraphite/cxx"
 	swiftSource := d + "/swift-51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2"
 	objects := []string{}
 	export := []string{"build", "wasm.frame"}
@@ -170,8 +170,8 @@ func runStage(t *testing.T, root, d, src, stage string) {
 			"-package-name", "Nucleus", "-whole-module-optimization", "-cxx-interoperability-mode=default", "-Xcc",
 			"-std=c++20", "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", d+"/headers", "-Xcc",
 			"-D_WASI_EMULATED_SIGNAL", "-Xcc", "-I"+chain.Usr()+"/include", "-Xcc",
-			"-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
-			root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
+			"-fmodule-map-file="+bridge+"/include/SkiaGraphiteBridge.modulemap",
+			root+"/core/swift/Sources/Renderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
 			"-module-name", "TrialRenderer", "-emit-object", "-o", "Paint.o", "-load-plugin-library",
 			d+"/libSwiftMacros.so")
 	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run":

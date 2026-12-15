@@ -1,0 +1,321 @@
+package import NucleusGraphics
+import Glibc
+import NucleusDiagnostics
+import Drm
+import CompositorDrmC
+internal import RenderModel
+internal import Renderer
+internal import RendererVulkan
+internal import Vulkan
+internal import VulkanC
+
+/// A timing an output can be driven at.
+package struct ConnectorMode: Sendable, Hashable, CustomStringConvertible {
+    package var pixelWidth: UInt32
+    package var pixelHeight: UInt32
+    package var refreshMhz: Int32
+
+    package init(pixelWidth: UInt32, pixelHeight: UInt32, refreshMhz: Int32) {
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.refreshMhz = refreshMhz
+    }
+
+    package var description: String {
+        "\(pixelWidth)x\(pixelHeight)@\(Double(refreshMhz) / 1_000)Hz"
+    }
+}
+
+/// The timing an attachment drives its output at: one its connector lists,
+/// or a generated one.
+package enum OutputModeChoice: Sendable, Hashable, CustomStringConvertible {
+    case listed(ConnectorMode)
+    case custom(CVTTiming)
+
+    /// The timing's size and the refresh it achieves.
+    package var mode: ConnectorMode {
+        switch self {
+        case .listed(let mode): mode
+        case .custom(let timing): timing.mode
+        }
+    }
+
+    package var description: String {
+        switch self {
+        case .listed(let mode): mode.description
+        case .custom(let timing): "custom \(timing.mode)"
+        }
+    }
+}
+
+/// One connected output's hardware facts, as an output backend proposes it.
+package struct ConnectedOutput: Sendable, Equatable {
+    package var topologyGeneration: UInt64
+    package var id: UInt64
+    /// The kernel's connector name: `DP-1`, `HDMI-A-1`, `eDP-1`.
+    package var name: String
+    package var make: String
+    package var model: String
+    package var serial: String
+    /// What the display and its connector report about color.
+    package var colorFacts: DisplayColorFacts
+    /// The timing the output runs at unless one is chosen: the connector's
+    /// preferred size at its highest listed refresh.
+    package var preferredMode: ConnectorMode
+    /// Every timing the connector lists, without duplicates, largest and
+    /// fastest first.
+    package var modes: [ConnectorMode]
+    package var physicalWidthMM: Int32
+    package var physicalHeightMM: Int32
+    package var adaptiveSyncCapable: Bool
+    package var crtcID: UInt32
+    package var primaryPlaneID: UInt32
+    package var cursorPlaneID: UInt32
+    /// Whether the backend drives the output now under its last attachment.
+    /// False once a session pause retired it or a resume left its kernel
+    /// state unknown, so the output attaches again.
+    package var driven: Bool
+
+    package init(
+        topologyGeneration: UInt64, id: UInt64, name: String, make: String = "",
+        model: String = "", serial: String = "", colorFacts: DisplayColorFacts = .unreported,
+        preferredMode: ConnectorMode, modes: [ConnectorMode]? = nil,
+        physicalWidthMM: Int32, physicalHeightMM: Int32,
+        adaptiveSyncCapable: Bool, crtcID: UInt32, primaryPlaneID: UInt32,
+        cursorPlaneID: UInt32, driven: Bool
+    ) {
+        self.topologyGeneration = topologyGeneration
+        self.id = id
+        self.name = name
+        self.make = make
+        self.model = model
+        self.serial = serial
+        self.colorFacts = colorFacts
+        self.preferredMode = preferredMode
+        self.modes = modes ?? [preferredMode]
+        self.physicalWidthMM = physicalWidthMM
+        self.physicalHeightMM = physicalHeightMM
+        self.adaptiveSyncCapable = adaptiveSyncCapable
+        self.crtcID = crtcID
+        self.primaryPlaneID = primaryPlaneID
+        self.cursorPlaneID = cursorPlaneID
+        self.driven = driven
+    }
+}
+
+/// Every connected output, discovered without changing what is applied.
+package struct OutputTopologyProposal: Sendable, Equatable {
+    package let generation: UInt64
+    package let outputs: [ConnectedOutput]
+
+    package init(generation: UInt64, outputs: [ConnectedOutput]) {
+        self.generation = generation
+        self.outputs = outputs
+    }
+}
+
+/// Why an output could not attach.
+package enum OutputAttachFailure: Error, Sendable, Equatable, CustomStringConvertible {
+    /// The session is paused or the device failed.
+    case backendInactive
+    /// The output is not part of the current topology proposal.
+    case staleProposal
+    /// The kernel refused the mode.
+    case modeRejected
+    /// The connector or CRTC lacks an atomic property presentation needs.
+    case missingAtomicProperties
+    /// The primary plane cannot wait on a render fence.
+    case missingRenderFence
+    /// No buffer layout is both scanned out by the plane and rendered to.
+    case noScanoutFormat
+    /// A scanout buffer could not be allocated.
+    case scanoutAllocationFailed
+    /// A previous binding's flip has not retired yet.
+    case priorFlipPending
+    /// HDR10 was asked for, but the connector cannot signal it or no
+    /// ten-bit layout is both scanned out and rendered to.
+    case hdrUnavailable(String)
+
+    package var description: String {
+        switch self {
+        case .backendInactive: "the output backend is not active"
+        case .staleProposal: "the output is not in the current topology proposal"
+        case .modeRejected: "the kernel refused the mode"
+        case .missingAtomicProperties: "required atomic properties are unavailable"
+        case .missingRenderFence: "the primary plane lacks IN_FENCE_FD"
+        case .noScanoutFormat: "no scanout format is also a render target"
+        case .scanoutAllocationFailed: "scanout buffer allocation failed"
+        case .priorFlipPending: "the previous binding's flip has not retired"
+        case .hdrUnavailable(let reason): "HDR10 is unavailable: \(reason)"
+        }
+    }
+}
+
+/// Result of a nonblocking KMS lifetime transition. Draining is not an error:
+/// the compositor keeps the DRM fd in its reactor and retries after the kernel
+/// retires the outstanding presentation state. This covers both an explicitly
+/// tracked page flip and an atomic disable rejected with `EBUSY`.
+package enum RendererRetirementResult: Sendable, Equatable {
+    case complete
+    case draining
+    case failed
+}
+
+enum DrmBackendState {
+    case resuming
+    case active(OutputTopologySnapshot)
+    case pausing
+    case inactive
+    case failed(String)
+
+    var admitsPresentation: Bool {
+        if case .active = self { return true }
+        return false
+    }
+}
+
+package struct CompositeFenceTelemetry:
+    Sendable, Equatable
+{
+    package var clientAcquireFenceCount: UInt64 = 0
+    package var latestClientAcquireSignalNs: UInt64?
+    package var renderCompleteNs: UInt64?
+    package var gpuElapsedNs: UInt64?
+
+    package init() {}
+}
+
+/// The DRM renderer's log: bring-up and topology facts at info, per-frame
+/// steps at debug, recovered anomalies as warnings, failures as errors.
+let rendererDrmLog = NucleusLogger(subsystem: "renderer-drm")
+
+func rendererErrno() -> Int32 {
+    unsafe __errno_location().pointee
+}
+
+func rendererMonotonicNowNs() -> UInt64 {
+    var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
+    unsafe clock_gettime(CLOCK_MONOTONIC, &timestamp)
+    return UInt64(timestamp.tv_sec)
+        &* 1_000_000_000
+        &+ UInt64(timestamp.tv_nsec)
+}
+
+func logScanout(_ message: String) {
+    NucleusLogger(subsystem: "scanout").debug(message)
+}
+
+/// Where an output's scanout buffers come from.
+enum ScanoutAllocation {
+    /// The renderer's GPU drives the display: buffers are allocated for
+    /// scanout on the display device, in any layout both take, and clients'
+    /// buffers can be scanned out directly.
+    case native
+    /// Another device displays the renderer's frames, as a virtual display or
+    /// a panel wired to another GPU does: buffers are allocated linear on the
+    /// render GPU and imported into the display device (PRIME).
+    case prime(render: GbmDeviceLifetime)
+}
+
+/// Why KMS presentation could not come up on a display device.
+package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
+    /// GBM is unavailable on the named device.
+    case noGBM(device: String)
+    /// The display device is not the render GPU's and imports no DMA-BUFs.
+    case displayImportsNoBuffers(display: String, render: String)
+    /// The display device is not the render GPU's, and the render GPU copies
+    /// into no linear buffer, the one layout both devices share.
+    case renderCopiesIntoNoLinearBuffer(display: String, render: String)
+
+    package var description: String {
+        switch self {
+        case .noGBM(let device): "GBM is unavailable on \(device)"
+        case .displayImportsNoBuffers(let display, let render):
+            "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
+        case .renderCopiesIntoNoLinearBuffer(let display, let render):
+            "\(render) copies into no linear buffer, the only layout \(display) shares with it"
+        }
+    }
+}
+
+@MainActor
+extension DRMScanoutPresenter {
+    /// Bring up KMS presentation of `renderer`'s frames, rendered on the
+    /// render node `renderPath`, on the primary node `displayFd` at
+    /// `displayPath`, which the presenter adopts; `close` ends it after the
+    /// last object using it is released, including when bring-up fails. When
+    /// the renderer's GPU is not the display device's own, each frame is
+    /// copied into a linear DMA-BUF the display device imports.
+    package static func create(
+        renderer: CompositorRenderer, renderPath: String, displayFd: Int32,
+        displayPath: String, close: @escaping (Int32) -> Void
+    ) throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
+        let display = DrmDeviceLifetime(adopting: displayFd, close: close)
+        guard let gbm = GbmDeviceLifetime(drm: display) else {
+            throw .noGBM(device: displayPath)
+        }
+        let allocation: ScanoutAllocation
+        if display.rendersOn(renderer.device) {
+            allocation = .native
+        } else {
+            var prime: UInt64 = 0
+            guard unsafe drmGetCap(displayFd, UInt64(DRM_CAP_PRIME), &prime) == 0,
+                prime & UInt64(DRM_PRIME_CAP_IMPORT) != 0
+            else { throw .displayImportsNoBuffers(display: displayPath, render: renderPath) }
+            guard
+                renderer.core.gpu.copyDestinationDmaBufFormats.contains(where: {
+                    $0.modifier == drmFormatModLinear
+                })
+            else {
+                throw .renderCopiesIntoNoLinearBuffer(display: displayPath, render: renderPath)
+            }
+            guard let render = GbmDeviceLifetime(drm: renderer.device) else {
+                throw .noGBM(device: renderPath)
+            }
+            allocation = .prime(render: render)
+        }
+        let caps = DrmCapabilities.discover(fd: display.fileDescriptor)
+        rendererDrmLog.info(
+            "display device ready scanout=\(allocation.name) "
+                + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
+        let presenter = DRMScanoutPresenter(
+            renderer: renderer, display: display, gbm: gbm, scanoutAllocation: allocation,
+            drmCaps: caps)
+        renderer.presenter = presenter
+        return presenter
+    }
+}
+
+extension ScanoutAllocation {
+    /// Whether scanout buffers cross from the render GPU to the display.
+    var crossesDevices: Bool {
+        if case .prime = self { true } else { false }
+    }
+
+    var name: String {
+        switch self {
+        case .native: "native"
+        case .prime: "prime"
+        }
+    }
+}
+
+extension DrmDeviceLifetime {
+    /// Whether `render`, a render node, is this primary node's own GPU.
+    func rendersOn(_ render: DrmDeviceLifetime) -> Bool {
+        var renderStat = stat()
+        guard unsafe fstat(render.fileDescriptor, &renderStat) == 0 else { return false }
+        var device: drmDevicePtr?
+        guard unsafe drmGetDevice2(fileDescriptor, 0, &device) == 0, let device = unsafe device
+        else { return false }
+        defer {
+            var freed: drmDevicePtr? = unsafe device
+            unsafe drmFreeDevice(&freed)
+        }
+        guard unsafe (device.pointee.available_nodes & (1 << DRM_NODE_RENDER)) != 0,
+            let node = unsafe device.pointee.nodes[Int(DRM_NODE_RENDER)]
+        else { return false }
+        var ownStat = stat()
+        return unsafe stat(node, &ownStat) == 0 && ownStat.st_rdev == renderStat.st_rdev
+    }
+}

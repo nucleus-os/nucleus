@@ -38,7 +38,7 @@ except Skia, which arrives as a binary target.
 
 Every target that imports a Nucleus product needs C++ interoperability, and the package needs
 C++20. Without them the build fails in clang dependency scanning with errors such as
-`'cstdint' file not found` or `module 'NucleusTextBackendNative' requires feature 'cplusplus'`.
+`'cstdint' file not found` or `module 'TextBackendNative' requires feature 'cplusplus'`.
 
 ```swift
 // swift-tools-version: 6.4

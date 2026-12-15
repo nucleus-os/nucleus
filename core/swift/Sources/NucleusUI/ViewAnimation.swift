@@ -1,5 +1,5 @@
-package import NucleusLayers
-internal import NucleusTime
+package import Layers
+internal import TimeConversion
 #if canImport(Tracy)
 internal import Tracy
 #endif
@@ -19,7 +19,7 @@ public enum AnimatableProperty: Sendable, Equatable {
     case scrollOffsetX
     case scrollOffsetY
 
-    package var keyPath: NucleusLayers.LayerAnimationKeyPath {
+    package var keyPath: Layers.LayerAnimationKeyPath {
         switch self {
         case .opacity: .opacity
         case .cornerRadius: .cornerRadius
@@ -35,7 +35,7 @@ public enum AnimatableProperty: Sendable, Equatable {
 
 package enum ViewAnimationOperation: Sendable, Equatable {
     case add(Animation)
-    case remove(NucleusLayers.LayerAnimationKeyPath)
+    case remove(Layers.LayerAnimationKeyPath)
 }
 
 package struct ViewAnimationRequest: Sendable, Equatable {
@@ -374,7 +374,7 @@ extension View {
 
     private func makeAnimationHandle(
         id: UInt64,
-        keyPath: NucleusLayers.LayerAnimationKeyPath,
+        keyPath: Layers.LayerAnimationKeyPath,
         completion: (@MainActor (AnimationOutcome) -> Void)?
     ) -> AnimationHandle {
         precondition(id != 0, "animation id zero is reserved")
@@ -411,7 +411,7 @@ extension View {
 
     private func cancel(
         _ handle: AnimationHandle,
-        keyPath: NucleusLayers.LayerAnimationKeyPath
+        keyPath: Layers.LayerAnimationKeyPath
     ) {
         guard !handle.isFinished else { return }
         guard currentAnimationHandleIDs[keyPath] == handle.id else {
@@ -429,7 +429,7 @@ extension View {
     }
 
     private func removeAnimation(
-        forKeyPath keyPath: NucleusLayers.LayerAnimationKeyPath
+        forKeyPath keyPath: Layers.LayerAnimationKeyPath
     ) {
         let generation = recordMutation(.animation)
         animationRequests[keyPath] = ViewAnimationRequest(
@@ -460,7 +460,7 @@ extension View {
 
     private func animationHandleDidComplete(
         id: UInt64,
-        keyPath: NucleusLayers.LayerAnimationKeyPath
+        keyPath: Layers.LayerAnimationKeyPath
     ) {
         animationHandles[id] = nil
         if currentAnimationHandleIDs[keyPath] == id {

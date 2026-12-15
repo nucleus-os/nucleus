@@ -1,4 +1,4 @@
-internal import NucleusLayers
+internal import Layers
 public import NucleusGeometry
 
 /// Which scroll indicators a scroll view shows.

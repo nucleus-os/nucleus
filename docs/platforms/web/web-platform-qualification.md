@@ -232,10 +232,10 @@ started at 20 pages with no maximum. It retained the input client's
 
 | Witness | Required trial |
 | --- | --- |
-| [OwnedHandle](../../../foundation/Sources/NucleusResources/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
+| [OwnedHandle](../../../foundation/Sources/ResourceOwnership/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
 | [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
 | [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
-| [Time](../../../foundation/Sources/NucleusTime/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
+| [Time](../../../foundation/Sources/TimeConversion/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
 | [Paint payload](../../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
 | [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
 | [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
@@ -447,7 +447,7 @@ An isolated cache executed all ten comparisons. NucleusUI retained
 ran as comparison `aef6fa25d705`.
 
 Run the [browser replay](browser-graphite-trial.md#replay-on-linux)
-after changes to the portable framework closure, NucleusSecureMemoryC,
+after changes to the portable framework closure, SecureMemoryC,
 text editing or layer insertion. Keep retained controls and the
 trial's synchronous scene teardown separate from application launch
 and job resumption.
@@ -511,7 +511,7 @@ including [busy waits](https://skia.googlesource.com/skia/+/8545bf8ac90e13332105
 pipeline creation, readback, loss and destruction.
 
 The [Nucleus prebuilt](../../../collider/internal/skia/prebuilt.go)
-disables Dawn. Its [current bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+disables Dawn. Its [current bridge](../../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
 uses native targets and synchronization. [Native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md)
 and [Emdawnwebgpu](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/emdawnwebgpu/pkg/README.md)
 provide distinct routes to WebGPU. Verify the exact Emscripten port,

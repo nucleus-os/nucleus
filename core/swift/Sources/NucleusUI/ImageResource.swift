@@ -1,5 +1,5 @@
 public import NucleusGraphics
-package import NucleusLayers
+package import Layers
 public import NucleusGeometry
 
 /// One registered image file, owning its registration for as long as it lives.
