@@ -61,16 +61,16 @@ func TestManifestBatches(t *testing.T) {
 		hold := make(chan struct{})
 		rejected := errors.New("proof refused")
 		signed := make(chan []proofSubject, 4)
-		sign := func(ctx context.Context, target *remote.Repository, products []proofSubject) (stagedProof, error) {
+		sign := func(ctx context.Context, target *remote.Repository, products []proofSubject) ([]byte, error) {
 			if target != repo {
 				t.Error("wrong repository")
 			}
 			signed <- products
 			if products[0].name == "0" {
 				<-hold
-				return stagedProof{}, nil
+				return []byte{}, nil
 			}
-			return stagedProof{}, rejected
+			return []byte{}, rejected
 		}
 		start := time.Now()
 		run := func(i int, ctx context.Context) <-chan error {
@@ -129,14 +129,14 @@ func TestProofWaitBoundAndCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var q proofQueue
 		hold := make(chan struct{})
-		sign := func(ctx context.Context, _ *remote.Repository, products []proofSubject) (stagedProof, error) {
+		sign := func(ctx context.Context, _ *remote.Repository, products []proofSubject) ([]byte, error) {
 			if len(products) != 1 {
 				t.Error("cancelled subject remained in batch")
 			}
 			if products[0].name == "first" {
 				<-hold
 			}
-			return stagedProof{}, nil
+			return []byte{}, nil
 		}
 		defer close(hold)
 		go q.stage(t.Context(), nil, proofSubject{name: "first"}, sign)

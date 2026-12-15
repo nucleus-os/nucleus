@@ -2,22 +2,18 @@ package product
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
 	"github.com/sigstore/rekor/pkg/client"
 	"github.com/sigstore/rekor/pkg/generated/client/entries"
-	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/sign"
 	"github.com/sigstore/sigstore-go/pkg/util"
@@ -25,9 +21,8 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 )
 
-// Signer proves each product the hosted job publishes as it publishes it, so
-// a product is never visible without its proof for longer than the signing
-// takes. A proof is an in-toto statement naming the product, with the job's
+// Signer produces proofs before publishing task tags. A proof is an
+// in-toto statement naming the product, with the job's
 // SLSA build provenance, signed with an ephemeral key certified by Fulcio for
 // the job's GitHub OIDC identity, logged in Rekor, and timestamped by the
 // signing configuration's timestamp authorities: what Verifier accepts.
@@ -42,9 +37,6 @@ type Signer struct {
 	trusted    root.TrustedMaterial
 	job        job
 	verify     *Verifier
-	// propagation bounds how long an attached proof may take to become
-	// visible, polled every poll.
-	propagation, poll time.Duration
 }
 
 // job is the hosted run the provenance describes, from its environment.
@@ -91,7 +83,6 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 	}
 	return &Signer{
 		fulcio: fulcio, rekor: rekor, timestamps: timestamps, trusted: trusted, job: current, verify: verifier,
-		propagation: 3 * time.Minute, poll: 5 * time.Second,
 	}, nil
 }
 
@@ -134,32 +125,23 @@ func transparencyLog(service root.Service) (*sign.Rekor, error) {
 	return sign.NewRekor(options), nil
 }
 
-// Prove only sees manifests whose own prerequisites have settled. Batch
-// their signatures without making tag visibility depend on another
-// product's referrer or changing any deterministic manifest digest.
-func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
-	proof, err := signer.proofs.stage(ctx, repository, proofSubject{name, subject}, signer.sign)
-	if err != nil {
-		return err
-	}
-	if err := proof.attach(ctx, repository, subject, signer.propagation, signer.poll); err != nil {
-		return err
-	}
-	return signer.visible(ctx, repository, name, subject, proof.download)
+// Sign batches only tasks whose prerequisites have settled.
+func (signer *Signer) Sign(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) ([]byte, error) {
+	return signer.proofs.stage(ctx, repository, proofSubject{name, subject}, signer.sign)
 }
 
-func (signer *Signer) sign(ctx context.Context, repository *remote.Repository, subjects []proofSubject) (stagedProof, error) {
+func (signer *Signer) sign(ctx context.Context, _ *remote.Repository, subjects []proofSubject) ([]byte, error) {
 	statement, err := signer.statement(subjects)
 	if err != nil {
-		return stagedProof{}, err
+		return []byte{}, err
 	}
 	token, err := signer.idToken(ctx)
 	if err != nil {
-		return stagedProof{}, err
+		return []byte{}, err
 	}
 	keypair, err := sign.NewEphemeralKeypair(nil)
 	if err != nil {
-		return stagedProof{}, err
+		return []byte{}, err
 	}
 	options := sign.BundleOptions{
 		Context:                    ctx,
@@ -175,79 +157,24 @@ func (signer *Signer) sign(ctx context.Context, repository *remote.Repository, s
 	for _, service := range signer.rekor {
 		log, err := transparencyLog(service)
 		if err != nil {
-			return stagedProof{}, err
+			return []byte{}, err
 		}
 		options.TransparencyLogs = append(options.TransparencyLogs, log)
 	}
 	signed, err := sign.Bundle(&sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"}, keypair, options)
 	if err != nil {
-		return stagedProof{}, fmt.Errorf("sign provenance: %w", err)
-	}
-	for _, subject := range subjects {
-		encoded, err := hex.DecodeString(subject.digest.Encoded())
-		if err != nil {
-			return stagedProof{}, err
-		}
-		// The bundle must be one every consumer accepts before anyone can see it.
-		if err := signer.verify.accepts(&bundle.Bundle{Bundle: signed}, encoded); err != nil {
-			return stagedProof{}, fmt.Errorf("verify the proof of %s: %w", subject.name, err)
-		}
+		return []byte{}, fmt.Errorf("sign provenance: %w", err)
 	}
 	data, err := protojson.Marshal(signed)
 	if err != nil {
-		return stagedProof{}, err
+		return nil, err
 	}
-	return stageProof(ctx, repository, data)
-}
-
-// Proven reports whether subject carries a proof every consumer accepts.
-func (signer *Signer) Proven(ctx context.Context, repository *remote.Repository, subject digest.Digest) (bool, error) {
-	// A tag may already resolve while a digest lookup still misses.
-	err := waitVisible(ctx, signer.propagation, signer.poll, func() error {
-		_, err := signer.verify.Resolve(ctx, repository, subject.String())
-		return err
-	}, ErrMissing)
-	if errors.Is(err, ErrUnproven) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-// A registry can serve the subject while attaching a proof and miss it
-// again on the next lookup. Wait for both the digest and its verified proof.
-func waitForProof(ctx context.Context, limit, poll time.Duration, resolve func() error) error {
-	return waitVisible(ctx, limit, poll, resolve, ErrMissing, ErrUnproven)
-}
-
-func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest, download *bundleDownload) error {
-	verifier := *signer.verify
-	verifier.download = download
-	err := waitForProof(ctx, signer.propagation, signer.poll, func() error {
-		_, err := verifier.Resolve(ctx, repository, subject.String())
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("verify the attached proof of %s: %w", name, err)
-	}
-	return nil
-}
-
-// waitVisible calls resolve until it succeeds, fails with anything but
-// pending, or limit passes, every poll. The registry can answer pending for
-// something it has accepted for a while after a write.
-func waitVisible(ctx context.Context, limit, poll time.Duration, resolve func() error, pending ...error) error {
-	deadline := time.Now().Add(limit)
-	for {
-		err := resolve()
-		if err == nil || !slices.ContainsFunc(pending, func(target error) bool { return errors.Is(err, target) }) || !time.Now().Add(poll).Before(deadline) {
-			return err
-		}
-		select {
-		case <-time.After(poll):
-		case <-ctx.Done():
-			return ctx.Err()
+	for _, subject := range subjects {
+		if err := signer.verify.checkBundle(data, subject.digest); err != nil {
+			return nil, fmt.Errorf("verify the proof of %s: %w", subject.name, err)
 		}
 	}
+	return data, nil
 }
 
 // statement is the in-toto statement of the manifests' build provenance, in

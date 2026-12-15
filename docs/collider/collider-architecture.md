@@ -403,32 +403,31 @@ it in its own module graph.
 
 ## Product store
 
-The store is the OCI repository `ghcr.io/nucleus-os/products`. A product is a
-manifest tagged `sha256-<key>` whose layers are the task's outputs. Protected
-main publishes in one order: it pushes the outputs and the manifest by digest,
-attaches a Sigstore bundle proving the manifest was built by the protected
-workflow, waits until that proof is visible, and only then tags the manifest.
-A tag therefore never names an unproven manifest. A tag whose manifest has no
-valid proof, left by an earlier publisher or a revoked identity, names no
-product, and the next publication replaces it. A proven tag naming a
-different manifest is a divergence and fails the publication.
+Each task key addresses one OCI manifest at `ghcr.io/nucleus-os/products`
+under `sha256-<key>`. The [signed result](../../collider/internal/product/proof.go)
+binds the key to its named outputs, sorted by slot, with their media types,
+sizes and SHA-256 digests. Sign the SHA-256 of that canonical manifest
+before adding the Sigstore bundle annotation. Use this identity for
+divergence checks. The digest reported for the published manifest
+addresses the complete registry object, including the bundle.
 
-Preserve one deterministic OCI manifest per task. A combined manifest
-would change a product's digest when an unrelated task finished beside
-it and could turn a valid repeat into a divergence. Instead the
-[signing queue](../../collider/internal/product/batch.go) combines ready
-manifest digests in one in-toto statement within a job and repository.
+Protected main stages only missing blobs. Concurrent stages share the
+same presence check and upload per repository and job. Verify local bytes
+even on a hit. The [signing queue](../../collider/internal/product/batch.go)
+covers ready results in one in-toto statement within a job and repository.
 The first signs immediately. While a bundle is in flight, collect the
 next group until its predecessor finishes, 16 subjects arrive or two
-seconds elapse. Nothing waits for a future dependent. Check the signed
-bundle against every digest before staging the shared proof blobs.
-Each product attaches its own referrer and verifies visibility before
-tagging. A failed signature fails that batch. Subsequent referrer and
-tag failures belong to their individual products.
+seconds elapse. Check the serialized bundle against every digest before
+publishing each signed result with one tag write. A failed signature
+fails that batch. Tag failures belong to their individual products.
 
-GHCR has no referrers API, so proofs are found through the referrers tag
-fallback. Every reader verifies the proof against the public-good Sigstore
-trust root and the protected workflow's identity before using a product.
+Every reader checks the manifest digest, canonical encoding, task key
+and protected workflow provenance against the public Sigstore trust root.
+Immutable products published with detached proofs retain their original
+manifest digest and require their own verified referrer. The artifact
+type selects exactly one proof carrier. A proven tag with different
+outputs fails publication. An unproven tag grants no reuse authority
+and the owner may replace it.
 
 Sigstore's published signing configuration chooses the services a proof
 uses: a Fulcio certificate, an entry in the newest Rekor log version it

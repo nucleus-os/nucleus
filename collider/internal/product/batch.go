@@ -27,19 +27,19 @@ type proofBatch struct {
 	subjects   []proofSubject
 	sealed     bool
 	full, done chan struct{}
-	proof      stagedProof
+	proof      []byte
 	err        error
 }
 
 // The first caller signs immediately. While that bundle is in flight,
 // the next caller collects ready manifests until its predecessor finishes,
 // the batch fills or two seconds elapse. Every caller belongs to the same
-// signing job. Its first request accounts for the shared registry writes.
+// signing job.
 func (q *proofQueue) stage(ctx context.Context, repository *remote.Repository, subject proofSubject,
-	sign func(context.Context, *remote.Repository, []proofSubject) (stagedProof, error),
-) (stagedProof, error) {
+	sign func(context.Context, *remote.Repository, []proofSubject) ([]byte, error),
+) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return stagedProof{}, err
+		return []byte{}, err
 	}
 	q.mu.Lock()
 	prev := q.last
@@ -61,7 +61,7 @@ func (q *proofQueue) stage(ctx context.Context, repository *remote.Repository, s
 				}
 			}
 			q.mu.Unlock()
-			return stagedProof{}, ctx.Err()
+			return []byte{}, ctx.Err()
 		case <-prev.done:
 			return prev.proof, prev.err
 		}

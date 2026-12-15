@@ -17,34 +17,6 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/sign"
 )
 
-// An attached proof the registry still reports missing is waited for; a
-// rejected proof, or one that never appears, fails.
-func TestAttachedProofsAreAwaitedUntilVisible(t *testing.T) {
-	ctx := context.Background()
-	calls := 0
-	appearing := func() error {
-		calls++
-		switch calls {
-		case 1:
-			return fmt.Errorf("resolve product by digest: %w", ErrMissing)
-		case 2:
-			return ErrUnproven
-		}
-		return nil
-	}
-	if err := waitForProof(ctx, time.Second, time.Millisecond, appearing); err != nil || calls != 3 {
-		t.Fatalf("got %v after %d lookups", err, calls)
-	}
-	rejected := errors.New("certificate identity mismatch")
-	calls = 0
-	if err := waitForProof(ctx, time.Second, time.Millisecond, func() error { calls++; return rejected }); !errors.Is(err, rejected) || calls != 1 {
-		t.Fatalf("a rejection was retried: %v after %d lookups", err, calls)
-	}
-	if err := waitForProof(ctx, 20*time.Millisecond, 5*time.Millisecond, func() error { return ErrUnproven }); !errors.Is(err, ErrUnproven) {
-		t.Fatalf("waited past the limit: %v", err)
-	}
-}
-
 func TestIDTokenRetriesTheTokenServiceFailingOnItsSide(t *testing.T) {
 	for _, test := range []struct {
 		name     string

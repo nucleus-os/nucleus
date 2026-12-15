@@ -1018,6 +1018,28 @@ WaylandWire, WaylandServer and WaylandTestSupport were hits and the
 executable digest changed. The elapsed difference from the 36m25s job
 cannot isolate the scheduling change.
 
+### Signed result transport
+
+Run the [registry tests](../../collider/internal/product/proof_test.go)
+and [publisher tests](../../collider/internal/plan/publication_test.go).
+Reject changed keys, slots, descriptor fields, duplicate layers and missing
+proofs. Check cancellation, failed prerequisites, conflicting output and
+shared upload retries. A compiler recipe change leaves pinned source
+acquisition reusable. A proof transport change leaves task keys intact.
+
+From `collider/`, set `COLLIDER_REPLAY_RUNS` to the directory of extracted
+Linux run artifacts and run
+`collider --go-tool test -count=1 -v -run TestRegistryReplay ./internal/product`.
+The replay preserves output equality and per-job caches with small local
+payloads and test signatures. Count staging and publication only. With
+fresh task keys and an initially empty HTTP registry, the 1,273 tasks
+from [the broad run](https://github.com/nucleus-os/nucleus/actions/runs/49609643680)
+used 8,369 requests, including 1,748 blob writes. Repeating with different
+keys and warm content used 4,873 requests and zero blob writes. The
+[199-task run](https://github.com/nucleus-os/nucleus/actions/runs/49594369954)
+used 1,324 and 756 respectively. Measure real signing, transfer latency,
+concurrency and handoff in hosted runs.
+
 ### Linux environment and publication comparison
 
 Compare the [Foundation run](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)

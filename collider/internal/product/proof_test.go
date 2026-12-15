@@ -1,30 +1,73 @@
 package product
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
+	digest "github.com/opencontainers/go-digest"
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
-	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
-func TestBatchDownloadsOneBundleAndRetriesFailure(t *testing.T) {
+func TestSignedResultRejectsSubstitution(t *testing.T) {
+	m := Metadata{TaskKey: strings.Repeat("a", 64), Outputs: map[string]oci.Descriptor{"tree": {MediaType: "application/octet-stream", Digest: digest.FromString("data"), Size: 4}}}
+	n := &notary{proven: map[string]bool{}}
+	subject, err := m.subject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, _ := n.sign(subject)
+	data, err := m.encode(proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.verify(oci.Descriptor{}, data); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*oci.Manifest){
+		"key":       func(v *oci.Manifest) { v.Annotations[keyAnnotation] = strings.Repeat("b", 64) },
+		"proof":     func(v *oci.Manifest) { delete(v.Annotations, bundleAnnotation) },
+		"slot":      func(v *oci.Manifest) { v.Layers[0].Annotations[slotAnnotation] = "another" },
+		"digest":    func(v *oci.Manifest) { v.Layers[0].Digest = digest.FromString("fake") },
+		"size":      func(v *oci.Manifest) { v.Layers[0].Size++ },
+		"duplicate": func(v *oci.Manifest) { v.Layers = append(v.Layers, v.Layers[0]) },
+		"config":    func(v *oci.Manifest) { v.Config.Size++ },
+		"external":  func(v *oci.Manifest) { v.Layers[0].URLs = []string{"https://example.org"} },
+	} {
+		var v oci.Manifest
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
+		}
+		mutate(&v)
+		tampered, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.verify(oci.Descriptor{}, tampered); err == nil {
+			t.Errorf("accepted changed %s", name)
+		}
+	}
+}
+
+func TestConcurrentAndWarmUploads(t *testing.T) {
 	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
-	var gets atomic.Int32
+	var heads, writes atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/blobs/") && gets.Add(1) == 1 {
-			http.NotFound(w, r)
-			return
+		switch r.Method {
+		case http.MethodHead:
+			heads.Add(1)
+		case http.MethodPut:
+			writes.Add(1)
 		}
 		handler.ServeHTTP(w, r)
 	}))
@@ -34,161 +77,25 @@ func TestBatchDownloadsOneBundleAndRetriesFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo.PlainHTTP = true
-	proof, err := stageProof(t.Context(), repo, []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","statement":"shared"}`))
-	if err != nil {
+	path := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(path, []byte("payload"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := proof.download.read(t.Context(), repo, proof.layer, &map[string]string{}); err == nil {
-		t.Fatal("accepted an unavailable proof")
-	}
-	var readers sync.WaitGroup
-	for range batchLimit {
-		readers.Go(func() {
-			var data map[string]string
-			if err := proof.download.read(t.Context(), repo, proof.layer, &data); err != nil || data["statement"] != "shared" {
-				t.Errorf("bundle = %v, %v", data, err)
-			}
-		})
-	}
-	readers.Wait()
-	if got := gets.Load(); got != 2 {
-		t.Fatalf("got %d requests, want a miss and one shared download", got)
-	}
-	other := proof.layer
-	other.Size++
-	if err := proof.download.read(t.Context(), repo, other, &map[string]string{}); err == nil {
-		t.Fatal("accepted an inconsistent descriptor")
-	}
-}
-
-// A registry like GHCR: no referrers API, so referrers are listed through a
-// tagged index, and manifest deletion is refused. Attaching a second proof to
-// a product replaces its referrers index, and the publish still succeeds with
-// both proofs listed.
-func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
-	ctx := context.Background()
-	registryHandler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
-	deletions := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			deletions++
-			http.Error(w, `{"errors":[{"code":"UNSUPPORTED"}]}`, http.StatusMethodNotAllowed)
-			return
+	outputs := map[string]Output{"tree": {Path: path, MediaType: "application/octet-stream", Digest: digest.FromString("payload")}}
+	for job := 1; job <= 2; job++ {
+		uploads := NewUploads(repo)
+		var group sync.WaitGroup
+		for i := range 16 {
+			group.Go(func() {
+				if _, err := uploads.Stage(t.Context(), digest.FromBytes([]byte{byte(i)}).Encoded(), outputs); err != nil {
+					t.Error(err)
+				}
+			})
 		}
-		registryHandler.ServeHTTP(w, r)
-	}))
-	defer server.Close()
-
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repository.PlainHTTP = true
-
-	config, err := pushBytes(ctx, repository, oci.MediaTypeEmptyJSON, []byte("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	productManifest := oci.Manifest{MediaType: oci.MediaTypeImageManifest, Config: config, Layers: []oci.Descriptor{}}
-	productManifest.SchemaVersion = 2
-	manifest, err := json.Marshal(productManifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	product, err := pushBytes(ctx, repository, oci.MediaTypeImageManifest, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	productManifest.Annotations = map[string]string{"task": "peer"}
-	manifest, err = json.Marshal(productManifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	peer, err := pushBytes(ctx, repository, oci.MediaTypeImageManifest, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{"first", "second"} {
-		bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","statement":"` + statement + `"}`
-		proof, err := stageProof(ctx, repository, []byte(bundle))
-		if err != nil {
-			t.Fatal(err)
+		group.Wait()
+		if heads.Load() != int32(2*job) || writes.Load() != 2 {
+			t.Fatalf("job %d: %d HEADs and %d writes", job, heads.Load(), writes.Load())
 		}
-		if err := proof.attach(ctx, repository, product.Digest, time.Second, time.Millisecond); err != nil {
-			t.Fatalf("attaching the %s proof: %v", statement, err)
-		}
-		if statement == "first" {
-			if err := proof.attach(ctx, repository, peer.Digest, time.Second, time.Millisecond); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if deletions != 0 {
-		t.Fatalf("publishing asked the registry to delete %d manifests", deletions)
-	}
-	for i, subject := range []oci.Descriptor{peer, product} {
-		referrers := 0
-		if err := repository.Referrers(ctx, subject, "", func(found []oci.Descriptor) error {
-			referrers += len(found)
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if referrers != i+1 {
-			t.Fatalf("%s lists %d proofs, want %d", subject.Digest, referrers, i+1)
-		}
-	}
-}
-
-// GHCR can answer that a manifest it just accepted does not exist. Attaching
-// a proof waits for its subject to resolve rather than failing the publish.
-func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
-	ctx := context.Background()
-	registryHandler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
-	var hidden atomic.Int32
-	hidden.Store(2)
-	var subjectPath atomic.Value
-	subjectPath.Store("")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut && r.URL.Path == subjectPath.Load().(string) && hidden.Add(-1) >= 0 {
-			http.Error(w, `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`, http.StatusNotFound)
-			return
-		}
-		registryHandler.ServeHTTP(w, r)
-	}))
-	defer server.Close()
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repository.PlainHTTP = true
-	config, err := pushBytes(ctx, repository, oci.MediaTypeEmptyJSON, []byte("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	productManifest := oci.Manifest{MediaType: oci.MediaTypeImageManifest, Config: config, Layers: []oci.Descriptor{}}
-	productManifest.SchemaVersion = 2
-	manifest, err := json.Marshal(productManifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	product, err := pushBytes(ctx, repository, oci.MediaTypeImageManifest, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	subjectPath.Store("/v2/products/manifests/" + product.Digest.String())
-
-	bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`
-	proof, err := stageProof(ctx, repository, []byte(bundle))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := proof.attach(ctx, repository, product.Digest, time.Second, time.Millisecond); err != nil {
-		t.Fatalf("attaching the proof: %v", err)
-	}
-	if hidden.Load() >= 0 {
-		t.Fatalf("the subject never resolved as not found; the test did not exercise the wait")
 	}
 }
 
@@ -235,7 +142,7 @@ func TestManifestTagReusesProvenBytesAndLookupReadsOnce(t *testing.T) {
 	if desc.Digest != subject.Digest || gets.Load() != 1 || heads.Load() != 0 {
 		t.Fatalf("digest %v GETs %d HEADs %d", desc.Digest, gets.Load(), heads.Load())
 	}
-	if _, err := readMetadata(ctx, repo, data, key); err != nil {
+	if _, err := n.verify(desc, data); err != nil {
 		t.Fatal(err)
 	}
 }

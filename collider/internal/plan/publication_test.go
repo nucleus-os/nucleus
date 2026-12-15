@@ -17,9 +17,16 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/content/memory"
 	"oras.land/oras-go/v2/errdef"
 )
+
+func testPublisher(target oras.Target, prove func(context.Context, string, digest.Digest) error) publisher {
+	return publisher{target: target, uploads: product.NewUploads(target), sign: func(ctx context.Context, key string, d digest.Digest) ([]byte, error) {
+		return []byte("proof"), prove(ctx, key, d)
+	}}
+}
 
 type slowBlobs struct{ *memory.Store }
 
@@ -36,13 +43,10 @@ func (s slowBlobs) Push(ctx context.Context, desc oci.Descriptor, data io.Reader
 func TestFiveStagePublicationChain(t *testing.T) {
 	root, baseline := planWorkspace(t)
 	p := testPlanner(t, root, baseline, role.Linux, Options{Publish: true})
-	p.publisher = publisher{
-		target: slowBlobs{memory.New()},
-		prove: func(context.Context, string, digest.Digest) error {
-			time.Sleep(2 * time.Second)
-			return nil
-		},
-	}
+	p.publisher = testPublisher(slowBlobs{memory.New()}, func(context.Context, string, digest.Digest) error {
+		time.Sleep(2 * time.Second)
+		return nil
+	})
 	catalog, selected := publicationChain("wire", "server", "support", "objects", "program")
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -91,13 +95,10 @@ func TestAwaitedTaskRequiresPublishedInputs(t *testing.T) {
 	p := testPlanner(t, root, baseline, role.Linux, Options{Publish: true, Await: time.Minute})
 	p.named["library"] = true
 	store := memory.New()
-	p.publisher = publisher{
-		target: store,
-		prove: func(context.Context, string, digest.Digest) error {
-			time.Sleep(time.Second)
-			return nil
-		},
-	}
+	p.publisher = testPublisher(store, func(context.Context, string, digest.Digest) error {
+		time.Sleep(time.Second)
+		return nil
+	})
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
 		p.mu.Lock()
 		library := p.results["library"].Key
@@ -164,32 +165,28 @@ func TestPublicationOverlapsVerifiedLocalWork(t *testing.T) {
 					return nil, errors.New("linked before verification")
 				}
 			}
-			p.publisher = publisher{
-				target: store,
-				proven: func(context.Context, digest.Digest) (bool, error) { return false, nil },
-				prove: func(ctx context.Context, key string, _ digest.Digest) error {
-					p.mu.Lock()
-					library := p.results["library"].Key
-					p.mu.Unlock()
-					if key != library {
-						_, err := store.Resolve(ctx, "sha256-"+library)
-						return err
-					}
-					select {
-					case <-store.staged:
-					case <-ctx.Done():
-						return ctx.Err()
-					}
-					switch mode {
-					case "refuse proof":
-						return errors.New("signing unavailable")
-					case "cancel":
-						cancel()
-						return ctx.Err()
-					}
-					return nil
-				},
-			}
+			p.publisher = testPublisher(store, func(ctx context.Context, key string, _ digest.Digest) error {
+				p.mu.Lock()
+				library := p.results["library"].Key
+				p.mu.Unlock()
+				if key != library {
+					_, err := store.Resolve(ctx, "sha256-"+library)
+					return err
+				}
+				select {
+				case <-store.staged:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				switch mode {
+				case "refuse proof":
+					return errors.New("signing unavailable")
+				case "cancel":
+					cancel()
+					return ctx.Err()
+				}
+				return nil
+			})
 			directory, err := recordedRun(t, ctx, p, catalog)
 			summary := summarized(t, directory)
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -269,23 +266,20 @@ func TestFailureAtFinalPublicationBlocksThroughAHit(t *testing.T) {
 		}
 		return product.VerifiedProduct{}, product.ErrMissing
 	}
-	p.publisher = publisher{
-		target: store,
-		prove: func(ctx context.Context, key string, _ digest.Digest) error {
-			p.mu.Lock()
-			base := p.results["base"]
-			p.mu.Unlock()
-			if base != nil && key == base.Key {
-				select {
-				case <-finished:
-					return errors.New("proof rejected")
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+	p.publisher = testPublisher(store, func(ctx context.Context, key string, _ digest.Digest) error {
+		p.mu.Lock()
+		base := p.results["base"]
+		p.mu.Unlock()
+		if base != nil && key == base.Key {
+			select {
+			case <-finished:
+				return errors.New("proof rejected")
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			return nil
-		},
-	}
+		}
+		return nil
+	})
 	_, err := recordedRun(t, ctx, p, []task.Task{
 		build("base"), build("middle", "base"), build("leaf", "middle"), build("independent"),
 	})

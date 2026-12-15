@@ -80,9 +80,10 @@ including retries. `dispatchWait` sums nanoseconds waiting for those
 starts. `transport` sums nanoseconds from dispatch to response headers
 or an error, excluding response body reads. These costs can overlap.
 The report totals them by span as `requests`, `dispatchWaitSeconds` and
-`transportSeconds`. The first signer accounts for a batch's shared
-proof writes. Each task accounts for its own referrer and visibility
-check. Count product bytes once, on `publish`.
+`transportSeconds`. Charge each shared blob check and transfer to
+the originating upload. Count each task's tag check and write on
+`publish`. Its byte count describes logical product size including
+reused blobs. Signing includes batching and local proof verification.
 
 A `ready` event releases verified inputs to local consumers in a
 publishing job. The producer can still fail before it settles.

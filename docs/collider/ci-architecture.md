@@ -158,10 +158,10 @@ owns qualification of any future omissions.
 ### Registry scheduling
 
 Protected publishers overlap [local work](collider-architecture.md#execution)
-with uploads. A task stages its output blobs and configuration by digest,
+with uploads. A task stages missing content by digest,
 checking the bytes against the digests released locally. It waits for all
-prerequisites to settle successfully before publishing the manifest,
-attaching its proof and exposing the task tag, in that order. A failed or
+prerequisites to settle successfully before signing the result and
+publishing the proof and outputs together under the task tag. A failed or
 cancelled run can leave untagged blobs. These grant no authority to reuse
 a task. Other jobs still require a verified product. A job succeeds only
 after every required publication succeeds.
@@ -177,15 +177,9 @@ settle. Demand reads join the same transfer and can retry failed
 prefetches. Verification, failure propagation and final publication
 still follow the dependency graph.
 
-Publish the tag from the same manifest bytes used for the digest and
-proof. Read a task tag and its manifest together. Check size and digest
-and verify provenance before interpreting its metadata.
-
-A signing batch shares one download of its proof bundle during publication.
-Scope the bytes to the batch, repository, media type, size and digest.
-Retry a failed read. Each subject must still resolve its own visible
-referrer and verify the statement for its exact manifest digest. Readers
-outside the batch verify independently.
+Fetch a [signed result](collider-architecture.md#product-store) in one
+request. Verify its key, output descriptors and provenance before reuse.
+Download individual blobs only for consumers that need the bytes.
 
 The planner divides 1,800 registry requests per minute among active
 publisher jobs. Reserve 30 per job for polling and retries. Weight the

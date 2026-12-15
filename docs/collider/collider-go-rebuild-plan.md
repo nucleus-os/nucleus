@@ -461,8 +461,8 @@ in turn. The concurrent layout lands with these changes:
   sharing the host's slots, with at most one exclusive action at a time.
 - `--publish` signs each product as it publishes it: an in-toto SLSA
   provenance statement, signed with an ephemeral key Fulcio certifies for the
-  job's OIDC identity and logged in Rekor, attached as the manifest's
-  referrer and verified before the task completes. No workflow step signs.
+  job's OIDC identity and logged in Rekor, verified before the signed
+  result becomes visible. No workflow step signs.
 - The workflow names no task. `collider ci jobs` plans every hosted task in
   one job and divides them among jobs by role and build group (a test
   configuration, a sanitizer, the Android toolchain, the development

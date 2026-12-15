@@ -78,6 +78,8 @@ type refusingTarget struct {
 	pushed    string
 }
 
+func (*refusingTarget) Exists(context.Context, oci.Descriptor) (bool, error) { return false, nil }
+
 func (target *refusingTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
 	// The HTTP client closes an upload's body once it has sent it.
 	if closer, ok := content.(io.Closer); ok {
@@ -106,7 +108,7 @@ func TestRefusedUploadsStartOver(t *testing.T) {
 	output := Output{Path: path, MediaType: "application/octet-stream", Digest: digest.FromString("payload")}
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusGatewayTimeout, http.StatusBadGateway} {
 		target := &refusingTarget{status: status, refusals: 2}
-		if _, err := pushFile(context.Background(), target, output); err != nil {
+		if _, err := NewUploads(target).pushFile(context.Background(), output); err != nil {
 			t.Fatalf("status %d: %v", status, err)
 		}
 		if target.refusals != 0 || target.pushed != "payload" {
@@ -119,15 +121,15 @@ func TestRefusedUploadsStartOver(t *testing.T) {
 		transport: errors.New("http2: Transport: cannot retry err [stream error: stream ID 813; REFUSED_STREAM; received from peer] after Request.Body was written"),
 		refusals:  2,
 	}
-	if _, err := pushFile(context.Background(), refused, output); err != nil || refused.pushed != "payload" {
+	if _, err := NewUploads(refused).pushFile(context.Background(), output); err != nil || refused.pushed != "payload" {
 		t.Fatalf("a refused stream: %v, pushed %q", err, refused.pushed)
 	}
 	cancelled := &refusingTarget{transport: context.Canceled, refusals: 1}
-	if _, err := pushFile(context.Background(), cancelled, output); err == nil {
+	if _, err := NewUploads(cancelled).pushFile(context.Background(), output); err == nil {
 		t.Fatal("a cancelled upload was repeated until it succeeded")
 	}
 	rejecting := &refusingTarget{status: http.StatusForbidden, refusals: 1}
-	if _, err := pushFile(context.Background(), rejecting, output); err == nil {
+	if _, err := NewUploads(rejecting).pushFile(context.Background(), output); err == nil {
 		t.Fatal("a forbidden upload was repeated until it succeeded")
 	}
 }

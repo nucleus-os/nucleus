@@ -23,6 +23,9 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing"}, true},
+		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
+		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},
 		{"collider/internal/applesdk/apple.go",
 			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.consumer" + mac, "sdk.release"},
 			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.shipping" + mac, "framework.Nucleus.release" + linux}, true},

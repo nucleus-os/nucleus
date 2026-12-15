@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/packageinput"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sessionprefix"
@@ -618,7 +619,12 @@ func readWritable(node string) error {
 // Tasks declares every lane's runs and the builds they need, each build
 // once however many lanes share it.
 func Tasks(graph framework.Graph, lanes []Lane) []task.Task {
-	tasks := framework.PackageTasks(graph.Packages)
+	var tasks []task.Task
+	for _, pkg := range graph.Packages {
+		if pkg.Local == "" {
+			tasks = append(tasks, packageinput.Source(framework.PackageTask(pkg.Name), pkg.URL, pkg.Revision))
+		}
+	}
 	seen := map[string]bool{}
 	type key struct{ configuration, role string }
 	roots := map[key][]string{}

@@ -2,7 +2,9 @@ package product
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	digest "github.com/opencontainers/go-digest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,16 +24,25 @@ type notary struct {
 	refuse bool
 }
 
-func (n *notary) isProven(manifest oci.Descriptor) (bool, error) {
-	return n.proven[manifest.Digest.String()], nil
+func (n *notary) verify(_ oci.Descriptor, data []byte) (Metadata, error) {
+	var m oci.Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return Metadata{}, err
+	}
+	return signedResult(m, data, "", func(proof []byte, d digest.Digest) error {
+		if !n.proven[d.String()] || string(proof) != d.String() {
+			return ErrUnproven
+		}
+		return nil
+	})
 }
 
-func (n *notary) prove(manifest oci.Descriptor) error {
+func (n *notary) sign(d digest.Digest) ([]byte, error) {
 	if n.refuse {
-		return errors.New("signing failed")
+		return nil, errors.New("signing failed")
 	}
-	n.proven[manifest.Digest.String()] = true
-	return nil
+	n.proven[d.String()] = true
+	return []byte(d), nil
 }
 
 func publish(ctx context.Context, store oras.Target, n *notary, key string, outputs map[string]Output) (oci.Descriptor, error) {
@@ -43,11 +54,11 @@ func publish(ctx context.Context, store oras.Target, n *notary, key string, outp
 		output.Digest = sum
 		outputs[slot] = output
 	}
-	staged, err := Stage(ctx, store, key, outputs)
+	staged, err := NewUploads(store).Stage(ctx, key, outputs)
 	if err != nil {
 		return oci.Descriptor{}, err
 	}
-	return staged.Publish(ctx, n.isProven, n.prove)
+	return staged.Publish(ctx, n.verify, n.sign)
 }
 
 func TestStagingKeepsTheKeyPrivateAndChecksTheLocalDigest(t *testing.T) {
@@ -62,7 +73,7 @@ func TestStagingKeepsTheKeyPrivateAndChecksTheLocalDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	outputs := map[string]Output{"tree": {Path: path, MediaType: "application/octet-stream", Digest: sum}}
-	staged, err := Stage(t.Context(), store, key, outputs)
+	staged, err := NewUploads(store).Stage(t.Context(), key, outputs)
 	if err != nil || staged.Size() != 8 {
 		t.Fatalf("stage: %v, %v", staged, err)
 	}
@@ -72,7 +83,7 @@ func TestStagingKeepsTheKeyPrivateAndChecksTheLocalDigest(t *testing.T) {
 	if err := os.WriteFile(path, []byte("modified"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Stage(t.Context(), store, key, outputs); err == nil || !strings.Contains(err.Error(), "changed after verification") {
+	if _, err := NewUploads(store).Stage(t.Context(), key, outputs); err == nil || !strings.Contains(err.Error(), "changed after verification") {
 		t.Fatalf("staged modified output: %v", err)
 	}
 }
@@ -92,9 +103,7 @@ func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !n.proven[descriptor.Digest.String()] {
-		t.Fatal("tagged a manifest without proving it")
-	}
+
 	retry, err := publish(ctx, store, n, key, outputs)
 	if err != nil || retry.Digest != descriptor.Digest {
 		t.Fatalf("retry changed manifest: %s, %v", retry.Digest, err)
@@ -103,7 +112,7 @@ func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := readMetadata(ctx, store, manifest, key)
+	metadata, err := n.verify(descriptor, manifest)
 	if err != nil {
 		t.Fatal(err)
 	}

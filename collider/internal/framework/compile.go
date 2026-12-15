@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -772,29 +771,3 @@ extension Foundation.Bundle {
     }()
 }
 `
-
-// PackageTasks declares each third-party package's pinned sources as a
-// tree.
-func PackageTasks(packages []Package) []task.Task {
-	var tasks []task.Task
-	for _, pkg := range packages {
-		if pkg.Local != "" {
-			continue
-		}
-		tasks = append(tasks, task.Task{
-			Name: PackageTask(pkg.Name), Recipe: recipe, Outputs: []string{"tree"},
-			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
-				return identity.Inputs{Arguments: []string{pkg.URL, pkg.Revision}}, nil
-			},
-			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-				source := filepath.Join(directory, "source")
-				if err := acquire.ExportCommit(ctx, pkg.URL, pkg.Revision, source); err != nil {
-					return nil, fmt.Errorf("acquire %s %s: %w", pkg.Name, pkg.Revision, err)
-				}
-				output := filepath.Join(directory, "tree.tar")
-				return map[string]string{"tree": output}, archive.Write(source, output)
-			},
-		})
-	}
-	return tasks
-}

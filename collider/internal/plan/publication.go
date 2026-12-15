@@ -14,21 +14,23 @@ import (
 
 // The same target receives the blobs, proofs, tags and failure records.
 type publisher struct {
-	target oras.Target
-	proven func(context.Context, digest.Digest) (bool, error)
-	prove  func(context.Context, string, digest.Digest) error
+	target  oras.Target
+	uploads *product.Uploads
+	verify  func(context.Context, string, oci.Descriptor, []byte) (product.Metadata, error)
+	sign    func(context.Context, string, digest.Digest) ([]byte, error)
 }
 
 func protectedPublisher(options Options) publisher {
 	return publisher{
-		target: options.Repository,
-		proven: func(ctx context.Context, subject digest.Digest) (bool, error) {
-			return options.Signer.Proven(ctx, options.Repository, subject)
+		target:  options.Repository,
+		uploads: product.NewUploads(options.Repository),
+		verify: func(ctx context.Context, key string, d oci.Descriptor, data []byte) (product.Metadata, error) {
+			return options.Verifier.Verify(ctx, options.Repository, d, data, key)
 		},
-		prove: func(ctx context.Context, key string, subject digest.Digest) error {
+		sign: func(ctx context.Context, key string, subject digest.Digest) ([]byte, error) {
 			reference := options.Repository.Reference
 			name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
-			return options.Signer.Prove(ctx, options.Repository, name, subject)
+			return options.Signer.Sign(ctx, options.Repository, name, subject)
 		},
 	}
 }
@@ -50,7 +52,7 @@ func (p *planner) commit(ctx context.Context, t task.Task, result *Result, done 
 		upload := p.begin(t.Name, trace.SpanUpload, trace.Event{})
 		counted, requests := product.MeasureRequests(ctx)
 		var err error
-		staged, err = product.Stage(counted, p.publisher.target, result.Key, outputs)
+		staged, err = p.publisher.uploads.Stage(counted, result.Key, outputs)
 		result.Timing.UploadSeconds = upload.end(ctx, err, requestCosts(requests))
 		if err != nil {
 			return fmt.Errorf("stage publication: %w", err)
@@ -89,14 +91,14 @@ func (p *planner) commit(ctx context.Context, t task.Task, result *Result, done 
 	publishing := p.begin(t.Name, trace.SpanPublish, trace.Event{})
 	counted, requests := product.MeasureRequests(ctx)
 	descriptor, err := staged.Publish(counted,
-		func(manifest oci.Descriptor) (bool, error) {
-			return p.publisher.proven(counted, manifest.Digest)
+		func(d oci.Descriptor, data []byte) (product.Metadata, error) {
+			return p.publisher.verify(counted, result.Key, d, data)
 		},
-		func(manifest oci.Descriptor) error {
+		func(subject digest.Digest) ([]byte, error) {
 			signing := p.begin(t.Name, trace.SpanSign, trace.Event{})
-			err := p.publisher.prove(counted, result.Key, manifest.Digest)
+			proof, err := p.publisher.sign(counted, result.Key, subject)
 			result.Timing.SignSeconds = signing.end(ctx, err, trace.Event{})
-			return err
+			return proof, err
 		})
 	costs := requestCosts(requests)
 	costs.Bytes = staged.Size()

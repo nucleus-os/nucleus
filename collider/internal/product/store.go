@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
@@ -57,102 +58,133 @@ func taskTag(key string) (string, error) {
 	return "sha256-" + key, nil
 }
 
-// Staged holds the manifest for uploaded content. Only Publish can make
-// it discoverable by task key.
+// Uploads belongs to one repository in one job. Share even in-flight
+// checks for identical content. Never cache an unsuccessful write.
+type Uploads struct {
+	target oras.Target
+	blobs  sync.Map
+}
+
+func NewUploads(target oras.Target) *Uploads { return &Uploads{target: target} }
+
+func (u *Uploads) ensure(ctx context.Context, d oci.Descriptor, push func() error) error {
+	done := make(chan struct{})
+	for {
+		prior, loaded := u.blobs.LoadOrStore(d.Digest, done)
+		if !loaded {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-prior.(chan struct{}):
+			if current, ok := u.blobs.Load(d.Digest); ok && current == prior {
+				return nil
+			}
+		}
+	}
+	err := whileTransient(ctx, func() error {
+		exists, err := u.target.Exists(ctx, d)
+		if err != nil || exists {
+			return err
+		}
+		return push()
+	})
+	if errors.Is(err, errdef.ErrAlreadyExists) {
+		err = nil
+	}
+	if err != nil {
+		u.blobs.Delete(d.Digest)
+	}
+	close(done)
+	return err
+}
+
 type Staged struct {
 	target   oras.Target
-	key, tag string
-	manifest []byte
+	tag      string
+	metadata Metadata
 	size     int64
 }
 
-// Size is the sum of the output sizes, including any deduplicated blobs.
 func (s *Staged) Size() int64 { return s.size }
 
-// Stage uploads only content-addressed blobs. A task can overlap this
-// work with its prerequisites' publications without signing or tagging
-// any result that depends on them.
-func Stage(ctx context.Context, target oras.Target, key string, outputs map[string]Output) (*Staged, error) {
+// Stage uploads only content-addressed blobs. Signing and visibility
+// wait for all prerequisites to settle.
+func (u *Uploads) Stage(ctx context.Context, key string, outputs map[string]Output) (*Staged, error) {
 	tag, err := taskTag(key)
 	if err != nil {
 		return nil, err
 	}
-	staged := &Staged{target: target, key: key, tag: tag}
-	metadata := Metadata{TaskKey: key, Outputs: make(map[string]oci.Descriptor, len(outputs))}
-	names := make([]string, 0, len(outputs))
-	for name := range outputs {
-		names = append(names, name)
+	empty := oci.DescriptorEmptyJSON
+	if err := u.ensure(ctx, empty, func() error { return u.target.Push(ctx, empty, bytes.NewReader(empty.Data)) }); err != nil {
+		return nil, err
 	}
-	slices.Sort(names)
-	layers := make([]oci.Descriptor, 0, len(names))
-	for _, name := range names {
-		descriptor, err := pushFile(ctx, target, outputs[name])
+	staged := &Staged{target: u.target, tag: tag, metadata: Metadata{TaskKey: key, Outputs: make(map[string]oci.Descriptor, len(outputs))}}
+	for name, out := range outputs {
+		d, err := u.pushFile(ctx, out)
 		if err != nil {
 			return nil, fmt.Errorf("push output %q: %w", name, err)
 		}
-		metadata.Outputs[name] = descriptor
-		staged.size += descriptor.Size
-		layers = append(layers, descriptor)
-	}
-	configBytes, err := json.Marshal(metadata)
-	if err != nil {
-		return nil, err
-	}
-	config, err := pushBytes(ctx, target, configType, configBytes)
-	if err != nil {
-		return nil, err
-	}
-	manifest := oci.Manifest{MediaType: oci.MediaTypeImageManifest, ArtifactType: productType, Config: config, Layers: layers}
-	manifest.SchemaVersion = 2
-	staged.manifest, err = json.Marshal(manifest)
-	if err != nil {
-		return nil, err
+		staged.metadata.Outputs[name] = d
+		staged.size += d.Size
 	}
 	return staged, nil
 }
 
-// Publish pushes the deterministic OCI manifest by digest, has prove
-// attach the manifest's proof, and only then tags it, so the
-// task tag never names a manifest without a proof, even when the publisher
-// stops midway. A tag that already names a proven manifest decides the
-// product: the same manifest is done, and another is a divergence. A tag whose
-// manifest is unproven, because its publisher predates this order or its
-// proof no longer verifies, names no product and is replaced.
-func (s *Staged) Publish(ctx context.Context, proven func(oci.Descriptor) (bool, error), prove func(oci.Descriptor) error) (oci.Descriptor, error) {
-	descriptor := content.NewDescriptorFromBytes(oci.MediaTypeImageManifest, s.manifest)
+// Publish compares signed results independently of when or in which
+// batch they were signed. A single tag write exposes result and proof.
+func (s *Staged) Publish(ctx context.Context, verify func(oci.Descriptor, []byte) (Metadata, error), sign func(digest.Digest) ([]byte, error)) (oci.Descriptor, error) {
+	subject, err := s.metadata.subject()
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
 	existing, err := s.target.Resolve(ctx, s.tag)
 	switch {
 	case err == nil:
-		decided, err := proven(existing)
+		data, err := proofBytes(ctx, s.target, existing)
 		if err != nil {
 			return oci.Descriptor{}, err
 		}
-		if decided {
-			if existing.Digest != descriptor.Digest {
-				return oci.Descriptor{}, fmt.Errorf("task %s produced %s, already published as %s", s.key, descriptor.Digest, existing.Digest)
+		prior, err := verify(existing, data)
+		if err == nil {
+			previous, err := prior.subject()
+			if err != nil {
+				return oci.Descriptor{}, err
 			}
-			return descriptor, nil
+			if previous != subject {
+				return oci.Descriptor{}, fmt.Errorf("task %s produced %s, already published as %s", s.metadata.TaskKey, subject, previous)
+			}
+			return existing, nil
+		}
+		if !errors.Is(err, ErrUnproven) {
+			return oci.Descriptor{}, err
 		}
 	case !errors.Is(err, errdef.ErrNotFound):
 		return oci.Descriptor{}, err
 	}
-	if _, err := pushBytes(ctx, s.target, descriptor.MediaType, s.manifest); err != nil {
+	proof, err := sign(subject)
+	if err != nil {
 		return oci.Descriptor{}, err
 	}
-	if err := prove(descriptor); err != nil {
+	if len(proof) == 0 {
+		return oci.Descriptor{}, fmt.Errorf("missing signed bundle")
+	}
+	data, err := s.metadata.encode(proof)
+	if err != nil {
 		return oci.Descriptor{}, err
 	}
-	if err := whileTransient(ctx, func() error {
-		// Repository.Tag fetches the manifest again. We still own the
-		// exact bytes whose digest the signer just proved.
-		if registryTarget, ok := s.target.(registry.ReferencePusher); ok {
-			return registryTarget.PushReference(ctx, descriptor, bytes.NewReader(s.manifest), s.tag)
+	descriptor := content.NewDescriptorFromBytes(oci.MediaTypeImageManifest, data)
+	err = whileTransient(ctx, func() error {
+		if remote, ok := s.target.(registry.ReferencePusher); ok {
+			return remote.PushReference(ctx, descriptor, bytes.NewReader(data), s.tag)
+		}
+		if _, err := pushBytes(ctx, s.target, descriptor.MediaType, data); err != nil {
+			return err
 		}
 		return s.target.Tag(ctx, descriptor, s.tag)
-	}); err != nil {
-		return oci.Descriptor{}, err
-	}
-	return descriptor, nil
+	})
+	return descriptor, err
 }
 
 func pushBytes(ctx context.Context, target oras.Target, mediaType string, data []byte) (oci.Descriptor, error) {
@@ -167,7 +199,7 @@ func pushBytes(ctx context.Context, target oras.Target, mediaType string, data [
 	return descriptor, err
 }
 
-func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descriptor, error) {
+func (u *Uploads) pushFile(ctx context.Context, output Output) (oci.Descriptor, error) {
 	info, err := os.Stat(output.Path)
 	if err != nil {
 		return oci.Descriptor{}, err
@@ -185,13 +217,13 @@ func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descr
 	descriptor := oci.Descriptor{MediaType: output.MediaType, Digest: sum, Size: info.Size()}
 	// Each attempt opens the file anew: the HTTP client closes an upload's
 	// body once it has sent it.
-	err = whileTransient(ctx, func() error {
+	err = u.ensure(ctx, descriptor, func() error {
 		file, err := os.Open(output.Path)
 		if err != nil {
 			return err
 		}
 		defer file.Close()
-		return target.Push(ctx, descriptor, file)
+		return u.target.Push(ctx, descriptor, file)
 	})
 	if err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
 		return oci.Descriptor{}, err
@@ -224,11 +256,7 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 	if proof, ok := ctx.Value(verificationKey{}).(*Requests); ok {
 		ctx = context.WithValue(ctx, requestsKey{}, proof)
 	}
-	err = verifier.prove(ctx, repository, subject)
-	var metadata Metadata
-	if err == nil {
-		metadata, err = readMetadata(ctx, repository, data, key)
-	}
+	metadata, err := verifier.Verify(ctx, repository, subject, data, key)
 	found.Verified = time.Since(started)
 	if err != nil {
 		return found, err
@@ -267,7 +295,7 @@ func readMetadata(ctx context.Context, source content.Fetcher, data []byte, key 
 	if err := fetchProofJSON(ctx, source, manifest.Config, &metadata); err != nil {
 		return Metadata{}, err
 	}
-	if metadata.TaskKey != key {
+	if key != "" && metadata.TaskKey != key {
 		return Metadata{}, fmt.Errorf("product names task %s, expected %s", metadata.TaskKey, key)
 	}
 	for name, output := range metadata.Outputs {

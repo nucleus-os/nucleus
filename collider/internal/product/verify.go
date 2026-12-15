@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	digest "github.com/opencontainers/go-digest"
+	"strings"
 
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sigstore/sigstore-go/pkg/bundle"
@@ -31,7 +33,6 @@ var (
 type Verifier struct {
 	sigstore *verify.Verifier
 	identity verify.CertificateIdentity
-	download *bundleDownload
 }
 
 func NewVerifier(trustedRootPath string) (*Verifier, error) {
@@ -59,14 +60,38 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	return &Verifier{sigstore: verifier, identity: identity}, nil
 }
 
-// Resolve finds a tag once and verifies an attached provenance bundle for that
-// exact manifest digest before making its descriptor available to the caller.
-func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
-	subject, err := manifestDescriptor(repository.Resolve(ctx, reference))
+// Resolve authenticates a product by its registry reference.
+func (v *Verifier) Resolve(ctx context.Context, repo *remote.Repository, reference string) (oci.Descriptor, error) {
+	d, data, err := fetchManifest(ctx, repo, reference)
 	if err != nil {
-		return oci.Descriptor{}, fmt.Errorf("%s: %w", reference, err)
+		return oci.Descriptor{}, err
 	}
-	return subject, verifier.prove(ctx, repository, subject)
+	var key string
+	if strings.HasPrefix(reference, "sha256-") {
+		key = strings.TrimPrefix(reference, "sha256-")
+		if _, err := taskTag(key); err != nil {
+			return oci.Descriptor{}, err
+		}
+	}
+	if strings.HasPrefix(reference, "sha256:") && reference != d.Digest.String() {
+		return oci.Descriptor{}, fmt.Errorf("wrong manifest for %s", reference)
+	}
+	if _, err := v.Verify(ctx, repo, d, data, key); err != nil {
+		return oci.Descriptor{}, err
+	}
+	return d, nil
+}
+
+func (v *Verifier) checkBundle(data []byte, subject digest.Digest) error {
+	var proof bundle.Bundle
+	if err := json.Unmarshal(data, &proof); err != nil {
+		return err
+	}
+	sum, err := hex.DecodeString(subject.Encoded())
+	if err != nil {
+		return err
+	}
+	return v.accepts(&proof, sum)
 }
 
 // The descriptor remains untrusted until its provenance verifies.
@@ -117,7 +142,7 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 	var rejected []error
 	for _, layer := range manifest.Layers {
 		var proof bundle.Bundle
-		if err := verifier.download.read(ctx, repository, layer, &proof); err != nil {
+		if err := fetchProofJSON(ctx, repository, layer, &proof); err != nil {
 			rejected = append(rejected, err)
 			continue
 		}
