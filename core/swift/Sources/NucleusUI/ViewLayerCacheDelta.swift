@@ -96,12 +96,16 @@ extension ViewLayerPublisher {
         }
     }
 
-    func apply(cacheDelta: PublicationCacheDelta) {
+    func apply(cacheDelta: inout PublicationCacheDelta) {
         for viewID in cacheDelta.visualRemovals {
             visualLayers[viewID] = nil
         }
-        for (viewID, state) in cacheDelta.visualUpserts {
-            visualLayers[viewID] = state
+        if visualLayers.isEmpty {
+            swap(&visualLayers, &cacheDelta.visualUpserts)
+        } else {
+            for (viewID, state) in cacheDelta.visualUpserts {
+                visualLayers[viewID] = state
+            }
         }
         for placementID in cacheDelta.placementRemovals {
             placementLayers[placementID] = nil
@@ -111,13 +115,12 @@ extension ViewLayerPublisher {
         }
 
         for (viewID, update) in cacheDelta.traversalUpdates {
-            guard var state = visualLayers[viewID] else { continue }
-            state.dirtyGenerations = update.dirty
-            state.subtreeDirtyGenerations = update.subtree
+            guard let index = visualLayers.index(forKey: viewID) else { continue }
+            visualLayers.values[index].dirtyGenerations = update.dirty
+            visualLayers.values[index].subtreeDirtyGenerations = update.subtree
             if let children = update.children {
-                state.childViewIDs = children
+                visualLayers.values[index].childViewIDs = children
             }
-            visualLayers[viewID] = state
             update.view.dirtyChildViewIDs.removeAll(
                 keepingCapacity: true)
         }

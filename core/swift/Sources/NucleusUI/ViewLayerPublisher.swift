@@ -332,6 +332,11 @@ package final class ViewLayerPublisher: ~Sendable {
         var transaction = LayerTransaction(context: context)
         var cacheDelta = PublicationCacheDelta()
         cacheDelta.traversalUpdates = traversalUpdates
+        cacheDelta.visualUpserts.reserveCapacity(snapshots.count)
+        if visualLayers.isEmpty {
+            // Each new visual needs both a creation and an insertion.
+            transaction.mutations.reserveCapacity(2 * snapshots.count)
+        }
         var newLayerIDs: [LayerID] = []
         var didMutate = false
         let transactionCompletionHandles =
@@ -617,10 +622,10 @@ package final class ViewLayerPublisher: ~Sendable {
             }
 
             metrics.cacheUpserts = UInt64(
-                Set(cacheDelta.visualUpserts.keys)
-                    .union(cacheDelta.traversalUpdates.keys)
-                    .count
-                    + cacheDelta.placementUpserts.count)
+                cacheDelta.visualUpserts.count + cacheDelta.placementUpserts.count
+                    + cacheDelta.traversalUpdates.keys.count {
+                        cacheDelta.visualUpserts.index(forKey: $0) == nil
+                    })
             metrics.cacheRemovals = UInt64(
                 cacheDelta.visualRemovals.count
                     + cacheDelta.placementRemovals.count)
@@ -633,7 +638,7 @@ package final class ViewLayerPublisher: ~Sendable {
 
             guard didMutate else {
                 transaction.abort()
-                apply(cacheDelta: cacheDelta)
+                apply(cacheDelta: &cacheDelta)
                 for handle in transactionCompletionHandles {
                     handle.resolve(.completed)
                 }
@@ -647,7 +652,7 @@ package final class ViewLayerPublisher: ~Sendable {
             try transaction.commit()
             metrics.commits &+= 1
             applyAcceptedMutations(transaction.mutations)
-            apply(cacheDelta: cacheDelta)
+            apply(cacheDelta: &cacheDelta)
             rootCreated = true
             rootAttached = true
             rootParentID = rootParent?.id

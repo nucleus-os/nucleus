@@ -145,13 +145,13 @@ package struct AtSPIExportModel: Sendable {
         if wasEmpty {
             idToPath.reserveCapacity(snapshot.nodes.count)
             objects.reserveCapacity(snapshot.nodes.count + 1)
-            for node in snapshot.nodes.values {
-                idToPath[node.id] = Self.path(for: node.id)
+            for id in snapshot.nodes.keys {
+                idToPath[id] = Self.path(for: id)
             }
             objects[Self.rootPath] = applicationObject(
                 children: snapshot.rootIDs.compactMap { idToPath[$0] })
-            for node in snapshot.nodes.values {
-                guard let path = idToPath[node.id] else { continue }
+            for (id, node) in snapshot.nodes {
+                guard let path = idToPath[id] else { continue }
                 objects[path] = object(
                     for: node,
                     path: path,
@@ -208,6 +208,7 @@ package struct AtSPIExportModel: Sendable {
         rootIDs = snapshot.rootIDs
         var events: [AtSPIEvent] = []
 
+        events.reserveCapacity(added.count + removed.count)
         for path in added where path != Self.rootPath {
             guard let object = objects[path] else { continue }
             if Self.isWindowRole(object.role) {
@@ -527,18 +528,24 @@ package struct AtSPIExportModel: Sendable {
     }
 
     private func isTextRole(_ role: AccessibilityRole) -> Bool {
-        role == .textField || role == .textArea || role == .staticText
-            || role == .heading
+        switch role {
+        case .textField, .textArea, .staticText, .heading: true
+        default: false
+        }
     }
 
     private func isSelectionContainer(_ role: AccessibilityRole) -> Bool {
-        role == .list || role == .grid || role == .menu
-            || role == .tabList || role == .radioGroup
+        switch role {
+        case .list, .grid, .menu, .tabList, .radioGroup: true
+        default: false
+        }
     }
 
     private func isSelectableRole(_ role: AccessibilityRole) -> Bool {
-        role == .listItem || role == .gridCell || role == .menuItem
-            || role == .tab || role == .radioButton
+        switch role {
+        case .listItem, .gridCell, .menuItem, .tab, .radioButton: true
+        default: false
+        }
     }
 
     private static func isWindowRole(_ role: UInt32) -> Bool {

@@ -217,10 +217,10 @@ extension ViewLayerPublisher {
             view.properties.backdropMaterial ?? view.semanticBackdropMaterial
         let creationFrame = presentation.creationFrame.map {
             SnapshotRect(
-                x: $0.origin.x,
-                y: $0.origin.y,
-                width: $0.size.width,
-                height: $0.size.height)
+                x: $0.x,
+                y: $0.y,
+                width: $0.width,
+                height: $0.height)
         }
         let requests = view.animationRequests.values.sorted {
             if $0.generation != $1.generation {
@@ -237,10 +237,10 @@ extension ViewLayerPublisher {
             rootPlacementID: rootPlacementID,
             siblingIndex: siblingIndex,
             frame: SnapshotRect(
-                x: frame.origin.x,
-                y: frame.origin.y,
-                width: frame.size.width,
-                height: frame.size.height),
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height),
             opacity: view.alphaValue,
             isHidden: view.isHidden,
             boundsOrigin: view.boundsOrigin,
@@ -254,10 +254,10 @@ extension ViewLayerPublisher {
             paintDamage: content.recording.supportsLocalizedDamage
                 ? content.damage.map {
                     SnapshotRect(
-                        x: $0.origin.x,
-                        y: $0.origin.y,
-                        width: $0.size.width,
-                        height: $0.size.height)
+                        x: $0.x,
+                        y: $0.y,
+                        width: $0.width,
+                        height: $0.height)
                 }
                 : nil,
             external: content.external,

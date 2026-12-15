@@ -94,7 +94,7 @@ extension ViewLayerPublisher {
             append(update, domain: .transform)
         }
 
-        var styleUpdate = LayerPropertyUpdate(
+        lazy var styleUpdate = LayerPropertyUpdate(
             actionPolicy: policy(for: .style, snapshot: snapshot)
         )
         var styleChanged = false
@@ -145,6 +145,7 @@ extension ViewLayerPublisher {
             append(styleUpdate, domain: .style)
         }
 
+        guard !authored.isEmpty else { return [] }
         return authored.sorted {
             if $0.generation != $1.generation {
                 return $0.generation < $1.generation
