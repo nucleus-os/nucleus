@@ -254,7 +254,25 @@ async function exercisePelagia(initial) {
         if (result.value !== expected) throw Error(name + " state " + result.value)
         return data
     }
-    if (initial === (await verify("swim", 1))) throw Error("No motion")
+    async function rejectNextTarget() {
+        // A copy-only texture is valid WebGPU, but cannot back a Graphite surface.
+        const injection = await send("Runtime.evaluate", {
+            expression: `(() => {
+                const context = document.querySelector("canvas").getContext("webgpu")
+                const { device, format } = context.getConfiguration()
+                context.getCurrentTexture = () => {
+                    delete context.getCurrentTexture
+                    return device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.COPY_SRC })
+                }
+                return Object.hasOwn(context, "getCurrentTexture")
+            })()`,
+        })
+        if (!injection.result.value) throw Error("Could not inject an unusable target")
+    }
+    await rejectNextTarget()
+    const swim = await verify("swim", 1)
+    if (initial === swim || swim === (await verify("continued", 1)))
+        throw Error("No motion after surface rejection")
     await gesture(1204, 743)
     const paused = await verify("pause", 0)
     if (paused !== (await verify("still", 0))) throw Error("Motion during pause")
@@ -264,6 +282,8 @@ async function exercisePelagia(initial) {
     if (tiled !== (await verify("recovered", 0))) throw Error("Tiled recovery changed pixels")
     await size(1340, 820)
     if (paused !== (await verify("returned", 0))) throw Error("Resize changed paused scene")
+    // The paused scene must retain the pointer-down until Swift handles it.
+    await rejectNextTarget()
     await gesture(702, 306, 390, 260)
     if (paused === (await verify("guide", 2))) throw Error("No movement after drag")
     await gesture(1266, 743)

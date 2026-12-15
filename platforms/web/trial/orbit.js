@@ -86,6 +86,7 @@ async function start() {
         inFlight = 0,
         animating = false,
         pending = false,
+        retryingSurface = false,
         dirty = true
     function schedule() {
         if (pending || stopped || document.hidden || !device || inFlight >= frameLimit) return
@@ -110,17 +111,33 @@ async function start() {
             canvas.height = Math.round(height * scale)
             configure(context, device)
         }
-        const [action, x, y, received] = input.shift() ?? [0, 0, 0]
+        const [action, x, y, received] = input[0] ?? [0, 0, 0]
         const measuredWidth = probe === "pace-pelagia" ? width : 0
         const begin = measuredWidth ? performance.now() : 0
-        app.target = context.getCurrentTexture()
+        const target = context.getCurrentTexture()
+        app.target = target
         let selection
         try {
             selection = app._uiFrame(width, height, time, action, x * width, y * height)
         } finally {
             app.target = null
         }
+        // Only -4 precedes paintUI and leaves both the scene and input untouched.
+        // Reconfigure on a new animation tick so Chrome can expire this texture.
+        if (selection === -4) {
+            const detail = `Graphite rejected canvas texture (-4): ${target.width}x${target.height} ` +
+                `${target.format} usage=${target.usage} canvas=${canvas.width}x${canvas.height} ` +
+                `generation=${generation} frame=${submittedFrames} inFlight=${inFlight} ` +
+                `visibility=${document.visibilityState}`
+            if (retryingSurface) throw Error(detail + " after reconfiguration")
+            console.warn(detail + ". Retrying on the next frame.")
+            retryingSurface = true
+            invalidate()
+            return
+        }
         if (selection < 0) throw Error("Frame failed " + selection)
+        retryingSurface = false
+        if (input.length) input.shift()
         const sent = begin && performance.now()
         if (testingLoss) {
             testingLoss = false
@@ -234,6 +251,7 @@ async function start() {
         if (stopped) return next.destroy()
         device = next
         generation++
+        retryingSurface = false
         app.preinitializedWebGPUDevice = next
         inFlight = 0
         animating = false

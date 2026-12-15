@@ -300,6 +300,20 @@ palette changes and narrow layout. Require identical 4K captures across
 device replacement and the original paused pixels on return to 1340 × 820.
 Rebuild with `pelagia-paint` then `pelagia-link` after changing the view.
 
+The interactive host retries a rejected canvas surface once on the next
+animation tick. Only `uiFrame` result `-4` is safe to retry because Graphite
+failed to wrap the texture before Swift dispatched input. Keep the event
+queued, reconfigure the canvas and acquire a fresh texture. Report a
+second rejection with texture and canvas dimensions, format, usage, device
+generation, submission count, outstanding work and visibility.
+
+The Pelagia probe substitutes a copy-only texture during animation and
+again on a paused drag. Expect two Skia validation diagnostics. Require
+continued motion without input and successful steering after the second
+rejection. This reproduces the failure path seen after leaving Pelagia
+open. The original texture properties were unavailable. Capture the
+warning and any device loss or WebGPU errors if it recurs.
+
 ### Pelagia frame pacing
 
 Use multisampling for this moving path workload. The analytic path
