@@ -1,3 +1,5 @@
+import { documentServices } from "./services.js"
+
 // Project the scene's semantic nodes into the owned region. The editing
 // element also serves as its accessible textbox. Never mirror secure values.
 export function bindDocument(app, root, schedule) {
@@ -22,9 +24,18 @@ export function bindDocument(app, root, schedule) {
                 dispatch("selection", id, { start: node.selectionStart, end: node.selectionEnd })
         }
         node.addEventListener("selectionchange", selection)
+        // Chromium can defer selectionchange beyond the next animation
+        // frame. Publish the keyboard selection before Swift projects it.
+        node.addEventListener("keyup", selection)
         node.addEventListener("keydown", (event) => {
             if (event.isComposing || composing || !(event.ctrlKey || event.metaKey)) return
             const key = event.key.toLowerCase()
+            if (key === "a") {
+                event.preventDefault()
+                node.select()
+                selection()
+                return
+            }
             if (key !== "z" && key !== "y") return
             // The Swift editor owns history even when updating the DOM value
             // resets the browser's native undo stack.
@@ -76,7 +87,9 @@ export function bindDocument(app, root, schedule) {
                 node.setSelectionRange(start, end)
         }
     }
+    const services = documentServices()
     globalThis.nucleusDocument = {
+        clipboard: services.clipboard,
         removeNode(id) {
             nodes.get(id)?.node.remove()
             nodes.delete(id)
@@ -184,6 +197,7 @@ export function bindDocument(app, root, schedule) {
             }, { once: true })
         },
         detach() {
+            services.close()
             scope.abort()
             root.replaceChildren()
             nodes.clear()

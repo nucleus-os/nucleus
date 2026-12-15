@@ -45,8 +45,13 @@ final class OrbitHost: PlatformAppHost {
     func makeServices(for request: ScenePresentationRequest) -> UIHostServices {
         let text = TextSystem()
         precondition(SkiaTextLayoutBackend.install(in: text))
+        #if WEB_APPLICATION
+        let adapter = BrowserPasteboard()
+        #else
+        let adapter = UnavailablePasteboardAdapter()
+        #endif
         return UIHostServices(
-            textSystem: text, pasteboard: Pasteboard(adapter: InMemoryPasteboardAdapter()),
+            textSystem: text, pasteboard: Pasteboard(adapter: adapter),
             imageSourceResolver: .directResourcesOnly, diagnosticSink: { print("UI host", $0) })
     }
 

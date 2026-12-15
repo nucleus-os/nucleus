@@ -86,6 +86,8 @@ async function start() {
         listeners.abort()
         resize.disconnect()
         documentHost?.detach()
+        app._releaseWebImages?.()
+        app._closeUI()
         document.removeEventListener("visibilitychange", invalidate)
         context.unconfigure()
         device?.destroy()

@@ -7,8 +7,10 @@ and [binding checks](web-platform-qualification.md#browser-bindings) during syst
 Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
 and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
 Phase 5 is in progress. [Field Notes](web-platform-qualification.md#field-notes)
-uses the shared application entry. Complete interaction, service and
-equivalence checks before closing the phase.
+uses the shared application entry, searches unmounted notes and reaches
+the browser clipboard. [Browser services](web-platform-qualification.md#browser-service-trials)
+exercise origin files and fetch separately. Complete interaction, service
+and equivalence checks before closing the phase.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -296,8 +298,9 @@ accessibility. NucleusUI remains the layout and behavior authority.
 Use the [text interaction experiment](../../frameworks/text-interaction-architecture-plan.md#phase-1--prove-browser-find-and-define-logical-ranges)
 to check browser Find against the canvas application. Chromium found
 projected text but did not highlight the canvas or mount missing content.
-Preserve the browser shortcut. Qualify a distinct application search
-including virtualized content.
+Preserve the browser shortcut. Field Notes searches the full observation
+model and mounts and highlights the selected row. Keep text range
+geometry and general search in the text interaction plan.
 
 Model clipboard, files, persistence, network, font loading and permissions
 as operations with explicit ownership, result, cancellation and failure.

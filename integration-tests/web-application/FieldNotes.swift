@@ -15,7 +15,18 @@ private final class Notebook: View {
     private let add = Button(title: "Add note")
     private let scroll = ScrollView()
     private let paper = View()
-    private var notes: [Label] = []
+    // Append-only storage gives each observation a stable identity even
+    // when a new entry changes its position or its row leaves the viewport.
+    private var notes: [String] = []
+    private var mounted: [Int: Label] = [:]
+    private let find = Button(title: "Find")
+    private let copy = Button(title: "Copy")
+    private let paste = Button(title: "Paste")
+    private let query = TextField()
+    private var searching = false
+    private var matches: [Int] = []
+    private var match = 0
+    private var transfer: Task<Void, Never>?
     private let count = Label()
     private let cover = ImageView()
     private let toggle = Button(title: "Hide cover")
@@ -34,10 +45,16 @@ private final class Notebook: View {
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAMAAADZyI/9AAAAJ1BMVEUUOFYmWWxbXmCsjW7VonT5tHdAh5gZWGQ7hI01dYe1uZJmxbdWrKhzzn+XAAABQElEQVRYw+2W27aDIAxECQQoyP9/77FWerwQGLy8dDnPsreTFFeVevLkp0PasGWj6R68ZpvD+ga+scsY+UF3rCDbdVgWOEf+NL9icO+8OmsYu480JTenR6FtKboucC7Ak+KigFsCuAbZcqgtwGpoQaARAVLDCAIDCpo1WBAwLGjUsFJK+5IEtesHN6DgnCwYJyXUwHbgwwSpCaRJAb+imd4WFBfeugeeFuebglKN6k2m9WFEsKshf4todxQTTBv3/xYTYxyGuFkxhcI5WJCT0rBI/E6LQ/l5UJDW3K2DjXhSHQYvkioEJYEBLiRRG243uOJ4hUDzt+gceOeYyP4TdQ0485PLYH+tII1/THwxJwVJJp8UpNQAHxW0X/mo4L2/LjIs6H1lWNA9DFgA769bcM0rFwTjMML15Cy4C/wI4PwB+BNT73LmGpQAAAAASUVORK5CYII="
         )
         field.accessibilityLabel = "Observation"
+        query.accessibilityLabel = "Find observation"
+        query.placeholderString = "Find in notes…"
+        query.font = field.font
+        query.isHidden = true
         count.fontSize = 14
         count.textColor = section.textColor
         scroll.documentView = paper
-        for item: View in [section, heading, cover, field, add, count, toggle, scroll] {
+        for item: View in [
+            section, heading, cover, field, query, add, count, toggle, find, copy, paste, scroll,
+        ] {
             addSubview(item)
         }
         let image = cover.source
@@ -48,8 +65,18 @@ private final class Notebook: View {
             toggle.title = cover.source == nil ? "Show cover" : "Hide cover"
             cover.accessibilityLabel = cover.source == nil ? nil : "Sunset above the coastal shelf"
         }
+        find.onPress { [weak self] _ in self?.toggleSearch() }
+        copy.onPress { [weak self] _ in self?.clipboard(read: false) }
+        paste.onPress { [weak self] _ in self?.clipboard(read: true) }
         add.onPress { [weak self] _ in self?.submit() }
         field.onSubmit = { [weak self] _ in self?.submit() }
+        field.onChange = { [weak self] _ in self?.showCount() }
+        query.onChange = { [weak self] editor in
+            guard !editor.hasMarkedText else { return }
+            self?.search()
+        }
+        query.onSubmit = { [weak self] _ in self?.submit() }
+        scroll.onScroll = { [weak self] _ in self?.setNeedsLayout() }
         for text in [
             "Low tide    ·    06:12", "شاطئ البحر    ·    08:15", "Café de la mer",
             "A small octopus under the shelf", "Kelp forest    ·    12 m",
@@ -61,7 +88,70 @@ private final class Notebook: View {
 
     isolated deinit {}
 
+    override func retainedHierarchyWillDetach() {
+        transfer?.cancel()
+        pulse?.cancel()
+        super.retainedHierarchyWillDetach()
+    }
+
+    private func clipboard(read: Bool) {
+        transfer?.cancel()
+        let editor = searching ? query : field
+        _ = window?.makeFirstResponder(editor)
+        if !read && editor.selectedRange.isEmpty { editor.selectAllText() }
+        // Enter the platform adapter while the initiating event is active.
+        transfer = Task.immediate { [weak self] in
+            let success = read ? await editor.paste() : await editor.copySelection()
+            guard !Task.isCancelled else { return }
+            self?.count.text = success ? (read ? "Pasted" : "Copied") : "Clipboard unavailable"
+        }
+    }
+
+    private func toggleSearch() {
+        transfer?.cancel()
+        searching.toggle()
+        field.isHidden = searching
+        query.isHidden = !searching
+        add.title = searching ? "Next" : "Add note"
+        find.title = searching ? "Done" : "Find"
+        _ = window?.makeFirstResponder(searching ? query : field)
+        search()
+    }
+
+    private func search() {
+        let term = query.stringValue.lowercased()
+        matches =
+            searching && !term.isEmpty
+            ? notes.indices.reversed().filter { notes[$0].lowercased().contains(term) }
+            : []
+        match = 0
+        reveal()
+    }
+
+    private func reveal() {
+        if let id = selectedNote {
+            count.text = "\(match + 1) of \(matches.count)"
+            scroll.contentOffset = Point(x: 0, y: Double(notes.count - 1 - id) * 60)
+        } else if searching && !query.stringValue.isEmpty {
+            count.text = "No matches"
+        } else {
+            showCount()
+        }
+        setNeedsLayout()
+    }
+
+    private var selectedNote: Int? { matches.isEmpty ? nil : matches[match] }
+
+    private func showCount() {
+        count.text = "\(notes.count) observations"
+    }
+
     private func submit() {
+        if searching {
+            if !matches.isEmpty { match = (match + 1) % matches.count }
+            reveal()
+            return
+        }
         guard !field.stringValue.isEmpty else { return }
         prepend(field.stringValue)
         field.stringValue = ""
@@ -80,11 +170,8 @@ private final class Notebook: View {
     }
 
     private func prepend(_ text: String) {
-        let label = uiContext.construct { Label(text) }
-        label.fontSize = 18
-        paper.insertSubview(label, at: 0)
-        notes.insert(label, at: 0)
-        count.text = "\(notes.count) observations"
+        notes.append(text)
+        showCount()
         setNeedsLayout()
     }
 
@@ -95,13 +182,36 @@ private final class Notebook: View {
         heading.frame = Rect(x: left, y: 68, width: width, height: 52)
         cover.frame = Rect(x: left + width - 108, y: 65, width: 108, height: 54)
         field.frame = Rect(x: left, y: 144, width: width - 120, height: 44)
+        query.frame = field.frame
         add.frame = Rect(x: left + width - 108, y: 144, width: 108, height: 44)
         count.frame = Rect(x: left, y: 210, width: width - 120, height: 22)
         toggle.frame = Rect(x: left + width - 108, y: 202, width: 108, height: 36)
-        scroll.frame = Rect(x: left, y: 246, width: width, height: max(1, bounds.size.height - 270))
+        let actionWidth = (width - 24) / 3
+        for (index, button) in [find, copy, paste].enumerated() {
+            button.frame = Rect(
+                x: left + Double(index) * (actionWidth + 12), y: 248, width: actionWidth, height: 36
+            )
+        }
+        scroll.frame = Rect(x: left, y: 300, width: width, height: max(1, bounds.size.height - 324))
         paper.frame = Rect(x: 0, y: 0, width: width, height: Double(notes.count) * 60)
-        for (index, note) in notes.enumerated() {
-            note.frame = Rect(x: 0, y: Double(index) * 60, width: width - 16, height: 56)
+        let first = min(notes.count, max(0, Int(scroll.contentOffset.y / 60) - 1))
+        let end = min(notes.count, first + Int(scroll.frame.size.height / 60) + 4)
+        let visible = (first..<end).map { notes.count - 1 - $0 }
+        let live = Set(visible)
+        for id in mounted.keys where !live.contains(id) {
+            mounted.removeValue(forKey: id)?.removeFromSuperview()
+        }
+        for (index, id) in visible.enumerated() {
+            if mounted[id] == nil {
+                let label = uiContext.construct { Label(self.notes[id]) }
+                label.fontSize = 18
+                paper.insertSubview(label, at: index)
+                mounted[id] = label
+            }
+            let note = mounted[id]!
+            note.backgroundColor =
+                selectedNote == id ? Color(0.09, 0.34, 0.33, 1) : Color(0, 0, 0, 0)
+            note.frame = Rect(x: 0, y: Double(first + index) * 60, width: width - 16, height: 56)
         }
     }
 }

@@ -439,7 +439,9 @@ original reactor completing paste. Reject a second launch. Chrome 159
 restored the scene. A ticket sometimes ran before navigation, leaving
 no damage on return. Invalidate on persisted pageshow even in that case.
 The pinned headless shell exercises scripted transitions on every run.
-Clipboard permissions and provider replies remain simulated.
+Clipboard permissions and provider replies remain simulated in the
+recording host. The [browser service trials](#browser-service-trials)
+use Chromium's clipboard in the isolated display.
 
 An isolated cache executed all ten comparisons. NucleusUI retained
 `cbc7577e0194` and the frame retained `110126b846d8`. The binding build
@@ -621,8 +623,54 @@ DejaVu Sans rendered the mixed Arabic and numeric row and the moon glyph.
 The original wave emoji remains outside this font set. Test late fonts,
 relayout, selection direction, mobile keyboards, secure input, virtual
 children and assistive navigation beyond these controls before claiming equivalence.
-The current fixture keeps notes in memory and does not qualify persistent
-storage, permission denial, remote operations or multiple regions.
+
+Use Find to search the Swift observation model. The app holds a separate
+query editor, so Done restores the draft. Enter and Next wrap across
+matching rows. The viewport mounts a bounded set of labels. The append-only
+model uses insertion indices for identity. The probe checks that the last
+observation is absent from the DOM, searches for “BIOLUM”, verifies the
+row appears and samples its highlight on the canvas. It traverses three
+matches, wraps, tries a missing query and checks the original draft.
+Each result denotes a row. Substring geometry, normalized case folding
+and persistent accessibility identity across unmounts remain open.
+
+## Browser service trials
+
+Run `probe-notes` or the grouped suite on a disposable origin. Use
+the isolated display for clipboard tests. The [Swift adapter](../../../platforms/web/trial/Document.swift)
+implements NucleusUI's asynchronous pasteboard contract. The Copy and
+Paste buttons use the shared editor commands. Ordinary keyboard gestures
+stay with the real input. Clearing every clipboard representation is
+unsupported. The controller selects the full draft for Copy when no
+range is selected.
+
+Check that Swift reaches the clipboard during pointer dispatch with
+user activation. Grant clipboard read in the disposable profile, copy
+the draft and paste over a selection. Revoke permission and require
+the failure message with the original contents intact. A duplicate
+selection event used to invalidate the suspended paste. Synchronize
+keyboard selection before projection and suppress unchanged ranges.
+Simulate persisted and terminal pagehide. Require the former to keep
+the region and the latter to disconnect the scene, remove the semantic
+nodes and reject another request through a retained provider.
+
+The [provider experiment](../../../platforms/web/trial/services.js)
+also tests same-origin fetch and the origin private file system directly
+in Chromium. The fixture uses only private loopback, omits credentials,
+rejects redirects and limits UTF-8 payloads to 64 KiB. Check successful
+fetch, HTTP 404, cross-origin rejection, oversize rejection, one aborted
+request alongside a live sibling and cancellation on owner close. Save
+multilingual text, reopen from a new owner with networking disabled and
+require the fetch to fail. Override the origin quota to 1 KiB, attempt
+a 64 KiB overwrite, restore quota and verify the original file before
+removing it. Never expose a provider handle to application code.
+
+Only clipboard is wired to the shared client. Notes remain in memory.
+The file and network probes establish provider behavior before choosing
+Swift contracts. Cancellation suppresses delivery and cannot retract
+a completed write or dismiss a browser prompt. Check delayed activation,
+user-selected files, durable storage across browser restarts, multiple
+regions and real navigation during writes before claiming equivalence.
 
 ## Chromium Find
 
@@ -646,8 +694,8 @@ and reverse traversal returned to the previous match. After resize, edit
 and removal the displayed totals stayed at four and five in these
 captures. While Find owned focus, page selection was empty. Escape
 returned focus to the section with the match selected, or to the original
-button on canvas alone. Keep the browser shortcut and implement separate
-application search for reliable reveal and highlights. Reopen this decision
+button on canvas alone. Keep the browser shortcut alongside the
+[application search](#field-notes) for reveal and highlights. Reopen this decision
 if supported APIs expose a live active range or canvas highlighting.
 
 ## Application and delivery

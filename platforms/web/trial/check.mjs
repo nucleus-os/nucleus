@@ -13,11 +13,18 @@ const files = {
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
     "/document.js": ["/trial/document.js", "text/javascript"],
+    "/services.js": ["/trial/services.js", "text/javascript"],
     ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
     ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
     ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
 }
 const server = createServer((req, res) => {
+    if (req.url === "/sample") return res.end("Tide 🌕")
+    if (req.url === "/oversized") return res.end("x".repeat(65537))
+    if (req.url === "/pending") {
+        res.write("partial")
+        return
+    }
     const f = files[req.url]
     if (!f) {
         res.writeHead(404).end()
@@ -257,7 +264,7 @@ async function exerciseNotes() {
                 const field = document.querySelector("input")
                 return {
                     active: document.activeElement === field,
-                    text: field?.value, caret: field?.selectionStart,
+                    text: field?.value, caret: field?.selectionStart, end: field?.selectionEnd,
                     name: field?.getAttribute("aria-label"),
                     labels: [...document.querySelectorAll("main span")].map(n => n.textContent),
                     status: document.querySelector("aside").hidden,
@@ -272,6 +279,7 @@ async function exerciseNotes() {
         for (const type of ["mousePressed", "mouseReleased"])
             await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })
     }
+    await exerciseServices()
     await click(400, 165)
     const field = await state()
     if (!field.active || field.name !== "Observation") throw Error("Missing editor focus")
@@ -321,7 +329,13 @@ async function exerciseNotes() {
         type: "mouseWheel", x: 480, y: 440, deltaX: 0, deltaY: 160,
     })
     if (before === (await shot("scroll"))) throw Error("No scroll")
+    const scrolled = await state()
     await replaceDevice()
+    if (JSON.stringify((await state()).labels) !== JSON.stringify(scrolled.labels))
+        throw Error("Changed mounted rows on device replacement")
+    await send("Input.dispatchMouseEvent", {
+        type: "mouseWheel", x: 480, y: 440, deltaX: 0, deltaY: -320,
+    })
     if (!(await state()).labels.includes(text)) throw Error("Device loss dropped note")
     await size(390, 820)
     await click(80, 165)
@@ -352,8 +366,151 @@ async function exerciseNotes() {
     await shot("cancelled")
     await toggle(1)
     await shot("reloaded")
-    await state()
+    if ((await state()).labels.some(label => label.includes("Bioluminescence")))
+        throw Error("Expected an unmounted final note")
+    await click(85, 164)
+    await send("Input.insertText", { text: "draft" })
+    await click(66, 264)
+    const search = await state()
+    if (!search.active || search.name !== "Find observation") throw Error("Missing search field " + JSON.stringify(search))
+    await send("Input.insertText", { text: "BIOLUM" })
+    const found = await state()
+    if (!found.labels.includes("1 of 1") || !found.labels.some(label => label.includes("Bioluminescence")))
+        throw Error("Missing virtual search result " + JSON.stringify(found))
+    await shot("match")
+    await shortcut("KeyA", "a", 65, 2)
+    await send("Input.insertText", { text: "the " })
+    if (!(await state()).labels.includes("1 of 3")) throw Error("Missing repeated matches " + JSON.stringify(await state()))
+    for (const expected of [2, 3, 1]) {
+        await shortcut("Enter", "Enter", 13)
+        if (!(await state()).labels.includes(expected + " of 3")) throw Error("Search traversal failed")
+    }
+    await shortcut("KeyA", "a", 65, 2)
+    await send("Input.insertText", { text: "empty result" })
+    if (!(await state()).labels.includes("No matches")) throw Error("Stale search result")
+    await click(66, 264)
+    if ((await state()).text !== "draft") throw Error("Search changed draft")
+    const permission = setting => send("Browser.setPermission", {
+        origin: "http://127.0.0.1:8787", permission: { name: "clipboard-read" }, setting,
+    })
+    // Observe the real adapter without supplying clipboard data. Record
+    // whether Swift reaches it before pointer dispatch leaves the canvas.
+    await send("Runtime.evaluate", {
+        expression: `(() => {
+            const clipboard = nucleusDocument.clipboard
+            let dispatching = false
+            window.clipboardStarts = []
+            window.addEventListener("pointerup", () => dispatching = true, true)
+            window.addEventListener("pointerup", () => dispatching = false)
+            nucleusDocument.clipboard = (action, text) => {
+                if (dispatching && navigator.userActivation.isActive) clipboardStarts.push(action)
+                return clipboard(action, text)
+            }
+        })()`,
+    })
+    await permission("granted")
+    await click(180, 266)
+    if (!(await state()).labels.includes("Copied")) throw Error("Copy failed " + JSON.stringify(await state()))
+    await shortcut("KeyA", "a", 65, 2)
+    await send("Input.insertText", { text: "replace" })
+    await shortcut("KeyA", "a", 65, 2)
+    const selection = await state()
+    if (selection.text !== "replace" || selection.caret !== 0 || selection.end !== 7)
+        throw Error("Bad paste selection " + JSON.stringify(selection))
+    await click(300, 266)
+    const pasted = await state()
+    if (!pasted.labels.includes("Pasted") || pasted.text !== "draft")
+        throw Error("Paste failed " + JSON.stringify(pasted))
+    await permission("denied")
+    await click(300, 266)
+    const denied = await state()
+    if (!denied.labels.includes("Clipboard unavailable") || denied.text !== "draft")
+        throw Error("Clipboard revocation failed " + JSON.stringify(denied))
+    const starts = await send("Runtime.evaluate", { expression: 'clipboardStarts.join(",")' })
+    if (starts.result.value !== "write,read,read")
+        throw Error("Missed clipboard activation " + starts.result.value)
+    const detached = await send("Runtime.evaluate", {
+        expression: `(async () => {
+            const region = document.querySelector("main")
+            const initial = region.firstChild
+            const clipboard = nucleusDocument.clipboard
+            const hide = persisted => dispatchEvent(new PageTransitionEvent("pagehide", { persisted }))
+            hide(true)
+            if (!initial || initial !== region.firstChild) return false
+            hide(false)
+            return !region.childElementCount && !globalThis.nucleusDocument &&
+                (await clipboard("read")).status === "cancelled"
+        })()`,
+        awaitPromise: true,
+    })
+    if (!detached.result.value) throw Error("Document did not detach cleanly")
     console.log("Field Notes editing, accessibility, scrolling and recovery passed")
+}
+async function exerciseServices() {
+    const origin = "http://127.0.0.1:8787"
+    async function run(check) {
+        const { exceptionDetails, result } = await send("Runtime.evaluate", {
+            expression: `import("/services.js").then(async ({documentServices}) => {
+                const services = documentServices()
+                try { return await (${check})(services) } finally { services.close() }
+            })`,
+            awaitPromise: true, returnByValue: true,
+        })
+        if (exceptionDetails) throw Error(exceptionDetails.exception?.description)
+        return result.value
+    }
+    const expect = (actual, expected) => {
+        if (JSON.stringify(actual) !== JSON.stringify(expected))
+            throw Error("Services expected " + JSON.stringify(expected) + ", received " + JSON.stringify(actual))
+    }
+    expect(await run(async owner => [
+        await owner.load("/sample"),
+        await owner.load("/missing"),
+        await owner.load("/oversized"),
+        await owner.load("https://example.invalid/"),
+        await owner.file("read"),
+        await owner.file("write", "Tide 🌕"),
+        await owner.file("write", "🌕".repeat(16385)),
+    ]), [
+        { status: "ok", value: "Tide 🌕" }, { status: "http", code: 404 },
+        { status: "too-large" }, { status: "denied" }, { status: "missing" },
+        { status: "ok" }, { status: "too-large" },
+    ])
+    expect(await run(async owner => {
+        const controller = new AbortController()
+        const first = owner.load("/pending", controller.signal)
+        const second = owner.load("/pending")
+        await new Promise(resolve => setTimeout(resolve, 100))
+        controller.abort()
+        const cancelled = await first
+        const live = await owner.load("/sample")
+        owner.close()
+        return [cancelled, live, await second, await owner.file("read")]
+    }), [{ status: "cancelled" }, { status: "ok", value: "Tide 🌕" },
+        { status: "cancelled" }, { status: "cancelled" }])
+    const network = offline => send("Network.emulateNetworkConditions", {
+        offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+    })
+    await send("Network.enable")
+    // Load the module before going offline. The browser keeps the parsed
+    // module in this document's module map across provider lifetimes.
+    await network(true)
+    try {
+        expect(await run(async owner => [await owner.load("/sample"), await owner.file("read")]),
+            [{ status: "failed" }, { status: "ok", value: "Tide 🌕" }])
+    } finally {
+        await network(false)
+    }
+    await send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1024 })
+    try {
+        expect(await run(owner => owner.file("write", "x".repeat(65536))), { status: "quota" })
+    } finally {
+        await send("Storage.overrideQuotaForOrigin", { origin })
+    }
+    expect(await run(async owner => [
+        await owner.file("read"), await owner.file("remove"), await owner.file("read"),
+    ]), [{ status: "ok", value: "Tide 🌕" }, { status: "ok" }, { status: "missing" }])
+    console.log("Browser origin storage, quota, offline read and request cancellation passed")
 }
 async function exerciseLifetime() {
     const sample = async () => {

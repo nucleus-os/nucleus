@@ -1,5 +1,46 @@
+import JavaScriptEventLoop
 import JavaScriptKit
 import NucleusUI
+
+@MainActor
+final class BrowserPasteboard: PasteboardAdapter {
+    private var closed = false
+
+    func readString() async throws(PasteboardFailure) -> String? {
+        try await perform("read", "")
+    }
+
+    func writeString(_ string: String) async throws(PasteboardFailure) {
+        _ = try await perform("write", string)
+    }
+
+    // Browser clipboard writes cannot remove every representation.
+    func clear() async throws(PasteboardFailure) { throw .unavailable }
+
+    func shutdown() { closed = true }
+
+    private func perform(_ operation: String, _ text: String) async throws(PasteboardFailure)
+        -> String?
+    {
+        guard !closed, !Task.isCancelled, let document = JSObject.global.nucleusDocument.object,
+            let request = document.clipboard!(operation, text).object
+        else { throw .cancelled }
+        let response: JSValue
+        do {
+            response = try await JSPromise(unsafelyWrapping: request).value()
+        } catch {
+            throw .transport("Clipboard request failed")
+        }
+        guard !closed, !Task.isCancelled else { throw .cancelled }
+        switch response.object?.status.string {
+        case "ok": return response.object?.value.string
+        case "unsupported": throw .unavailable
+        case "cancelled": throw .cancelled
+        case "denied": throw .transport("Clipboard permission denied")
+        default: throw .transport("Clipboard request failed")
+        }
+    }
+}
 
 // Only the mutable semantic delta crosses into the document. Stable IDs
 // address actions against the latest publication, including after resize.
@@ -143,7 +184,9 @@ public func webEvent() {
         let start = Int(event.start.number!)
         let end = Int(event.end.number!)
         guard start >= 0, start <= end, end <= field.stringValue.utf16.count else { return }
-        field.setSelectedRange(start..<end)
+        // A selection echo from projecting focus must not advance the
+        // editor generation and invalidate a suspended paste.
+        if field.selectedRange != start..<end { field.setSelectedRange(start..<end) }
     case "commit": field.insertText(event.text.string!)
     case "mark": field.setMarkedText(event.text.string!, selectedRange: nil)
     case "cancel": field.unmarkText()

@@ -83,9 +83,14 @@ func checkNotes(t *testing.T, dir string) {
 	if frame("cancelled").At(329, 86) == mobile.At(329, 86) || frame("reloaded").At(329, 86) != mobile.At(329, 86) {
 		t.Fatal("cover cancellation or reloading failed")
 	}
+	// The final virtual row must be revealed and highlighted in the canvas.
+	match := color.RGBAModel.Convert(frame("match").At(322, 778)).(color.RGBA)
+	if match.R > 40 || match.G < 70 || match.B < 70 {
+		t.Fatalf("missing search highlight: %v", match)
+	}
 	added, scrolled := frame("added"), frame("scroll")
 	changed := 0
-	for y := 246; y < 790; y++ {
+	for y := 300; y < 790; y++ {
 		for x := 310; x < 760; x++ {
 			if added.At(x, y) != scrolled.At(x, y) {
 				changed++
@@ -183,6 +188,7 @@ func serveApp(src, d, app, script string) http.Handler {
 		mux.HandleFunc("GET /runtime.mjs", asset(d+"/runtime.mjs"))
 		if app == "notes" {
 			mux.HandleFunc("GET /document.js", asset(src+"/document.js"))
+			mux.HandleFunc("GET /services.js", asset(src+"/services.js"))
 		}
 	}
 	for route, path := range map[string]string{
