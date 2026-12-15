@@ -277,6 +277,28 @@ Controls activate on release inside their bounds. The original buttons
 acted on pointer down. These are fixture tolerances, independent of the
 production backend gate.
 
+## Pelagia
+
+[Pelagia](../../../platforms/web/trial/Pelagia.swift) uses the Orbit
+application host with a separate Swift root view and Wasm link. Animated
+paths and gradients draw the jellyfish, plankton and water. The Swift
+frame result requests another browser turn while the scene is playing.
+Pause leaves input and resize active.
+
+After [Linux replay](#replay-on-linux), run the following from `collider/`
+and open [Pelagia](http://localhost:8791/).
+
+```sh
+WEB_TRIAL=pelagia collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+Drag to steer the lead jellyfish. Tap the water to release bubbles.
+Use the circular controls to freeze the scene and cycle its light.
+The `probe-pelagia` virtual display check locates the bell before and
+after a paused drag, requires identical idle captures and checks motion,
+palette changes and narrow layout. Rebuild with `pelagia-paint` then
+`pelagia-link` after changing the view.
+
 ## Orbit Studio
 
 [Orbit Studio](../../../platforms/web/trial/Controls.swift) is a retained

@@ -17,8 +17,6 @@ public func reportUI(_ fps: Double, _ cpu: Double, _ wait: Double, _ cache: Doub
     func ms(_ value: Double) -> String { "\(Int(value)).\(Int(value*10)%10) ms" }
     counters = ["\(Int(fps.rounded())) fps", ms(cpu), ms(wait), "\(Int(cache)) MB"]
 }
-#else
-private typealias StudioView = OrbitStudio
 #endif
 
 @MainActor

@@ -11,7 +11,7 @@ import NucleusUI
 @main
 private struct OrbitApplication: App {
     var body: some Scene {
-        WindowGroup("Orbit studio") { OrbitStudio() }
+        WindowGroup(StudioView.windowTitle) { StudioView() }
     }
 
     static func main() throws {

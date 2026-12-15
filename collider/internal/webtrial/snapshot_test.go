@@ -148,7 +148,8 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	}
 	resources := d + "/stdlib/lib/swift"
 	land := stage == "land-paint"
-	if land {
+	pelagia := stage == "pelagia-paint"
+	if land || pelagia {
 		stage = "ui-paint"
 	}
 	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" {
@@ -277,7 +278,12 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			object = "Land.o"
 		} else {
 			flags = append(flags, kitIncludes(out)...)
-			flags = append(flags, src+"/Controls.swift", src+"/OrbitApp.swift")
+			view := "Controls.swift"
+			if pelagia {
+				view = "Pelagia.swift"
+				object = "Pelagia.o"
+			}
+			flags = append(flags, src+"/"+view, src+"/OrbitApp.swift")
 		}
 	}
 	if stage == "showpaint" {

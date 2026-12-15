@@ -1,8 +1,11 @@
 import NucleusUI
 
+typealias StudioView = OrbitStudio
+
 // Retained application views. All geometry, control actions and drawing live here.
 @MainActor
 final class OrbitStudio: View {
+    static let windowTitle = "Orbit studio"
     private let art = OrbitPrint()
     private let title = Label("Orbit studio")
     private let eyebrow = Label("NUCLEUS    /    PRINT LAB")

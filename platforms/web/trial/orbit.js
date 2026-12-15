@@ -2,6 +2,7 @@ import { hardwareDevice, startGraphite, configure, complete } from "./gpu.js"
 import { SwiftRuntime } from "./runtime.mjs"
 
 let canvas = document.querySelector("canvas")
+const sample = canvas.dataset.sample ?? "orbit"
 const status = document.querySelector("aside")
 let stopped = false
 function fail(reason) {
@@ -22,14 +23,14 @@ async function start() {
     let device = await hardwareDevice(probe, fail, lost)
     if (stopped) return
     const runtime = new SwiftRuntime()
-    const module = await WebAssembly.compileStreaming(fetch("./orbit.wasm"))
+    const module = await WebAssembly.compileStreaming(fetch("./" + sample + ".wasm"))
     const importsByModule = {}
     for (const item of WebAssembly.Module.imports(module)) {
         importsByModule[item.module] = (importsByModule[item.module] ?? 0) + 1
     }
     if (probe) console.log("Orbit imports", JSON.stringify(importsByModule))
     const failed = Promise.withResolvers()
-    const loading = startGraphite("./orbit.mjs", device, fail, {
+    const loading = startGraphite("./" + sample + ".mjs", device, fail, {
         instantiateWasm(imports, receive) {
             imports.javascript_kit = runtime.wasmImports
             imports.bjs = Object.create(null)
@@ -139,10 +140,10 @@ async function start() {
             )
         canvas.dataset.generation = generation
         canvas.dataset.selection = selection
-        document.body.dataset.completed = "orbit"
+        document.body.dataset.completed = sample
         status.hidden = true
         pending = false
-        if (dirty || input.length) schedule()
+        if (dirty || input.length || (sample === "pelagia" && (selection & 1))) schedule()
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })

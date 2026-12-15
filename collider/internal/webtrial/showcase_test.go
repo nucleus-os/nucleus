@@ -53,6 +53,36 @@ func checkOrbit(t *testing.T, dir string) {
 	}
 }
 
+// Locate the cyan bell against the darker water independently of Swift state.
+func checkPelagia(t *testing.T, dir string) {
+	t.Helper()
+	for _, sample := range []struct {
+		name string
+		x    int
+	}{
+		{"pause", 724}, {"guide", 390},
+	} {
+		f, err := os.Open(dir + "/" + sample.name + ".png")
+		check(t)(err)
+		frame, err := png.Decode(f)
+		f.Close()
+		check(t)(err)
+		var count, total int
+		for y := 100; y < 380; y += 2 {
+			for x := 0; x < 1340; x += 2 {
+				p := color.RGBAModel.Convert(frame.At(x, y)).(color.RGBA)
+				if p.G > 180 && p.B > 180 && p.R < 180 {
+					count++
+					total += x
+				}
+			}
+		}
+		if count < 1000 || total/count < sample.x-100 || total/count > sample.x+100 {
+			t.Fatalf("%s: missing cyan bell near x=%d (%d samples, sum %d)", sample.name, sample.x, count, total)
+		}
+	}
+}
+
 // Queue completion alone also succeeds when Chrome captures a transparent page.
 func checkCapture(t *testing.T, path, stage string, width, height int) {
 	t.Helper()
@@ -105,7 +135,7 @@ func asset(path string) http.HandlerFunc {
 
 func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
-	if app == "orbit" {
+	if script == "orbit" {
 		mux.HandleFunc("GET /runtime.mjs", asset(d+"/runtime.mjs"))
 	}
 	for route, path := range map[string]string{

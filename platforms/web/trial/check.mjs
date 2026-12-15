@@ -3,14 +3,10 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const app = process.argv[2].endsWith("-land")
-    ? "land"
-    : process.argv[2].endsWith("-orbit")
-      ? "orbit"
-      : "showcase"
-const script = app === "orbit" ? "orbit" : "host"
+const app = ["land", "orbit", "pelagia"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
+const script = app === "orbit" || app === "pelagia" ? "orbit" : "host"
 const files = {
-    ...(app === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
+    ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
     ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
@@ -170,8 +166,43 @@ async function capture() {
     if (!probe || probe === "motion") await exercise(initial)
     if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
+    if (probe === "pelagia") await exercisePelagia(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function exercisePelagia(initial) {
+    const gesture = async (x, y, u = x, v = y) => {
+        const mouse = (type, x, y, buttons) =>
+            send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 })
+        await mouse("mousePressed", x, y, 1)
+        if (u !== x || v !== y) await mouse("mouseMoved", u, v, 1)
+        await mouse("mouseReleased", u, v, 0)
+    }
+    async function verify(name, expected) {
+        const data = await shot(name)
+        const { result } = await send("Runtime.evaluate", {
+            expression: "document.querySelector('aside').hidden && Number(document.querySelector('canvas').dataset.selection)",
+        })
+        if (result.value !== expected) throw Error(name + " state " + result.value)
+        return data
+    }
+    if (initial === (await verify("swim", 1))) throw Error("No motion")
+    await gesture(1204, 743)
+    const paused = await verify("pause", 0)
+    if (paused !== (await verify("still", 0))) throw Error("Motion during pause")
+    await gesture(702, 306, 390, 260)
+    if (paused === (await verify("guide", 2))) throw Error("No movement after drag")
+    await gesture(1266, 743)
+    await verify("solar", 6)
+    await size(390, 1110)
+    await verify("mobile", 6)
+    await gesture(344, 1061)
+    await verify("polar", 10)
+    await gesture(282, 1061)
+    const resumed = await verify("resume", 11)
+    if (resumed === (await verify("moving", 11))) throw Error("No motion after resume")
+    await gesture(250, 610)
+    await verify("bubbles", 11)
 }
 async function landscape() {
     const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })
