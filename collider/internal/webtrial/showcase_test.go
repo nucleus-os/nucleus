@@ -205,8 +205,8 @@ func serveApp(src, d, app, script string) http.Handler {
 		"/{$}":               src + "/" + app + ".html",
 		"/gpu.js":            src + "/gpu.js",
 		"/" + script + ".js": src + "/" + script + ".js",
-		"/" + app + ".mjs":   d + "/" + app + ".mjs",
-		"/" + app + ".wasm":  d + "/" + app + ".wasm",
+		"/" + app + ".mjs":   d + "/" + applicationPath(app) + ".mjs",
+		"/" + app + ".wasm":  d + "/" + applicationPath(app) + ".wasm",
 	}
 	runtime := d + "/products/web.runtime"
 	files["/graphite.js"] = runtime + "/graphite.js"

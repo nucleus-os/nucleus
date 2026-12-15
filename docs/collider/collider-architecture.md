@@ -122,10 +122,12 @@ Changing the runner policy leaves the cross-build reusable. See the
 
 The separate [WebGPU trial](../platforms/web/browser-graphite-trial.md#replay-on-linux)
 uses opt-in Go tests. It derives the portable module closure from the same
-declarations. The Linux catalog exposes [four browser build products](../platforms/web/web-platform-qualification.md#browser-build-products)
-by exact local selection. `web.javascriptkit` depends on the output
-digest of `web.swift-sdk`. `web.emdawn` and `web.runtime` are independent
-of both. Export those products for the opt-in application builds.
+declarations. The Linux catalog exposes [browser build products](../platforms/web/web-platform-qualification.md#browser-build-products)
+by exact local selection and includes their transitive prerequisites.
+`web.host` consumes the Swift framework closure and JavaScriptKit independently
+of Skia. `web.renderer` consumes the framework closure and Skia independently
+of the host. Each `web.app.*` task emits the loader and Wasm in one tree.
+The suite exports the selected products and the separate JavaScript runtime.
 The JavaScriptKit revision and runtime sources match the recording host. The native Vulkan
 WebGPU control and browser Emdawn provider never link into one artifact.
 Keep these experimental tools and GPU access out of ordinary Wasm checks.

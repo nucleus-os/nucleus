@@ -300,7 +300,8 @@ The `probe-pelagia` virtual display check locates the bell before and
 after a paused drag, requires identical idle captures and checks motion,
 palette changes and narrow layout. Require identical 4K captures across
 device replacement and the original paused pixels on return to 1340 × 820.
-Rebuild with `pelagia-paint` then `pelagia-link` after changing the view.
+After changing the view, run the `web-products` stage and restart the
+preview. Only `web.app.pelagia` should need a new link.
 
 The interactive host retries a rejected canvas surface once on the next
 animation tick. Only `uiFrame` result `-4` is safe to retry because Graphite
@@ -722,11 +723,12 @@ do
 done
 ```
 
-Run `prepare` once per fresh worktree. It verifies downloads, exports the
-pinned source, applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
-and the [Emdawn loss fix](../../../platforms/web/trial/device-loss.patch),
-acquires the native WebGPU reference and builds Skia, SkParagraph and
-the Swift SDK inputs. Compilation runs offline. The [SDK recipe](../../../collider/internal/websdk/sdk.go)
+Run `prepare` once per fresh worktree for the standalone compiler
+comparisons, native WebGPU reference and pinned test browser. The
+`build` stage resolves Skia, SkParagraph and the Swift application
+products. Their recipes apply the [experimental delta](../../../platforms/web/trial/emdawn.patch)
+and the [Emdawn loss fix](../../../platforms/web/trial/device-loss.patch).
+Compilation runs offline. The [SDK recipe](../../../collider/internal/websdk/sdk.go)
 accepts a SHA-256 verified compiler archive at `.nucleus/snapshot.tar.gz`
 or via `WEB_TRIAL_SWIFT_ARCHIVE`. Repeat from fresh inputs after changes
 to dependencies, patches or toolchain configuration.
@@ -735,11 +737,12 @@ The [suite](../../../collider/internal/webtrial/suite_test.go) builds
 both Swift variants and the Linux reference. It checks the clean Git
 tree and SHA-256 of the executables, Wasm, glue, browser runtime,
 references and font before and after qualification. Keep outputs in
-`.nucleus/web-trial`. Both prepare and build export the
+`.nucleus/web-trial`. The build exports the
 [keyed browser products](web-platform-qualification.md#browser-build-products).
-Run `web-products` alone to refresh them for a diagnostic run. Rebuild
-the consumers of any changed binaries. The application links and Skia
-build remain trial stages. Record the browser and adapter separately.
+Run `web-products` alone to refresh them for a diagnostic run.
+The HTTP preview and Chromium probes read each pair directly from
+`products/web.app.<name>/`. A diagnostic export cannot issue a grouped
+qualification manifest. Record the browser and adapter separately.
 
 `qualify` runs the Linux check, GPU controls, matched canvas and hybrid
 paths, bounded animated text, Orbit, Pelagia, Field Notes on

@@ -43,7 +43,7 @@ func TestBrowser(t *testing.T) {
 		suite(t, root, d, src, stage)
 		return
 	case "prepare":
-		for _, part := range strings.Fields("web-products setup webgpu-sdk snapshot sdk sources skia ui-paragraph plugin macros") {
+		for _, part := range strings.Fields("setup webgpu-sdk sdk sources macros") {
 			t.Log("Preparing", part)
 			runStage(t, root, d, src, part)
 		}
@@ -76,15 +76,14 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		must(c.Run())
 	}
 	em := d + "/install/emscripten"
-	sk := d + "/skia"
 	sdk := d + "/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 	lib := sdk + "/swift.xctoolchain/usr/lib/swift_static"
 	bridge := root + "/core/swift/Sources/SkiaGraphite/cxx"
 	swiftSource := d + "/swift-51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2"
 	objects := []string{}
 	export := []string{"build", "wasm.frame"}
-	graph := resolveModules(t)
-	for _, m := range graph.frame {
+	graph := resolveModules()
+	for _, m := range graph.Frame {
 		obj := d + "/" + m + ".o"
 		objects = append(objects, obj)
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
@@ -126,16 +125,6 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		server := http.Server{Addr: "127.0.0.1:8789", Handler: serveApp(src, d, "orbit", "orbit"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("NucleusUI at http://localhost:8789/")
 		t.Fatal(server.ListenAndServe())
-	case "ui-paragraph":
-		run(sk, d+"/ninja", "-C", "out", "-j6", "skparagraph")
-	case "ui-native":
-		chain, e := role.FindLinuxToolchain(ctx)
-		must(e)
-		textNative(t, root, d, chain.Usr()+"/include", run)
-	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "web-host", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
-		modules(t, root, d, stage, d+"/products/web.swift-sdk/clang/include", run)
-	case "snapshot":
-		snapshot(t, root, d, run)
 	case "runtime":
 		gen := d + "/generated/swift/Runtime"
 		must(os.MkdirAll(gen, 0755))
@@ -165,19 +154,12 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		must(e)
 		run(d, chain.Bin+"/swiftc", append([]string{"-emit-library", "-module-name", "SwiftMacros", "-I", host,
 			"-L", host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, inputs...)...)
-	case "rasterizer", "drawing":
+	case "rasterizer":
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
-		if stage == "drawing" {
-			run(d, em+"/em++", "-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-I"+bridge+"/include",
-				"-I"+chain.Usr()+"/include", "-I"+sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT",
-				"-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG",
-				bridge+"/Drawing.cpp", "-o", "Drawing.o")
-			return
-		}
 		env = append(env, "PATH="+chain.Bin+":"+os.Getenv("PATH"))
 		cpp := sdk + "/WASI.sdk/include/c++/v1"
-		headerView(must, d, lib, cpp, "wasi")
+		wasiHeaders(must, d, lib, cpp)
 		run(d, chain.Bin+"/swiftc", "-target", "wasm32-unknown-wasip1", "-swift-version", "6", "-O",
 			"-static-stdlib", "-sdk", sdk+"/WASI.sdk", "-resource-dir", d+"/resources", "-I", d, "-parse-as-library",
 			"-package-name", "Nucleus", "-whole-module-optimization", "-cxx-interoperability-mode=default", "-Xcc",
@@ -200,7 +182,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		args := []string{"-std=c++20", "-O2", "-DNDEBUG", "-fno-rtti", "-Iinclude/skia", src + "/draw.cpp", "-o", "reference", "-Wl,--start-group"}
 		run(d, "/usr/bin/clang++-21", append(append(args, libs...), "-Wl,--end-group", "-lfontconfig", "-lpthread", "-ldl")...)
 		run(d, d+"/reference")
-	case "draw", "combine", "renderer", "browser", "showcase", "ui-link", "land-link", "pelagia-link", "notes-link":
+	case "draw", "combine", "renderer":
 		linkBrowser(t, d, src, stage, bridge, lib, objects, run)
 	case "probe-record-notes", "probe-notes", "probe-orbit", "probe-pelagia", "probe-wayland-orbit", "probe-land", "probe-wayland-land", "probe-reference",
 		"probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
@@ -239,8 +221,8 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		}
 		run(d, chain.Bin+"/swiftc", append(flags, "-I", src, "-D", "LINK_GRAPHITE", "-emit-object", "-o", stage+".o")...)
 		run(d, chain.Bin+"/swiftc", append(append(flags, "-o", stage+".wasm", "-Xlinker", "--gc-sections", "-Xclang-linker", "-resource-dir="+sdk+"/swift.xctoolchain/usr/lib/clang", "-Xclang-linker", "-mexec-model=reactor"), objects...)...)
-	case "setup", "sdk", "skia":
-		prepareSkia(t, d, src, stage, run)
+	case "setup", "sdk":
+		prepareControls(t, d, stage, run)
 	default:
 		t.Fatal(stage)
 	}

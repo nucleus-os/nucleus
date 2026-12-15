@@ -12,27 +12,33 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 )
 
 // Diagnostic stages remain individually selectable. Only these ordered suites
 // can issue or validate the manifest for a clean qualification run.
-const buildStages = `web-products webgpu-build native drawing modules paint browser draw
+const buildStages = `web-products webgpu-build native draw
  swift runtime rasterizer renderer
- showpaint showcase ui-deps ui-module ui-app web-host ui-native ui-text ui-paint ui-link land-paint land-link
- pelagia-paint pelagia-link notes-paint notes-link linux-notebook linux-deps linux-text linux-land`
+ linux-notebook linux-deps linux-text linux-land`
 const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
  probe-orbit probe-pelagia probe-record-notes probe-notes probe-reference probe-land land-compare`
 
-// Export all inputs first so a failed task never replaces a working SDK.
+func applicationPath(name string) string { return "products/web.app." + name + "/" + name }
+
+// Export all inputs first so a failed task never replaces a working preview.
 func webProducts(t *testing.T, root, d string) {
 	must := check(t)
-	names := []string{websdk.Name, webport.Name, webruntime.Name, webkitbindings.Name}
+	names := []string{webskia.Name, webrender.Name, webport.Name, webruntime.Name, webkitbindings.Name}
+	for _, app := range webapp.Names {
+		names = append(names, "web.app."+app)
+	}
 	temp, err := os.MkdirTemp(d, "stage-")
 	must(err)
 	defer os.RemoveAll(temp)
@@ -72,12 +78,15 @@ func manifest(t *testing.T, d, tree string) string {
 	t.Helper()
 	var result strings.Builder
 	fmt.Fprintln(&result, tree)
-	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
+	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba products/web.skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
 	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "products/web.javascriptkit/runtime.mjs", "stream.rgba")
 	for _, name := range webruntime.Files {
 		files = append(files, "products/web.runtime/"+name)
 	}
-	for _, name := range strings.Fields("draw single browser showcase land orbit pelagia notes") {
+	for _, name := range webapp.Names {
+		files = append(files, applicationPath(name)+".mjs", applicationPath(name)+".wasm")
+	}
+	for _, name := range strings.Fields("draw single") {
 		files = append(files, name+".mjs", name+".wasm")
 	}
 	for _, name := range files {

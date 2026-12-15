@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
@@ -32,10 +33,15 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/bindings"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
+	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
@@ -73,11 +79,31 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 	}
-	if slices.Contains(patterns, webkitbindings.Name) && !slices.Contains(patterns, websdk.Name) {
-		tasks = append(tasks, websdk.Task())
+	local := windispatch.Tasks()
+	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
+		web := webframework.Resolve(modules.Declared())
+		local = append(local, websdk.Task(), webport.Task(), webruntime.Task(),
+			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
+			web.Task(webframework.Frameworks), web.Task(webframework.Host),
+			webrender.Task(web.Graph.Module("NucleusSecureMemoryC").Path))
+		for _, name := range webapp.Names {
+			local = append(local, webapp.Task(web, name))
+		}
 	}
-	for _, candidate := range append(windispatch.Tasks(), websdk.Task(), webport.Task(), webruntime.Task(), webkitbindings.Task()) {
-		if slices.Contains(patterns, candidate.Name) {
+	wanted := map[string]bool{}
+	for _, name := range patterns {
+		wanted[name] = true
+	}
+	// Local recipes are listed in dependency order.
+	for _, candidate := range slices.Backward(local) {
+		if wanted[candidate.Name] {
+			for _, need := range candidate.Needs {
+				wanted[need] = true
+			}
+		}
+	}
+	for _, candidate := range local {
+		if wanted[candidate.Name] {
 			tasks = append(tasks, candidate)
 		}
 	}

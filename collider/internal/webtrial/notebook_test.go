@@ -36,7 +36,7 @@ func nativeNotebook(t *testing.T, root, d, src, stage string) {
 			swift = filepath.Join(chain.Bin, "swiftc")
 			must(os.MkdirAll(filepath.Dir(binary), 0755))
 		}
-		app := filepath.Join(root, resolveModules(t).graph.Module("FieldNotes").Path)
+		app := filepath.Join(root, resolveModules().Graph.Module("FieldNotes").Path)
 		run(swift, "-swift-version", "6", "-parse-as-library", app+"/NotebookServices.swift",
 			app+"/NotebookProvider.swift", src+"/NotebookCheck.swift", "-o", binary)
 		if stage == "linux-notebook" {

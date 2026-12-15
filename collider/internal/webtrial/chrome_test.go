@@ -91,7 +91,8 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 			if stage == "probe-ime-notes" {
 				args = append(args, "--ro-bind", d+"/find-bar", "/find-bar", "--setenv", "GTK_IM_MODULE", "ibus")
 			}
-			args = append(args, "--ro-bind", d+app+".mjs", app+".mjs", "--ro-bind", d+app+".wasm", app+".wasm")
+			base := d + "/" + applicationPath(strings.TrimPrefix(app, "/"))
+			args = append(args, "--ro-bind", base+".mjs", app+".mjs", "--ro-bind", base+".wasm", app+".wasm")
 		}
 		if stage != "view-vulkan" {
 			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
@@ -164,9 +165,12 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		return
 	}
 	for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
-		"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
+		"single.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
 		"hd-motion.rgba", "uhd-motion.rgba", "stream.rgba"} {
 		args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
+	}
+	for _, ext := range []string{".mjs", ".wasm"} {
+		args = append(args, "--ro-bind-try", d+"/"+applicationPath("browser")+ext, "/browser"+ext)
 	}
 	args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",
 		"--user-data-dir=/tmp/profile", "--allow-file-access-from-files", "--enable-unsafe-webgpu",

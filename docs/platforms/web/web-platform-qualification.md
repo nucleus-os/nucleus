@@ -570,9 +570,9 @@ On Linux resolve the opt-in tasks by exact name. Inspect the first
 plan, then repeat the plan after building to verify reuse.
 
 ```sh
-collider plan web.swift-sdk web.javascriptkit web.emdawn web.runtime
-collider build web.swift-sdk web.javascriptkit web.emdawn web.runtime
-collider plan web.swift-sdk web.javascriptkit web.emdawn web.runtime
+collider plan web.app.notes web.runtime
+collider build web.app.notes web.runtime
+collider plan web.app.notes web.runtime
 ```
 
 The [SDK](../../../collider/internal/websdk/sdk.go) builds the full Swift
@@ -585,9 +585,33 @@ C headers, import declarations and JavaScriptKit runtime. Keep the
 WASI comparison independent. The [port](../../../collider/internal/webport/port.go)
 owns the Emdawn archive and device-loss patch.
 
+The [compiler](../../../collider/internal/webcompiler/compiler.go)
+stages the pinned host tools once. Mount the tree read-only in each
+browser compilation. Each link gets a private writable Emscripten
+sysroot and the same fixed sandbox paths. The recipes key the Node
+executable by digest and check the Field Notes fallback font against
+its pinned digest. Acquisition precedes offline compilation.
+
+| Product | Reuse boundary |
+| --- | --- |
+| [web.skia](../../../collider/internal/webskia/skia.go) | Graphite, SkParagraph, shaper and dependency archives with matching headers and Roboto. Include the libpng prebuilt configuration header. |
+| [web.frameworks](../../../collider/internal/webframework/tasks.go) | One ordered portable closure of Swift modules, objects and native bridges. A framework source edit rebuilds the closure. |
+| web.host | Swift application host and document module. No Skia or fixture inputs. |
+| [web.renderer](../../../collider/internal/webrender/render.go) | Shared drawing and text objects, Swift macro plugin and adapted importer headers. |
+| [web.app.<name>](../../../collider/internal/webapp/app.go) | One matched loader and Wasm pair for each of browser, showcase, land, orbit, pelagia and notes. Only the last three consume the application host. |
+
+The grouped build and `web-products` run `TestBrowserApplicationReuse`.
+Substitute a changed Pelagia source identity and require only its own
+application key to change. Change the host source identity and require
+the host and its three clients to change. Hold host bytes constant
+and require all clients to remain reusable. Compare the actual warm
+plan with the export run. The Linux replay reused all 15 products.
+The [trial](browser-graphite-trial.md#replay-on-linux) still supplies
+HTML, JavaScript entry points and fixture resources at serve time.
+
 An edit to the [browser runtime](../../../collider/internal/webruntime/runtime.go)
-requires a fresh runtime export and host tests. It must leave all three
-binary inputs reusable. A changed SDK tree must reach JavaScriptKit.
+requires a fresh runtime export and host tests. It must leave all
+binary products reusable. A changed SDK tree must reach JavaScriptKit.
 An unchanged tree after a recipe edit must leave JavaScriptKit reusable.
 Check these edges with `TestBrowserCrossBuildSelectionAndReuse` in the
 Collider catalog tests. The opt-in products require local Linux tools.
@@ -619,8 +643,8 @@ Pelagia and Field Notes on the hardware adapter.
 ## Browser application host
 
 Run the [grouped build and checks](browser-graphite-trial.md#replay-on-linux).
-The `web-host` stage compiles [NucleusWebHost](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift)
-once after `ui-app` using `web.javascriptkit`. Orbit, Pelagia and Field Notes link the
+The `web.host` task compiles [NucleusWebHost](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift)
+once after `web.frameworks` using `web.javascriptkit`. Orbit, Pelagia and Field Notes link the
 same object. Their assembly supplies the text backend and renderer.
 The [runtime](../../../platforms/web/Runtime/application.js) lends a
 launch binding for the synchronous install call. Each host retains its
@@ -690,7 +714,7 @@ Native compilation alone does not establish runtime parity.
 
 Follow the [browser recipe](browser-graphite-trial.md#replay-on-linux).
 Install Ubuntu's `fonts-dejavu-core` for the digest-checked fallback.
-The grouped suite includes `notes-paint`, `notes-link` and `probe-notes`.
+The grouped suite exports `web.app.notes` and runs both `probe-record-notes` and `probe-notes`.
 To serve the verified snapshot, run the following from `collider/` and
 open [Field Notes](http://localhost:8792/).
 

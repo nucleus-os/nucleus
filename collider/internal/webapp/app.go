@@ -1,0 +1,208 @@
+// Package webapp assembles the single-module browser fixtures. Each task
+// produces a matched loader and Wasm binary. Runtime JS is staged separately.
+package webapp
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
+	"github.com/nucleus-os/nucleus/collider/internal/webframework"
+	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
+	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webrender"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webskia"
+	"github.com/nucleus-os/nucleus/collider/internal/webtools"
+)
+
+const (
+	trial     = "platforms/web/trial/"
+	rendering = "platforms/web/Sources/WebRendering/"
+	raster    = "core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift"
+	fallback  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+	src       = "/repo/" + trial
+)
+
+var Names = []string{"browser", "showcase", "land", "orbit", "pelagia", "notes"}
+
+type application struct {
+	webframework.Modules
+	name string
+}
+
+func (a application) control() bool { return a.name == "browser" || a.name == "showcase" }
+func (a application) hosted() bool  { return !a.control() && a.name != "land" }
+
+func Task(m webframework.Modules, name string) task.Task {
+	a := application{m, name}
+	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webport.Name, webframework.Frameworks, webrender.Name}
+	if a.hosted() {
+		needs = append(needs, webframework.Host, webkitbindings.Name)
+	}
+	return task.Task{Name: "web.app." + name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			files := []string{raster, webrender.Bridge + "/include", webrender.Bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
+			fixtures := "module.modulemap draw.h backdrop.h show.h"
+			if a.control() {
+				files = append(files, "integration-tests/wasm-frame/main.swift")
+				fixtures += " Batch.swift Jobs.swift FrameStream.swift Renderer.swift draw.cpp FrameStream.hpp Allocation.cpp"
+				if name == "showcase" {
+					fixtures += " Showcase.swift Showcase.hpp landscape/Terrain.sksl"
+				}
+			} else {
+				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", webframework.Trace+"/include", m.Graph.Module("NucleusSecureMemoryC").Path+"/include", webrender.TextBridge+"/include")
+				fixtures += " UIHost.swift"
+				switch name {
+				case "land":
+					fixtures += " landscape Landscape.cpp Backdrop.hpp"
+				case "orbit":
+					fixtures += " Controls.swift StudioApp.swift"
+				case "pelagia":
+					fixtures += " Pelagia.swift StudioApp.swift Allocation.cpp"
+				case "notes":
+					app := m.Graph.Module("FieldNotes").Path
+					files = append(files, app+"/FieldNotes.swift", app+"/NotebookServices.swift")
+					fixtures += " NotebookProvider.swift WebImage.hpp WebImage.cpp Recording.cpp"
+					data, err := os.ReadFile(fallback)
+					if err != nil {
+						return identity.Inputs{}, err
+					}
+					if fmt.Sprintf("%x", sha256.Sum256(data)) != "9c3dac8639c6f7bf623fe78ef941a8cc47d5147d27a2427b55635ad48ce442b3" {
+						return identity.Inputs{}, fmt.Errorf("unexpected fonts-dejavu-core input")
+					}
+				default:
+					return identity.Inputs{}, fmt.Errorf("unknown browser fixture %q", name)
+				}
+			}
+			for _, path := range strings.Fields(fixtures) {
+				files = append(files, trial+path)
+			}
+			in, err := webframework.Inputs(ctx, env, needs, files)
+			in.Arguments = append(in.Arguments, a.objects()...)
+			return in, err
+		}, Run: a.build}
+}
+
+func (a application) build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+	w, err := webtools.Open(ctx, env, dir, "web.app."+a.name)
+	if err != nil {
+		return nil, err
+	}
+	mounts := map[string]string{webcompiler.Name: webcompiler.Mount, websdk.Name: "/sdk", webskia.Name: "/skia", webport.Name: "/port", webframework.Frameworks: "/frameworks", webrender.Name: "/render"}
+	if a.hosted() {
+		mounts[webframework.Host] = "/host"
+		mounts[webkitbindings.Name] = "/kit"
+	}
+	for dep, path := range mounts {
+		if err = w.Mount(dep, path); err != nil {
+			return nil, err
+		}
+	}
+	sdk, err := env.Tree(ctx, websdk.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err = webrender.HeaderView(dir, sdk); err != nil {
+		return nil, err
+	}
+	if err = a.compile(ctx, env, w); err != nil {
+		return nil, err
+	}
+	if err = os.Mkdir(dir+"/out", 0755); err != nil {
+		return nil, err
+	}
+	if err = w.Run(task.Link, "/work", webrender.Em, a.link()...); err != nil {
+		return nil, err
+	}
+	tree := dir + "/application.tar"
+	return map[string]string{"tree": tree}, archive.Write(dir+"/out", tree)
+}
+
+func Landscape(source, out string) ([]string, error) {
+	files, err := filepath.Glob(source + "/landscape/*.swift")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(source + "/landscape/Terrain.sksl")
+	if err != nil {
+		return nil, err
+	}
+	generated := out + "/TerrainSource.swift"
+	return append(files, generated), os.WriteFile(generated, []byte("let terrainSource = "+strconv.Quote(string(data))+"\n"), 0644)
+}
+
+func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace) error {
+	run := func(args []string) error { return w.Run(task.Compile, "/work", webframework.Compiler, args...) }
+	flags := webrender.SwiftFlags("/render")
+	mapping := "/render/include/UI.modulemap"
+	if a.control() {
+		frame := append(webframework.Flags("/sdk"), "-I", "/frameworks", "-module-name", "Frame", "-I", src, "-D", "LINK_GRAPHITE", "/repo/integration-tests/wasm-frame/main.swift", src+"Batch.swift", src+"Jobs.swift", src+"FrameStream.swift", "-o", "Frame.o")
+		if err := run(frame); err != nil {
+			return err
+		}
+		mapping = "/render/include/NucleusSkiaGraphiteBridge.modulemap"
+		flags = append(flags, src+"Renderer.swift")
+		if a.name == "showcase" {
+			flags = append(flags, "-I", src, src+"Showcase.swift")
+		}
+	} else {
+		if a.hosted() {
+			flags = append(flags, webframework.KitImports()...)
+			flags = append(flags, "-I", "/host")
+		}
+		flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+		flags = append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
+		if a.name == "notes" {
+			// Compile the unchanged client in its own package.
+			client := slices.Clone(flags)
+			client[slices.Index(client, "-package-name")+1] = "FieldNotes"
+			app := "/repo/" + a.Graph.Module("FieldNotes").Path
+			if err := run(append(client, "-module-name", "FieldNotes", app+"/FieldNotes.swift", app+"/NotebookServices.swift", src+"NotebookProvider.swift", "-o", "FieldNotes.o")); err != nil {
+				return err
+			}
+			render, err := env.Tree(ctx, webrender.Name)
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(render + "/include/UI.modulemap")
+			if err != nil {
+				return err
+			}
+			// Give the Swift importer a single owner for the C++ types.
+			mod := strings.NewReplacer("header \"Nucleus", "header \"/render/include/Nucleus", "header \"../", "header \"/render/", "    export *", "    header \""+src+"WebImage.hpp\"\n    export *").Replace(string(data))
+			if err = os.WriteFile(w.Dir+"/Notes.modulemap", []byte(mod), 0644); err != nil {
+				return err
+			}
+			mapping = "/work/Notes.modulemap"
+			flags = append(flags, "-D", "WEB_APPLICATION", "-Xcc", "-I/render/include")
+		} else if a.name == "land" {
+			files, err := Landscape(w.Root+"/"+trial, w.Dir)
+			if err != nil {
+				return err
+			}
+			flags = append(flags, "-D", "LANDSCAPE")
+			for _, file := range files {
+				flags = append(flags, strings.NewReplacer(w.Dir, "/work", w.Root, "/repo").Replace(file))
+			}
+		} else {
+			view := "Controls.swift"
+			if a.name == "pelagia" {
+				view = "Pelagia.swift"
+			}
+			flags = append(flags, src+view, src+"StudioApp.swift")
+		}
+		flags = append(flags, "-I", src, "/repo/"+rendering+"RetainedPaint.swift", src+"UIHost.swift")
+	}
+	return run(append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+raster, "-o", "Paint.o"))
+}
