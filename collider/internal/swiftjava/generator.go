@@ -1,5 +1,5 @@
 // Package swiftjava builds Linux tools used to generate JNI bindings.
-// It depends on the Linux Swift toolchain and pinned packages alone.
+// Its tools link the host C and C++ runtimes even with static Swift.
 package swiftjava
 
 import (
@@ -22,7 +22,8 @@ const pins = "platforms/android/Package.resolved"
 
 func Generator(name string) task.Task {
 	return task.Task{
-		Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/swiftjava", Tools: []string{"swift"}, Outputs: []string{"tree"},
+		Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/swiftjava",
+		Tools: []string{"swift", "libc6-dev", "libstdc++-15-dev"}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files, err := identity.GitSources(ctx, env.Workspace, append([]string{pins}, javapackage.LocalPackages...))
 			return identity.Inputs{Sources: files}, err
@@ -43,10 +44,16 @@ func Generator(name string) task.Task {
 			if err := os.Mkdir(stage, 0755); err != nil {
 				return nil, err
 			}
+			// GCC startup objects record the host's patch release in .comment.
+			var strip []task.Action
 			for _, tool := range []string{"swift-java", "SwiftJavaMacros"} {
-				if err := swiftpmstage.CopyFile(filepath.Join(products, tool), filepath.Join(stage, tool), 0755); err != nil {
-					return nil, err
-				}
+				strip = append(strip, task.Action{Name: name + ".strip." + tool, Command: process.Command{
+					Path: filepath.Join(linux.Bin, "llvm-objcopy"), Dir: products, Isolated: true,
+					Args: []string{"--remove-section=.comment", tool, filepath.Join(stage, tool)},
+				}})
+			}
+			if err := env.Execute(ctx, strip); err != nil {
+				return nil, err
 			}
 			const bundle = "swift-binding-generator-core_SwiftExtract.bundle"
 			if err := os.CopyFS(filepath.Join(stage, bundle), os.DirFS(filepath.Join(products, bundle))); err != nil {
@@ -143,7 +150,9 @@ func build(ctx context.Context, env *task.Env, name, directory, swift, usr strin
 	build = append(build, "--disable-automatic-resolution", "-c", "release")
 	// These executables run only during the build. Avoid optimizing SwiftSyntax
 	// and keep the checkout and toolchain paths out of the transported tools.
+	// Select BFD explicitly because Swift otherwise uses gold when installed.
 	build = append(build, "--static-swift-stdlib", "-debug-info-format", "none", "-Xlinker", "-s", "-Xlinker", "--build-id=none", "-Xswiftc", "-Onone", "-Xswiftc", "-disable-cmo",
+		"-Xswiftc", "-use-ld=bfd",
 		"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen")
 	for _, mapping := range []string{env.Workspace + "=.", usr + "=/swift/usr"} {
 		build = append(build, "-Xswiftc", "-file-prefix-map", "-Xswiftc", mapping, "-Xcc", "-ffile-prefix-map="+mapping)

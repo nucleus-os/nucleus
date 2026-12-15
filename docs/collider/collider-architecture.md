@@ -380,6 +380,8 @@ builds the pinned Swift Java tools separately from the Android SDK,
 framework recipes and JNI sources. Resolve packages on the host, then
 compile offline at a fixed mount path for reproducible Swift file literals.
 Use unoptimized, stripped tools with the Swift runtime linked statically.
+Link with GNU BFD and include the host C and C++ development packages
+in the generator key. A different host ABI requires its own executables.
 Keep the command, macro and SwiftExtract bundle together. The
 [`android.bindings`](../../collider/internal/androidjni/bindings.go) task
 reads that product by digest. The generator extracts JNI thunks and
