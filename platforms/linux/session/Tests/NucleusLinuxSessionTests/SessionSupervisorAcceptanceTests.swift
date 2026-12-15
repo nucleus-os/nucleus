@@ -1158,6 +1158,21 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(!FileManager.default.fileExists(atPath: runtime.path))
     }
 
+    @Test func aFailedPortalMountLeavesNoRuntimeDirectory() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        try #require(fixture.waitForFile("shell-ready"))
+        let runtime = fixture.path("nucleus-\(fixture.sessionID)")
+        try FileManager.default.createDirectory(
+            at: runtime.appendingPathComponent("doc"), withIntermediateDirectories: false)
+        _ = kill(process.processIdentifier, SIGTERM)
+        try #require(waitForExit(process, iterations: 1_000))
+        #expect(process.terminationStatus == 128 + SIGTERM)
+        #expect(!FileManager.default.fileExists(atPath: runtime.path))
+    }
+
     @Test func supervisorSignalRetiresBothProcessGroups() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }

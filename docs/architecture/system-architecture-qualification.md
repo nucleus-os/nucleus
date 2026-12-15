@@ -1013,3 +1013,15 @@ a minimum of 66. Both passed with unchanged thresholds alongside the
 selection, application and recovery cases in the 11-test run
 `20261215T034130.147Z-3171776554`. It reused the session prefix
 `4c731177a5d8` while rebuilding the shell prefix `a7a938a5a862`.
+
+A full rerun exposed a shutdown stall after a denied document portal
+mount. The compositor released DRM before the supervisor stalled while
+an empty `doc` directory remained. The session now removes an empty
+directory directly and attempts unmount only on `EBUSY`. Run
+`20261215T034915.073Z-45172411` passed 31 supervisor and readiness
+tests. Three Ghostty sessions in `20261215T035032.671Z-2419546587`
+encountered the same mount denial and exited cleanly. Run
+`20261215T035052.421Z-1949707004` passed all 61 applicable virtual
+seat tests, including both timing cases. Ten physical tests and the
+Windows Graphite case were excluded. The session prefix changed to
+`95d862a7dbc6` and the shell prefix stayed at `a7a938a5a862`.

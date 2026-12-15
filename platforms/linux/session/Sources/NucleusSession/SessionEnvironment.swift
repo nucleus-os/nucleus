@@ -222,14 +222,23 @@ package struct SessionEnvironment {
     /// exits, so detach it and retry briefly.
     package func removeRuntimeDirectory() {
         guard ownsRuntimeDirectory else { return }
+        let documents = runtimeDirectory + "/doc"
         for _ in 0..<10 {
-            if kind(of: runtimeDirectory + "/doc") == .directory {
+            // A failed portal mount leaves an ordinary empty directory.
+            // rmdir removes it without starting a helper or following a
+            // symlink. Linux reports EBUSY for a mounted filesystem.
+            if unsafe rmdir(documents) != 0, errno == EBUSY {
                 let unmount = Process()
                 unmount.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                unmount.arguments = ["fusermount3", "-u", "--", runtimeDirectory + "/doc"]
+                unmount.arguments = ["fusermount3", "-u", "--", documents]
                 unmount.standardOutput = FileHandle.nullDevice
                 unmount.standardError = FileHandle.nullDevice
                 if (try? unmount.run()) != nil { unmount.waitUntilExit() }
+                // Never recursively delete through a still-mounted portal.
+                if unsafe rmdir(documents) != 0, errno == EBUSY {
+                    usleep(50_000)
+                    continue
+                }
             }
             try? FileManager.default.removeItem(atPath: runtimeDirectory)
             if kind(of: runtimeDirectory) == .missing { return }
