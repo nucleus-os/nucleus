@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -34,7 +35,7 @@ func Project(name, host string) task.Task {
 		Tools:   []string{role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			// Gradle compiles SwiftKitCore Java sources directly from the checkout.
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{project, swiftJava})
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{project, javapackage.Source})
 			if err != nil {
 				return identity.Inputs{}, err
 			}

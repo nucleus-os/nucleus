@@ -1,4 +1,4 @@
-package android
+package swiftpmstage
 
 import (
 	"errors"
@@ -35,7 +35,7 @@ func TestInstallPackageKeepsOnlyUnchangedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := installPackage(next, previous); err != nil {
+	if err := Install(next, previous); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := os.Stat(kept); err != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {

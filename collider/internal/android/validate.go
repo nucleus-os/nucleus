@@ -4,10 +4,6 @@ import (
 	"debug/elf"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -84,37 +80,4 @@ func validate(library string, contract []byte) error {
 		return fmt.Errorf("the Android host library %s:\n  %s", library, strings.Join(failures, "\n  "))
 	}
 	return nil
-}
-
-func copyFile(from, to string) error {
-	if err := os.MkdirAll(filepath.Dir(to), 0755); err != nil {
-		return err
-	}
-	input, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	output, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(output, input)
-	return errors.Join(err, output.Close())
-}
-
-func copyTree(from, to string) error {
-	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("%s is not a regular file", path)
-		}
-		relative, err := filepath.Rel(from, path)
-		if err != nil {
-			return err
-		}
-		return copyFile(path, filepath.Join(to, relative))
-	})
 }

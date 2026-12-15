@@ -23,7 +23,7 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
-		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing"}, true},
+		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
 		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
 		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},
 		{"collider/internal/applesdk/apple.go",
@@ -145,8 +145,9 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"core/swift/Sources/SkiaGraphite/cxx/DrawingPriv.hpp",
 			[]string{"test.RendererTests" + linux, android, "sdk.skia-bundle.linux", "sdk.skia-framework.macos"},
 			[]string{"framework.RenderModel.release" + linux, "skia.prebuilt.linux-x86_64"}, false},
-		{"platforms/android/swift-jni/AndroidHost.swift", []string{"android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64", "runtime" + linux}, false},
-		{"platforms/android/Package.resolved", []string{"android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64"}, false},
+		{"collider/internal/android/host.go", []string{android, "android.project"}, []string{"android.generator", "android.bindings"}, true},
+		{"platforms/android/swift-jni/AndroidHost.swift", []string{"android.bindings", android, "android.project"}, []string{"android.generator", "skia.prebuilt.android-arm64", "runtime" + linux}, false},
+		{"platforms/android/Package.resolved", []string{"android.generator", "android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64"}, false},
 		{"platforms/android/swift-presentation/AndroidRenderEngine.swift", []string{android, "android.project"}, []string{"android.bindings", "runtime" + linux, "test.RendererVulkanTests" + linux}, false},
 		{"bindings/vulkan/Tools/VulkanGen/Parser.swift", []string{"vulkan.generate"}, []string{android, "test.VulkanTests" + linux, "test.apple-gpu.GPUMetalTests" + mac, "test.apple-gpu.GPUViewportTests" + mac}, false},
 		{"bindings/vulkan/Sources/VulkanC/vulkan/vulkan_core.h", []string{"vulkan.generate", android, "test.VulkanTests" + linux}, []string{"test.apple-gpu.GPUMetalTests" + mac, "test.apple-gpu.GPUViewportTests" + mac}, true},

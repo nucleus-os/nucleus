@@ -1,0 +1,98 @@
+package androidjni
+
+import (
+	"context"
+	"path/filepath"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+const (
+	Module    = "AndroidJNI"
+	Triple    = "aarch64-unknown-linux-android" + skia.AndroidAPI
+	swiftJava = javapackage.Source
+	jniCore   = javapackage.Core
+)
+
+// Bindings keeps the Linux generator and its SwiftSyntax dependencies out of
+// the application's build. Only destination modules, generated sources and
+// the Android runtime cross the product boundary.
+func Bindings(source, name, generator string) task.Task {
+	return task.Task{
+		Name: name, Needs: []string{generator}, Role: role.Linux, Recipe: recipe,
+		Outputs: []string{"tree"}, Tools: []string{"swift", role.AndroidNDKTool},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sdk, err := ReadSwiftSDK(env.Workspace)
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			tools, err := env.Digest(generator, "tree")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			sources, err := identity.GitSources(ctx, env.Workspace, append([]string{source}, javapackage.LocalPackages...))
+			return identity.Inputs{Consumed: map[string]string{"generator": tools}, Sources: sources, Arguments: []string{Triple, sdk.Archive.SHA256, Module}}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			if err := javapackage.CheckLocalPackages(ctx, env.Workspace); err != nil {
+				return nil, err
+			}
+			chain, err := OpenToolchain(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			defer chain.Installed.Release()
+			products, err := env.Tree(ctx, generator)
+			if err != nil {
+				return nil, err
+			}
+			stage := filepath.Join(directory, "stage")
+			if err := chain.extract(ctx, env, name, source, directory, products, stage); err != nil {
+				return nil, err
+			}
+			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, jniCore, "Sources", "CSwiftJavaJNI", "include"), filepath.Join(stage, "modules", "CSwiftJavaJNI")); err != nil {
+				return nil, err
+			}
+			if err := chain.buildRuntime(ctx, env, name, directory, stage, filepath.Join(products, "SwiftJavaMacros")); err != nil {
+				return nil, err
+			}
+			output := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(stage, output)
+		},
+	}
+}
+
+func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source, directory, products, stage string) error {
+	input := filepath.Join(directory, "jni")
+	files, err := identity.GitSources(ctx, env.Workspace, []string{source})
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		relative, err := filepath.Rel(source, file.Path)
+		if err != nil {
+			return err
+		}
+		if err := swiftpmstage.CopyFile(filepath.Join(env.Workspace, file.Path), filepath.Join(input, relative), 0644); err != nil {
+			return err
+		}
+	}
+	args := []string{"jextract", "--config", filepath.Join(input, "swift-java.config"), "--swift-module", Module,
+		"--input-swift", input, "--output-java", filepath.Join(stage, "java"), "--output-swift", filepath.Join(stage, "swift"), "--write-empty-files"}
+	for _, module := range []string{"SwiftJava", "SwiftJavaRuntimeSupport"} {
+		path := filepath.Join(env.Workspace, swiftJava, "Sources", module)
+		args = append(args, "--depends-on", module+"="+filepath.Join(path, "swift-java.config")+","+path)
+	}
+	return env.Execute(ctx, []task.Action{{
+		Name: name + ".extract", Command: process.Command{
+			Path: filepath.Join(products, "swift-java"), Dir: env.Workspace, Env: chain.Variables, Args: args, Isolated: true,
+		},
+	}})
+}

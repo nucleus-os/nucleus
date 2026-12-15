@@ -1172,12 +1172,17 @@ Use matched trials for rare stalls or a decision about a small regression.
 For a fresh runner, build `android.project` with a verified Android
 Skia prebuilt. Compare the keys and run records after editing
 `AndroidRenderEngine.swift`. The host and project must rebuild while
-`android.bindings` stays reusable. A JNI source or pin edit must reach
-the bindings. Compare the output digest before attributing a downstream
+`android.bindings` and `android.generator` stay reusable. A JNI edit must
+reach bindings without rebuilding the generator. Swift Java pin changes
+reach the generator. Verify that host and framework recipe changes leave
+both JNI tasks reusable. Compare the output digest before attributing a downstream
 rebuild to a key change. Reproduce the chain with
-`collider build android.bindings android.host android.project --reproduce --await 1m`.
+`collider build android.generator android.bindings android.host android.project --reproduce --await 1m`.
 Check that the bindings archive contains no Linux executables or local
 paths, and that Gradle packages the runtime and generated wrappers.
+Check the generator archive in another checkout for identical bytes and
+exercise the extracted command, its SwiftExtract resource bundle and its
+macro by building the bindings there.
 
 The [19m59s run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
 spent 14m29s building the combined Swift package and 1m35s verifying

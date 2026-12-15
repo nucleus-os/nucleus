@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/android"
+	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
@@ -22,7 +22,7 @@ import (
 
 // TracyBridge reads the checkout's Tracy headers and implementation.
 // Android also resolves its local Swift packages from the checkout.
-var buildSubmodules = append([]string{tracy.Gitlink}, android.LocalPackages...)
+var buildSubmodules = append([]string{tracy.Gitlink}, javapackage.LocalPackages...)
 
 // Initialize only missing submodules. A checked-out submodule may carry
 // local work or point to a different revision.

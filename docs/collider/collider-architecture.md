@@ -375,8 +375,14 @@ and run Swift's semantic diagnostics. The release assembly depends on
 both successful checks. A baseline edit leaves the other slice and both
 interface reports reusable.
 
-On Linux, `android.bindings` resolves the pinned swift-java generator and
-builds it offline with SwiftPM. The generator extracts JNI thunks and
+On Linux, [`android.generator`](../../collider/internal/swiftjava/generator.go)
+builds the pinned Swift Java tools separately from the Android SDK,
+framework recipes and JNI sources. Resolve packages on the host, then
+compile offline at a fixed mount path for reproducible Swift file literals.
+Use unoptimized, stripped tools with the Swift runtime linked statically.
+Keep the command, macro and SwiftExtract bundle together. The
+[`android.bindings`](../../collider/internal/androidjni/bindings.go) task
+reads that product by digest. The generator extracts JNI thunks and
 Java wrappers from the declared JNI inputs. Collider reuses its macro
 executable to cross-compile the SwiftJava modules and runtime with the
 Android Swift SDK. Only Android artifacts and generated sources enter

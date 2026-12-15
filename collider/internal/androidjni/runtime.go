@@ -1,4 +1,4 @@
-package android
+package androidjni
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -24,9 +25,9 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 	if err := os.MkdirAll(modules, 0755); err != nil {
 		return err
 	}
-	swiftc := filepath.Join(c.usr, "bin", "swiftc")
-	swiftResources := filepath.Join(c.sdkRoot, "swift-resources", "usr", "lib", "swift_static-aarch64")
-	targetFlags := []string{"-target", triple, "-sdk", filepath.Join(c.sdkRoot, "ndk-sysroot"),
+	swiftc := filepath.Join(c.Usr, "bin", "swiftc")
+	swiftResources := filepath.Join(c.SDKRoot, "swift-resources", "usr", "lib", "swift_static-aarch64")
+	targetFlags := []string{"-target", Triple, "-sdk", filepath.Join(c.SDKRoot, "ndk-sysroot"),
 		"-resource-dir", swiftResources, "-static-stdlib"}
 	compile := append(slices.Clone(targetFlags), "-O", "-g", "-wmo", "-parse-as-library", "-DSWIFT_PACKAGE", "-disable-cmo",
 		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
@@ -70,30 +71,30 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 			return err
 		}
 		action := name + "." + module
-		actions = append(actions, task.Action{Name: action, After: after, Class: task.Compile, Command: process.Command{Path: swiftc, Dir: env.Workspace, Env: c.variables, Args: args, Isolated: true}})
+		actions = append(actions, task.Action{Name: action, After: after, Class: task.Compile, Command: process.Command{Path: swiftc, Dir: env.Workspace, Env: c.Variables, Args: args, Isolated: true}})
 		after = []string{action}
 	}
 	// Link with the NDK's compiler runtime and linker, matching the
 	// Android Swift SDK package build even on hosts with another Clang.
-	llvm := filepath.Join(c.ndk, "toolchains", "llvm", "prebuilt", "linux-x86_64")
+	llvm := filepath.Join(c.NDK, "toolchains", "llvm", "prebuilt", "linux-x86_64")
 	resources, err := filepath.Glob(filepath.Join(llvm, "lib", "clang", "*"))
 	if err != nil || len(resources) != 1 {
 		return fmt.Errorf("expected one Clang resource directory under %s/lib/clang, found %v", llvm, resources)
 	}
-	link := []string{"-target", triple, "-emit-library", "-static-stdlib",
+	link := []string{"-target", Triple, "-emit-library", "-static-stdlib",
 		"-sysroot", filepath.Join(llvm, "sysroot"), "-resource-dir", swiftResources,
 		"-Xclang-linker", "-resource-dir", "-Xclang-linker", resources[0],
 		"-use-ld=lld", "-ld-path=" + filepath.Join(llvm, "bin", "ld.lld"),
 		"-Xlinker", "--gc-sections", "-Xlinker", "-rpath", "-Xlinker", "$ORIGIN",
 		"-Xlinker", "-z", "-Xlinker", "max-page-size=16384", "-Xlinker", "-soname", "-Xlinker", "libSwiftJava.so",
 		"-o", filepath.Join(stage, "libSwiftJava.so")}
-	actions = append(actions, task.Action{Name: name + ".runtime", After: after, Command: process.Command{Path: swiftc, Dir: env.Workspace, Env: c.variables, Args: append(link, objects...), Isolated: true}})
+	actions = append(actions, task.Action{Name: name + ".runtime", After: after, Command: process.Command{Path: swiftc, Dir: env.Workspace, Env: c.Variables, Args: append(link, objects...), Isolated: true}})
 	if err := env.Execute(ctx, actions); err != nil {
 		return err
 	}
 	for _, module := range names {
 		file := module + ".swiftmodule"
-		if err := copyFile(filepath.Join(modules, file), filepath.Join(stage, "modules", file)); err != nil {
+		if err := swiftpmstage.CopyFile(filepath.Join(modules, file), filepath.Join(stage, "modules", file), 0644); err != nil {
 			return err
 		}
 	}

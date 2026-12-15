@@ -1,9 +1,8 @@
+// Package android assembles the Android host and its Gradle project.
 package android
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,14 +10,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -27,23 +27,15 @@ const (
 	// from.
 	product = "nucleus-android"
 	target  = "AndroidDeployment"
-	// pins are the resolved versions of the packages swift-java depends
-	// on, which the bindings generator resolves before its offline build.
-	pins = "platforms/android/Package.resolved"
 	// kotlinContract declares the JNI functions the library exports.
 	kotlinContract = "platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/NucleusNative.kt"
 	// triple is the Swift SDK target for the oldest API level Nucleus runs on.
-	triple = "aarch64-unknown-linux-android" + skia.AndroidAPI
+	triple = androidjni.Triple
+	recipe = identity.Module + "/internal/android"
 	// minimumThunks is the fewest swift-java AndroidHost thunks a complete
 	// JNI extraction exports.
 	minimumThunks = 20
 )
-
-// LocalPackages are the submodule checkouts the Android package depends on
-// by path, directly or through one another: swift-java and the JNI core it
-// names as ../swift-java-jni-core. Resolving the package reads them, so the
-// bindings task keys their commits and needs them checked out.
-var LocalPackages = []string{swiftJava, jniCore}
 
 // Host cross-compiles the Android host library with the Android Swift SDK
 // against Skia's Android prebuilt, and requires it to export the Kotlin
@@ -62,7 +54,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 		Outputs: []string{"tree", "imports"},
 		Tools:   []string{"swift", role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sdk, err := readSwiftSDK(env.Workspace)
+			sdk, err := androidjni.ReadSwiftSDK(env.Workspace)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -93,12 +85,12 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			chain, err := openToolchain(ctx, env)
+			chain, err := androidjni.OpenToolchain(ctx, env)
 			if err != nil {
 				return nil, err
 			}
-			defer chain.installed.Release()
-			swift, variables := chain.swift, chain.variables
+			defer chain.Installed.Release()
+			swift, variables := chain.Swift, chain.Variables
 			skiaTree, err := env.Tree(ctx, prebuilt)
 			if err != nil {
 				return nil, err
@@ -112,15 +104,15 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			}
 			common := []string{
 				"--package-path", staged, "--scratch-path", scratch, "-c", "release",
-				"--swift-sdks-path", chain.installed.Path, "--swift-sdk", triple,
+				"--swift-sdks-path", chain.Installed.Path, "--swift-sdk", triple,
 			}
-			interop := filepath.Join(chain.sdkRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
+			interop := filepath.Join(chain.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib")
-			build = append(build, chain.flags...)
+			build = append(build, chain.Flags...)
 			build = append(build, skiainclude.Flags(skiaTree)...)
 			build = append(build,
-				"-Xcc", "-I"+filepath.Join(chain.usr, "include"),
-				"-Xcxx", "-I"+filepath.Join(chain.usr, "include"),
+				"-Xcc", "-I"+filepath.Join(chain.Usr, "include"),
+				"-Xcxx", "-I"+filepath.Join(chain.Usr, "include"),
 				"-Xlinker", "-L"+filepath.Join(skiaTree, "lib"),
 				"-Xlinker", "-L"+interop,
 			)
@@ -142,7 +134,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			products := strings.TrimSpace(string(binary))
 			imports, err := checkImports(ctx, env, graph, androidBuild{
 				scratch: scratch, staged: staged, products: products, directory: directory, bindings: bindingTree,
-				sdk: chain.sdkRoot, variables: variables,
+				sdk: chain.SDKRoot, variables: variables,
 				compiler: filepath.Join(filepath.Dir(swift), "swiftc"),
 			})
 			if err != nil {
@@ -158,17 +150,17 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			}
 			stage := filepath.Join(directory, "stage")
 			abi := filepath.Join(stage, "lib", "arm64-v8a")
-			runtime := filepath.Join(chain.ndk, "toolchains", "llvm", "prebuilt", "linux-x86_64", "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so")
+			runtime := filepath.Join(chain.NDK, "toolchains", "llvm", "prebuilt", "linux-x86_64", "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so")
 			for from, to := range map[string]string{
 				library: filepath.Join(abi, "lib"+product+".so"),
 				filepath.Join(bindingTree, "libSwiftJava.so"): filepath.Join(abi, "libSwiftJava.so"),
 				runtime: filepath.Join(abi, "libc++_shared.so"),
 			} {
-				if err := copyFile(from, to); err != nil {
+				if err := swiftpmstage.CopyFile(from, to, 0644); err != nil {
 					return nil, err
 				}
 			}
-			if err := copyTree(filepath.Join(bindingTree, "java"), filepath.Join(stage, "java")); err != nil {
+			if err := swiftpmstage.CopyTree(filepath.Join(bindingTree, "java"), filepath.Join(stage, "java")); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "tree.tar")
@@ -215,94 +207,8 @@ func (pkg hostPackage) stage(bindings, path string) error {
 	if err := pkg.sources.Stage(next, []byte(pkg.manifest)); err != nil {
 		return err
 	}
-	if err := copyTree(filepath.Join(bindings, "swift"), filepath.Join(next, "Sources", jniModule, "Generated")); err != nil {
+	if err := swiftpmstage.CopyTree(filepath.Join(bindings, "swift"), filepath.Join(next, "Sources", androidjni.Module, "Generated")); err != nil {
 		return err
 	}
-	return installPackage(next, path)
-}
-
-// Keep an unchanged file and its modification time. Replacing every file
-// makes Swift Build recompile the entire destination on a one-file edit.
-// Walk only matching directories. Never follow links in a previous stage.
-func installPackage(next, path string) error {
-	old, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return os.Rename(next, path)
-	}
-	if err != nil {
-		return err
-	}
-	fresh, err := os.Lstat(next)
-	if err != nil {
-		return err
-	}
-	if old.IsDir() && fresh.IsDir() {
-		previous, err := os.ReadDir(path)
-		if err != nil {
-			return err
-		}
-		entries, err := os.ReadDir(next)
-		if err != nil {
-			return err
-		}
-		keep := make(map[string]bool, len(entries))
-		for _, entry := range entries {
-			name := entry.Name()
-			keep[name] = true
-			if err := installPackage(filepath.Join(next, name), filepath.Join(path, name)); err != nil {
-				return err
-			}
-		}
-		for _, entry := range previous {
-			if !keep[entry.Name()] {
-				if err := os.RemoveAll(filepath.Join(path, entry.Name())); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	if old.Mode().IsRegular() && old.Mode() == fresh.Mode() && old.Size() == fresh.Size() {
-		a, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(next)
-		if err != nil {
-			return err
-		}
-		if bytes.Equal(a, b) {
-			return nil
-		}
-	}
-	if old.IsDir() || fresh.IsDir() {
-		if err := os.RemoveAll(path); err != nil {
-			return err
-		}
-	}
-	return os.Rename(next, path)
-}
-
-// checkLocalPackages requires each local package's submodule to be checked
-// out at the commit the superproject records.
-func checkLocalPackages(ctx context.Context, workspace string) error {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", workspace, "submodule", "status", "--"}, LocalPackages...)...)
-	output, err := command.Output()
-	if err != nil {
-		return fmt.Errorf("read the Android package's submodules: %w", err)
-	}
-	var stale []string
-	for _, line := range strings.Split(strings.TrimRight(string(output), "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		if fields := strings.Fields(line[1:]); line[0] != ' ' && len(fields) >= 2 {
-			stale = append(stale, fields[1])
-		}
-	}
-	if len(stale) > 0 {
-		return fmt.Errorf("the Android package's local packages are not checked out at their recorded commits: %s\nrun: git submodule update --init -- %s",
-			strings.Join(stale, ", "), strings.Join(LocalPackages, " "))
-	}
-	return nil
+	return swiftpmstage.Install(next, path)
 }

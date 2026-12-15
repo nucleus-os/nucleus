@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
+	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
@@ -26,6 +27,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftjava"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
@@ -138,7 +140,8 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
 		docc.Site("sdk.docs", "sdk.documentation-sources"),
 		androidPrebuilt,
-		android.Bindings(graph, "android.bindings"),
+		swiftjava.Generator("android.generator"),
+		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator"),
 		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
@@ -295,7 +298,7 @@ func comparisonPackage(m framework.Module) string {
 // Group the standalone toolchains and the Wayland fixtures. Runtime
 // assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
-	"skia.prebuilt.android-arm64": "android", "android.bindings": "android", "android.host": "android", "android.project": "android",
+	"skia.prebuilt.android-arm64": "android", "android.generator": "android", "android.bindings": "android", "android.host": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",
