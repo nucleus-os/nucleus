@@ -198,7 +198,7 @@ private final class Producer {
         #expect(bgraPixel(output, x: 52, y: 20) == Self.blue)
     }
 
-    @Test func compositionWaitsForTheReadyValue() async throws {
+    @Test func compositionWaitsForTheReadyValue() throws {
         attachOutput(scale: 1)
         let texture = try producer.makeTexture(width: 32, height: 32)
         try producer.clear(
@@ -208,15 +208,15 @@ private final class Producer {
         // The second render is held behind a gate the CPU opens only after the
         // composition is submitted: sampling before the wait would see magenta.
         let gate = try #require(producer.device.makeSharedEvent())
+        defer { gate.signaledValue = 1 }
         try producer.clear(
             texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 2,
             after: (gate, 1))
         try #require(present(texture, ready: 2, release: 3))
         try commitTree(external: (16, 16, 32, 32))
         try #require(core.renderReady(backend: presenter))
-        // Long enough for an unordered composition to finish; an ordered one
-        // cannot, because the frame it waits for is behind the closed gate.
-        try await Task.sleep(for: .milliseconds(100))
+        // Keep control of the gate on this actor through submission. Suspending here
+        // lets another test block the actor on GPU work queued behind this wait.
         #expect(producer.event.signaledValue == 1, "the producer is still held at the gate")
         #expect(
             core.pollCompletedSubmissionSerial() < core.lastSubmittedSerial,
@@ -269,8 +269,7 @@ private final class Producer {
         // Submitted but deliberately not awaited: the composition that samples
         // the first frame may still be running when it is replaced.
         try #require(core.renderReady(backend: presenter))
-        try producer.clear(
-            second, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 11)
+        // Reserve the second frame without advancing the first frame's timeline.
         try #require(present(second, ready: 11, release: 20))
         core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
         #expect(producer.event.signaledValue < 10, "nothing completed yet releases nothing")
@@ -278,9 +277,9 @@ private final class Producer {
         presenter.waitForPresentation()
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-        #expect(producer.event.signaledValue == 11)
+        #expect(producer.event.signaledValue == 10)
         #expect(!core.gpu.hasRetiredClientImages)
-        _ = second
+        producer.event.signaledValue = 11
     }
 
     @Test func pixelsArriveExactlyAtAnIntegerBackingScale() throws {

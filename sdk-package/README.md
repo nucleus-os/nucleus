@@ -16,7 +16,8 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 Products:
 
 - `Nucleus`: NucleusUI and the app model.
-- `NucleusEngine`: the real-time 3D engine's math, GPU, and shader layers.
+- `NucleusGPU` provides math, device interfaces, profiling and Metal 4.
+  Supply your own shader library or Metal source when creating a device.
 - `NucleusFoundation`: shared low-level utilities.
 
 Every target that imports a product needs `.interoperabilityMode(.Cxx)`, and the package needs

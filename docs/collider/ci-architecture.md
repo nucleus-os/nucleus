@@ -15,8 +15,9 @@ the store, and execution.
 - **macOS arm64** runs on the standard `xcode-27` runner with the Xcode
   `collider/roles.json` declares: the macOS core tests, the XCFramework, the
   SDK's macOS slice, and its documentation. Suites that need an Apple GPU
-  family form the `apple-gpu` lane, which hosted runners lack; it runs by hand
-  on a developer's Mac.
+  family run on a developer's Mac with `collider test 'apple-gpu.*'`.
+  Separate lanes cover the GPU device, renderer and viewport exchange.
+  Hosted runners check device unavailability when Metal 4 is absent.
 - **Linux x86_64** runs on the standard `ubuntu-26.04` runner with swift.org's
   pinned Swift, the declared Ubuntu packages, and the image's Android NDK:
   every Linux and Android task, offline in a bubblewrap sandbox. The

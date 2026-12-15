@@ -126,7 +126,9 @@ describes the target hierarchy.
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
 | `platforms/linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
 | `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
-| `engine/` | Math, GPU abstractions, Metal, profiling and shaders |
+| `frameworks/gpu/` | GPU contracts, math and profiling |
+| `backends/metal/` | Metal 4 implementation of the GPU contracts |
+| `products/Sources/NucleusGPU/` | Standalone facade for GPU consumers |
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
 
 Collider links no Nucleus module. It reaches product code through process
@@ -220,7 +222,7 @@ A platform-specific module is reached only through imports conditioned on its pl
 
 Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
 
-Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
+Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
 ### Swift and C++ boundary
 
@@ -812,7 +814,7 @@ configurability: the definition is not a rebranding switch.
 
 | Class | Treatment |
 |---|---|
-| Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
+| Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
 | Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
 | User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |

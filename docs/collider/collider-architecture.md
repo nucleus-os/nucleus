@@ -283,7 +283,7 @@ keys on those. Swift test suites compile with `-Onone` in up to four
 fixed batches, preserving the configuration's defines and sanitizer.
 Release libraries, helper executables and benchmarks retain `-O`.
 A suite measuring its own generated code retains the configured optimizer.
-EngineGPUMetalTests measures allocations in its encoding loops.
+GPUMetalTests measures allocations in its encoding loops.
 NucleusLinuxHostIntegrationTests samples motion while scanning each
 captured frame for content and tab-bar pixels.
 Its link reads the objects, the libraries, and the

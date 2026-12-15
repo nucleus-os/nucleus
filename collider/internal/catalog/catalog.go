@@ -282,7 +282,7 @@ var LinuxTools = []string{
 }
 
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
-var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
+var appleGPUTests = []string{"GPUMetalTests", "NucleusRendererMetalTests", "GPUViewportTests"}
 
 // sessionTests run the shipped session: on the test seat in the session-kms
 // lane, on the machine's own seat in the session-seat lane. Each test
@@ -336,13 +336,13 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	}
 	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {
-		if !slices.Contains(appleGPUTests, suite) {
-			lanes = append(lanes, testlane.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}})
+		lane := testlane.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}}
+		if slices.Contains(appleGPUTests, suite) {
+			lane.Name = "test.apple-gpu." + suite + "." + role.MacOS
+			lane.Hardware = "an Apple GPU family"
 		}
+		lanes = append(lanes, lane)
 	}
-	lanes = append(lanes, testlane.Lane{
-		Name: "test.apple-gpu." + role.MacOS, Build: macOS, Suites: appleGPUTests, Hardware: "an Apple GPU family",
-	})
 	for _, suite := range suites(graph, framework.Linux) {
 		if slices.Contains(sessionTests, suite) {
 			continue

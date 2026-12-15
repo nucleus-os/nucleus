@@ -101,8 +101,8 @@ sanitizer harnesses with their owner.
 | `frameworks/graphics`, `typography`, `animation`, `composition`, `rendering`, `presentation` | Portable drawing, text, scene, frame planning and presentation contracts and algorithms from core |
 | `frameworks/input`, `accessibility`, `windowing`, `transfer`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
 | `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
-| `frameworks/gpu` | General GPU contracts, math and profiling from `engine/` at the [engine separation](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform) |
-| `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. The general GPU implementation joins them at the engine separation |
+| `frameworks/gpu` | General GPU contracts, math and profiling |
+| `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. `backends/metal/` owns the general Metal implementation |
 | `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Isolate Swift runtime imports in the loader |
 | `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters. Keep integrations with the platform that needs them, separate from host lifecycle |
 | `desktop/{compositor,shell,session,services,contracts}/` | Linux desktop policy, products, supervisors, service implementations and their messages from compositor, shell, session, config, IPC and Linux trees |
@@ -508,6 +508,10 @@ operations, and lock and capture revocation. Exercise the same host
 lifecycle with an ordinary application.
 
 ## Phase 9 — Separate the public GPU platform from the engine
+
+The [GPU split and viewport](system-architecture-qualification.md#gpu-product-and-viewport)
+passed the native interface, SDK consumer and independent exchange checks.
+Keep acquisition, device loss and retirement under review before closing this phase.
 
 Review device selection and resource lifetime against the WebGPU
 capability and loss cases in the [Web plan](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing).

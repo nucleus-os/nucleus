@@ -10,7 +10,7 @@ import (
 )
 
 // Products are the SDK's libraries.
-var Products = []string{"Nucleus", "NucleusEngine", "NucleusFoundation"}
+var Products = []string{"Nucleus", "NucleusGPU", "NucleusFoundation"}
 
 // closure is the declarations of the Nucleus modules roots reach on
 // platform, lowest first, and the third-party packages they import.

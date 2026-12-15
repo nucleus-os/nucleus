@@ -17,8 +17,8 @@ let package = Package(
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
             swiftSettings: [.interoperabilityMode(.Cxx)]),
         .executableTarget(
-            name: "EngineConsumer",
-            dependencies: [.product(name: "NucleusEngine", package: "nucleus-sdk")],
+            name: "GPUConsumer",
+            dependencies: [.product(name: "NucleusGPU", package: "nucleus-sdk")],
             swiftSettings: [.interoperabilityMode(.Cxx)]),
     ],
     cxxLanguageStandard: .cxx20)

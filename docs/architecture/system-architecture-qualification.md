@@ -188,6 +188,33 @@ remain distinct. Linux cross-compiles Android for
 `aarch64-unknown-linux-android33`. The bindings and SwiftPM host now
 have independent keys. The host key covers the destination modules.
 
+## GPU product and viewport
+
+[SDK 0.7.0](https://github.com/nucleus-os/nucleus-sdk/blob/0.7.0/Package.swift)
+exported NucleusEngine. NucleusGPU replaces it intentionally. GPUCore,
+GPUMath and GPUProfile replace the corresponding Engine modules. GPUMetal
+supplies the Metal backend. Remove shader modules from the application
+closure. Callers supply a metallib or source. Review the new 64-bit handle
+generation and resource rejection error before establishing an ABI.
+
+Run `collider test 'apple-gpu.*'` on a Metal 4 Mac. The device, renderer
+and viewport suites have separate keys. A GPUCore edit reaches the
+device and viewport tests and preserves independent renderer validation.
+Run the public interface checks and staged SDK consumers on both roles.
+Check a missing library, compute output, deferred retirement and foreign
+texture rejection. On hosts without Metal 4, require device rejection.
+The offscreen viewport imports the producer's 16 × 16 BGRA texture into
+the Mac host by reference. It uses one shared event and no CPU image
+copy before the test's pixel readback. Return the surface before completion,
+check its final release and verify zero remaining producer textures.
+
+The source split passed 31 Linux and 23 macOS public interface checks,
+both SDK consumers, six GPUCore tests on each host, 29 Metal device
+tests, ten renderer tests and the viewport test. The macOS SDK archive
+SHA-256 was `b7c12dc8bf5312d4794cc5f574a25dd23af7968f1917d8efe51de9c0e1d40e7d`.
+The isolated sample build passed all 36 Cutaway tests. Repeat against
+the published package when SDK publication resumes.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and
@@ -462,7 +489,7 @@ Follow the [isolated trial procedure](../collider/collider-build-qualification.m
 Use the [ten Linux lanes](../collider/collider-build-qualification.md#linux-compiler-reproduction)
 unchanged. Seed only Skia and libwayland-current products and acquisition
 inputs. For macOS select `test.NucleusMacHostTests.macos-arm64` and
-`test.apple-gpu.macos-arm64`, seeding Skia. Start each pair at the same
+`'test.apple-gpu.*'`, seeding Skia. Start each pair at the same
 checkout path with fresh work and cache directories. Group cold runs
 separately from their identical warm repeats in `collider report --trials`.
 
@@ -553,8 +580,7 @@ preserve all client inputs.
   as source inputs. The Graphite edit also reaches both SDK Skia
   producers. The shared Skia unit caused even the UI lane to rerun.
   The Metal edit left desktop renderer compilation and its test binary
-  intact. `test.apple-gpu` reran both suites. Split independent validation
-  from exchange coverage by Phase 9.
+  intact. `test.apple-gpu` reran both suites. The [GPU split](#gpu-product-and-viewport) separated their keys.
 - The Android surface, Linux DMA-BUF and shared Vulkan edits each planned
   one miss and one waiter, rebuilt both host and AAR, changed both
   outputs and reused Skia. The runs took 250.9, 83.4 and 85.0 s
@@ -626,7 +652,7 @@ An installed application host takes precedence over the facade default.
 | macOS App.main | AppKit and NucleusMacHost on the main actor translate input and display timing. MetalLayerPresenter holds one acquired drawable, at most two frames in flight and a three-drawable layer. Metal and Graphite submit before presentation | Skip invisible or zero-size targets. Retry unavailable drawables. Live resize presents with the geometry transaction. Stop the display link and retire queued completions on close. Check input, timing and presentation mapping separately from offscreen pixels |
 | Android application | The installed host enters through JNI. Locked weak identities guard callback lookup. The owning thread handles Choreographer ticks. AndroidRenderEngine holds a generation and acquires a native window reference. Vulkan qualifies its surface and configures a swapchain | Reject a missing provider or device. Reconfigure on generation change and propagate presenter failure. Drop stale callbacks, unregister the host and release the native window on destruction. Recheck resize, replacement and late ticks on a device |
 | Offscreen Vulkan or Metal | The fixture supplies extent and target. The render owner selects headless Vulkan requirements or a Metal texture and submits Graphite work without a display. Copies retain the selected frame through completion | Reject missing device requirements. Check exact pixels, copy ownership, failed submissions and teardown in the presentation fixtures. Do not infer display timing from readback |
-| Closest viewport fixture | EngineGPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. Keep standalone, exchange and a real embedded viewport as distinct evidence. The last is missing |
+| Closest viewport fixture | GPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. Keep standalone, exchange and a real embedded viewport as distinct evidence. The last is missing |
 
 Track the remaining shared state through its owning contract.
 
@@ -678,7 +704,6 @@ and preserves the Android build for changes to Linux DMA-BUF imports.
 | --- | --- | --- |
 | NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
 | Native display policy, shell client and session dependencies reach into broad UI or host modules | Compositor in 7, shell and services in 8 | Check a failed display transaction, panel teardown and session restart independently |
-| Engine and renderer validation share the Apple GPU lane | Public GPU owner, 9 | A private device edit leaves independent renderer validation reusable and reruns actual exchange coverage |
 
 ### Device observations
 

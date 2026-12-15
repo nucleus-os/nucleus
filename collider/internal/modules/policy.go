@@ -38,7 +38,7 @@ func Domain(m framework.Module) string {
 		return "package"
 	case m.Kind == framework.TestSuite || m.Client || strings.Contains(m.Path, "/Tests/") || strings.Contains(n, "Test") ||
 		strings.Contains(n, "Fixture") || strings.Contains(n, "Benchmark") ||
-		strings.Contains(n, "Harness") || strings.Contains(n, "Probe") || n == "EngineProfileSmoke":
+		strings.Contains(n, "Harness") || strings.Contains(n, "Probe") || n == "GPUProfileSmoke":
 		return "validation"
 	case strings.HasPrefix(m.Path, "foundation/"):
 		return "foundation"
@@ -52,7 +52,7 @@ func Domain(m framework.Module) string {
 		return "wayland-types"
 	case strings.HasPrefix(n, "Wayland"):
 		return "wayland-server"
-	case strings.HasPrefix(n, "Engine") || n == "NucleusEngine":
+	case strings.HasPrefix(m.Path, "frameworks/gpu/") || n == "GPUMetal" || n == "NucleusGPU":
 		return "gpu"
 	}
 	switch n {
@@ -271,7 +271,7 @@ func supports(name string, p framework.Platform) bool {
 		return p == framework.Linux
 	case strings.HasPrefix(name, "NucleusAndroid"):
 		return p == framework.Android
-	case name == "NucleusMacHost" || name == "NucleusMacPresentation" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "EngineGPUMetal":
+	case name == "NucleusMacHost" || name == "NucleusMacPresentation" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "GPUMetal":
 		return p == framework.MacOS
 	case strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
 		return p != framework.MacOS

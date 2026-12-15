@@ -40,9 +40,9 @@ implementation and qualification records.
 - `compositor/` and `shell/` own the Linux compositor and desktop UI.
   `platforms/linux/` includes system adapters and the session supervisor.
   `session/`, `config/` and `ipc/` carry contracts and service code.
-- `engine/` contains the current NucleusEngine GPU, math, profiling and
-  shader modules. The [product boundary plan](docs/engine/nucleus-engine-product-boundary-plan.md)
-  owns the future split.
+- `frameworks/gpu/` owns general GPU contracts, math and profiling.
+  `backends/metal/` implements Metal and `products/Sources/NucleusGPU/`
+  exposes the public facade. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` and `swift-tracy/third-party/` hold pinned
   dependencies.
@@ -65,8 +65,7 @@ implementation and qualification records.
 - Keep proprietary engine features, editor and asset tooling, commercial
   strategy and unreleased product plans in the separate private repository.
   Public code and CI must build without private dependencies. Use independent
-  fixtures for shared SDK capabilities. Preserve existing shader sources
-  here until the coordinated [source split](docs/engine/nucleus-engine-product-boundary-plan.md).
+  fixtures for shared SDK capabilities.
 
 - Order engineering work solely by technical dependencies, correctness,
   architecture and maintainability. Keep the [product strategy](docs/strategy/nucleus-product-strategy.md)
@@ -100,7 +99,7 @@ implementation and qualification records.
   resynchronize or tell formats apart. Persisted state migrates once or resets.
 - Swift visibility follows the consumer: `public` only in the public
   frameworks, the supported products (`Nucleus`, `NucleusDesktop`,
-  `NucleusEngine`, `NucleusFoundation`, `NucleusSessionProtocol`) and the
+  `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) and the
   modules they re-export, which Collider declares and whose interfaces it
   verifies; `package` for first-party cross-module API; `internal` or
   narrower otherwise. A public interface imports only public frameworks.

@@ -8,8 +8,7 @@ Phase 9. Phase 3 includes [GPU Phase 1](../graphics/nucleus-gpu-plan.md).
 The platform owns reusable applications, desktop, GPU and developer
 infrastructure. The separate private repository owns engine-specific
 implementation, tools, product design and commercial planning. New private
-work stays there immediately. Existing shader sources and tests stay here
-until Phase 3 replaces all callers together. The [platform](../../LICENSE) and samples use Apache-2.0. The
+work stays there immediately. The private consumer owns its shader sources and tests. The [platform](../../LICENSE) and samples use Apache-2.0. The
 [compositor](../../compositor/NOTICE) and [shell](../../shell/NOTICE)
 use GPL-3.0-only. Keep both products out of SDK dependency closures.
 
@@ -98,31 +97,13 @@ Phase 9 ownership review. Record the intentional product replacement
 against the last published SDK before establishing ABI baselines. Align the SDK skill, public documentation,
 consumer fixtures, Collider declarations, CI and agent guide.
 
-- Follow the [target repository](../architecture/nucleus-system-architecture-plan.md#target-repository).
-  Move general GPU contracts, math and profiling to `frameworks/gpu/`,
-  the Metal implementation to `backends/` and the `NucleusGPU` facade
-  that replaces `NucleusEngine` to `products/`. Keep tests with their owners.
-- Its modules are renamed:
-  - `EngineMath` becomes `GPUMath`;
-  - `EngineGPU` becomes `GPUCore`;
-  - `EngineGPUMetal` becomes `GPUMetal`;
-  - `EngineProfile` becomes `GPUProfile`;
-  - `EngineProfileSmoke` becomes `GPUProfileSmoke`.
-- Its profiling switches become `GPU_PROFILE` and `GPU_PIPELINE_STATS`.
-- `MetalDevice.ShaderSource.bundled` is deleted: a device's creator names its
-  shader library.
-- Update the agent guide's repository map for each owner and replace
-  `NucleusEngine` with `NucleusGPU` in the supported external products.
+The [source split and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
+replace the published engine facade with NucleusGPU. The public GPU
+consumer compiles its own source. Profiling uses `GPU_PROFILE` and
+`GPU_PIPELINE_STATS`. The Metal device requires explicit shaders.
 
-Move `EngineShaders`, `EngineShaderTypes` and their tests to the private
-consumer with their provenance and notices. Remove engine-specific shader
-defaults and replace the SDK's EngineConsumer with a general GPU client
-that supplies a shader library. Migrate Cutaway and downstream consumers.
-Keep the public samples independent of private products.
-
-Gate on a clean platform build without engine modules, verified staged SDK
-interfaces and a standalone GPU consumer. Qualify Cutaway and downstream
-shader tests separately against that export. Keep existing published
-consumer pins until [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 7
-publishes the replacement. Then update pins with the callers and retest.
-Engine delivery stays private.
+The staged export passed independent downstream shader and layout tests,
+Cutaway and UI Basics builds. Keep existing consumer pins until
+[frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md) publishes
+the replacement. Retest the migrated callers against the published version.
+Close the remaining device loss and retirement checks with system Phase 9.

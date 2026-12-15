@@ -2,7 +2,7 @@
 
 Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
 and real-time graphics. This repository includes the application frameworks,
-the Wayland compositor and shell, the first layers of the 3D engine and
+the Wayland compositor and shell, the NucleusGPU programming interface and
 Collider, the Go tool that builds and tests them.
 
 > **Use at your own risk.** Nucleus is experimental software provided
@@ -19,9 +19,9 @@ Collider, the Go tool that builds and tests them.
 - The Linux desktop runs a Wayland compositor with DRM/KMS presentation,
   a separate native shell and supervised services. The shell is a Wayland
   client with typed channels for desktop operations.
-- The render stack uses Skia Graphite with Vulkan or Metal. The current
-  engine modules provide math, GPU interfaces, Metal support, profiling
-  and shaders.
+- The render stack uses Skia Graphite with Vulkan or Metal. NucleusGPU
+  supplies math, GPU interfaces, Metal support and profiling. Applications
+  provide their own shaders.
 
 [Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) maps the
 processes and source tree. [Collider](docs/collider/collider-architecture.md)

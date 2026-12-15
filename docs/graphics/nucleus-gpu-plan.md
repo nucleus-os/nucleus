@@ -1,6 +1,6 @@
 # Nucleus GPU platform plan
 
-Status: active. Phase 1 lands in system architecture Phase 9 with the [source split](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
+Status: active. Phase 1 is in qualification in system architecture Phase 9 with the [source split](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
 The internal shader build first serves the [draw fixture](swift-vulkan-qualification.md#command-cost)
 immediately before [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 GPU Phase 2 supplies the public backend and shader tool distribution
@@ -38,8 +38,8 @@ consumer, feature negotiation, loss, retirement and support matrix.
 
 ## Phase 1 — Establish the general GPU surface
 
-Migrate math, GPU interfaces, Metal and profiling as part of the source
-split. Keep native queue capabilities explicit. Make library selection
+The [native consumer and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
+exercise math, GPU interfaces, Metal and profiling independently of engine shaders. Keep native queue capabilities explicit. Make library selection
 the caller's responsibility. Apply the [system independence checks](../architecture/nucleus-system-architecture-plan.md#phase-9--separate-the-public-gpu-platform-from-the-engine)
 to Metal before adding a second public backend. A standalone consumer
 supplies its own small shader library and exercises missing libraries,

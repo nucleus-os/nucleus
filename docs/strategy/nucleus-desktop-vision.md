@@ -96,7 +96,7 @@ text with an IME, sharing a window in a call and returning from fullscreen.
 Check that permissions and selection ownership survive the intended
 transitions. Publish the versions, protocols and limitations actually seen.
 
-NucleusUI, NitroUI, the native shell and NucleusEngine should agree on
+NucleusUI, NitroUI, the native shell and NucleusGPU should agree on
 presentation time, scale, input ordering and the lifetime of shared images.
 Give developers one explanation of when a frame may be drawn, when it was
 shown and when a producer may reuse its storage. Preserve the independence

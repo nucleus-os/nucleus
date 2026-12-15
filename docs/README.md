@@ -63,11 +63,10 @@ pending work.
 
 Execute these phases in the declared order. The build hosts are Apple
 silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
-The engine's first layers are in `engine/` as `NucleusEngine`.
+`NucleusGPU` exposes general GPU interfaces, math, profiling and Metal.
 SDK publication to `nucleus-os/nucleus-sdk` is paused until Phase 7 of
 the [Nucleus frameworks plan](frameworks/nucleus-frameworks-plan.md) publishes
-macOS binaries and Linux sources. Until then Homo Infinitus and Cutaway
-use the last published SDK. Signed Linux repositories remain deferred.
+macOS binaries and Linux sources. Qualify migrated consumers against the staged SDK until then. Signed Linux repositories remain deferred.
 [Hosted CI](collider/ci-architecture.md) shares attested products between machines.
 
 The [CI diagnostic artifact contract](collider/ci-diagnostic-artifacts-contract.md)

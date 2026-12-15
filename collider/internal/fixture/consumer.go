@@ -33,7 +33,7 @@ type Record struct {
 }
 
 // LinuxPackages are the development packages the SDK's README tells a Linux
-// application developer to install, and the Vulkan driver the engine client
+// application developer to install, and the Vulkan driver the GPU client
 // renders through without a GPU.
 var LinuxPackages = []string{
 	"libfontconfig-dev", "libfreetype-dev", "libsystemd-dev", "libvulkan-dev",
@@ -42,7 +42,7 @@ var LinuxPackages = []string{
 
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
-// swift build, and runs the engine client. On Linux, dependency resolution
+// swift build, and runs the GPU client. On Linux, dependency resolution
 // reaches the network and the build and run are offline.
 func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
@@ -106,7 +106,7 @@ func Consumer(name, owner, slice string) task.Task {
 				},
 				{
 					Name: name + ".run", After: []string{name + ".build"},
-					Command: command(true, append(append([]string{"run", "--skip-build"}, isolation...), "EngineConsumer")...),
+					Command: command(true, append(append([]string{"run", "--skip-build"}, isolation...), "GPUConsumer")...),
 				},
 			})
 			if err != nil {
@@ -116,7 +116,7 @@ func Consumer(name, owner, slice string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			record, err := json.Marshal(Record{Fixture: consumer, Package: digest, Ran: []string{"EngineConsumer"}})
+			record, err := json.Marshal(Record{Fixture: consumer, Package: digest, Ran: []string{"GPUConsumer"}})
 			if err != nil {
 				return nil, fmt.Errorf("encode the fixture record: %w", err)
 			}
