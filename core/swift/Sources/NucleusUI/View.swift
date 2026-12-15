@@ -241,8 +241,12 @@ open class View: Responder, Accessible, ~Sendable {
             return
         }
 
-        let oldAppearance = child.effectiveAppearance
-        let oldPalette = child.effectivePalette
+        // A detached view and its new parent share a UI context. Without
+        // overrides, attachment cannot change the environment it resolves.
+        let compareAppearance =
+            hasAppearanceOverrides || child.parentView != nil || child.parentWindow != nil
+            || child.owningViewController != nil
+        let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
         child.detachFromSwiftTree()
         if index == childViews.endIndex {
             childViews.append(child)
@@ -253,7 +257,9 @@ open class View: Responder, Accessible, ~Sendable {
         reindexChildren(startingAt: index)
         child.parentView = self
         // Controls can resolve their colors before entering the hierarchy.
-        if oldAppearance != child.effectiveAppearance || oldPalette != child.effectivePalette {
+        if let (appearance, palette) = previous,
+            appearance != child.effectiveAppearance || palette != child.effectivePalette
+        {
             child.notifyEffectiveAppearanceChanged()
         }
         // The new child carries its own dirty state; the ancestors that will run

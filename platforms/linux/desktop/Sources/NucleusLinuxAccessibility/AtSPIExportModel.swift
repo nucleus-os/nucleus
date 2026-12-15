@@ -359,7 +359,9 @@ package struct AtSPIExportModel: Sendable {
             name: applicationName,
             description: "",
             valueText: "",
-            states: stateWords([1, 8, 24, 25, 30]),
+            states: stateWords(
+                for: .application, state: [.active, .enabled, .visible],
+                orientation: nil, text: false, secure: false),
             interfaces: [
                 AtSPIInterface.accessible,
                 AtSPIInterface.application,
@@ -378,7 +380,10 @@ package struct AtSPIExportModel: Sendable {
         path: String,
         idToPath: [AccessibilityID: String]
     ) -> AtSPIExportedObject {
-        let role = atspiRole(node.role, secure: node.state.contains(.secure))
+        let state = node.state
+        let secure = state.contains(.secure)
+        let text = isTextRole(node.role)
+        let role = atspiRole(node.role, secure: secure)
         let actions = node.actions.sorted {
             actionOrder($0) < actionOrder($1)
         }
@@ -386,17 +391,17 @@ package struct AtSPIExportModel: Sendable {
             AtSPIInterface.accessible,
             AtSPIInterface.component,
         ]
-        if !actions.filter({
+        if actions.contains(where: {
             $0 != .setValue && $0 != .setText && $0 != .setSelection
-        }).isEmpty {
+        }) {
             interfaces.append(AtSPIInterface.action)
         }
         if node.rangeValue != nil {
             interfaces.append(AtSPIInterface.value)
         }
-        if isTextRole(node.role), !node.state.contains(.secure) {
+        if text && !secure {
             interfaces.append(AtSPIInterface.text)
-            if node.state.contains(.editable) {
+            if state.contains(.editable) {
                 interfaces.append(AtSPIInterface.editableText)
             }
         }
@@ -410,11 +415,13 @@ package struct AtSPIExportModel: Sendable {
                 ?? Self.rootPath,
             childPaths: node.childIDs.compactMap { idToPath[$0] },
             role: role,
-            roleName: roleName(node.role, secure: node.state.contains(.secure)),
+            roleName: roleName(node.role, secure: secure),
             name: node.label ?? "",
             description: node.description ?? "",
             valueText: node.value ?? "",
-            states: stateWords(atspiStates(node)),
+            states: stateWords(
+                for: node.role, state: state, orientation: node.orientation,
+                text: text, secure: secure),
             interfaces: interfaces,
             actions: actions,
             frame: node.frameInScene,
@@ -427,51 +434,51 @@ package struct AtSPIExportModel: Sendable {
                         $0.value.compactMap { idToPath[$0] }
                     )
                 }),
-            isSecure: node.state.contains(.secure))
+            isSecure: secure)
     }
 
-    private func atspiStates(
-        _ node: AccessibilityNodeSnapshot
-    ) -> [Int] {
-        var values: [Int] = []
-        let state = node.state
-        if state.contains(.active) { values.append(1) }
-        if state.contains(.checked) { values.append(4) }
-        if state.contains(.editable) { values.append(7) }
-        if state.contains(.enabled) { values += [8, 24] }
-        if state.contains(.expanded) { values.append(10) }
-        if state.contains(.focusable) { values.append(11) }
-        if state.contains(.focused) { values.append(12) }
-        if state.contains(.modal) { values.append(16) }
-        if state.contains(.multiline) {
-            values.append(17)
-        } else if isTextRole(node.role) {
-            values.append(26)
-        }
-        if node.orientation == .horizontal { values.append(14) }
-        if node.orientation == .vertical { values.append(29) }
-        if isSelectableRole(node.role) { values.append(22) }
-        if state.contains(.selected) { values.append(23) }
-        if state.contains(.visible) { values += [25, 30] }
-        if isTextRole(node.role), !state.contains(.secure) {
-            values.append(38)
-        }
-        if node.role == .checkBox
-            || node.role == .radioButton
-            || node.role == .switchControl
-            || node.role == .toggleButton
-        {
-            values.append(41)
-        }
-        return values
-    }
+    // Resolve the UI flags once, then project each node directly into the
+    // two AT-SPI state words. Enabled and visible each imply two states.
+    private static let stateMasks: [(input: UInt64, output: UInt64)] = [
+        (AccessibilityState.active.rawValue, 1 << 1),
+        (AccessibilityState.checked.rawValue, 1 << 4),
+        (AccessibilityState.editable.rawValue, 1 << 7),
+        (AccessibilityState.enabled.rawValue, (1 << 8) | (1 << 24)),
+        (AccessibilityState.expanded.rawValue, 1 << 10),
+        (AccessibilityState.focusable.rawValue, 1 << 11),
+        (AccessibilityState.focused.rawValue, 1 << 12),
+        (AccessibilityState.modal.rawValue, 1 << 16),
+        (AccessibilityState.multiline.rawValue, 1 << 17),
+        (AccessibilityState.selected.rawValue, 1 << 23),
+        (AccessibilityState.visible.rawValue, (1 << 25) | (1 << 30)),
+    ]
 
-    private func stateWords(_ states: [Int]) -> [UInt32] {
-        var result = [UInt32](repeating: 0, count: 2)
-        for state in states where state >= 0 && state < 64 {
-            result[state / 32] |= UInt32(1) << UInt32(state % 32)
+    private func stateWords(
+        for role: AccessibilityRole,
+        state: AccessibilityState,
+        orientation: AccessibilityOrientation?,
+        text: Bool,
+        secure: Bool
+    ) -> [UInt32] {
+        let input = state.rawValue
+        var bits: UInt64 = 0
+        for mask in Self.stateMasks where input & mask.input == mask.input {
+            bits |= mask.output
         }
-        return result
+        if text {
+            if !state.contains(.multiline) { bits |= 1 << 26 }
+            if !secure { bits |= 1 << 38 }
+        }
+        if orientation == .horizontal { bits |= 1 << 14 }
+        if orientation == .vertical { bits |= 1 << 29 }
+        if isSelectableRole(role) { bits |= 1 << 22 }
+        switch role {
+        case .checkBox, .radioButton, .switchControl, .toggleButton:
+            bits |= 1 << 41
+        default:
+            break
+        }
+        return [UInt32(truncatingIfNeeded: bits), UInt32(bits >> 32)]
     }
 
     private func atspiRole(

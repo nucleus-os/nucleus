@@ -121,6 +121,7 @@ package final class ViewLayerPublisher: ~Sendable {
             })
         var structurallyPresent = currentRootViewIDs
         var placementSnapshots: [PlacementSnapshot] = []
+        var siblingReorders: [SiblingReorder] = []
         var traversalWork: [TraversalWorkItem] = []
         for (index, publication) in roots.enumerated().reversed() {
             traversalWork.append(
@@ -131,7 +132,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     siblingIndex: publication.placement == nil
                         ? UInt32(clamping: index)
                         : 0,
-                    forceSnapshot: false))
+                    hierarchy: .compare))
         }
         placementSnapshots.reserveCapacity(roots.count)
         for (index, publication) in roots.enumerated() {
@@ -150,6 +151,7 @@ package final class ViewLayerPublisher: ~Sendable {
         }
         appendDirtyViewTrees(
             work: &traversalWork,
+            siblingReorders: &siblingReorders,
             snapshots: &snapshots,
             traversalUpdates: &traversalUpdates,
             removalCandidates: &removalCandidates,
@@ -163,6 +165,7 @@ package final class ViewLayerPublisher: ~Sendable {
 
         try publish(
             snapshots: snapshots,
+            siblingReorders: siblingReorders,
             placements: placementSnapshots,
             removedViewIDs: removedViewIDs,
             traversalUpdates: traversalUpdates,
@@ -318,6 +321,7 @@ package final class ViewLayerPublisher: ~Sendable {
 
     func publish(
         snapshots: [ViewLayerSnapshot],
+        siblingReorders: [SiblingReorder],
         placements: [PlacementSnapshot],
         removedViewIDs: [ViewID],
         traversalUpdates: [ViewID: TraversalUpdate],
@@ -447,38 +451,6 @@ package final class ViewLayerPublisher: ~Sendable {
             }
         }
 
-        var siblingReorders:
-            [(
-                parentLayer: Layer,
-                desired: [ViewID],
-                moves: [(viewID: ViewID, index: UInt32)]
-            )] = []
-        for snapshot in snapshots {
-            guard let acceptedParent = visualLayers[snapshot.viewID] else {
-                continue
-            }
-            let desired = snapshot.view.childViews.map(\.id)
-            guard desired != acceptedParent.childViewIDs,
-                let moves = retainedSiblingReorderMoves(
-                    from: acceptedParent.childViewIDs,
-                    to: desired),
-                desired.allSatisfy({ childID in
-                    guard let child = visualLayers[childID] else {
-                        return false
-                    }
-                    return child.parentViewID == snapshot.viewID
-                        && child.rootPlacementID == nil
-                })
-            else {
-                continue
-            }
-            siblingReorders.append(
-                (
-                    parentLayer: acceptedParent.layer,
-                    desired: desired,
-                    moves: moves
-                ))
-        }
         for reorder in siblingReorders {
             for (index, viewID) in reorder.desired.enumerated() {
                 guard

@@ -115,6 +115,23 @@ struct NucleusTextEditorStressTests {
     }
 
     @Test
+    func deletingParagraphsRetiresOnlyTheirLayoutsAndUpdatesGeometry() throws {
+        let (editor, _) = makeEditor("one\ntwo\nthree\nfour", height: 200)
+        _ = editor.accessibilityRects(forUTF16Range: 0..<editor.stringValue.utf16.count)
+        let ids = editor.paragraphIDs
+        let last = try #require(editor.accessibilityRects(forUTF16Range: 14..<18).first)
+        let creations = editor.paragraphLayoutCreationCount
+
+        editor.stringValue = "one\nfour"
+        _ = editor.accessibilityRects(forUTF16Range: 0..<editor.stringValue.utf16.count)
+        #expect(editor.paragraphIDs == [ids[0], ids[3]])
+        #expect(editor.cachedParagraphLayoutCount == 2)
+        #expect(editor.paragraphLayoutCreationCount == creations)
+        let moved = try #require(editor.accessibilityRects(forUTF16Range: 4..<8).first)
+        #expect(moved.origin.y < last.origin.y)
+    }
+
+    @Test
     func viewportLayoutCacheStaysBoundedAcrossLongDocumentScrolling() {
         let text = (0..<2_000)
             .map { "line \($0)" }

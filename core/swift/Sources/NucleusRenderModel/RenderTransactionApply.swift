@@ -290,6 +290,8 @@ package enum TransactionApplier: Sendable {
             tree: tree,
             createdIDs: Set(txn.created.lazy.map(\.nodeId)))
 
+        topology.parentOverrides.reserveCapacity(txn.inserted.count)
+
         // Application detaches every node before processing insertions.
         for detachment in txn.detached
         where topology.contains(
@@ -322,14 +324,16 @@ package enum TransactionApplier: Sendable {
                             parentID: insertion.parentId,
                             reason: .layerCycle)
                     }
-                    guard visited.insert(current).inserted else {
-                        throw ApplyError.invalidTopology(nodeID: current)
-                    }
                     switch topology.parent(
                         of: current,
                         diagnostics: &diagnostics)
                     {
                     case .known(let parent):
+                        // A root ends the walk. A direct child of a root
+                        // needs no allocation to detect ancestor cycles.
+                        if parent != nil && !visited.insert(current).inserted {
+                            throw ApplyError.invalidTopology(nodeID: current)
+                        }
                         ancestor = parent
                     case .missing:
                         if current == insertion.parentId {
@@ -387,6 +391,10 @@ package enum TransactionApplier: Sendable {
         diagnostics: inout ApplyDiagnostics
     ) {
         // Pass 1: create or update node records (no hierarchy wiring yet).
+        if tree.layers.isEmpty && !txn.created.isEmpty {
+            // Avoid moving the entire layer payload at each growth step.
+            tree.layers.reserveCapacity(txn.created.count)
+        }
         for created in txn.created {
             applyCreated(
                 created,

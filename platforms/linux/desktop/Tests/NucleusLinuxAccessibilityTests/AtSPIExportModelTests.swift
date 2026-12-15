@@ -84,6 +84,9 @@ struct AtSPIExportModelTests {
                 == AtSPIExportModel.path(
                     for: button.accessibilityID))
         #expect(object.role == 43)
+        // AT-SPI enabled, sensitive, showing and visible.
+        let expected: UInt32 = (1 << 8) | (1 << 24) | (1 << 25) | (1 << 30)
+        #expect(object.states[0] & expected == expected)
         #expect(object.name == "Apply")
         #expect(
             object.frame
@@ -110,6 +113,16 @@ struct AtSPIExportModelTests {
             } == true)
     }
 
+    @Test func plainTextAdvertisesSelectableTextInTheHighStateWord() throws {
+        let field = TextField(string: "public")
+        let scene = makeScene(root: field)
+        let adapter = RecordingAtSPIExport()
+        let bridge = adapter.bridge(scene: scene)
+        _ = bridge.publish()
+        let object = try #require(adapter.model.object(for: field.accessibilityID))
+        #expect(object.states[1] & (1 << (38 - 32)) != 0)
+    }
+
     @Test func secureTextNeverAdvertisesTextOrEditableText() throws {
         let field = TextField(string: "secret", isSecure: true)
         let scene = makeScene(root: field)
@@ -121,6 +134,7 @@ struct AtSPIExportModelTests {
             adapter.model.object(
                 for: field.accessibilityID))
         #expect(object.role == 40)
+        #expect(object.states[1] & (1 << (38 - 32)) == 0)
         #expect(object.text.isEmpty)
         #expect(object.valueText.isEmpty)
         #expect(!object.interfaces.contains(AtSPIInterface.text))

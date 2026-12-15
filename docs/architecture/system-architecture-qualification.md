@@ -341,6 +341,14 @@ Each column shows the median of three samples in milliseconds.
 | readiness-backlog-256-budget-32 | 1.439 | 1.466 | 1.520 |
 | token-replacement-cancellation-4096 | 9.947 | 8.609 | 12.959 |
 
+The early framework build at `af80169b` provides a second control.
+Only the output directory and entry point filenames changed in the
+benchmark sources. In `20261215T071511.865Z-591826813`, all 15 checksums
+and structural metrics matched SwiftPM. The 10,000-view workload took
+132.397 ms, local text edits 11.916 ms, transaction ingestion and snapshot
+16.240 ms, animation completion 1.340 ms and accessibility projection
+47.979 ms. The slowdowns predate the later feature work.
+
 The transaction and animation metrics estimate copied bytes from record
 strides. They grew from 4,992,000 to 6,480,000 and from 160,000 to 544,000
 respectively. The intervening render model changed layer properties,
@@ -358,7 +366,61 @@ already reached by mutation tracking to text input brought setup to
 `20261215T070700.713Z-3410477573`. Both probes used package optimization.
 The ordinary release build confirmed 881 ms setup, 4.47 ms dirty
 publication and 1,566 ms total in `20261215T071237.011Z-980397568`.
-Retain the structural checks. Evaluate timing through benchmarks.
+For a retained permutation, identify the moves during traversal and
+apply their indices with the publication cache delta. Visit each child
+for independent edits. Only changed views need fresh snapshots.
+In `20261215T071626.897Z-3064501239`, reorder publication for 10,000
+views dropped from 44.023 ms to 14.452 ms, with one topology mutation.
+The full workload took 104.975 ms. All core checksums and structural
+metrics matched the preceding build.
+
+In a disposable build of `790167c6` without library evolution,
+`20261215T072033.788Z-1752266193`, all semantic checksums matched.
+The 10,000-view workload took 118.335 ms, local edits 9.629 ms,
+transaction ingestion 11.920 ms, animation completion 0.875 ms
+and accessibility projection 35.619 ms. This isolates the cost of
+resilience on the same code. The probe keyed imports on binary
+modules and disabled interface verification. It cannot qualify
+for distribution or cross-compiler reuse.
+
+With library evolution enabled, reserve the initial layer table before
+inserting large records and end ancestor checks at roots without
+allocating a visited set for direct children. In
+`20261215T072007.305Z-3646835777`, transaction ingestion and snapshot
+fell from 15.417 to 12.087 ms. Skip palette construction for detached
+children entering an unmodified environment. The 10,000-view setup
+fell from 14.428 to 12.870 ms.
+
+In `20261215T072141.794Z-449253961` the text layout recomputed
+paragraph geometry only after text, configuration or measurement
+changes. Local editing fell from 11.802 to 8.204 ms. Mapping UI flags
+directly to AT-SPI state words reduced initial projection from 23.770
+to 21.492 ms in `20261215T072253.628Z-2742362369`. Clean and single-node
+projections took 3.2 and 11.4 microseconds.
+
+The shipping probe on the revised sources, `20261215T072621.266Z-3765460393`,
+matched all 15 revised release checksums and structural metrics. The gate
+remains open. Four median costs still exceed the SwiftPM control in
+both configurations. Values in milliseconds follow the same protocol.
+
+| Workload | SwiftPM | Revised release | Revised package optimization |
+| --- | ---: | ---: | ---: |
+| flat-retained-1000 | 7.708 | 8.991 | 9.652 |
+| transaction-apply-snapshot-10000 | 11.446 | 12.131 | 12.130 |
+| animation-completion-batch-1000 | 1.036 | 1.205 | 1.203 |
+| at-spi-initial-clean-one-node-10000 | 38.998 | 41.727 | 42.330 |
+
+Readiness and cancellation costs varied across configurations.
+Compare the isolated Linux reactor before attributing a change to
+the compiler. Retain the structural checks. Evaluate timing through
+benchmarks. No configuration change follows from this probe.
+
+The UI, render model, app and SDK checks passed in
+`20261215T072521.653Z-1839417061` and `20261215T072526.177Z-1660880029`.
+Linux also passed the AT-SPI suite. Keep BaselinePaintView private to
+the scene factory file. Emitting this test fixture in the package
+interface exposed the same destructor isolation failure as the
+collection preview.
 
 ### Product interfaces
 

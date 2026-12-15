@@ -238,6 +238,40 @@ private final class DamagePaintView: View {
         #expect(sink.transactions.count == transactionCount)
     }
 
+    @Test func retainedReorderPublishesConcurrentPropertyAndDescendantChanges() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_114, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let moved = View()
+        let clean = View()
+        let branch = View()
+        let leaf = View()
+        branch.addSubview(leaf)
+        root.addSubview(moved)
+        root.addSubview(clean)
+        root.addSubview(branch)
+        _ = try publisher.publish(roots: [root])
+        let original = try #require(publisher.visualLayer(for: moved))
+        let descendant = try #require(publisher.visualLayer(for: leaf))
+
+        root.addSubview(moved)
+        moved.alphaValue = 0.5
+        leaf.alphaValue = 0.25
+        _ = try publisher.publish(roots: [root])
+
+        assertPublishedTopology(
+            root: root, allViews: [root, moved, clean, branch, leaf],
+            publisher: publisher, tree: sink.tree, step: 1)
+        #expect(publisher.visualLayer(for: moved) === original)
+        #expect(sink.tree.get(original.id.rawValue)?.model.properties.opacity == 0.5)
+        #expect(sink.tree.get(descendant.id.rawValue)?.model.properties.opacity == 0.25)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 3)
+        #expect(publisher.lastMetrics.layersReparented == 1)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.commits == 0)
+    }
+
     @Test func deepTreePublicationUsesFlatTraversalAndLocalizedWork() throws {
         let context = Application.makeInMemoryVisualContext()
         let publisher = ViewLayerPublisher(context: context)

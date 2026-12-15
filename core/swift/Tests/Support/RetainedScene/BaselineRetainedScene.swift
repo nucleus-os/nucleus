@@ -22,8 +22,8 @@ public enum BaselineSemanticID: String, CaseIterable, Sendable {
 }
 
 @MainActor
-public final class BaselinePaintView: View {
-    public override func draw(in context: GraphicsContext) {
+private final class BaselinePaintView: View {
+    override func draw(in context: GraphicsContext) {
         var path = Path()
         path.addRoundedRect(bounds, radius: 8)
         context.fill(

@@ -66,6 +66,7 @@ package final class TextDocumentLayoutStore: ~Sendable {
     private var nextParagraphID: UInt64 = 1
     private var accessGeneration: UInt64 = 1
     private var lineHeight: Double = 16
+    private var geometryNeedsUpdate = true
     private var documentSizeStorage = Size.zero
     private var documentText = ""
     private var hasDocumentText = false
@@ -115,6 +116,7 @@ package final class TextDocumentLayoutStore: ~Sendable {
             paragraphStyle: paragraphStyle)
         let configurationChanged = configuration != nextConfiguration
         if configurationChanged {
+            geometryNeedsUpdate = true
             configuration = nextConfiguration
             cache.removeAll(keepingCapacity: false)
             for index in paragraphs.indices {
@@ -137,6 +139,7 @@ package final class TextDocumentLayoutStore: ~Sendable {
             lineHeight = max(1, configuredLineHeight)
         }
         if !hasDocumentText || documentText != text {
+            geometryNeedsUpdate = true
             documentText = text
             hasDocumentText = true
             reconcileParagraphs(with: text)
@@ -363,10 +366,6 @@ package final class TextDocumentLayoutStore: ~Sendable {
 
     private func reconcileParagraphs(with text: String) {
         let nextTexts = paragraphStrings(in: text)
-        if paragraphs.map(\.text) == nextTexts {
-            updateRanges()
-            return
-        }
 
         let old = paragraphs
         let commonLimit = min(old.count, nextTexts.count)
@@ -412,8 +411,12 @@ package final class TextDocumentLayoutStore: ~Sendable {
             next.append(contentsOf: old.suffix(suffix))
         }
 
-        let retainedIDs = Set(next.map(\.id))
-        cache = cache.filter { retainedIDs.contains($0.key) }
+        // The prefix, suffix and overlapping middle retain their identities.
+        if oldMiddle > nextMiddle {
+            for index in (prefix + nextMiddle)..<(prefix + oldMiddle) {
+                cache[old[index].id] = nil
+            }
+        }
         paragraphs = next
         updateRanges()
     }
@@ -491,7 +494,10 @@ package final class TextDocumentLayoutStore: ~Sendable {
         let measured = Size(
             width: max(0, layout.intrinsicSize.width),
             height: max(lineHeight, layout.intrinsicSize.height))
-        paragraphs[index].measuredSize = measured
+        if paragraph.measuredSize != measured {
+            paragraphs[index].measuredSize = measured
+            geometryNeedsUpdate = true
+        }
         cache[paragraph.id] = CachedLayout(
             revision: paragraph.revision,
             layout: layout,
@@ -501,6 +507,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
     }
 
     private func recalculateGeometry() {
+        guard geometryNeedsUpdate else { return }
+        geometryNeedsUpdate = false
         guard let configuration else {
             documentSizeStorage = .zero
             return
