@@ -8,8 +8,10 @@ import Metal
 @main
 struct GPUConsumer {
     static func main() throws {
-        let view = Matrix4x4<Float>.lookAt(
-            eye: SIMD3(0, 2, 5), target: SIMD3(0, 0, 0), up: SIMD3(0, 1, 0))
+        let view = Profile.zone("Camera transform") {
+            Matrix4x4<Float>.lookAt(
+                eye: SIMD3(0, 2, 5), target: SIMD3(0, 0, 0), up: SIMD3(0, 1, 0))
+        }
         precondition(view != .identity)
         #if canImport(Metal)
         let missing = FileManager.default.temporaryDirectory

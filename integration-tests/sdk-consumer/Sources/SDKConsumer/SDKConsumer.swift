@@ -15,21 +15,25 @@ struct SDKConsumer: App {
 }
 
 #if os(Linux)
-/// On Linux the consumer is plain NucleusUI: its build links Skia from the
-/// SDK's artifact bundle and the host's system libraries.
+/// A Linux producer can query the view before allocating any DMA-BUFs.
 @MainActor
 private final class ConsumerView: View {
     private let marker = View()
+    private let image = ExternalImageView()
 
     override init() {
         super.init()
         backgroundColor = Color(0.12, 0.48, 0.70, 1)
-        marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
+        addSubview(image)
         addSubview(marker)
     }
 
     override func layout() {
+        image.frame = bounds
         marker.frame = Rect(x: 16, y: 16, width: 64, height: 64)
+        marker.backgroundColor =
+            image.dmaBufTarget?.formats.isEmpty == false
+            ? Color(0.1, 0.7, 0.5, 1) : Color(0.9, 0.5, 0.1, 1)
     }
 }
 #else

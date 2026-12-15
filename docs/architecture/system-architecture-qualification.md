@@ -247,6 +247,15 @@ facade. The Wayland module exposes those handles and keeps its eight
 shell and adapter types package-only. Linux host integration, desktop,
 Wayland and source contract tests passed alongside the shell runtime build.
 
+The staged app compiles against the host's external image capability.
+On Linux it queries supported DMA-BUF formats before allocation. On
+macOS it uses Metal textures and shared events. The Linux UI suite
+checked unavailable services and release ownership. The staged builds
+do not demonstrate interactive presentation. The GPU client on both
+hosts runs its camera calculation inside a profiling zone and checks the
+result without importing Tracy. Neither the profile nor math API requires
+an application host.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and
