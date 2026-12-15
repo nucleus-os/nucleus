@@ -841,6 +841,20 @@ rebuilt framework products for a lane change. The benchmark job spent
 fetched 55 compile and link inputs with 281 seconds of dispatch wait.
 The three measurements ran for 40.6 seconds combined.
 
+The [first run after separating the recipes](https://github.com/nucleus-os/nucleus/actions/runs/49462085174/attempts/1)
+also selected nine product jobs with 200 initial misses. From each
+job's Collider start, the Linux test job published `WaylandTestSupport`
+at 6m18s, down from 16m43s. The benchmark job started compiling at
+12m28s, down from 17m21s. Its 113 transfers overlapped prerequisite
+waits. The last Wayland input arrived at 12m42s, down from 20m43s,
+even though concurrent dispatch waits summed to 876 seconds. The job
+spent about 16 minutes on the runner, down from 22m48s. The Linux test
+job used 7,800 publication requests for 569 products, down from 8,301.
+The attempt ended after 22m15s when a Rekor lookup timed out during
+address sanitizer publication. The [retry](https://github.com/nucleus-os/nucleus/actions/runs/49462085174/job/152271427985)
+executed and published only the two missing tasks. Compare successful
+jobs individually. The retry cannot establish a cold duration.
+
 On a broad rebuild compare the producer's link, upload, prerequisite
 wait and publication with the consumer's verified hit, first transfer
 and first compile. Inspect both jobs' traces. Transfers can overlap, so
