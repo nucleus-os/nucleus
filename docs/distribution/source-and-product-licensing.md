@@ -1,14 +1,11 @@
-# Nucleus engine product boundary plan
+# Source and product licensing
 
-Status: active. Phases 1 and 2 are complete. Phase 3 continues within [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phase 9. Phase 3 includes [GPU Phase 1](../graphics/nucleus-gpu-plan.md).
-
-## Invariant
+## Product boundaries
 
 The platform owns reusable applications, desktop, GPU and developer
 infrastructure. The separate private repository owns engine-specific
-implementation, tools, product design and commercial planning. New private
-work stays there immediately. The private consumer owns its shader sources and tests. The [platform](../../LICENSE) and samples use Apache-2.0. The
+implementation, tools, product design and commercial planning. The private consumer owns its shaders and tests.
+The [platform](../../LICENSE) and samples use Apache-2.0. The
 [compositor](../../compositor/NOTICE) and [shell](../../shell/NOTICE)
 use GPL-3.0-only. Keep both products out of SDK dependency closures.
 
@@ -25,7 +22,7 @@ redistributed Wasm runtimes, generated JS glue, ports, codecs and assets
 in the dependency and license inventory. No engine export work gates
 a portable application.
 
-## Phase 1 — Relicense the open tree
+## Rights and notices
 
 The first-party review covered all 1,674 commits through `08ed6c60`
 and all three samples commits through `d8ec6a7`. The author names
@@ -62,7 +59,7 @@ archives contained the root license, notice and collected terms. [Linux distribu
 owns inspection of native packages and download pages when those
 channels exist. No package manager artifact is produced today.
 
-## Phase 2 — Keep copyleft out of what applications link
+## Application dependencies
 
 The Linux client links statically. The [Wayland generator](../desktop/wayland/swift-wayland-architecture.md#generated-surface)
 keeps the KDE blur and app-menu protocols under LGPL-2.1-or-later in
@@ -81,29 +78,5 @@ passed, including blur and independent app-menu dispatch. The desktop
 does not advertise app menus. Client loopback, window input, pasteboard
 and Linux host integration passed with the reduced protocol set.
 
-## Phase 3 — Split the engine from the platform
-
-Keep application launch policy in [runtime assembly](../graphics/graphics-backend-architecture-plan.md).
-The public GPU layer owns device and queue operations and privileged
-native integrations with explicit lifetimes. The consumer owns required
-features, shaders and content. Preserve advanced capabilities on eligible
-devices. Test unsupported requests, cross-device rejection and retirement
-with independent fixtures. No engine code or restricted SDK enters the
-application dependency closure.
-
-Complete the [GPU plan](../graphics/nucleus-gpu-plan.md) Phase 1 as part of this
-phase. Preserve the [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phase 9 ownership review. Record the intentional product replacement
-against the last published SDK before establishing ABI baselines. Align the SDK skill, public documentation,
-consumer fixtures, Collider declarations, CI and agent guide.
-
-The [source split and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
-replace the published engine facade with NucleusGPU. The public GPU
-consumer compiles its own source. Profiling uses `GPU_PROFILE` and
-`GPU_PIPELINE_STATS`. The Metal device requires explicit shaders.
-
-The staged export passed independent downstream shader and layout tests,
-Cutaway and UI Basics builds. Keep existing consumer pins until
-[frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md) publishes
-the replacement. Retest the migrated callers against the published version.
-Close the remaining device loss and retirement checks with system Phase 9.
+For GPU consumer checks and the published product migration, see
+[GPU product and viewport qualification](../architecture/system-architecture-qualification.md#gpu-product-and-viewport).

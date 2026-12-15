@@ -97,7 +97,7 @@ paths out of published manifests.
 Complete for the first SDK. Run 47703404228 published 0.1.0 from
 a8dce04b. Isolated consumers resolved the tag without a mirror, loaded
 39 shader functions and passed the downstream suite of 62 tests. The
-[GPU split](../engine/nucleus-engine-product-boundary-plan.md) replaces that
+[GPU split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport) replaces that
 shader consumer before the next public ABI baseline.
 
 ### Publication contract on resumption
@@ -179,7 +179,7 @@ site root redirecting to the newest version.
   compiler-synthesized members; coverage is reported, never a gate. New or
   changed public API is documented in the same change, and a dedicated pass
   over the engine and app basics, with a getting-started article, follows
-  the first downstream scene integration after the [GPU split](../engine/nucleus-engine-product-boundary-plan.md).
+  the first downstream scene integration after the [GPU split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport).
 - **The package carries an agent skill.** `sdk-package/` holds the files the
   generated package carries at its root: its README, a hand-written
   `nucleus-sdk` skill for agents building on the SDK, and the Claude Code

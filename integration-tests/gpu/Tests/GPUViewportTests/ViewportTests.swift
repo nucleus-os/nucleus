@@ -85,3 +85,39 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     producer.waitIdle()
     #expect(producer.liveTextureCount == 0)
 }
+
+@MainActor
+@Test func delayedDeviceCannotPublishIntoAnInvalidatedHost() async throws {
+    let metal = try #require(MTLCreateSystemDefaultDevice())
+    let gpu = try #require(MetalRenderGPU(device: metal))
+    let host = SwiftResourceHost()
+    let core = try #require(
+        RenderCore(
+            gpu: gpu, store: RetainedTreeStore(resourceHost: host), resourceHost: host,
+            asyncRenderWakeSink: OffscreenWake()))
+    let images = MacExternalImages(core: core)
+    let surface = images.makeSurface()
+    // Resume device delivery after the host disappears. No timer decides the ordering.
+    let delivered: any MTLDevice = await withCheckedContinuation { continuation in
+        Task { @MainActor in
+            images.invalidate()
+            continuation.resume(returning: metal)
+        }
+    }
+    var producer = try MetalDevice(
+        device: delivered, shaders: .source("kernel void unused() {}"))
+    let event = try #require(delivered.makeSharedEvent())
+    do {
+        let texture = try producer.makeTexture(
+            TextureDescriptor(
+                "late", width: 8, height: 8, format: .bgra8Unorm, usage: .sampled))
+        let image = MetalImageFrame(
+            texture: producer.presentationTexture(texture), event: event,
+            readyValue: 1, releaseValue: 2)
+        #expect(!images.present(image, on: surface))
+        #expect(!gpu.hasPendingAcquire(forClientSurface: surface))
+        #expect(event.signaledValue == 0)
+    }
+    producer.waitIdle()
+    #expect(producer.liveTextureCount == 0)
+}

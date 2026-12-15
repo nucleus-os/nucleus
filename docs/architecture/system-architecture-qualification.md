@@ -209,10 +209,16 @@ copy before the test's pixel readback. Return the surface before completion,
 check its final release and verify zero remaining producer textures.
 
 The source split passed 31 Linux and 23 macOS public interface checks,
-both SDK consumers, six GPUCore tests on each host, 29 Metal device
-tests, ten renderer tests and the viewport test. The macOS SDK archive
-SHA-256 was `b7c12dc8bf5312d4794cc5f574a25dd23af7968f1917d8efe51de9c0e1d40e7d`.
-The isolated sample build passed all 36 Cutaway tests. Repeat against
+both SDK consumers, six GPUCore tests on each host, 30 Metal device
+tests, eleven renderer tests and two viewport tests. A delayed device
+could not publish after host invalidation. An oversized buffer and an
+unsupported multisample upload failed before allocation. Recreating the
+Graphite context with an outstanding retirement returned its surface
+exactly once. This exercises context loss without physical GPU removal. The macOS SDK archive
+SHA-256 was `c67bf21b963f1118356598d5596dde00895f2be55b79142a0e99d7e840a21c22`.
+The isolated sample build passed all 36 Cutaway tests. UI Basics built,
+and the independent downstream consumer passed all four shader and
+layout tests. Repeat against
 the published package when SDK publication resumes.
 
 ## External surface
@@ -652,7 +658,7 @@ An installed application host takes precedence over the facade default.
 | macOS App.main | AppKit and NucleusMacHost on the main actor translate input and display timing. MetalLayerPresenter holds one acquired drawable, at most two frames in flight and a three-drawable layer. Metal and Graphite submit before presentation | Skip invisible or zero-size targets. Retry unavailable drawables. Live resize presents with the geometry transaction. Stop the display link and retire queued completions on close. Check input, timing and presentation mapping separately from offscreen pixels |
 | Android application | The installed host enters through JNI. Locked weak identities guard callback lookup. The owning thread handles Choreographer ticks. AndroidRenderEngine holds a generation and acquires a native window reference. Vulkan qualifies its surface and configures a swapchain | Reject a missing provider or device. Reconfigure on generation change and propagate presenter failure. Drop stale callbacks, unregister the host and release the native window on destruction. Recheck resize, replacement and late ticks on a device |
 | Offscreen Vulkan or Metal | The fixture supplies extent and target. The render owner selects headless Vulkan requirements or a Metal texture and submits Graphite work without a display. Copies retain the selected frame through completion | Reject missing device requirements. Check exact pixels, copy ownership, failed submissions and teardown in the presentation fixtures. Do not infer display timing from readback |
-| Closest viewport fixture | GPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. Keep standalone, exchange and a real embedded viewport as distinct evidence. The last is missing |
+| Closest viewport fixture | GPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. The offscreen viewport now uses a real NucleusGPU texture. Qualify interactive presentation separately |
 
 Track the remaining shared state through its owning contract.
 

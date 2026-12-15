@@ -55,6 +55,7 @@ pending work.
 - [Render benchmarking](graphics/render-benchmarking.md)
 - [DRM color debugging](desktop/compositor/drm-color-debugging.md)
 - [Accessibility](frameworks/ui/accessibility-architecture.md)
+- [Source and product licensing](distribution/source-and-product-licensing.md)
 - [NucleusStorage volume](distribution/nucleus-storage-volume.md)
 - [Swift Wayland architecture](desktop/wayland/swift-wayland-architecture.md)
 - [Wayland server qualification](desktop/wayland/wayland-server-qualification.md)
@@ -87,7 +88,7 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 9 and 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+3. Complete Phase 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Preserve the [Web portability checks](#web-applications) from Foundation.
    [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
    passed in system Phase 4 alongside portable frame preparation. Preserve the
@@ -98,9 +99,9 @@ verification below.
    surface as each domain moves with its consumers. Phases 4 and 5 defined
    the visual and presentation contracts used below. Phase 6 completed
    [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
-   Phases 1 and 2 and moved the native bindings. Phase 9 completes
-   [product boundary](engine/nucleus-engine-product-boundary-plan.md) Phases 1–3
-   and [GPU Phase 1](graphics/nucleus-gpu-plan.md) before the Phase 10 SDK audit.
+   Phases 1 and 2 and moved the native bindings. Phase 9 completed
+   [GPU Phase 1](graphics/nucleus-gpu-plan.md) and the
+   [source split](architecture/system-architecture-qualification.md#gpu-product-and-viewport).
    Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
 4. Start [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and

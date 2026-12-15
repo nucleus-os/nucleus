@@ -210,7 +210,7 @@ or the engine mixes audio.
   an engine's render thread, leaves the main runtime's playing.
 - **Build.** Collider builds the package's C++ core with Opus, Ogg, and Vorbis
   from source, and the SDK exports them. FFmpeg stays disabled, because the
-  [engine product boundary plan](../../engine/nucleus-engine-product-boundary-plan.md)
+  [application dependency policy](../../distribution/source-and-product-licensing.md)
   admits no copyleft code into what applications link: WAV, FLAC, MP3, Opus,
   and Vorbis decode, and other formats fail with an error naming the format.
 - **Threads.** The graph renders on the device's real-time callback thread,

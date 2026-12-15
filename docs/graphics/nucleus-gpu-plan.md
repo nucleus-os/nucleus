@@ -1,6 +1,6 @@
 # Nucleus GPU platform plan
 
-Status: active. Phase 1 is in qualification in system architecture Phase 9 with the [source split](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
+Status: active. Phase 1 is complete within system architecture Phase 9.
 The internal shader build first serves the [draw fixture](swift-vulkan-qualification.md#command-cost)
 immediately before [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 GPU Phase 2 supplies the public backend and shader tool distribution
@@ -38,17 +38,16 @@ consumer, feature negotiation, loss, retirement and support matrix.
 
 ## Phase 1 — Establish the general GPU surface
 
-The [native consumer and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
-exercise math, GPU interfaces, Metal and profiling independently of engine shaders. Keep native queue capabilities explicit. Make library selection
-the caller's responsibility. Apply the [system independence checks](../architecture/nucleus-system-architecture-plan.md#phase-9--separate-the-public-gpu-platform-from-the-engine)
-to Metal before adding a second public backend. A standalone consumer
-supplies its own small shader library and exercises missing libraries,
-resource retirement and device failure without checkout access. A separate
-consumer exchanges images with the UI and observes final release.
+Complete. NucleusGPU re-exports GPUMath, GPUCore, GPUProfile and,
+on macOS, GPUMetal. The caller provides a library or source. Profiling
+uses `GPU_PROFILE` and `GPU_PIPELINE_STATS`. The native device owns its
+queue and holds resources until completion. Metal allocation generations
+distinguish identical slot numbers across devices.
 
-Gate on a staged SDK consumer, Cutaway on macOS and the dependency
-and interface checks in the product boundary plan. Repeat against the
-published SDK in frameworks Phase 7.
+The [native consumer and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
+passed the staged SDK checks. Independent shader tests and Cutaway
+passed against the same export. Repeat against the published SDK in
+frameworks Phase 7.
 
 ## Renderer shader build
 

@@ -191,7 +191,7 @@ Verify that a shared application needs no conditional imports.
   approved interfaces visible. Include a headless Foundation program,
   an ordinary app, desktop and session clients on Linux and a GPU client.
   Record removals and source migrations against the last published SDK.
-  Do not publish a baseline for an accidental leak. Confirm the [source split](../engine/nucleus-engine-product-boundary-plan.md)
+  Do not publish a baseline for an accidental leak. Confirm the [source split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
   removed the engine facade and shader modules before baselining NucleusGPU.
 - **Baselines.** Collider's release check generates each public framework's API
   and ABI descriptor with `swift-api-digester`, commits it under
@@ -200,7 +200,7 @@ Verify that a shared application needs no conditional imports.
 - **Availability.** Nucleus's versions become availability macros passed
   with `-define-availability`, and new public API is annotated with them.
 - **Frozen and inlinable.** The `@frozen` types Phase 2 added to make
-  `@inlinable` initializers compile (engine math, GPU handles and
+  `@inlinable` initializers compile (GPU math, GPU handles and
   descriptors, encoders) are reviewed: a plain value type on a hot path stays
   frozen and every other returns to resilient, with its initializer no
   longer `@inlinable`. Every remaining `@frozen` and public `@inlinable`

@@ -30,6 +30,25 @@ func readBack<T: BitwiseCopyable>(
 }
 
 @Suite(.serialized) struct MetalDeviceTests {
+    @Test func rejectedRequestsLeaveTheDeviceUsable() throws {
+        var device = try makeDevice()
+        do {
+            _ = try device.makeBuffer(BufferDescriptor("oversized", size: .max))
+            Issue.record("accepted an oversized buffer")
+        } catch GPUError.allocationFailed {}
+        do {
+            _ = try device.makeTexture(
+                TextureDescriptor(
+                    "multisample upload", width: 4, height: 4, format: .rgba8Unorm,
+                    usage: .renderTarget, cpuAccess: true, sampleCount: 4))
+            Issue.record("accepted a CPU-accessible multisample texture")
+        } catch GPUError.invalidResource {}
+        #expect(device.liveBufferCount == 0)
+        #expect(device.liveTextureCount == 0)
+        let buffer = try device.makeBuffer(BufferDescriptor("valid", size: 16))
+        #expect(buffer.info.size == 16)
+    }
+
     @Test func textureViewRejectsAnotherDevicesSlot() throws {
         var owner = try makeDevice()
         var other = try makeDevice()

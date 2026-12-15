@@ -3,7 +3,7 @@ import Metal
 import NucleusGraphics
 import NucleusRendering
 import NucleusRenderModel
-import NucleusRenderer
+@testable import NucleusRenderer
 import NucleusRendererMetal
 import NucleusRendererMetalTestSupport
 import Testing
@@ -280,6 +280,30 @@ private final class Producer {
         #expect(producer.event.signaledValue == 10)
         #expect(!core.gpu.hasRetiredClientImages)
         producer.event.signaledValue = 11
+    }
+
+    @Test func contextReplacementReturnsOutstandingImportsOnce() throws {
+        attachOutput(scale: 1)
+        let texture = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(
+            texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try #require(present(texture, ready: 1, release: 2))
+        try commitTree(external: (16, 16, 32, 32))
+        var returned: [UInt64] = []
+        core.onSurfaceReleaseSync = { returned.append($0) }
+        try #require(core.renderReady(backend: presenter))
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
+        core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
+        #expect(returned.isEmpty)
+        // Exercise the path used when a submission reports an unusable context.
+        try #require(core.recreateGraphiteRenderer())
+        #expect(producer.event.signaledValue == 2)
+        core.releaseRetiredGpuResources()
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
+        core.releaseRetiredGpuResources()
+        #expect(returned == [surfaceID])
+        #expect(!core.gpu.hasRetiredClientImages)
+        presenter.waitForPresentation()
     }
 
     @Test func pixelsArriveExactlyAtAnIntegerBackingScale() throws {

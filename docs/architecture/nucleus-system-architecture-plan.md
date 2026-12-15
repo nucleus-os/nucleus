@@ -1,9 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 8 are complete. Phase 9 is in progress.
+Status: active. Phases 1 through 9 are complete. Phase 10 is next.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phases 9 and 10 before
+Complete Phase 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -509,63 +509,20 @@ lifecycle with an ordinary application.
 
 ## Phase 9 — Separate the public GPU platform from the engine
 
-The [GPU split and viewport](system-architecture-qualification.md#gpu-product-and-viewport)
-passed the native interface, SDK consumer and independent exchange checks.
-Keep acquisition, device loss and retirement under review before closing this phase.
+Complete. [GPU Phase 1](../graphics/nucleus-gpu-plan.md) replaced the
+engine facade with NucleusGPU. Reusable math, device interfaces, Metal and
+profiling have independent owners. Shader libraries and content belong
+to consumers. The [license checks](../distribution/source-and-product-licensing.md)
+keep desktop products and server-only bindings out of the SDK.
 
-Review device selection and resource lifetime against the WebGPU
-capability and loss cases in the [Web plan](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing).
-Test a delayed device, restricted limits, an unavailable operation and
-loss before completion. Keep native queues, memory models, external
-handles, shader formats and timing extensions explicit. A WebGPU
-renderer neither requires nor establishes public GPU product support.
-
-Complete [product boundary](../engine/nucleus-engine-product-boundary-plan.md)
-Phases 1 and 2 in order, then its Phase 3 together with
-[GPU Phase 1](../graphics/nucleus-gpu-plan.md). Require the licensing and dependency
-evidence before moving sources. Finish the split before the Phase 10
-audit and the first ABI baseline.
-
-Separate general device discovery, memory accounting, external images,
-synchronization, profiling and presentation contracts from game-specific
-shaders, frame loops, scene management and content. Preserve native queue
-and synchronization capabilities. Keep the engine renderer and desktop
-frame planner independent.
-
-Keep the renderer and public GPU programming model independently usable.
-Share device discovery, allocation, synchronization or lifetime mechanisms
-below both contracts only where their ownership and failure rules agree.
-Each device owner retains queue authority and retires its own work.
-Review image exchange with the renderer as a second consumer.
-The [draw fixture](../graphics/swift-vulkan-qualification.md#command-cost)
-preceding the compositor experiment introduces the internal
-[shader build](../graphics/nucleus-gpu-plan.md#renderer-shader-build).
-Keep its implementation with that fixture and preserve the Phase 10
-API review and the later public Vulkan backend milestone.
-
-Use a standalone GPU client and a composited image consumer to prove
-resource exchange, synchronization, resize, cancellation and retirement.
-Measure copies, stalls and retained storage. Keep general GPU modules free of
-dependencies on engine-specific code. Isolate existing shader defaults
-in the engine-facing layer and require the general device API to accept
-caller-provided libraries.
-
-Gate on a standalone GPU consumer with its own shader library and no
-engine, UI or renderer dependency. Build the desktop renderer without
-the public GPU facade or its programming model. Join the two through a
-composited viewport and prove ordering and exactly-once release under
-consumer and device loss.
-
-Replace the public NucleusEngine product with NucleusGPU and migrate
-every platform caller. Move engine shaders, layout types and their tests
-to the private consumer. Remove bundled shader defaults, old module names
-and engine-specific dependencies from the platform and SDK export.
-
-Use a staged SDK from the same revision for independent public fixtures
-and separate downstream shader qualification. Record the artifact identity
-and results on each side. Public builds never require private access.
-Require both results to close the migration. Repeat consumer qualification
-against the published version in frameworks Phase 7.
+The [staged consumers and viewport](system-architecture-qualification.md#gpu-product-and-viewport)
+passed on their supported targets. Independent checks cover device
+limits, delayed delivery, context replacement, resize and retirement.
+The native Metal queues and synchronization stay explicit. Browser
+drawing remains independent of public GPU product support. The internal
+[shader build](../graphics/nucleus-gpu-plan.md#renderer-shader-build)
+still lands with the [draw fixture](../graphics/swift-vulkan-qualification.md#command-cost).
+Repeat consumer qualification after publication in frameworks Phase 7.
 
 ## Phase 10 — Finish the hierarchy and audit the SDK
 

@@ -3,7 +3,7 @@
 public enum GPUError: Error, Sendable {
     /// No GPU, or one without the required features (Metal 4).
     case deviceUnavailable(String)
-    /// The resource belongs to a different device or has already been released.
+    /// The resource is unavailable on this device or its descriptor is unsupported.
     case invalidResource
     case allocationFailed(label: String, bytes: Int)
     case shaderLibrary(String)

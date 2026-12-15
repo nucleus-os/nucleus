@@ -275,7 +275,7 @@ public struct MetalDevice: GPUDevice, ~Copyable {
 
     public mutating func makeBuffer(_ descriptor: BufferDescriptor) throws(GPUError) -> GPUBuffer {
         // Unified memory: every MemoryUsage is shared storage.
-        guard
+        guard descriptor.size >= 0, descriptor.size <= device.maxBufferLength,
             let buffer = device.makeBuffer(
                 length: max(descriptor.size, 16), options: .storageModeShared)
         else {
@@ -323,12 +323,12 @@ public struct MetalDevice: GPUDevice, ~Copyable {
 
     public mutating func makeTexture(_ descriptor: TextureDescriptor) throws(GPUError) -> GPUTexture
     {
-        let samples = max(descriptor.sampleCount, 1)
-        precondition(
+        let samples = descriptor.sampleCount
+        guard samples > 0,
             samples == 1
                 || (descriptor.dimension == .d2 && descriptor.mipLevels <= 1
-                    && !descriptor.cpuAccess),
-            "a multisampled texture is a 2D render target with one mip level")
+                    && !descriptor.cpuAccess && device.supportsTextureSampleCount(samples))
+        else { throw .invalidResource }
         let d = MTLTextureDescriptor()
         switch descriptor.dimension {
         case .d2: d.textureType = samples > 1 ? .type2DMultisample : .type2D

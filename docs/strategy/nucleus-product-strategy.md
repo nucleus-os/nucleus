@@ -49,6 +49,6 @@ opt-in updates on the platform and future products. Publish reproducible
 demonstrations, developer examples and compatibility results.
 
 The SDK serves independent applications. A separate commercial engine
-can build on the same public interfaces. The [product boundary](../engine/nucleus-engine-product-boundary-plan.md)
+can build on the same public interfaces. The [product boundary](../distribution/source-and-product-licensing.md)
 keeps platform development independent of private work. Technical SDK
 publication follows its own qualification requirements.
