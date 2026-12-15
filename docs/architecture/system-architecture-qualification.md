@@ -422,6 +422,37 @@ the scene factory file. Emitting this test fixture in the package
 interface exposed the same destructor isolation failure as the
 collection preview.
 
+Two additional compiler probes left the four slowdowns in place.
+In `20261215T072754.229Z-61937026`, limiting library evolution to
+public frameworks in the shipping build gave 8.903, 12.265, 1.147
+and 44.248 ms respectively. In `20261215T072906.345Z-17824807`,
+freezing Point, Size and Rect with inline initializers and rectangle
+accessors gave 8.624, 11.844, 1.205 and 40.791 ms in ordinary release.
+Preserve the existing public layouts and compiler policy.
+
+### Retained tree transactions
+
+Run the render model, UI, application and SDK release checks on both
+native hosts. Require atomic rejection, stable ordering of surviving
+siblings and roots, and exactly one cancellation per animation in a
+removed subtree. Include overlapping removal roots, a reparented
+descendant and independent completion groups with different end times.
+Check damage transfer before presentation and delivery of terminal
+outcomes only at presentation.
+
+In `20261215T073035.296Z-3507656068`, removing subtrees together and
+compacting each surviving sibling list once brought the 10,000-layer
+workload to 10.019 ms. In `20261215T073643.134Z-507393267`, discarding
+damage without building an unused dictionary and grouping consecutive
+animation events by completion token gave 8.897 ms for transactions
+and 1.021 ms for animation completion. Their SwiftPM controls were
+11.446 and 1.036 ms. The original 544-byte animation record remains.
+Moving interrupted motion to indirect storage reduced the stride to
+304 bytes but left the batch at 1.198 ms in
+`20261215T073125.686Z-3345069161` and added an allocation on interruption.
+Linux and macOS passed the functional checks in
+`20261215T073712.140Z-4144612164` and `20261215T073717.853Z-284336478`.
+
 ### Product interfaces
 
 Run `collider build sdk.surface.linux-x86_64` and its Mac counterpart.

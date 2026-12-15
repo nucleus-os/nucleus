@@ -244,31 +244,47 @@ package struct LayerTree: Sendable {
     /// `removeLayer`.
     package mutating func removeLayer(_ id: UInt64) {
         var ignored: UInt64 = 0
-        removeLayer(id, dictionaryProbes: &ignored)
+        removeLayers([id], roots: [id], dictionaryProbes: &ignored) { _ in }
     }
 
-    package mutating func removeLayer(
-        _ id: UInt64,
-        dictionaryProbes: inout UInt64
+    /// Remove each subtree once, then compact each surviving sibling list once.
+    mutating func removeLayers(
+        _ ids: some Collection<UInt64>,
+        roots: Set<UInt64>,
+        dictionaryProbes: inout UInt64,
+        onRemove: (AnimationRecord) -> Void
     ) {
-        dictionaryProbes &+= 1
-        guard layers.index(forKey: id) != nil else { return }
-        var pending = [id]
-        var subtree: [UInt64] = []
-        var visited: Set<UInt64> = []
-        while let current = pending.popLast() {
-            guard visited.insert(current).inserted else { continue }
+        guard !ids.isEmpty else { return }
+        var parents: Set<UInt64> = []
+        var contexts: Set<ContextID> = []
+        var pending: [UInt64] = []
+        for id in ids {
             dictionaryProbes &+= 1
-            guard let index = layers.index(forKey: current) else { continue }
-            subtree.append(current)
-            pending.append(contentsOf: layers.values[index].children)
+            guard let layer = layers.removeValue(forKey: id) else { continue }
+            for animation in layer.animations { onRemove(animation) }
+            if let parent = layer.parent { parents.insert(parent) }
+            if let context = layer.rootContext { contexts.insert(context) }
+            pending.append(contentsOf: layer.children)
         }
-        // Detach the subtree root from external structure. Descendants are all
-        // removed together, so walking each parent array would only add quadratic work.
-        detach(id, dictionaryProbes: &dictionaryProbes)
-        for nodeID in subtree {
+        // Removal from the map also marks a node visited when roots overlap.
+        while let id = pending.popLast() {
             dictionaryProbes &+= 1
-            layers.removeValue(forKey: nodeID)
+            if let layer = layers.removeValue(forKey: id) {
+                for animation in layer.animations { onRemove(animation) }
+                pending.append(contentsOf: layer.children)
+            }
+        }
+        // Only explicit roots can have a surviving parent or context.
+        for parent in parents {
+            dictionaryProbes &+= 1
+            guard let index = layers.index(forKey: parent) else { continue }
+            layers.values[index].children.removeAll(where: roots.contains)
+        }
+        for context in contexts {
+            dictionaryProbes &+= 1
+            guard let index = contextRoots.index(forKey: context) else { continue }
+            contextRoots.values[index].removeAll(where: roots.contains)
+            if contextRoots.values[index].isEmpty { contextRoots.remove(at: index) }
         }
     }
 

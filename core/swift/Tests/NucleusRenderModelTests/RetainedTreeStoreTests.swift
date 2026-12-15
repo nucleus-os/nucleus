@@ -4,6 +4,74 @@ import Testing
 
 @MainActor
 @Suite struct RetainedTreeStoreTests {
+    @Test func removingAnAncestorCancelsEachDescendantAnimationOnce() {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var completions: [PresentationCompletionEvent] = []
+        let observer = store.addCompletionObserver { completions.append($0) }
+        defer { store.removeCompletionObserver(observer) }
+        var setup = Transaction(contextId: ContextID(raw: 1))
+        for id in UInt64(1)...3 {
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(LayerInserted(nodeId: id, parentId: id - 1, index: 0))
+            setup.animationsAdded.append(
+                AnimationRecord(
+                    id: AnimationID(raw: id), layerId: id,
+                    animation: .basic(BasicAnimation(keyPath: .opacity, fromValue: 0, toValue: 1)),
+                    completionToken: CompletionToken(raw: id)))
+        }
+        store.ingest(setup)
+        _ = store.drainAnimationEvents()
+        var removal = Transaction(contextId: setup.contextId)
+        removal.removed = [1, 2, 2].map { LayerRemoved(nodeId: $0) }
+        store.ingest(removal)
+        let cancelled = store.drainAnimationEvents().compactMap { event -> UInt64? in
+            guard case .stopped(_, let layer, _, _, _, false, .layerRemoved) = event else {
+                return nil
+            }
+            return layer
+        }
+        #expect(cancelled.sorted() == [1, 2, 3])
+        #expect(completions.isEmpty)
+        store.markPresented()
+        let expected = [1, 2, 3].map { PresentationCompletionEvent(token: $0, outcome: .cancelled) }
+        #expect(completions == expected)
+    }
+
+    @Test func overlappingCompletionGroupsWaitForTheirOwnLastAnimation() {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var events: [PresentationCompletionEvent] = []
+        let observer = store.addCompletionObserver { events.append($0) }
+        defer { store.removeCompletionObserver(observer) }
+        var transaction = Transaction(contextId: ContextID(raw: 1))
+        for (index, token) in [UInt64(1), 1, 2, 0, 1].enumerated() {
+            let id = UInt64(index + 1)
+            transaction.created.append(LayerCreated(nodeId: id, kind: .container))
+            transaction.animationsAdded.append(
+                AnimationRecord(
+                    id: AnimationID(raw: id), layerId: id,
+                    animation: .basic(
+                        BasicAnimation(
+                            keyPath: .opacity, fromValue: 0, toValue: 1,
+                            duration: id == 5 ? 2 : 1)),
+                    completionToken: CompletionToken(raw: token)))
+        }
+        store.ingest(transaction)
+        #expect(store.takeFrameDamage().count == 5)
+        #expect(store.takeFrameDamage().isEmpty)
+        #expect(store.evaluateAnimations(atPresentationNs: 1_000_000_000))
+        #expect(events.isEmpty)
+        store.markPresented()
+        #expect(events == [PresentationCompletionEvent(token: 2, outcome: .completed)])
+        #expect(!store.evaluateAnimations(atPresentationNs: 2_000_000_000))
+        store.markPresented()
+        store.markPresented()
+        #expect(
+            events == [
+                PresentationCompletionEvent(token: 2, outcome: .completed),
+                PresentationCompletionEvent(token: 1, outcome: .completed),
+            ])
+    }
+
     @Test func retainedTreeStore() {
         let ctx = ContextID(raw: 1)
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())

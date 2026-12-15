@@ -62,24 +62,24 @@ package final class RetainedTreeStore {
     ) -> Result<Void, TransactionApplier.ApplyError> {
         var txn = incoming
         if txn.isEmpty { return .success(()) }
-        txn.animationsAdded.append(contentsOf: expandImplicitActions(in: txn))
-        var lifecycleEvents: [AnimationEvent] = []
-        for removal in txn.removed {
-            guard let layer = tree.layers[removal.nodeId] else { continue }
-            for record in layer.animations {
-                lifecycleEvents.append(
-                    .stopped(
-                        animationId: record.id,
-                        layerId: record.layerId,
-                        keyPath: record.keyPath,
-                        completionToken: record.completionToken,
-                        transactionId: record.transactionId,
-                        finished: false,
-                        reason: .layerRemoved
-                    ))
-            }
+        if !txn.propertyUpdates.isEmpty {
+            let implicit = expandImplicitActions(in: txn)
+            if !implicit.isEmpty { txn.animationsAdded.append(contentsOf: implicit) }
         }
-        let result = TransactionApplier.apply(txn, to: &tree)
+        var lifecycleEvents: [AnimationEvent] = []
+        var diagnostics = TransactionApplier.ApplyDiagnostics()
+        let result = TransactionApplier.apply(txn, to: &tree, diagnostics: &diagnostics) { record in
+            lifecycleEvents.append(
+                .stopped(
+                    animationId: record.id,
+                    layerId: record.layerId,
+                    keyPath: record.keyPath,
+                    completionToken: record.completionToken,
+                    transactionId: record.transactionId,
+                    finished: false,
+                    reason: .layerRemoved
+                ))
+        }
         guard case .success = result else { return result }
         for record in txn.animationsAdded {
             guard let index = tree.layers.index(forKey: record.layerId) else {
@@ -196,7 +196,7 @@ package final class RetainedTreeStore {
             animated = true
             if active { anyActive = true }
         }
-        processAnimationLifecycle(Array(animationEvents[firstNewEvent...]))
+        processAnimationLifecycle(animationEvents[firstNewEvent...])
         // Every evaluation that animated a layer presents new values, the one
         // that completes an animation included, so every output must draw it.
         if animated {
@@ -222,7 +222,7 @@ package final class RetainedTreeStore {
         // first evaluation continues from it.
         if seedStartValue && !replaced { node.value.seedAnimationStartValue(record) }
         node.value.damage.flags.property = true
-        processAnimationLifecycle(Array(animationEvents[firstNewEvent...]))
+        processAnimationLifecycle(animationEvents[firstNewEvent...])
         revision &+= 1
         presentDirty = true
     }
@@ -253,25 +253,28 @@ package final class RetainedTreeStore {
     /// Transfer transient flags to the output owner without completing
     /// animations. New commits can now accrue independent local damage.
     package func takeFrameDamage() -> [UInt64: DamageState] {
-        guard drainedRevision != revision else { return [:] }
-        drainedRevision = revision
         var damage: [UInt64: DamageState] = [:]
-        for index in Array(tree.layers.indices) {
-            let entry = tree.layers[index]
-            guard entry.value.damage.flags.any() else { continue }
-            if entry.value.damage.flags.structure || entry.value.damage.flags.content {
-                damage[entry.key] = entry.value.damage
-            }
-            var node = MutableRef(&tree.layers.values[index])
-            node.value.damage = DamageState()
-        }
+        drainDamage { damage[$0] = $1 }
         return damage
+    }
+
+    private func drainDamage(_ consume: (UInt64, DamageState) -> Void) {
+        guard drainedRevision != revision else { return }
+        drainedRevision = revision
+        for index in Array(tree.layers.indices) {
+            let flags = tree.layers.values[index].damage.flags
+            guard flags.any() else { continue }
+            if flags.structure || flags.content {
+                consume(tree.layers.keys[index], tree.layers.values[index].damage)
+            }
+            tree.layers.values[index].damage = DamageState()
+        }
     }
 
     /// Finish producer bookkeeping once every output has caught up.
     package func markPresented() {
         presentDirty = false
-        _ = takeFrameDamage()
+        drainDamage { _, _ in }
         var completions: [PresentationCompletionEvent] = []
         for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
             guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }
@@ -285,37 +288,58 @@ package final class RetainedTreeStore {
         }
     }
 
-    private func processAnimationLifecycle(_ events: [AnimationEvent]) {
+    private func processAnimationLifecycle(_ events: some Sequence<AnimationEvent>) {
+        // A transaction can start or stop many layers under the same token.
+        // Fold consecutive events in order before touching the dictionaries.
         var affectedTokens = Set<UInt64>()
+        var token: UInt64 = 0
+        var count = 0
+        var outcome: PresentationCompletionOutcome?
+
+        func flush() {
+            guard token != 0 else { return }
+            affectedTokens.insert(token)
+            activeAnimationsByCompletionToken[token] = count
+            if let outcome { mergeTerminalOutcome(outcome, for: token) }
+        }
+
         for event in events {
+            let next: UInt64
+            let stopped: PresentationCompletionOutcome?
             switch event {
-            case .started(_, _, _, let completionToken, _):
-                guard completionToken.raw != 0 else { continue }
-                affectedTokens.insert(completionToken.raw)
-                activeAnimationsByCompletionToken[completionToken.raw, default: 0] += 1
-            case .stopped(
-                _, _, _, let completionToken, _, _, let reason
-            ):
-                guard completionToken.raw != 0 else { continue }
-                affectedTokens.insert(completionToken.raw)
-                let count = activeAnimationsByCompletionToken[
-                    completionToken.raw,
-                    default: 0
-                ]
-                activeAnimationsByCompletionToken[completionToken.raw] = max(0, count - 1)
-                mergeTerminalOutcome(
-                    completionOutcome(for: reason),
-                    for: completionToken.raw
-                )
+            case .started(_, _, _, let completion, _):
+                next = completion.raw
+                stopped = nil
+            case .stopped(_, _, _, let completion, _, _, let reason):
+                next = completion.raw
+                stopped = completionOutcome(for: reason)
+            }
+            guard next != 0 else { continue }
+            if next != token {
+                flush()
+                token = next
+                count = activeAnimationsByCompletionToken[token, default: 0]
+                outcome = nil
+            }
+            if let stopped {
+                count = max(0, count - 1)
+                if let current = outcome,
+                    completionPriority(current) >= completionPriority(stopped)
+                {
+                    continue
+                }
+                outcome = stopped
+            } else {
+                count += 1
             }
         }
-        for token in affectedTokens
-        where activeAnimationsByCompletionToken[token, default: 0] > 0 {
-            terminalCompletionsAwaitingPresentation[token] = nil
-        }
-        for token in affectedTokens
-        where activeAnimationsByCompletionToken[token, default: 0] == 0 {
-            activeAnimationsByCompletionToken[token] = nil
+        flush()
+        for token in affectedTokens {
+            if activeAnimationsByCompletionToken[token, default: 0] > 0 {
+                terminalCompletionsAwaitingPresentation[token] = nil
+            } else {
+                activeAnimationsByCompletionToken[token] = nil
+            }
         }
     }
 

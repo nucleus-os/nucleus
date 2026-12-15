@@ -266,12 +266,15 @@ package enum TransactionApplier: Sendable {
     package static func apply(
         _ txn: Transaction,
         to tree: inout LayerTree,
-        diagnostics: inout ApplyDiagnostics
+        diagnostics: inout ApplyDiagnostics,
+        onRemove: (AnimationRecord) -> Void = { _ in }
     ) -> Result<Void, ApplyError> {
         diagnostics = ApplyDiagnostics()
         do {
-            try validate(txn, against: tree, diagnostics: &diagnostics)
-            applyValidated(txn, to: &tree, diagnostics: &diagnostics)
+            let removals = Set(txn.removed.lazy.map(\.nodeId))
+            try validate(txn, removing: removals, against: tree, diagnostics: &diagnostics)
+            applyValidated(
+                txn, removing: removals, to: &tree, diagnostics: &diagnostics, onRemove: onRemove)
             return .success(())
         } catch let error {
             return .failure(error)
@@ -283,6 +286,7 @@ package enum TransactionApplier: Sendable {
     /// only read along touched ancestor chains.
     private static func validate(
         _ txn: Transaction,
+        removing removalRoots: Set<UInt64>,
         against tree: LayerTree,
         diagnostics: inout ApplyDiagnostics
     ) throws(ApplyError) {
@@ -355,7 +359,6 @@ package enum TransactionApplier: Sendable {
         // Removals delete their final descendants. Determine membership by
         // walking each updated node upward rather than materializing the
         // complete final child graph.
-        let removalRoots = Set(txn.removed.lazy.map(\.nodeId))
         for update in txn.propertyUpdates {
             var current: UInt64? = update.nodeId
             var visited: Set<UInt64> = []
@@ -387,8 +390,10 @@ package enum TransactionApplier: Sendable {
 
     private static func applyValidated(
         _ txn: Transaction,
+        removing removalRoots: Set<UInt64>,
         to tree: inout LayerTree,
-        diagnostics: inout ApplyDiagnostics
+        diagnostics: inout ApplyDiagnostics,
+        onRemove: (AnimationRecord) -> Void
     ) {
         // Pass 1: create or update node records (no hierarchy wiring yet).
         if tree.layers.isEmpty && !txn.created.isEmpty {
@@ -428,11 +433,9 @@ package enum TransactionApplier: Sendable {
             }
         }
         // Pass 4: removals.
-        for r in txn.removed {
-            tree.removeLayer(
-                r.nodeId,
-                dictionaryProbes: &diagnostics.applyDictionaryProbes)
-        }
+        tree.removeLayers(
+            txn.removed.lazy.map(\.nodeId), roots: removalRoots,
+            dictionaryProbes: &diagnostics.applyDictionaryProbes, onRemove: onRemove)
         // Pass 5: sparse property updates.
         for pu in txn.propertyUpdates {
             diagnostics.applyDictionaryProbes &+= 1

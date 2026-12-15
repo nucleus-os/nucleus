@@ -357,6 +357,32 @@ extension Result where Success == Void {
         #expect(tree.get(2)?.model.properties.opacity == 0.25)
     }
 
+    @Test func batchRemovalPreservesSurvivingRootAndSiblingOrder() {
+        let context = ContextID(raw: 9)
+        var tree = LayerTree()
+        var setup = Transaction(contextId: context)
+        let parents: [UInt64] = [0, 0, 0, 1, 1, 1, 1, 5, 8, 2]
+        for (index, parent) in parents.enumerated() {
+            let id = UInt64(index + 1)
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(LayerInserted(nodeId: id, parentId: parent, index: .max))
+        }
+        #expect(TransactionApplier.apply(setup, to: &tree).succeeded)
+
+        var removal = Transaction(contextId: context)
+        // 8 is below 5, 7 appears twice, and 99 is absent.
+        removal.removed = [5, 2, 7, 8, 7, 99].map { LayerRemoved(nodeId: $0) }
+        #expect(TransactionApplier.apply(removal, to: &tree).succeeded)
+        #expect(tree.roots(for: context) == [1, 3])
+        #expect(tree.get(1)?.children == [4, 6])
+        #expect(tree.layers.keys.sorted() == [1, 3, 4, 6])
+
+        removal.removed = [LayerRemoved(nodeId: 3), LayerRemoved(nodeId: 1)]
+        #expect(TransactionApplier.apply(removal, to: &tree).succeeded)
+        #expect(tree.layers.isEmpty)
+        #expect(tree.contextRoots[context] == nil)
+    }
+
     @Test func reparentingBeforeRemovalUsesFinalTopology() {
         let context = ContextID(raw: 9)
         var tree = LayerTree()
