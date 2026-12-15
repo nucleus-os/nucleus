@@ -7,3 +7,4 @@
 @_exported import NucleusWindowing
 @_exported import NucleusWindowClientContracts
 @_exported import NucleusWindowClientHost
+@_exported import NucleusWindowClientWayland

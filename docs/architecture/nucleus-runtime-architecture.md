@@ -147,7 +147,10 @@ closure adds synchronization. The [domain declarations](../../collider/internal/
 specify the dependencies of the former shared values and host operations.
 Applications use `import Nucleus` for animation and graphics. Desktop clients
 use `import NucleusDesktop` for windowing, application events, transfer,
-composition, output topology and the render wake sink. Registration
+composition, output topology and the render wake sink. The facade also
+exports the window, popup and subsurface handles returned by the host.
+The Wayland adapter keeps seats, outputs, layer surfaces, session locks,
+screencopy and foreign toplevel tracking inside the package. Registration
 errors follow the operations that produce them. The host supplies the
 wake implementation and controls the event loop.
 

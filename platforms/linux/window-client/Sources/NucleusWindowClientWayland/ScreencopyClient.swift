@@ -10,7 +10,7 @@ package import WaylandProtocolTypes
 
 /// Requests captures of output contents over `zwlr_screencopy_manager_v1`.
 @MainActor
-@safe public final class NucleusDesktopScreencopyClient {
+@safe package final class NucleusDesktopScreencopyClient {
     private let manager: WaylandProxy<ZwlrScreencopyManagerV1Client>
     private weak var client: NucleusDesktopConnection?
 
@@ -24,7 +24,7 @@ package import WaylandProtocolTypes
     /// the compositor signals `ready`. Skeleton: `capture` binds the frame + listener; the
     /// buffer/format negotiation + wl_shm copy is the additive step.
     @MainActor
-    @safe public final class Capture {
+    @safe package final class Capture {
         let frame: WaylandProxy<ZwlrScreencopyFrameV1Client>
         var onReady: ((_ width: UInt32, _ height: UInt32) -> Void)?
         init(frame: WaylandProxy<ZwlrScreencopyFrameV1Client>) {

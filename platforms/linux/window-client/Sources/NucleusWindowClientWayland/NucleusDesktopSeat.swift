@@ -163,7 +163,7 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
 /// Binds the seat and its pointer/keyboard, compiles the keymap the compositor
 /// sends, and reports events to a delegate.
 @MainActor
-@safe public final class NucleusDesktopSeat {
+@safe package final class NucleusDesktopSeat {
     package weak var delegate: (any NucleusDesktopSeatDelegate)?
 
     /// Key repeat as the compositor advertises it over `wl_keyboard.repeat_info`.

@@ -14,7 +14,7 @@ package import WaylandClientDispatch
 /// The lock surface for one output while the session is locked. It must present a buffer
 /// of exactly the size the compositor configures.
 @MainActor
-@safe public final class NucleusDesktopSessionLockSurface {
+@safe package final class NucleusDesktopSessionLockSurface {
     package let wlSurface: WaylandProxy<WlSurfaceClient>
     package let lockSurface: WaylandProxy<ExtSessionLockSurfaceV1Client>
     package let output: NucleusDesktopOutput

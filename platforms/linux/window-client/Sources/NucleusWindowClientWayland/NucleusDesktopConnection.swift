@@ -9,7 +9,7 @@ import WaylandProtocolsC
 
 /// A live `wl_output` the desktop client can anchor surfaces to.
 @MainActor
-@safe public final class NucleusDesktopOutput {
+@safe package final class NucleusDesktopOutput {
     let proxy: WaylandProxy<WlOutputClient>
     package let registryName: UInt32
     package var logicalWidth: Int32 = 0

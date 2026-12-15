@@ -240,6 +240,13 @@ packet and stream endpoints. The compositor runtime built, all 30 remaining
 Linux interfaces verified and the staged desktop client ran without importing
 the transport.
 
+The isolated desktop client could infer the results of host creation
+methods but could not name windows, popups or subsurfaces in a callback.
+It now compiles a close operation over all three through the desktop
+facade. The Wayland module exposes those handles and keeps its eight
+shell and adapter types package-only. Linux host integration, desktop,
+Wayland and source contract tests passed alongside the shell runtime build.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and

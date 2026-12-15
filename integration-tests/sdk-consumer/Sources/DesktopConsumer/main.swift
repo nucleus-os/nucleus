@@ -8,3 +8,13 @@ _ = NucleusDesktopHostConfiguration()
 let inherited = try SessionReadinessReporter.inherited(role: .shell, arguments: [])
 precondition(inherited == nil)
 print("Desktop input and standalone shell startup verified")
+
+// Compile the handles an application keeps across callbacks without opening a display.
+@MainActor
+func closeSurfaces(
+    window: NucleusDesktopWindow, popup: NucleusDesktopPopup, child: NucleusDesktopSubsurface
+) {
+    child.close()
+    popup.close()
+    window.close()
+}
