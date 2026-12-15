@@ -273,6 +273,17 @@ compressed baseline separately and requires a diagnostic naming the
 function. Recording the change must pass. The catalog independence
 fixture covers edits to each role's baseline.
 
+At `68887b51` Linux and macOS matched the four checked-in reports byte
+for byte. Both staged SDK consumers and release checks passed in
+`20261215T074730.812Z-464942077` and `20261215T074734.417Z-3334315185`.
+Linux also passed all ten Wasm controls, including Chromium and native
+execution of the returning app. This verifies portability of the
+reviewed source. Browser SDK delivery has its own qualification.
+All 14 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49490750712)
+passed, including the address-sanitized Wayland suite. The output
+configuration test observes a display sync after both callbacks to
+verify exactly one reply across bounded scheduler turns.
+
 ### Package interface reload
 
 Check package interfaces separately from the public descriptors. In
@@ -399,9 +410,8 @@ to 21.492 ms in `20261215T072253.628Z-2742362369`. Clean and single-node
 projections took 3.2 and 11.4 microseconds.
 
 The shipping probe on the revised sources, `20261215T072621.266Z-3765460393`,
-matched all 15 revised release checksums and structural metrics. The gate
-remains open. Four median costs still exceed the SwiftPM control in
-both configurations. Values in milliseconds follow the same protocol.
+matched all 15 revised release checksums and structural metrics. Four
+median costs still exceeded the SwiftPM control in both configurations. Values in milliseconds follow the same protocol.
 
 | Workload | SwiftPM | Revised release | Revised package optimization |
 | --- | ---: | ---: | ---: |
@@ -452,6 +462,57 @@ Moving interrupted motion to indirect storage reduced the stride to
 `20261215T073125.686Z-3345069161` and added an allocation on interruption.
 Linux and macOS passed the functional checks in
 `20261215T073712.140Z-4144612164` and `20261215T073717.853Z-284336478`.
+
+### Native release follow-up
+
+Compare the same 15 workloads after the retained tree changes,
+transferring the initial visual cache on acceptance, deferring style
+updates, reading rectangle fields directly and iterating accessibility
+IDs without copying each node. Ordinary release
+`20261215T073948.123Z-4221170459` and the shipping probe
+`20261215T074231.439Z-1067500901` retained all semantic checksums and
+structural metrics from the revised release. Both used whole-module
+optimization per framework. Browser and desktop activity continued.
+The median of three samples is in milliseconds.
+
+| Workload | SwiftPM | Release | Package optimization |
+| --- | ---: | ---: | ---: |
+| flat-retained-1000 | 7.708 | 7.947 | 7.669 |
+| flat-retained-10000 | 112.710 | 99.305 | 98.347 |
+| deep-localized-dirty-4096 | 1873.366 | 1553.019 | 1529.414 |
+| multiline-local-edits-2000 | 10.175 | 8.546 | 8.232 |
+| virtualized-list-grid-10000 | 1859.801 | 1756.621 | 1687.443 |
+| image-coalescing-cache-expiry-cancellation | 0.664 | 0.516 | 0.324 |
+| observation-coalescing-1000 | 0.103 | 0.104 | 0.141 |
+| transaction-apply-snapshot-10000 | 11.446 | 9.261 | 8.533 |
+| sparse-transaction-validation-10000 | 7.791 | 6.507 | 6.659 |
+| animation-completion-batch-1000 | 1.036 | 1.020 | 1.033 |
+| damage-region-simplification-256 | 14.697 | 3.563 | 3.556 |
+| at-spi-initial-clean-one-node-10000 | 38.998 | 40.872 | 40.407 |
+| cross-thread-wake-coalescing-10000 | 2.058 | 1.891 | 1.743 |
+| readiness-backlog-256-budget-32 | 1.439 | 1.134 | 0.930 |
+| token-replacement-cancellation-4096 | 9.947 | 8.708 | 8.675 |
+
+For 1,000 views, samples spanned 7.517–13.136, 7.481–10.995 and
+7.482–9.877 ms respectively. Observation spanned 93–375, 98–380 and
+104–377 microseconds. Keep setup and teardown in the reports.
+
+For 10,000 AT-SPI nodes, initial projection took 19.413, 20.013 and
+19.468 ms. The ranges were 18.745–21.049, 18.167–21.480 and
+18.657–21.472 ms. Clean projection took 3.8, 2.2 and 1.3 microseconds.
+Updating one node took 12.8, 9.1 and 7.7 microseconds. Fixture construction
+took 15.783, 19.204 and 19.090 ms. The fixture sorts whole node values
+by ID. The [production tree](../../core/swift/Sources/NucleusUI/AccessibilityTree.swift)
+sorts IDs before looking up the nodes. Keep these distinct when
+investigating the cost of constructing updates.
+
+In disposable copies, sorting IDs before lookup on all three builds
+gave setup medians of 3.973, 7.241 and 7.420 ms with identical checksums
+in `20261215T074456.273Z-1362614461`, `20261215T074552.776Z-1112235467`
+and `20261215T074546.020Z-1911878551`. Freezing AccessibilityID and
+inlining initialization and comparison reduced release setup to 5.297 ms
+in `20261215T074606.953Z-3281338595`. The same layout probe on the
+original workload took 38.988 ms total in `20261215T074656.903Z-3517821075`.
 
 ### Product interfaces
 

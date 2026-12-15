@@ -197,7 +197,10 @@ Verify that a shared application needs no conditional imports.
 - **Baselines.** The [native release checks](../architecture/system-architecture-qualification.md#baseline-review)
   compare the staged API and ABI descriptors with each role's public
   interfaces. The first post-split descriptors are a comparison point.
-  Keep approval and publication gated on the remaining Phase 6 evidence.
+  Both roles matched their staged descriptors and passed consumer
+  qualification. The [release comparison](../architecture/system-architecture-qualification.md#native-release-follow-up)
+  leaves the cost of constructing the accessibility fixture open.
+  Keep the baseline provisional until the layout decision is recorded.
 - **Deployment.** Keep Swift availability for actual OS APIs. Swift 6.4.3
   expanded `-define-availability` for `@available(Nucleus 1.2, *)` to
   `@available(macOS 27.0, *)` in the emitted interface. Mapping it to
