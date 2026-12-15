@@ -186,8 +186,8 @@ and qualify shared selection, transfer and search in the plan's order.
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
    Track [accessibility construction](architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
    separately from host projection.
-2. Complete the [internal module naming plan](architecture/internal-module-naming-plan.md)
-   against that baseline. Verify the renamed implementation in the staged SDK.
+2. The [internal module audit](architecture/system-architecture-qualification.md#internal-module-names)
+   verified the renamed implementation against that baseline on both native hosts.
 3. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 7.
    Publish the macOS binary and Linux source SDK slices. Qualify the
    staged Linux payload before publication. Complete the published-tag

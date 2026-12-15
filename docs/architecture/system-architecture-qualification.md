@@ -131,6 +131,18 @@ matched all four API and ABI files. Both external consumers and all
 ten Wasm controls passed. The Android project verified the generated
 bindings, host library and packaged applications.
 
+The [migration table at the rename](https://github.com/nucleus-os/nucleus/blob/1a3373329e3158c0b4f0583b405016cb90c734d6/docs/architecture/internal-module-naming-plan.md#migration-table)
+records each owner and its direct consumers. Linux run
+`20261215T160500.965Z-3143912469` passed 61 virtual session checks,
+34 headless GPU tests and 57 DRM tests on the RTX 4090. The virtual
+session excluded ten physical cases and one Windows case. The only
+failing suite was shell authentication. Its PAM test expected the old
+truncated fixture basename. Deriving the name from the executable path
+restored all nine authentication tests in `20261215T160806.385Z-1037311933`.
+The installed PAM helper kept its name. macOS run
+`20261215T160510.821Z-4028359610` passed 20 test lanes, including
+three Apple GPU lanes.
+
 ## Reproduce the graph
 
 Use the [catalog report](../../collider/internal/catalog/architecture_test.go)

@@ -1,8 +1,7 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 6 are complete. Phase 7 resumes
-publication after [internal module naming](../architecture/internal-module-naming-plan.md)
-verifies the renamed implementation against the accepted baseline.
+Status: active. Phases 1 through 6 are complete. The [internal module audit](../architecture/system-architecture-qualification.md#internal-module-names)
+passed. Phase 7 owns publication.
 
 ## Invariant
 
@@ -254,13 +253,13 @@ Verify that a shared application needs no conditional imports.
 
 The [release and compiler checks](../architecture/system-architecture-qualification.md#baseline-review)
 passed on both native hosts. The 14 hosted jobs passed at `68887b51`.
-Require the same descriptors, consumer checks and module reach after
-the internal renames.
+The internal renames preserved those descriptors and module reach.
+The staged consumers passed again on both hosts.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
 
-Enter with the [internal module naming plan](../architecture/internal-module-naming-plan.md)
-complete and the staged implementation verified against Phase 6.
+Repeat the [staged consumer and descriptor checks](../architecture/system-architecture-qualification.md#internal-module-names)
+on the shipping build before publishing.
 
 Ship the resolved dependencies of each qualified target. Verify a
 single-backend consumer without the other drivers, headers or shader
