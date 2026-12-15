@@ -30,11 +30,10 @@ extension CompositorRuntime {
         do {
             let attachment = try shellPolicyAttachments.receive()
             revokeShellSession()
-            let policy = ShellPolicyChannel(
-                owning: attachment.policy.take())
+            let (policy, wayland) = attachment.takeEndpoints()
             guard
                 desktop.wayland.installTrustedSyntheticInputClient(
-                    fileDescriptor: attachment.wayland.take())
+                    fileDescriptor: wayland)
             else {
                 throw ShellPolicyChannelFailure.invalidAttachment
             }

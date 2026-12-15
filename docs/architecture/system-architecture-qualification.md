@@ -232,6 +232,14 @@ and NucleusSessionProtocol that checks surface input and standalone shell
 startup without a session supervisor. Neither Linux product is exported
 on macOS. Keep the staged consumer independent of the checkout.
 
+The session audit removed the supervisor-only `ShellPolicyAttachmentChannel`,
+`ShellSessionAttachment` and transport's `OwnedFileDescriptor` from the public
+surface. Shell clients keep their policy and readiness channels. The Linux
+session, transport and protocol tests passed, including receipt of distinct
+packet and stream endpoints. The compositor runtime built, all 30 remaining
+Linux interfaces verified and the staged desktop client ran without importing
+the transport.
+
 ## External surface
 
 Build `'framework.*.public.release.linux-x86_64'` and

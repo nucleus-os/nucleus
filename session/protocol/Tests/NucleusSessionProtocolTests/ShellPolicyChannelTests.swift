@@ -69,10 +69,17 @@ import Testing
             waylandDescriptor: wayland[0])
         let attachment = try receiver.receive()
 
-        #expect(attachment.policy.rawValue >= 0)
-        #expect(attachment.wayland.rawValue >= 0)
-        #expect(Glibc.fcntl(attachment.policy.rawValue, F_GETFD) >= 0)
-        #expect(Glibc.fcntl(attachment.wayland.rawValue, F_GETFD) >= 0)
+        let endpoints = attachment.takeEndpoints()
+        defer { _ = Glibc.close(endpoints.wayland) }
+        func socketType(_ descriptor: Int32) throws -> Int32 {
+            var type: Int32 = 0
+            var size = socklen_t(MemoryLayout<Int32>.size)
+            let result = unsafe Glibc.getsockopt(descriptor, SOL_SOCKET, SO_TYPE, &type, &size)
+            try #require(result == 0)
+            return type
+        }
+        #expect(try socketType(endpoints.policy.fileDescriptor) == Int32(SOCK_SEQPACKET.rawValue))
+        #expect(try socketType(endpoints.wayland) == Int32(SOCK_STREAM.rawValue))
     }
 
     @Test func inheritedDescriptorArgumentsRequireOneValidValue() throws {

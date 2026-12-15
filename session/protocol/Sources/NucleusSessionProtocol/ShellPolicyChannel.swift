@@ -1,6 +1,6 @@
 import Foundation
 public import NucleusSessionMessages
-public import NucleusIPCTransport
+internal import NucleusIPCTransport
 
 public enum ShellPolicyChannelFailure: Error, CustomStringConvertible {
     case invalidDescriptor(String)
@@ -101,38 +101,35 @@ public final class ShellPolicyChannel: @unchecked Sendable {
     }
 }
 
-public struct ShellSessionAttachment: Sendable {
-    public let policy: OwnedFileDescriptor
-    public let wayland: OwnedFileDescriptor
+package struct ShellSessionAttachment: ~Copyable, Sendable {
+    fileprivate let policy: OwnedFileDescriptor
+    fileprivate let wayland: OwnedFileDescriptor
 
-    public init(
-        policy: OwnedFileDescriptor,
-        wayland: OwnedFileDescriptor
-    ) {
-        self.policy = policy
-        self.wayland = wayland
+    /// Transfers both endpoints together. The caller owns the Wayland descriptor.
+    package consuming func takeEndpoints() -> (policy: ShellPolicyChannel, wayland: Int32) {
+        (ShellPolicyChannel(owning: policy.take()), wayland.take())
     }
 }
 
 /// Supervisor-to-compositor transfer of the private endpoints for one shell
 /// generation.
-public final class ShellPolicyAttachmentChannel: @unchecked Sendable {
-    public static let descriptorArgument =
+package final class ShellPolicyAttachmentChannel: @unchecked Sendable {
+    package static let descriptorArgument =
         "--nucleus-shell-policy-attachment-fd"
 
     private let connection: PacketConnection
 
-    public var fileDescriptor: Int32 { connection.fileDescriptor }
+    package var fileDescriptor: Int32 { connection.fileDescriptor }
 
-    public init(owning descriptor: Int32) {
+    package init(owning descriptor: Int32) {
         connection = PacketConnection(owning: descriptor)
     }
 
-    public init(borrowing descriptor: Int32) {
+    package init(borrowing descriptor: Int32) {
         connection = PacketConnection(borrowing: descriptor)
     }
 
-    public static func inherited(
+    package static func inherited(
         arguments: [String] = CommandLine.arguments
     ) throws -> ShellPolicyAttachmentChannel? {
         let indices = arguments.indices.filter {
@@ -153,7 +150,7 @@ public final class ShellPolicyAttachmentChannel: @unchecked Sendable {
         return ShellPolicyAttachmentChannel(owning: descriptor)
     }
 
-    public func send(
+    package func send(
         policyDescriptor: Int32,
         waylandDescriptor: Int32
     ) throws {
@@ -162,7 +159,7 @@ public final class ShellPolicyAttachmentChannel: @unchecked Sendable {
             descriptors: [policyDescriptor, waylandDescriptor])
     }
 
-    public func receive() throws -> ShellSessionAttachment {
+    package func receive() throws -> ShellSessionAttachment {
         let packet = try connection.receive(
             maximumBytes: 1,
             maximumDescriptors: 2)

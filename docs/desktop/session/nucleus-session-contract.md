@@ -150,6 +150,13 @@ one-shot readiness descriptor. An ordinary application receives none of
 those grants. The receiving service checks the capability and role on
 each request. Importing a message type grants no authority.
 
+The supervisor sends the compositor its ends of the policy and Wayland
+connections as one private attachment. The compositor consumes it once,
+taking a policy channel and ownership of the Wayland descriptor. Dropping
+an unused attachment closes both endpoints. A replacement shell receives
+its own endpoints directly and needs no access to the attachment channel
+or the IPC transport.
+
 The selected executable reports `shellReady` for its own role. The native
 shell waits for a GPU-resident wallpaper and accepted wallpaper and bar
 presentation on every live output. The supervisor has no dependency on

@@ -5,7 +5,7 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 var sessionModules = []Module{
 	{Name: "NucleusConfig", Kind: Library, Public: true, Path: "config/model/Sources/NucleusConfig"},
 	{Name: "NucleusIPCTransportC", Kind: CLibrary, Path: "ipc/transport/Sources/NucleusIPCTransportC"},
-	{Name: "NucleusIPCTransport", Kind: Library, Public: true, Path: "ipc/transport/Sources/NucleusIPCTransport", Imports: Imports("NucleusIPCTransportC")},
+	{Name: "NucleusIPCTransport", Kind: Library, Path: "ipc/transport/Sources/NucleusIPCTransport", Imports: Imports("NucleusIPCTransportC")},
 	{Name: "NucleusControlProtocol", Kind: Library, Path: "ipc/control-protocol/Sources/NucleusControlProtocol", Imports: Imports("NucleusConfig", "NucleusPresentation")},
 	{Name: "NucleusControlTransport", Kind: Library, Path: "ipc/control-protocol/Sources/NucleusControlTransport", Imports: Imports("NucleusControlProtocol", "NucleusIPCTransport", "NucleusIPCTransportC")},
 	{Name: "NucleusSessionMessages", Kind: Library, Public: true, Path: "session/protocol/Sources/NucleusSessionMessages", Imports: Imports("NucleusConfig")},
