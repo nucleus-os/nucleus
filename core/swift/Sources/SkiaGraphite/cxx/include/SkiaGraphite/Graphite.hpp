@@ -38,6 +38,17 @@ namespace nucleus::skia {
 
 struct GraphiteInternalAccess;
 
+// libc++ ABI v2 gives shared_ptr trivial_abi. Swift uses register passing
+// eligibility to classify imported values and can then omit both retain
+// and release. A user-provided destructor makes ownership visible to the
+// importer. Preserve the ordinary shared_ptr copy and move operations.
+#define NUCLEUS_SKIA_OWNED_VALUE(Type)                 \
+    Type(const Type &) noexcept = default;             \
+    Type(Type &&) noexcept = default;                  \
+    Type &operator=(const Type &) noexcept = default;  \
+    Type &operator=(Type &&) noexcept = default;       \
+    ~Type() noexcept {}
+
 #if defined(__APPLE__)
 /// The Metal device and command queue for Graphite context creation, as
 /// `CFTypeRef` values (`id<MTLDevice>`, `id<MTLCommandQueue>`). The context
@@ -241,6 +252,7 @@ class ColorSpace;
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(ColorSpace)
     ColorSpace() noexcept;
     explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -281,6 +293,7 @@ ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noesc
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RasterImage {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(RasterImage)
     RasterImage() noexcept;
     explicit RasterImage(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -343,6 +356,7 @@ struct EncodedImageMetadata {
 class Image {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Image)
     explicit Image(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     int32_t width() const noexcept;
@@ -368,6 +382,7 @@ private:
 class Shader {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Shader)
     explicit Shader(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -420,6 +435,7 @@ enum class PathVerb : uint8_t {
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED Path {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Path)
     explicit Path(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -444,6 +460,7 @@ Path makePath(
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeChildren {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(RuntimeChildren)
     RuntimeChildren() noexcept;
     /// Append `image` as the next child.
     void addImage(const Image &image, bool linear, bool repeat) noexcept;
@@ -460,6 +477,7 @@ private:
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeEffect {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(RuntimeEffect)
     explicit RuntimeEffect(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -536,6 +554,7 @@ bool hasTextLayoutBorrow() noexcept;
 class Canvas {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Canvas)
     explicit Canvas(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     void clear(Color color) const noexcept;
@@ -617,6 +636,7 @@ RasterImage makeRasterImageRGBA(
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RasterPixels {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(RasterPixels)
     RasterPixels() noexcept;
     explicit RasterPixels(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -705,6 +725,7 @@ struct VulkanImageDescriptor {
 class Surface {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Surface)
     explicit Surface(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     int32_t width() const noexcept;
@@ -731,6 +752,7 @@ Surface makeRasterSurface(int32_t width, int32_t height) noexcept;
 class Recording {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Recording)
     explicit Recording(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -744,6 +766,7 @@ private:
 class SurfaceReadback {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(SurfaceReadback)
     explicit SurfaceReadback(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     bool isComplete() const noexcept;
@@ -779,6 +802,7 @@ enum class ScanoutColorType : int32_t {
 class Recorder {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(Recorder)
     explicit Recorder(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     /// A render-target surface holding `range`'s colors.
@@ -820,6 +844,7 @@ private:
 class GraphiteContext {
 public:
     struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(GraphiteContext)
     explicit GraphiteContext(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     Recorder makeRecorder() const noexcept;
@@ -925,5 +950,7 @@ GraphiteContext makeGraphiteMetalContext(
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept;
 #endif
+
+#undef NUCLEUS_SKIA_OWNED_VALUE
 
 }  // namespace nucleus::skia
