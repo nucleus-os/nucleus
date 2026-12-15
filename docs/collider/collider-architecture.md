@@ -50,7 +50,7 @@ and runtime, so swiftly's matches the swift.org archive CI installs. Collider
 asks the `swift` on PATH for its toolchain's location, so a version manager's
 proxies lead to the toolchain they select.
 
-Keys use the declared toolchains, never the host's. A host that matches its
+Published keys use the declared toolchains. A host that matches its
 role builds under the declared keys and, in protected-main CI, publishes. A
 host that differs, such as a developer's Mac with a newer Xcode, builds under
 keys of its own toolchains and keeps those results in its local cache. Its
@@ -59,6 +59,24 @@ declared ones. `collider setup` compares the host with its role and installs
 what is missing: the collider command and, on Linux, the declared packages
 that are not installed. It installs no Swift toolchain and replaces no
 installed package; a newer one is the host's own.
+
+### Mac release frameworks on a newer Xcode
+
+A local release build checks for the declared, attested framework first.
+Reuse native headers, objects and libraries directly. Compile each Swift
+package interface with the host compiler in dependency order. Key that
+local module on the original interface, compiler, reload recipe and imported
+contracts. Keep the extracted interfaces leased under content-addressed
+paths in the account cache. Swift stores those paths in the binary module.
+The declared product still supplies the other outputs, including direct
+import evidence. Check that evidence on every hit.
+
+Build from source for a missing product, a testable import that needs
+internal declarations or a package interface the new compiler rejects.
+Record the rejection with the framework. Verification or transfer errors
+fail the build. Keep source builds for debug and sanitizer configurations.
+Linux continues to require the role's Swift runtime and system headers for
+binary reuse. Publication and reproduction always use the declared tools.
 
 ### Browser Wasm
 

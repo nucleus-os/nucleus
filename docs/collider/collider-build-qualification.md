@@ -107,6 +107,23 @@ loopback lanes beside the address wire lane, 47 tasks:
   runners.
 - Restoring the source resolved all 47 tasks from the cache both times.
 
+### Mac package interfaces
+
+Use a newer Xcode than the declared release. Run
+`collider build test.NucleusAppTests.macos-arm64` on a revision with
+attested macOS frameworks. Compare `collider plan` with the resolved
+keys and action records. Expect library hits and package interface
+reloads, with no framework source compiles. Compile the tests again in
+a second checkout with a test-only edit. The host modules must survive
+removal of the first run's working directory. A testable import must
+still see the complete module.
+
+Change the body of a geometry operation. Require only that framework to
+compile from sources. Expect dependent relinks. Then add a package member
+and require the dependent compile keys to change. Restore the source
+and check reuse. Keep these checks separate from the staged public
+[SDK audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit).
+
 ### Current excess reach
 
 Excess reach stays in the matrix as the row's current bound.

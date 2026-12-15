@@ -113,8 +113,7 @@ modules without the application umbrella or Wayland client dispatch.
 The shell selects the window client independently. Use
 [Collider's target graph](../collider/collider-architecture.md#frameworks)
 to inspect direct imports, runtime helpers and the integration points
-that still cross domain boundaries. The [system plan](nucleus-system-architecture-plan.md)
-describes the target hierarchy.
+that still cross domain boundaries. Use this ownership map for changes to those boundaries.
 
 | Current sources | Responsibility |
 | --- | --- |
@@ -133,7 +132,7 @@ describes the target hierarchy.
 | `platforms/web/` | Browser loader, bindings, host and qualification assets |
 | `collider/`, `swift-sdk/`, `tools/` | Build graph, pinned toolchain definitions and bootstrap, generation and installation commands |
 | `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
-| `sdk-package/` | SDK documentation, contributor skill and distribution metadata |
+| `sdk-package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
 | `third-party/`, `swift-tracy/third-party/tracy` | Pinned external inputs, each with its own license |
 
 Collider links no Nucleus module. It reaches product code through process

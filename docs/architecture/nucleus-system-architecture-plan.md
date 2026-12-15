@@ -1,10 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 9 are complete. Phase 10 is in progress.
+Status: active. Phases 1 through 10 are complete. Phase 11 is in progress.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phase 10 before
-[desktop concurrency](../desktop/desktop-concurrency-plan.md).
+The ownership map is ready for [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
 ## Invariant
@@ -95,28 +94,11 @@ visibility, toolchain or testing boundary. Use directories inside a module
 when features share those constraints. Keep focused tests, benchmarks and
 sanitizer harnesses with their owner.
 
-| Destination | Responsibility and current sources |
-| --- | --- |
-| `frameworks/foundation`, `system`, `diagnostics` under `frameworks/` | Portable values, clocks, synchronization, resource ownership and observation from `foundation/` and the portable parts of `core/foundation/` |
-| `frameworks/graphics`, `typography`, `animation`, `composition`, `rendering`, `presentation` | Portable drawing, text, scene, frame planning and presentation contracts and algorithms from core |
-| `frameworks/input`, `accessibility`, `windowing`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
-| `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
-| `frameworks/gpu` | General GPU contracts, math and profiling |
-| `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. `backends/metal/` owns the general Metal implementation |
-| `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Isolate Swift runtime imports in the loader |
-| `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters. Keep integrations with the platform that needs them, separate from host lifecycle |
-| `desktop/{compositor,shell,session,services,contracts}/` | Linux desktop policy, products, supervisors, service implementations and their messages from compositor, shell, session, config, IPC and Linux trees |
-| `bindings/` | Foreign API bindings and generators for Wayland, Vulkan, Tracy and CEF. Separate browser JS and DOM bindings from native WebGPU bindings. Keep vendor checkouts under their pinned submodule ownership |
-| `products/` | Supported product facades and host selection from core and the current `desktop/Sources/`. Executable assembly stays with the owning runtime |
-| `development/` | Collider, shared generators, diagnostics tooling and pinned toolchain inputs from `collider/` and `swift-sdk/` |
-| `qualification/` | Cross-product fixtures, SDK integration, interoperability, performance, reliability and safety scenarios |
-| `distribution/` | SDK payload from `sdk-package/`, packaging and installation assets |
-
-Keep `docs/`, `third-party/` and stable bootstrap commands under `tools/`
-at the root. Move each source once with its owner. Do not create empty
-platforms, duplicate implementations or forwarding modules. Rename a Swift
-module only when its contract requires it. A directory move alone preserves
-the import name. Keep the Go module import identity independent of its path.
+The [package graph](nucleus-runtime-architecture.md#package-graph) records
+the resulting owners. Keep development tools, toolchain pins, SDK payload
+and integration fixtures at their established roots. A directory move
+alone preserves the import name. Keep Go module identity independent
+of checkout paths and retain the bootstrap commands under `tools/`.
 
 ## Review each change
 
@@ -527,47 +509,27 @@ Repeat consumer qualification after publication in frameworks Phase 7.
 
 ## Phase 10 — Finish the hierarchy and audit the SDK
 
-Compare the portable API and actual runtime imports across native and
-Wasm builds. Review every target-only symbol, including asynchronous
-services, for availability and documented failure behavior. Run the
-returning-host fixture and audit the staged Web application if available.
-Keep [browser delivery](../README.md#web-applications) a separate support
-decision. Retain a real native control for advanced capabilities.
+Complete. The [SDK audit](system-architecture-qualification.md#post-split-sdk-audit)
+covers 29 Linux and 22 Mac public modules across five native products.
+All staged product fixtures and interface checks passed. The returning
+browser harness remains a portability control under the separate Web
+delivery gate. Wayland, Vulkan and interop generation checks passed.
+Keep the [current owners](nucleus-runtime-architecture.md#package-graph).
+Moving the existing bootstrap, toolchain, distribution and qualification
+roots would change every path consumer without separating a dependency.
 
-Confirm an owner for every build, distribution and cross-product
-qualification asset. Weigh the maintenance benefit of each remaining
-move against its path churn and recurring build cost. For each move,
-update all path consumers together, including bootstrap, role declarations,
-cache inputs, generated files, BSP, CI, hooks, packaging, submodules,
-fixtures, agent guides and documentation. Keep the installed Collider
-command usable from a fresh checkout and existing worktrees. Verify
-generation from clean inputs and reuse of unaffected products.
-
-Reconcile the per-change reviews with every public module, re-export and
-exposed type on each platform. Apply the same [consumer review](#review-each-change)
-to any remaining surface. Classify each entry as product facade,
-specialist API, internal implementation or platform adapter.
-Keep a specialist public only for an independently demonstrated
-consumer need. Audit Wayland host types, IPC transport, DMA-BUF, Metal,
-GPU profiling and shaders individually. Move accidental exposure behind
-owned values and capabilities. Preserve documented behavior, record
-intentional breaks and migrate all in-tree consumers together.
-
-Run each of the five post-split product fixtures, including NucleusGPU,
-on the targets that product supports. Gate on verified Swift interfaces,
-SDK export and third-party consumption without checkout access.
-Compare clean and incremental builds, startup, loaded libraries, memory,
-interaction and frame costs against both the Phase 1 and Phase 2 baselines
-under matched conditions. Replay the affected release paths to catch
-small costs that accumulated across successive module splits.
-Resolve regressions before acceptance. Keep the graph free of edge
-exceptions and close the Phase 1 findings with behavior and reuse evidence.
-Update the architecture documents and hand the ownership map to desktop
-concurrency. Recheck every pending plan against the resulting paths and API.
+The [build comparison](system-architecture-qualification.md#post-split-build-comparison)
+found no warm execution on either host. The larger Mac selection added
+planning work. The [process and frame observations](system-architecture-qualification.md#post-split-process-observations)
+cover startup, memory, mapped images, input, readback and frame planning.
+Keep readiness variation, supervisor memory and Mac image counts visible
+in desktop qualification. The samples cannot establish a change in
+application launch cost. Phase 11 still requires release performance
+evidence before approving the external baseline.
 
 ## Phase 11 — Establish the external contract
 
-Distinguish Swift source compatibility from native binary evolution and
+In progress. Distinguish Swift source compatibility from native binary evolution and
 from compatibility of a Wasm artifact with its loader and imports.
 Require a clean consumer and the appropriate artifact checks for every
 claimed target. The [frameworks plan](../frameworks/nucleus-frameworks-plan.md)

@@ -7,6 +7,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -14,10 +15,24 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
+// ErrInterfaceRejected allows the planner to compile from sources when a
+// newer Swift compiler rejects a package interface.
+var ErrInterfaceRejected = errors.New("package interface rejected")
+
+// AppleFramework describes the local view of a declared release framework.
+// A Swift module reloads from its interface. Native libraries and headers
+// need no conversion. Programs can require internals via testable imports.
+type AppleFramework struct {
+	Module string
+	Reload *Task
+}
+
 // Task is one reusable boundary: its key names its product, and its run
 // function produces the declared outputs on its owning role.
 type Task struct {
-	Name string
+	Name            string
+	Apple           *AppleFramework
+	TestableImports func(workspace string) ([]string, error)
 	// Role is the only role that executes a miss. Every host derives the same
 	// key from the role's declarations.
 	Role  string
@@ -66,9 +81,12 @@ type Task struct {
 
 // Env is what the planner gives a task while it resolves and runs.
 type Env struct {
-	Workspace string
-	Baseline  role.Baseline
-	Log       io.Writer
+	// PackageInterface is the stable directory containing a declared
+	// framework's interfaces during a host module reload.
+	PackageInterface string
+	Workspace        string
+	Baseline         role.Baseline
+	Log              io.Writer
 	// Digest returns a resolved producer's output digest.
 	Digest func(task, slot string) (string, error)
 	// Fetch returns a local copy of a resolved producer's output.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
+	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
@@ -63,7 +64,11 @@ func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test
 // Local includes the Windows experiments only by exact name. A wildcard
 // or a hosted plan must never require the locally licensed SDK.
 func Local(test framework.Configuration, patterns []string) []task.Task {
-	tasks := Tasks(test)
+	graph := Graph()
+	tasks := From(graph, test)
+	if test.Name == framework.Release.Name {
+		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
+	}
 	for _, candidate := range windispatch.Tasks() {
 		if slices.Contains(patterns, candidate.Name) {
 			tasks = append(tasks, candidate)

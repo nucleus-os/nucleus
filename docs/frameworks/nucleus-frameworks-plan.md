@@ -1,8 +1,8 @@
 # Nucleus frameworks plan
 
 Status: active. Phases 1 through 5 are complete on both roles. Phase 6
-requires the [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phase 10 review and completes its Phase 11. After the
+is in progress with [system architecture](../architecture/nucleus-system-architecture-plan.md)
+Phase 11 after the Phase 10 review. After the
 [internal module naming plan](../architecture/internal-module-naming-plan.md),
 Phase 7 resumes publication before the NitroUI track.
 
@@ -194,10 +194,10 @@ Verify that a shared application needs no conditional imports.
   Record removals and source migrations against the last published SDK.
   Do not publish a baseline for an accidental leak. Confirm the [source split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
   removed the engine facade and shader modules before baselining NucleusGPU.
-- **Baselines.** Collider's release check generates each public framework's API
-  and ABI descriptor with `swift-api-digester`, commits it under
-  the SDK payload’s `abi/` directory, and diagnoses every change against the last released
-  descriptor.
+- **Baselines.** The [native release checks](../architecture/system-architecture-qualification.md#baseline-review)
+  compare the staged API and ABI descriptors with each role's public
+  interfaces. The first post-split descriptors are a comparison point.
+  Keep approval and publication gated on the remaining Phase 6 evidence.
 - **Deployment.** Keep Swift availability for actual OS APIs. Swift 6.4.3
   expanded `-define-availability` for `@available(Nucleus 1.2, *)` to
   `@available(macOS 27.0, *)` in the emitted interface. Mapping it to

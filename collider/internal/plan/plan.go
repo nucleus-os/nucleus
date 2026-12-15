@@ -203,17 +203,19 @@ const (
 
 type planner struct {
 	Options
-	publisher publisher
-	env       *task.Env
-	baseline  role.Baseline
-	host      string
-	work      string
-	leave     func()
-	tasks     map[string]task.Task
-	order     []string
-	priority  map[string]int
-	named     map[string]bool
-	report    *execution.Report
+	publisher  publisher
+	env        *task.Env
+	baseline   role.Baseline
+	host       string
+	work       string
+	leave      func()
+	tasks      map[string]task.Task
+	order      []string
+	priority   map[string]int
+	testable   map[string]bool
+	interfaces []cache.Lease
+	named      map[string]bool
+	report     *execution.Report
 	// handoff holds what the run's other jobs shared, with Run.
 	handoff *product.Handoff
 
@@ -271,6 +273,9 @@ type RunStore interface {
 // Close removes the session's local outputs and releases its checkout trees.
 func (session Session) Close() error {
 	p := session.planner
+	for _, lease := range p.interfaces {
+		lease.Release()
+	}
 	err := os.RemoveAll(p.work)
 	if p.leave != nil {
 		p.leave()
@@ -883,6 +888,21 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
+	if p.host == role.MacOS && !p.Publish && !p.Reproduce && p.Expect == nil {
+		p.testable = map[string]bool{}
+		for _, consumer := range order {
+			if consumer.TestableImports == nil {
+				continue
+			}
+			names, err := consumer.TestableImports(p.Workspace)
+			if err != nil {
+				return fmt.Errorf("check testable imports of %s: %w", consumer.Name, err)
+			}
+			for _, name := range names {
+				p.testable[name] = true
+			}
+		}
+	}
 	if p.Await > 0 {
 		// A local leaf can start a long chain in another hosted job.
 		// Include the other runners' consumers when ranking producers.
@@ -1490,6 +1510,12 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			return result, err
 		}
 		if len(differences) > 0 {
+			if t.Apple != nil && t.Role == role.MacOS && !p.testable[t.Apple.Module] && newerXcode(inputs.Tools["xcode"], observed["xcode"]) {
+				used, err := p.appleFramework(ctx, t, env, result, observed)
+				if err != nil || used {
+					return result, err
+				}
+			}
 			if p.FetchOnly {
 				return result, fmt.Errorf("%s runs under this host's toolchains, which differ from collider/roles.json, and this run is fetch-only:\n  %s", t.Name, strings.Join(differences, "\n  "))
 			}
@@ -1828,6 +1854,10 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 		return path, nil
 	}
 	directory := filepath.Join(p.work, task)
+	if isRemote && p.tasks[task].Apple != nil {
+		// A rejected reload can still need the source recipe's output paths.
+		directory = filepath.Join(directory, "declared")
+	}
 	path = filepath.Join(directory, slot)
 	stage := func(descriptor oci.Descriptor, materialize func(context.Context) error) (string, error) {
 		if err := os.MkdirAll(directory, 0700); err != nil {
@@ -1851,7 +1881,7 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 		return path, nil
 	}
 	switch {
-	case isCached:
+	case isCached && (!isRemote || slot == "module"):
 		descriptor, ok := saved[slot]
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
