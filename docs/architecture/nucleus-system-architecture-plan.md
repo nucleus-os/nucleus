@@ -428,8 +428,12 @@ In progress. [Compositor ownership](nucleus-runtime-architecture.md#compositor-o
 now separates native input and Xwayland from Wayland dispatch. Policy
 and the scene compile without a renderer. Display planning issues a
 single-primary offer for one output generation. Collider enforces these
-boundaries without migration exceptions. Keep physical presentation
-acceptance open until the changed paths run on a dedicated seat.
+boundaries without migration exceptions. The independent Wayland lanes
+and focused tests passed. All six
+[physical cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-14)
+passed their assertions, but the kernel reported a flip timeout during
+VT teardown. Keep physical presentation acceptance open until the
+retirement check passes.
 
 Separate these responsibilities within the existing process and executor
 assignments. Keep a single authoritative model for each surface, window,

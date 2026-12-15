@@ -358,6 +358,31 @@ Physical cursor rejection, a locked VT transition, mixed displays,
 hotplug, delayed direct copies and sustained resource counts remain
 open. Repeat the affected cases on hardware that exercises those paths.
 
+### Presentation checks on 2026-12-14
+
+At `f9bd21b5` physical run `20261215T002952.764Z-4018455784` used the
+RTX 4090, NVIDIA 620.73.04 and one 3840 × 2160 display at 120 Hz.
+The six selected tests passed across seven sessions. They covered moves
+and resizes, VT focus recovery, output attachment, fullscreen kitty at
+1× and 1.75×, primary-plane color conversion under night light and
+variable refresh. A virtual session suite was also inspecting a recording.
+The original desktop resumed and no test login remained.
+
+Keep VT retirement open. On pause, the atomic disable returned
+`EACCES` and the presenter retained the output. The display reattached
+and keyboard input resumed. During teardown the renderer logged two
+attempts to drain a pending flip. The kernel reported one NVIDIA DRM
+flip event timeout on head 0 at 00:30:56 UTC on December 15, about
+three seconds after the session stop request. The unit exited with
+status 143. The session log lacks a completed shutdown and DRM release.
+No NVIDIA Xid appeared during this boot through the check.
+
+Repeat the VT case on an exclusive seat with timestamps on submission,
+flip, disable, DRM ownership and session stop. Check the kernel journal
+alongside the session log. Require completed retirement or documented
+release on device close without a flip timeout. A functional pass alone
+cannot close this case.
+
 ## Cursor and presentation independence
 
 The compositor already [requests cursor-only updates](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RenderBridge.swift)

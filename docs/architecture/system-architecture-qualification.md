@@ -741,10 +741,9 @@ root.
 | Android | NucleusAndroidDeployment | 32 | 22 |
 
 The Linux compositor has no path to Nucleus, NucleusUI or
-WaylandClientDispatch. The shell retains its client path. The compositor
-still reaches drawing through NucleusCompositorServer. Inspect
-`collider graph NucleusCompositorPolicy NucleusRenderer` for the exact
-Phase 7 edge. The Linux SDK no longer includes the theme asset reader's
+WaylandClientDispatch. The shell retains its client path. At the Phase 2 baseline
+the compositor also reached drawing through NucleusCompositorServer.
+[Phase 7](#compositor-isolation) removed that edge. The Linux SDK no longer includes the theme asset reader's
 collections dependency.
 
 At `98df5852` both roles reproduced the six corrected counts and the
@@ -960,3 +959,20 @@ input lanes and the source SDK consumer reran. Portable input and UI
 stayed cached. All 80 Mac keys matched. Removing the probe reused every
 task on both hosts. Keep the [two adapter edits](../../collider/internal/catalog/independence_test.go)
 in the catalog regression checks.
+
+### Compositor isolation
+
+At `f9bd21b5` the Linux closure of `NucleusCompositorServer` dropped
+from 20 modules to nine. Inspect it with
+`collider graph NucleusCompositorServer --platform linux`. Inspect
+`NucleusCompositorXwayland`, `NucleusCompositorInput` and
+`NucleusCompositorDisplayPlanning` separately. The first two have no
+Wayland server dependency. The third has no native dependency.
+
+Run `collider test 'NucleusCompositor*Tests.linux-x86_64' 'NucleusRenderServerRuntimeTests.linux-x86_64'`,
+the [independent client checks](../desktop/wayland/wayland-server-qualification.md)
+and the [presentation checks](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-14).
+Run `20261215T003137.762Z-3845043680` passed the focused suites,
+including stale X11 pairings, rejected window requests, disconnect
+during configure, capture removal, output generation and libwayland
+negotiation. Track physical retirement separately from protocol results.

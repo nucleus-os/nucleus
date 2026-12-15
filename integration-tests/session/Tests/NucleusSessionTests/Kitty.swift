@@ -15,16 +15,21 @@ enum Kitty {
     /// How far `color` is from `body` toward `tabBar`, 0 to 1, when it is
     /// one of the two or a blend of them; nil for any other color.
     static func tabBarWeight(_ color: TestColor) -> Double? {
-        let from = [Double(body.red), Double(body.green), Double(body.blue)]
-        let to = [Double(tabBar.red), Double(tabBar.green), Double(tabBar.blue)]
-        let value = [Double(color.red), Double(color.green), Double(color.blue)]
-        let axis = zip(to, from).map { $0 - $1 }
-        let length = axis.reduce(0) { $0 + $1 * $1 }
-        let weight =
-            zip(zip(value, from).map { $0 - $1 }, axis).reduce(0) { $0 + $1.0 * $1.1 } / length
-        guard weight >= -0.03, weight <= 1.03 else { return nil }
-        let residual = (0..<3).map { value[$0] - (from[$0] + weight * axis[$0]) }
-        guard residual.allSatisfy({ abs($0) <= 6 }) else { return nil }
+        // The motion check visits every pixel of every captured frame.
+        // Project onto the body-to-bar segment without allocating arrays.
+        if color == body { return 0 }
+        if color == tabBar { return 1 }
+        let r = Double(color.red) - Double(body.red)
+        let g = Double(color.green) - Double(body.green)
+        let b = Double(color.blue) - Double(body.blue)
+        let dr = Double(tabBar.red) - Double(body.red)
+        let dg = Double(tabBar.green) - Double(body.green)
+        let db = Double(tabBar.blue) - Double(body.blue)
+        let length = dr * dr + dg * dg + db * db
+        let weight = (r * dr + g * dg + b * db) / length
+        guard weight >= -0.03 && weight <= 1.03,
+            abs(r - weight * dr) <= 6, abs(g - weight * dg) <= 6, abs(b - weight * db) <= 6
+        else { return nil }
         return min(1, max(0, weight))
     }
 
