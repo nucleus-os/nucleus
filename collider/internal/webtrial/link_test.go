@@ -86,7 +86,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 			chain, e := role.FindLinuxToolchain(ctx)
 			must(e)
 			flags = append(flags, "-DTRIAL_RENDERER", "-I"+bridge, "-I"+bridge+"/include",
-				"-I"+chain.Usr()+"/include", "Paint.o", "Drawing.o", "CommandLine.o", "Random.o", "Stubs.o", "Clock.o",
+				"-I"+chain.Usr()+"/include", "Paint.o", "Drawing.o", "CommandLine.o", "Random.o", "Stubs.o",
 				"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render")
 		}
 		flags = append(flags, objects...)

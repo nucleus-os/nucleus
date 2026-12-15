@@ -30,6 +30,13 @@ and the [returning application](#returning-application) matched Linux output. Th
 uses the same 14 runtime imports as Foundation. Capturing actor state in animation predicates
 had pulled in executor checks and additional clock and polling imports.
 Value captures and ordered completion collection removed those imports.
+The same check caught the row-count reduction in
+[ClientUpload](../../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift).
+Swift 6.4.3 emitted a MainActor executor reference in `transferBytes`.
+The release concurrency archive then required clock and polling imports
+and its Clock object failed to link against Emscripten. Internalizing
+the modules at link time retained that dependency. Sum the row ranges
+directly and keep the portable frame import check unchanged.
 
 The [runner](../../../collider/internal/wasm/check/browser.go) uses a
 private Bubblewrap sandbox because nested Chromium namespaces failed on

@@ -762,13 +762,6 @@ definitions. The release fixture sets an empty argument vector through
 Swift's private override with the Swift calling convention. Its
 [private source delta](../../../platforms/web/trial/swift-browser.patch)
 enables getentropy and recognizes libc++'s `std.__2` inline namespace.
-The main-actor upload receipt in NucleusRendering also pulls the release
-concurrency archive into the link. The linker extraction log traces
-`MainActor.shared` to `swift_get_time` and the WASI Clock object, which
-requires `_CLOCK_MONOTONIC`, `_CLOCK_REALTIME` and `errno`. Rebuild
-`Clock.cpp` against Emscripten with the same clock choices as the
-development snapshot. Reject blocking sleep in the browser. Replay
-`sources` before `build` on a checkout prepared before this change.
 This mixed SDK experiment remains a diagnostic control.
 
 ### Full Swift targeting Emscripten

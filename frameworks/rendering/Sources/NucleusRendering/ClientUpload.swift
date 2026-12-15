@@ -85,7 +85,13 @@ package struct ClientUpload {
 
     /// The bytes the transfer reads.
     package var transferBytes: UInt64 {
-        let count = rows?.reduce(0) { $0 + $1.count } ?? Int(height)
+        // A main-actor reduction closure pulls the executor into portable
+        // frame clients even when they never stage an upload.
+        var count = Int(height)
+        if let rows {
+            count = 0
+            for row in rows { count += row.count }
+        }
         return UInt64(count) * UInt64(width) * 4
     }
 }
