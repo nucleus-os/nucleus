@@ -1,0 +1,120 @@
+// Package notices assembles redistribution terms from the reviewed inventory.
+package notices
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+const (
+	inventoryPath = "third-party/inventory.json"
+	texts         = "third-party/notices"
+	protocols     = "bindings/wayland/Protocols"
+)
+
+// Inputs includes the union of both SDK slices so their shared files agree.
+func Inputs() []string {
+	return []string{"LICENSE", "NOTICE", inventoryPath, texts, protocols}
+}
+
+type inventory struct {
+	Submodules map[string]struct{ Revision, Notice string }
+	Skia       map[string]struct {
+		License, Revision string
+		Archives          []string
+	}
+	Other, Protocols, Vulkan, Tools, Packages map[string]string
+}
+
+func load(workspace string) (inventory, error) {
+	var inv inventory
+	data, err := os.ReadFile(filepath.Join(workspace, inventoryPath))
+	if err != nil {
+		return inv, err
+	}
+	err = json.Unmarshal(data, &inv)
+	return inv, err
+}
+
+// Install writes the first-party license and notice separately from upstream terms.
+func Install(workspace, destination string) error {
+	inv, err := load(workspace)
+	if err != nil {
+		return err
+	}
+	data, err := inv.render(workspace)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(destination, 0755); err != nil {
+		return err
+	}
+	for _, name := range []string{"LICENSE", "NOTICE"} {
+		body, err := os.ReadFile(filepath.Join(workspace, name))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(destination, name), body, 0644); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(destination, "THIRD-PARTY-NOTICES.txt"), []byte(data), 0644)
+}
+
+func (inv inventory) render(workspace string) (string, error) {
+	var out strings.Builder
+	out.WriteString("Third-party notices for Nucleus\n\nComponents vary by platform and product. Each retains its own terms.\n")
+	out.WriteString("This software is based in part on the work of the Independent JPEG Group.\n")
+	out.WriteString("Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved.\n")
+	out.WriteString("\nNucleusSkia components\n")
+	licenses := maps.Clone(inv.Other)
+	for _, name := range slices.Sorted(maps.Keys(inv.Skia)) {
+		lib := inv.Skia[name]
+		fmt.Fprintf(&out, "%s @ %s  %s\n", name, lib.Revision, strings.Join(lib.Archives, ", "))
+		licenses[name] = lib.License
+	}
+	out.WriteString("\nSwift runtime and packages\n")
+	for _, name := range slices.Sorted(maps.Keys(inv.Packages)) {
+		fmt.Fprintf(&out, "%s  %s\n", name, inv.Packages[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(licenses)) {
+		if filepath.Base(name) != name || licenses[name] == "" {
+			return "", fmt.Errorf("invalid license entry %q", name)
+		}
+		body, err := os.ReadFile(filepath.Join(workspace, texts, name+".txt"))
+		if err != nil {
+			return "", err
+		}
+		if len(body) == 0 {
+			return "", fmt.Errorf("empty notice for %s", name)
+		}
+		fmt.Fprintf(&out, "\n%s (%s)\n\n%s\n", name, licenses[name], body)
+	}
+	out.WriteString("\nWayland protocols and generated bindings\n")
+	for _, path := range slices.Sorted(maps.Keys(inv.Protocols)) {
+		if !filepath.IsLocal(path) {
+			return "", fmt.Errorf("invalid protocol path %q", path)
+		}
+		body, err := os.ReadFile(filepath.Join(workspace, protocols, path))
+		if err != nil {
+			return "", err
+		}
+		var p struct {
+			Copyright string `xml:"copyright"`
+		}
+		if err := xml.Unmarshal(body, &p); err != nil {
+			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		if strings.TrimSpace(p.Copyright) == "" || inv.Protocols[path] == "" {
+			return "", fmt.Errorf("missing terms for %s", path)
+		}
+		fmt.Fprintf(&out, "\n%s (%s)\n%s\n", path, inv.Protocols[path], p.Copyright)
+	}
+	return out.String(), nil
+}

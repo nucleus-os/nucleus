@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -97,12 +98,16 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			terms, err := identity.GitSources(ctx, env.Workspace, notices.Inputs())
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			consumed := make(map[string]string)
 			if consumed["binary"], err = env.Digest(platform.Binary, platform.binarySlot()); err != nil {
 				return identity.Inputs{}, err
 			}
 			section, err := Section(graph, platform.Platform, platform.localBinary())
-			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: source.Sources, Consumed: consumed}, err
+			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: append(source.Sources, terms...), Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			source, err := platform.sources(ctx, env, graph)
@@ -119,6 +124,9 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 				return nil, err
 			}
 			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: platform.OS, Section: local}}))); err != nil {
+				return nil, err
+			}
+			if err := notices.Install(env.Workspace, pkg); err != nil {
 				return nil, err
 			}
 			asset := filepath.Join(directory, "asset")

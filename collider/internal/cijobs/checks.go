@@ -29,7 +29,7 @@ func CheckScope(coverage cirun.Coverage) []Check {
 			checks = append(checks, Check{Name: role + " " + check})
 		}
 	}
-	for _, section := range []string{"swift", "go", "skills", "shell", "docs"} {
+	for _, section := range []string{"swift", "go", "skills", "shell", "licenses", "docs"} {
 		checks = append(checks, Check{Name: section})
 	}
 	require := func(name, reason string) {
@@ -49,6 +49,7 @@ func CheckScope(coverage cirun.Coverage) []Check {
 	}
 	for _, path := range coverage.Changed {
 		require("docs", "links or inventory may change")
+		require("licenses", "a tracked file or pinned component may change")
 		// The hygiene pathspecs span the entire checkout, including
 		// files under Collider and the generated skill.
 		shell := strings.HasSuffix(path, ".sh") || strings.HasPrefix(path, "tools/git-hooks/")

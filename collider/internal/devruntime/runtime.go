@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -166,7 +167,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				}
 				consumed[producer] = digest
 			}
-			var paths []string
+			paths := notices.Inputs()
 			for _, f := range files {
 				paths = append(paths, filepath.Join(sessionPackage, f.source))
 			}
@@ -214,6 +215,9 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				if err := install(filepath.Join(env.Workspace, sessionPackage, f.source), filepath.Join(stage, f.path), 0644); err != nil {
 					return nil, err
 				}
+			}
+			if err := notices.Install(env.Workspace, filepath.Join(stage, "share", "doc", "nucleus")); err != nil {
+				return nil, err
 			}
 			metadata := "selection=" + strings.Join(s.arguments(), ",") + "\n"
 			if err := os.WriteFile(filepath.Join(stage, "share/nucleus/runtime-build.txt"), []byte(metadata), 0644); err != nil {

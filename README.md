@@ -97,4 +97,5 @@ Browse [documentation by domain](docs/README.md#find-a-document) or follow the [
 
 ## License
 
-Copyright (C) 2026 Noesis Reality LLC. Licensed under GPL-3.0; see [LICENSE](LICENSE).
+Copyright (C) 2026 Noesis Reality LLC. Licensed under [Apache-2.0](LICENSE).
+Third-party components retain their [own terms](third-party/inventory.json).

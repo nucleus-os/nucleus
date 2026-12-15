@@ -1,0 +1,276 @@
+{
+  "submodules": {
+    "core/third-party/skia": {
+      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "notice": "skia"
+    },
+    "swift-tracy/third-party/tracy": {
+      "revision": "83ff8c75569456bd7784a0a1ee60e1758f36ff98",
+      "notice": "tracy"
+    },
+    "third-party/swift-java": {
+      "revision": "247b2e7336eeb854f4b51dccfffd21a9dfd6c2ff",
+      "notice": "swift"
+    },
+    "third-party/swift-java-jni-core": {
+      "revision": "352482a2a4ad1220057abe914287fb9925bbc1b6",
+      "notice": "swift"
+    }
+  },
+  "skia": {
+    "skia": {
+      "license": "BSD-3-Clause",
+      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "archives": [
+        "libskia.a",
+        "libskparagraph.a",
+        "libskresources.a",
+        "libskshaper.a",
+        "libskunicode_core.a",
+        "libskunicode_icu.a",
+        "libsvg.a"
+      ]
+    },
+    "skcms": {
+      "license": "BSD-3-Clause",
+      "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
+      "archives": [
+        "libskcms.a"
+      ]
+    },
+    "dng_sdk": {
+      "license": "LicenseRef-Adobe-DNG-SDK",
+      "revision": "dbe0a676450d9b8c71bf00688bb306409b779e90",
+      "archives": [
+        "libdng_sdk.a"
+      ]
+    },
+    "expat": {
+      "license": "MIT",
+      "revision": "6154446fccefbf3ca644894f598969113b0c7bcd",
+      "archives": [
+        "libexpat.a"
+      ]
+    },
+    "freetype": {
+      "license": "FTL",
+      "revision": "d68990db70d9066096c2a6af805af631a6af9ab2",
+      "archives": [
+        "libfreetype2.a"
+      ]
+    },
+    "harfbuzz": {
+      "license": "LicenseRef-HarfBuzz",
+      "revision": "9cb1fee51069b206effb4736e443b038d230789d",
+      "archives": [
+        "libharfbuzz.a"
+      ]
+    },
+    "icu": {
+      "license": "Unicode-3.0",
+      "revision": "d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738",
+      "archives": [
+        "libicu.a"
+      ]
+    },
+    "libjpeg-turbo": {
+      "license": "IJG AND BSD-3-Clause AND Zlib",
+      "revision": "e14cbfaa85529d47f9f55b0f104a579c1061f9ad",
+      "archives": [
+        "libjpeg.a",
+        "libjpeg12.a",
+        "libjpeg16.a"
+      ]
+    },
+    "libpng": {
+      "license": "libpng-2.0",
+      "revision": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
+      "archives": [
+        "libpng.a"
+      ]
+    },
+    "libwebp": {
+      "license": "BSD-3-Clause",
+      "revision": "845d5476a866141ba35ac133f856fa62f0b7445f",
+      "archives": [
+        "libwebp.a",
+        "libwebp_sse41.a"
+      ]
+    },
+    "piex": {
+      "license": "Apache-2.0",
+      "revision": "bb217acdca1cc0c16b704669dd6f91a1b509c406",
+      "archives": [
+        "libpiex.a"
+      ]
+    },
+    "vulkanmemoryallocator": {
+      "license": "MIT",
+      "revision": "eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7",
+      "archives": []
+    },
+    "wuffs": {
+      "license": "Apache-2.0",
+      "revision": "e3f919ccfe3ef542cfc983a82146070258fb57f8",
+      "archives": [
+        "libwuffs.a"
+      ]
+    },
+    "zlib": {
+      "license": "Zlib",
+      "revision": "646b7f569718921d7d4b5b8e22572ff6c76f2596",
+      "archives": [
+        "libzlib.a"
+      ]
+    }
+  },
+  "other": {
+    "swift": "Apache-2.0 WITH Swift-exception",
+    "tracy": "BSD-3-Clause AND BSD-2-Clause AND MIT",
+    "vulkan": "Apache-2.0",
+    "kde": "LGPL-2.1-or-later"
+  },
+  "vulkan": {
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_icd.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_layer.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_platform.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_av1std.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_av1std_decode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_av1std_encode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h264std.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h264std_decode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h264std_encode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h265std.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h265std_decode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_h265std_encode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_vp9std.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codec_vp9std_decode.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vk_video/vulkan_video_codecs_common.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan.cppm": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_android.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_beta.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_core.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_directfb.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_enums.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_extension_inspection.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_format_traits.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_fuchsia.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_funcs.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_ggp.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_handles.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_hash.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_hpp_macros.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_ios.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_macos.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_metal.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_ohos.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_raii.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_screen.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_shared.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_static_assertions.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_structs.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_to_string.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_vi.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_video.cppm": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_video.hpp": "Apache-2.0 OR MIT",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_wayland.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_win32.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_xcb.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_xlib.h": "Apache-2.0",
+    "bindings/vulkan/Sources/VulkanC/vulkan/vulkan_xlib_xrandr.h": "Apache-2.0",
+    "bindings/vulkan/third-party/vk.xml": "Apache-2.0 OR MIT"
+  },
+  "protocols": {
+    "protocols/input-method-unstable-v2.xml": "MIT",
+    "protocols/kde-blur.xml": "LGPL-2.1-or-later",
+    "protocols/kde-kwin-appmenu.xml": "LGPL-2.1-or-later",
+    "protocols/virtual-keyboard-unstable-v1.xml": "MIT",
+    "protocols/wlr-foreign-toplevel-management-unstable-v1.xml": "LicenseRef-Wayland-X11",
+    "protocols/wlr-gamma-control-unstable-v1.xml": "LicenseRef-Wayland-X11",
+    "protocols/wlr-layer-shell-unstable-v1.xml": "LicenseRef-Wayland-X11",
+    "protocols/wlr-output-management-unstable-v1.xml": "LicenseRef-Wayland-X11",
+    "protocols/wlr-screencopy-unstable-v1.xml": "MIT",
+    "protocols/wlr-virtual-pointer-unstable-v1.xml": "MIT",
+    "wayland-protocols/stable/linux-dmabuf/linux-dmabuf-v1.xml": "MIT",
+    "wayland-protocols/stable/presentation-time/presentation-time.xml": "MIT",
+    "wayland-protocols/stable/tablet/tablet-v2.xml": "MIT",
+    "wayland-protocols/stable/viewporter/viewporter.xml": "MIT",
+    "wayland-protocols/stable/xdg-shell/xdg-shell.xml": "MIT",
+    "wayland-protocols/staging/alpha-modifier/alpha-modifier-v1.xml": "MIT",
+    "wayland-protocols/staging/color-management/color-management-v1.xml": "MIT",
+    "wayland-protocols/staging/color-representation/color-representation-v1.xml": "MIT",
+    "wayland-protocols/staging/commit-timing/commit-timing-v1.xml": "MIT",
+    "wayland-protocols/staging/content-type/content-type-v1.xml": "MIT",
+    "wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml": "MIT",
+    "wayland-protocols/staging/drm-lease/drm-lease-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-background-effect/ext-background-effect-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-data-control/ext-data-control-v1.xml": "LicenseRef-Wayland-X11",
+    "wayland-protocols/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml": "LicenseRef-Wayland-X11",
+    "wayland-protocols/staging/ext-idle-notify/ext-idle-notify-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-image-capture-source/ext-image-capture-source-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-transient-seat/ext-transient-seat-v1.xml": "MIT",
+    "wayland-protocols/staging/ext-workspace/ext-workspace-v1.xml": "LicenseRef-Wayland-X11",
+    "wayland-protocols/staging/fifo/fifo-v1.xml": "MIT",
+    "wayland-protocols/staging/fractional-scale/fractional-scale-v1.xml": "MIT",
+    "wayland-protocols/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml": "MIT",
+    "wayland-protocols/staging/pointer-warp/pointer-warp-v1.xml": "MIT",
+    "wayland-protocols/staging/security-context/security-context-v1.xml": "MIT",
+    "wayland-protocols/staging/single-pixel-buffer/single-pixel-buffer-v1.xml": "MIT",
+    "wayland-protocols/staging/tearing-control/tearing-control-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-activation/xdg-activation-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-dialog/xdg-dialog-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-session-management/xdg-session-management-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-system-bell/xdg-system-bell-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-toplevel-drag/xdg-toplevel-drag-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml": "MIT",
+    "wayland-protocols/staging/xdg-toplevel-tag/xdg-toplevel-tag-v1.xml": "MIT",
+    "wayland-protocols/staging/xwayland-shell/xwayland-shell-v1.xml": "MIT",
+    "wayland-protocols/unstable/fullscreen-shell/fullscreen-shell-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/input-method/input-method-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/input-timestamps/input-timestamps-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/linux-explicit-synchronization/linux-explicit-synchronization-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml": "LicenseRef-Wayland-X11",
+    "wayland-protocols/unstable/primary-selection/primary-selection-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/relative-pointer/relative-pointer-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/tablet/tablet-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/tablet/tablet-unstable-v2.xml": "MIT",
+    "wayland-protocols/unstable/text-input/text-input-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/text-input/text-input-unstable-v3.xml": "LicenseRef-Wayland-X11",
+    "wayland-protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/xdg-foreign/xdg-foreign-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/xdg-foreign/xdg-foreign-unstable-v2.xml": "MIT",
+    "wayland-protocols/unstable/xdg-output/xdg-output-unstable-v1.xml": "MIT",
+    "wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v5.xml": "MIT",
+    "wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v6.xml": "MIT",
+    "wayland-protocols/unstable/xwayland-keyboard-grab/xwayland-keyboard-grab-unstable-v1.xml": "MIT",
+    "wayland/wayland.xml": "MIT"
+  },
+  "tools": {
+    "platforms/android/gradle/gradle/wrapper/gradle-wrapper.jar": "Apache-2.0",
+    "platforms/android/gradle/gradlew": "Apache-2.0",
+    "platforms/android/gradle/gradlew.bat": "Apache-2.0",
+    "bindings/cef/distribution.json": "BSD-3-Clause AND LicenseRef-Chromium-Credits",
+    ".agents/skills/swift-cxx-interop/references/mixing-swift-and-cxx.md": "Apache-2.0",
+    ".agents/skills/swift-cxx-interop/references/safe-interop.md": "Apache-2.0",
+    ".agents/skills/swift-cxx-interop/references/swift-org-license.txt": "Apache-2.0"
+  },
+  "packages": {
+    "swift-argument-parser": "Apache-2.0 WITH Swift-exception",
+    "swift-binary-parsing": "Apache-2.0 WITH Swift-exception",
+    "swift-collections": "Apache-2.0 WITH Swift-exception",
+    "swift-system": "Apache-2.0 WITH Swift-exception",
+    "swift-java": "Apache-2.0 WITH Swift-exception",
+    "swift-syntax": "Apache-2.0 WITH Swift-exception",
+    "swift-binding-generator-core": "Apache-2.0 WITH Swift-exception",
+    "swift-log": "Apache-2.0",
+    "swift-subprocess": "Apache-2.0"
+  }
+}

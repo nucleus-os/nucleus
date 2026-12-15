@@ -102,6 +102,8 @@ for pull requests.
   It has read-only repository access and needs no signing identity.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux with
   the pinned Swift, so its swift-format formats as every developer's does.
+  The licenses section checks pinned components, vendored files and
+  Skia archive coverage against the [inventory](../../third-party/inventory.json).
   The docs section checks local inline links and headings, domain paths,
   unique names, index coverage and opening plan statuses. The pre-push
   hook also checks these on Markdown-only changes.

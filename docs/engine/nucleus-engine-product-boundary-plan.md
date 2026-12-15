@@ -1,6 +1,6 @@
 # Nucleus engine product boundary plan
 
-Status: active. Private planning is established. Complete Phases 1 through 3
+Status: active. Phase 1 is in qualification. Complete Phases 1 through 3
 in order within [system architecture](../architecture/nucleus-system-architecture-plan.md)
 Phase 9. Phase 3 includes [GPU Phase 1](../graphics/nucleus-gpu-plan.md).
 
@@ -28,55 +28,31 @@ a portable application.
 
 ## Phase 1 — Relicense the open tree
 
-Before changing the license of either repository, review the provenance of
-all first-party contributions to `nucleus-os/nucleus` and `nucleus-os/samples`.
-Record the basis for Noesis Reality LLC's right to release each contribution
-under Apache 2.0, including any necessary permissions from rights holders.
-Use the inventory below to verify that each distribution satisfies the
-applicable third-party license and notice obligations. Preserve third-party
-licenses. Resolve any gaps in rights or compliance before relicensing.
+The first-party review covered all 1,674 commits through `08ed6c60`
+and all three samples commits through `d8ec6a7`. The author names
+Madeline, Maddy and Maddy Lane identify one contributor. Co-author
+trailers identify Claude assistance. Madeline Lane, the sole member of
+Noesis Reality LLC, confirmed authority for both repositories, including
+Cutaway's original OpenGL work and its port, and authorized Apache 2.0
+for original contributions. Cutaway's [resource record](https://github.com/nucleus-os/samples/blob/5e4c803/cutaway/Sources/CutawayScene/resources/SOURCES)
+retains the CC0 origins of the textures and base mesh. The change
+preserves third-party terms and does not alter earlier distributions.
 
-Once the review passes, use the unmodified Apache License 2.0 as the root
-`LICENSE` and name Noesis Reality LLC in `NOTICE`.
+The [inventory](../../third-party/inventory.json) ties the four gitlinks,
+Skia dependencies and merged archives, Swift packages, Vulkan files,
+Wayland protocols and generated bindings to upstream terms. Preserve
+the complete [notice texts](../../third-party/notices/) at the pinned
+revisions. `tools/check-hygiene.sh licenses` compares the inventory to
+the checkout and the three Skia configurations. Its negative control
+removes Expat and requires a diagnostic. The SDK and each Linux
+development prefix install the root license, notice and collected
+third-party notices. Keep the warranty disclaimer before downloads and
+installation instructions.
 
-- `core/LICENSE-APACHE` and `core/LICENSE-MIT` are deleted.
-- The root README's license line and the `license` field of every
-  `@nucleus-os` package say `Apache-2.0`. Keep the README's prominent
-  warranty disclaimer linked to the root license.
-- `nucleus-os/samples` gains the same license.
-
-The license inventory records every third-party library and vendored file in
-the tree with its SPDX identifier and the notice it requires:
-
-- the submodules, prebuilts, and the libraries merged into them;
-- the vendored Vulkan headers;
-- the Wayland protocol files and their generated code.
-
-`tools/check-hygiene.sh` fails when a submodule, prebuilt, or vendored
-third-party file is missing from the inventory. The SDK release carries
-`LICENSE`, `NOTICE`, and a third-party notices file generated from the
-inventory for every library its binary targets contain; Linux packages carry
-the same for what they install.
-
-Display a prominent warranty disclaimer in SDK release documentation,
-Linux package descriptions, download pages and installation instructions.
-Show it before the download link or the first installation command.
-State that users assume the risks of use and that Nucleus comes without
-warranty to the extent permitted by law. Point to the full license for
-the warranty and liability terms. Identify experimental builds and warn
-users about system instability, data loss and service interruptions.
-
-Gate:
-
-- The rights review covers both repositories and records no unresolved
-  permissions or third-party obligations.
-- Inspect the SDK export and Linux packages for the license and notices.
-  Verify that the disclaimer is visible in each distribution channel
-  and that its license reference resolves to the terms for that release.
-- A local SDK export carries the Apache license, the notice, and notices
-  naming every library merged into `NucleusSkia`.
-- Removing an inventory entry fails the hygiene check.
-- GitHub reports Apache-2.0 for `nucleus-os/nucleus`.
+Verify the staged SDK, both runtime prefixes and GitHub license
+detection. [Linux distribution](../distribution/linux-package-distribution-and-update-plan.md)
+owns inspection of native packages and download pages when those
+channels exist. No package manager artifact is produced today.
 
 ## Phase 2 — Keep copyleft out of what applications link
 

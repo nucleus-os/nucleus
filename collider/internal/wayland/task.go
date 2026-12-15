@@ -52,7 +52,6 @@ var excluded = []string{
 	"wayland-protocols/unstable/tablet/tablet-unstable-v2.xml",
 	"wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v5.xml",
 	"wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml",
-	"protocols/presentation-time.xml",
 }
 
 var protocolName = regexp.MustCompile(`<protocol\s+name\s*=\s*"([^"]+)"`)

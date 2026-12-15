@@ -17,9 +17,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// The package entries that are not targets: the manifest, and the README
+// The package entries that are not targets: the manifest, license terms, README
 // and agent skill a consumer reads.
-var documentation = []string{".claude-plugin", "Package.swift", "README.md", "skills"}
+var documentation = []string{".claude-plugin", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
 
 // Check evaluates a platform's slice with owner's SwiftPM as the release
 // declares it, its binary a download, and records the paths its targets

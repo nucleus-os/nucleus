@@ -20,6 +20,14 @@ Nucleus does not ship a parallel installer, generation store, updater,
 background package client, or distribution-independent replacement for the
 host package manager.
 
+Keep the root license, notice and generated third-party notices with
+each installed runtime. Inspect them against the actual libraries in
+each package. Put an experimental software warning before the first
+installation command or download link and in each package description.
+Explain the risks of instability, data loss and service interruptions,
+the user's assumption of risk and the exclusion of warranty to the
+extent permitted by law. Link the license for that version.
+
 Every distribution package consumes the same immutable x86_64 Nucleus runtime
 payload. Distribution adapters add dependency metadata and native host
 integration; they do not rebuild, patch, or select a different runtime.

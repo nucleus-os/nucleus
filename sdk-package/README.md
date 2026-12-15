@@ -1,5 +1,10 @@
 # Nucleus SDK
 
+> **Use at your own risk.** Experimental builds can cause system instability,
+> data loss or service interruptions. Nucleus comes without warranty to the
+> extent permitted by law. See the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
+> and the SDK's `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt`.
+
 The Swift package for building apps and games on [Nucleus](https://github.com/nucleus-os/nucleus).
 It is generated from a verified revision of the Nucleus repository and published as `0.N.0`
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.

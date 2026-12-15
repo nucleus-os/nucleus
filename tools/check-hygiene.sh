@@ -1,17 +1,17 @@
 #!/bin/bash
 # Repository hygiene: Swift formatting; Collider's Go formatting, module
 # tidiness, and vet; the Collider skill rendered from Collider's command tree;
-# documentation structure and links; and shell script lint. Protected-main CI runs the same checks over
+# third-party notices, documentation structure, links and shell script lint. Protected-main CI runs the same checks over
 # the whole tree; the pre-push hook in tools/git-hooks runs them over what a
 # push sends.
 #
-# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell|docs]...
+# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|licenses|skills|shell|docs]...
 #   --fix      rewrite Swift and Go sources into their formatted
 #              shape, tidy the Go module, and regenerate the Collider skill,
 #              instead of reporting them.
 #   --changes  check what <base>..<head> adds or changes, as <head> holds it,
 #              rather than the working tree. Swift, Go, and shell files are read
-#              from <head>. Go's module and vet checks, and the skills section,
+#              from <head>. Go's module and vet checks, license checks and the skills section,
 #              build from the working tree, so they run only when the range changes their
 #              inputs and the working tree holds <head>'s version of those
 #              inputs; otherwise they say what they skipped.
@@ -25,7 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell|docs]..." >&2
+  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|licenses|skills|shell|docs]..." >&2
   exit 2
 }
 
@@ -40,13 +40,13 @@ while [[ $# -gt 0 ]]; do
       changes=$2
       shift
       ;;
-    swift | go | skills | shell | docs) sections+=("$1") ;;
+    swift | go | licenses | skills | shell | docs) sections+=("$1") ;;
     *) usage ;;
   esac
   shift
 done
 if $fix && [[ -n $changes ]]; then usage; fi
-[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills shell docs)
+[[ ${#sections[@]} -eq 0 ]] && sections=(swift go licenses skills shell docs)
 
 shell_pathspecs=('*.sh' 'tools/git-hooks/*')
 go_inputs=(collider/go.mod collider/go.sum collider/cmd collider/internal)
@@ -199,6 +199,11 @@ for section in "${sections[@]}"; do
       check_go_format || failed+=(go)
       if runs_on_working_tree go "${go_inputs[@]}"; then
         check_go_module || failed+=(go)
+      fi
+      ;;
+    licenses)
+      if runs_on_working_tree licenses .; then
+        tools/collider --go-tool test -count=1 ./internal/notices || failed+=(licenses)
       fi
       ;;
     skills)

@@ -22,11 +22,10 @@ Only the independent wire test oracle links libwayland-server.
 
 ## Protocol set
 
-The full vendored set (62 protocols): core `wayland.xml`, upstream `wayland-protocols` @ v1.50
+The vendored set (69 protocols): core `wayland.xml`, upstream `wayland-protocols` @ v1.50
 (stable + staging + unstable), and curated kde/wlr extras (`wlr-layer-shell`, `kde-blur`,
 `kde-kwin-appmenu`, …). Deprecated/duplicate versions whose stable successors are present
-(`tablet-unstable-v2`, `xdg-shell-unstable-v5`, `linux-dmabuf-unstable-v1`, the duplicate
-`presentation-time`) are excluded to avoid duplicate `wl_interface` symbols.
+(`tablet-unstable-v2`, `xdg-shell-unstable-v5`, `linux-dmabuf-unstable-v1`) are excluded to avoid duplicate `wl_interface` symbols.
 
 The generated modules are committed. Regenerate after a protocol bump:
 
