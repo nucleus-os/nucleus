@@ -6,6 +6,7 @@ import { setTimeout as wait } from "node:timers/promises"
 const app = ["land", "orbit", "pelagia", "notes"].find((name) => process.argv[2].endsWith("-" + name)) ?? "showcase"
 const script = ["orbit", "pelagia", "notes"].includes(app) ? "orbit" : "host"
 const files = {
+    "/survey.txt": ["/trial/survey.txt", "text/plain; charset=utf-8"],
     "/canvas": ["/trial/find.html", "text/html"],
     "/semantic": ["/trial/find.html", "text/html"],
     "/reading": ["/trial/find.html", "text/html"],
@@ -18,7 +19,15 @@ const files = {
     ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
     ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
 }
+let heldSurvey
 const server = createServer((req, res) => {
+    if (req.url === "/survey.txt" && heldSurvey) {
+        const held = heldSurvey
+        held.started = true
+        res.on("close", () => held.closed = true)
+        res.write("Incomplete survey")
+        return
+    }
     if (req.url === "/sample") return res.end("Tide 🌕")
     if (req.url === "/oversized") return res.end("x".repeat(65537))
     if (req.url === "/pending") {
@@ -429,6 +438,7 @@ async function exerciseNotes() {
     const starts = await send("Runtime.evaluate", { expression: 'clipboardStarts.join(",")' })
     if (starts.result.value !== "write,read,read")
         throw Error("Missed clipboard activation " + starts.result.value)
+    await exerciseNotebook(click, state, text)
     const detached = await send("Runtime.evaluate", {
         expression: `(async () => {
             const region = document.querySelector("main")
@@ -446,12 +456,117 @@ async function exerciseNotes() {
     if (!detached.result.value) throw Error("Document did not detach cleanly")
     console.log("Field Notes editing, accessibility, scrolling and recovery passed")
 }
+async function exerciseNotebook(click, state, first) {
+    async function expect(label) {
+        let snapshot
+        for (let i = 0; i < 16; i++) {
+            snapshot = await state()
+            if (snapshot.labels.includes(label)) return snapshot
+        }
+        throw Error("Expected " + label + " in " + JSON.stringify(snapshot))
+    }
+    const receive = () => click(305, 308)
+    heldSurvey = {}
+    await receive()
+    await expect("Importing…")
+    await receive()
+    const cancelled = await expect("Cancelled")
+    if (!heldSurvey.started || !heldSurvey.closed || cancelled.labels.includes("Incomplete survey"))
+        throw Error("Failed to cancel the active request")
+    heldSurvey = undefined
+    await send("Network.emulateNetworkConditions", {
+        offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+    })
+    try {
+        await receive()
+        await expect("Import failed")
+    } finally {
+        await send("Network.emulateNetworkConditions", {
+            offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+        })
+    }
+    const origin = "http://127.0.0.1:8787"
+    const sample = readFileSync("/trial/survey.txt", "utf8").trimEnd()
+    await send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1 })
+    try {
+        await receive()
+        const full = await expect("Storage full")
+        if (!full.labels.includes(sample)) throw Error("Lost the unsaved imported row")
+    } finally {
+        await send("Storage.overrideQuotaForOrigin", { origin })
+    }
+    await receive()
+    await expect("Saved")
+    async function reload() {
+        await send("Page.reload", { ignoreCache: true })
+        for (let i = 0; i < 100; ++i) {
+            await wait(100)
+            const { result } = await send("Runtime.evaluate", {
+                expression: "document.querySelector('aside')?.hidden && document.body.dataset.completed",
+            })
+            if (result.value === "notes") return
+        }
+        throw Error("Field Notes did not reload")
+    }
+    await reload()
+    const restored = await expect("Restored")
+    if (!restored.labels.includes("15 observations") || !restored.labels.includes(first) ||
+        !restored.labels.includes("Second entry") || !restored.labels.includes(sample) || restored.text !== "")
+        throw Error("Reload changed saved rows or persisted the draft " + JSON.stringify(restored))
+    await shot("restored")
+    async function evaluate(expression) {
+        const { result, exceptionDetails } = await send("Runtime.evaluate", {
+            expression, awaitPromise: true, returnByValue: true,
+        })
+        if (exceptionDetails) throw Error(exceptionDetails.exception?.description)
+        return result.value
+    }
+    async function submit(text) {
+        await click(85, 164)
+        await send("Input.insertText", { text })
+        await click(300, 164)
+    }
+    const file = (action, text = "") => evaluate(`import("/services.js").then(
+        m => m.documentServices().file("${action}", ${JSON.stringify(text)}))`)
+    // Block the provider until two submissions share a pending write.
+    await evaluate(`new Promise(held => {
+        navigator.locks.request("field-notes", () => new Promise(release => {
+            window.releaseNotebook = release
+            held(true)
+        }))
+    })`)
+    await submit("First pending")
+    await expect("Saving…")
+    await submit("Second pending")
+    await expect("17 observations")
+    await evaluate("releaseNotebook()")
+    await expect("Saved")
+    const saved = await file("read")
+    if (saved.value !== [first, "Second entry", sample, "First pending", "Second pending"].join("\n"))
+        throw Error("Lost or reordered a pending edit " + JSON.stringify(saved))
+    await file("write", "Other tab")
+    await submit("Stale")
+    await expect("Changed elsewhere")
+    if ((await file("read")).value !== "Other tab") throw Error("Overwrote another tab")
+    await file("write", "malformed\n\nrecord")
+    await reload()
+    await expect("Cannot restore")
+    await submit("Keep my draft")
+    if ((await state()).text !== "Keep my draft" || (await file("read")).value !== "malformed\n\nrecord")
+        throw Error("Failed restore lost input or allowed a write")
+    await file("write", saved.value)
+    await receive()
+    await expect("Restored")
+    if ((await expect("17 observations")).text !== "Keep my draft")
+        throw Error("Restore retry discarded the draft")
+    console.log("Notebook import, offline error, quota retry, reload, ordered saves and conflict checks passed")
+}
 async function exerciseServices() {
     const origin = "http://127.0.0.1:8787"
     async function run(check) {
         const { exceptionDetails, result } = await send("Runtime.evaluate", {
             expression: `import("/services.js").then(async ({documentServices}) => {
-                const services = documentServices()
+                const services = documentServices("provider-test.txt")
                 try { return await (${check})(services) } finally { services.close() }
             })`,
             awaitPromise: true, returnByValue: true,

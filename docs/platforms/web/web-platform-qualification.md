@@ -665,12 +665,59 @@ require the fetch to fail. Override the origin quota to 1 KiB, attempt
 a 64 KiB overwrite, restore quota and verify the original file before
 removing it. Never expose a provider handle to application code.
 
-Only clipboard is wired to the shared client. Notes remain in memory.
-The file and network probes establish provider behavior before choosing
-Swift contracts. Cancellation suppresses delivery and cannot retract
-a completed write or dismiss a browser prompt. Check delayed activation,
-user-selected files, durable storage across browser restarts, multiple
-regions and real navigation during writes before claiming equivalence.
+Cancellation suppresses delivery and cannot retract a completed write
+or dismiss a browser prompt. Check delayed activation, user-selected
+files, storage across browser restarts, multiple regions and navigation
+during writes before claiming equivalence.
+
+## Notebook storage and import
+
+The [application](../../../integration-tests/web-application/FieldNotes.swift)
+and its [Swift contract](../../../integration-tests/web-application/NotebookServices.swift)
+are identical across hosts. Collider selects one companion source in the
+external client compilation. The [native adapter](../../../integration-tests/web-application/NotebookProvider.swift)
+uses Foundation and the [browser adapter](../../../platforms/web/trial/NotebookProvider.swift)
+uses JavaScriptKit. Keep this contract local to the fixture. No public
+framework API or production dependency changes.
+
+Open [Field Notes](http://localhost:8792/) on a consistent origin. Add
+observations and choose Import to retrieve a single [sample entry](../../../platforms/web/trial/survey.txt)
+from the preview. The native client uses the same loopback server.
+No observation is uploaded. Wait for Saved before reloading. Neither
+the draft nor the twelve built-in examples belong in storage.
+The browser stores `observations.txt` in its origin private file system.
+The native adapter atomically replaces `NucleusFieldNotes/observations.txt`
+under the user's application support directory. These are independent
+stores. Keep a single native writer.
+
+Store at most 1,024 nonempty single-line observations in insertion
+order as LF-separated UTF-8, with no trailing separator. Limit each
+entry to 4 KiB and the snapshot to 64 KiB. Validate the whole snapshot
+before applying it. Keep writes serial and save the latest revision
+again if an edit arrived during a write. Retry a failed save from memory.
+Browser writers compare the last observed contents under a same-origin
+Web Lock. On conflict preserve the newer file and leave local changes
+visible. Reconciliation and native multi-process exclusion remain open.
+
+The grouped `build` and `qualify` suites include these checks.
+
+- `linux-notebook` and `linux-notebook-check` build and run the
+  [native check](../../../platforms/web/trial/NotebookCheck.swift)
+  against a temporary directory and private loopback server. Verify
+  absence, replacement, reopening, malformed UTF-8, successful fetch,
+  HTTP failure, redirect refusal and oversized response rejection.
+- `probe-notes` cancels a partially delivered response, checks that
+  Chrome closes the stream, takes networking offline and retries on
+  reconnection. Impose a one-byte origin quota, import, verify the
+  unsaved row, remove the quota and retry. Reload the document and
+  check exact rows and an empty draft. Hold the Web Lock across two
+  edits, verify their file order and simulate a competing writer.
+  Replace the isolated test file with malformed records and confirm
+  that retry restores the repaired file without losing the draft.
+
+The Linux provider check and the Chromium application check passed.
+The native window test checks presentation separately. macOS runtime
+behavior and user-controlled storage eviction remain unqualified.
 
 ## Chromium Find
 

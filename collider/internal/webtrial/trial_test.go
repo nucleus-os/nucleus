@@ -181,7 +181,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 			root+"/core/swift/Sources/Renderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
 			"-module-name", "TrialRenderer", "-emit-object", "-o", "Paint.o", "-load-plugin-library",
 			d+"/libSwiftMacros.so")
-	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run":
+	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run", "linux-notebook", "linux-notebook-check":
 		linuxTrial(t, root, d, src, bridge, stage)
 	case "native":
 		c := exec.CommandContext(ctx, "collider", "build", "skia.prebuilt.linux-x86_64", "--output", "skia.prebuilt.linux-x86_64:tree="+d+"/native")

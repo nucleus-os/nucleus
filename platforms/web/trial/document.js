@@ -88,8 +88,33 @@ export function bindDocument(app, root, schedule) {
         }
     }
     const services = documentServices()
+    // Another tab may save between our restore and our next edit. Compare
+    // the bounded snapshot while holding the same origin lock as writers.
+    let previous
+    async function notebookFile(action, text, signal) {
+        return navigator.locks.request("field-notes", { signal }, async () => {
+            const current = await services.file("read", "", signal)
+            if (current.status !== "ok" && current.status !== "missing") return current
+            const existing = current.value ?? ""
+            if (action === "read") {
+                previous = existing
+                return current
+            }
+            if (previous !== existing) return { status: "conflict" }
+            const saved = await services.file("write", text, signal)
+            if (saved.status === "ok") previous = text
+            return saved
+        })
+    }
     globalThis.nucleusDocument = {
         clipboard: services.clipboard,
+        notebook(action, text) {
+            const controller = new AbortController()
+            const result = action === "import"
+                ? services.load("/survey.txt", AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
+                : notebookFile(action, text, controller.signal)
+            return { result, cancel: () => controller.abort() }
+        },
         removeNode(id) {
             nodes.get(id)?.node.remove()
             nodes.delete(id)

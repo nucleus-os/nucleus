@@ -3,7 +3,7 @@ import Nucleus
 @main
 struct FieldNotes: App {
     var body: some Scene {
-        WindowGroup("Field Notes") { Notebook() }
+        WindowGroup("Field Notes") { Notebook(services: NotebookProvider()) }
     }
 }
 
@@ -32,7 +32,18 @@ private final class Notebook: View {
     private let toggle = Button(title: "Hide cover")
     private var pulse: FrameRequest?
 
-    override init() {
+    private let services: any NotebookServices
+    private let status = Label("Restoring…")
+    private let receive = Button(title: "Import")
+    private var storage: Task<Void, Never>?
+    private var request: Task<Void, Never>?
+    private var sampleCount = 0
+    private var savedCount = 0
+    private var restored = false
+    private var retrySave = false
+
+    init(services: any NotebookServices) {
+        self.services = services
         super.init()
         section.fontSize = 13
         section.textColor = Color(0.41, 0.87, 0.79, 1)
@@ -51,9 +62,14 @@ private final class Notebook: View {
         query.isHidden = true
         count.fontSize = 14
         count.textColor = section.textColor
+        status.fontSize = 14
+        status.textColor = section.textColor
+        receive.isEnabled = false
+        receive.onPress { [weak self] _ in self?.receiveObservation() }
         scroll.documentView = paper
         for item: View in [
-            section, heading, cover, field, query, add, count, toggle, find, copy, paste, scroll,
+            section, heading, cover, field, query, add, count, toggle, find, copy, paste, status,
+            receive, scroll,
         ] {
             addSubview(item)
         }
@@ -84,14 +100,139 @@ private final class Notebook: View {
             "Marea baja    ·    18:24", "Cormorants returning", "Last light on the reef",
             "Bioluminescence    ·    22:10    🌘",
         ].reversed() { prepend(text) }
+        sampleCount = notes.count
+        restore()
     }
 
     isolated deinit {}
 
     override func retainedHierarchyWillDetach() {
+        storage?.cancel()
+        request?.cancel()
         transfer?.cancel()
         pulse?.cancel()
         super.retainedHierarchyWillDetach()
+    }
+
+    private static func valid(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 4096 && !text.contains(where: { $0.isNewline })
+    }
+
+    private func restore() {
+        receive.isEnabled = false
+        status.text = "Restoring…"
+        storage = Task { [weak self, services] in
+            do {
+                let text = try await services.restore() ?? ""
+                let rows =
+                    text.isEmpty
+                    ? []
+                    : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                guard rows.count <= 1024, rows.allSatisfy(Self.valid) else {
+                    throw NotebookError.invalidData
+                }
+                guard let self, !Task.isCancelled else { return }
+                for row in rows { prepend(row) }
+                restored = true
+                savedCount = notes.count
+                storage = nil
+                receive.title = "Import"
+                receive.isEnabled = true
+                status.text = rows.isEmpty ? "Ready" : "Restored"
+                if searching { search() }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                storage = nil
+                status.text = "Cannot restore"
+                receive.title = "Retry"
+                receive.isEnabled = true
+            }
+        }
+    }
+
+    // Only one write may run. Edits made during it form the next snapshot.
+    // Keep unsaved rows visible on failure and never overwrite a failed read.
+    private func save() {
+        guard restored, storage == nil, savedCount < notes.count else { return }
+        let revision = notes.count
+        let snapshot = notes.dropFirst(sampleCount).joined(separator: "\n")
+        retrySave = false
+        receive.title = "Import"
+        receive.isEnabled = false
+        status.text = "Saving…"
+        storage = Task { [weak self, services] in
+            do {
+                try await services.save(snapshot)
+                guard let self, !Task.isCancelled else { return }
+                savedCount = revision
+                storage = nil
+                receive.isEnabled = true
+                status.text = "Saved"
+                save()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                storage = nil
+                retrySave = true
+                receive.title = "Retry save"
+                receive.isEnabled = true
+                switch error as? NotebookError {
+                case .quota: status.text = "Storage full"
+                case .conflict: status.text = "Changed elsewhere"
+                default: status.text = "Not saved"
+                }
+            }
+        }
+    }
+
+    private func record(_ text: String) -> Bool {
+        guard restored else { return false }
+        guard Self.valid(text) else {
+            status.text = "Invalid observation"
+            return false
+        }
+        let rows = notes.dropFirst(sampleCount)
+        guard rows.count < 1024, rows.reduce(text.utf8.count, { $0 + $1.utf8.count + 1 }) <= 65536
+        else {
+            status.text = "Notebook full"
+            return false
+        }
+        prepend(text)
+        scroll.contentOffset = .zero
+        if searching { search() }
+        save()
+        return true
+    }
+
+    private func receiveObservation() {
+        guard restored else {
+            restore()
+            return
+        }
+        if retrySave {
+            save()
+            return
+        }
+        if request != nil {
+            cancelImport()
+            return
+        }
+        receive.title = "Cancel"
+        status.text = "Importing…"
+        request = Task { [weak self, services] in
+            var text = try? await services.fetchObservation()
+            if text?.last?.isNewline == true { text?.removeLast() }
+            guard let self, !Task.isCancelled else { return }
+            request = nil
+            receive.title = "Import"
+            if let text { _ = record(text) } else { status.text = "Import failed" }
+        }
+    }
+
+    private func cancelImport() {
+        request?.cancel()
+        request = nil
+        receive.title = "Import"
+        status.text = "Cancelled"
     }
 
     private func clipboard(read: Bool) {
@@ -153,9 +294,9 @@ private final class Notebook: View {
             return
         }
         guard !field.stringValue.isEmpty else { return }
-        prepend(field.stringValue)
+        if request != nil { cancelImport() }
+        guard record(field.stringValue) else { return }
         field.stringValue = ""
-        scroll.contentOffset = .zero
         pulse?.cancel()
         var start: UInt64?
         pulse = requestFrames { [weak self] frame in
@@ -192,7 +333,9 @@ private final class Notebook: View {
                 x: left + Double(index) * (actionWidth + 12), y: 248, width: actionWidth, height: 36
             )
         }
-        scroll.frame = Rect(x: left, y: 300, width: width, height: max(1, bounds.size.height - 324))
+        status.frame = Rect(x: left, y: 298, width: width - 120, height: 24)
+        receive.frame = Rect(x: left + width - 108, y: 292, width: 108, height: 36)
+        scroll.frame = Rect(x: left, y: 340, width: width, height: max(1, bounds.size.height - 364))
         paper.frame = Rect(x: 0, y: 0, width: width, height: Double(notes.count) * 60)
         let first = min(notes.count, max(0, Int(scroll.contentOffset.y / 60) - 1))
         let end = min(notes.count, first + Int(scroll.frame.size.height / 60) + 4)

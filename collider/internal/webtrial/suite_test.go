@@ -17,8 +17,8 @@ import (
 const buildStages = `webgpu-build native drawing modules paint browser draw
  swift runtime rasterizer renderer
  showpaint showcase ui-deps ui-module ui-app ui-kit ui-native ui-text ui-paint ui-link land-paint land-link
- pelagia-paint pelagia-link notes-paint notes-link linux-deps linux-text linux-land`
-const checks = `linux-check offscreen direct graphite split single upstream control canvas hybrid
+ pelagia-paint pelagia-link notes-paint notes-link linux-notebook linux-deps linux-text linux-land`
+const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
  probe-orbit probe-pelagia probe-notes probe-reference probe-land land-compare`
@@ -45,7 +45,7 @@ func manifest(t *testing.T, d, tree string) string {
 	var result strings.Builder
 	fmt.Fprintln(&result, tree)
 	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
-	files = append(files, "offscreen", "wgpu/lib/libwgpu_native.so", "runtime.mjs", "stream.rgba")
+	files = append(files, "linux/notebook", "offscreen", "wgpu/lib/libwgpu_native.so", "runtime.mjs", "stream.rgba")
 	for _, name := range strings.Fields("draw single browser showcase land orbit pelagia notes") {
 		files = append(files, name+".mjs", name+".wasm")
 	}
@@ -90,7 +90,7 @@ func suite(t *testing.T, root, d, src, mode string) {
 	}
 	for _, stage := range strings.Fields(stages) {
 		t.Log("Running", stage)
-		if mode != "build" && stage != "linux-check" && stage != "land-compare" && stage != "offscreen" {
+		if mode != "build" && stage != "linux-check" && stage != "linux-notebook-check" && stage != "land-compare" && stage != "offscreen" {
 			guardedProbe(t, func() { runStage(t, root, d, src, stage) })
 		} else {
 			runStage(t, root, d, src, stage)

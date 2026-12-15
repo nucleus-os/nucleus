@@ -1,6 +1,8 @@
 package webtrial
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +37,20 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 		}
 		return files
 	}
+	if stage == "linux-notebook-check" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /survey.txt", asset(src+"/survey.txt"))
+		mux.Handle("GET /redirect", http.RedirectHandler("/survey.txt", http.StatusFound))
+		mux.HandleFunc("GET /oversized", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(make([]byte, 65537))
+		})
+		server := httptest.NewServer(mux)
+		defer server.Close()
+		survey, err := os.ReadFile(src + "/survey.txt")
+		must(err)
+		run("./notebook", t.TempDir(), server.URL, string(survey))
+		return
+	}
 	if stage == "linux-check" {
 		run("./landscape", "--check")
 		run("xvfb-run", "-a", "-s", "-screen 0 1600x1200x24", "env", "GDK_BACKEND=x11", "GDK_DISABLE=gl,vulkan,dmabuf", "GTK_A11Y=none", "timeout", "20", "./landscape", "--window-check")
@@ -51,6 +67,12 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	native := root + "/core/swift/Sources/"
 	tb := native + "TextRenderingBridge"
 	graph := resolveModules(t)
+	if stage == "linux-notebook" {
+		app := filepath.Join(root, graph.graph.Module("FieldNotes").Path)
+		run(swift, "-swift-version", "6", "-parse-as-library", app+"/NotebookServices.swift",
+			app+"/NotebookProvider.swift", src+"/NotebookCheck.swift", "-o", "notebook")
+		return
+	}
 	secure := filepath.Join(root, graph.graph.Module("SecureMemoryC").Path)
 	tracy := root + "/bindings/tracy/Sources/TracyBridge"
 	sk := d + "/include/skia"

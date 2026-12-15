@@ -189,6 +189,7 @@ func serveApp(src, d, app, script string) http.Handler {
 		if app == "notes" {
 			mux.HandleFunc("GET /document.js", asset(src+"/document.js"))
 			mux.HandleFunc("GET /services.js", asset(src+"/services.js"))
+			mux.HandleFunc("GET /survey.txt", asset(src+"/survey.txt"))
 		}
 	}
 	for route, path := range map[string]string{

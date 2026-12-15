@@ -4,7 +4,7 @@ const limit = 64 * 1024
 
 async function readText(stream, signal) {
     const reader = stream.getReader()
-    const decoder = new TextDecoder("utf-8", { fatal: true })
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
     const cancel = () => reader.cancel().catch(() => {})
     signal.addEventListener("abort", cancel, { once: true })
     let bytes = 0, text = ""
@@ -26,7 +26,7 @@ async function readText(stream, signal) {
     }
 }
 
-export function documentServices() {
+export function documentServices(name = "observations.txt") {
     const lifetime = new AbortController()
     async function run(request, operation) {
         const signal = request ? AbortSignal.any([request, lifetime.signal]) : lifetime.signal
@@ -79,7 +79,6 @@ export function documentServices() {
             if (!navigator.storage?.getDirectory) return { status: "unsupported" }
             const directory = await navigator.storage.getDirectory()
             signal.throwIfAborted()
-            const name = "field-notes-trial.txt"
             if (action === "remove") {
                 await directory.removeEntry(name)
                 return { status: "ok" }

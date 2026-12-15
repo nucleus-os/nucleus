@@ -281,7 +281,8 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			return
 		}
 		if notes {
-			// Compile outside the framework package and without host sources.
+			// Compile outside the framework package with the browser adapter
+			// replacing the native provider. Keep the application unchanged.
 			client := append([]string{}, flags...)
 			for i, arg := range client {
 				if arg == "-package-name" {
@@ -289,8 +290,10 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				}
 			}
 			app := resolveModules(t).graph.Module("FieldNotes")
+			client = append(client, kitIncludes(out)...)
 			run(out, bin+"/swiftc", append(client, "-module-name", app.Name,
-				root+"/"+app.Path+"/FieldNotes.swift", "-o", "FieldNotes.o")...)
+				root+"/"+app.Path+"/FieldNotes.swift", root+"/"+app.Path+"/NotebookServices.swift",
+				src+"/NotebookProvider.swift", "-o", "FieldNotes.o")...)
 		}
 		flags = append(flags, "-I", src, src+"/UIHost.swift")
 		object = "UI.o"

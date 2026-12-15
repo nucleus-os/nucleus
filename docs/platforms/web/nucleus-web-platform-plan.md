@@ -8,9 +8,10 @@ Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-t
 and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
 Phase 5 is in progress. [Field Notes](web-platform-qualification.md#field-notes)
 uses the shared application entry, searches unmounted notes and reaches
-the browser clipboard. [Browser services](web-platform-qualification.md#browser-service-trials)
-exercise origin files and fetch separately. Complete interaction, service
-and equivalence checks before closing the phase.
+the browser clipboard. The [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
+restores submitted rows and imports a survey entry through the same
+Swift contract on Web and Linux. Complete interaction, service and
+equivalence checks before closing the phase.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
