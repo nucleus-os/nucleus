@@ -180,7 +180,9 @@ A key is the SHA-256 of a canonical description of:
   deliver only bytes their pins fix, are left out, so changing them rebuilds
   nothing;
 - **the inputs**: the Git blobs of the sources the task reads, gitlinks for
-  pinned submodules, and its arguments;
+  pinned submodules, and its arguments. A module that compiles upstream
+  code in place declares the submodule directory it includes from, and
+  its compile keys on the files the submodule's working tree holds there;
 - **the toolchains**: the declared versions of every tool the task names;
 - **the consumed products**: the digest of every producer output it reads.
 

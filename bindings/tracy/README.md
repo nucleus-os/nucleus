@@ -43,5 +43,5 @@ variable each call returns after one atomic load. `collider run --trace` and
   tree). The client is co-located with the bridge because SwiftBuild drops a standalone C++ archive
   from the cxx-interop link — the `___tracy_*` symbols must share the archive the Swift side links.
 - **`Sources/Tracy`** — the Swift `Trace` API (zones, plots, messages, thread names).
-- **`../../swift-tracy/third-party/tracy`** — the upstream Tracy submodule, pinned to the commit expected by the
+- **`../../third-party/tracy`** — the upstream Tracy submodule, pinned to the commit expected by the
   `tracy-capture` receiver.

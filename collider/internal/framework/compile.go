@@ -49,9 +49,10 @@ type compilation struct {
 	Flags        []string `json:"flags,omitempty"`
 	Public       bool     `json:"public,omitempty"`
 	Client       bool     `json:"client,omitempty"`
-	// The module's own C and C++ settings.
-	Defines      []string `json:"defines,omitempty"`
-	HeaderSearch []string `json:"headerSearch,omitempty"`
+	// The module's own C and C++ settings. Include is the directory of a
+	// pinned submodule its sources include from, relative to the checkout.
+	Defines []string `json:"defines,omitempty"`
+	Include string   `json:"include,omitempty"`
 	// Resources are processed into the module's bundle where the platform
 	// compiles them.
 	Resources []string `json:"resources,omitempty"`
@@ -75,8 +76,11 @@ func (build Build) compilation(module Module) compilation {
 		Upcoming: module.Upcoming, Experimental: module.Experimental, Cxx: module.Cxx,
 		SwiftDefines: settings(module.SwiftDefines, platform), Flags: module.Flags,
 		Public: module.Public, Client: module.Client,
-		Defines: settings(module.Defines, platform), HeaderSearch: module.HeaderSearch,
-		Swift: build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
+		Defines: settings(module.Defines, platform),
+		Swift:   build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
+	}
+	if module.Checkout != (Checkout{}) {
+		c.Include = module.Checkout.Path()
 	}
 	if c.Kind == Library || c.program() {
 		if !build.Configuration.DisableTesting {
@@ -636,8 +640,8 @@ func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain,
 		flags = append(flags, "-fsanitize="+c.Sanitizer)
 	}
 	flags = append(flags, "-I", filepath.Join(root, "include"), "-I", root, "-I", chain.include)
-	for _, directory := range c.HeaderSearch {
-		flags = append(flags, "-I", filepath.Join(root, directory))
+	if c.Include != "" {
+		flags = append(flags, "-I", filepath.Join(env.Workspace, c.Include))
 	}
 	for _, path := range paths {
 		flags = append(flags, "-I", path)

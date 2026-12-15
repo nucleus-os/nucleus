@@ -84,8 +84,9 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if platform != framework.Android {
 		excludes = values(module.Exclude, platform)
 	}
-	if module.Name == "TracyBridge" {
-		excludes = append(excludes, "tracy-public")
+	upstream := module.Checkout != (framework.Checkout{})
+	if upstream {
+		excludes = append(excludes, included(module.Checkout))
 	}
 	if len(excludes) > 0 {
 		args = append(args, "exclude: ["+QuotedList(excludes)+"]")
@@ -107,11 +108,8 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	for _, define := range values(module.Defines, platform) {
 		c = append(c, renderDefine(define))
 	}
-	for _, directory := range module.HeaderSearch {
-		if module.Name == "TracyBridge" {
-			directory = "tracy-public"
-		}
-		c = append(c, ".headerSearchPath("+strconv.Quote(directory)+")")
+	if upstream {
+		c = append(c, ".headerSearchPath("+strconv.Quote(included(module.Checkout))+")")
 	}
 	if module.Kind == framework.Library {
 		for _, feature := range module.Upcoming {

@@ -64,9 +64,11 @@ type Module struct {
 	Flags []string
 	// Defines are C and C++ preprocessor definitions for its own sources.
 	Defines []Setting
-	// HeaderSearch are include directories, relative to Path, for its own
-	// C and C++ sources.
-	HeaderSearch []string
+	// Checkout is the directory of a pinned submodule that its own C and
+	// C++ sources include from, when it compiles upstream code in place.
+	// The compile reads the files the submodule's working tree holds there
+	// and keys on them.
+	Checkout Checkout
 	// Link are linker arguments for anything that links it.
 	Link []Setting
 	// PkgConfig names the system library's pkg-config module on Linux.
@@ -108,6 +110,16 @@ type Module struct {
 	// manager delegates to it, so the suite runs in a delegated unit.
 	StartsSessions bool
 }
+
+// Checkout is a directory inside a pinned submodule.
+type Checkout struct {
+	// Submodule is the submodule's path, relative to the checkout, and
+	// Directory a directory relative to the submodule.
+	Submodule, Directory string
+}
+
+// Path is the directory, relative to the outer checkout.
+func (c Checkout) Path() string { return c.Submodule + "/" + c.Directory }
 
 // Import is a module another imports, on every platform or on Platforms.
 type Import struct {

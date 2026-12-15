@@ -44,8 +44,7 @@ implementation and qualification records.
   `backends/metal/` implements Metal and `products/Sources/NucleusGPU/`
   exposes the public facade. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
-  integrations. `third-party/` and `swift-tracy/third-party/` hold pinned
-  dependencies.
+  integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
   own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
   definitions.

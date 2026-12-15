@@ -53,8 +53,10 @@ jobs:
             go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Test Collider and its launcher
         run: |
-          # The catalog reads the checkout through Git and compiler tests
-          # invoke external tools. Reuse builds, always run the tests.
+          # The catalog reads the checkout through Git, Tracy's public
+          # directory included, and compiler tests invoke external tools.
+          # Reuse builds, always run the tests.
+          git submodule update --init -- third-party/tracy
           tools/collider --go-tool test -race -count=1 ./...
           # Setup reports this runner against its role from a subdirectory.
           (cd collider/cmd && ../../tools/collider setup)
@@ -124,7 +126,7 @@ jobs:
         run: |
           # Keys read Tracy's public headers and the Android host's local
           # swift-java packages.
-          git submodule update --init -- swift-tracy/third-party/tracy \
+          git submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
       - name: Plan the run's jobs
         id: plan
@@ -208,7 +210,7 @@ jobs:
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
         run: |
-          git submodule update --init -- swift-tracy/third-party/tracy \
+          git submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           tools/collider build --fetch-only --expect-keys "$RUNNER_TEMP/keys.json" \

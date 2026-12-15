@@ -3,6 +3,9 @@ package framework
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -317,14 +320,45 @@ func described(description any) ([]string, error) {
 	return []string{string(encoded)}, err
 }
 
+// CheckoutSources are the files a pinned submodule's working tree holds
+// under checkout's directory, with their paths in the outer checkout. They
+// are the sources of a task that reads the directory.
+func CheckoutSources(ctx context.Context, workspace string, checkout Checkout) ([]identity.Source, error) {
+	root := filepath.Join(workspace, checkout.Submodule)
+	// Git answers for the outer checkout from a directory that holds no
+	// repository of its own, and would report the directory empty.
+	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
+		return nil, fmt.Errorf("%s is not checked out\nrun: git submodule update --init -- %s", checkout.Submodule, checkout.Submodule)
+	}
+	sources, err := identity.GitSources(ctx, root, []string{checkout.Directory})
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", checkout.Path(), err)
+	}
+	if len(sources) == 0 {
+		return nil, fmt.Errorf("%s holds no files", checkout.Path())
+	}
+	for i := range sources {
+		sources[i].Path = checkout.Submodule + "/" + sources[i].Path
+	}
+	return sources, nil
+}
+
 // sources returns a module's source inputs: its own directory in the
-// checkout, or its package's tree.
+// checkout and the submodule directory it includes from, or its package's
+// tree.
 func (build Build) sources(ctx context.Context, env *task.Env, module Module) ([]identity.Source, map[string]string, error) {
 	consumed := map[string]string{}
 	if module.Package == "" {
 		sources, err := identity.GitSources(ctx, env.Workspace, []string{module.Path})
 		if err != nil {
 			return nil, nil, err
+		}
+		if module.Checkout != (Checkout{}) {
+			included, err := CheckoutSources(ctx, env.Workspace, module.Checkout)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w", module.Name, err)
+			}
+			sources = append(sources, included...)
 		}
 		return sources, consumed, nil
 	}

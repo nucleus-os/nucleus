@@ -20,7 +20,7 @@ const recipe = identity.Module + "/internal/tracy"
 
 // Gitlink pins the Tracy commit both the client the runtime compiles in and
 // these receivers build from, so their protocols agree.
-const Gitlink = "swift-tracy/third-party/tracy"
+const Gitlink = "third-party/tracy"
 
 // Remote is the upstream of the gitlink.
 const Remote = "https://github.com/nucleus-os/tracy.git"
@@ -111,7 +111,12 @@ func Task() task.Task {
 			if err := acquire.ExportCommit(ctx, Remote, pinned, source); err != nil {
 				return nil, fmt.Errorf("acquire Tracy %s: %w", pinned, err)
 			}
-			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21", "CXX=clang++-21"}
+			// Tracy's build asks Git for the revision its tools report. The
+			// export is no repository, so Git would answer for the checkout
+			// that holds the build directory: stop its search there, and
+			// Tracy reports the revision as unknown.
+			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21", "CXX=clang++-21",
+				"GIT_CEILING_DIRECTORIES=" + directory}
 			command := func(dir, path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: dir, Env: variables, Isolated: true}
 			}

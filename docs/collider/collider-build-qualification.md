@@ -49,6 +49,7 @@ requires each task's key and its run to read one description on both roles.
 | Import on every platform | The importing module on each role, and the package Android builds | Frameworks that do not consume it |
 | Policy alone: a module stops being public | The public-interface check of each public framework that can import it, over the interface it already has | Those frameworks' compiles and every program's objects |
 | Ownership alone: a module's domain or shipping targets | Nothing | Every key |
+| File in the submodule directory a module includes from | That module's compiles, the SDK sources that stage it and what consumes them | Modules that do not consume it. An edit elsewhere in the submodule reaches nothing |
 | Module move | The module's own tasks and their consumers | Everything else |
 
 ### Independence fixtures

@@ -1,12 +1,8 @@
 {
   "submodules": {
-    "core/third-party/skia": {
+    "third-party/skia": {
       "revision": "8545bf8ac90e133321053bad6cce3f8c33788984",
       "notice": "skia"
-    },
-    "swift-tracy/third-party/tracy": {
-      "revision": "83ff8c75569456bd7784a0a1ee60e1758f36ff98",
-      "notice": "tracy"
     },
     "third-party/swift-java": {
       "revision": "247b2e7336eeb854f4b51dccfffd21a9dfd6c2ff",
@@ -15,6 +11,10 @@
     "third-party/swift-java-jni-core": {
       "revision": "352482a2a4ad1220057abe914287fb9925bbc1b6",
       "notice": "swift"
+    },
+    "third-party/tracy": {
+      "revision": "83ff8c75569456bd7784a0a1ee60e1758f36ff98",
+      "notice": "tracy"
     }
   },
   "skia": {

@@ -64,7 +64,7 @@ runs:
         printf 'COLLIDER_JOB=%s\n' "$NAME" >> "$GITHUB_ENV"
         # The SDK source closure reads Tracy's public headers, and the Android
         # host's package reads its local swift-java packages.
-        git submodule update --init -- swift-tracy/third-party/tracy \
+        git submodule update --init -- third-party/tracy \
           third-party/swift-java third-party/swift-java-jni-core
         if [[ -n "$KEYS" ]]; then
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"

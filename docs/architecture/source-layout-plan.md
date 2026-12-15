@@ -1,9 +1,9 @@
 # Source ownership and repository layout
 
-Status: active. Phase 1 recorded the baseline at `4fcf4d3e` and Phase 2
-made dependency policy independent of location. Phase 3 is in progress
-in the [execution order](../README.md#source-ownership-and-repository-layout):
-the unread remnants are gone and the third-party relocation remains.
+Status: active. Phase 1 recorded the baseline at `4fcf4d3e`, Phase 2
+made dependency policy independent of location and Phase 3 removed the
+remnants and gathered the third-party checkouts. Phase 4 is next in the
+[execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
 
@@ -248,7 +248,7 @@ Tracy receivers and the Wasm controls kept theirs. On Linux the rebuild
 reproduced 1,330 outputs byte for byte, including both development
 prefixes, the SDK slice, surface and Skia bundle and the Android host.
 Only the three benchmark measurements differ. The repeated plan reuses
-every Linux task. All 102 Linux lanes passed, including the session
+every Linux task. All 107 Linux lanes passed, including the session
 pacing expectation that failed at baseline. On macOS all 300 tasks and
 20 lanes passed with an identical SDK surface. Its release frameworks
 compiled from source, because the attested products exist under the new
@@ -308,12 +308,48 @@ changes to shared recipe packages. The source tree remains in place.
 
 ## Phase 3 — Remove residue and consolidate third-party inputs
 
-The remnants are removed. No tracked file named them or their symbols,
-no resolved task on either role read them, and no editor target, setup
+Complete. No tracked file named the remnants or their symbols, no
+resolved task on either role read them, and no editor target, setup
 step or experiment selected them. Their removal changes no key: the
 architecture report and the Linux plan are identical. `core/README.md`
 described a retired layout, and its visibility rule already lives in
 the [agent guide](../../AGENTS.md#engineering-posture).
+
+Skia and Tracy sit at `third-party/skia` and `third-party/tracy` under
+the same upstreams and commits. Each submodule's Git name follows its
+path. An existing checkout keeps its old clone, local work and shared
+registration untouched, and setup initializes the new path beside
+them. The inventory equals its predecessor after the two path
+substitutions, and a stale path fails the license check. `TracyBridge`
+declares the checkout directory it includes from. Its compile and the
+SDK's staged headers read the same 88 files and key on them, which
+closes the Phase 1 discrepancy. A checkout without the submodule fails
+key resolution with the command that initializes it, so the Collider
+check job initializes Tracy before its tests.
+
+The framework recipe package changed again, so 1,594 of 1,643 release
+tasks took new keys. Packages, generators, CEF, the Wayland library
+builds, the Android generator and the Wasm controls kept theirs. All
+three Skia prebuilts ran again with identical arguments and reproduced
+their trees on Linux Vulkan, Android Vulkan and macOS Metal. The SDK
+slice, surface, release check, Skia bundle, staged documentation
+sources, Android bindings, host and archive are byte-identical. One
+object differs: the Tracy client records its include directory in its
+debug information, with identical code. Linux libraries name their
+dependencies' trees in their run paths, so the 166 trees that reach it
+and both development prefixes differ in that entry. On Linux 1,333
+tasks resolved and all 107 lanes passed. The repeated plan reuses them
+all. The rest await macOS products from hosted CI. On macOS 305 tasks
+and 20 lanes passed. Its shipping links take a new linker UUID on
+every link, as they did between the two earlier runs.
+
+A clean clone, an initialized checkout holding local Tracy work and a
+linked worktree resolve the same `TracyBridge` key as this checkout.
+The synchronized mirror matches its fingerprint and built the macOS
+role. One further discrepancy predated the migration: the
+Tracy receivers reported the enclosing checkout's commit as their own
+revision, an input no key held. Their build now stops Git's search at
+its own directory and reports the revision as unknown at every commit.
 
 First prove which remnants have no consumer. Check catalog inputs,
 native symbols, editor discovery, standalone experiments and setup

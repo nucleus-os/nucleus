@@ -13,11 +13,11 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 )
 
-// Remote is the upstream of the core/third-party/skia gitlink.
+// Remote is the upstream of the gitlink.
 const Remote = "https://skia.googlesource.com/skia.git"
 
 // Gitlink is the checkout path that pins the Skia commit.
-const Gitlink = "core/third-party/skia"
+const Gitlink = "third-party/skia"
 
 // Dependency is one git checkout Skia's DEPS pins.
 type Dependency struct {

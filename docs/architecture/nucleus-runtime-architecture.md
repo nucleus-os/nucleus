@@ -191,7 +191,7 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `collider/`, `swift-sdk/`, `tools/` | Build graph, pinned toolchain definitions and bootstrap, generation and installation commands |
 | `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
 | `sdk-package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
-| `third-party/`, `swift-tracy/third-party/tracy` | Pinned external inputs, each with its own license |
+| `third-party/` | Pinned external inputs, each with its own license |
 
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
@@ -913,7 +913,7 @@ SDK.
 Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
 products: each builds once per key and every machine fetches it.
 
-Skia and CEF are unmodified upstream releases. `core/third-party/skia` is a
+Skia and CEF are unmodified upstream releases. `third-party/skia` is a
 commit on Skia's newest `chrome/mNNN` milestone branch, fetched from Skia's
 canonical repository, and tracks Skia's milestones on its own. CEF is the
 official minimal distribution `cef-builds.spotifycdn.com` publishes for a

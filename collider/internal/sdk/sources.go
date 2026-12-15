@@ -15,7 +15,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 )
 
-const tracyCheckout = "swift-tracy/third-party/tracy"
+// included names the directory, inside a module's staged sources, that
+// holds the submodule directory it includes from: tracy-public for Tracy's
+// public directory.
+func included(checkout framework.Checkout) string {
+	return filepath.Base(checkout.Submodule) + "-" + strings.ReplaceAll(checkout.Directory, "/", "-")
+}
 
 // SourcePackage is the SDK source closure of one platform. Its key inputs
 // and its staged files come from the same Git sources.
@@ -81,15 +86,17 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 	// The destination package reads only staged inputs. Omitted sources
 	// must not invalidate the host when another platform changes.
 	sources = slices.DeleteFunc(sources, func(source identity.Source) bool { return len(staged[source.Path]) == 0 })
-	if _, ok := targets["TracyBridge"]; ok {
-		tracy, err := identity.GitSources(ctx, filepath.Join(workspace, tracyCheckout), []string{"public"})
-		if err != nil {
-			return SourcePackage{}, fmt.Errorf("read Tracy SDK header inputs: %w", err)
+	for _, module := range modules {
+		if module.Checkout == (framework.Checkout{}) {
+			continue
 		}
-		for _, source := range tracy {
-			relative := strings.TrimPrefix(source.Path, "public/")
-			source.Path = tracyCheckout + "/" + source.Path
-			staged[source.Path] = []string{"Sources/TracyBridge/tracy-public/" + relative}
+		upstream, err := framework.CheckoutSources(ctx, workspace, module.Checkout)
+		if err != nil {
+			return SourcePackage{}, fmt.Errorf("%s: %w", module.Name, err)
+		}
+		for _, source := range upstream {
+			relative := strings.TrimPrefix(source.Path, module.Checkout.Path()+"/")
+			staged[source.Path] = []string{"Sources/" + module.Name + "/" + included(module.Checkout) + "/" + relative}
 			sources = append(sources, source)
 		}
 	}

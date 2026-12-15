@@ -428,6 +428,48 @@ func TestInvalidationMatrix(t *testing.T) {
 	}
 }
 
+// A module that compiles upstream code in place reads its submodule's
+// working tree. An edit in the directory it includes from reaches the
+// module and what consumes it, an edit elsewhere in the submodule reaches
+// nothing, and a submodule that is not checked out resolves no key.
+func TestIncludedCheckoutIsKeyed(t *testing.T) {
+	f := newFixture(t)
+	f.write("bridge/include/Bridge.h", "void bridge(void);\n")
+	f.write("bridge/Bridge.c", "#include \"upstream.c\"\n")
+	f.git("add", "bridge")
+	f.write("upstream/public/upstream.c", "void bridge(void) {}\n")
+	f.write("upstream/tools/tool.c", "int main(void) { return 0; }\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+		command := exec.Command("git", args...)
+		command.Dir = filepath.Join(f.root, "upstream")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	f.git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("b", 40)+",upstream")
+	f.declared.Modules = append(slices.Clone(f.declared.Modules),
+		Module{Name: "Bridge", Kind: CLibrary, Path: "bridge", Checkout: Checkout{Submodule: "upstream", Directory: "public"}})
+	f.declared.Modules[3].Imports = Imports("Bridge")
+
+	before := f.keys(plan.EveryOutputFollowsItsKey)
+	f.edit("upstream/tools/tool.c", "// A receiver.\n")
+	if names := changed(before, f.keys(plan.EveryOutputFollowsItsKey)); len(names) > 0 {
+		t.Errorf("an edit outside the included directory changed %v", names)
+	}
+	f.edit("upstream/public/upstream.c", "void more(void) {}\n")
+	expect(t, "included checkout", changed(before, f.keys(plan.EveryOutputFollowsItsKey)),
+		[]string{"framework.Bridge.*", "framework.Other.*", "framework.OtherTests.*", "test.OtherTests.*"},
+		[]string{"framework.Core*", "framework.Base.*", "framework.Tool.*", "framework.SysC.*", "test.CoreTests.*", "sanitize.*"})
+
+	if err := os.RemoveAll(filepath.Join(f.root, "upstream", ".git")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := plan.Keys(t.Context(), f.root, f.tasks(), plan.EveryOutputFollowsItsKey)
+	if err == nil || !strings.Contains(err.Error(), "Bridge: upstream is not checked out") {
+		t.Errorf("a missing checkout resolved keys: %v", err)
+	}
+}
+
 // A key is derived from the description its run is given: two resolutions
 // of the same declarations agree on every key, wherever they run.
 func TestResolutionsAgree(t *testing.T) {
