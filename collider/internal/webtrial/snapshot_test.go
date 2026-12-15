@@ -170,6 +170,10 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			args = append(args, graph.arguments(name)...)
 			run(out, bin+"/swiftc", append(args, graph.sources(t, root, name)...)...)
 		}
+		// The portable umbrella selects the host installed by the loader.
+		args := append(flags, uiImports(root, out)...)
+		args = append(args, graph.arguments("Nucleus")...)
+		run(out, bin+"/swiftc", append(args, root+"/"+graph.graph.Module("Nucleus").Path+"/Nucleus.swift")...)
 		return
 	}
 	if stage == "ui-deps" || stage == "ui-module" {
@@ -283,7 +287,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				view = "Pelagia.swift"
 				object = "Pelagia.o"
 			}
-			flags = append(flags, src+"/"+view, src+"/OrbitApp.swift")
+			flags = append(flags, src+"/"+view, src+"/StudioApp.swift", src+"/OrbitApp.swift")
 		}
 	}
 	if stage == "showpaint" {

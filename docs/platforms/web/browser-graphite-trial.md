@@ -60,9 +60,10 @@ clear difference. No JS call transports an individual paint operation.
 
 ### Returning application and loss
 
-[OrbitApplication](../../../platforms/web/trial/OrbitApp.swift) launches
-a WindowGroup through NucleusAppRuntime, retains the scene in a
-PlatformAppHost and returns to JS. Require an ordinary main-actor task
+[StudioApp](../../../platforms/web/trial/StudioApp.swift) launches
+a WindowGroup through the Nucleus umbrella. The loader installs the
+PlatformAppHost before main. It retains the scene and returns to JS.
+Require an ordinary main-actor task
 to resume after a timer-backed promise before scheduling the first
 Graphite frame. The same instance contains Swift, JavaScriptEventLoop,
 SkParagraph, Graphite and Emdawn. Preserve named exports for

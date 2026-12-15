@@ -54,10 +54,17 @@ async function start() {
     }, drawing)
     const app = await Promise.race([loading, failed.promise])
     const launched = Promise.withResolvers()
+    let needsFrame = false
+    let requestFrame
     globalThis.orbitDriver = {
         nextTurn: () => new Promise((resolve) => setTimeout(resolve, 0)),
         ready: launched.resolve,
+        invalidate: () => {
+            needsFrame = true
+            requestFrame?.()
+        },
     }
+    app._installWebHost()
     runtime.main()
     await launched.promise
     delete globalThis.orbitDriver
@@ -111,6 +118,7 @@ async function start() {
             canvas.height = Math.round(height * scale)
             configure(context, device)
         }
+        needsFrame = false
         const [action, x, y, received] = input[0] ?? [0, 0, 0]
         const measuredWidth = probe === "pace-pelagia" ? width : 0
         const begin = measuredWidth ? performance.now() : 0
@@ -180,7 +188,7 @@ async function start() {
             document.body.dataset.completed = sample
         }
         if (!status.hidden) status.hidden = true
-        if (dirty || input.length || animating) schedule()
+        if (dirty || input.length || animating || needsFrame) schedule()
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
@@ -283,6 +291,7 @@ async function start() {
             context: app._contextBytes(0),
             recorder: app._recorderBytes(0),
         })
+    requestFrame = schedule
     attach()
     document.addEventListener("visibilitychange", invalidate)
     schedule()

@@ -49,7 +49,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 					paint = "browser/Pelagia.o"
 				}
 				// SwiftRuntime resolves swjs_* by name on the original instance.
-				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost", "browser/Nucleus.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
 					"--js-library", "browser/imports.js",
 					"browser/JavaScriptKit.o", "browser/JavaScriptEventLoop.o",
 					"browser/_CJavaScriptKit.o", "browser/_CJavaScriptEventLoop.o")

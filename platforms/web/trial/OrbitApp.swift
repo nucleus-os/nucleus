@@ -8,17 +8,12 @@ import RenderHost
 import TextBackend
 import NucleusUI
 
-@main
-private struct OrbitApplication: App {
-    var body: some Scene {
-        WindowGroup(StudioView.windowTitle) { StudioView() }
-    }
-
-    static func main() throws {
-        JavaScriptEventLoop.installGlobalExecutor()
-        JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
-        try NucleusAppRuntime.start(Self.self, on: orbit)
-    }
+// Browser assembly runs before the consumer's ordinary Nucleus.App.main().
+@MainActor @c(installWebHost)
+public func installWebHost() {
+    JavaScriptEventLoop.installGlobalExecutor()
+    JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
+    NucleusAppRuntime.installHost(orbit)
 }
 
 @MainActor let orbit = OrbitHost()
@@ -61,6 +56,10 @@ final class OrbitHost: PlatformAppHost {
         scene.transition(to: .active)
         scene.windows[0].orderFront()
         scene.windows[0].makeKey()
+        #if WEB_APPLICATION
+        let driver = JSObject.global.orbitDriver.object!
+        scene.setFrameRequestHandler { _ = driver.invalidate!() }
+        #endif
     }
 
     func run() {

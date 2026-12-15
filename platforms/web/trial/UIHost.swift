@@ -24,7 +24,9 @@ private final class TrialScene {
     let store: RetainedTreeStore
     let scene: WindowScene
     let window: Window
+    #if !WEB_APPLICATION
     let studio: StudioView
+    #endif
     #if LANDSCAPE
     private let effect: nucleus.skia.RuntimeEffect
     private let effectID: UInt64
@@ -77,7 +79,9 @@ private final class TrialScene {
         store = orbit.store
         scene = orbit.scene!
         window = scene.windows[0]
+        #if !WEB_APPLICATION
         studio = window.contentView as! StudioView
+        #endif
         #endif
     }
 
@@ -189,6 +193,8 @@ private final class TrialScene {
         defer { fullscreen = false }
         return (studio.selection << 3) | (hover ? 1 : 0) | (studio.playing ? 0 : 2)
             | (fullscreen ? 4 : 0)
+        #elseif WEB_APPLICATION
+        return 0
         #else
         return studio.selection
         #endif
