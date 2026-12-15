@@ -1084,6 +1084,16 @@ minute in total. A single macOS product job held 304 tasks. Check the
 actual distribution on the next comparable hosted rebuild. The cold
 plan alone cannot establish the change in matched p95 or runner time.
 
+To check the tradeoff, sum requests by job in the signed result run.
+For a continuously busy queue at its initial grant, the span between
+first and last dispatch is `60 × (requests − 1) / startsPerMinute`
+seconds. Using the cold catalog immediately before and after reweighting,
+536 benchmark requests at 90 then 209 starts per minute span 357 then
+154 seconds. The 3,107 Linux test requests at 542 then 492 span 344
+then 379 seconds. Check both jobs on the next broad run. These are
+fixed-demand estimates. Real jobs overlap execution, change poll counts
+and return capacity.
+
 For narrow edits, compare execution with the rest of the critical path
 using `collider report --json RUN_URL`. Group `critical` by `span`.
 The [Wayland edit](https://github.com/nucleus-os/nucleus/actions/runs/48951321663)
@@ -1224,6 +1234,17 @@ Compare generator bytes only with matching host package keys. Across
 host baselines compare the generated bindings and downstream products.
 LLD crashed the static build configuration plugin twice on Linux. Recheck
 that plugin and JNI extraction before changing linkers.
+
+The [host package key change](https://github.com/nucleus-os/nucleus/actions/runs/49628667557)
+selected just the Android job. Four tasks were unresolved in the plan.
+The generator executed in 209.9s and bindings in 106.3s. The bindings
+tree remained `6775688a7bfc`, so the host and Gradle project resolved
+as hits alongside Skia. Execution occupied 316 of 321 trace seconds
+and the job took 413s. Two isolated local caches produced generator
+tree `a36e47fc0167` under one host key. The hosted generator tree
+`e460c6a20ab5` had a distinct key. Both executables matched the previous
+hosted versions after stripping their compiler stamps. The two hosted
+trials demonstrate reuse and substantial variation in compile time.
 
 The [19m59s run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
 spent 14m29s building the combined Swift package and 1m35s verifying
