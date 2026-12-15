@@ -1,7 +1,8 @@
 # Shell bar and widgets plan
 
 Status: active. Start after [native shell completion](native-shell-completion-plan.md)
-Phase 2. Resume at Phase 3 after the control center, launcher and clipboard.
+Phase 2. The focused application menu belongs to Phase 2 of this plan.
+Resume at Phase 3 after the control center, launcher and clipboard.
 Phase 5 follows the [NitroUI decision](nitroui-shell-plan.md).
 
 ## Invariant
@@ -76,6 +77,31 @@ with a panel open. Start and stop sharing with no bar.
 Gate: behavioral fixtures cover pin, launch, group, close and minimize;
 workspace changes during an output replacement; a time zone and format
 change; and idle wakeups limited to the clock's boundary.
+
+### Focused application menu
+
+Show the focused window's exported menu in a configurable bar widget.
+Keep the widget empty when the window has no menu. The
+[server bindings](../wayland/swift-wayland-architecture.md#generated-surface)
+exist. The desktop still needs the relay and the shell consumer.
+
+- Implement `org_kde_kwin_appmenu_manager` in the compositor. Associate
+  each `set_address` update with the exporting client's live surface.
+  Withdraw the address on release, surface destruction or disconnect.
+  Expose it to shells through a per-toplevel protocol. Advertise the
+  manager only when a shell can serve the menu.
+- Reuse the [dbusmenu service](shell-system-services-plan.md#phase-6--media-and-tray)
+  for layout and activation. Validate the exporter and bus owner before
+  routing commands. On focus or owner change, dismiss the old menu,
+  cancel its subscription and discard late replies. Keep menu drawing
+  and keyboard navigation in the shell.
+
+Exercise two windows from one application with distinct menus and a
+third window without one. Change focus during a pending layout request,
+replace the address, restart the shell and disconnect the exporter with
+a submenu open. Verify that the selected command reaches only the current
+window once and that stale menu items disappear. Repeat with a real
+exporting application and confirm its local menu works without a relay.
 
 ## Phase 3 — Service widgets
 

@@ -153,15 +153,14 @@ owns surface rendering, input association, presentation and authentication
 integration. Native roles and protocol obligations apply independently
 of the UI authoring language.
 
-## The global application menu bar — not in the compositor
+## Application menus
 
-A macOS-style global menu bar is shell chrome, so it does not live in the compositor. The
-in-process menu bar (`ShellOverlayMenuBarView` and its `org_kde_kwin_appmenu` → dbusmenu →
-menubar model chain) has been **removed**. The compositor keeps only the
-`org_kde_kwin_appmenu` Wayland global as a **served-but-dormant relay**, so apps still export
-their menu address; nothing in the compositor consumes it. If a shell wants to draw the
-global menu, exposing the per-window appmenu D-Bus address to shell clients (a new
-`ext`/`foreign` surface carrying it) is a future *additive* feature — not compositor chrome.
+The shell owns menu presentation. The compositor has generated server
+bindings for `org_kde_kwin_appmenu_manager` and `org_kde_kwin_appmenu`.
+A wire fixture exercises address dispatch. The running desktop does not
+advertise the manager or relay addresses to shells.
+[Shell bar Phase 2](../shell/shell-bar-and-widgets-plan.md#focused-application-menu)
+owns the per-window relay and its first consumer.
 
 ## Outputs
 
@@ -325,5 +324,5 @@ per-frame clear), never a compositor-owned wallpaper.
 The model-and-projection architecture is shipped: `NucleusCompositorServer` is the one model;
 foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
 served; the installed session launches the native `nucleus-shell`, whose bar and lock surfaces
-use the same public protocol set as third-party shells. The global menu bar removal (above) is
-done. Remaining shell-facing work is consumer-driven protocol additions and broader product parity.
+use the same public protocol set as third-party shells. Remaining shell-facing work includes the
+[application menu relay](#application-menus).
