@@ -166,10 +166,10 @@ owning contracts change. Keep the native desktop sequence above.
    through system Phases 7–11.
 4. Web Phase 4 passed the [frame and recovery checks](platforms/web/browser-graphite-trial.md#web-phase-4-qualification)
    and [normal browser acceptance](platforms/web/browser-graphite-trial.md#normal-browser-acceptance).
-   Qualify a complete application in Web Phase 5. This track can proceed
-   alongside the remaining system work. It has no dependency on the
-   native platform reach, NitroUI, engine or desktop scheduling milestones.
-5. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
+5. Web Phase 5 closed with [Field Notes](platforms/web/web-platform-qualification.md#field-notes).
+   Continue [browser host integration](platforms/web/nucleus-web-platform-plan.md#browser-host-integration)
+   alongside the remaining system work. Keep the recorded gaps visible.
+6. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
    publish the Web slice separately. Native publication and the system
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
@@ -177,8 +177,8 @@ owning contracts change. Keep the native desktop sequence above.
 ### Text interaction
 
 The [text interaction plan](frameworks/text-interaction-architecture-plan.md)
-is in Phase 1. Carry the [Chromium Find results](platforms/web/web-platform-qualification.md#chromium-find)
-into Web Phase 5 and
+is in Phase 1. Preserve the [Chromium Find results](platforms/web/web-platform-qualification.md#chromium-find)
+and
 qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication

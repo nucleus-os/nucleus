@@ -1,5 +1,5 @@
 // One owner per document. Browser prompts and provider handles stay here.
-// The test uses a single private origin file and small UTF-8 responses.
+// Bound UTF-8 payloads before handing them to Swift.
 const limit = 64 * 1024
 
 async function readText(stream, signal) {
@@ -26,7 +26,7 @@ async function readText(stream, signal) {
     }
 }
 
-export function documentServices(name = "observations.txt") {
+export function documentServices(name) {
     const lifetime = new AbortController()
     async function run(request, operation) {
         const signal = request ? AbortSignal.any([request, lifetime.signal]) : lifetime.signal
@@ -100,7 +100,7 @@ export function documentServices(name = "observations.txt") {
             return { status: "ok", value: result.body ? await readText(result.body, signal) : "" }
         }),
         file: (action, text, request) => run(request, async signal => {
-            if (!navigator.storage?.getDirectory) return { status: "unsupported" }
+            if (!name || !navigator.storage?.getDirectory) return { status: "unsupported" }
             const directory = await navigator.storage.getDirectory()
             signal.throwIfAborted()
             if (action === "remove") {

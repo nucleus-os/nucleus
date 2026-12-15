@@ -201,21 +201,25 @@ func asset(path string) http.HandlerFunc {
 
 func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
-	if script == "orbit" {
-		mux.HandleFunc("GET /runtime.mjs", asset(d+"/runtime.mjs"))
-		if app == "notes" {
-			mux.HandleFunc("GET /document.js", asset(src+"/document.js"))
-			mux.HandleFunc("GET /services.js", asset(src+"/services.js"))
-			mux.HandleFunc("GET /survey.txt", asset(src+"/survey.txt"))
-		}
-	}
-	for route, path := range map[string]string{
+	files := map[string]string{
 		"/{$}":               src + "/" + app + ".html",
 		"/gpu.js":            src + "/gpu.js",
 		"/" + script + ".js": src + "/" + script + ".js",
 		"/" + app + ".mjs":   d + "/" + app + ".mjs",
 		"/" + app + ".wasm":  d + "/" + app + ".wasm",
-	} {
+	}
+	if script == "orbit" {
+		runtime := src + "/../Runtime"
+		files["/runtime.mjs"] = d + "/runtime.mjs"
+		files["/application.js"] = runtime + "/application.js"
+		if app == "notes" {
+			files["/document.js"] = runtime + "/document.js"
+			files["/services.js"] = runtime + "/services.js"
+			files["/notebook.js"] = src + "/notebook.js"
+			files["/survey.txt"] = src + "/survey.txt"
+		}
+	}
+	for route, path := range files {
 		send := asset(path)
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -236,6 +240,25 @@ func TestAssetSnapshot(t *testing.T) {
 	send(response, httptest.NewRequest("GET", "/demo.js", nil))
 	if response.Body.String() != "first" {
 		t.Fatal("running preview changed during rebuild")
+	}
+}
+
+func TestApplicationRuntime(t *testing.T) {
+	for _, app := range []string{"orbit", "pelagia", "notes"} {
+		handler := serveApp("../../../platforms/web/trial", t.TempDir(), app, "orbit")
+		for _, path := range []string{"/application.js", "/document.js", "/services.js", "/notebook.js"} {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+			if app != "notes" && path != "/application.js" {
+				if response.Code != 404 {
+					t.Fatalf("%s exposed %s", app, path)
+				}
+				continue
+			}
+			if response.Code != 200 || response.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s missing fresh %s", app, path)
+			}
+		}
 	}
 }
 

@@ -2,7 +2,7 @@ import { documentServices } from "./services.js"
 
 // Project the scene's semantic nodes into the owned region. The editing
 // element also serves as its accessible textbox. Never mirror secure values.
-export function bindDocument(app, root, schedule) {
+export function bindDocument(app, root, typeSize, schedule) {
     const nodes = new Map()
     let projecting = false
     function focusNode(node) {
@@ -11,12 +11,13 @@ export function bindDocument(app, root, schedule) {
         try { node.focus({ preventScroll: true }) } finally { projecting = false }
     }
     function dispatch(kind, target, data = {}) {
-        const adapter = globalThis.nucleusDocument
-        adapter.current = Object.assign(data, { kind, target })
+        if (scope.signal.aborted) return false
+        const previous = binding.current
+        binding.current = Object.assign(data, { kind, target })
         try {
             app._webEvent()
         } finally {
-            adapter.current = null
+            binding.current = previous
         }
         schedule()
         return data.handled
@@ -96,33 +97,8 @@ export function bindDocument(app, root, schedule) {
         }
     }
     const services = documentServices()
-    // Another tab may save between our restore and our next edit. Compare
-    // the bounded snapshot while holding the same origin lock as writers.
-    let previous
-    async function notebookFile(action, text, signal) {
-        return navigator.locks.request("field-notes", { signal }, async () => {
-            const current = await services.file("read", "", signal)
-            if (current.status !== "ok" && current.status !== "missing") return current
-            const existing = current.value ?? ""
-            if (action === "read") {
-                previous = existing
-                return current
-            }
-            if (previous !== existing) return { status: "conflict" }
-            const saved = await services.file("write", text, signal)
-            if (saved.status === "ok") previous = text
-            return saved
-        })
-    }
-    globalThis.nucleusDocument = {
+    const binding = {
         clipboard: services.clipboard,
-        notebook(action, text) {
-            const controller = new AbortController()
-            const result = action === "import"
-                ? services.load("/survey.txt", AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
-                : notebookFile(action, text, controller.signal)
-            return { result, cancel: () => controller.abort() }
-        },
         removeNode(id) {
             nodes.get(id)?.node.remove()
             nodes.delete(id)
@@ -136,7 +112,7 @@ export function bindDocument(app, root, schedule) {
             let option = list.items.get(id)
             if (!option) {
                 option = document.createElement("span")
-                option.id = "note-" + id
+                option.id = root.id + "-option-" + id
                 option.setAttribute("role", "option")
                 option.onclick = () => {
                     dispatch("focus", id)
@@ -218,7 +194,6 @@ export function bindDocument(app, root, schedule) {
     }
     const scope = new AbortController()
     const options = { signal: scope.signal }
-    const typeSize = document.getElementById("type-size")
     const motion = matchMedia("(prefers-reduced-motion: reduce)")
     function environment() {
         dispatch("environment", "", {
@@ -245,7 +220,9 @@ export function bindDocument(app, root, schedule) {
         }, options)
     }
     return {
+        binding,
         attach(canvas, signal) {
+            signal = AbortSignal.any([scope.signal, signal])
             metrics.observe(typeSize)
             motion.addEventListener("change", environment, { signal })
             environment()
@@ -296,7 +273,6 @@ export function bindDocument(app, root, schedule) {
             scope.abort()
             root.replaceChildren()
             nodes.clear()
-            delete globalThis.nucleusDocument
         },
     }
 }

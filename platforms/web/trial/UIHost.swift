@@ -8,6 +8,34 @@ import SkiaGraphiteBridge
 import TextBackend
 import NucleusUI
 import NucleusWindowing
+#if !LANDSCAPE
+import NucleusApp
+import NucleusWebHost
+
+@MainActor private var application: WebAppHost?
+
+@MainActor @c(installWebHost)
+public func installWebHost() -> Bool {
+    guard application == nil else { return false }
+    do {
+        application = try WebAppHost.install {
+            let text = TextSystem()
+            precondition(SkiaTextLayoutBackend.install(in: text))
+            return text
+        }
+        return true
+    } catch {
+        print("Browser host installation failed", error)
+        return false
+    }
+}
+
+@MainActor @c(webHostStarted)
+public func webHostStarted() -> Bool { application?.started == true }
+
+@MainActor @c(webEvent)
+public func webEvent() { application?.receiveEvent() }
+#endif
 #if LANDSCAPE
 import TrialBackdrop
 private typealias StudioView = Landscape
@@ -89,9 +117,11 @@ private final class TrialScene {
         window.orderFront()
         window.makeKey()
         #else
-        precondition(orbit.ready)
-        store = orbit.store
-        scene = orbit.scene!
+        guard let application, application.ready, let active = application.scene else {
+            throw PlatformAppHostError.presentationFailed("No active browser scene")
+        }
+        store = application.store
+        scene = active
         window = scene.windows[0]
         #if !WEB_APPLICATION
         studio = window.contentView as! StudioView
@@ -230,7 +260,7 @@ private final class TrialScene {
         return (studio.selection << 3) | (hover ? 1 : 0) | (studio.playing ? 0 : 2)
             | (fullscreen ? 4 : 0)
         #elseif WEB_APPLICATION
-        WebDocument.publish(scene)
+        application?.publish()
         return 0
         #else
         return studio.selection
@@ -261,7 +291,8 @@ public func closeUI() -> Int32 {
         return 0
     }
     #else
-    orbit.detach()
+    application?.detach()
+    application = nil
     host = nil
     return 1
     #endif

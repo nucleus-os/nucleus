@@ -153,13 +153,22 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	if land || pelagia || notes {
 		stage = "ui-paint"
 	}
-	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" {
+	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" || stage == "web-host" {
 		resources = out + "/resources"
 	}
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk",
 		d + "/install/emscripten/cache/sysroot", "-Xfrontend", "-internalize-at-link", "-swift-version", "6",
 		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out,
 		"-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object"}
+	if stage == "web-host" {
+		// This module has no Skia headers, renderer or application sources.
+		graph := resolveModules(t)
+		flags = append(flags, uiImports(root, out)...)
+		flags = append(flags, kitIncludes(out)...)
+		flags = append(flags, graph.arguments("NucleusWebHost")...)
+		run(out, bin+"/swiftc", append(flags, graph.sources(t, root, "NucleusWebHost")...)...)
+		return
+	}
 	if stage == "ui-kit" {
 		buildKit(t, d, out, bin, flags, run)
 		return
@@ -303,7 +312,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			object = "Land.o"
 		} else if notes {
 			flags = append(flags, kitIncludes(out)...)
-			flags = append(flags, "-D", "WEB_APPLICATION", src+"/OrbitApp.swift", src+"/Document.swift")
+			flags = append(flags, "-D", "WEB_APPLICATION")
 			object = "NotesHost.o"
 		} else {
 			flags = append(flags, kitIncludes(out)...)
@@ -312,7 +321,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				view = "Pelagia.swift"
 				object = "Pelagia.o"
 			}
-			flags = append(flags, src+"/"+view, src+"/StudioApp.swift", src+"/OrbitApp.swift")
+			flags = append(flags, src+"/"+view, src+"/StudioApp.swift")
 		}
 	}
 	if stage == "showpaint" {

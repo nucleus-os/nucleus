@@ -484,7 +484,7 @@ rings and Labels display the current selection. A custom View records
 the print through GraphicsContext. All of these objects persist across
 browser events.
 
-The [host](../../../platforms/web/trial/OrbitApp.swift) owns a WindowScene,
+The [host](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift) owns a WindowScene,
 Window, UIContext, render commit sink, real resource host and retained
 tree. WindowScene dispatches input and runs layout and publication.
 PresentationWalk starts at the application's root context. The trial

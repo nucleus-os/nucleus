@@ -130,7 +130,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
 		textNative(t, root, d, chain.Usr()+"/include", run)
-	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
+	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "web-host", "ui-text", "ui-paint", "land-paint", "pelagia-paint", "notes-paint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
 		snapshot(t, d, stage, run)

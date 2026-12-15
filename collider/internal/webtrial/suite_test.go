@@ -16,7 +16,7 @@ import (
 // can issue or validate the manifest for a clean qualification run.
 const buildStages = `webgpu-build native drawing modules paint browser draw
  swift runtime rasterizer renderer
- showpaint showcase ui-deps ui-module ui-app ui-kit ui-native ui-text ui-paint ui-link land-paint land-link
+ showpaint showcase ui-deps ui-module ui-app ui-kit web-host ui-native ui-text ui-paint ui-link land-paint land-link
  pelagia-paint pelagia-link notes-paint notes-link linux-notebook linux-deps linux-text linux-land`
 const checks = `linux-notebook-check linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasCompactTextMotion hybridCompactTextMotion

@@ -564,11 +564,33 @@ is scoped to its presentation opportunity. Demonstrate redraw with no
 preservation, stale completion rejection and bounded resources. Separate
 pixel correctness, queue progress and observed display behavior.
 
+## Browser application host
+
+Run the [grouped build and checks](browser-graphite-trial.md#replay-on-linux).
+The `web-host` stage compiles [NucleusWebHost](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift)
+once after `ui-app` and `ui-kit`. Orbit, Pelagia and Field Notes link the
+same object. Their assembly supplies the text backend and renderer.
+The [runtime](../../../platforms/web/Runtime/application.js) lends a
+launch binding for the synchronous install call. Each host retains its
+own driver and optional document. No installation slot survives the call.
+The [notebook adapter](../../../platforms/web/trial/notebook.js) owns
+Field Notes file naming, locking, conflict checks and survey requests.
+
+In `probe-notes`, hold the Wasm response open. Request frames twice
+without capacity, resume twice and require one frame. Request another
+inside that frame while blocked. Deliver a persisted pagehide and resume
+to receive the pending frame. Queue one more and deliver two terminal
+pagehide events. Require exactly two frames, no mounted application and
+a closed response stream. Navigate to a fresh document at the same
+origin, then run the full Field Notes checks. A fragment change alone
+keeps the detached document. After launch, verify canvas replacement
+retains the scene and terminal close revokes the clipboard and notebook.
+
 ## Field Notes
 
 Compile the [external client](../../../integration-tests/web-application/FieldNotes.swift)
 unchanged with only `import Nucleus`. Its `App.main()` selects the
-platform host. The [browser assembly](../../../platforms/web/trial/OrbitApp.swift)
+platform host. The [browser assembly](../../../platforms/web/trial/UIHost.swift)
 installs the executor and host first. The first scene occupies one owned
 document region. Reject a second scene. A canvas replacement retains the
 scene, semantic elements and image source. Release device textures before
@@ -602,7 +624,7 @@ wheel movement, touch cancellation, narrow layout, device replacement
 and a cancellable thumbnail request. Compare the 108 × 54 image region
 before and after replacement, and check the sun disappears on cancellation
 and returns on reload. The fixture uses a bounded PNG decoder and uploads
-once per live handle and device. The [document adapter](../../../platforms/web/trial/document.js)
+once per live handle and device. The [document adapter](../../../platforms/web/Runtime/document.js)
 uses the real input as its accessible editor. The Swift semantic tree
 owns identity and actions. Keep secure fields out of this limited projection.
 
@@ -684,7 +706,7 @@ assistive navigation beyond these controls before claiming equivalence.
 ## Browser service trials
 
 Run `probe-notes` or the grouped suite on a disposable origin. Use
-the isolated display for clipboard tests. The [Swift adapter](../../../platforms/web/trial/Document.swift)
+the isolated display for clipboard tests. The [Swift adapter](../../../platforms/web/Sources/NucleusWebHost/WebDocument.swift)
 implements NucleusUI's asynchronous pasteboard contract. The Copy and
 Paste buttons use the shared editor commands. Ordinary keyboard gestures
 stay with the real input. Clearing every clipboard representation is
@@ -701,7 +723,7 @@ Simulate persisted and terminal pagehide. Require the former to keep
 the region and the latter to disconnect the scene, remove the semantic
 nodes and reject another request through a retained provider.
 
-The [provider experiment](../../../platforms/web/trial/services.js)
+The [browser provider](../../../platforms/web/Runtime/services.js)
 also tests same-origin fetch and the origin private file system directly
 in Chromium. The fixture uses only private loopback, omits credentials,
 rejects redirects and limits UTF-8 payloads to 64 KiB. Check successful

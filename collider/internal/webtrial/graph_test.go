@@ -19,7 +19,16 @@ type trialModules struct {
 
 func resolveModules(t *testing.T) trialModules {
 	t.Helper()
-	graph, err := framework.NewGraph(declarations.Declared())
+	// Extend only the Emscripten graph. JavaScriptKit and its executor are
+	// supplied by ui-kit, independently of native product declarations.
+	declared := declarations.Declared()
+	declared.Modules = append(declared.Modules,
+		framework.Module{Name: "JavaScriptKit"},
+		framework.Module{Name: "JavaScriptEventLoop", Imports: framework.Imports("JavaScriptKit")},
+		framework.Module{Name: "NucleusWebHost", Path: "platforms/web/Sources/NucleusWebHost",
+			Imports: framework.Imports("JavaScriptKit", "JavaScriptEventLoop", "NucleusApp",
+				"NucleusAppHostBundle", "NucleusRenderModel", "NucleusLayers", "NucleusRenderHost", "NucleusUI")})
+	graph, err := framework.NewGraph(declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +76,8 @@ func (m trialModules) arguments(name string) []string {
 func TestTrialModules(t *testing.T) {
 	m := resolveModules(t)
 	built := map[string]bool{"SecureMemoryC": true}
-	for _, name := range slices.Concat(m.frame, m.ui, []string{"NucleusUI"}, m.app) {
+	for _, name := range slices.Concat(m.frame, m.ui, []string{"NucleusUI"}, m.app,
+		[]string{"JavaScriptKit", "JavaScriptEventLoop", "NucleusWebHost"}) {
 		if built[name] {
 			t.Fatal("duplicate compilation", name)
 		}

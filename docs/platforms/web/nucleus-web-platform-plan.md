@@ -6,15 +6,16 @@ Phase 3 passed the [returning application](web-platform-qualification.md#returni
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
 Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
 and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
-Phase 5 is in progress. [Field Notes](web-platform-qualification.md#field-notes)
+Phase 5 closed with the single-window application trial.
+[Field Notes](web-platform-qualification.md#field-notes)
 uses the shared application entry, searches unmounted notes and reaches
 the browser clipboard. The [interaction checks](web-platform-qualification.md#field-notes-interaction)
 cover keyboard traversal, virtual list announcements, text scaling,
 composition across resize and IBus Unicode entry. The
 [notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
 restores submitted rows across Chrome restarts. The native provider
-passed on Linux and macOS. Complete interaction, service and
-equivalence checks before closing the phase.
+passed on Linux and macOS. [Browser host integration](#browser-host-integration)
+is active. Phase 6 still requires frameworks Phase 7.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -314,9 +315,28 @@ offline use and navigation. Keep provider handles opaque. Exercise font
 fallback and relayout after late fonts. Preserve existing native synchronous
 operations where the caller genuinely has a synchronous guarantee.
 
-Gate on [application equivalence](web-platform-qualification.md#application-and-delivery)
-including accessibility, bounded resource use and useful failures.
-Do not claim parity for capabilities that have no browser implementation.
+The trial established an application boundary for Chromium. It verified
+Linux window interaction, browser editing and recovery, Orca speech
+output, native provider behavior and macOS key routing in memory.
+Keep [application equivalence](web-platform-qualification.md#application-and-delivery)
+as a delivery requirement. The trial did not establish full platform parity.
+
+### Browser host integration
+
+Build the [application host](web-platform-qualification.md#browser-application-host)
+independently of sample code, drawing and presentation. One Swift host
+owns a retained scene, its services and the semantic projection. Pass
+typography in at assembly. Bind the document before entering the app
+and keep frame requests pending across renderer backpressure. Retire
+canvas listeners on replacement and the whole host on terminal detach.
+
+Next separate the Graphite executor and canvas presentation from the
+trial driver. Qualify the same host with a recording target and with
+the GPU. Bring the matched browser toolchain, host and application
+outputs into Collider's keyed builds before packaging. Close the
+[interaction gaps](web-platform-qualification.md#field-notes-interaction)
+and [service gaps](web-platform-qualification.md#browser-service-trials)
+for each supported configuration before claiming support.
 
 ## Phase 6 — Deliver the Web SDK
 
@@ -331,7 +351,8 @@ debug symbols and source maps. Record licenses, MIME types, caching,
 origin, CSP and isolation requirements. Detect mismatched files and
 report startup failures before accepting input.
 
-Gate on a clean version-pinned consumer outside the checkout, served over
+Require [application equivalence](web-platform-qualification.md#application-and-delivery)
+on the supported matrix. Gate on a clean version-pinned consumer outside the checkout, served over
 a secure origin. Check cold and warm loading, wrong asset versions, update
 and rollback, browser matrix, support documentation and native SDK reuse.
 Update the SDK skill and examples when the target becomes supported.

@@ -14,14 +14,25 @@ const files = {
     ...(script === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
-    "/document.js": ["/trial/document.js", "text/javascript"],
-    "/services.js": ["/trial/services.js", "text/javascript"],
+    "/application.js": ["/runtime/application.js", "text/javascript"],
+    "/document.js": ["/runtime/document.js", "text/javascript"],
+    "/services.js": ["/runtime/services.js", "text/javascript"],
+    "/notebook.js": ["/trial/notebook.js", "text/javascript"],
     ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
     ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
     ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
 }
 let heldSurvey
+let heldModule
 const server = createServer((req, res) => {
+    if (req.url === "/notes.wasm" && heldModule) {
+        const held = heldModule
+        held.started = true
+        res.on("close", () => held.closed = true)
+        res.writeHead(200, { "Content-Type": "application/wasm" })
+        res.flushHeaders()
+        return
+    }
     if (req.url === "/survey.txt" && heldSurvey) {
         const held = heldSurvey
         held.started = true
@@ -35,7 +46,7 @@ const server = createServer((req, res) => {
         res.write("partial")
         return
     }
-    const f = files[req.url]
+    const f = files[req.url === "/?startup" ? "/" : req.url]
     if (!f) {
         res.writeHead(404).end()
         return
@@ -191,6 +202,7 @@ try {
             throw Error("Expected hardware WebGPU with Vulkan/GL interop")
     }
     await attach()
+    if (mode === "probe-notes") await exerciseHostLifetime()
     if (probe === "find") await exerciseFind()
     else await openApp()
     if (probe === "notes" && exceptions.length) throw Error(exceptions.join("\n"))
@@ -210,6 +222,62 @@ async function attach() {
         console.log("starting", probe, (await send("Browser.getVersion")).product)
         if (!wayland) await send("Page.bringToFront")
     }
+}
+async function exerciseHostLifetime() {
+    heldModule = {}
+    async function until(key) {
+        for (let i = 0; i < 100; ++i) {
+            if (heldModule[key]) return
+            await wait(100)
+        }
+        throw Error("Wasm request never " + key)
+    }
+    // A fragment change alone reuses the terminal document. Force the
+    // following launch to navigate to a new document on the same origin.
+    await send("Page.navigate", { url: "http://127.0.0.1:8787/?startup#startup" })
+    await until("started")
+    // Exercise the real scheduler before Wasm, Swift or a GPU frame is ready.
+    const { result, exceptionDetails } = await send("Runtime.evaluate", {
+        expression: `import("/application.js").then(async ({applicationLifetime, frameRequests}) => {
+            const owner = applicationLifetime()
+            const turn = () => new Promise(resolve => requestAnimationFrame(resolve))
+            const hide = persisted => dispatchEvent(new PageTransitionEvent("pagehide", { persisted }))
+            let available = false, frames = 0
+            const clock = frameRequests(owner.signal, () => available, () => {
+                ++frames
+                if (frames === 1) {
+                    available = false
+                    clock.request()
+                }
+            }, error => { throw error })
+            clock.request()
+            clock.request()
+            await turn()
+            if (frames) throw Error("Rendered without capacity")
+            available = true
+            clock.resume()
+            clock.resume()
+            await turn()
+            await turn()
+            if (frames !== 1) throw Error("Lost backpressure")
+            hide(true)
+            available = true
+            clock.resume()
+            await turn()
+            if (frames !== 2) throw Error("Lost pending request")
+            clock.request()
+            hide(false)
+            hide(false)
+            await turn()
+            return owner.signal.aborted && frames === 2 && !window.fieldNotes &&
+                !window.nucleusLaunch && !document.querySelector("main").childElementCount
+        })`,
+        awaitPromise: true,
+    })
+    if (!result.value) throw Error(exceptionDetails?.exception?.description ?? "Inactive startup retained work")
+    await until("closed")
+    heldModule = undefined
+    console.log("Frame coalescing, backpressure and startup cancellation passed")
 }
 async function openApp() {
     await size(1340, 820)
@@ -477,7 +545,8 @@ async function exerciseNotes() {
             hide(true)
             if (!initial || initial !== region.firstChild) return false
             hide(false)
-            return !region.childElementCount && !globalThis.nucleusDocument &&
+            return !region.childElementCount && !globalThis.nucleusDocument && !globalThis.fieldNotes &&
+                !globalThis.nucleusLaunch &&
                 (await clipboard("read")).status === "cancelled"
         })()`,
         awaitPromise: true,
@@ -687,7 +756,7 @@ async function exerciseNotebook(click, state, first) {
         await click(300, 164)
     }
     const file = (action, text = "") => evaluate(`import("/services.js").then(
-        m => m.documentServices().file("${action}", ${JSON.stringify(text)}))`)
+        m => m.documentServices("observations.txt").file("${action}", ${JSON.stringify(text)}))`)
     // Block the provider until two submissions share a pending write.
     await evaluate(`new Promise(held => {
         navigator.locks.request("field-notes", () => new Promise(release => {

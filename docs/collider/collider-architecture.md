@@ -127,6 +127,13 @@ revision and runtime sources match the recording host. The native Vulkan
 WebGPU control and browser Emdawn provider never link into one artifact.
 Keep these experimental tools and GPU access out of ordinary Wasm checks.
 
+The [browser application host](../platforms/web/web-platform-qualification.md#browser-application-host)
+extends only the opt-in Emscripten graph. Compile its package module once
+from the declared Swift dependencies and JavaScriptKit. Application
+assembly links the host object with the selected renderer. The host
+does not compile the renderer's C++ headers. Native platform declarations
+and the independent Wasm reactor tasks remain unchanged.
+
 ## Dependency maintenance
 
 Acquire pinned inputs on the host. Prefer immutable, retrievable upstream

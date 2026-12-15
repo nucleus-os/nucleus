@@ -14,7 +14,7 @@ struct NotebookProvider: NotebookServices {
 
     private func perform(_ action: String, _ text: String = "") async throws -> String? {
         try Task.checkCancellation()
-        guard let document = JSObject.global.nucleusDocument.object,
+        guard let document = JSObject.global.fieldNotes.object,
             let operation = document.notebook!(action, text).object,
             let promise = operation.result.object
         else { throw NotebookError.unavailable }

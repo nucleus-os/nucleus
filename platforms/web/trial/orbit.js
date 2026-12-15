@@ -1,5 +1,6 @@
 import { hardwareDevice, startGraphite, beginDrawing, configure, complete } from "./gpu.js"
 import { SwiftRuntime } from "./runtime.mjs"
+import { applicationLifetime, frameRequests, launchApplication } from "./application.js"
 
 let canvas = document.querySelector("canvas")
 const sample = canvas.dataset.sample ?? "orbit"
@@ -7,9 +8,12 @@ const moving = sample === "pelagia"
 const drawing = moving ? { analytic: false, tileWidth: 2048 } : {}
 const frameLimit = moving ? 2 : 1
 const status = document.querySelector("aside")
+const { signal, close } = applicationLifetime()
 let stopped = false
+signal.addEventListener("abort", () => { stopped = true })
 function fail(reason) {
-    stopped = true
+    if (stopped) return
+    close()
     console.error(reason?.stack ?? String(reason))
     status.hidden = false
     status.querySelector("p").textContent = String(reason)
@@ -24,9 +28,14 @@ async function start() {
         recover(old).catch(fail)
     }
     let device = await hardwareDevice(probe, fail, lost)
-    if (stopped) return
+    if (stopped) return device.destroy()
+    let releaseScene
+    signal.addEventListener("abort", () => {
+        try { releaseScene?.() } finally { device?.destroy() }
+    }, { once: true })
     const runtime = new SwiftRuntime()
-    const module = await WebAssembly.compileStreaming(fetch("./" + sample + ".wasm"))
+    const module = await WebAssembly.compileStreaming(fetch("./" + sample + ".wasm", { signal }))
+    signal.throwIfAborted()
     const importsByModule = {}
     for (const item of WebAssembly.Module.imports(module)) {
         importsByModule[item.module] = (importsByModule[item.module] ?? 0) + 1
@@ -54,60 +63,38 @@ async function start() {
     }, drawing)
     const app = await Promise.race([loading, failed.promise])
     const region = document.querySelector("#semantics")
-    const documentHost = region && (await import("./document.js")).bindDocument(app, region, schedule)
-    const launched = Promise.withResolvers()
-    let needsFrame = false
-    let requestFrame
-    globalThis.orbitDriver = {
-        nextTurn: () => new Promise((resolve) => setTimeout(resolve, 0)),
-        ready: launched.resolve,
-        invalidate: () => {
-            needsFrame = true
-            requestFrame?.()
-        },
-    }
-    app._installWebHost()
-    runtime.main()
-    if (!app._webHostStarted()) throw Error("Application did not present a window")
-    await launched.promise
-    delete globalThis.orbitDriver
-    if (probe) console.log("Orbit application resumed", performance.now() - startTime)
-    if (stopped) return
-    let context = canvas.getContext("webgpu")
+    const bindings = region && await import("./document.js")
+    const notebook = sample === "notes" && await import("./notebook.js")
+    signal.throwIfAborted()
+    if (notebook) notebook.bindNotebook(signal)
+    let context
+    let inFlight = 0
+    const frames = frameRequests(signal, () => context && device && inFlight < frameLimit, render, fail)
+    const schedule = frames.request
+    const documentHost = bindings && bindings.bindDocument(app, region, document.getElementById("type-size"), schedule)
+    if (probe === "notes") window.nucleusDocument = documentHost.binding
     let generation = 1,
-        ticket,
         testingLoss = false
     let listeners = new AbortController()
     const resize = new ResizeObserver(invalidate)
-    window.addEventListener("pagehide", (event) => {
-        if (event.persisted) return
-        stopped = true
-        cancelAnimationFrame(ticket)
+    releaseScene = () => {
         listeners.abort()
         resize.disconnect()
         documentHost?.detach()
+        if (probe === "notes") delete window.nucleusDocument
         app._releaseWebImages?.()
         app._closeUI()
         document.removeEventListener("visibilitychange", invalidate)
-        context.unconfigure()
-        device?.destroy()
-    })
+        context?.unconfigure()
+    }
     let width, height
     const input = []
     let submittedFrames = 0,
         publishedFrame = 0,
-        inFlight = 0,
         animating = false,
-        pending = false,
         retryingSurface = false,
         dirty = true
-    function schedule() {
-        if (pending || stopped || document.hidden || !device || inFlight >= frameLimit) return
-        pending = true
-        ticket = requestAnimationFrame((time) => render(time).catch(fail))
-    }
     async function render(time) {
-        pending = false
         if (stopped || document.hidden || !device) return
         const submitted = device
         if (dirty) {
@@ -124,7 +111,6 @@ async function start() {
             canvas.height = Math.round(height * scale)
             configure(context, device)
         }
-        needsFrame = false
         const [action, x, y, received] = input[0] ?? [0, 0, 0]
         const measuredWidth = probe === "pace-pelagia" ? width : 0
         const begin = measuredWidth ? performance.now() : 0
@@ -194,7 +180,7 @@ async function start() {
             document.body.dataset.completed = sample
         }
         if (!status.hidden) status.hidden = true
-        if (dirty || input.length || animating || needsFrame) schedule()
+        if (dirty || input.length || animating) schedule()
     }
     function attach() {
         const listen = (type, fn) => canvas.addEventListener(type, fn, { signal: listeners.signal })
@@ -255,7 +241,7 @@ async function start() {
     recover = async (old) => {
         if (device !== old) return
         device = null
-        cancelAnimationFrame(ticket)
+        frames.suspend()
         listeners.abort()
         resize.disconnect()
         context.unconfigure()
@@ -286,7 +272,6 @@ async function start() {
         context = canvas.getContext("webgpu")
         listeners = new AbortController()
         attach()
-        pending = false
         invalidate()
     }
     if (probe === "orbit" || probe === "pelagia" || probe === "notes")
@@ -303,7 +288,10 @@ async function start() {
             context: app._contextBytes(0),
             recorder: app._recorderBytes(0),
         })
-    requestFrame = schedule
+    await launchApplication(app, runtime, documentHost?.binding, schedule, signal)
+    if (probe) console.log("Orbit application resumed", performance.now() - startTime)
+    if (stopped) return
+    context = canvas.getContext("webgpu")
     attach()
     document.addEventListener("visibilitychange", invalidate)
     schedule()

@@ -1,0 +1,116 @@
+import JavaScriptEventLoop
+import JavaScriptKit
+import NucleusApp
+import NucleusAppHostBundle
+import NucleusLayers
+import NucleusRenderHost
+import NucleusRenderModel
+import NucleusUI
+
+// Own the scene independently of the device and canvas. The browser
+// waits for an ordinary main-actor job before requesting the first draw.
+@MainActor
+package final class WebAppHost: PlatformAppHost {
+    package let lifetime = ApplicationLifetime()
+    package let store: RetainedTreeStore
+    private let visual: NucleusLayers.Context
+    private let makeText: @MainActor () -> TextSystem
+    private var driver: JSObject?
+    private var document: WebDocument?
+    package private(set) var scene: WindowScene?
+    private var task: Task<Void, Never>?
+    package private(set) var ready = false
+
+    // Assembly selects typography and supplies a short-lived launch binding.
+    // Capture the driver before App.main returns to the browser.
+    package static func install(makeText: @escaping @MainActor () -> TextSystem) throws
+        -> WebAppHost
+    {
+        JavaScriptEventLoop.installGlobalExecutor()
+        JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
+        guard let driver = JSObject.global.nucleusLaunch.object else {
+            throw PlatformAppHostError.presentationFailed("Missing browser driver")
+        }
+        let host = try WebAppHost(driver: driver, makeText: makeText)
+        NucleusAppRuntime.installHost(host)
+        return host
+    }
+
+    private init(driver: JSObject, makeText: @escaping @MainActor () -> TextSystem) throws {
+        self.driver = driver
+        self.makeText = makeText
+        document = driver.document.object.map { WebDocument($0) }
+        let resources = SwiftResourceHost()
+        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        store = RetainedTreeStore(resourceHost: resources)
+        let sink = RenderCommitSink(
+            store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
+        visual = try NucleusLayers.Context(id: .root, commitSink: sink)
+    }
+
+    package func makeContext(for request: ScenePresentationRequest) -> NucleusLayers.Context {
+        visual
+    }
+
+    package func makeServices(for request: ScenePresentationRequest) -> UIHostServices {
+        let adapter: any PasteboardAdapter
+        if let document {
+            adapter = BrowserPasteboard(document.binding)
+        } else {
+            adapter = UnavailablePasteboardAdapter()
+        }
+        return UIHostServices(
+            textSystem: makeText(), pasteboard: Pasteboard(adapter: adapter),
+            imageSourceResolver: .directResourcesOnly, diagnosticSink: { print("UI host", $0) })
+    }
+
+    package func present(_ scene: WindowScene, request: ScenePresentationRequest)
+        throws(PlatformAppHostError)
+    {
+        guard driver != nil, self.scene == nil, scene.windows.count == 1 else {
+            throw .presentationFailed("This document owns one window")
+        }
+        self.scene = scene
+        scene.transition(to: .active)
+        scene.windows[0].orderFront()
+        scene.windows[0].makeKey()
+        scene.setFrameRequestHandler { [weak self] in _ = self?.driver?.invalidate!() }
+    }
+
+    package func run() {
+        guard let driver, task == nil else { return }
+        task = Task {
+            do {
+                _ = try await JSPromise(unsafelyWrapping: driver.nextTurn!().object!).value()
+            } catch {
+                if !Task.isCancelled { _ = driver.failed!("Browser startup interrupted") }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            ready = true
+            _ = driver.ready!()
+        }
+    }
+
+    package var started: Bool { task != nil && scene != nil }
+
+    package func publish() {
+        if let scene { document?.publish(scene) }
+    }
+
+    package func receiveEvent() {
+        if let scene { document?.receive(in: scene) }
+    }
+
+    package func tearDownScenes() {
+        task?.cancel()
+        task = nil
+        ready = false
+        driver = nil
+        document = nil
+        do { try scene?.disconnect() } catch { print("Web scene disconnect failed", error) }
+        scene?.uiContext.services.pasteboard.shutdown()
+        scene?.uiContext.imageRequests.shutdown()
+        scene = nil
+    }
+}

@@ -81,7 +81,8 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		}
 		if strings.HasSuffix(stage, "-orbit") || strings.HasSuffix(stage, "-pelagia") || strings.HasSuffix(stage, "-notes") {
 			app = "/" + stage[strings.LastIndexByte(stage, '-')+1:]
-			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs")
+			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs",
+				"--ro-bind", root+"/platforms/web/Runtime", "/runtime")
 		}
 		args = append(args, "--ro-bind", node, "/node", "--bind", capture, "/capture")
 		if stage == "probe-find" {
