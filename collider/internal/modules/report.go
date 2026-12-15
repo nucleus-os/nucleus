@@ -34,7 +34,7 @@ type Report struct {
 }
 
 func node(g framework.Graph, p framework.Platform, m framework.Module) Node {
-	n := Node{Name: m.Name, Domain: Domain(m), Owner: m.Path, Public: m.Public, Unit: m.Unit,
+	n := Node{Name: m.Name, Domain: domain(m), Owner: m.Path, Public: m.Public, Unit: m.Unit,
 		Native: m.Kind == framework.CLibrary || m.Kind == framework.SystemLibrary || m.Skia || m.PkgConfig != ""}
 	for _, link := range m.Link {
 		if len(link.Platforms) == 0 || slices.Contains(link.Platforms, p) {
@@ -69,7 +69,7 @@ func Describe(g framework.Graph, p framework.Platform, root string) (Report, err
 		if !slices.Contains(names, root) {
 			continue
 		}
-		if Domain(g.Module(candidate)) == "validation" {
+		if domain(g.Module(candidate)) == validation {
 			r.Validation = append(r.Validation, candidate)
 		} else {
 			r.Products = append(r.Products, candidate)

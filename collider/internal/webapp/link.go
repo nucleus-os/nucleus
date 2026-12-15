@@ -46,7 +46,7 @@ func (a application) objects() []string {
 
 func (a application) link() []string {
 	const render = "/repo/" + rendering
-	const bridge = "/repo/" + webrender.Bridge
+	bridge := "/repo/" + webrender.Bridge(a.Modules)
 	const runtime = "/sdk/emscripten"
 	entry := render + "WebFrame.cpp"
 	if a.control() {

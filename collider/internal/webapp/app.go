@@ -28,7 +28,6 @@ import (
 const (
 	trial     = "platforms/web/trial/"
 	rendering = "platforms/web/Sources/WebRendering/"
-	raster    = "core/swift/Sources/Renderer/render/PaintRasterizer.swift"
 	fallback  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 	src       = "/repo/" + trial
 )
@@ -36,6 +35,11 @@ const (
 type application struct {
 	webframework.Modules
 	name string
+}
+
+// Raster is the one file of the native renderer every application compiles.
+func Raster(m webframework.Modules) string {
+	return m.Path("Renderer") + "/render/PaintRasterizer.swift"
 }
 
 func (a application) control() bool { return a.name == "browser" || a.name == "showcase" }
@@ -59,7 +63,8 @@ func Task(m webframework.Modules, name string) task.Task {
 	}
 	return task.Task{Name: a.taskName(), Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			files := []string{raster, webrender.Bridge + "/include", webrender.Bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
+			bridge := webrender.Bridge(m)
+			files := []string{Raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
 			fixtures := "module.modulemap draw.h backdrop.h show.h"
 			if a.control() {
 				files = append(files, "integration-tests/wasm-frame/main.swift")
@@ -68,7 +73,7 @@ func Task(m webframework.Modules, name string) task.Task {
 					fixtures += " Showcase.swift Showcase.hpp landscape/Terrain.sksl"
 				}
 			} else {
-				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", webframework.Trace+"/include", m.Graph.Module("SecureMemoryC").Path+"/include", webrender.TextBridge+"/include")
+				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", m.Trace()+"/include", m.Path("SecureMemoryC")+"/include", webrender.TextBridge(m)+"/include")
 				fixtures += " UIHost.swift"
 				switch name {
 				case "land":
@@ -158,10 +163,10 @@ func Landscape(source, out string) ([]string, error) {
 	return append(files, generated), os.WriteFile(generated, []byte("let terrainSource = "+strconv.Quote(string(data))+"\n"), 0644)
 }
 
-func hostFlags() []string {
+func (a application) hostFlags() []string {
 	flags := append(webrender.SwiftFlags("/render"), webframework.KitImports()...)
 	flags = append(flags, "-I", "/host")
-	flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+	flags = append(flags, a.UIImports("/repo", "/frameworks")...)
 	return append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 }
 
@@ -181,14 +186,14 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		}
 	} else {
 		if a.hosted() {
-			flags = hostFlags()
+			flags = a.hostFlags()
 		} else {
-			flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+			flags = append(flags, a.UIImports("/repo", "/frameworks")...)
 			flags = append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 		}
 		if a.name == "notes" {
 			// Compile the unchanged client in its own package.
-			client := externalFlags()
+			client := a.externalFlags()
 			app := "/repo/" + a.Graph.Module("FieldNotes").Path
 			if err := run(append(client, "-module-name", "FieldNotes", app+"/FieldNotes.swift", app+"/NotebookServices.swift", src+"NotebookProvider.swift", "-o", "FieldNotes.o")); err != nil {
 				return err
@@ -234,5 +239,5 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		}
 		flags = append(flags, "-I", src, "/repo/"+rendering+"RetainedPaint.swift", src+"UIHost.swift")
 	}
-	return run(append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+raster, "-o", "Paint.o"))
+	return run(append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+Raster(a.Modules), "-o", "Paint.o"))
 }

@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
@@ -136,16 +135,11 @@ func TestWindowsNative(t *testing.T) {
 		}
 	})
 	build, flags := windowsBuild(t, root, fixture, combined)
-	core := filepath.Join(root, "../../core/swift/Sources")
-	bridge := core + "/SkiaGraphite/cxx"
-	render := core + "/Renderer/render"
-	text := filepath.Join(core, "../../render-cxx/skia")
-	rendering := core + "/TextRenderingBridge"
-	workspace := filepath.Join(root, "../..")
-	paths := map[string]string{}
-	for _, module := range modules.Nucleus {
-		paths[module.Name] = filepath.Join(workspace, module.Path)
-	}
+	paths := windowsOwners(filepath.Join(root, "../.."))
+	bridge := paths["SkiaGraphiteBridge"]
+	render := paths["Renderer"] + "/render"
+	text := paths["TextBackendNative"]
+	rendering := paths["TextRenderingBridge"]
 	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "TimeConversion", "NucleusSynchronization",
 		"NucleusAnimation", "NucleusComposition", "Tracy", "Layers", "NucleusTextMetrics", "NucleusTextEditing", "NucleusTypography", "NucleusUI", "TextBackend",
 		"NucleusRendering", "RenderModel", "RenderHost", "AppHostBundle", "NucleusWindowing", "NucleusPresentation", "FramePlanning"}

@@ -89,7 +89,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		local = append(local, websdk.Task(), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web.Graph.Module("SecureMemoryC").Path))
+			webrender.Task(web))
 		// The measurement harness has no site. Each page owns a matching link.
 		local = append(local, webapp.Task(web, "browser"), webapp.Task(web, "app"))
 		for _, name := range website.Names {
@@ -130,11 +130,16 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 	androidPrebuilt := skia.Prebuilt(skia.Android)
 	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
+	bridges := skiasdk.Bridges{
+		Drawing: graph.Module("SkiaGraphiteBridge").Path,
+		Text:    graph.Module("TextBackendNative").Path,
+		Trace:   graph.Module("TracyBridge").Path,
+	}
 	tasks := []task.Task{
 		linuxPrebuilt,
 		macOSPrebuilt,
-		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
-		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name),
+		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name, bridges),
+		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name, bridges),
 		sdk.Slice(graph, "sdk.documentation-sources", sdk.MacOS),
 		sdk.Slice(graph, linuxSlice.Task, sdk.Linux),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
@@ -213,7 +218,9 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			if compiled[name] {
 				continue
 			}
-			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public, Client: m.Client}
+			// Ownership is policy: neither field changes how a module compiles.
+			plain := framework.Module{Name: name, Domain: m.Domain, Targets: m.Targets, Path: m.Path,
+				Kind: framework.Library, Public: m.Public, Client: m.Client}
 			if name == "SecureMemoryC" {
 				plain.Kind = framework.CLibrary
 			}

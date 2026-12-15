@@ -38,7 +38,11 @@ const (
 // links with.
 type Module struct {
 	Name string
-	Kind Kind
+	// Domain is the owner whose dependency rules the module follows. The
+	// declarations' policy holds the closed set and what each may import,
+	// so no build reads it. A package's module declares none.
+	Domain string
+	Kind   Kind
 	// Path is the module's directory, relative to the checkout.
 	Path string
 	// Sources narrow the module to these subdirectories of Path.
@@ -75,6 +79,10 @@ type Module struct {
 	// Platforms limit a test suite or executable to these platforms. Every
 	// other module builds wherever a module that imports it does.
 	Platforms []Platform
+	// Targets limit the platforms whose shipping products may reach the
+	// module, when it does not serve them all. A test may reach it anywhere
+	// its imports build, so its coverage can be wider than its products'.
+	Targets []Platform
 	// Unit is the shared library a C or C++ module links into, when several
 	// share one: the Skia unit holds Skia once for every module that uses it.
 	Unit string

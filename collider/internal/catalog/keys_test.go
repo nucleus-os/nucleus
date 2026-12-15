@@ -151,6 +151,9 @@ func TestCatalogKeys(t *testing.T) {
 	t.Run("Declarations", func(t *testing.T) {
 		checkDeclarations(t, ctx, declared, derived)
 	})
+	t.Run("Ownership", func(t *testing.T) {
+		checkOwnership(t, ctx, declared, derived)
+	})
 	t.Run("IndependentEdits", func(t *testing.T) {
 		checkIndependentEdits(t, derived)
 	})
@@ -199,6 +202,23 @@ func TestCatalogKeys(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Ownership is policy the declarations enforce on the whole graph before any
+// task exists. No task reads a module's domain or the targets it may ship
+// on, so changing both for every module changes no key.
+func checkOwnership(t *testing.T, ctx context.Context, declared framework.Declarations, before explain.Set) {
+	declared.Modules = slices.Clone(declared.Modules)
+	for i, module := range declared.Modules {
+		if module.Package == "" {
+			declared.Modules[i].Domain = "elsewhere"
+			declared.Modules[i].Targets = []framework.Platform{framework.Android}
+		}
+	}
+	after := keys(t, ctx, declared)
+	if names := changed(before, after); len(names) > 0 || len(after) != len(before) {
+		t.Errorf("ownership changed %d of %d task keys (%d after), first %v", len(names), len(before), len(after), names[:min(len(names), 8)])
+	}
 }
 
 // A declaration reaches the tasks that read it. An import of the Wayland

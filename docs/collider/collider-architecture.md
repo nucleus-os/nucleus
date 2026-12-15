@@ -265,9 +265,21 @@ Validate names on the complete graph before selecting a workload.
 Public declarations and upstream packages supply their own identities.
 Private modules use [domain names](../architecture/nucleus-runtime-architecture.md#product-identity).
 Reject unexplained product prefixes and case-insensitive collisions
-between modules or between executable outputs. Classify validation
-by kind, owner directory and explicit fixtures. A binding's spelling
-alone never grants access to its domain or determines target support.
+between modules or between executable outputs.
+
+Each first-party module declares its domain beside its path. The
+[policy](../../collider/internal/modules/policy.go) holds the closed set
+of domains and the imports each one permits. A package supplies the
+provenance of the modules Nucleus imports from it. Reject a missing or
+unknown domain. Tests, clients, fixtures, benchmarks, test support,
+smoke programs and harnesses declare `validation`. A module that serves
+only some targets declares the targets whose shipping products can reach
+it. `Platforms` selects where a test suite or executable builds, and an
+edge's platforms condition that edge alone. Neither makes a module
+eligible to ship, so a test can cover a library on a target where no
+product ships it. A module's directory and spelling grant no access and
+determine no target support. No task reads either declaration: an
+ownership edit changes no key.
 
 The [domain rules](../../collider/internal/modules/policy.go) apply to
 each consumer, including link-only edges and runtime helpers. Portable

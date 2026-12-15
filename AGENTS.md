@@ -76,7 +76,9 @@ implementation and qualification records.
 
 - Declare each direct import for its actual platforms. Check both the
   source and Collider graph. Use `collider graph` for target paths.
-  Keep build tools, tests and link-only inputs distinct.
+  Keep build tools, tests and link-only inputs distinct. Declare each
+  module's domain, and its shipping targets when it serves only some:
+  its directory grants no dependency access.
 - Give each change a domain owner. Keep platform details in adapters,
   select implementations at product assembly and preserve explicit
   state ownership, cancellation and lifetime rules. Document unchecked

@@ -19,22 +19,32 @@ import (
 )
 
 const (
-	Name       = "web.renderer"
-	Bridge     = "core/swift/Sources/SkiaGraphite/cxx"
-	Text       = "core/render-cxx/skia"
-	TextBridge = "core/swift/Sources/TextRenderingBridge"
-	Include    = "/work/imports"
-	Em         = "/work/install/emscripten/em++"
+	Name    = "web.renderer"
+	Include = "/work/imports"
+	Em      = "/work/install/emscripten/em++"
 )
 
-func Task(secure string) task.Task {
+// The directories of the native owners the renderer adapts, as the graph
+// declares them. Its applications read the same headers.
+func Bridge(m webframework.Modules) string     { return m.Path("SkiaGraphiteBridge") }
+func Text(m webframework.Modules) string       { return m.Path("TextBackendNative") }
+func TextBridge(m webframework.Modules) string { return m.Path("TextRenderingBridge") }
+
+// backend is the one file of the text backend the browser adapts.
+func backend(m webframework.Modules) string {
+	return m.Path("TextBackend") + "/SkiaTextLayoutBackend.swift"
+}
+
+func Task(m webframework.Modules) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webframework.Frameworks}
 	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge, Text, TextBridge, webframework.Trace + "/include", secure + "/include", "core/swift/Sources/TextBackend/SkiaTextLayoutBackend.swift"})
+			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge(m), Text(m), TextBridge(m), m.Trace() + "/include", m.Path("SecureMemoryC") + "/include", backend(m)})
 			in.Arguments = append(in.Arguments, websdk.Sources.SHA256)
 			return in, err
-		}, Run: build}
+		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			return build(ctx, env, dir, m)
+		}}
 }
 
 // Expose textual headers so the importer has one owner for each declaration.
@@ -118,7 +128,7 @@ func plugin(w *webtools.Workspace) error {
 		host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, files...)...)
 }
 
-func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+func build(ctx context.Context, env *task.Env, dir string, m webframework.Modules) (map[string]string, error) {
 	w, err := webtools.Open(ctx, env, dir, Name, websdk.Sources)
 	if err != nil {
 		return nil, err
@@ -139,12 +149,12 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err = os.MkdirAll(out+"/include/SkiaGraphite", 0755); err != nil {
 		return nil, err
 	}
-	if err = Font(env.Workspace+"/"+Text, dir, "/font.ttf"); err != nil {
+	if err = Font(env.Workspace+"/"+Text(m), dir, "/font.ttf"); err != nil {
 		return nil, err
 	}
-	const text = "/repo/" + Text
-	const tb = "/repo/" + TextBridge
-	const bridge = "/repo/" + Bridge
+	text := "/repo/" + Text(m)
+	tb := "/repo/" + TextBridge(m)
+	bridge := "/repo/" + Bridge(m)
 	const cwd = "/work/render"
 	flags := []string{"-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-I" + Include, "-I/skia", "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG"}
 	if err = w.Run(task.Compile, cwd, Em, append(flags, "-I"+bridge+"/include", bridge+"/Drawing.cpp")...); err != nil {
@@ -156,12 +166,12 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err = plugin(w); err != nil {
 		return nil, err
 	}
-	if err = textBackend(env.Workspace, out); err != nil {
+	if err = textBackend(env.Workspace, out, m); err != nil {
 		return nil, err
 	}
 	const header = "/include/SkiaGraphite/Graphite.hpp"
 	const module = "/include/SkiaGraphiteBridge.modulemap"
-	source := env.Workspace + "/" + Bridge
+	source := env.Workspace + "/" + Bridge(m)
 	data, err := os.ReadFile(source + header)
 	if err != nil {
 		return nil, err
@@ -184,7 +194,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err = os.WriteFile(out+"/include/UI.modulemap", []byte(ui), 0644); err != nil {
 		return nil, err
 	}
-	args := append(SwiftFlags(cwd), webframework.UIImports("/repo", "/frameworks")...)
+	args := append(SwiftFlags(cwd), m.UIImports("/repo", "/frameworks")...)
 	args = append(args, "-Xcc", "-fmodule-map-file="+cwd+"/Text.modulemap", "-module-name", "TextBackend", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+Include, "-Xcc", "-fmodule-map-file="+cwd+"/include/UI.modulemap", "-emit-module", "-emit-module-path", "TextBackend.swiftmodule", "SkiaTextLayoutBackend.swift", "-o", "TextBackend.o")
 	if err = w.Run(task.Compile, cwd, webframework.Compiler, args...); err != nil {
 		return nil, err

@@ -29,119 +29,28 @@ func Paths(graph framework.Graph, platform framework.Platform, root string) map[
 	return paths
 }
 
-// Domain describes authority, independently of which product reached a
-// module. Unknown owners must be classified before entering the catalog.
-func Domain(m framework.Module) string {
-	n := m.Name
-	switch {
-	case m.Package != "":
+// The two domains outside the grants. Validation may import anything and
+// nothing that ships may import it. Assembly selects implementations for a
+// product, so it may import any production domain.
+const (
+	validation = "validation"
+	assembly   = "assembly"
+)
+
+// domain is a module's authority, independently of where its sources live
+// and of which product reached it: the owner a first-party module declares,
+// or its package for one Nucleus imports.
+func domain(m framework.Module) string {
+	if m.Package != "" {
 		return "package"
-	case m.Kind == framework.TestSuite || m.Client || n == "GPUProfileSmoke" || n == "SessionTestSupport":
-		return "validation"
-	case strings.Contains(m.Path+"/", "/Tests/"), strings.Contains(m.Path, "/Benchmarks/"),
-		strings.Contains(m.Path, "/SanitizerHarnesses/"), strings.Contains(m.Path, "/Fixtures/"):
-		return "validation"
-	case strings.HasPrefix(m.Path, "foundation/"):
-		return "foundation"
-	case strings.HasPrefix(m.Path, "frameworks/gpu/") || n == "GPUMetal" || n == "NucleusGPU":
-		return "gpu"
 	}
-	switch n {
-	case "Tracy", "TracyBridge":
-		return "instrumentation"
-	case "Vulkan", "VulkanC":
-		return "vulkan-binding"
-	case "AndroidC", "LinuxDBus", "LinuxDBusC", "LinuxPrimitives",
-		"LinuxPrimitivesC", "LinuxReactor", "LinuxReactorC", "LinuxSessionC",
-		"ShellPamC", "ShellProcessC":
-		return "platform"
-	case "WindowClientInput", "WindowClientPasteboard", "WindowClientProcessC",
-		"WindowClientRuntime", "NucleusWindowClientWayland", "WindowClientXkbC":
-		return "client"
-	case "WaylandClient", "WaylandClientC", "WaylandClientDispatch", "WaylandProtocolsC":
-		return "wayland-client"
-	case "WaylandProtocolTypes":
-		return "wayland-types"
-	case "CompositorDrmC", "Drm", "DrmC":
-		return "drm"
-	case "GPUPerformance", "GPUPerformanceC":
-		return "gpu-performance"
-	case "WaylandServer", "WaylandServerDispatch", "WaylandShmWorker", "WaylandSocketC", "WaylandWire":
-		return "wayland-server"
-	case "CompositorColorProfile", "CompositorLcmsC", "CompositorRenderRuntime", "CompositorSignalC":
-		return "compositor"
-	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
-		"NucleusPresentation", "NucleusRendering", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
-		"Layers", "RenderModel", "DmaBufLayout", "FramePlanning", "AppHostBundle", "RenderHost",
-		"NucleusWindowClientContracts", "AndroidHostLifecycle", "CompositorServerTypes", "CompositorDisplayPlanning",
-		"CompositorRenderSession", "NucleusConfig", "ConfigSyntax", "ThemeAssetIO":
-		return "model"
-	case "SecureMemoryC", "BlockingSynchronizationC":
-		return "mechanism"
-	case "NucleusTextEditing":
-		return "editing"
-	case "NucleusUI", "UIEmbedder", "NucleusApp":
-		return "ui"
-	case "Renderer":
-		return "drawing"
-	case "RendererVulkan", "RendererVulkanC":
-		return "vulkan"
-	case "RendererMetal":
-		return "metal"
-	case "SkiaGraphiteBridge", "TextBackendNative", "TextRenderingBridge":
-		return "skia"
-	case "TextBackend":
-		return "text"
-	case "NucleusDmaBuf", "NucleusMetal":
-		return "surface"
-	case "LinuxHost", "MacHost", "NucleusWindowClientHost", "AndroidCore":
-		return "host"
-	case "MacPresentation":
-		return "mac-presentation"
-	case "AndroidPresentation":
-		return "android-presentation"
-	case "WindowClientRender":
-		return "presentation"
-	case "CompositorRendererLinux":
-		return "display-backend"
-	case "CompositorXcbC":
-		return "xcb"
-	case "CompositorXwayland":
-		return "xwayland"
-	case "CompositorInputC":
-		return "input-native"
-	case "CompositorInput":
-		return "input"
-	case "CompositorWaylandRuntime":
-		return "wayland-adapter"
-	case "CompositorServer", "CompositorWindowManager", "CompositorWindowScene", "CompositorPolicy":
-		return "policy"
-	case "NucleusSessionMessages", "ControlProtocol":
-		return "messages"
-	case "IPCTransport", "IPCTransportC", "ControlTransport", "NucleusSessionProtocol":
-		return "transport"
-	case "DesktopControlClient", "ShellServices":
-		return "service-client"
-	case "ConfigIO", "ConfigService", "ControlService":
-		return "service"
-	case "ShellProduct":
-		return "shell-ui"
-	case "ShellAuth", "ShellAuthWire":
-		return "shell"
-	case "Nucleus", "NucleusDesktop", "NucleusShell", "ShellRuntime", "NucleusCompositor", "RenderServerRuntime",
-		"AndroidJNI", "AndroidDeployment", "SessionCommand", "SessionSupervision", "GPUPerformanceService", "NucleusShellPamHelper":
-		return "assembly"
-	case "LinuxAccessibility":
-		return "accessibility"
-	case "LinuxEnvironment":
-		return "desktop-adapter"
-	}
-	return ""
+	return m.Domain
 }
 
 // Every production edge, including links and executable helpers, must
 // stay inside the consumer's capabilities. Check lower layers independently
 // so a facade or a test cannot launder access for one of its participants.
+// With validation and assembly, the keys are the closed set of domains.
 var grants = map[string]string{
 	"foundation":           "",
 	"package":              "",
@@ -188,16 +97,45 @@ var grants = map[string]string{
 }
 
 func allowed(from, to string) bool {
-	if from == "validation" {
+	if from == validation {
 		return true
 	}
-	if to == "validation" {
+	if to == validation {
 		return false
 	}
-	if from == "assembly" || from == to {
+	if from == assembly || from == to {
 		return true
 	}
 	return slices.Contains(strings.Fields(grants[from]), to)
+}
+
+// declared checks one module's own declaration of who owns it and where it
+// may ship. A package supplies its modules' provenance. Everything in the
+// checkout names a domain of the closed set, and whatever exists to check
+// the products says so: tests, clients, fixtures, benchmarks, test support,
+// smoke programs and harnesses are validation wherever their sources live.
+func declared(m framework.Module) error {
+	if len(m.Platforms) != 0 && m.Kind != framework.TestSuite && m.Kind != framework.Executable {
+		return fmt.Errorf("%s: platforms select where a test suite or executable builds; targets limit where a library ships", m.Name)
+	}
+	if m.Package != "" {
+		if m.Domain != "" {
+			return fmt.Errorf("%s: package %s owns it, so it declares no domain", m.Name, m.Package)
+		}
+		return nil
+	}
+	_, production := grants[m.Domain]
+	switch {
+	case m.Domain == "":
+		return fmt.Errorf("%s (%s): no domain", m.Name, m.Path)
+	case m.Domain == "package" || !production && m.Domain != validation && m.Domain != assembly:
+		return fmt.Errorf("%s (%s): unknown domain %q", m.Name, m.Path, m.Domain)
+	case (m.Kind == framework.TestSuite || m.Client) && m.Domain != validation:
+		return fmt.Errorf("%s (%s): a test suite or client is validation, not %s", m.Name, m.Path, m.Domain)
+	case m.Domain == validation && len(m.Targets) != 0:
+		return fmt.Errorf("%s (%s): validation ships on no target", m.Name, m.Path)
+	}
+	return nil
 }
 
 // Keep the product prefix for SDK imports and installed entry points.
@@ -228,7 +166,7 @@ func validateNames(g framework.Graph) error {
 		}
 		switch m.Name {
 		case "NucleusSynchronization":
-			if m.Kind == framework.Library && m.Path == "foundation/Sources/NucleusSynchronization" {
+			if m.Kind == framework.Library && m.Domain == "foundation" {
 				continue
 			}
 		case "NucleusCompositor", "NucleusShell", "NucleusShellPamHelper":
@@ -245,16 +183,18 @@ func validateNames(g framework.Graph) error {
 // unit confers runtime reach to all of its members, including native code.
 func Validate(g framework.Graph) error {
 	for _, m := range g.Modules {
-		from := Domain(m)
-		if from == "" {
-			return fmt.Errorf("%s (%s): unknown domain", m.Name, m.Path)
+		if err := declared(m); err != nil {
+			return err
 		}
+	}
+	for _, m := range g.Modules {
+		from := domain(m)
 		if slices.Contains([]string{"foundation", "model", "editing", "ui", "policy", "shell", "shell-ui", "messages", "service-client"}, from) &&
 			(m.Skia || m.PkgConfig != "" || len(m.Link) > 0 || m.Kind == framework.SystemLibrary || m.Kind == framework.CLibrary) {
 			return fmt.Errorf("%s (%s): %s cannot acquire native code directly", m.Name, m.Path, from)
 		}
 		for _, e := range m.Imports {
-			to := Domain(g.Module(e.Name))
+			to := domain(g.Module(e.Name))
 			switch e.Use {
 			case "":
 			case framework.LinkOnly:
@@ -275,12 +215,12 @@ func Validate(g framework.Graph) error {
 	}
 	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS, framework.Android} {
 		for _, root := range Roots(g, platform) {
-			if Domain(g.Module(root)) == "validation" {
+			if domain(g.Module(root)) == validation {
 				continue
 			}
 			for _, name := range g.Closure([]string{root}, platform) {
 				m := g.Module(name)
-				if !supports(m, platform) || Domain(m) == "validation" || (root == "NucleusCompositor" && (Domain(m) == "wayland-client" || Domain(m) == "ui" || name == "Nucleus")) {
+				if !supports(m, platform) || domain(m) == validation || (root == "NucleusCompositor" && (domain(m) == "wayland-client" || domain(m) == "ui" || name == "Nucleus")) {
 					return fmt.Errorf("%s (%s): forbidden runtime path on %s: %s", root, m.Path, platform, strings.Join(Paths(g, platform, root)[name], " -> "))
 				}
 			}
@@ -295,7 +235,7 @@ func Validate(g framework.Graph) error {
 			unit = m.Name
 		}
 		for _, other := range g.Modules {
-			if other.Name != m.Name && (other.Unit == unit || other.Name == unit) && !allowed(Domain(m), Domain(other)) {
+			if other.Name != m.Name && (other.Unit == unit || other.Name == unit) && !allowed(domain(m), domain(other)) {
 				return fmt.Errorf("%s links forbidden %s through unit %s", m.Name, other.Name, unit)
 			}
 		}
@@ -303,33 +243,11 @@ func Validate(g framework.Graph) error {
 	return validateNames(g)
 }
 
+// supports reports whether a shipping product on p may reach m. Where a root
+// builds and which platforms an edge applies on are separate declarations:
+// neither makes a module eligible to ship somewhere.
 func supports(m framework.Module, p framework.Platform) bool {
-	if len(m.Platforms) != 0 && !slices.Contains(m.Platforms, p) {
-		return false
-	}
-	// Shared values can live beside the Linux adapters that own them.
-	switch m.Name {
-	case "NucleusWindowClientContracts", "ThemeAssetIO":
-		return true
-	case "NucleusDmaBuf", "DmaBufLayout":
-		return p == framework.Linux
-	case "NucleusMetal", "RendererMetal", "GPUMetal":
-		return p == framework.MacOS
-	case "RendererVulkan", "RendererVulkanC":
-		return p != framework.MacOS
-	}
-	switch {
-	case strings.HasPrefix(m.Path, "platforms/linux/"), strings.HasPrefix(m.Path, "compositor/"),
-		strings.HasPrefix(m.Path, "bindings/wayland/"):
-		return p == framework.Linux
-	case strings.HasPrefix(m.Path, "platforms/android/"):
-		return p == framework.Android
-	case strings.HasPrefix(m.Path, "platforms/macos/"):
-		return p == framework.MacOS
-	case strings.HasPrefix(m.Path, "bindings/vulkan/"):
-		return p != framework.MacOS
-	}
-	return true
+	return len(m.Targets) == 0 || slices.Contains(m.Targets, p)
 }
 
 // Roots accounts for SwiftPM assembling Android in place of the desktops.

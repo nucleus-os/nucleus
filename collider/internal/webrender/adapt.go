@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 )
 
 // Fail closed if the snapshot or framework changes an adaptation site.
@@ -41,19 +43,19 @@ func Font(text, out, font string) error {
 	return os.WriteFile(out+"/TextRegistry.cpp", []byte(registry), 0644)
 }
 
-func textBackend(root, out string) error {
+func textBackend(root, out string, m webframework.Modules) error {
 	var edits adaptation
-	header, e := os.ReadFile(root + "/core/render-cxx/skia/include/nucleus/text/TextLayoutBuilder.hpp")
+	header, e := os.ReadFile(root + "/" + Text(m) + "/include/nucleus/text/TextLayoutBuilder.hpp")
 	if e != nil {
 		return e
 	}
 	// This Swift snapshot imports libc++'s optional.value as a borrowed
 	// pointer. Copy each scalar result while the C++ optional lives.
-	backend, e := os.ReadFile(root + "/core/swift/Sources/TextBackend/SkiaTextLayoutBackend.swift")
+	native, e := os.ReadFile(root + "/" + backend(m))
 	if e != nil {
 		return e
 	}
-	source := edits.replace(string(backend), "internal import TextBackendNative", "package import SkiaGraphiteBridge")
+	source := edits.replace(string(native), "internal import TextBackendNative", "package import SkiaGraphiteBridge")
 	source = edits.replace(source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in")
 	for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
 		header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
@@ -76,7 +78,7 @@ func textBackend(root, out string) error {
 	if e := os.WriteFile(out+"/TextLayoutBuilder.hpp", []byte(strings.ReplaceAll(string(header), "SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED", "SWIFT_SELF_CONTAINED")), 0644); e != nil {
 		return e
 	}
-	mapping := `module TextRenderingBridge { requires cplusplus header "/repo/core/swift/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp" export * }`
+	mapping := `module TextRenderingBridge { requires cplusplus header "/repo/` + TextBridge(m) + `/include/TextRenderingBridge/TextRenderingBridge.hpp" export * }`
 	if e := os.WriteFile(out+"/Text.modulemap", []byte(mapping), 0644); e != nil {
 		return e
 	}

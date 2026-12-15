@@ -22,20 +22,38 @@ const recipe = identity.Module + "/internal/skiasdk"
 
 const linuxTriple = "x86_64-unknown-linux-gnu"
 
-// The bridges are the SDK's only Skia translation units. Their includes select
-// the headers the bundle carries.
-var bridges = []string{
-	"core/swift/Sources/SkiaGraphite/cxx/Drawing.cpp",
-	"core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp",
-	"core/swift/Sources/SkiaGraphite/cxx/SkiaTracing.cpp",
-	"core/render-cxx/skia/TextRegistry.cpp",
-	"core/render-cxx/skia/skia_text_backend.cpp",
+// Bridges are the directories of the modules whose code the bundle is
+// selected for, as the catalog resolves them from the declarations.
+type Bridges struct {
+	// Drawing and Text own the SDK's only Skia translation units.
+	Drawing, Text string
+	// Trace is another SDK target whose headers those units include. They
+	// ship with that target, not the Skia bundle.
+	Trace string
 }
 
-// bridgeIncludes are the other SDK targets' header directories the bridges
-// include. Their headers ship with those targets, not the Skia bundle.
-var bridgeIncludes = []string{
-	"bindings/tracy/Sources/TracyBridge/include",
+// The units each owner compiles against Skia. Their includes select the
+// headers the bundle carries.
+var (
+	drawingUnits = []string{"Drawing.cpp", "Graphite.cpp", "SkiaTracing.cpp"}
+	textUnits    = []string{"TextRegistry.cpp", "skia_text_backend.cpp"}
+)
+
+// units are the bridges' translation units, relative to the checkout.
+func (b Bridges) units() []string {
+	var paths []string
+	for _, unit := range drawingUnits {
+		paths = append(paths, filepath.Join(b.Drawing, unit))
+	}
+	for _, unit := range textUnits {
+		paths = append(paths, filepath.Join(b.Text, unit))
+	}
+	return paths
+}
+
+// includes are the other targets' header directories the units include.
+func (b Bridges) includes() []string {
+	return []string{filepath.Join(b.Trace, "include")}
 }
 
 const (
@@ -52,7 +70,7 @@ var (
 
 // LinuxBundle builds the Linux SwiftPM artifact bundle from the Linux Skia
 // prebuilt that task prebuilt produces.
-func LinuxBundle(name, prebuilt string) task.Task {
+func LinuxBundle(name, prebuilt string, bridges Bridges) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
@@ -61,10 +79,10 @@ func LinuxBundle(name, prebuilt string) task.Task {
 		Outputs: []string{"zip"},
 		Tools:   []string{"clang-21", "libfontconfig1-dev", "llvm-21", "swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return bridgeInputs(ctx, env, prebuilt, linuxTriple)
+			return bridgeInputs(ctx, env, prebuilt, linuxTriple, bridges)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory)
+			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory, bridges)
 			if err != nil {
 				return nil, err
 			}
@@ -82,7 +100,7 @@ func LinuxBundle(name, prebuilt string) task.Task {
 						compile := func(ctx context.Context, args ...string) *exec.Cmd {
 							return process.Isolated(ctx, clang, args...)
 						}
-						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, includes(env), log)
+						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, includes(env, bridges), log)
 					},
 				},
 				{
@@ -108,7 +126,7 @@ func LinuxBundle(name, prebuilt string) task.Task {
 // MacOSFramework builds the XCFramework the SDK package declares for macOS
 // from the macOS Skia prebuilt that task prebuilt produces. Its output is a
 // deterministic tar of the framework directory.
-func MacOSFramework(name, prebuilt string) task.Task {
+func MacOSFramework(name, prebuilt string, bridges Bridges) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.MacOS,
@@ -117,10 +135,10 @@ func MacOSFramework(name, prebuilt string) task.Task {
 		Outputs: []string{"framework"},
 		Tools:   []string{"xcode"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return bridgeInputs(ctx, env, prebuilt, "macos-arm64")
+			return bridgeInputs(ctx, env, prebuilt, "macos-arm64", bridges)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory)
+			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory, bridges)
 			if err != nil {
 				return nil, err
 			}
@@ -141,7 +159,7 @@ func MacOSFramework(name, prebuilt string) task.Task {
 						compile := func(ctx context.Context, args ...string) *exec.Cmd {
 							return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
 						}
-						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, includes(env), log)
+						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, includes(env, bridges), log)
 					},
 				},
 				{
@@ -169,17 +187,17 @@ func MacOSFramework(name, prebuilt string) task.Task {
 
 // bridgeInputs keys an SDK artifact by the bridges that select its headers
 // and the prebuilt it packages.
-func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string) (identity.Inputs, error) {
+func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string, bridges Bridges) (identity.Inputs, error) {
 	tree, err := env.Digest(prebuilt, "tree")
 	if err != nil {
 		return identity.Inputs{}, err
 	}
-	// Header discovery also reads the private types shared by both units.
-	paths := []string{"core/swift/Sources/SkiaGraphite/cxx/DrawingPriv.hpp"}
-	for _, bridge := range bridges {
-		paths = append(paths, bridge, filepath.Join(filepath.Dir(bridge), "include"))
+	// Header discovery also reads the private types the drawing units share.
+	paths := []string{filepath.Join(bridges.Drawing, "DrawingPriv.hpp")}
+	for _, unit := range bridges.units() {
+		paths = append(paths, unit, filepath.Join(filepath.Dir(unit), "include"))
 	}
-	paths = append(paths, bridgeIncludes...)
+	paths = append(paths, bridges.includes()...)
 	sources, err := identity.GitSources(ctx, env.Workspace, paths)
 	return identity.Inputs{
 		Arguments: []string{platform},
@@ -189,7 +207,7 @@ func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string)
 }
 
 // stagePrebuilt unpacks the prebuilt and returns it with the bridge paths.
-func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory string) (string, []string, error) {
+func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory string, bridges Bridges) (string, []string, error) {
 	tree, err := env.Fetch(ctx, prebuilt, "tree")
 	if err != nil {
 		return "", nil, err
@@ -198,17 +216,17 @@ func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory strin
 	if err := archive.Extract(tree, skia); err != nil {
 		return "", nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
 	}
-	sources := make([]string, 0, len(bridges))
-	for _, bridge := range bridges {
-		sources = append(sources, filepath.Join(env.Workspace, bridge))
+	var sources []string
+	for _, unit := range bridges.units() {
+		sources = append(sources, filepath.Join(env.Workspace, unit))
 	}
 	return skia, sources, nil
 }
 
-// includes are bridgeIncludes in the workspace.
-func includes(env *task.Env) []string {
-	paths := make([]string, 0, len(bridgeIncludes))
-	for _, include := range bridgeIncludes {
+// includes are the bridges' other header directories in the workspace.
+func includes(env *task.Env, bridges Bridges) []string {
+	var paths []string
+	for _, include := range bridges.includes() {
 		paths = append(paths, filepath.Join(env.Workspace, include))
 	}
 	return paths

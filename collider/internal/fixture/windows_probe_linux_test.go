@@ -110,7 +110,7 @@ func TestWindowsProbe(t *testing.T) {
 		generateDawn(t, dir)
 		flags := append(clang, "/I"+skia, "/I"+dawn+"/include", "/I"+dir+"/include",
 			"/DSK_GRAPHITE", "/DSK_DAWN", "/GR-")
-		bridge := filepath.Join(root, "../../core/swift/Sources/SkiaGraphite/cxx")
+		bridge := windowsOwners(filepath.Join(root, "../.."))["SkiaGraphiteBridge"]
 		path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 		if err != nil {
 			t.Fatal(err)
@@ -555,7 +555,7 @@ func TestWindowsProbe(t *testing.T) {
 			t.Skip("opt in to isolated GPU probe")
 		}
 		dir := t.TempDir()
-		run(t, dir, "clang-cl", append(clang, "/I"+root+"/../../bindings/vulkan/Sources/VulkanC", "/Fosurface.obj", src+"/Surface.cpp")...)
+		run(t, dir, "clang-cl", append(clang, "/I"+windowsOwners(filepath.Join(root, "../.."))["VulkanC"], "/Fosurface.obj", src+"/Surface.cpp")...)
 		run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:surface.exe", "user32.lib", "surface.obj")...)
 		runProton(t, dir+"/surface.exe", root+"/runtime", 0, "Vulkan surface ok")
 	})

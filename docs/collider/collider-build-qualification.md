@@ -48,6 +48,7 @@ requires each task's key and its run to read one description on both roles.
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
 | Import on every platform | The importing module on each role, and the package Android builds | Frameworks that do not consume it |
 | Policy alone: a module stops being public | The public-interface check of each public framework that can import it, over the interface it already has | Those frameworks' compiles and every program's objects |
+| Ownership alone: a module's domain or shipping targets | Nothing | Every key |
 | Module move | The module's own tasks and their consumers | Everything else |
 
 ### Independence fixtures

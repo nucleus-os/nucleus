@@ -387,6 +387,18 @@ func TestInvalidationMatrix(t *testing.T) {
 			preserves: []string{"framework.Core.release.*", "framework.Core.address.*", "framework.*.objects.*", "framework.Other*", "test.OtherTests.*"},
 		},
 		{
+			// Ownership is policy over the whole graph. No task is given a
+			// module's domain or the targets it may ship on.
+			name: "ownership alone",
+			change: func(f *fixture) {
+				f.declared.Modules = slices.Clone(f.declared.Modules)
+				for i := range f.declared.Modules {
+					f.declared.Modules[i].Domain = "elsewhere"
+					f.declared.Modules[i].Targets = []Platform{Android}
+				}
+			},
+		},
+		{
 			// A moved module is a different input to its own tasks and to
 			// nothing that does not consume them.
 			name: "module move",

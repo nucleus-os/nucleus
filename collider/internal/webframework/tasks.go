@@ -24,15 +24,19 @@ const (
 	Host       = "web.host"
 	Compiler   = "/work/" + websdk.Compiler + "/usr/bin/swiftc"
 	Sysroot    = "/work/install/emscripten/cache/sysroot"
-	Trace      = "bindings/tracy/Sources/TracyBridge"
 	effect     = "platforms/web/trial/EffectRecording.swift"
 )
 
 func Flags(resources string) []string {
 	return []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk", Sysroot, "-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object", "-avoid-emit-module-source-info"}
 }
-func UIImports(root, dir string) []string {
-	return []string{"-Xcc", "-fmodule-map-file=" + root + "/" + Trace + "/include/TracyBridge.modulemap", "-Xcc", "-fmodule-map-file=" + dir + "/Secure.modulemap"}
+
+// Trace is the directory of the trace bridge, whose headers the UI imports
+// and whose two portable units the browser compiles.
+func (m Modules) Trace() string { return m.Path("TracyBridge") }
+
+func (m Modules) UIImports(root, dir string) []string {
+	return []string{"-Xcc", "-fmodule-map-file=" + root + "/" + m.Trace() + "/include/TracyBridge.modulemap", "-Xcc", "-fmodule-map-file=" + dir + "/Secure.modulemap"}
 }
 func KitImports() []string {
 	return []string{"-I", "/kit", "-I", "/kit/_CJavaScriptKit", "-I", "/kit/_CJavaScriptEventLoop"}
@@ -58,19 +62,19 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
 	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
-	secure := m.Graph.Module("SecureMemoryC").Path
-	paths := []string{secure, Trace, effect}
+	secure, trace := m.Path("SecureMemoryC"), m.Trace()
+	paths := []string{secure, trace, effect}
 	if name == Host {
 		needs = append(needs, Frameworks, webkitbindings.Name)
 		names = []string{"WebHost"}
-		paths = []string{secure + "/include", Trace + "/include"}
+		paths = []string{secure + "/include", trace + "/include"}
 	}
 	sources := func(root, n string) ([]string, error) {
 		switch n {
 		case "Tracy":
-			return []string{root + "/bindings/tracy/Sources/Tracy/Trace.swift"}, nil
+			return []string{root + "/" + m.Path(n) + "/Trace.swift"}, nil
 		case "Nucleus":
-			return []string{root + "/" + m.Graph.Module(n).Path + "/Nucleus.swift"}, nil
+			return []string{root + "/" + m.Path(n) + "/Nucleus.swift"}, nil
 		}
 		return m.Sources(root, n)
 	}
@@ -117,13 +121,13 @@ func (m Modules) Task(name string) task.Task {
 				}
 				flags = append(flags, KitImports()...)
 				flags = append(flags, "-I", "/frameworks")
-				flags = append(flags, UIImports("/repo", "/frameworks")...)
+				flags = append(flags, m.UIImports("/repo", "/frameworks")...)
 			} else {
-				if err = compileBridges(w, secure); err != nil {
+				if err = compileBridges(w, secure, trace); err != nil {
 					return nil, err
 				}
 				flags = append(flags, "-I", "/work/modules")
-				flags = append(flags, UIImports("/repo", "/work/modules")...)
+				flags = append(flags, m.UIImports("/repo", "/work/modules")...)
 			}
 			for _, n := range names {
 				files, err := sources(env.Workspace, n)
@@ -149,8 +153,8 @@ func (m Modules) Task(name string) task.Task {
 		}}
 }
 
-func compileBridges(w *webtools.Workspace, secure string) error {
-	secure = "/repo/" + secure
+func compileBridges(w *webtools.Workspace, secure, trace string) error {
+	secure, trace = "/repo/"+secure, "/repo/"+trace
 	module := "module SecureMemoryC { header \"" + secure + "/include/SecureMemoryC.h\" export * }"
 	if err := os.WriteFile(w.Dir+"/modules/Secure.modulemap", []byte(module), 0644); err != nil {
 		return err
@@ -159,7 +163,7 @@ func compileBridges(w *webtools.Workspace, secure string) error {
 	if err := w.Run(task.Compile, "/work/modules", em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/SecureMemoryC.c", "-o", "Secure.o"); err != nil {
 		return err
 	}
-	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I/repo/"+Trace+"/include", "-c", "/repo/"+Trace+"/TraceBridge.cpp", "/repo/"+Trace+"/SystemTraceMarkers.cpp")
+	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I"+trace+"/include", "-c", trace+"/TraceBridge.cpp", trace+"/SystemTraceMarkers.cpp")
 }
 
 // EffectContext gives the browser and native reference the same trial

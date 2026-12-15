@@ -7,7 +7,7 @@ module BlockingSynchronizationC {
   export *
 }
 module SecureMemoryC {
-  header "../../../../../../core/swift/Sources/SecureMemoryC/include/SecureMemoryC.h"
+  header "../../../../../../frameworks/typography/Sources/SecureMemoryC/include/SecureMemoryC.h"
   export *
 }
 module TextRenderingBridge {

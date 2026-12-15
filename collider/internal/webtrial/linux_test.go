@@ -50,15 +50,14 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	chain, err := role.FindLinuxToolchain(t.Context())
 	must(err)
 	swift := chain.Usr() + "/bin/swiftc"
-	text := root + "/core/render-cxx/skia"
-	native := root + "/core/swift/Sources/"
-	tb := native + "TextRenderingBridge"
 	graph := resolveModules()
-	secure := filepath.Join(root, graph.Graph.Module("SecureMemoryC").Path)
-	tracy := root + "/bindings/tracy/Sources/TracyBridge"
+	text := filepath.Join(root, webrender.Text(graph))
+	tb := filepath.Join(root, webrender.TextBridge(graph))
+	secure := filepath.Join(root, graph.Path("SecureMemoryC"))
+	tracy := filepath.Join(root, graph.Trace())
 	sk := d + "/include/skia"
 	flags := []string{"-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out}
-	flags = append(flags, webframework.UIImports(root, out)...)
+	flags = append(flags, graph.UIImports(root, out)...)
 	build := func(name string, files []string) {
 		t.Log("Building", name)
 		args := append(append(flags, "-emit-object"), graph.Arguments(name)...)
@@ -69,7 +68,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 		must(os.WriteFile(out+"/Secure.modulemap", []byte(`module SecureMemoryC { header "`+secure+`/include/SecureMemoryC.h" export * }`), 0644))
 		run("clang-21", "-O2", "-I"+secure+"/include", "-c", secure+"/SecureMemoryC.c")
 		run("clang++-21", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/TraceBridge.cpp", tracy+"/SystemTraceMarkers.cpp")
-		build("Tracy", []string{root + "/bindings/tracy/Sources/Tracy/Trace.swift"})
+		build("Tracy", []string{filepath.Join(root, graph.Path("Tracy"), "Trace.swift")})
 		for _, name := range slices.Concat(graph.Frame, graph.UI, []string{"NucleusUI"}) {
 			files, err := graph.Sources(root, name)
 			must(err)
@@ -89,7 +88,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 module TextBackendNative { requires cplusplus header "`+text+`/include/nucleus/text/TextLayoutBuilder.hpp" export * }`), 0644))
 		must(webrender.Font(text, out, "../products/web.skia/resources/fonts/Roboto-Regular.ttf"))
 		run("clang++-21", append(cpp, bridge+"/Drawing.cpp", out+"/TextRegistry.cpp", text+"/skia_text_backend.cpp", tb+"/TextRenderingBridge.cpp")...)
-		build("TextBackend", glob(native+"TextBackend/*.swift"))
+		build("TextBackend", glob(filepath.Join(root, graph.Path("TextBackend"), "*.swift")))
 		return
 	}
 	pkg := func(arg string) []string {
@@ -98,7 +97,7 @@ module TextBackendNative { requires cplusplus header "`+text+`/include/nucleus/t
 		return strings.Fields(string(data))
 	}
 	run("clang++-21", append(append(cpp, pkg("--cflags")...), src+"/Linux.cpp")...)
-	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"Renderer/render/PaintRasterizer.swift", root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
+	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", filepath.Join(root, webapp.Raster(graph)), root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
 	landscape, err := webapp.Landscape(src, out)
 	must(err)
 	run(swift, append(args, landscape...)...)

@@ -46,6 +46,16 @@ func Resolve(declared framework.Declarations) Modules {
 	return m
 }
 
+// Path is the directory the declarations give a module. The browser builds
+// read native owners beside the portable closure: each recipe takes the
+// owner's directory from here and selects the files it compiles there.
+func (m Modules) Path(name string) string {
+	if !m.Graph.Declared(name) {
+		panic("the browser build reads undeclared module " + name)
+	}
+	return m.Graph.Module(name).Path
+}
+
 func (m Modules) Sources(root, name string) ([]string, error) {
 	module := m.Graph.Module(name)
 	if module.Kind != framework.Library || len(module.Sources)+len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx {

@@ -13,6 +13,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
+	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 )
 
 type runner func(string, string, ...string)
@@ -78,11 +80,11 @@ func runStage(t *testing.T, root, d, src, stage string) {
 	em := d + "/install/emscripten"
 	sdk := d + "/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 	lib := sdk + "/swift.xctoolchain/usr/lib/swift_static"
-	bridge := root + "/core/swift/Sources/SkiaGraphite/cxx"
+	graph := resolveModules()
+	bridge := filepath.Join(root, webrender.Bridge(graph))
 	swiftSource := d + "/swift-51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2"
 	objects := []string{}
 	export := []string{"build", "wasm.frame"}
-	graph := resolveModules()
 	for _, m := range graph.Frame {
 		obj := d + "/" + m + ".o"
 		objects = append(objects, obj)
@@ -167,7 +169,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 			"-std=c++20", "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", d+"/headers", "-Xcc",
 			"-D_WASI_EMULATED_SIGNAL", "-Xcc", "-I"+chain.Usr()+"/include", "-Xcc",
 			"-fmodule-map-file="+bridge+"/include/SkiaGraphiteBridge.modulemap",
-			root+"/core/swift/Sources/Renderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
+			filepath.Join(root, webapp.Raster(graph)), src+"/Renderer.swift",
 			"-module-name", "TrialRenderer", "-emit-object", "-o", "Paint.o", "-load-plugin-library",
 			d+"/libSwiftMacros.so")
 	case "linux-deps", "linux-text", "linux-land", "linux-check", "linux-run":

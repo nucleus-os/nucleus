@@ -1,7 +1,8 @@
 # Source ownership and repository layout
 
-Status: active. Phase 1 recorded the baseline at `4fcf4d3e`. Phase 2 is
-next in the [execution order](../README.md#source-ownership-and-repository-layout).
+Status: active. Phase 1 recorded the baseline at `4fcf4d3e` and Phase 2
+made dependency policy independent of location. Phase 3 is next in the
+[execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
 
@@ -221,6 +222,39 @@ point. Record existing failures separately, including the obsolete
 or build input has moved.
 
 ## Phase 2 — Make dependency policy independent of location
+
+Complete. Each first-party declaration names its domain and, where it
+serves only some targets, the targets whose products can reach it.
+[Policy](../../collider/internal/modules/policy.go) reads those
+declarations alone. The name tables, path prefixes and target exceptions
+are gone, and a missing or unknown domain fails validation. `Platforms`
+selects roots only. The Skia bundle, browser renderer and browser
+applications take owner directories from the catalog's graph and keep
+their own file selection. The Windows experiment reads the declared
+directories, and a test holds its module map to them.
+
+The effective domain and shipping eligibility of all 255 declarations
+match the inferred policy on Linux, macOS and Android. Validation ships
+nowhere under either. The architecture report keeps every root, reached
+set, shortest path, generator and task. The negative controls reject
+the same edges for the same reason after every first-party path is
+replaced. Changing every module's domain and targets changes no key.
+
+The two fields live in the framework recipe package, so its tasks and
+those of every recipe importing it took new keys once: 1,587 of 1,643
+release tasks. Packages, Skia prebuilts, generators, Android bindings,
+Tracy receivers and the Wasm controls kept theirs. On Linux the rebuild
+reproduced 1,330 outputs byte for byte, including both development
+prefixes, the SDK slice, surface and Skia bundle and the Android host.
+Only the three benchmark measurements differ. The repeated plan reuses
+every Linux task. All 102 Linux lanes passed, including the session
+pacing expectation that failed at baseline. On macOS all 300 tasks and
+20 lanes passed with an identical SDK surface. Its release frameworks
+compiled from source, because the attested products exist under the new
+keys only after hosted CI publishes them. The browser frameworks, host,
+distribution and notes application reproduce their earlier trees. The
+renderer tree differs only in its host macro plugin, whose build reads
+no module path and does not reproduce between runs.
 
 Declare the dependency domain alongside each first-party module in
 [Collider](../../collider/internal/modules/). Use a closed set of domains

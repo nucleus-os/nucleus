@@ -49,7 +49,7 @@ func collections(name string, dependencies ...string) Module {
 // own imports.
 var ThirdParty = []Module{
 	// The bindings task supplies SwiftJava's Android modules and runtime.
-	{Name: "SwiftJava", Kind: Library, Package: "swift-java", Platforms: []Platform{Android}},
+	{Name: "SwiftJava", Kind: Library, Package: "swift-java", Targets: []Platform{Android}},
 	collections("InternalCollectionsUtilities"),
 	collections("SpanPreview", "InternalCollectionsUtilities"),
 	collections("DequeModule", "InternalCollectionsUtilities", "SpanPreview"),

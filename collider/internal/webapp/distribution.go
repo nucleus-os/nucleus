@@ -30,10 +30,10 @@ func distributionInputs() []string {
 }
 
 // A client never receives package access to the frameworks.
-func externalFlags() []string {
+func (a application) externalFlags() []string {
 	flags := append(webframework.Flags("/sdk"), "-I", "/frameworks")
 	flags = append(flags, webframework.KitImports()...)
-	flags = append(flags, webframework.UIImports("/repo", "/frameworks")...)
+	flags = append(flags, a.UIImports("/repo", "/frameworks")...)
 	flags[slices.Index(flags, "-package-name")+1] = "ExternalApplication"
 	return flags
 }
@@ -127,7 +127,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 			}
 		}
 	}
-	for _, path := range []string{webframework.Trace + "/include", a.Graph.Module("SecureMemoryC").Path + "/include"} {
+	for _, path := range []string{a.Trace() + "/include", a.Path("SecureMemoryC") + "/include"} {
 		if err := stage(env.Workspace+"/"+path, out+"/repo/"+path); err != nil {
 			return err
 		}
@@ -163,7 +163,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		Swift, Emscripten websdk.Input
 		Compiler, Linker  string
 		Compile, Link     []string
-	}{websdk.Swift, websdk.Emscripten, webframework.Compiler, webrender.Em, externalFlags(), link}
+	}{websdk.Swift, websdk.Emscripten, webframework.Compiler, webrender.Em, a.externalFlags(), link}
 	data, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		return err
