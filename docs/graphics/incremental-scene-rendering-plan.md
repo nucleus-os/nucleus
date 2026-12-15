@@ -1,7 +1,6 @@
 # Incremental scene rendering
 
-Status: active. Establish the contracts in [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phases 4 and 5. Implement the four phases in order within
+Status: active. Preserve the [render contracts](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation). Implement the four phases in order within
 [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phases 2, 4, 4 and 6 respectively. Freeze the Phase 1 measurements of
 that plan before changing the execution path.

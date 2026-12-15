@@ -1,6 +1,6 @@
 # Swift Vulkan bindings
 
-Status: active. Phases 1 and 2 are complete in [system architecture Phase 6](../architecture/nucleus-system-architecture-plan.md#phase-6--consolidate-platforms-and-bindings).
+Status: active. Phases 1 and 2 are complete in [binding qualification](../architecture/system-architecture-qualification.md#graphics-independence).
 Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 2 and before its device owner moves in Phase 3. Open render Phase 4
 with Phase 5. Complete Phase 6 immediately before the
@@ -39,7 +39,7 @@ rejects missing requested bits only. Enable synchronization2 with its
 first consumer in Phase 5.
 
 Use explicit requirements from the selected
-[integration](../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence).
+[integration](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
 Supply instance requirements before instance creation and surface or
 queue evidence before device selection. Keep the selection algorithm
 independent of OS switches. Android supplies its surface and requests

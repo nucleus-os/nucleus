@@ -6,7 +6,7 @@ before desktop qualification. Phases 8 and 9 follow the [Android render stack](.
 
 ## Invariant
 
-Use the [system architecture](../architecture/nucleus-system-architecture-plan.md) Phase 4
+Use the [rendering](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 contracts for revisions, frame plans, leases and presentation. Change
 executor assignments without moving backend handles into policy or scene
 models. Keep one completion authority for each lease across every path.

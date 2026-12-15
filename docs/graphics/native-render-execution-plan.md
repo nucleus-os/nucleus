@@ -6,7 +6,7 @@ presented native frames beside Graphite. Graphite also [samples a texture](nativ
 the compositor fills outside it, and SHM client uploads
 [use that path](native-render-qualification.md#client-uploads-through-the-shared-texture).
 The rest enters Phase 3. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
-Phase 1 after the [system architecture](../architecture/nucleus-system-architecture-plan.md)
+Phase 1 after the [system architecture](../architecture/nucleus-runtime-architecture.md)
 contracts and desktop isolation. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
 Consolidate the result in render Phase 9.

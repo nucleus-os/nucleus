@@ -14,7 +14,7 @@ pasteboard, accessibility, menus, and appearance. `@main struct MyApp: App`
 launches on the AppKit host without host-installation code.
 
 Keep GPU types inside backends and their integrations. Preserve the
-Phase 3 rendering behavior through the [system split](../../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
+Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 The macOS integration owns drawable acquisition and transaction timing.
 Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
@@ -166,7 +166,7 @@ plans change. Neither has started a phase; both are re-audited against the
 split before they continue.
 
 This phase's native renderer groups the following operations. The later
-[system split](../../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation)
+[rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 isolates portable planning from Graphite and device integration.
 
 - the presentation walk, `PresentationScene`, `FramePlan`, damage, footprint,

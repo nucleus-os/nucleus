@@ -258,6 +258,14 @@ an application host.
 
 ### Baseline review
 
+The accepted native baseline covers the five products in the
+[SDK audit](#post-split-sdk-audit). Preserve the checked-in descriptors
+across internal renames. Review public declarations and re-exports
+against an external use, fixture, owning product, supported targets and
+compatibility obligation. Require the staged client to pass before
+admitting a change. Keep Swift OS availability separate from the
+[SDK deployment contract](../distribution/swift-sdk-distribution-plan.md#runtime-compatibility).
+
 The first post-split comparison point covers NucleusGPU. There is no
 corresponding descriptor for the published 0.7.0 SDK. Compare migrations
 against the [GPU split](#gpu-product-and-viewport) and the removals below.
@@ -513,6 +521,25 @@ and `20261215T074546.020Z-1911878551`. Freezing AccessibilityID and
 inlining initialization and comparison reduced release setup to 5.297 ms
 in `20261215T074606.953Z-3281338595`. The same layout probe on the
 original workload took 38.988 ms total in `20261215T074656.903Z-3517821075`.
+
+### Accessibility construction follow-up
+
+Keep `AccessibilityID` resilient. The adapter owns projection. Compare
+initial, clean and incremental projection separately from construction
+and teardown, preserving the full workload and reporting all phases.
+The [matched results](#native-release-follow-up) show overlapping initial
+projection samples and faster single-node updates. Freezing two integer
+fields primarily benefits synthetic construction. It would permanently
+constrain the identifier layout.
+
+Keep construction cost open. Measure the retained application through
+`AccessibilityTree.publish` with actual views and virtual children.
+Separate snapshot creation, ID sorting, comparison, notification generation
+and host projection for an initial tree, a clean pass and a single edit.
+Check focus, identity, ordering and secure text suppression. Reconsider
+layout only if the production measurement isolates a repeatable cost in
+ID operations and a consumer comparison demonstrates a benefit. Keep
+elapsed time in the benchmark and behavioral assertions in the suites.
 
 ### Product interfaces
 

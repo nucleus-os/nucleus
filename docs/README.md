@@ -88,22 +88,16 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Preserve the [system architecture](architecture/nucleus-system-architecture-plan.md) Phase 10
-   [SDK audit](architecture/system-architecture-qualification.md#post-split-sdk-audit).
-   Preserve the [Web portability checks](#web-applications) from Foundation.
-   [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
-   passed in system Phase 4 alongside portable frame preparation. Preserve the
-   existing native builds. Later graphics phases have separate gates.
-   Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
-   and preserve the [module rules](collider/collider-architecture.md#frameworks).
-   Prove independence and review the affected SDK
-   surface as each domain moves with its consumers. Phases 4 and 5 defined
-   the visual and presentation contracts used below. Phase 6 completed
-   [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
-   Phases 1 and 2 and moved the native bindings. Phase 9 completed
-   [GPU Phase 1](graphics/nucleus-gpu-plan.md) and the
-   [source split](architecture/system-architecture-qualification.md#gpu-product-and-viewport).
-   Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
+3. Preserve the [runtime owners](architecture/nucleus-runtime-architecture.md#package-graph),
+   [SDK audit](architecture/system-architecture-qualification.md#post-split-sdk-audit),
+   [Web portability checks](#web-applications) and
+   [module rules](collider/collider-architecture.md#frameworks). The
+   [GPU split](architecture/system-architecture-qualification.md#gpu-product-and-viewport)
+   and [native compatibility review](architecture/system-architecture-qualification.md#baseline-review)
+   are complete. Preserve [graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md),
+   [Swift Vulkan Phases 1 and 2](graphics/swift-vulkan-bindings-plan.md)
+   and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
+   [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
 4. Start [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
    bounded handoff rules. Complete the matching phases of
@@ -189,9 +183,10 @@ qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
-1. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 6.
-   Establish ABI baselines for the reviewed public surface with
-   [system architecture](architecture/nucleus-system-architecture-plan.md) Phase 11.
+1. [Frameworks Phase 6](frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy)
+   established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
+   Track [accessibility construction](architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+   separately from host projection.
 2. Complete the [internal module naming plan](architecture/internal-module-naming-plan.md)
    against that baseline. Verify the renamed implementation in the staged SDK.
 3. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 7.

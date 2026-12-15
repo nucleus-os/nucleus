@@ -1,10 +1,8 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 5 are complete on both roles. Phase 6
-is in progress with [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phase 11 after the Phase 10 review. After the
-[internal module naming plan](../architecture/internal-module-naming-plan.md),
-Phase 7 resumes publication before the NitroUI track.
+Status: active. Phases 1 through 6 are complete. Phase 7 resumes
+publication after [internal module naming](../architecture/internal-module-naming-plan.md)
+verifies the renamed implementation against the accepted baseline.
 
 ## Invariant
 
@@ -97,7 +95,7 @@ that applications, engine users, and third-party developers build against.
 ## Frameworks
 
 Use the [current graph](../../collider/internal/modules/nucleus.go) for
-builds and the [system plan](../architecture/nucleus-system-architecture-plan.md) for
+builds and the [runtime architecture](../architecture/nucleus-runtime-architecture.md#package-graph) for
 target boundaries. Foundation, graphics, application and desktop domains
 own their contracts. Hosts and native adapters implement them. Products
 select the implementations. The compiler's build order follows the
@@ -172,6 +170,10 @@ and task identity continue to govern reuse.
 
 ## Phase 6 — Set the ABI and performance policy
 
+Complete. Both staged SDKs matched the reviewed API and ABI. All ten
+Wasm controls passed, including the returning Chromium app. The Web SDK
+slice remains a separate delivery decision.
+
 Keep driver types, Skia build choices and native handles outside
 portable application interfaces. Review any launch preferences against
 an external Swift consumer in [graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch).
@@ -196,11 +198,11 @@ Verify that a shared application needs no conditional imports.
   removed the engine facade and shader modules before baselining NucleusGPU.
 - **Baselines.** The [native release checks](../architecture/system-architecture-qualification.md#baseline-review)
   compare the staged API and ABI descriptors with each role's public
-  interfaces. The first post-split descriptors are a comparison point.
-  Both roles matched their staged descriptors and passed consumer
-  qualification. The [release comparison](../architecture/system-architecture-qualification.md#native-release-follow-up)
-  leaves the cost of constructing the accessibility fixture open.
-  Keep the baseline provisional until the layout decision is recorded.
+  interfaces. Accept both descriptor pairs. The removal fixture names
+  the broken declaration and passes after recording the change. Keep
+  `AccessibilityID` resilient. The [matched release comparison](../architecture/system-architecture-qualification.md#native-release-follow-up)
+  qualifies projection separately and retains [construction work](../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+  for a production benchmark.
 - **Deployment.** Keep Swift availability for actual OS APIs. Swift 6.4.3
   expanded `-define-availability` for `@available(Nucleus 1.2, *)` to
   `@available(macOS 27.0, *)` in the emitted interface. Mapping it to
@@ -250,13 +252,10 @@ Verify that a shared application needs no conditional imports.
   passed for a test change, a body change and a package declaration
   change under Xcode 27.3 with Xcode 27.2 libraries.
 
-Gate: an intentional ABI break in a public framework fails the release check
-naming the declaration, and passes once recorded; the release benchmarks
-show no regression against Phase 2's baseline; a macOS host on a newer
-Xcode than the declared one builds and tests `NucleusApp` while executing
-no framework compile below it, only interface builds; and on that host a
-body-only edit to a framework rebuilds that framework alone, while an
-interface edit rebuilds the frameworks that import it.
+The [release and compiler checks](../architecture/system-architecture-qualification.md#baseline-review)
+passed on both native hosts. The 14 hosted jobs passed at `68887b51`.
+Require the same descriptors, consumer checks and module reach after
+the internal renames.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
 

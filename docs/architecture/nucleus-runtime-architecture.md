@@ -105,6 +105,64 @@ that only separates responsibilities is a module boundary instead.
   only through a pidfd whose process it verified runs in the session's
   cgroup, and owns a session through the cgroup its status file records.
 
+## Platform and backend independence
+
+Keep execution target, application host, graphics backend and presentation
+integration independent. Swift compiled for WebAssembly describes a way
+to execute code. A browser controls lifecycle, scheduling and services.
+WebGPU supplies device operations in native and browser environments.
+Only assembly selects a combination. Preserve one Swift application
+model and `import Nucleus` across native and [Web targets](../platforms/web/nucleus-web-platform-plan.md).
+
+A new host can reuse a backend. A new backend can serve an existing host.
+Changing how a window presents a frame leaves application semantics, scene
+planning and device selection algorithms intact.
+
+Portable frameworks define the operations their consumers need. A backend
+implements a capability such as drawing, shaping text or submitting GPU
+work. A platform owns native resources, lifecycle and events. An integration
+connects the two when an operation needs knowledge of both. Only product
+or runtime assembly chooses the combination. Bindings describe foreign
+APIs and their structural ownership rules.
+
+| Consumer | Reusable backend | Integration responsibility |
+| --- | --- | --- |
+| Linux application and shell | Vulkan | Commit DMA-BUFs to Wayland surfaces and observe release |
+| Linux compositor | Vulkan for composition | Present through DRM/KMS, including direct scanout without a draw |
+| Android application | Vulkan and swapchain operations | Bind an `ANativeWindow`, qualify its surface and handle replacement |
+| macOS application | Metal | Acquire and present `CAMetalLayer` drawables with the window's timing |
+| Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
+| Planned Windows application | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
+| Windows D3D12 trial | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
+| Planned browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
+| Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
+| Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
+
+Graphite draws on Metal and Vulkan today. The [browser trial](../platforms/web/browser-graphite-trial.md)
+demonstrated shared WebGPU textures with full Swift. See the [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision).
+Keep the code that knows
+both Graphite and a device API with the backends. Keep code that also needs
+a native window with its platform. Apply the same rule to a shaping
+backend and its native font provider. Neither participant depends on the
+integration that joins them.
+
+Derive boundaries from existing consumers and failure cases. Prefer
+concrete types and static specialization where they suffice. Add no
+universal backend protocol, plugin registry or live switching mechanism.
+Product assembly declares the allowed graphics paths. Runtime assembly
+can select among packaged paths at launch when multiple paths qualify
+on one host. Preserve concrete construction for a single path. Keep
+device loss and recovery within the chosen API. The
+[graphics backend plan](../graphics/graphics-backend-architecture-plan.md)
+owns launch policy, eligibility, failure handling and mixed delivery.
+The planned [Windows Vulkan host](../platforms/windows/windows-vulkan-app-host-plan.md)
+and [mobile Metal hosts](../platforms/nucleus-platform-reach-plan.md#phase-2--provide-ios-and-ipados-hosts)
+test the design when their own phases start.
+Use the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
+to verify that the target selects Win32 on either builder. Proton belongs
+to test execution. Keep its environment out of application semantics,
+platform selection and every graphics backend.
+
 ## Package graph
 
 [Collider's declarations](../../collider/internal/modules/nucleus.go) own

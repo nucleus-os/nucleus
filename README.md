@@ -44,13 +44,13 @@ changing the engineering sequence.
 
 The [desktop vision](docs/strategy/nucleus-desktop-vision.md) sets the goals for
 responsiveness, visual coherence, compatibility, memory safety and power.
-The [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
+The [runtime architecture](docs/architecture/nucleus-runtime-architecture.md#package-graph)
 separates portable contracts, platform adapters and product assembly.
 It enforces [direct dependencies](docs/collider/collider-architecture.md#frameworks)
-and requires a review of the public SDK before establishing ABI baselines.
+and the [reviewed SDK contract](docs/architecture/system-architecture-qualification.md#baseline-review).
 
-The [execution order](docs/README.md#active-execution-plans) starts the
-domain moves with Foundation. Compare each change with the
+The [execution order](docs/README.md#active-execution-plans) tracks the
+remaining domain work. Compare each change with the
 [build and reuse checks](docs/collider/collider-build-qualification.md)
 and verify the affected consumers. Desktop scheduling follows the
 restructuring.

@@ -530,7 +530,7 @@ The following timing results used the earlier per-size lifetime.
 
 ### Windows copy diagnostic
 
-For [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation),
+For [rendering and presentation](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
 distinguish the producer handoff from the final copy and display release.
 The first producer queue timestamp follows the triangle. The next follows
 the wait on the overlay fence. The final two follow the readback copy

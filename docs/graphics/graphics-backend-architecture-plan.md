@@ -1,6 +1,6 @@
 # Graphics backend architecture plan
 
-Status: active. Phase 1 passed with [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
+Status: active. Phase 1 passed with [rendering and presentation](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Phase 2 starts after Windows Phase 4.
 
 ## Invariant

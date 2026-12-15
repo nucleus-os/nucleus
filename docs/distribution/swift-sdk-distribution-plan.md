@@ -6,6 +6,19 @@ paused until [frameworks Phase 7](../frameworks/nucleus-frameworks-plan.md). Tha
 owns the ABI and binary packaging transition. This plan owns generated
 SwiftPM consumption, published documentation and Linux qualification.
 
+## Runtime compatibility
+
+The reviewed [native API and ABI](../architecture/system-architecture-qualification.md#baseline-review)
+define the external contract for the next SDK. Keep Swift availability
+for actual host APIs. A source package resolves its runtime together
+with its sources. For independent shared deployment, declare an ABI
+family and minimum Nucleus runtime in application metadata readable
+before loading code. Default to the SDK version linked. Require a
+consumer check against any lower minimum. Reject an incompatible family
+or insufficient runtime before initialization and identify the required
+installation. Query capabilities for optional device features. Qualify
+the Wasm artifact against its own loader, entry points and imports.
+
 ## Invariant
 
 Third-party applications consume Nucleus as a published SwiftPM package and

@@ -6,7 +6,7 @@ Status: active.
 
 Android uses the shared retained render core and Vulkan execution path.
 The host owns lifecycle, input, `ANativeWindow` and Choreographer.
-The [Android integration](../../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence)
+The [Android integration](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
 supplies surface requirements and handles replacement. The Vulkan
 backend owns reusable swapchain operations and synchronization.
 The [native execution plan](../../graphics/native-render-execution-plan.md)

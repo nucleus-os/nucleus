@@ -6,7 +6,7 @@ and real-time graphics. Read the owning document before changing an area.
 [Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) and
 [Collider architecture](docs/collider/collider-architecture.md) describe current
 behavior. For module, platform, dependency or public API changes also read
-the [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
+the [system qualification](docs/architecture/system-architecture-qualification.md#baseline-review)
 and [framework dependency rules](docs/collider/collider-architecture.md#frameworks). For changes
 to build inputs, recipes, module boundaries or CI scheduling, read the
 [Collider build qualification](docs/collider/collider-build-qualification.md).

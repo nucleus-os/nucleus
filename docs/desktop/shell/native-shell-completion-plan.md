@@ -9,7 +9,7 @@ assigns the workstream phases to each milestone.
 ## Invariant
 
 Use the shared host assembly and typed service projections established in
-[system architecture](../../architecture/nucleus-system-architecture-plan.md) Phase 8. Each
+[session architecture](../../architecture/nucleus-runtime-architecture.md#session-and-configuration). Each
 feature must handle service loss without making views own protocol objects.
 Exercise permission failures and recovery through the product surface.
 

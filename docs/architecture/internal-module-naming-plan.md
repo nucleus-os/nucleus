@@ -1,9 +1,9 @@
 # Internal module naming plan
 
-Status: active. Scheduled immediately after [system architecture](nucleus-system-architecture-plan.md#phase-11--establish-the-external-contract)
-Phase 11 and [frameworks](../frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy)
-Phase 6. Phase 1 starts with their accepted evidence. Finish before
-frameworks Phase 7 assembles the published SDK.
+Status: active. Phase 1 is in progress against the
+[accepted external contract](system-architecture-qualification.md#baseline-review)
+and [frameworks Phase 6](../frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy).
+Finish before frameworks Phase 7 assembles the published SDK.
 
 ## Invariant
 

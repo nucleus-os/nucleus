@@ -1,7 +1,6 @@
 # Visual primitives and materials
 
-Status: active. [System architecture](../architecture/nucleus-system-architecture-plan.md)
-Phases 4 and 5 established paint production and fills owned by controls.
+Status: active. [Rendering and presentation](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation) established paint production and fills owned by controls.
 Complete Phase 1 with [incremental rendering](incremental-scene-rendering-plan.md)
 Phase 1. Complete Phase 2 after [native execution](native-render-execution-plan.md)
 Phase 2. Complete Phase 3 after incremental Phase 4 and before native

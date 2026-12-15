@@ -7,7 +7,7 @@ and the [hosted CI plan](../../collider/hosted-ci-plan.md) are complete.
 
 A Nucleus application builds for Windows 11 on x86_64 from the same `App`,
 `Scene`, and view source that runs on Linux, Android, and macOS. It renders
-through the [shared Vulkan backend](../../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence),
+through the [shared Vulkan backend](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence),
 presents through a Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.

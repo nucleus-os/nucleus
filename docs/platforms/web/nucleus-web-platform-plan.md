@@ -1,6 +1,6 @@
 # Nucleus Web platform plan
 
-Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
+Status: active. Phase 1 passed with [Foundation qualification](../../architecture/system-architecture-qualification.md#wasm-portability).
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
 Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.

@@ -65,8 +65,7 @@ The [catalog test](../../collider/internal/catalog/independence_test.go)
 follows consumed outputs with stable interfaces for implementation edits.
 The [system qualification](../architecture/system-architecture-qualification.md#real-client-and-control-edits)
 compares real keys, compiler actions and executed consumers. Preserve
-each row from its owning [system phase](../architecture/nucleus-system-architecture-plan.md)
-onward. Until then use the measured reach as an upper bound.
+each row against the [qualified graph](../architecture/system-architecture-qualification.md#reproduce-the-graph).
 Android stages only the Vulkan sources selected for that target.
 
 | Edit | Must rebuild and revalidate | Must remain reusable | System phase |

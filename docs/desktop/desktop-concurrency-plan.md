@@ -1,6 +1,6 @@
 # Desktop concurrency and scheduling
 
-Status: active. Start after [system architecture](../architecture/nucleus-system-architecture-plan.md) Phase 10.
+Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with client isolation and rendering. Complete
 [desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3

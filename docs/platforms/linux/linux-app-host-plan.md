@@ -4,8 +4,7 @@ Status: active. Phases 1 and 2 are complete. Resume at Phase 3 in the [desktop e
 
 ## Invariant
 
-Build on the [platform migration](../../architecture/nucleus-system-architecture-plan.md)
-from Phases 5 and 6. Keep window operations independent of Wayland dispatch.
+Build on the [host boundaries](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence). Keep window operations independent of Wayland dispatch.
 Test each new capability in both the application and embedded host paths
 where supported. Document any public Linux-specific types in the SDK audit.
 
