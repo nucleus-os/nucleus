@@ -1,0 +1,529 @@
+# Source ownership and repository layout
+
+Status: active. Phase 1 is next in the [execution order](../README.md#source-ownership-and-repository-layout).
+
+## Invariant
+
+A source directory identifies the owner of a change. Collider declares
+what each module can depend on and where each product can use it.
+Moving a file preserves those permissions, the products that ship it,
+the terms under which it ships and the work its consumers perform.
+
+Finish the [runtime ownership split](nucleus-runtime-architecture.md#platform-and-backend-independence).
+Retire `core/` and the old package wrappers. Keep every module name,
+Swift package identity, import, re-export, executable name, installed
+path, process boundary and wire contract. Preserve the supported external
+API and ABI. Keep backend selection at assembly and preserve the
+[desktop experience](../strategy/nucleus-desktop-vision.md) across
+input, presentation, session startup, locking and recovery.
+
+Each phase depends on the previous gate. Move a module directly to its
+final location, with all its references and checks. Keep the current
+[owner map](nucleus-runtime-architecture.md#package-graph) accurate at
+every step. Introduce no forwarding modules, alternative lookup paths,
+symlinks, new frameworks or runtime switches. Leave API redesign, product
+renaming, new targets and changes to scheduling or publication policy to
+their owning plans.
+
+## Destination
+
+```text
+frameworks/       foundation/ graphics/ animation/ composition/ input/
+                  typography/ windowing/ presentation/ rendering/ ui/
+                  application/ gpu/
+backends/         skia/ metal/ vulkan/
+platforms/        linux/ macos/ android/ web/
+bindings/         wayland/ vulkan/ tracy/ cef/
+desktop/          compositor/ shell/ session/ config/ control/ ipc/ shared/
+sdk/              Sources/ Tests/ package/
+integration-tests/
+third-party/      skia/ tracy/ swift-java/ swift-java-jni-core/ notices/
+collider/         cmd/ internal/ toolchain/
+tools/
+docs/
+```
+
+Use `<owner>/Sources/<Module>`, `Tests/<Module>`, `Benchmarks/<Module>`
+and `SanitizerHarnesses/<Module>`. Use `Tests/Support/<Module>` for
+test libraries and `Tests/Fixtures/<Module>` for programs a test starts.
+Keep each module's internal directories, public headers, module map,
+resources and shader inputs with their owner. Keep deployment files,
+upstream trees, generators and native project layouts in the form their
+consumer requires. Create directories only for actual contents.
+
+Use a subgroup for a subsystem with a distinct responsibility, such as
+the shared Wayland client. Remove a directory that only supplied a former
+package root. Preserve the internal layout of bindings, Web assets,
+external consumers, tools and documentation. Update references in all of
+them. Keep the source layout separate from generated package and install
+trees.
+
+The tables below use owner directories. Append the category and exact
+module name above unless a row supplies a complete path. A group move
+preserves every relative path except the listed exceptions. The
+[declarations](../../collider/internal/modules/nucleus.go) identify the
+current roots, including names that differ from their directory.
+
+At `d37442af` the mapping moves 156 of the 244 first-party module
+roots. Count each declared module once, including validation modules.
+The four external checkouts, packaging inputs and toolchain definitions
+are separate from this count.
+
+| Phase | Module roots moving | Independent check |
+| --- | ---: | --- |
+| 4 | 6 | The SDK still exports the same five products across both native roles |
+| 5 | 31 | Headless Foundation builds without graphics or a host |
+| 6 | 20 | GPU and drawing consumers remain independent |
+| 7 | 81 | Each runtime prefix retains its own files and licenses |
+| 8 | 18 | Native host edits preserve independent Android bindings |
+
+## Evidence for every phase
+
+Compare each change with its immediate predecessor and the Phase 1
+baseline. Isolate unrelated changes by repeating the comparison against
+the same inputs. Record the achieved state and brief gate evidence in
+the phase, including unresolved discrepancies. Recheck all remaining
+destinations and prerequisites before continuing.
+
+1. **Graph.** Compare the [architecture report](system-architecture-qualification.md#reproduce-the-graph)
+   and `collider graph` reports by target, root and module. Apply only the
+   approved path mapping to the comparison. Preserve names, kinds,
+   domains, supported destinations, public and client status, product
+   roots, conditioned direct edges and their use, compile, link and
+   runtime sets, helpers, shared units and validation roots. Compare
+   reached sets even when a different shortest path explains the same
+   edge. Check actual compiler imports, native header reads, generators,
+   source membership, exclusions, flags, resources and package pins.
+2. **Build.** Write down expected misses, reusable tasks and test lanes
+   before running them. Follow the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix).
+   Save `collider plan --json` for the selection, then the matching build
+   or test results with `--results`. Compare resolved keys and consumed
+   output slots with `collider explain --from … --to …` and execution
+   records with `collider report`. Distinguish executed, fetched and
+   reused work. Repeat the unchanged selection to verify reuse. Explain
+   missing work as carefully as unexpected work.
+3. **Consumers.** Run the affected owner tests and cross-product lanes.
+   For SDK changes compare both roles' `sdk.surface` reports against
+   the original compressed API and ABI descriptors, run `sdk.consumer`
+   and `sdk.release-check`, and inspect the staged source manifest and
+   binary slice. Follow the [baseline review](system-architecture-qualification.md#baseline-review).
+   Repeat the [published consumer checks](../frameworks/nucleus-frameworks-plan.md)
+   when the SDK is published.
+   Keep the baselines byte-identical. Check runtime loads and installed
+   files for affected programs separately from declared reach.
+4. **References.** Update declarations, recipes, fixtures, generators,
+   editor targets, CI selection, setup, hygiene, notices, package skills,
+   agent guidance and documentation alongside each move. Inspect relative
+   includes, computed paths, globs, path depth assumptions, resource
+   lookups and working directories. Check links and headings with
+   `tools/check-hygiene.sh docs` and terms with
+   `tools/check-hygiene.sh licenses`. Run `collider --go-tool test ./...`
+   from `collider/` for Collider changes. Verify the affected
+   [hosted roles](../collider/ci-architecture.md#build-roles) and the
+   [diagnostic records](../collider/ci-diagnostic-artifacts-contract.md).
+
+Source paths participate in keys. A moved source can change its
+framework compile, objects, library, links, archives and test lanes.
+Framework clients consume interfaces or contracts. Program and test
+objects consume binary modules. Compare the actual bytes each client
+reads before predicting reuse. A recipe edit can change every task
+using that Go package or importing it. Account for those changes
+separately from source moves. Preserve independent package downloads,
+toolchains, backend configurations and unrelated roles whenever their
+inputs stay fixed. Never clear caches to conceal an invalidation error.
+
+## Phase 1 — Establish the ownership and build baseline
+
+Inventory every tracked source, test, fixture, generated root, native
+input, deployment file, notice and local configuration under the roots
+being retired. Join the inventory to resolved Collider inputs. Classify
+files outside the module graph by their actual reader. Account for
+overlapping source roots, excluded files and build-time uses. Check
+destination collisions on case-insensitive filesystems. Record any new
+modules since this inventory directly in their owning phase.
+
+Use the [catalog test](../../collider/internal/catalog/architecture_test.go)
+to capture release and debug declarations, paths, generators, tasks and
+modeled reads. Retain the role definitions, toolchain identities and
+resolved run records separately. Include sanitizer selections, SDK
+delivery, Android staging and the independent Wasm and browser controls.
+The report is measurement output. Keep it outside the build inputs.
+
+These are the shipping closure sizes, including each root, observed at
+`d37442af` with `collider graph MODULE --platform TARGET --json`.
+Refresh them at entry. Use the complete reports to detect substitutions
+that leave the counts unchanged.
+
+| Root | Linux | macOS | Android |
+| --- | ---: | ---: | ---: |
+| Nucleus | 66 | 35 | — |
+| NucleusFoundation | 4 | 4 | — |
+| NucleusGPU | 6 | 7 | — |
+| NucleusDesktop | 67 | — | — |
+| NucleusSessionProtocol | 5 | — | — |
+| NucleusCompositor | 76 | — | — |
+| NucleusShell | 85 | — | — |
+| NucleusShellPamHelper | 3 | — | — |
+| SessionCommand | 32 | — | — |
+| GPUPerformanceService | 3 | — | — |
+| WaylandShmWorker | 2 | — | — |
+| AndroidDeployment | — | — | 29 |
+
+Capture the five supported products' external imports and re-exports,
+the two Linux development prefixes, product license closures and
+negative controls. Record the independent checks for Foundation, GPU,
+application hosts, session and compositor from the
+[system qualification](system-architecture-qualification.md). Check
+the exercised inputs of other active worktrees, checkout mirrors and
+downstream SDK consumers before retiring paths they use.
+
+**Gate.** Every file has a destination, a retained owner or evidence to
+review for deletion. Every shipping and validation root has a comparison
+point. Record existing failures separately, including the obsolete
+`SecureMemoryC` header path in the Windows graphics fixture. No source
+or build input has moved.
+
+## Phase 2 — Make dependency policy independent of location
+
+Declare the dependency domain alongside each first-party module in
+[Collider](../../collider/internal/modules/). Use a closed set of domains
+and reject a missing or unknown owner. Keep package provenance and
+validation status explicit for imported packages, clients, fixtures,
+benchmarks, test support, smoke programs and harnesses. Preserve the
+current effective domain of each module, including the Foundation and GPU
+facades. Keep the narrow private naming rule for `NucleusSynchronization`
+independent of its current filename.
+
+Replace domain inference and the target exceptions in
+[policy.go](../../collider/internal/modules/policy.go) with declared
+restrictions. Separate production target eligibility from root selection
+and per-edge platform conditions. Preserve the default desktop test and
+executable roots and the Android deployment root. A library reached only
+by validation can have wider test coverage than its shipping products.
+In particular, keep macOS `UITests → NucleusDmaBuf` and Linux
+`AndroidHostLifecycleTests → AndroidHostLifecycle`. Retain the effective
+support of shared values such as `ThemeAssetIO` and
+`NucleusWindowClientContracts` across relocation.
+
+Keep [dependency enforcement](../collider/collider-architecture.md#frameworks)
+on the complete graph before selecting tasks. Preserve direct grants,
+native restrictions, link-only edges, header dependencies, shared units,
+helper reach and production closure checks. Exercise failures with
+synthetic graphs and real owners. Cover Foundation reaching drawing,
+policy reaching a display adapter, a service client reaching its server,
+shell views reaching D-Bus, validation entering production, a foreign
+host through assembly and a compositor acquiring client dispatch through
+a link-only edge. Changing an owner's path alone must leave these
+decisions intact.
+
+Inventory paths embedded in recipes. Pass resolved owner paths and
+selected files from catalog assembly where Collider already knows the
+module. Keep recipes independent of the declaration package and key
+only inputs the task consumes. Preserve explicit selection of individual
+translation units, generated headers and role-specific files. Check
+the [Skia SDK bundle](../../collider/internal/skiasdk/task.go), Web
+rasterizer and text adaptation, Android generator, release packaging
+and source indexing. Repair the Windows fixture's stale header reference
+against the current typography owner. Keep external fixtures usable
+without broadening their build inputs.
+
+**Gate.** Compare the old and new effective policies for every module
+and target, including otherwise unreachable declarations. Remove the
+old inference in this phase. All invalid graphs still fail for the
+expected reason. A declaration-only policy edit leaves unrelated
+recipe keys stable. Document and verify any one-time rebuild from
+changes to shared recipe packages. The source tree remains in place.
+
+## Phase 3 — Remove residue and consolidate third-party inputs
+
+First prove which remnants have no consumer. Check catalog inputs,
+native symbols, editor discovery, standalone experiments and setup
+scripts for `core/CMakePresets.json`, `core/rust-toolchain.toml`,
+`core/rustfmt.toml`, `core/foundation/log_prefix.{h,cpp}` and
+`core/render-cxx/tests/skia_runtime_effect_bridge.cpp`. Delete unused
+files and retire the obsolete `core/README.md` after transferring
+current guidance. Preserve `core/.clang-format` until Phase 6.
+Leave untracked directories and local work alone.
+
+Isolate dependency relocation from that cleanup. Move
+`core/third-party/skia` to `third-party/skia` and
+`swift-tracy/third-party/tracy` to `third-party/tracy`. Preserve
+upstreams, pinned commits and terms. Leave both Swift Java checkouts in
+place. Update submodule registration, the third-party inventory, setup,
+host acquisition, CI checkout lists, Tracy receiver tools, bridge
+header search, staged SDK headers and all mirror input lists together.
+
+Skia uses the pinned commit and its selected DEPS exports. Keep builds
+independent of an initialized local Skia checkout. Tracy needs actual
+checkout bytes. Exercise a clean checkout, an existing initialized
+checkout, a linked worktree and a synchronized mirror. Preserve local
+submodule work and shared registration. Keep acquisition on the host
+and verify the build still runs offline.
+
+**Gate.** Verify identical pins, notice inventory, Tracy header contents
+and selected Skia inputs for Linux Vulkan, Android Vulkan and macOS
+Metal. Run setup and license controls, Tracy tests, the affected Skia
+and SDK builds and Android bindings checks. Reconcile recipe changes
+against the original configuration independence checks. The removed
+residue has no remaining reader.
+
+## Phase 4 — Gather SDK assembly and toolchain inputs
+
+| Current owner | Destination | Contents |
+| --- | --- | --- |
+| `core/swift` | `sdk` | `Nucleus`, `ApplicationUmbrellaTests` |
+| `foundation` | `sdk` | `NucleusFoundation` |
+| `products` | `sdk` | `NucleusGPU` |
+| `desktop` | `sdk` | `NucleusDesktop`, `DesktopTests` |
+| `sdk-package/` | `sdk/package/` | README, plugin metadata, published skill and ABI directory |
+| `swift-sdk/` | `collider/toolchain/` | README, `toolchain-inputs.json` and `pkgconfig/` |
+
+The [product list](../../collider/internal/modules/modules.go) remains
+authoritative. `NucleusSessionProtocol` implements session transport.
+It stays with its implementation and moves in Phase 7. Keep its public
+consumer working throughout. Keep SDK source staging restricted to the
+selected closure and the contents of `sdk/package/`. Preserve the
+generated manifest, `Sources/<Module>` destinations and platform-specific
+baseline selection. Prevent checkout-only tests, metadata from other
+owners and duplicate facade sources entering the package.
+
+Verify the toolchain move separately. Update role validation, setup,
+Linux toolchain installation and workflow cache inputs, pkg-config
+resolution and sandbox paths, Android and Wasm provisioning and the
+[check selection trial](../collider/ci-architecture.md#check-selection-trial).
+Keep role declarations, release pins, digests and tool versions fixed.
+
+**Gate.** Verify both native SDK surfaces, the staged desktop and GPU
+consumers, headless Foundation and external source contracts, release
+checks, documentation inputs and published package layout. Exercise
+installation and package resolution with the relocated pins. A Linux
+baseline edit must still leave the macOS slice reusable and vice versa.
+Check Linux native libraries, Android and Wasm against the same pinned
+toolchains. Retire `products/`, `sdk-package/` and `swift-sdk/`.
+
+## Phase 5 — Gather portable frameworks
+
+Move the remaining `foundation/` modules and the following parts of
+`core/swift/`. Keep the distinction between primitive physical input
+and application events. Preserve existing graphics, animation, input,
+typography, windowing, presentation and GPU ownership. Keep
+`DmaBufLayout` a Linux-restricted rendering value. Target restrictions
+still apply to values that have no native imports.
+
+| Destination | Sources | Tests and support |
+| --- | --- | --- |
+| `frameworks/foundation` | `NucleusGeometry`, `NucleusInput`, `TimeConversion`, `ResourceOwnership`, `NucleusSynchronization`, `NucleusDiagnostics` | `DiagnosticsTests`, `ResourceOwnershipTests`, `TypesTests` |
+| `frameworks/composition` | `Layers` beside `NucleusComposition` | Keep existing suites with their consumers |
+| `frameworks/rendering` | `RenderModel`, `RenderHost`, `AppHostBundle` beside `FramePlanning` and `NucleusRendering` | `RenderModelTests`, `RenderHostTests`, `RuntimeGraphTests` |
+| `frameworks/presentation` | Keep `NucleusPresentation` | `PresentationBackendContractTestSupport` |
+| `frameworks/ui` | `NucleusUI`, `UIEmbedder` | `UITests`, `UIEmbedderTests`, `RetainedSceneTestSupport`, `HostProjectionTestSupport`, `ResourceTestSupport`, `UITestSupport` |
+| `frameworks/application` | `NucleusApp` | `AppTests` |
+
+Preserve the model path
+`NucleusCompositor → RenderServerRuntime → AppHostBundle → Layers`
+without acquiring UI, the application umbrella or Wayland client
+dispatch. Keep scene preparation and transaction lowering independent
+of the backend. Tests can exercise more than one owner. Keep their
+imports out of the production graph.
+
+Move `BenchmarkMetricsC`, `BenchmarkSupport` and `HeadlessBenchmarks`
+to `integration-tests/rendering/Benchmarks/` and
+`BenchmarkSupportTests` to `integration-tests/rendering/Tests/`.
+Preserve the support library's use by Linux and Wayland benchmarks,
+the current benchmark selectors and the measurement workload. Keep
+shared validation code out of exported framework targets.
+
+**Gate.** Verify the four-module Foundation closure on both native
+targets, the external headless client and the
+[Wasm comparisons](system-architecture-qualification.md#wasm-portability).
+Run types, diagnostics, resource ownership, frame planning, model, host,
+runtime graph, UI, embedder, application and benchmark support tests.
+Build the benchmark programs. Check the portable paint and frame
+comparisons and the returning browser application. Verify that a
+rendering-only change leaves the headless Foundation client reusable.
+Retire the old `foundation/` root.
+
+## Phase 6 — Finish the backend and presentation split
+
+Move the remaining implementation and validation modules out of
+`core/`. Graphite and text shaping share Skia. Device submission lives
+with its graphics API. Native image import and window presentation
+belong to the integration with the host.
+
+| Destination | Sources | Tests, support and harnesses |
+| --- | --- | --- |
+| `backends/skia` | `Renderer`, `BlockingSynchronizationC`, `SkiaGraphiteBridge`, `TextBackendNative`, `TextRenderingBridge`, `TextBackend` | `SkiaGraphiteTests`, `RendererTests`, `EncodedImageTestSupport`, `RendererTestSupport`, `TextRenderingTestSupport`, `CoreThreadSanitizerHarness` |
+| `backends/vulkan` | `RendererVulkan`, `RendererVulkanC` | `RendererVulkanTests` |
+| `backends/metal` | `RendererMetal` beside `GPUMetal` | `RendererMetalTests`, `RendererMetalTestSupport` beside `GPUMetalTests` |
+| `platforms/linux/presentation` | `NucleusDmaBuf` | Preserve existing UI and presenter coverage |
+| `platforms/macos` | `NucleusMetal` beside `MacPresentation` and `MacHost` | Keep `MacHostTests` |
+
+Use `core/swift/Sources/SkiaGraphite/cxx` as the complete source of
+`SkiaGraphiteBridge` and `core/render-cxx/skia` for `TextBackendNative`.
+Preserve the exported include tree, module maps, C++ interoperability,
+Skia defines, link-only imports and single `NucleusSkia` unit shared
+with `TextRenderingBridge`. Keep the blocking primitive in the
+mechanism domain. Keep the GPU product independent of the UI renderer
+and Skia even where both Metal implementations share an owner directory.
+Preserve the Linux-only Vulkan source exclusions on Android.
+
+Carry the C++ formatting settings to the affected native owners without
+changing the rules for unrelated code. Update the Windows experiment's
+module map and instructions, the browser's selected paint and text
+sources and the SDK's bridge header discovery. Check the resulting
+paths in the sandbox and in exported packages. Keep the Windows
+experiment outside routine hosted tasks.
+
+**Gate.** Run the renderer, bridge, text, presentation, Metal and
+Vulkan tests on their supported roles, GPU viewport and headless
+controls and affected sanitizer lanes. Check
+[backend independence](../collider/collider-build-qualification.md#graphics-configuration-changes)
+with isolated Metal, Vulkan and shared bridge edits. Rebuild affected
+Android and browser consumers and verify the
+[browser frame and recovery checks](../platforms/web/browser-graphite-trial.md#web-phase-4-qualification).
+Check that the standalone GPU product still excludes the desktop
+renderer. No tracked source, build input or live reference requires
+`core/`. Regroup the former `core.go` declarations by their final
+owners, including the host declarations that already live under
+`platforms/`. Preserve dependency order and test selection.
+
+## Phase 7 — Gather the desktop without changing product boundaries
+
+Keep [session supervision](../desktop/session/nucleus-session-contract.md),
+[compositor policy](../desktop/compositor/shell-agnostic-compositor-architecture.md)
+and [shell UI](../desktop/shell/shell-architecture.md) separate. Keep
+the Linux app host and its Wayland client usable independently of the
+desktop. Preserve the [licensing boundaries](../distribution/source-and-product-licensing.md)
+and both installed runtime prefixes.
+
+### Shared infrastructure
+
+| Current owner | Destination | Modules |
+| --- | --- | --- |
+| `config/model`, `config`, `config/config-service-core` | `desktop/config` | `NucleusConfig`, `ConfigSyntax`, `ConfigIO`, `ConfigService`, `ConfigModelTests`, `ConfigSyntaxTests`, `ConfigTests`, `ConfigServiceTests` |
+| `ipc/transport` | `desktop/ipc` | `IPCTransportC`, `IPCTransport`, `IPCTransportTests` |
+| `ipc/control-protocol`, `ipc/control-client`, `ipc/control-service-core` | `desktop/control` | `ControlProtocol`, `ControlTransport`, `DesktopControlClient`, `ControlService`, `ControlProtocolTests`, `ControlTransportTests`, `DesktopControlClientTests`, `ControlServiceTests` |
+| `session/protocol` | `desktop/session` | `NucleusSessionMessages`, `NucleusSessionProtocol`, `SessionProtocolTests` |
+| `platforms/linux/session` | `desktop/session` | `SessionSupervision`, `SessionCommand`, `SessionFixture`, `LinuxSessionTests` |
+| `platforms/linux` | `desktop/shared` | `ThemeAssetIO`, `ThemeAssetIOTests` |
+
+Keep common transport independent of control and session policy. The
+public session closure remains `NucleusSessionProtocol`,
+`NucleusSessionMessages`, `NucleusConfig`, `IPCTransport` and
+`IPCTransportC`. Keep service implementations, private control
+messages and both GPL products outside that closure. Limit
+`desktop/shared/` to common desktop functionality with concrete users
+in separate products. The compositor cursor loader and shell icon
+resolver share bounded theme file work.
+
+Move the four inputs from `compositor/packages/session/` to
+`desktop/session/packaging/` under their existing terms. Preserve
+the [runtime selection](../../collider/internal/devruntime/runtime.go).
+The Wayland desktop entry, GPU performance socket and service template
+belong to the session prefix. The PAM template belongs to the shell
+prefix. Keep installed paths, substitutions, helper names and file
+modes fixed. Preserve the installed `nucleus` command and its subcommands.
+
+### GPL products
+
+Move each product with its license, notice and README. Update the
+[SDK closure check](../../collider/internal/notices/sdk.go), root and
+product notice scopes, inventory, packaging and negative tests in the
+same change as each protected root. Give both product roots explicit
+coverage. Reject any SDK reach into either implementation, including
+transitive, native, shared-unit, link-only and executable dependencies.
+Preserve the separate terms of packaging and reusable code.
+
+| Current owner | Destination | Contents |
+| --- | --- | --- |
+| `compositor/compositor` | `desktop/compositor` | `NucleusCompositor` |
+| `compositor/compositor-core` | `desktop/compositor` | All sources, tests, support, benchmarks and sanitizer harnesses below |
+| `compositor/tools` | `desktop/compositor/tools` | Framebuffer effects verification under its existing terms |
+| `shell` | `desktop/shell` | `NucleusShell`, `NucleusShellPamHelper`, `ShellPamC`, `ShellThreadSanitizerHarness` |
+| `shell/auth-wire` | `desktop/shell` | `ShellAuthWire`, `ShellAuthWireTests` |
+| `shell/shell-kit` | `desktop/shell` | `ShellProduct`, `ShellProcessC`, `ShellAuth`, `ShellServices`, `ShellRuntime`, `ShellProductTests`, `ShellAuthTests`, `ShellServicesTests`, `ShellPamAttemptFixture`, `WindowClientRuntimeTests` |
+
+The compositor group contains these modules.
+
+| Responsibility | Modules |
+| --- | --- |
+| Model and policy | `CompositorServerTypes`, `CompositorServer`, `CompositorWindowManager`, `CompositorWindowScene`, `CompositorPolicy` |
+| Input and protocols | `CompositorInputC`, `CompositorInput`, `CompositorXcbC`, `CompositorXwayland`, `CompositorWaylandRuntime` |
+| Display and rendering | `CompositorDisplayPlanning`, `CompositorDrmC`, `CompositorLcmsC`, `CompositorColorProfile`, `CompositorRendererLinux`, `CompositorRenderSession`, `CompositorRenderRuntime` |
+| Runtime | `CompositorSignalC`, `RenderServerRuntime` |
+| Tests | `CompositorServerTests`, `CompositorWindowManagerTests`, `CompositorWindowSceneTests`, `CompositorPolicyTests`, `CompositorInputTests`, `CompositorXwaylandTests`, `CompositorWaylandRuntimeTests`, `CompositorColorProfileTests`, `CompositorRendererLinuxTests`, `CompositorRenderSessionTests`, `CompositorRenderRuntimeTests`, `RenderServerRuntimeTests` |
+| Support and workloads | `WaylandWireTestC`, `WaylandTestSupport`, `RenderServerTestSupport`, `WaylandBenchmarks`, `RenderServerThreadSanitizerHarness` |
+
+Root `RenderServerTestSupport` directly at its own
+`Tests/Support/RenderServerTestSupport/` directory. Remove the parent
+test root selection and sibling exclusions after verifying identical
+source membership. Move `WaylandWireTestC` to `Tests/Support/`.
+Keep `WindowClientRuntimeTests` under the shell notice, retaining its
+GPL terms and the Apache ownership of the tested client. Leave the
+independent integration fixtures in `integration-tests/`.
+
+**Gate.** Run config, transport, control, session, theme, shell,
+compositor and Wayland suites and affected sanitizer and session lanes.
+Check startup, readiness, replacement, lock authentication, control,
+shutdown, frame presentation and client independence through the
+existing [session tests](../collider/ci-architecture.md#session-testing).
+Verify the SDK rejection controls for compositor policy, shell UI,
+PAM helper and server-only protocols. Inspect both prefixes and the
+Linux SDK archive. Repeat the
+[independence fixtures](../../collider/internal/catalog/independence_test.go)
+for PAM versus desktop entry, shell versus supervisor and transport
+versus messages. Retire the old compositor, shell, session, config and
+IPC roots.
+
+## Phase 8 — Normalize platform owners and close the migration
+
+| Current owner | Destination | Modules |
+| --- | --- | --- |
+| `platforms/linux` | `platforms/linux/system` | `LinuxPrimitivesC`, `LinuxPrimitives`, `LinuxReactorC`, `LinuxReactor`, `LinuxDBusC`, `LinuxDBus`, `LinuxSessionC`, `DrmC`, `Drm`, `LinuxPrimitivesTests`, `LinuxReactorTests`, `LinuxDBusTests`, `LinuxThreadSanitizerHarness` |
+| `platforms/android/c` | `platforms/android/Sources/AndroidC` | C sources, module map and headers |
+| `platforms/android/swift-core` | `platforms/android/Sources/AndroidCore` | Android host |
+| `platforms/android/swift-presentation` | `platforms/android/Sources/AndroidPresentation` | Native window and Vulkan integration |
+| `platforms/android/swift-jni` | `platforms/android/Sources/AndroidJNI` | JNI sources and `swift-java.config` |
+| `platforms/android/swift-deployment` | `platforms/android/Sources/AndroidDeployment` | Deployment entry point |
+
+Keep `platforms/linux/window-client/` intact, including its public
+contracts, Wayland roles, input, pasteboard, process support, renderer,
+host and tests. Leave accessibility and environment projection with
+their tests and benchmarks in `platforms/linux/desktop/`. They adapt
+Linux services for applications. Keep the GPU performance service and
+its native adapter in `platforms/linux/gpu-performance/`. Preserve the
+macOS host, Android lifecycle module and tests, Gradle project, Android
+resolution file and browser host at their existing paths.
+
+Preserve `AndroidC`'s public header root. Select the JNI configuration
+for generation and exclude it from destination compilation. Compare
+SwiftJava inputs, generated sources, staged SwiftPM targets, native
+libraries, JNI exports and Gradle assets. Keep bindings reusable across
+unrelated presentation and host edits.
+
+Finish the layout check at catalog construction. Detect mismatched
+owner and category, overlapping module inputs, unowned first-party
+sources, case collisions and missing generated or native inputs.
+Respect declared selections and external package roots. Exercise the
+diagnostics with invalid ownership and source selection fixtures. A
+directory can constrain placement without granting dependency access.
+Keep one set of live declarations. Remove migration-only comparisons
+and obsolete path lists.
+
+**Gate.** Verify Linux system, client, host and integration tests,
+Android lifecycle tests, `android.bindings`, `android.host` and
+`android.project`. Repeat the [Android checks](../platforms/android/android-swift-java-qualification.md)
+for the affected path. Check SourceKit-LSP target discovery, source
+arguments, indexing and cross-module navigation from the new paths.
+Compare the full graph, both native SDKs, installed runtimes, role
+plans, resolved keys and run records with Phase 1. Recheck all active
+and deferred plans, including references from the Windows experiments.
+Require a clean reference audit, passing hygiene and no unexplained
+change in products, validation coverage or reuse.
+
+Transfer the final owner map to the runtime architecture and repository
+guide. Record the declaration and layout rules in the Collider
+architecture, license coverage in the licensing contract and repeatable
+checks and outstanding hardware evidence in the owning qualification
+documents. Reconcile the [documentation index](../README.md), update
+all links to the durable owners and retire this plan.
