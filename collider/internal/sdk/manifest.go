@@ -88,10 +88,10 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		excludes = append(excludes, "tracy-public")
 	}
 	if len(excludes) > 0 {
-		args = append(args, "exclude: ["+quotedList(excludes)+"]")
+		args = append(args, "exclude: ["+QuotedList(excludes)+"]")
 	}
 	if len(module.Sources) > 0 {
-		args = append(args, "sources: ["+quotedList(module.Sources)+"]")
+		args = append(args, "sources: ["+QuotedList(module.Sources)+"]")
 	}
 	if module.PublicHeaders != "" {
 		args = append(args, "publicHeadersPath: "+strconv.Quote(module.PublicHeaders))
@@ -154,7 +154,7 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		}
 	}
 	if len(unsafe) > 0 {
-		linker = append(linker, ".unsafeFlags(["+quotedList(unsafe)+"])")
+		linker = append(linker, ".unsafeFlags(["+QuotedList(unsafe)+"])")
 	}
 	for _, group := range []struct {
 		argument string
@@ -192,7 +192,7 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 		}
 	}
 	return fmt.Sprintf("// swift-tools-version: 6.4\nimport PackageDescription\n\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
-		product, product, quotedList(roots), strings.Join(targets, ",\n        ")), nil
+		product, product, QuotedList(roots), strings.Join(targets, ",\n        ")), nil
 }
 
 func values(settings []framework.Setting, platform framework.Platform) []string {
@@ -213,7 +213,8 @@ func renderDefine(define string) string {
 	return ".define(" + strconv.Quote(name) + ")"
 }
 
-func quotedList(values []string) string {
+// QuotedList renders Swift string literals in manifest order.
+func QuotedList(values []string) string {
 	quoted := make([]string, len(values))
 	for i, value := range values {
 		quoted[i] = strconv.Quote(value)

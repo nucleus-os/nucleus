@@ -27,6 +27,7 @@ type member struct {
 // run reads of the declarations.
 type linkage struct {
 	variant
+	LibraryLayout
 	Unit    string   `json:"unit"`
 	Members []member `json:"members"`
 	// Swift links with the Swift driver, which adds the Swift runtime.
@@ -47,6 +48,9 @@ func (build Build) linkage(unit string) linkage {
 	l := linkage{
 		variant: build.variant(), Unit: unit, Sanitizer: build.Configuration.Sanitizer,
 		Swift: build.Graph.Module(names[0]).Kind == Library,
+	}
+	if layout := build.Configuration.Layout; layout != nil {
+		l.LibraryLayout = layout(unit)
 	}
 	var dependencies []string
 	for _, name := range names {
@@ -179,7 +183,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 			}
 		}
 	}
-	linked, err := linkFlags(ctx, env, chain, l.variant, l.Units, l.System, own)
+	linked, err := linkFlags(ctx, env, chain, l.variant, l.Runpath, l.Units, l.System, own)
 	if err != nil {
 		return nil, err
 	}
@@ -206,9 +210,9 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	}
 	args = append(args, "-o", filepath.Join(lib, file))
 	if chain.platform == MacOS {
-		install := "@rpath/" + file
-		if l.Configuration == Shipping.Name {
-			install = "@rpath/" + l.Unit + ".framework/" + l.Unit
+		install := l.InstallName
+		if install == "" {
+			install = "@rpath/" + file
 		}
 		args = append(args, "-Xlinker", "-install_name", "-Xlinker", install)
 	} else {
@@ -227,11 +231,11 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	}}); err != nil {
 		return nil, err
 	}
-	if l.Configuration == Shipping.Name {
+	if l.Symbols != "" {
 		// dsymutil must run before the extracted object files disappear.
 		if err := env.Execute(ctx, []task.Action{{
 			Name: name + ".symbols", Class: task.Link,
-			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join(lib, file), "-o", filepath.Join(tree, l.Unit+".framework.dSYM")}, Dir: env.Workspace, Env: chain.variables},
+			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join(lib, file), "-o", filepath.Join(tree, l.Symbols)}, Dir: env.Workspace, Env: chain.variables},
 		}}); err != nil {
 			return nil, err
 		}
@@ -265,14 +269,14 @@ func sanitizerLink(sanitizer, owner string, swift bool) []string {
 // relative to the linked file: beside it once installed, and from its
 // content-addressed tree while the products run where Collider extracts
 // them, every tree under one directory named by its digest.
-func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, units, system, own []string) ([]string, error) {
+func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, runpath string, units, system, own []string) ([]string, error) {
 	origin := "$ORIGIN"
 	if chain.platform == MacOS {
 		origin = "@loader_path"
 	}
 	flags := []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
-	if v.Configuration == Shipping.Name {
-		flags = []string{"-Xlinker", "-rpath", "-Xlinker", "@loader_path/.."}
+	if runpath != "" {
+		flags = []string{"-Xlinker", "-rpath", "-Xlinker", runpath}
 	}
 	if chain.platform == Linux {
 		// Every library and executable binds its symbols at load and maps
@@ -284,12 +288,12 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 		if err != nil {
 			return nil, err
 		}
-		digest, err := env.Digest(v.linkTask(unit), "tree")
-		if err != nil {
-			return nil, err
-		}
 		flags = append(flags, "-L", filepath.Join(tree, "lib"), "-l"+unit)
-		if v.Configuration != Shipping.Name {
+		if runpath == "" {
+			digest, err := env.Digest(v.linkTask(unit), "tree")
+			if err != nil {
+				return nil, err
+			}
 			flags = append(flags, "-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+short(digest)+"/lib")
 		}
 	}
@@ -410,7 +414,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	if err != nil {
 		return nil, err
 	}
-	linked, err := linkFlags(ctx, env, chain, p.variant, p.Units, p.System, p.Link)
+	linked, err := linkFlags(ctx, env, chain, p.variant, "", p.Units, p.System, p.Link)
 	if err != nil {
 		return nil, err
 	}

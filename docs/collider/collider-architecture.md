@@ -354,8 +354,12 @@ loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
-The macOS shipping configuration enables package optimization for
-first-party Swift. It keys compiles on imported binary modules and links
+The catalog declares macOS shipping flags and resolves each link unit's
+layout. Compile and link keys read these values independently. The
+`internal/applesdk` recipe owns XCFramework packaging. Linux packaging,
+DocC and the shared compiler recipes do not import it.
+Package optimization for first-party Swift keys those compiles on
+imported binary modules. The shipping build links
 framework install names, collecting dSYMs while the objects are available.
 Each SwiftPM product lists its complete link closure. Only public
 frameworks include textual interfaces. The separate source export for

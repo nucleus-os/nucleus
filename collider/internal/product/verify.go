@@ -31,6 +31,7 @@ var (
 type Verifier struct {
 	sigstore *verify.Verifier
 	identity verify.CertificateIdentity
+	download *bundleDownload
 }
 
 func NewVerifier(trustedRootPath string) (*Verifier, error) {
@@ -116,7 +117,7 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 	var rejected []error
 	for _, layer := range manifest.Layers {
 		var proof bundle.Bundle
-		if err := fetchProofJSON(ctx, repository, layer, &proof); err != nil {
+		if err := verifier.download.read(ctx, repository, layer, &proof); err != nil {
 			rejected = append(rejected, err)
 			continue
 		}
@@ -145,11 +146,15 @@ func (verifier *Verifier) accepts(proof verify.SignedEntity, digest []byte) erro
 	return nil
 }
 
-func fetchProofJSON(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor, output any) error {
+func proofBytes(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor) ([]byte, error) {
 	if descriptor.Size < 0 || descriptor.Size > maxProofBytes {
-		return fmt.Errorf("proof object %s exceeds size limit", descriptor.Digest)
+		return nil, fmt.Errorf("proof object %s exceeds size limit", descriptor.Digest)
 	}
-	data, err := content.FetchAll(ctx, repository, descriptor)
+	return content.FetchAll(ctx, repository, descriptor)
+}
+
+func fetchProofJSON(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor, output any) error {
+	data, err := proofBytes(ctx, repository, descriptor)
 	if err != nil {
 		return err
 	}

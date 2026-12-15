@@ -53,9 +53,8 @@ func Refresh(ctx context.Context, client *http.Client, run Run) (Run, error) {
 	return run, err
 }
 
-// FinishedPublishers accepts only successful terminal jobs in this exact
-// attempt. A missing job, rerun, truncated page or stale response must
-// never count as returned capacity.
+// FinishedPublishers accepts successful jobs and terminal cancellations
+// that never acquired a runner. Missing runner evidence is ambiguous.
 func FinishedPublishers(ctx context.Context, client *http.Client, run int64, attempt int) (map[string]bool, error) {
 	var reply struct {
 		Total int `json:"total_count"`
@@ -63,7 +62,9 @@ func FinishedPublishers(ctx context.Context, client *http.Client, run int64, att
 			Run                      int64 `json:"run_id"`
 			Attempt                  int   `json:"run_attempt"`
 			Name, Status, Conclusion string
-			Completed                *time.Time `json:"completed_at"`
+			Completed                *time.Time        `json:"completed_at"`
+			Runner                   *int64            `json:"runner_id"`
+			Steps                    []json.RawMessage `json:"steps"`
 		}
 	}
 	address := fmt.Sprintf("%s/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", API, Repository, run, attempt)
@@ -80,7 +81,8 @@ func FinishedPublishers(ctx context.Context, client *http.Client, run int64, att
 			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
 		}
 		// Leave a complete registry window after the job finished.
-		done[job.Name] = job.Status == "completed" && job.Conclusion == "success" && job.Completed != nil && time.Since(*job.Completed) >= time.Minute
+		unassigned := job.Conclusion == "cancelled" && job.Runner != nil && *job.Runner == 0 && job.Steps != nil && len(job.Steps) == 0
+		done[job.Name] = job.Status == "completed" && (job.Conclusion == "success" || unassigned) && job.Completed != nil && time.Since(*job.Completed) >= time.Minute
 	}
 	return done, nil
 }

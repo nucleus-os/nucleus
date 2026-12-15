@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -137,7 +135,7 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 				for _, entry := range entries {
 					filename := entry.Name()
 					asset := filepath.Join(unzip, filename)
-					checksum, err := sha256File(asset)
+					checksum, err := sdk.SHA256File(asset)
 					if err != nil {
 						return nil, err
 					}
@@ -239,19 +237,6 @@ func merge(slice, pkg, bundle string) error {
 		}
 		return os.WriteFile(target, data, info.Mode().Perm())
 	})
-}
-
-func sha256File(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // compress gzips a file with an empty header, so the output depends only on

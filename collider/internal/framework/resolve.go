@@ -19,17 +19,29 @@ type Configuration struct {
 	Name  string
 	Swift []string
 	C     []string
+	// PackageOptimization applies only to first-party Swift libraries.
+	// Cross-module optimizations make imported binary modules inputs.
+	PackageOptimization []string
+	DisableTesting      bool
+	// Layout resolves a unit's installed paths before key derivation.
+	Layout func(unit string) LibraryLayout
 	// Sanitizer is the sanitizer the configuration instruments with.
 	Sanitizer string
 	Group     string
 }
 
-// Shipping builds the macOS SDK without test access. Release serves
-// tests, benchmarks, editors and the development runtime. Debug is
+// LibraryLayout describes a bundled dynamic library. A zero value uses
+// the development library search paths and the default install name.
+type LibraryLayout struct {
+	InstallName string `json:"installName,omitempty"`
+	Runpath     string `json:"runpath,omitempty"`
+	Symbols     string `json:"symbols,omitempty"`
+}
+
+// Release serves tests, benchmarks, editors and the development runtime. Debug is
 // unoptimized and local. Sanitizer workloads require test access.
 var (
 	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
-	Shipping  = Configuration{Name: "shipping", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
 	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")

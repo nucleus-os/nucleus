@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/applecontract"
 	"github.com/nucleus-os/nucleus/collider/internal/applemodule"
+	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
@@ -118,6 +119,10 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 // what that task reads of it, so no recipe holds the declarations and a
 // task's key changes exactly when its own description does.
 func From(graph framework.Graph, test framework.Configuration) []task.Task {
+	return fromConfigurations(graph, test, appleShipping())
+}
+
+func fromConfigurations(graph framework.Graph, test, shipping framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
@@ -239,9 +244,9 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	}
 	if test.Name == framework.Release.Name {
 		applecontract.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
-		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: framework.Shipping, Skia: macOSPrebuilt.Name}
+		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: shipping, Skia: macOSPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
-		tasks = append(tasks, sdk.AppleSlice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
+		tasks = append(tasks, applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
 		for _, slice := range []release.Slice{macOSSlice, linuxSlice} {
 			target := framework.Build{Graph: graph, Role: slice.Owner, Configuration: test}
 			if slice.Owner == role.MacOS {

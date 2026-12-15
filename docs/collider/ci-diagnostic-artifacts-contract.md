@@ -109,6 +109,12 @@ chain of waits and work that decided when the last task settled. Spans a
 killed run never ended are reported as unknown past the trace's last
 event, with the share of the run's span time that is known.
 
+For each finished run with complete spans and at least one action,
+`runs[].afterActions` reports elapsed seconds from the last action's end
+to run completion and the count of publication spans ending in that
+interval. Include publications that began earlier. Other work can also
+occupy this interval. Inspect the critical path to attribute the delay.
+
 Follow the last input to release the consumer. Use `ready` for local
 work when present and settlement for another job's inputs. When a
 prerequisite settles during `commit.wait`, follow that prerequisite

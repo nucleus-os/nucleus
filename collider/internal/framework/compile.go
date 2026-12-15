@@ -57,9 +57,10 @@ type compilation struct {
 	// compiles them.
 	Resources []string `json:"resources,omitempty"`
 	// The configuration's flags.
-	Swift     []string `json:"swift"`
-	C         []string `json:"c"`
-	Sanitizer string   `json:"sanitizer,omitempty"`
+	Swift         []string `json:"swift"`
+	BinaryImports bool     `json:"binaryImports,omitempty"`
+	C             []string `json:"c"`
+	Sanitizer     string   `json:"sanitizer,omitempty"`
 	// Dependencies are the modules on its search paths, lowest first, and
 	// Skia the prebuilt whose headers it reads.
 	Dependencies []dependency `json:"dependencies,omitempty"`
@@ -77,6 +78,15 @@ func (build Build) compilation(module Module) compilation {
 		Public: module.Public, Client: module.Client,
 		Defines: settings(module.Defines, platform), HeaderSearch: module.HeaderSearch,
 		Swift: build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
+	}
+	if c.Kind == Library || c.program() {
+		if !build.Configuration.DisableTesting {
+			c.Swift = append([]string{"-enable-testing"}, c.Swift...)
+		}
+		if c.Kind == Library && c.Package == "" && !c.Client && len(build.Configuration.PackageOptimization) != 0 {
+			c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
+			c.BinaryImports = true
+		}
 	}
 	if c.Kind == TestSuite {
 		// Optimize the libraries under test. Keep the harness cheap to
@@ -171,7 +181,7 @@ func (c compilation) loaded() map[string]string {
 func (c compilation) keyed() map[string]string {
 	// Shipping code can inline and use layouts across modules inside
 	// Nucleus. Only the loaded modules capture these changes.
-	if c.program() || c.Configuration == Shipping.Name {
+	if c.program() || c.BinaryImports {
 		return c.loaded()
 	}
 	slots := map[string]string{}
@@ -353,11 +363,6 @@ func (c compilation) swiftFlags(workspace string) []string {
 		"-debug-prefix-map", workspace + "=.",
 		"-Xfrontend", "-disable-incremental-llvm-codegen",
 		"-Xfrontend", "-no-clang-module-breadcrumbs"}
-	if c.Configuration != Shipping.Name {
-		flags = append(flags, "-enable-testing")
-	} else if c.Package == "" && !c.Client {
-		flags = append(flags, "-allow-non-resilient-access", "-package-cmo")
-	}
 	flags = append(flags, c.Swift...)
 	// UBSan instruments C and C++; Swift checks its own undefined behavior
 	// at run time, and swiftc on Linux rejects -sanitize=undefined.

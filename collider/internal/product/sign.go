@@ -145,7 +145,7 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	if err := proof.attach(ctx, repository, subject, signer.propagation, signer.poll); err != nil {
 		return err
 	}
-	return signer.visible(ctx, repository, name, subject)
+	return signer.visible(ctx, repository, name, subject, proof.download)
 }
 
 func (signer *Signer) sign(ctx context.Context, repository *remote.Repository, subjects []proofSubject) (stagedProof, error) {
@@ -219,9 +219,11 @@ func waitForProof(ctx context.Context, limit, poll time.Duration, resolve func()
 	return waitVisible(ctx, limit, poll, resolve, ErrMissing, ErrUnproven)
 }
 
-func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
+func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest, download *bundleDownload) error {
+	verifier := *signer.verify
+	verifier.download = download
 	err := waitForProof(ctx, signer.propagation, signer.poll, func() error {
-		_, err := signer.verify.Resolve(ctx, repository, subject.String())
+		_, err := verifier.Resolve(ctx, repository, subject.String())
 		return err
 	})
 	if err != nil {

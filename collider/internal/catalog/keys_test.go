@@ -148,6 +148,51 @@ func TestCatalogKeys(t *testing.T) {
 	t.Run("IndependentEdits", func(t *testing.T) {
 		checkIndependentEdits(t, derived)
 	})
+	t.Run("ShippingPolicy", func(t *testing.T) {
+		workspace, err := filepath.Abs("../../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, edit := range []string{"compile", "link"} {
+			config := appleShipping()
+			layout := config.Layout
+			if edit == "compile" {
+				config.PackageOptimization = nil
+			} else {
+				config.Layout = func(unit string) framework.LibraryLayout {
+					l := layout(unit)
+					if unit == "Nucleus" {
+						l.Runpath = "@loader_path/../Frameworks"
+					}
+					return l
+				}
+			}
+			after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, config), plan.EveryOutputFollowsItsKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := changed(derived, after)
+			t.Logf("%s changed %d of %d task keys", edit, len(names), len(derived))
+			for _, name := range names {
+				switch name {
+				case "sdk.release", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
+				case "sdk.surface.macos-arm64":
+					if edit == "link" {
+						t.Error("link layout invalidated public descriptors")
+					}
+				default:
+					if !strings.HasSuffix(name, ".shipping.macos-arm64") || edit == "link" && name != "framework.Nucleus.library.shipping.macos-arm64" {
+						t.Errorf("%s reached %s", edit, name)
+					}
+				}
+			}
+			for _, name := range []string{"framework.Nucleus.library.shipping.macos-arm64", "sdk.slice.macos", "sdk.release"} {
+				if !slices.Contains(names, name) {
+					t.Errorf("%s missed %s", edit, name)
+				}
+			}
+		}
+	})
 }
 
 // A declaration reaches the tasks that read it. An import of the Wayland

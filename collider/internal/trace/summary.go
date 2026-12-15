@@ -36,9 +36,17 @@ type RunSummary struct {
 	WallSeconds float64 `json:"wallSeconds"`
 	// PeakLoad and MinMemoryAvailableKB are the extremes of its pressure
 	// samples.
-	PeakLoad             float64 `json:"peakLoad,omitempty"`
-	MinMemoryAvailableKB int64   `json:"minMemoryAvailableKB,omitempty"`
-	PeakExecuting        int     `json:"peakExecuting,omitempty"`
+	PeakLoad             float64       `json:"peakLoad,omitempty"`
+	MinMemoryAvailableKB int64         `json:"minMemoryAvailableKB,omitempty"`
+	PeakExecuting        int           `json:"peakExecuting,omitempty"`
+	AfterActions         *AfterActions `json:"afterActions,omitempty"`
+}
+
+// AfterActions measures elapsed time after the final action. Publication
+// spans can overlap each other and start before the last action ends.
+type AfterActions struct {
+	Seconds      float64 `json:"seconds"`
+	Publications int     `json:"publications"`
 }
 
 // Open is a span an interrupted run never ended. The trace knows it lasted
@@ -192,6 +200,7 @@ func Summarize(runs []Run) Summary {
 			last = end
 		}
 		begun := map[int64]Event{}
+		var lastAction int64 = -1
 		for _, event := range run.Events {
 			switch event.Kind {
 			case KindBegin:
@@ -216,6 +225,7 @@ func Summarize(runs []Run) Summary {
 				}
 				summary.Spans[event.Span] = total
 				if event.Span == SpanAction {
+					lastAction = max(lastAction, event.At)
 					class := cmp.Or(event.Class, ClassOther)
 					total := summary.Actions[class]
 					total.Seconds += elapsed
@@ -272,6 +282,14 @@ func Summarize(runs []Run) Summary {
 			})
 			if event.Span == SpanExecute && event.For == "" {
 				summary.AbandonedSeconds += known
+			}
+		}
+		if run.Finished && lastAction >= 0 && len(begun) == 0 {
+			entry.AfterActions = &AfterActions{Seconds: seconds(run.End - lastAction)}
+			for _, event := range run.Events {
+				if event.Kind == KindEnd && event.Span == SpanPublish && event.At > lastAction {
+					entry.AfterActions.Publications++
+				}
 			}
 		}
 		summary.Runs = append(summary.Runs, entry)
@@ -456,6 +474,9 @@ func (summary Summary) Write(output io.Writer) error {
 			name += " (" + run.Job + ")"
 		}
 		fmt.Fprintf(table, "run %s\t%s\t%s\t%s\n", name, run.Host, run.State, duration(run.WallSeconds))
+		if after := run.AfterActions; after != nil && after.Publications > 0 {
+			fmt.Fprintf(table, "after last action\t%d publications ended\t\t%s\n", after.Publications, duration(after.Seconds))
+		}
 	}
 	fmt.Fprintf(table, "wall time\t%s\n", duration(summary.WallSeconds))
 	if len(summary.Runs) > 1 {

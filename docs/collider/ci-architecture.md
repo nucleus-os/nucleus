@@ -167,8 +167,11 @@ a task. Other jobs still require a verified product. A job succeeds only
 after every required publication succeeds.
 
 The planner marks each assigned task in another scheduled job's
-dependency closure. Both action and registry queues prioritize these
-producers. A protected consumer starts transferring each verified
+dependency closure at both ends of the handoff. The producer prioritizes
+its actions and registry requests. The consumer prioritizes requests
+for those inputs, including verification and prefetch. Existing hits
+without a scheduled producer keep ordinary priority.
+A protected consumer starts transferring each verified
 `tree` directly needed by a scheduled local task while other prerequisites
 settle. Demand reads join the same transfer and can retry failed
 prefetches. Verification, failure propagation and final publication
@@ -177,6 +180,12 @@ still follow the dependency graph.
 Publish the tag from the same manifest bytes used for the digest and
 proof. Read a task tag and its manifest together. Check size and digest
 and verify provenance before interpreting its metadata.
+
+A signing batch shares one download of its proof bundle during publication.
+Scope the bytes to the batch, repository, media type, size and digest.
+Retry a failed read. Each subject must still resolve its own visible
+referrer and verify the statement for its exact manifest digest. Readers
+outside the batch verify independently.
 
 The planner divides 1,800 registry requests per minute among active
 publisher jobs. Reserve 30 per job for polling and retries. Weight the
@@ -192,7 +201,10 @@ window, redistribute its share in proportion to the remaining original
 allocations. Preserve the previous grant interval and never accumulate
 credit. A slower observer computes a smaller share until it observes
 the same completions. Missing, ambiguous or incomplete observations
-release no new capacity. Failed and cancelled jobs retain their shares.
+release no new capacity. Failed jobs and cancellations retain their shares
+except when GitHub reports a completed cancellation with explicit runner
+ID zero and an empty step list. Apply the full window to that case too.
+Queued jobs retain their shares because they can still start.
 Keep the read credential scoped to this repository's GitHub API.
 
 The budget leaves headroom under the observed 2,000 per minute. Each publisher

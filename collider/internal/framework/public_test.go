@@ -18,11 +18,13 @@ func TestShippingKeysFollowLoadedModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, config := range []Configuration{Release, Shipping} {
+	optimized := Release
+	optimized.PackageOptimization = []string{"-package-cmo"}
+	for _, config := range []Configuration{Release, optimized} {
 		build := Build{Graph: graph, Configuration: config, Role: role.MacOS}
 		c := build.compilation(graph.Module("Face"))
 		want := "interface"
-		if config.Name == Shipping.Name {
+		if len(config.PackageOptimization) != 0 {
 			want = "module"
 		}
 		if got := c.keyed()[build.CompileTask("Base")]; got != want {

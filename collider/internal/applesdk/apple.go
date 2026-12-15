@@ -1,4 +1,5 @@
-package sdk
+// Package applesdk stages the binary macOS SDK.
+package applesdk
 
 import (
 	"context"
@@ -12,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/notices"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -25,7 +27,7 @@ type applePackage struct {
 }
 
 func appleClosure(build framework.Build) applePackage {
-	p := applePackage{products: Products(build.Graph, framework.MacOS), public: map[string]bool{}, targets: map[string][]string{}}
+	p := applePackage{products: sdk.Products(build.Graph, framework.MacOS), public: map[string]bool{}, targets: map[string][]string{}}
 	for _, root := range p.products {
 		units := append(build.RuntimeLibraries([]string{root}), root)
 		p.targets[root] = units
@@ -42,14 +44,14 @@ func appleClosure(build framework.Build) applePackage {
 func (p applePackage) section(checksums map[string]string) string {
 	var products, targets []string
 	for _, root := range p.products {
-		products = append(products, fmt.Sprintf(".library(name: %q, targets: [%s])", root, quotedList(p.targets[root])))
+		products = append(products, fmt.Sprintf(".library(name: %q, targets: [%s])", root, sdk.QuotedList(p.targets[root])))
 	}
 	for _, u := range p.units {
-		target := MacOS
+		target := sdk.MacOS
 		target.Target = u
 		target.Bundle = u + ".xcframework"
 		if checksums == nil {
-			targets = append(targets, target.localBinary())
+			targets = append(targets, target.LocalBinary())
 		} else {
 			targets = append(targets, target.RemoteBinary(checksums[u]))
 		}
@@ -57,9 +59,9 @@ func (p applePackage) section(checksums map[string]string) string {
 	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s\n]\n", strings.Join(products, ", "), strings.Join(targets, ",\n    "))
 }
 
-// AppleSlice packages only linked code and reviewed public interfaces.
+// Slice packages only linked code and reviewed public interfaces.
 // The source snapshot used to generate documentation stays out of the SDK.
-func AppleSlice(build framework.Build, name string) task.Task {
+func Slice(build framework.Build, name string) task.Task {
 	p := appleClosure(build)
 	var links, interfaces []string
 	for _, u := range p.units {
@@ -68,13 +70,13 @@ func AppleSlice(build framework.Build, name string) task.Task {
 			interfaces = append(interfaces, build.CompileTask(u))
 		}
 	}
-	sources := func(ctx context.Context, env *task.Env) (SourcePackage, error) {
+	sources := func(ctx context.Context, env *task.Env) (sdk.SourcePackage, error) {
 		if err := notices.CheckSDK(env.Workspace, build.Graph, framework.MacOS, p.products); err != nil {
-			return SourcePackage{}, err
+			return sdk.SourcePackage{}, err
 		}
-		return ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.MacOS, nil, []string{"sdk-package"})
+		return sdk.ResolveSourcePackage(ctx, env.Workspace, build.Graph, framework.MacOS, nil, []string{"sdk-package"})
 	}
-	return task.Task{Name: name, Recipe: recipe, Needs: slices.Concat(links, interfaces), Outputs: []string{"package", "assets", "section"},
+	return task.Task{Name: name, Recipe: identity.Module + "/internal/applesdk", Needs: slices.Concat(links, interfaces), Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			src, err := sources(ctx, env)
 			if err != nil {
@@ -99,7 +101,7 @@ func AppleSlice(build framework.Build, name string) task.Task {
 				return nil, err
 			}
 			pkg, assets := filepath.Join(dir, "package"), filepath.Join(dir, "assets")
-			if err := source.Stage(pkg, []byte(Manifest([]Part{{OS: MacOS.OS, Section: p.section(nil)}}))); err != nil {
+			if err := source.Stage(pkg, []byte(sdk.Manifest([]sdk.Part{{OS: sdk.MacOS.OS, Section: p.section(nil)}}))); err != nil {
 				return nil, err
 			}
 			if err := notices.Install(env.Workspace, pkg, notices.SDK); err != nil {
@@ -134,7 +136,7 @@ func AppleSlice(build framework.Build, name string) task.Task {
 				if err := archive.WriteZip(filepath.Join(pkg, bundle), zip); err != nil {
 					return nil, err
 				}
-				sums[u], err = sha256File(zip)
+				sums[u], err = sdk.SHA256File(zip)
 				if err != nil {
 					return nil, err
 				}
@@ -143,19 +145,8 @@ func AppleSlice(build framework.Build, name string) task.Task {
 			if err := os.WriteFile(section, []byte(p.section(sums)), 0644); err != nil {
 				return nil, err
 			}
-			return packageOutputs(pkg, assets, section)
+			return sdk.PackageOutputs(pkg, assets, section)
 		}}
-}
-
-func packageOutputs(pkg, assets, section string) (map[string]string, error) {
-	outputs := map[string]string{"section": section}
-	for slot, root := range map[string]string{"package": pkg, "assets": assets} {
-		if err := archive.Write(root, root+".tar"); err != nil {
-			return nil, err
-		}
-		outputs[slot] = root + ".tar"
-	}
-	return outputs, nil
 }
 
 const plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
@@ -171,7 +162,7 @@ func stageFramework(pkg, unit, tree, api string) error {
 	}
 	binary := filepath.Join(fw, unit)
 	lib := "lib" + unit + ".dylib"
-	if err := copyFile(filepath.Join(tree, "lib", lib), binary); err != nil {
+	if err := sdk.CopyFile(filepath.Join(tree, "lib", lib), binary); err != nil {
 		return err
 	}
 	if err := os.Chmod(binary, 0755); err != nil {
@@ -191,7 +182,7 @@ func stageFramework(pkg, unit, tree, api string) error {
 		if err := os.MkdirAll(module, 0755); err != nil {
 			return err
 		}
-		if err := copyFile(api, filepath.Join(module, "arm64-apple-macos.swiftinterface")); err != nil {
+		if err := sdk.CopyFile(api, filepath.Join(module, "arm64-apple-macos.swiftinterface")); err != nil {
 			return err
 		}
 	}

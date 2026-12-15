@@ -249,7 +249,7 @@ func TestPeerDemandIncludesTransitiveProducersOnlyOnce(t *testing.T) {
 	if err := Budget(jobs, catalog); err != nil {
 		t.Fatal(err)
 	}
-	if jobs[0].Shared != "base lib" || jobs[1].Shared != "" {
+	if jobs[0].Shared != "base lib" || jobs[1].Shared != "base lib" {
 		t.Fatalf("wrong shared products: %+v", jobs)
 	}
 	const reads = 22 + 3*7 + 2*5

@@ -84,7 +84,7 @@ type Options struct {
 	Attempt string
 	// Job names this run among the attempt's jobs, in its record.
 	Job string
-	// Shared names products in this job that another active job needs.
+	// Shared names products this job exchanges with another scheduled job.
 	Shared []string
 	// Expect holds each task's key as another host derived it, which this
 	// host must derive too: every role computes every key alike.
@@ -971,7 +971,8 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 					// this transfer under fetchFor's lock or retries a failed
 					// speculation. Only a required read can fail the build.
 					wait.Go(func() {
-						_, _ = p.fetchFor(product.WithPriority(ctx, p.priority[reader]), reader, t.Name, "tree")
+						priority := max(p.priority[reader], p.priority[t.Name])
+						_, _ = p.fetchFor(product.WithPriority(ctx, priority), reader, t.Name, "tree")
 					})
 				}
 			}

@@ -23,6 +23,9 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"collider/internal/applesdk/apple.go",
+			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.consumer" + mac, "sdk.release"},
+			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.shipping" + mac, "framework.Nucleus.release" + linux}, true},
 		{"sdk-package/abi/linux-x86_64.api.json.gz",
 			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.release"},
 			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.surface" + linux, "sdk.surface" + mac}, false},

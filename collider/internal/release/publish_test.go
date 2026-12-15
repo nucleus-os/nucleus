@@ -48,7 +48,7 @@ func TestPublication(t *testing.T) {
 	for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
 		name := platform.Asset()
 		write(name, name)
-		sum, err := sha256File(filepath.Join(root, name))
+		sum, err := sdk.SHA256File(filepath.Join(root, name))
 		if err != nil {
 			t.Fatal(err)
 		}

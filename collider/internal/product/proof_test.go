@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,49 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
+
+func TestBatchDownloadsOneBundleAndRetriesFailure(t *testing.T) {
+	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+	var gets atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/blobs/") && gets.Add(1) == 1 {
+			http.NotFound(w, r)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	repo, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.PlainHTTP = true
+	proof, err := stageProof(t.Context(), repo, []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","statement":"shared"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proof.download.read(t.Context(), repo, proof.layer, &map[string]string{}); err == nil {
+		t.Fatal("accepted an unavailable proof")
+	}
+	var readers sync.WaitGroup
+	for range batchLimit {
+		readers.Go(func() {
+			var data map[string]string
+			if err := proof.download.read(t.Context(), repo, proof.layer, &data); err != nil || data["statement"] != "shared" {
+				t.Errorf("bundle = %v, %v", data, err)
+			}
+		})
+	}
+	readers.Wait()
+	if got := gets.Load(); got != 2 {
+		t.Fatalf("got %d requests, want a miss and one shared download", got)
+	}
+	other := proof.layer
+	other.Size++
+	if err := proof.download.read(t.Context(), repo, other, &map[string]string{}); err == nil {
+		t.Fatal("accepted an inconsistent descriptor")
+	}
+}
 
 // A registry like GHCR: no referrers API, so referrers are listed through a
 // tagged index, and manifest deletion is refused. Attaching a second proof to

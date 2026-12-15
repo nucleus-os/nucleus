@@ -77,7 +77,8 @@ func (platform Platform) RemoteBinary(checksum string) string {
 		", checksum: " + strconv.Quote(checksum) + ")"
 }
 
-func (platform Platform) localBinary() string {
+// LocalBinary declares an in-package binary for staged consumers.
+func (platform Platform) LocalBinary() string {
 	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", path: " + strconv.Quote(platform.Bundle) + ")"
 }
 
@@ -105,7 +106,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if consumed["binary"], err = env.Digest(platform.Binary, platform.binarySlot()); err != nil {
 				return identity.Inputs{}, err
 			}
-			section, err := Section(graph, platform.Platform, platform.localBinary())
+			section, err := Section(graph, platform.Platform, platform.LocalBinary())
 			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: append(source.Sources, terms...), Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -118,7 +119,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 				return nil, err
 			}
 			pkg := filepath.Join(directory, "package")
-			local, err := Section(graph, platform.Platform, platform.localBinary())
+			local, err := Section(graph, platform.Platform, platform.LocalBinary())
 			if err != nil {
 				return nil, err
 			}
@@ -136,7 +137,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err := platform.placeBinary(binary, pkg, asset); err != nil {
 				return nil, err
 			}
-			checksum, err := sha256File(asset)
+			checksum, err := SHA256File(asset)
 			if err != nil {
 				return nil, err
 			}
@@ -148,7 +149,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err := os.WriteFile(section, []byte(remote), 0644); err != nil {
 				return nil, err
 			}
-			return packageOutputs(pkg, assets, section)
+			return PackageOutputs(pkg, assets, section)
 		},
 	}
 }
@@ -168,7 +169,7 @@ func (platform Platform) placeBinary(binary, pkg, asset string) error {
 		if err := extractBundleZip(binary, pkg, platform.Bundle); err != nil {
 			return err
 		}
-		return copyFile(binary, asset)
+		return CopyFile(binary, asset)
 	}
 	if err := archive.Extract(binary, filepath.Join(pkg, ".binary")); err != nil {
 		return fmt.Errorf("unpack %s: %w", platform.Bundle, err)
@@ -182,7 +183,20 @@ func (platform Platform) placeBinary(binary, pkg, asset string) error {
 	return archive.WriteZip(filepath.Join(pkg, platform.Bundle), asset)
 }
 
-func copyFile(from, to string) error {
+// PackageOutputs archives a staged snapshot and its individual downloads.
+func PackageOutputs(pkg, assets, section string) (map[string]string, error) {
+	outputs := map[string]string{"section": section}
+	for slot, root := range map[string]string{"package": pkg, "assets": assets} {
+		if err := archive.Write(root, root+".tar"); err != nil {
+			return nil, err
+		}
+		outputs[slot] = root + ".tar"
+	}
+	return outputs, nil
+}
+
+// CopyFile copies a regular file into a fresh package staging directory.
+func CopyFile(from, to string) error {
 	input, err := os.Open(from)
 	if err != nil {
 		return err
@@ -199,7 +213,8 @@ func copyFile(from, to string) error {
 	return err
 }
 
-func sha256File(path string) (string, error) {
+// SHA256File returns the checksum SwiftPM uses for a downloaded archive.
+func SHA256File(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err

@@ -31,6 +31,9 @@ requires each task's key and its run to read one description on both roles.
 | Change | Reaches | Leaves |
 | --- | --- | --- |
 | None, or documentation only | Nothing | Every key |
+| Mac shipping package optimization | First-party shipping Swift compiles and their consumers | Development, Linux, Android and DocC |
+| Mac shipping install path for one unit | Its shipping link and consumers of its tree | Compiles, interface reports and other configurations |
+| XCFramework staging implementation | Mac SDK slice, its checks and the release join | Framework builds, Linux slice and DocC |
 | Private body, compiler inputs unchanged for clients | The framework's compile and library on every role and configuration, the links of programs above it, their lanes | Every program's objects, every other framework's compile, the public-interface checks |
 | Public or package interface, serialized body | Every compile, link and lane that consumes the framework | Frameworks below it and beside it |
 | Test source | That suite's objects, link and lanes | Every framework and every other program |
@@ -678,6 +681,43 @@ and within 8s with downstream priority. Both schedules took 103s overall.
 This comparison isolates admission from network latency and signing.
 
 ## Hosted publication burst
+
+### Shipping configuration and registry waits
+
+Compare the Linux test jobs in the [incremental run](https://github.com/nucleus-os/nucleus/actions/runs/49594369954)
+and [framework recipe rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49602533442).
+Download the `collider-runs-linux-x86_64-tests` artifact from each.
+Use `collider explain --from OLD --to NEW` on the run directories and
+`collider report --json` on each separately. Count registry requests
+across spans, without adding overlapping durations.
+
+| Linux tests | Incremental | Framework rebuild |
+| --- | ---: | ---: |
+| Job elapsed | 10m21s | 24m26s |
+| Executed / reused tasks | 105 / 260 | 564 / 54 |
+| Registry requests | 4,547 | 12,020 |
+| Elapsed after final action | 25s | 451s |
+| Publications ending after final action | 7 | 343 |
+
+The rebuild changed 363 of 365 previously resolved keys in this job.
+Every changed key reached the shared framework recipe. Across Linux
+jobs, 826 comparable framework tasks executed under new keys and all
+826 produced the same output digests. The tests job spent 606s of its
+critical path publishing, 219s uploading and 233s awaiting Swift
+Collections. Its nine requests during that wait spent 226s queued.
+Two Mac publishers never acquired runners. Compare like job populations
+and record the time unused shares become eligible for redistribution.
+
+Run `TestCatalogKeys/ShippingPolicy` with every output following its
+key. The initial 1,642-task graph changed 97 keys for package optimization
+and five for a single facade runpath. Enforce the affected products
+instead of freezing graph size. Verify independent packaging edits in
+`TestCatalogKeys/IndependentEdits`. An edit to the shared compiler
+implementation still requires a broad run. Compare a broad run against
+another broad run for publication overhead and use a separate incremental
+run to check reuse. Preserve the 1,800 starts per minute limit.
+
+### Initial registry load
 
 The [broad rebuild](https://github.com/nucleus-os/nucleus/actions/runs/48947307745/attempts/1)
 changed shared command execution. Its first attempt took 35m36s from

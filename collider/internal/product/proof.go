@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
@@ -16,6 +17,40 @@ import (
 // referrer, visibility check and tag.
 type stagedProof struct {
 	layer, config oci.Descriptor
+	download      *bundleDownload
+}
+
+// A signing batch has one immutable bundle. Share its first successful
+// registry read only within the batch. Each subject still discovers its
+// own referrer and verifies the signed statement against its own digest.
+type bundleDownload struct {
+	repository *remote.Repository
+	layer      oci.Descriptor
+	mu         sync.Mutex
+	data       []byte
+}
+
+func (b *bundleDownload) read(ctx context.Context, repository *remote.Repository, layer oci.Descriptor, output any) error {
+	if b == nil || b.repository != repository || b.layer.Digest != layer.Digest ||
+		b.layer.Size != layer.Size || b.layer.MediaType != layer.MediaType {
+		return fetchProofJSON(ctx, repository, layer, output)
+	}
+	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	if b.data == nil {
+		data, err := proofBytes(ctx, repository, layer)
+		if err != nil {
+			b.mu.Unlock()
+			return err
+		}
+		b.data = data
+	}
+	data := b.data
+	b.mu.Unlock()
+	return json.Unmarshal(data, output)
 }
 
 func stageProof(ctx context.Context, repository *remote.Repository, bundle []byte) (stagedProof, error) {
@@ -33,7 +68,7 @@ func stageProof(ctx context.Context, repository *remote.Repository, bundle []byt
 	if err != nil {
 		return stagedProof{}, err
 	}
-	return stagedProof{layer, config}, nil
+	return stagedProof{layer: layer, config: config, download: &bundleDownload{repository: repository, layer: layer}}, nil
 }
 
 func (proof stagedProof) attach(ctx context.Context, repository *remote.Repository, subject digest.Digest, limit, poll time.Duration) error {

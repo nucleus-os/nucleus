@@ -123,9 +123,11 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		}
 	}
 	shared := map[string]bool{}
+	imports := make([]map[string]bool, len(jobs))
 	total := 0
 	for i, job := range jobs {
 		seen := map[string]bool{}
+		imports[i] = map[string]bool{}
 		var visit func(string)
 		visit = func(name string) {
 			if seen[name] {
@@ -147,6 +149,7 @@ func Budget(jobs []Job, catalog []task.Task) error {
 		for name := range seen {
 			if producer, ok := owner[name]; ok && producer != job.Name {
 				shared[name] = true
+				imports[i][name] = true
 				// Polls and failure checks while a peer builds this input.
 				cost += 5
 			}
@@ -161,9 +164,11 @@ func Budget(jobs []Job, catalog []task.Task) error {
 	}
 	for i := range jobs {
 		var priority []string
-		for name := range strings.FieldsSeq(jobs[i].Tasks) {
-			if shared[name] {
-				priority = append(priority, name)
+		// Both ends need registry turns. A delayed consumer can spend
+		// several minutes polling a product that is already available.
+		for _, t := range catalog {
+			if imports[i][t.Name] || (owner[t.Name] == jobs[i].Name && shared[t.Name]) {
+				priority = append(priority, t.Name)
 			}
 		}
 		jobs[i].Shared = strings.Join(priority, " ")

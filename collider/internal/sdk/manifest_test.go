@@ -20,7 +20,7 @@ func declared(t *testing.T) framework.Graph {
 func TestEachPlatformRendersItsSection(t *testing.T) {
 	graph := declared(t)
 	for _, platform := range []Platform{MacOS, Linux} {
-		section, err := Section(graph, platform.Platform, platform.localBinary())
+		section, err := Section(graph, platform.Platform, platform.LocalBinary())
 		if err != nil {
 			t.Fatalf("%s: %v", platform.Name, err)
 		}
@@ -55,7 +55,7 @@ func TestRemotePackagesAreRequiredAtTheirRelease(t *testing.T) {
 // outside the default search path, as libdrm's drm.h is.
 func TestLinuxSystemLibrariesNameTheirPkgConfigPackage(t *testing.T) {
 	graph := declared(t)
-	section, err := Section(graph, Linux.Platform, Linux.localBinary())
+	section, err := Section(graph, Linux.Platform, Linux.LocalBinary())
 	if err != nil {
 		t.Fatal(err)
 	}

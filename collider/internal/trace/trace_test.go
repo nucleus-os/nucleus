@@ -75,6 +75,24 @@ func TestJoinedClocksBoundTheirDisagreement(t *testing.T) {
 	}
 }
 
+func TestTimeAfterLastAction(t *testing.T) {
+	run := Run{Header: Header{ID: "local"}, Finished: true, End: 12e9, Events: []Event{
+		{Kind: KindEnd, Span: SpanAction, At: 2e9},
+		{Kind: KindEnd, Span: SpanPublish, At: 6e9},
+		{Kind: KindEnd, Span: SpanAction, At: 7e9},
+		{Kind: KindEnd, Span: SpanPublish, Start: 5e9, At: 10e9},
+		{Kind: KindEnd, Span: SpanPublish, Start: 8e9, At: 11e9},
+	}}
+	got := Summarize([]Run{run}).Runs[0].AfterActions
+	if got == nil || got.Seconds != 5 || got.Publications != 2 {
+		t.Fatalf("after actions: %+v", got)
+	}
+	run.Finished = false
+	if Summarize([]Run{run}).Runs[0].AfterActions != nil {
+		t.Fatal("interrupted run claimed a final action")
+	}
+}
+
 func TestCriticalPathFollowsTheLaterOfLocalWorkAndCommit(t *testing.T) {
 	for _, finish := range []int64{4e9, 8e9} {
 		// A executes for 2s and publishes until 6s. B starts at 2s.
