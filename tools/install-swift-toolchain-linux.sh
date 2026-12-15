@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Installs the official swift.org x86_64 toolchain Nucleus pins, the one CI
 # builds and SDK consumers build with on Linux, into a prefix, and verifies it
-# against the pinned SHA-256. The pin lives in swift-sdk/toolchain-inputs.json,
-# which this reads from a checkout or a URL. Collider identifies the toolchain
-# by its release, so a developer's swiftly install of that release builds
-# under the same keys.
+# against the pinned SHA-256. The pin lives in
+# collider/toolchain/toolchain-inputs.json, which this reads from a checkout
+# or a URL. Collider identifies the toolchain by its release, so a developer's
+# swiftly install of that release builds under the same keys.
 #
 # Usage: tools/install-swift-toolchain-linux.sh <toolchain-inputs.json path or URL> <prefix>
 set -euo pipefail

@@ -20,10 +20,8 @@ import (
 
 const recipe = identity.Module + "/internal/androidjni"
 
-// toolchainInputs pins the swift.org release the Linux role's toolchain is,
-// and the Android Swift SDK published with it.
-const toolchainInputs = "swift-sdk/toolchain-inputs.json"
-
+// swiftSDK is the swift.org release the Linux role's toolchain is, and the
+// Android Swift SDK published with it, as the toolchain inputs pin them.
 type swiftSDK struct {
 	Snapshot string `json:"snapshot"`
 	Archive  struct {
@@ -34,7 +32,7 @@ type swiftSDK struct {
 
 func ReadSwiftSDK(workspace string) (swiftSDK, error) {
 	var sdk swiftSDK
-	data, err := os.ReadFile(filepath.Join(workspace, toolchainInputs))
+	data, err := os.ReadFile(filepath.Join(workspace, role.ToolchainInputs))
 	if err == nil {
 		err = json.Unmarshal(data, &sdk)
 	}
@@ -42,7 +40,7 @@ func ReadSwiftSDK(workspace string) (swiftSDK, error) {
 		err = fmt.Errorf("it must pin the snapshot and the Android SDK by URL and SHA-256")
 	}
 	if err != nil {
-		return sdk, fmt.Errorf("read %s: %w", toolchainInputs, err)
+		return sdk, fmt.Errorf("read %s: %w", role.ToolchainInputs, err)
 	}
 	return sdk, nil
 }

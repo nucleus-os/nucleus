@@ -45,8 +45,8 @@ implementation and qualification records.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
-  own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
-  definitions.
+  own the module graph. Its `toolchain/` pins toolchain inputs and
+  pkg-config definitions.
 - `sdk/` owns the `Nucleus`, `NucleusDesktop`, `NucleusGPU` and
   `NucleusFoundation` facades and the tests that consume them.
   `sdk/package/` supplies the published SDK root and its agent skill.

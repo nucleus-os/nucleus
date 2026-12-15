@@ -40,7 +40,7 @@ Setup preserves submodules that are already checked out.
 
 `collider/roles.json` declares the build roles: `macos-arm64`, built with a
 declared Xcode, and `linux-x86_64`, built with the Swift release
-`swift-sdk/toolchain-inputs.json` pins, the declared Ubuntu package versions,
+`collider/toolchain/toolchain-inputs.json` pins, the declared Ubuntu package versions,
 and the Android NDK. A task names the one role that executes its miss; a task
 with no role reads no toolchain, and any host executes it.
 

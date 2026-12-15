@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - id: role
         env:
-          INPUTS: ${{ hashFiles('swift-sdk/toolchain-inputs.json', 'collider/roles.json', 'tools/install-*.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
+          INPUTS: ${{ hashFiles('collider/toolchain/toolchain-inputs.json', 'collider/roles.json', 'tools/install-*.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
         run: echo "key=linux-role-$RUNNER_ARCH-${ImageVersion:?}-${INPUTS:?}" >> "$GITHUB_OUTPUT"
       - name: Look up this image's prepared role
         id: lookup
@@ -35,7 +35,7 @@ jobs:
         if: steps.lookup.outputs.cache-hit != 'true'
         run: |
           role=$HOME/.cache/nucleus/linux-role
-          tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$role/swift" &
+          tools/install-swift-toolchain-linux.sh collider/toolchain/toolchain-inputs.json "$role/swift" &
           swift=$!
           tools/install-linux-role-packages.sh prepare "$role/packages"
           wait "$swift"

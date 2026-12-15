@@ -70,12 +70,12 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := os.ReadFile(filepath.Join(collider, "..", "swift-sdk", "toolchain-inputs.json"))
+	inputs, err := os.ReadFile(filepath.Join(collider, "..", role.ToolchainInputs))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.write("swift-sdk/toolchain-inputs.json", string(inputs))
-	f.write("swift-sdk/pkgconfig/sys.pc", "Name: sys\n")
+	f.write(role.ToolchainInputs, string(inputs))
+	f.write(role.PkgConfig+"/sys.pc", "Name: sys\n")
 	f.write("tools/lsan-suppressions.txt", "")
 	f.write("docs/readme.md", "A product.\n")
 	f.write("sys/module.modulemap", "module SysC {}\n")
@@ -291,7 +291,7 @@ func TestInvalidationMatrix(t *testing.T) {
 			// A native dependency's definition reaches the Linux tasks that
 			// ask pkg-config about it, and no macOS task: macOS reads none.
 			name:   "native dependency",
-			change: func(f *fixture) { f.edit("swift-sdk/pkgconfig/sys.pc", "Libs: -lsys\n") },
+			change: func(f *fixture) { f.edit(role.PkgConfig+"/sys.pc", "Libs: -lsys\n") },
 			reaches: []string{
 				"framework.Core.*.linux-x86_64", "framework.Tool.*.linux-x86_64", "framework.CoreTests.*.linux-x86_64",
 				"test.CoreTests.linux", "sanitize.core.linux",
@@ -336,11 +336,11 @@ func TestInvalidationMatrix(t *testing.T) {
 			// A toolchain reaches the role that builds with it.
 			name: "toolchain",
 			change: func(f *fixture) {
-				data, err := os.ReadFile(filepath.Join(f.root, "swift-sdk/toolchain-inputs.json"))
+				data, err := os.ReadFile(filepath.Join(f.root, role.ToolchainInputs))
 				if err != nil {
 					f.t.Fatal(err)
 				}
-				f.write("swift-sdk/toolchain-inputs.json", strings.Replace(string(data), "RELEASE", "RELEASE-next", 1))
+				f.write(role.ToolchainInputs, strings.Replace(string(data), "RELEASE", "RELEASE-next", 1))
 			},
 			reaches:   []string{"*linux*"},
 			preserves: []string{"*macos*"},

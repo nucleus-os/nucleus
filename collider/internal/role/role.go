@@ -28,6 +28,15 @@ const (
 // tools.
 const AndroidNDKTool = "android-ndk"
 
+// The checkout's toolchain definitions. ToolchainInputs pins the Swift
+// release and the Swift SDKs published with it. PkgConfig holds the
+// pkg-config definitions of the first-party native libraries the Linux
+// role links.
+const (
+	ToolchainInputs = "collider/toolchain/toolchain-inputs.json"
+	PkgConfig       = "collider/toolchain/pkgconfig"
+)
+
 // Baseline holds the declared tool facts of both roles.
 type Baseline struct {
 	Linux struct {
@@ -48,8 +57,8 @@ type Baseline struct {
 	Go string `json:"-"`
 }
 
-// Load reads collider/roles.json, the Swift release swift-sdk pins, and the Go
-// toolchain recorded in the Collider module.
+// Load reads collider/roles.json, the Swift release the toolchain inputs
+// pin, and the Go toolchain recorded in the Collider module.
 func Load(workspace string) (Baseline, error) {
 	var baseline Baseline
 	data, err := os.ReadFile(filepath.Join(workspace, "collider", "roles.json"))
@@ -68,7 +77,7 @@ func Load(workspace string) (Baseline, error) {
 	var toolchain struct {
 		Snapshot string `json:"snapshot"`
 	}
-	data, err = os.ReadFile(filepath.Join(workspace, "swift-sdk", "toolchain-inputs.json"))
+	data, err = os.ReadFile(filepath.Join(workspace, ToolchainInputs))
 	if err != nil {
 		return baseline, fmt.Errorf("read the Swift toolchain inputs: %w", err)
 	}

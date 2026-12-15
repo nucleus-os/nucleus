@@ -117,7 +117,7 @@ collider build test.wasm-input.linux-x86_64 --results inputs.json \
   --output test.wasm-input.linux-x86_64:record=record.json
 ```
 
-The Linux builder used [Swift 6.4.3 and its SDK](../../../swift-sdk/toolchain-inputs.json),
+The Linux builder used [Swift 6.4.3 and its SDK](../../../collider/toolchain/toolchain-inputs.json),
 Swift 6 mode, `-O`, static Swift libraries and wasm-ld with section
 garbage collection. The SDK supplies the target Clang builtins as well
 as Swift resources. The [consumer](../../../integration-tests/wasm-input/main.swift)

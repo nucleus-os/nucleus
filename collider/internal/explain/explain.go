@@ -151,8 +151,11 @@ func diff(before, after Record, old, current Set, visited map[string]bool) []Cha
 		if pair[0] == pair[1] {
 			continue
 		}
+		// A recipe is Collider's Go code and the sums that pin its modules.
+		// What else Collider holds, such as the toolchain's pkg-config
+		// definitions, is a source of the tasks that read it.
 		kind := KindSource
-		if strings.HasPrefix(path, "collider/") {
+		if strings.HasPrefix(path, "collider/") && (strings.HasSuffix(path, ".go") || path == "collider/go.sum") {
 			kind = KindRecipe
 		}
 		change := Change{Kind: kind, Name: path, Before: pair[0].Object, After: pair[1].Object}

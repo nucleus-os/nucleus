@@ -187,7 +187,7 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `backends/metal/` | Metal 4 implementation of the GPU contracts |
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
 | `platforms/web/` | Browser loader, bindings, host and qualification assets |
-| `collider/`, `swift-sdk/`, `tools/` | Build graph, pinned toolchain definitions and bootstrap, generation and installation commands |
+| `collider/`, `tools/` | Build graph, pinned toolchain definitions under `collider/toolchain/` and bootstrap, generation and installation commands |
 | `integration-tests/` | Cross-product, platform, staged SDK and portability consumers |
 | `sdk/` | Application, desktop, GPU and foundation facades and the tests that consume them |
 | `sdk/package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |

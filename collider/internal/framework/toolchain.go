@@ -209,7 +209,7 @@ func Toolchain(ctx context.Context, owner, workspace string) (string, []string, 
 	// pkg-config aggregates.
 	return linux.Swift(), append(variables,
 		"PATH="+linux.Bin+":/usr/bin:/bin",
-		"PKG_CONFIG_PATH="+filepath.Join(workspace, "swift-sdk", "pkgconfig"),
+		"PKG_CONFIG_PATH="+filepath.Join(workspace, role.PkgConfig),
 	), nil
 }
 

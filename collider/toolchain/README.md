@@ -9,10 +9,10 @@ fork of the compiler, SwiftPM, or SwiftBuild.
   uses the selected Xcode's toolchain of the same release.
 - `collider build wasm.input wasm.geometry wasm.time wasm.paint wasm.synchronization wasm.diagnostics wasm.resources wasm.foundation`
   verifies the Wasm SDK archive and extracts it
-  into the task directory. The [execution check](../docs/platforms/web/web-platform-qualification.md#browser-runtime)
+  into the task directory. The [execution check](../../docs/platforms/web/web-platform-qualification.md#browser-runtime)
   uses pinned headless Chromium. Neither requires a global SDK installation.
 - `pkgconfig/` holds the pkg-config files for the first-party native
   libraries the Linux frameworks link, found through `PKG_CONFIG_PATH`.
 
 A task names the toolchain by its pinned release and digest, never by where it
-was installed, as the [CI architecture](../docs/collider/ci-architecture.md) defines.
+was installed, as the [CI architecture](../../docs/collider/ci-architecture.md) defines.

@@ -1,8 +1,9 @@
 # Source ownership and repository layout
 
 Status: active. Phase 1 recorded the baseline at `4fcf4d3e`, Phase 2
-made dependency policy independent of location and Phase 3 removed the
-remnants and gathered the third-party checkouts. Phase 4 is next in the
+made dependency policy independent of location, Phase 3 removed the
+remnants and gathered the third-party checkouts and Phase 4 gathered
+the SDK assembly and the toolchain inputs. Phase 5 is next in the
 [execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
@@ -384,6 +385,50 @@ residue has no remaining reader.
 
 ## Phase 4 — Gather SDK assembly and toolchain inputs
 
+Complete. The four facades and their two umbrella tests live under
+`sdk/Sources` and `sdk/Tests`, the package files under `sdk/package`
+and the toolchain inputs under `collider/toolchain`. `products/`,
+`sdk-package/` and `swift-sdk/` are gone, and `desktop/` holds nothing
+until Phase 7 gathers the desktop there. Each declaration keeps its
+position in its group. Module order follows declaration
+order and every dependency list inherits it: gathering the six
+declarations into one group changed the arguments of unrelated modules,
+so they stay where they were.
+
+The facade move changed 93 of 1,643 release keys: the six modules,
+their consumers and the SDK tasks. The facades' objects differ only in
+the source path their debug information records, and the two tests
+also in their recorded source locations. Interfaces, binary modules,
+both SDK surfaces, the Linux slice, release check and staged consumer,
+the documentation sources and the Android host are byte-identical. The
+macOS slice holds the same 266 files. Its manifest differs only in the
+content addresses of the three relinked frameworks. New independence
+rows hold the package boundary: a test beside the facades reaches no
+slice, and each facade reaches only the slices that ship it. The
+existing rows keep each role's baseline out of the other's slice.
+
+The toolchain move changed the role and framework recipes, so all but
+six release keys changed. One constant now names each path for every
+reader. Role validation, the Wasm and Android SDK provisioning and the
+pkg-config definitions resolve from the new location with the same
+pins. On Linux 1,326 of 1,332 rebuilt outputs are byte-identical to
+their predecessors, including Skia, Android, the Wasm modules, both
+development prefixes and every SDK task. On macOS every output is
+identical apart from the shipping links' UUIDs. All 107 Linux and 20
+macOS lanes passed. One Wayland loopback expectation failed once under
+the full rebuild's load and passed at the same key when rerun alone.
+The repeated plan reuses every Linux task. Explanations now report a
+pkg-config definition as a source, since only Collider's Go code and
+its module sums are recipes.
+
+The three libwayland builds were the outputs that differed. Their
+cursor library held the absolute prefix it was configured for: the
+checkout's path and the work slot, which no key names. They now
+configure for the system prefix and stage the installation. A clone
+at another path, rebuilt under a different key, produced identical
+trees and scanner. Hosted CI prepares the Linux role from the
+relocated pins.
+
 | Current owner | Destination | Contents |
 | --- | --- | --- |
 | `core/swift` | `sdk` | `Nucleus`, `ApplicationUmbrellaTests` |
@@ -500,7 +545,9 @@ Check that the standalone GPU product still excludes the desktop
 renderer. No tracked source, build input or live reference requires
 `core/`. Regroup the former `core.go` declarations by their final
 owners, including the host declarations that already live under
-`platforms/`. Preserve dependency order and test selection.
+`platforms/`. Preserve dependency order and test selection. Module
+order follows declaration order, so a regrouping either keeps the
+resolved order or accounts for every key its new order changes.
 
 ## Phase 7 — Gather the desktop without changing product boundaries
 

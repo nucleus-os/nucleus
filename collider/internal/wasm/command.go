@@ -25,7 +25,7 @@ type pins struct {
 
 func ReadPins(root string) (pins, error) {
 	var p pins
-	data, err := os.ReadFile(filepath.Join(root, "swift-sdk/toolchain-inputs.json"))
+	data, err := os.ReadFile(filepath.Join(root, role.ToolchainInputs))
 	if err == nil {
 		err = json.Unmarshal(data, &p)
 	}
@@ -33,7 +33,7 @@ func ReadPins(root string) (pins, error) {
 		return p, err
 	}
 	if p.Snapshot == "" || p.WasmSDK.URL == "" || len(p.WasmSDK.SHA256) != 64 {
-		return p, fmt.Errorf("pin the Swift release and Wasm SDK URL and SHA-256 in swift-sdk/toolchain-inputs.json")
+		return p, fmt.Errorf("pin the Swift release and Wasm SDK URL and SHA-256 in %s", role.ToolchainInputs)
 	}
 	return p, nil
 }

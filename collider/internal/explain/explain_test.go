@@ -27,6 +27,7 @@ func TestAChangeIsFollowedToItsFirstInputs(t *testing.T) {
 	source := func(object string) []identity.Source {
 		return []identity.Source{
 			{Path: "collider/internal/recipe/recipe.go", Mode: "100644", Object: "r" + object},
+			{Path: "collider/toolchain/pkgconfig/sys.pc", Mode: "100644", Object: "p" + object},
 			{Path: "src/a.swift", Mode: "100644", Object: object},
 		}
 	}
@@ -63,7 +64,7 @@ func TestAChangeIsFollowedToItsFirstInputs(t *testing.T) {
 	}
 	want := []string{
 		"argument arguments[0].flags", "argument arguments[1]", "recipe collider/internal/recipe/recipe.go",
-		"source src/a.swift", "tool swift",
+		"source collider/toolchain/pkgconfig/sys.pc", "source src/a.swift", "tool swift",
 	}
 	for _, name := range want {
 		found := false

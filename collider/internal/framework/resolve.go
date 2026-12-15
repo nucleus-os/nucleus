@@ -310,10 +310,6 @@ func settings(values []Setting, platform Platform) []string {
 	return flags
 }
 
-// pkgConfigDefinitions holds the checkout's pkg-config aggregates, which
-// pkg-config searches before the role's packages.
-const pkgConfigDefinitions = "swift-sdk/pkgconfig"
-
 // described is a task's canonical description as its key's argument.
 func described(description any) ([]string, error) {
 	encoded, err := json.Marshal(description)
@@ -368,16 +364,16 @@ func (build Build) sources(ctx context.Context, env *task.Env, module Module) ([
 }
 
 // definitions are the checkout's own pkg-config definitions of system, as
-// sources of a task that asks pkg-config about them. A definition the
-// checkout does not hold is a package of the role, which the task's tools
-// name.
+// sources of a task that asks pkg-config about them. pkg-config searches
+// them before the role's packages. A definition the checkout does not hold
+// is a package of the role, which the task's tools name.
 func definitions(ctx context.Context, env *task.Env, system []string) ([]identity.Source, error) {
 	if len(system) == 0 {
 		return nil, nil
 	}
 	paths := make([]string, len(system))
 	for i, name := range system {
-		paths[i] = pkgConfigDefinitions + "/" + name + ".pc"
+		paths[i] = role.PkgConfig + "/" + name + ".pc"
 	}
 	return identity.GitSources(ctx, env.Workspace, paths)
 }
