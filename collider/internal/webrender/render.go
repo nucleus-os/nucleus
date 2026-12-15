@@ -20,9 +20,9 @@ import (
 
 const (
 	Name       = "web.renderer"
-	Bridge     = "core/swift/Sources/NucleusSkiaGraphite/cxx"
+	Bridge     = "core/swift/Sources/SkiaGraphite/cxx"
 	Text       = "core/render-cxx/skia"
-	TextBridge = "core/swift/Sources/NucleusTextRenderingBridge"
+	TextBridge = "core/swift/Sources/TextRenderingBridge"
 	Include    = "/work/imports"
 	Em         = "/work/install/emscripten/em++"
 )
@@ -31,7 +31,7 @@ func Task(secure string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webframework.Frameworks}
 	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge, Text, TextBridge, webframework.Trace + "/include", secure + "/include", "core/swift/Sources/NucleusTextBackend/SkiaTextLayoutBackend.swift"})
+			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge, Text, TextBridge, webframework.Trace + "/include", secure + "/include", "core/swift/Sources/TextBackend/SkiaTextLayoutBackend.swift"})
 			in.Arguments = append(in.Arguments, websdk.Sources.SHA256)
 			return in, err
 		}, Run: build}
@@ -136,7 +136,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	out := dir + "/render"
-	if err = os.MkdirAll(out+"/include/NucleusSkiaGraphite", 0755); err != nil {
+	if err = os.MkdirAll(out+"/include/SkiaGraphite", 0755); err != nil {
 		return nil, err
 	}
 	if err = Font(env.Workspace+"/"+Text, dir, "/font.ttf"); err != nil {
@@ -159,8 +159,8 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err = textBackend(env.Workspace, out); err != nil {
 		return nil, err
 	}
-	const header = "/include/NucleusSkiaGraphite/Graphite.hpp"
-	const module = "/include/NucleusSkiaGraphiteBridge.modulemap"
+	const header = "/include/SkiaGraphite/Graphite.hpp"
+	const module = "/include/SkiaGraphiteBridge.modulemap"
 	source := env.Workspace + "/" + Bridge
 	data, err := os.ReadFile(source + header)
 	if err != nil {
@@ -185,7 +185,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	args := append(SwiftFlags(cwd), webframework.UIImports("/repo", "/frameworks")...)
-	args = append(args, "-Xcc", "-fmodule-map-file="+cwd+"/Text.modulemap", "-module-name", "NucleusTextBackend", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+Include, "-Xcc", "-fmodule-map-file="+cwd+"/include/UI.modulemap", "-emit-module", "-emit-module-path", "NucleusTextBackend.swiftmodule", "SkiaTextLayoutBackend.swift", "-o", "NucleusTextBackend.o")
+	args = append(args, "-Xcc", "-fmodule-map-file="+cwd+"/Text.modulemap", "-module-name", "TextBackend", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+Include, "-Xcc", "-fmodule-map-file="+cwd+"/include/UI.modulemap", "-emit-module", "-emit-module-path", "TextBackend.swiftmodule", "SkiaTextLayoutBackend.swift", "-o", "TextBackend.o")
 	if err = w.Run(task.Compile, cwd, webframework.Compiler, args...); err != nil {
 		return nil, err
 	}

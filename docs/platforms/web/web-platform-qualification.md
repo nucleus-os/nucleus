@@ -674,7 +674,7 @@ Pelagia and Field Notes on the hardware adapter.
 ## Browser application host
 
 Run the [grouped build and checks](browser-graphite-trial.md#replay-on-linux).
-The `web.host` task compiles [NucleusWebHost](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift)
+The `web.host` task compiles [WebHost](../../../platforms/web/Sources/WebHost/WebAppHost.swift)
 once after `web.frameworks` using `web.javascriptkit`. Orbit, Pelagia and Field Notes link the
 same object. Their assembly supplies the text backend and renderer.
 The [runtime](../../../platforms/web/Runtime/application.js) lends a
@@ -816,7 +816,7 @@ select the moon backwards at UTF-16 offsets 7 to 5 in “Café 🌕 شاطئ”.
 Update marked text from “か” to “かな”, resize from 390 × 820 to 390 × 420,
 commit “é” and undo. Check both text and selection direction. The matching
 `TextFieldTests.mixedScriptCompositionSurvivesTextScalingAndResize` trace
-passed in NucleusUITests on Linux x86_64 and macOS arm64.
+passed in UITests on Linux x86_64 and macOS arm64.
 
 Run `probe-ime-notes` separately on Linux with IBus, its GTK input
 module and Unicode extension, dbus-run-session, XTest and libpng.
@@ -828,11 +828,11 @@ UTF-16 caret at 2 and an empty editor after Ctrl+Z. This passed with
 IBus 1.5.34 and Linux Chrome 159.0.8154.58. GTK simple alone committed
 the character without exposing those preedit updates.
 
-On macOS run `collider test NucleusMacHostTests.macos-arm64`.
+On macOS run `collider test MacHostTests.macos-arm64`.
 `editorAndVirtualListShareKeyboardFocus` passed with native key records
 for an unmapped key carrying “é”, Tab, End, Up, Home, logical “p” on
 physical Q and Shift+Tab. The in-memory scene checks focus, selection,
-scroll and preserved editor text. The [AppKit view](../../../platforms/macos/Sources/NucleusMacHost/MacSceneView.swift)
+scroll and preserved editor text. The [AppKit view](../../../platforms/macos/Sources/MacHost/MacSceneView.swift)
 forwards key records and lacks an NSTextInputClient implementation.
 Keep marked-text integration with the Mac host.
 
@@ -844,7 +844,7 @@ assistive navigation beyond these controls before claiming equivalence.
 ## Browser service trials
 
 Run `probe-notes` or the grouped suite on a disposable origin. Use
-the isolated display for clipboard tests. The [Swift adapter](../../../platforms/web/Sources/NucleusWebHost/WebDocument.swift)
+the isolated display for clipboard tests. The [Swift adapter](../../../platforms/web/Sources/WebHost/WebDocument.swift)
 implements NucleusUI's asynchronous pasteboard contract. The Copy and
 Paste buttons use the shared editor commands. Ordinary keyboard gestures
 stay with the real input. Clearing every clipboard representation is

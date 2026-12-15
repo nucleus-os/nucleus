@@ -86,7 +86,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		local = append(local, websdk.Task(), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web.Graph.Module("NucleusSecureMemoryC").Path))
+			webrender.Task(web.Graph.Module("SecureMemoryC").Path))
 		for _, name := range webapp.Names {
 			local = append(local, webapp.Task(web, name))
 		}

@@ -343,7 +343,7 @@ pointers. Even unoptimized IR omitted their destructors. In Swift's
 `shared_ptr` with `trivial_abi`. A minimal upstream reproducer should
 return a class containing one shared pointer from C++, drop it in Swift
 and observe destruction using a weak reference. Test copy lifetime too.
-The [bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/include/NucleusSkiaGraphite/Graphite.hpp)
+The [bridge](../../../core/swift/Sources/SkiaGraphite/cxx/include/SkiaGraphite/Graphite.hpp)
 now explicitly declares destruction and defaults copy and move operations.
 The release object references `__release_weak` and the sampled frame
 retained no traced allocations after the change. Reconsider the explicit
@@ -486,7 +486,7 @@ rings and Labels display the current selection. A custom View records
 the print through GraphicsContext. All of these objects persist across
 browser events.
 
-The [host](../../../platforms/web/Sources/NucleusWebHost/WebAppHost.swift) owns a WindowScene,
+The [host](../../../platforms/web/Sources/WebHost/WebAppHost.swift) owns a WindowScene,
 Window, UIContext, render commit sink, real resource host and retained
 tree. WindowScene dispatches input and runs layout and publication.
 PresentationWalk starts at the application's root context. The trial

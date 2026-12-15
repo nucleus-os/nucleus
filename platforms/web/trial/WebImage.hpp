@@ -1,5 +1,5 @@
 #pragma once
-#include "NucleusSkiaGraphite/Graphite.hpp"
+#include "SkiaGraphite/Graphite.hpp"
 
 // Consume bytes during this call. The recording fixture keeps a raster
 // image. A Graphite texture belongs to the current device generation.

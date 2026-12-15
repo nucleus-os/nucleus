@@ -23,21 +23,21 @@ func Resolve(declared framework.Declarations) Modules {
 	declared.Modules = append(declared.Modules,
 		framework.Module{Name: "JavaScriptKit"},
 		framework.Module{Name: "JavaScriptEventLoop", Imports: framework.Imports("JavaScriptKit")},
-		framework.Module{Name: "NucleusWebHost", Path: "platforms/web/Sources/NucleusWebHost",
+		framework.Module{Name: "WebHost", Path: "platforms/web/Sources/WebHost",
 			Imports: framework.Imports("JavaScriptKit", "JavaScriptEventLoop", "NucleusApp",
-				"NucleusAppHostBundle", "NucleusRenderModel", "NucleusLayers", "NucleusRenderHost", "NucleusUI")})
+				"AppHostBundle", "RenderModel", "Layers", "RenderHost", "NucleusUI")})
 	graph, err := framework.NewGraph(declared)
 	if err != nil {
 		panic(err)
 	}
-	roots := []string{"NucleusFramePlanning", "NucleusRendering", "NucleusTextMetrics"}
+	roots := []string{"FramePlanning", "NucleusRendering", "NucleusTextMetrics"}
 	m := Modules{Graph: graph, Frame: graph.Closure(roots, "")}
-	for _, name := range graph.Closure([]string{"NucleusUI", "NucleusRenderHost", "NucleusAppHostBundle"}, "") {
-		if !slices.Contains(m.Frame, name) && name != "NucleusUI" && name != "NucleusSecureMemoryC" {
+	for _, name := range graph.Closure([]string{"NucleusUI", "RenderHost", "AppHostBundle"}, "") {
+		if !slices.Contains(m.Frame, name) && name != "NucleusUI" && name != "SecureMemoryC" {
 			m.UI = append(m.UI, name)
 		}
 	}
-	built := slices.Concat(m.Frame, m.UI, []string{"NucleusUI", "NucleusSecureMemoryC"})
+	built := slices.Concat(m.Frame, m.UI, []string{"NucleusUI", "SecureMemoryC"})
 	for _, name := range graph.Closure([]string{"NucleusApp"}, "") {
 		if !slices.Contains(built, name) {
 			m.App = append(m.App, name)

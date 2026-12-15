@@ -52,9 +52,9 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	swift := chain.Usr() + "/bin/swiftc"
 	text := root + "/core/render-cxx/skia"
 	native := root + "/core/swift/Sources/"
-	tb := native + "NucleusTextRenderingBridge"
+	tb := native + "TextRenderingBridge"
 	graph := resolveModules()
-	secure := filepath.Join(root, graph.Graph.Module("NucleusSecureMemoryC").Path)
+	secure := filepath.Join(root, graph.Graph.Module("SecureMemoryC").Path)
 	tracy := root + "/bindings/tracy/Sources/TracyBridge"
 	sk := d + "/include/skia"
 	flags := []string{"-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out}
@@ -84,8 +84,8 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	}
 	flags = append(flags, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+chain.Usr()+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/SkiaGraphiteBridge.modulemap", "-Xcc", "-fmodule-map-file="+out+"/Text.modulemap")
 	if stage == "linux-text" {
-		must(os.WriteFile(out+"/Text.modulemap", []byte(`module NucleusTextRenderingBridge { requires cplusplus header "`+tb+`/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp" export * }
-module NucleusTextBackendNative { requires cplusplus header "`+text+`/include/nucleus/text/TextLayoutBuilder.hpp" export * }`), 0644))
+		must(os.WriteFile(out+"/Text.modulemap", []byte(`module TextRenderingBridge { requires cplusplus header "`+tb+`/include/TextRenderingBridge/TextRenderingBridge.hpp" export * }
+module TextBackendNative { requires cplusplus header "`+text+`/include/nucleus/text/TextLayoutBuilder.hpp" export * }`), 0644))
 		must(webrender.Font(text, out, "../products/web.skia/resources/fonts/Roboto-Regular.ttf"))
 		run("clang++-21", append(cpp, bridge+"/Drawing.cpp", out+"/TextRegistry.cpp", text+"/skia_text_backend.cpp", tb+"/TextRenderingBridge.cpp")...)
 		build("TextBackend", glob(native+"TextBackend/*.swift"))
@@ -97,12 +97,12 @@ module NucleusTextBackendNative { requires cplusplus header "`+text+`/include/nu
 		return strings.Fields(string(data))
 	}
 	run("clang++-21", append(append(cpp, pkg("--cflags")...), src+"/Linux.cpp")...)
-	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"NucleusRenderer/render/PaintRasterizer.swift", root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
+	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"Renderer/render/PaintRasterizer.swift", root+"/platforms/web/Sources/WebRendering/RetainedPaint.swift", src+"/UIHost.swift")
 	landscape, err := webapp.Landscape(src, out)
 	must(err)
 	run(swift, append(args, landscape...)...)
 	args = []string{"-o", "landscape"}
-	for _, name := range slices.Concat(graph.Frame, graph.UI, strings.Fields("NucleusUI NucleusTextBackend NucleusSecureMemoryC Tracy TraceBridge SystemTraceMarkers TextRegistry TextRenderingBridge skia_text_backend Land Linux Drawing")) {
+	for _, name := range slices.Concat(graph.Frame, graph.UI, strings.Fields("NucleusUI TextBackend SecureMemoryC Tracy TraceBridge SystemTraceMarkers TextRegistry TextRenderingBridge skia_text_backend Land Linux Drawing")) {
 		args = append(args, name+".o")
 	}
 	args = append(args, "-Xlinker", "--start-group")

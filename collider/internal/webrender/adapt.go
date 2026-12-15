@@ -49,11 +49,11 @@ func textBackend(root, out string) error {
 	}
 	// This Swift snapshot imports libc++'s optional.value as a borrowed
 	// pointer. Copy each scalar result while the C++ optional lives.
-	backend, e := os.ReadFile(root + "/core/swift/Sources/NucleusTextBackend/SkiaTextLayoutBackend.swift")
+	backend, e := os.ReadFile(root + "/core/swift/Sources/TextBackend/SkiaTextLayoutBackend.swift")
 	if e != nil {
 		return e
 	}
-	source := edits.replace(string(backend), "internal import NucleusTextBackendNative", "package import NucleusSkiaGraphiteBridge")
+	source := edits.replace(string(backend), "internal import TextBackendNative", "package import SkiaGraphiteBridge")
 	source = edits.replace(source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in")
 	for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
 		header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
@@ -76,7 +76,7 @@ func textBackend(root, out string) error {
 	if e := os.WriteFile(out+"/TextLayoutBuilder.hpp", []byte(strings.ReplaceAll(string(header), "SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED", "SWIFT_SELF_CONTAINED")), 0644); e != nil {
 		return e
 	}
-	mapping := `module NucleusTextRenderingBridge { requires cplusplus header "/repo/core/swift/Sources/NucleusTextRenderingBridge/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp" export * }`
+	mapping := `module TextRenderingBridge { requires cplusplus header "/repo/core/swift/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp" export * }`
 	if e := os.WriteFile(out+"/Text.modulemap", []byte(mapping), 0644); e != nil {
 		return e
 	}

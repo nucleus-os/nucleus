@@ -60,7 +60,7 @@ func (a application) link() []string {
 		}
 	} else {
 		flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser")
-		for _, obj := range strings.Fields("NucleusTextBackend TextRegistry skia_text_backend TextRenderingBridge") {
+		for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 			flags = append(flags, "/render/"+obj+".o")
 		}
 		if a.name == "land" {
@@ -71,7 +71,7 @@ func (a application) link() []string {
 				exports += ",_webEvent,_releaseWebImages"
 				flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", "FieldNotes.o", src+"WebImage.cpp", src+"Recording.cpp", "-I/skia/third_party/libpng")
 			}
-			flags = append(flags, exports, "/host/NucleusWebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2", "--js-library", "/kit/imports.js", "/kit/JavaScriptKit.o", "/kit/JavaScriptEventLoop.o", "/kit/_CJavaScriptKit.o", "/kit/_CJavaScriptEventLoop.o")
+			flags = append(flags, exports, "/host/WebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2", "--js-library", "/kit/imports.js", "/kit/JavaScriptKit.o", "/kit/JavaScriptEventLoop.o", "/kit/_CJavaScriptKit.o", "/kit/_CJavaScriptEventLoop.o")
 		}
 	}
 	flags = append(flags, a.objects()...)

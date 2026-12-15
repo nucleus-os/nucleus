@@ -1,10 +1,10 @@
 import JavaScriptEventLoop
 import JavaScriptKit
 import NucleusApp
-import NucleusAppHostBundle
-import NucleusLayers
-import NucleusRenderHost
-import NucleusRenderModel
+import AppHostBundle
+import Layers
+import RenderHost
+import RenderModel
 import NucleusUI
 
 // Own the scene independently of the device and canvas. The browser
@@ -13,7 +13,7 @@ import NucleusUI
 package final class WebAppHost: PlatformAppHost {
     package let lifetime = ApplicationLifetime()
     package let store: RetainedTreeStore
-    private let visual: NucleusLayers.Context
+    private let visual: Layers.Context
     private let makeText: @MainActor () -> TextSystem
     private var driver: JSObject?
     private var document: WebDocument?
@@ -41,14 +41,14 @@ package final class WebAppHost: PlatformAppHost {
         self.makeText = makeText
         document = driver.document.object.map { WebDocument($0) }
         let resources = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let bundle = AppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
-        visual = try NucleusLayers.Context(id: .root, commitSink: sink)
+        visual = try Layers.Context(id: .root, commitSink: sink)
     }
 
-    package func makeContext(for request: ScenePresentationRequest) -> NucleusLayers.Context {
+    package func makeContext(for request: ScenePresentationRequest) -> Layers.Context {
         visual
     }
 

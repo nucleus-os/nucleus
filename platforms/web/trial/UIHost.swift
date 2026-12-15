@@ -10,7 +10,7 @@ import NucleusUI
 import NucleusWindowing
 #if !LANDSCAPE
 import NucleusApp
-import NucleusWebHost
+import WebHost
 
 @MainActor private var application: WebAppHost?
 
@@ -80,7 +80,7 @@ private final class TrialScene {
     init(frame: Rect) throws {
         #if LANDSCAPE
         let resources = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let bundle = AppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)

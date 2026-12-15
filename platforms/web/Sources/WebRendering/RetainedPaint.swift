@@ -1,9 +1,9 @@
-internal import NucleusFramePlanning
-import NucleusLayers
+internal import FramePlanning
+import Layers
 import NucleusPresentation
-import NucleusRenderHost
-import NucleusRenderModel
-import NucleusSkiaGraphiteBridge
+import RenderHost
+import RenderModel
+import SkiaGraphiteBridge
 import NucleusUI
 import NucleusWindowing
 
@@ -30,7 +30,7 @@ enum RetainedPaint {
         )
         let plan = PresentationWalk.buildFramePlan(
             tree: store.snapshot(), target: target, frame: FrameInfo(outputId: 1),
-            rootContexts: [.init(raw: NucleusLayers.ContextID.root.rawValue)])
+            rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
         guard !plan.ops.isEmpty else { return -2 }
         prepareImages()
         var ops = plan.ops.makeIterator()

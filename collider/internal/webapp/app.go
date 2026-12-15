@@ -29,7 +29,7 @@ import (
 const (
 	trial     = "platforms/web/trial/"
 	rendering = "platforms/web/Sources/WebRendering/"
-	raster    = "core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift"
+	raster    = "core/swift/Sources/Renderer/render/PaintRasterizer.swift"
 	fallback  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 	src       = "/repo/" + trial
 )
@@ -61,7 +61,7 @@ func Task(m webframework.Modules, name string) task.Task {
 					fixtures += " Showcase.swift Showcase.hpp landscape/Terrain.sksl"
 				}
 			} else {
-				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", webframework.Trace+"/include", m.Graph.Module("NucleusSecureMemoryC").Path+"/include", webrender.TextBridge+"/include")
+				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", webframework.Trace+"/include", m.Graph.Module("SecureMemoryC").Path+"/include", webrender.TextBridge+"/include")
 				fixtures += " UIHost.swift"
 				switch name {
 				case "land":
@@ -151,7 +151,7 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		if err := run(frame); err != nil {
 			return err
 		}
-		mapping = "/render/include/NucleusSkiaGraphiteBridge.modulemap"
+		mapping = "/render/include/SkiaGraphiteBridge.modulemap"
 		flags = append(flags, src+"Renderer.swift")
 		if a.name == "showcase" {
 			flags = append(flags, "-I", src, src+"Showcase.swift")

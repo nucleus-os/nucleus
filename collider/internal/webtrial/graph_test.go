@@ -12,9 +12,9 @@ func resolveModules() webframework.Modules { return webframework.Resolve(modules
 
 func TestTrialModules(t *testing.T) {
 	m := resolveModules()
-	built := map[string]bool{"NucleusSecureMemoryC": true}
+	built := map[string]bool{"SecureMemoryC": true}
 	for _, name := range slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App,
-		[]string{"JavaScriptKit", "JavaScriptEventLoop", "NucleusWebHost"}) {
+		[]string{"JavaScriptKit", "JavaScriptEventLoop", "WebHost"}) {
 		if built[name] {
 			t.Fatal("duplicate compilation", name)
 		}

@@ -69,7 +69,7 @@ func TestBrowserApplicationReuse(t *testing.T) {
 	verify("platforms/web/trial/Pelagia.swift", plan.EveryOutputFollowsItsKey, "web.app.pelagia", "web.site.pelagia")
 	verify("platforms/web/Runtime/canvas.js", plan.EveryOutputFollowsItsKey, "web.runtime", "web.site.land", "web.site.notes", "web.site.orbit", "web.site.pelagia", "web.site.showcase")
 	verify("platforms/web/trial/survey.txt", plan.EveryOutputFollowsItsKey, "web.site.notes")
-	const host = "platforms/web/Sources/NucleusWebHost/WebAppHost.swift"
+	const host = "platforms/web/Sources/WebHost/WebAppHost.swift"
 	verify(host, plan.EveryOutputFollowsItsKey, "web.app.notes", "web.app.orbit", "web.app.pelagia", "web.host", "web.site.notes", "web.site.orbit", "web.site.pelagia")
 	verify(host, func(producer, key, slot string) string {
 		return plan.EveryOutputFollowsItsKey(producer, baseline[producer].Key, slot)

@@ -57,11 +57,11 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
 	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
-	secure := m.Graph.Module("NucleusSecureMemoryC").Path
+	secure := m.Graph.Module("SecureMemoryC").Path
 	paths := []string{secure, Trace, "platforms/web/trial/EffectRecording.swift"}
 	if name == Host {
 		needs = append(needs, Frameworks, webkitbindings.Name)
-		names = []string{"NucleusWebHost"}
+		names = []string{"WebHost"}
 		paths = []string{secure + "/include", Trace + "/include"}
 	}
 	sources := func(root, n string) ([]string, error) {
@@ -150,12 +150,12 @@ func (m Modules) Task(name string) task.Task {
 
 func compileBridges(w *webtools.Workspace, secure string) error {
 	secure = "/repo/" + secure
-	module := "module NucleusSecureMemoryC { header \"" + secure + "/include/NucleusSecureMemoryC.h\" export * }"
+	module := "module SecureMemoryC { header \"" + secure + "/include/SecureMemoryC.h\" export * }"
 	if err := os.WriteFile(w.Dir+"/modules/Secure.modulemap", []byte(module), 0644); err != nil {
 		return err
 	}
 	const em = "/work/install/emscripten/"
-	if err := w.Run(task.Compile, "/work/modules", em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/NucleusSecureMemoryC.c", "-o", "Secure.o"); err != nil {
+	if err := w.Run(task.Compile, "/work/modules", em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/SecureMemoryC.c", "-o", "Secure.o"); err != nil {
 		return err
 	}
 	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I/repo/"+Trace+"/include", "-c", "/repo/"+Trace+"/TraceBridge.cpp", "/repo/"+Trace+"/SystemTraceMarkers.cpp")
