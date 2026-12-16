@@ -55,7 +55,10 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   exits when its last window closes, on a signal, or when the compositor
   goes away.
 - Rendering uses `NucleusWindowClientRenderEngine` on Vulkan, as the shell
-  does. The shell and the host share the render wake and the signal
+  does. Use the [per-buffer synchronization contract](../../architecture/nucleus-runtime-architecture.md)
+  on the compositor's main device. A Wayland host needs DMA-BUF feedback
+  and either explicit syncobj points or DMA-BUF reservation fence transfer.
+  The shell and the host share the render wake and the signal
   descriptors from the window-client layer.
 
 Gate: a `gpuDRM_` test launches a real `@main` application as a child

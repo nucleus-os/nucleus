@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -39,6 +40,7 @@ type Platform struct {
 
 // Platforms are the SDK's slices.
 var (
+	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Binary: slang.Linux, Target: "slangc", Bundle: slang.Bundle}
 	MacOS = Platform{
 		Name: "macos", OS: "macOS", Platform: framework.MacOS, Binary: "sdk.skia-framework.macos",
 		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
@@ -88,9 +90,14 @@ func (platform Platform) LocalBinary() string {
 // place, as a consumer of an unpublished build resolves it; the binary's
 // download; and the platform's manifest section as the release declares it.
 func Slice(graph framework.Graph, name string, platform Platform) task.Task {
+	needs := []string{platform.Binary}
+	localBinary := platform.LocalBinary()
+	if platform == Linux {
+		needs = append(needs, slang.Linux)
+		localBinary += ", " + Slang.LocalBinary()
+	}
 	return task.Task{
-		Name:    name,
-		Needs:   []string{platform.Binary},
+		Name: name, Needs: needs,
 		Recipe:  recipe,
 		Outputs: []string{"package", "assets", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -106,7 +113,12 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if consumed["binary"], err = env.Digest(platform.Binary, platform.binarySlot()); err != nil {
 				return identity.Inputs{}, err
 			}
-			section, err := Section(graph, platform.Platform, platform.LocalBinary())
+			if platform == Linux {
+				if consumed["slang"], err = env.Digest(slang.Linux, "archive"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			section, err := Section(graph, platform.Platform, localBinary)
 			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: append(source.Sources, terms...), Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -119,7 +131,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 				return nil, err
 			}
 			pkg := filepath.Join(directory, "package")
-			local, err := Section(graph, platform.Platform, platform.LocalBinary())
+			local, err := Section(graph, platform.Platform, localBinary)
 			if err != nil {
 				return nil, err
 			}
@@ -141,7 +153,25 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			remote, err := Section(graph, platform.Platform, platform.RemoteBinary(checksum))
+			remoteBinary := platform.RemoteBinary(checksum)
+			if platform == Linux {
+				tool, err := env.Fetch(ctx, slang.Linux, "archive")
+				if err != nil {
+					return nil, err
+				}
+				if err := extractBundleZip(tool, pkg, slang.Bundle); err != nil {
+					return nil, err
+				}
+				if err := CopyFile(tool, filepath.Join(assets, Slang.Asset())); err != nil {
+					return nil, err
+				}
+				sum, err := SHA256File(tool)
+				if err != nil {
+					return nil, err
+				}
+				remoteBinary += ", " + Slang.RemoteBinary(sum)
+			}
+			remote, err := Section(graph, platform.Platform, remoteBinary)
 			if err != nil {
 				return nil, err
 			}

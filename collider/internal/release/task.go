@@ -144,6 +144,9 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 						target.Bundle = strings.TrimSuffix(filename, ".zip")
 						target.Target = strings.TrimSuffix(target.Bundle, ".xcframework")
 					}
+					if platform == sdk.Linux && filename == sdk.Slang.Asset() {
+						target = sdk.Slang
+					}
 					if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(checksum)) {
 						return nil, fmt.Errorf("unmatched SDK asset %s", filename)
 					}
@@ -197,7 +200,7 @@ func merge(slice, pkg, bundle string) error {
 		if err != nil || relative == "." {
 			return err
 		}
-		if relative == "Package.swift" || relative == bundle || strings.HasSuffix(relative, ".xcframework") {
+		if relative == "Package.swift" || relative == bundle || relative == sdk.Slang.Bundle || strings.HasSuffix(relative, ".xcframework") {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}

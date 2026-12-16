@@ -1,10 +1,9 @@
 # Nucleus GPU platform plan
 
 Status: active. Phase 1 is complete within system architecture Phase 9.
-The internal shader build first serves the [draw fixture](swift-vulkan-qualification.md#command-cost)
-immediately before [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
-GPU Phase 2 supplies the public backend and shader tool distribution
-for engine core Phase 6 after its frame-loop work.
+Phase 2 is active. Direct Vulkan drawing and Linux Slang packaging came
+forward for an interactive consumer. The renderer's [draw fixture](swift-vulkan-qualification.md#command-cost)
+still precedes [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
 ## Invariant
 
@@ -79,6 +78,29 @@ affected GPU and host checks. Keep compilers out of the runtime closure.
 Retain tooling only with a concrete consumer.
 
 ## Phase 2 — Supply Vulkan and Slang
+
+The first Linux implementation shares `RenderDevice`, the direct drawing
+requirements of `GPUDevice`, with Metal. The Vulkan device supports an
+opaque single-sample BGRA8 sRGB triangle pass, optional D32 depth, coherent
+buffers, a shared descriptor set for both stages and SYNC_FD export.
+The caller chooses the DRM device and passes the receiver's modifiers.
+The device intersects them with export support and tracks resource
+retirement by submission timeline. The platform uses the same image
+allocation and capability query in the renderer and GPU backend.
+The SDK distributes the pinned Linux Slang compiler in its own SwiftPM
+artifact bundle. The external SDK consumer compiles a shader with a
+shared header and rejects overlapping bindings.
+
+Both desktop SDK release checks and staged consumers passed. A Linux
+Wayland application on an RTX 4090 presented, resized and exited with
+Vulkan validation enabled on a compositor without the syncobj protocol.
+The DRM tests also checked release order and animated buffer reuse on
+a compositor advertising explicit synchronization.
+
+Complete the remaining `GPUDevice` operations, device-loss handling,
+format and layout validation and readback-based parity on independent
+fixtures. The first Linux plugin does not yet generate Swift layouts
+or compile Metal targets.
 
 Use the same Swift Vulkan binding as the renderer. Declare the general
 device's capability set independently. Extend registry coverage for new

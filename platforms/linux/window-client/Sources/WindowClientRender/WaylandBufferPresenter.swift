@@ -29,7 +29,8 @@ internal import WaylandClientDispatch
 import WaylandProtocolTypes
 
 /// Presents one Wayland surface from a pool of client-allocated DMA-BUFs with
-/// explicit synchronization.
+/// per-buffer timelines. The compositor either signals a timeline point
+/// directly or returns a buffer whose reservation supplies the release fence.
 @MainActor
 @safe final class WaylandBufferPresenter: PresentationBackend {
 
@@ -44,11 +45,14 @@ import WaylandProtocolTypes
     /// buffer released when the next frame's rendering ends, while the
     /// compositor still reads it.
     @MainActor
-    private final class PoolBuffer {
+    private final class PoolBuffer: WlBufferEvents {
         let image: ExportedDmaBufImage
         let buffer: WaylandProxy<WlBufferClient>
+        // Export consumes the binary payload. Keep the semaphore itself alive
+        // until the release point permits another submission to this buffer.
+        let completion: RenderCompletionSemaphore
         let timeline: DrmSyncobjTimeline
-        let timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
+        let timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         /// The point the compositor signals once it no longer reads the
         /// buffer; nil until the buffer is first committed.
         var releasePoint: DrmSyncPoint?
@@ -56,13 +60,32 @@ import WaylandProtocolTypes
 
         init(
             image: ExportedDmaBufImage, buffer: WaylandProxy<WlBufferClient>,
-            timeline: DrmSyncobjTimeline,
-            timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
+            completion: RenderCompletionSemaphore, timeline: DrmSyncobjTimeline,
+            timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         ) {
+            self.completion = completion
             self.image = image
             self.buffer = buffer
             self.timeline = timeline
             self.timelineProxy = timelineProxy
+        }
+
+        weak var presenter: WaylandBufferPresenter?
+
+        // A Wayland release ends the compositor's ownership. Include all
+        // submitted reads and writes in the fence before granting reuse.
+        func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>) {
+            guard timelineProxy == nil, let releasePoint, let presenter else { return }
+            guard
+                let fence = DmaBufSync.exportSyncFile(
+                    dmabufFd: image.fileDescriptor, flags: DmaBufSync.write),
+                releasePoint.importSyncFile(fence.fd)
+            else {
+                presenter.log.error("cannot acquire the compositor's DMA-BUF release fence")
+                presenter.failed = true
+                presenter.releaseWake.signalRenderWork()
+                return
+            }
         }
 
         var isReleased: Bool { releasePoint?.isSignaled ?? true }
@@ -75,7 +98,7 @@ import WaylandProtocolTypes
 
         isolated deinit {
             try? buffer.destroy()
-            try? timelineProxy.destroy()
+            try? timelineProxy?.destroy()
         }
     }
 
@@ -83,7 +106,6 @@ import WaylandProtocolTypes
     @MainActor
     private struct Frame {
         let buffer: PoolBuffer
-        let completion: RenderCompletionSemaphore
         /// The description the frame renders in; nil for sRGB.
         let description: NucleusDesktopImageDescriptionObject?
         var acquirePoint: DrmSyncPoint?
@@ -102,8 +124,8 @@ import WaylandProtocolTypes
     private let gpu: VulkanRenderGPU
     private let surface: WaylandProxy<WlSurfaceClient>
     private let dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>
-    private let syncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>
-    private let syncobjSurface: WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>
+    private let syncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>?
+    private let syncobjSurface: WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>?
     private let drmDevice: DrmDeviceLifetime
     private let commitTimer: WaylandProxy<WpCommitTimerV1Client>?
     private let releaseWake: any AsyncRenderWakeSink
@@ -143,13 +165,12 @@ import WaylandProtocolTypes
     /// Buffers of replaced pools the compositor still holds.
     private var retiring: [PoolBuffer] = []
     private var frame: Frame?
-    private var lastAcquirePoint: DrmSyncPoint?
     /// One watch per held buffer while no buffer is free; the first release
     /// wakes the run loop and cancels them all.
     private var releaseWatches: [any DispatchSourceRead] = []
 
     /// A presenter for `surface`, or nil when the compositor or the device
-    /// cannot share buffers with explicit synchronization.
+    /// cannot share synchronized buffers.
     init?(
         gpu: VulkanRenderGPU,
         outputID: UInt64,
@@ -160,13 +181,14 @@ import WaylandProtocolTypes
         releaseWake: any AsyncRenderWakeSink
     ) {
         let log = NucleusLogger(subsystem: "window-client-present")
-        guard let dmaBuf = connection.dmaBuf, let syncobj = connection.drmSyncobj else {
+        let syncobj = connection.drmSyncobj
+        guard let dmaBuf = connection.dmaBuf else {
             log.error(
-                "the compositor lacks zwp_linux_dmabuf_v1 or wp_linux_drm_syncobj_manager_v1")
+                "the compositor lacks zwp_linux_dmabuf_v1")
             return nil
         }
         do {
-            self.syncobjSurface = try syncobj.getSurface(surface: surface)
+            self.syncobjSurface = try syncobj?.getSurface(surface: surface)
             self.commitTimer =
                 timedCommits ? try connection.commitTiming?.getTimer(surface: surface) : nil
         } catch {
@@ -195,17 +217,12 @@ import WaylandProtocolTypes
 
     isolated deinit {
         for watch in releaseWatches { watch.cancel() }
-        // The images may not be freed while this presenter's own rendering
-        // still writes them.
-        if let lastAcquirePoint, !lastAcquirePoint.isSignaled,
-            let fence = lastAcquirePoint.exportSyncFile()
-        {
-            var completion = pollfd(fd: fence, events: Int16(POLLIN), revents: 0)
-            _ = unsafe poll(&completion, 1, 1_000)
-            close(fence)
-        }
+        // The exported signal can precede the end of the submission that
+        // references the image and semaphore. Drain the producer queue on
+        // final surface teardown only, never between frames or on resize.
+        if !pool.isEmpty || !retiring.isEmpty { gpu.waitForIdle() }
         try? commitTimer?.destroy()
-        try? syncobjSurface.destroy()
+        try? syncobjSurface?.destroy()
     }
 
     /// Size the surface's buffers in device pixels. The pool reallocates
@@ -256,22 +273,17 @@ import WaylandProtocolTypes
             watchForRelease()
             return nil
         }
-        guard let completion = RenderCompletionSemaphore(device: gpu.device) else {
-            log.error("output \(outputID): cannot create a completion semaphore")
-            failed = true
-            return nil
-        }
         for watch in releaseWatches { watch.cancel() }
         releaseWatches = []
-        frame = Frame(buffer: buffer, completion: completion, description: targetDescription)
-        return buffer.image.frameTarget(signaling: completion)
+        frame = Frame(buffer: buffer, description: targetDescription)
+        return buffer.image.frameTarget(signaling: buffer.completion)
     }
 
     /// The frame's rendering is submitted: its completion fence becomes the
     /// buffer's acquire point.
     func didSubmitTarget(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, var frame else { return false }
-        guard let fence = frame.completion.exportSyncFile() else {
+        guard let fence = frame.buffer.completion.exportSyncFile() else {
             log.error("output \(outputID): the frame's completion fence did not export")
             failed = true
             return false
@@ -283,8 +295,15 @@ import WaylandProtocolTypes
             failed = true
             return false
         }
+        if syncobjSurface == nil
+            && !DmaBufSync.importSyncFile(
+                dmabufFd: frame.buffer.image.fileDescriptor, flags: DmaBufSync.write, syncFd: fence)
+        {
+            log.error("output \(outputID): cannot attach the rendering fence to the DMA-BUF")
+            failed = true
+            return false
+        }
         frame.acquirePoint = acquire
-        lastAcquirePoint = acquire
         self.frame = frame
         return true
     }
@@ -304,12 +323,14 @@ import WaylandProtocolTypes
             try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
             try surface.damageBuffer(
                 x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
-            try syncobjSurface.setAcquirePoint(
-                timeline: frame.buffer.timelineProxy, point_hi: UInt32(acquire.point >> 32),
-                point_lo: UInt32(truncatingIfNeeded: acquire.point))
-            try syncobjSurface.setReleasePoint(
-                timeline: frame.buffer.timelineProxy, point_hi: UInt32(release.point >> 32),
-                point_lo: UInt32(truncatingIfNeeded: release.point))
+            if let syncobjSurface, let timeline = frame.buffer.timelineProxy {
+                try syncobjSurface.setAcquirePoint(
+                    timeline: timeline, point_hi: UInt32(acquire.point >> 32),
+                    point_lo: UInt32(truncatingIfNeeded: acquire.point))
+                try syncobjSurface.setReleasePoint(
+                    timeline: timeline, point_hi: UInt32(release.point >> 32),
+                    point_lo: UInt32(truncatingIfNeeded: release.point))
+            }
             if let target, let commitTimer {
                 let seconds = target / 1_000_000_000
                 try commitTimer.setTimestamp(
@@ -325,13 +346,8 @@ import WaylandProtocolTypes
         } catch {
             log.error("output \(outputID): commit failed: \(error)")
             frameClock?.presentFailed()
-            // The compositor never received the buffer: it is free once its
-            // own rendering ends.
-            if let fence = acquire.exportSyncFile() {
-                _ = release.importSyncFile(fence)
-                close(fence)
-            }
-            frame.buffer.releasePoint = release
+            // Uncommitted work only needs the producer's completion point.
+            frame.buffer.releasePoint = acquire
             failed = true
             return false
         }
@@ -344,15 +360,7 @@ import WaylandProtocolTypes
     func discardAcquiredTarget(_ outputID: UInt64) {
         guard outputID == self.outputID, let frame else { return }
         self.frame = nil
-        guard let acquire = frame.acquirePoint else { return }
-        let release = frame.buffer.nextPoint()
-        if let fence = acquire.exportSyncFile() {
-            _ = release.importSyncFile(fence)
-            close(fence)
-        } else {
-            release.signal()
-        }
-        frame.buffer.releasePoint = release
+        frame.buffer.releasePoint = frame.acquirePoint
     }
 
     func didPresentFrame() {
@@ -469,17 +477,30 @@ import WaylandProtocolTypes
                     + String(image.modifier, radix: 16)
                     + (layout.scanout ? " from a scanout tranche" : ""))
             guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
-                let exported = timeline.exportDescriptor()
+                let completion = RenderCompletionSemaphore(device: gpu.device)
             else {
                 try? buffer.destroy()
-                log.error("output \(outputID): cannot create a syncobj timeline")
-                failed = true
-                return nil
+                throw WaylandProxyError.destroyed
             }
-            let timelineProxy = try syncobj.importTimeline(
-                fd: WaylandClientOwnedFileDescriptor(exported.release()))
-            return PoolBuffer(
-                image: image, buffer: buffer, timeline: timeline, timelineProxy: timelineProxy)
+            let proxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
+            if let syncobj {
+                guard let exported = timeline.exportDescriptor() else {
+                    try? buffer.destroy()
+                    throw WaylandProxyError.destroyed
+                }
+                proxy = try syncobj.importTimeline(
+                    fd: WaylandClientOwnedFileDescriptor(exported.release()))
+            } else {
+                proxy = nil
+            }
+            let slot = PoolBuffer(
+                image: image, buffer: buffer, completion: completion, timeline: timeline,
+                timelineProxy: proxy)
+            if proxy == nil {
+                slot.presenter = self
+                try buffer.installListener(slot)
+            }
+            return slot
         } catch {
             log.error("output \(outputID): creating the wl_buffer failed: \(error)")
             failed = true

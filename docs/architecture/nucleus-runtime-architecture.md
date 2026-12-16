@@ -566,9 +566,18 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   timeline shared by several buffers would report a buffer released when
   the next frame's rendering ends. A buffer returns to the pool only when
   its release point signals; while none is free, the client waits on the
-  held release points' eventfds. The client requires
-  `linux-drm-syncobj-v1`.
-- **One commit carries the frame:** the buffer, its damage, its acquire and
+  held release points' eventfds. Prefer `linux-drm-syncobj-v1` whenever
+  the compositor advertises it. The buffer owns its signal semaphore
+  through completion, including across pool replacement.
+- **DMA-BUF reservations on other compositors.** Without the Wayland
+  syncobj protocol, keep the per-buffer timeline local. Import the
+  producer sync_file into the DMA-BUF as a write before commit.
+  On `wl_buffer.release`, export the reservation for the next write
+  (all outstanding reads and writes) and import it at the pending
+  release point. A protocol release alone cannot permit reuse. Fail
+  closed on transfer errors. A discarded, uncommitted frame needs only
+  its producer point. Both paths use the same image pool and wakeups.
+- **One commit carries the frame:** the buffer, its damage, any protocol acquire and
   release points, the frame clock's frame callback and feedback requests,
   the `wp_commit_timer_v1` timestamp at its target, and the surface's color
   description.

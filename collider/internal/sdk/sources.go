@@ -72,6 +72,9 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 		}
 		if root := slices.IndexFunc(extra, func(directory string) bool { return strings.HasPrefix(source.Path, directory+"/") }); root >= 0 {
 			path := strings.TrimPrefix(source.Path, extra[root]+"/")
+			if strings.HasPrefix(path, "Plugins/NucleusShaders/") && platform != framework.Linux {
+				continue
+			}
 			// A baseline change affects only the slice that checks it.
 			if strings.HasPrefix(path, "abi/") && !strings.HasPrefix(path, "abi/"+string(platform)+"-") {
 				continue

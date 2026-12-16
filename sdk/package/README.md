@@ -19,8 +19,11 @@ The package does not check the version of a separately installed runtime.
 Products:
 
 - `Nucleus`: NucleusUI and the app model.
-- `NucleusGPU` provides math, device interfaces, profiling and Metal 4.
-  Supply your own shader library or Metal source when creating a device.
+- `NucleusGPU` provides math, device interfaces, profiling, Metal 4 and Linux
+  Vulkan 1.4 direct drawing. Use `RenderDevice` for shared triangle passes.
+  The Linux `NucleusShaders` build plugin compiles annotated Slang entry
+  points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
+  for supported targets and buffer layouts.
 - `NucleusFoundation` provides shared low-level utilities.
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.
 - `NucleusSessionProtocol` provides the Linux desktop session channels.

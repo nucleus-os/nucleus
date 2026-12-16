@@ -6,4 +6,6 @@
 
 #if canImport(Metal)
 @_exported public import GPUMetal
+#elseif os(Linux)
+@_exported public import GPUVulkan
 #endif

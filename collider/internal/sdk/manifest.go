@@ -242,6 +242,10 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		dependencies = append(dependencies, dependency(pkg))
 	}
 	var products []string
+	if platform == framework.Linux {
+		products = append(products, `.plugin(name: "NucleusShaders", targets: ["NucleusShaders"])`)
+		targets = append(targets, `.plugin(name: "NucleusShaders", capability: .buildTool(), dependencies: ["slangc"])`)
+	}
 	for _, name := range Products(graph, platform) {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")

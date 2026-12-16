@@ -77,7 +77,7 @@ func Check(slice Slice, report task.Task) task.Task {
 				return nil, err
 			}
 			if slice.Platform == sdk.Linux {
-				bundles = append(bundles, filepath.Join(pkg, slice.Platform.Bundle))
+				bundles = append(bundles, filepath.Join(pkg, slice.Platform.Bundle), filepath.Join(pkg, sdk.Slang.Bundle))
 			}
 			for _, bundle := range bundles {
 				if err := os.RemoveAll(bundle); err != nil {
@@ -147,6 +147,8 @@ func declaredPaths(ctx context.Context, owner, pkg, directory string) ([]string,
 		switch {
 		case target.Path != nil:
 			paths = append(paths, filepath.Clean(*target.Path))
+		case target.Type == "plugin":
+			paths = append(paths, filepath.Join("Plugins", target.Name))
 		case target.Type == "binary" && target.URL != nil:
 		case target.Type == "binary":
 			return nil, fmt.Errorf("binary target %s declares neither a path nor a URL", target.Name)
@@ -168,18 +170,20 @@ func carriesOnly(pkg string, declared []string) error {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == "Sources" || slices.Contains(documentation, name) || slices.Contains(declared, name) {
+		if name == "Sources" || name == "Plugins" || slices.Contains(documentation, name) || slices.Contains(declared, name) {
 			continue
 		}
 		undeclared = append(undeclared, name)
 	}
-	sources, err := os.ReadDir(filepath.Join(pkg, "Sources"))
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	for _, entry := range sources {
-		if path := filepath.Join("Sources", entry.Name()); !slices.Contains(declared, path) {
-			undeclared = append(undeclared, path)
+	for _, root := range []string{"Sources", "Plugins"} {
+		sources, err := os.ReadDir(filepath.Join(pkg, root))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		for _, entry := range sources {
+			if path := filepath.Join(root, entry.Name()); !slices.Contains(declared, path) {
+				undeclared = append(undeclared, path)
+			}
 		}
 	}
 	if len(undeclared) > 0 {

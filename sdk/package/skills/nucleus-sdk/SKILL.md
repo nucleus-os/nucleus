@@ -16,8 +16,8 @@ handles in callbacks and stored properties.
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
   `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning
   context's `TextSystem` when laying out text.
-- `NucleusGPU` re-exports `GPUMath`, `GPUCore`, `GPUProfile` and, on macOS,
-  the Metal 4 implementation `GPUMetal`.
+- `NucleusGPU` re-exports `GPUMath`, `GPUCore`, `GPUProfile` and the platform backend,
+  `GPUMetal` on macOS or `GPUVulkan` on Linux.
 - `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`
   and `import NucleusFoundation` expose `Point`, `Size`, `Rect` and `Transform`
   for use in public signatures. For low-level paint encoding through
@@ -150,6 +150,31 @@ final class RootView: View {
   `onDisplayHeadroomChange` reports changes. A standard display has `1` for both.
 
 ## GPU frames in a window
+
+### Linux
+
+Use `RenderDevice & ~Copyable` for direct drawing shared between Metal and
+Vulkan. The Linux backend currently accepts opaque single-sample triangle
+lists and strips with a cleared BGRA8 sRGB target and optional cleared D32
+depth. Keep one color target per frame. Only buffer bindings are supported.
+
+Apply `.plugin(name: "NucleusShaders", package: "nucleus-sdk")` to the
+Linux target and exclude its `Shaders` directory from Swift sources.
+Give each `.slang` file an annotated entry point matching its basename.
+Put shared includes beside the entry files using the `.slangh` extension.
+The plugin emits one column-major SPIR-V resource per entry. Read its
+little-endian words from `Bundle.module` and supply the modules by name.
+
+Wait for `ExternalImageView.dmaBufTarget` and `pixelSize`. Create the
+`VulkanDevice` with that render device, only its `VulkanDevice.argb8888`
+modifiers, the shader modules, uniform byte counts by binding and the set
+of storage bindings. Bind set zero consistently across both stages.
+After submission use `withPresentationImage` to call `present` with a
+`DmaBufImageFrame` using the borrowed descriptor, planes, modifier and
+acquire fence. Hold each image until its release closure runs, even on
+resize. Rebuild clients when moving to the new render protocol.
+
+### macOS
 
 `ExternalImageView` composites a Metal texture rendered outside NucleusUI. The producer:
 

@@ -366,7 +366,9 @@ Public builds require only platform sources and independent fixtures.
 
 1. Start downstream engine core work on the published NucleusGPU surface
    established by system architecture Phase 9.
-2. Complete GPU Phase 2 with engine core Phase 6. Reuse the qualified
+2. [GPU Phase 2](graphics/nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang)
+   starts with Linux direct drawing and shader delivery. Complete the
+   general backend with engine core Phase 6. Reuse the qualified
    Vulkan binding and test the general device contract independently.
    The private roadmap retains the core, scripting and typed shader sequence.
 3. After those stages, complete [game input](engine/nucleus-game-input-plan.md)

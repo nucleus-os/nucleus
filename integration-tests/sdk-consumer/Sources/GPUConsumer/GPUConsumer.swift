@@ -1,7 +1,7 @@
 import NucleusGPU
+import Foundation
 
 #if canImport(Metal)
-import Foundation
 import Metal
 #endif
 
@@ -36,6 +36,17 @@ struct GPUConsumer {
         try dispatch(on: &device)
         device.waitIdle()
         precondition(device.pendingReleaseCount == 0 && device.liveBufferCount == 0)
+        #endif
+        #if os(Linux)
+        let file = Bundle.module.url(forResource: "color", withExtension: "spv")!
+        let code = try Data(contentsOf: file)
+        precondition(code.count > 20 && code.prefix(4) == Data([3, 2, 35, 7]))
+        // Reject incompatible set-zero bindings before opening any adapter.
+        do {
+            _ = try VulkanDevice(
+                renderDevice: 0, shaders: [:], uniformBuffers: [0: 16], storageBuffers: [0])
+            fatalError("accepted overlapping Vulkan bindings")
+        } catch GPUError.invalidResource {}
         #endif
         print("NucleusGPU verified")
     }

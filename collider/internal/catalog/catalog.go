@@ -26,6 +26,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
+	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftjava"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -133,6 +134,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		Trace:   graph.Module("TracyBridge").Path,
 	}
 	tasks := []task.Task{
+		slang.Compiler(),
 		linuxPrebuilt,
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name, bridges),

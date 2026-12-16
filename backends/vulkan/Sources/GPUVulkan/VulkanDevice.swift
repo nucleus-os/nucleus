@@ -1,0 +1,178 @@
+#if os(Linux)
+public import GPUCore
+internal import Vulkan
+internal import VulkanC
+internal import Synchronization
+
+// Allocation identity must remain unique across simultaneous devices.
+private let allocationID = Atomic<UInt64>(1)
+
+/// Vulkan 1.4 direct rendering to shareable Linux images. Use the DRM device
+/// and ARGB8888 modifiers advertised by the destination. SPIR-V modules use
+/// the entry point main, set zero and a shared buffer namespace across stages.
+public struct VulkanDevice: RenderDevice, ~Copyable {
+    /// DRM_FORMAT_ARGB8888 with B, G, R, A bytes on little-endian hosts.
+    public static let argb8888: UInt32 = 0x34325241
+    /// Driver-reported adapter name.
+    public let adapterName: String
+    let queue: Queue
+    let modifiers: [UInt64]
+    let modules: [String: [UInt32]]
+    let uniforms: [Int: Int]
+    let storage: Set<Int>
+    private let retirement = Retirement()
+    var buffers: [BufferHandle: Buffer] = [:]
+    var targets: [TextureHandle: Target] = [:]
+    var pipelines: [RenderPipelineHandle: Pipeline] = [:]
+
+    /// Open only the specified device. Each uniform binding supplies its byte
+    /// count. Storage buffers extend from the bound offset to the buffer end.
+    public init(
+        renderDevice: UInt64, modifiers: [UInt64]? = nil, shaders: [String: [UInt32]],
+        uniformBuffers: [Int: Int], storageBuffers: Set<Int>
+    ) throws(GPUError) {
+        let slots = storageBuffers.union(uniformBuffers.keys)
+        guard storageBuffers.isDisjoint(with: uniformBuffers.keys),
+            slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
+            uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
+        else { throw .invalidResource }
+        let device = try openAdapter(renderDevice: renderDevice)
+        let supported = VulkanDmaBuf.exportModifiers(
+            device: device,
+            format: VK_FORMAT_B8G8R8A8_SRGB, usage: [.colorAttachmentBit, .sampledBit])
+        let negotiated = supported.filter { modifiers?.contains($0) ?? true }
+        guard !negotiated.isEmpty else { throw .surface("No common exportable ARGB8888 modifier") }
+        // Prefer tiled images for depth-tested rendering. Keep linear only
+        // when it is the sole compatible layout.
+        let tiled = negotiated.filter { $0 != 0 }
+        let submissions = try Queue(device)
+        var properties = VkPhysicalDeviceProperties()
+        unsafe device.instance.dispatch.vkGetPhysicalDeviceProperties!(
+            device.physicalDevice, &properties)
+        adapterName = withUnsafeBytes(of: properties.deviceName) { bytes in
+            unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        queue = submissions
+        self.modifiers = tiled.isEmpty ? negotiated : tiled
+        modules = shaders
+        uniforms = uniformBuffers
+        storage = storageBuffers
+    }
+
+    deinit { _ = unsafe queue.gpu.dispatch.vkDeviceWaitIdle!(queue.gpu.handle) }
+
+    private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
+        let next = allocationID.wrappingAdd(1, ordering: .relaxed).oldValue
+        precondition(next != 0, "Vulkan allocation identity exhausted")
+        return GPUHandle(index: UInt32(truncatingIfNeeded: next), generation: next)
+    }
+
+    /// Allocate a persistently mapped coherent buffer.
+    public mutating func makeBuffer(_ descriptor: BufferDescriptor) throws(GPUError) -> GPUBuffer {
+        let h: BufferHandle = register()
+        buffers[h] = try Buffer(queue.gpu, size: descriptor.size)
+        return GPUBuffer(
+            handle: h, info: .init(size: descriptor.size, usage: descriptor.usage),
+            retirement: retirement)
+    }
+
+    /// Write a range whose previous GPU uses have completed.
+    public mutating func write<T: BitwiseCopyable>(
+        _ values: Span<T>, to buffer: borrowing GPUBuffer, offset: Int
+    ) {
+        let entry = buffers[buffer.handle]!
+        let bytes = unsafe values.bytes
+        precondition(offset >= 0 && bytes.byteCount <= entry.length - offset)
+        bytes.withUnsafeBytes { source in
+            if let base = source.baseAddress {
+                unsafe (entry.contents + offset).copyMemory(from: base, byteCount: source.count)
+            }
+        }
+    }
+
+    /// Read coherent storage after its writing frame has completed.
+    public func read<T: BitwiseCopyable>(
+        _ buffer: borrowing GPUBuffer, offset: Int, into destination: inout MutableSpan<T>
+    ) {
+        let entry = buffers[buffer.handle]!
+        destination.withUnsafeMutableBytes { target in
+            precondition(offset >= 0 && target.count <= entry.length - offset)
+            if let base = target.baseAddress {
+                unsafe base.copyMemory(from: entry.contents + offset, byteCount: target.count)
+            }
+        }
+    }
+
+    /// Allocate an exportable BGRA8 sRGB color target or a private D32 depth target.
+    public mutating func makeTexture(_ d: TextureDescriptor) throws(GPUError) -> GPUTexture {
+        let h: TextureHandle = register()
+        targets[h] = try Target(queue.gpu, d, modifiers)
+        return GPUTexture(
+            handle: h,
+            info: TextureInfo(
+                dimension: .d2, format: d.format,
+                width: d.width, height: d.height, depth: 1, mipLevels: 1), retirement: retirement)
+    }
+
+    /// Compile an opaque vertex and fragment pipeline for the presentation format.
+    public mutating func makeRenderPipeline(_ d: RenderPipelineDescriptor) throws(GPUError)
+        -> RenderPipeline
+    {
+        let h: RenderPipelineHandle = register()
+        pipelines[h] = try Pipeline(
+            queue.gpu, descriptor: d, modules: modules,
+            uniforms: uniforms, storage: storage)
+        return RenderPipeline(handle: h, info: .init(isMeshPipeline: false), retirement: retirement)
+    }
+
+    /// Open a frame and retire completed resources.
+    public mutating func beginFrame() {
+        queue.begin()
+        retirement.beginFrame(queue.serial)
+        collect()
+    }
+
+    private mutating func collect() {
+        retirement.drain(completed: queue.completed) { item in
+            switch item.kind {
+            case .buffer:
+                buffers.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            case .texture:
+                targets.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            case .renderPipeline:
+                pipelines.removeValue(forKey: .init(index: item.index, generation: item.generation))
+            default: preconditionFailure("Unknown Vulkan resource")
+            }
+        }
+    }
+
+    /// Submit the recorded work and export its completion fence.
+    public mutating func endFrame() { queue.submit() }
+
+    /// Wait for outstanding submissions and reclaim retired resources.
+    public mutating func waitIdle() {
+        let result = unsafe queue.gpu.dispatch.vkDeviceWaitIdle!(queue.gpu.handle)
+        precondition(result == VK_SUCCESS)
+        collect()
+    }
+
+    /// Borrow the most recent frame's DMA-BUF, plane layouts and sync_file.
+    /// The consumer must duplicate descriptors before returning and notify
+    /// the producer before this texture can be overwritten.
+    public borrowing func withPresentationImage<R>(
+        _ texture: borrowing GPUTexture,
+        _ body: (Int32, UInt64, [(offset: UInt32, rowPitch: UInt32)], Int32?) throws -> R
+    ) throws -> R {
+        guard let target = targets[texture.handle], target === queue.output,
+            let image = target.external, queue.serial > 0, queue.current.serial == queue.serial
+        else { throw GPUError.invalidResource }
+        let planes = try image.planes.map { plane in
+            guard let offset = UInt32(exactly: plane.offset),
+                let pitch = UInt32(exactly: plane.rowPitch)
+            else { throw GPUError.invalidResource }
+            return (offset, pitch)
+        }
+        return try body(image.fileDescriptor, image.modifier, planes, queue.fd < 0 ? nil : queue.fd)
+    }
+}
+#endif

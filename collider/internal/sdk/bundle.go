@@ -60,7 +60,11 @@ func extractZipFile(entry *zip.File, target string) error {
 		return err
 	}
 	defer input.Close()
-	file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	mode := os.FileMode(0644)
+	if entry.Mode()&0111 != 0 {
+		mode = 0755
+	}
+	file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

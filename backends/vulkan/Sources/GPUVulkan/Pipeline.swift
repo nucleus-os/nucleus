@@ -1,0 +1,151 @@
+#if os(Linux)
+internal import Vulkan
+internal import VulkanC
+internal import GPUCore
+
+// Pipeline creation copies the SPIR-V and all nested parameters before
+// returning. The Vulkan pipeline and its layouts remain owned together.
+@safe final class Pipeline {
+    let pipeline: VkOwned<VkPipeline>
+    let layout: VkOwned<VkPipelineLayout>
+    let bindings: VkOwned<VkDescriptorSetLayout>
+
+    init(
+        _ gpu: VulkanDeviceLifetime, descriptor d: RenderPipelineDescriptor,
+        modules: [String: [UInt32]], uniforms: [Int: Int], storage: Set<Int>
+    ) throws(GPUError) {
+        guard d.mesh == nil, d.colorFormats == [.bgra8UnormSrgb], d.sampleCount == 1,
+            d.blend.color == nil, d.blend.alpha == nil, d.depthStencil?.stencil == nil,
+            let vertex = modules[d.vertexEntry], let fragment = modules[d.fragmentEntry]
+        else {
+            throw .pipeline(
+                name: d.label,
+                message: "Expected single-sample opaque BGRA8 sRGB and vertex/fragment SPIR-V")
+        }
+        let api = gpu.dispatch
+        let p = Parameters()
+        defer { withExtendedLifetime(p) {} }
+        var slots: [VkDescriptorSetLayoutBinding] = unsafe []
+        for slot in storage.union(uniforms.keys).sorted() {
+            var b = unsafe VkDescriptorSetLayoutBinding()
+            unsafe b.binding = UInt32(slot)
+            unsafe b.descriptorType =
+                storage.contains(slot)
+                ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+            unsafe b.descriptorCount = 1
+            unsafe b.stageFlags =
+                VK_SHADER_STAGE_VERTEX_BIT.rawValue | VK_SHADER_STAGE_FRAGMENT_BIT.rawValue
+            unsafe slots.append(b)
+        }
+        var set = unsafe VkDescriptorSetLayoutCreateInfo()
+        unsafe set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+        unsafe set.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT.rawValue
+        unsafe set.bindingCount = UInt32(slots.count)
+        if unsafe !slots.isEmpty { unsafe set.pBindings = p.array(slots) }
+        var descriptorSet: VkDescriptorSetLayout?
+        try unsafe checked(
+            api.vkCreateDescriptorSetLayout!(gpu.handle, &set, nil, &descriptorSet),
+            "descriptor layout")
+        unsafe bindings = VkOwned(adopting: descriptorSet!, device: gpu) { device, handle in
+            unsafe api.vkDestroyDescriptorSetLayout!(device, handle, nil)
+        }
+        var info = unsafe VkPipelineLayoutCreateInfo()
+        unsafe info.setLayoutCount = 1
+        unsafe info.pSetLayouts = UnsafePointer(p.copy(descriptorSet))
+        guard let pipelineLayout = unsafe gpu.createPipelineLayout(info: info) else {
+            throw .invalidResource
+        }
+        unsafe layout = pipelineLayout
+
+        var stages: [VkPipelineShaderStageCreateInfo] = unsafe []
+        defer {
+            for i in 0..<(unsafe stages.count) {
+                unsafe api.vkDestroyShaderModule!(gpu.handle, stages[i].module, nil)
+            }
+        }
+        for (code, stage) in [
+            (vertex, VK_SHADER_STAGE_VERTEX_BIT), (fragment, VK_SHADER_STAGE_FRAGMENT_BIT),
+        ] {
+            guard code.count >= 5, code[0] == 0x07230203 else {
+                throw .shaderLibrary("Invalid SPIR-V")
+            }
+            var shader = unsafe VkShaderModuleCreateInfo()
+            unsafe shader.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
+            unsafe shader.codeSize = code.count * 4
+            unsafe shader.pCode = p.array(code)
+            var entry = unsafe VkPipelineShaderStageCreateInfo()
+            unsafe entry.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO
+            unsafe entry.stage = stage
+            unsafe entry.pName = p.array("main".utf8CString.map { $0 })
+            try unsafe checked(
+                api.vkCreateShaderModule!(gpu.handle, &shader, nil, &entry.module), "SPIR-V module")
+            unsafe stages.append(entry)
+        }
+
+        var format = unsafe VkPipelineRenderingCreateInfo()
+        unsafe format.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO
+        unsafe format.colorAttachmentCount = 1
+        unsafe format.pColorAttachmentFormats = UnsafePointer(p.copy(VK_FORMAT_B8G8R8A8_SRGB))
+        if d.depthStencil != nil { unsafe format.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT }
+        var input = unsafe VkPipelineVertexInputStateCreateInfo()
+        unsafe input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
+        var assembly = unsafe VkPipelineInputAssemblyStateCreateInfo()
+        unsafe assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
+        unsafe assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+        var viewport = unsafe VkPipelineViewportStateCreateInfo()
+        unsafe viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
+        unsafe viewport.viewportCount = 1
+        unsafe viewport.scissorCount = 1
+        var raster = unsafe VkPipelineRasterizationStateCreateInfo()
+        unsafe raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
+        unsafe raster.lineWidth = 1
+        unsafe raster.cullMode = d.cullBack ? VK_CULL_MODE_BACK_BIT.rawValue : 0
+        var ms = unsafe VkPipelineMultisampleStateCreateInfo()
+        unsafe ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
+        unsafe ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT
+        var depth = unsafe VkPipelineDepthStencilStateCreateInfo()
+        unsafe depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+        if let state = d.depthStencil {
+            unsafe depth.depthTestEnable = 1
+            unsafe depth.depthWriteEnable = state.write ? 1 : 0
+            unsafe depth.depthCompareOp = VkCompareOp(rawValue: UInt32(state.compare.rawValue))
+        }
+        var blend = unsafe VkPipelineColorBlendStateCreateInfo()
+        unsafe blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
+        var write = VkPipelineColorBlendAttachmentState()
+        write.colorWriteMask = UInt32(d.blend.writeMask.rawValue)
+        unsafe blend.attachmentCount = 1
+        unsafe blend.pAttachments = UnsafePointer(p.copy(write))
+        var dynamic = unsafe VkPipelineDynamicStateCreateInfo()
+        unsafe dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
+        unsafe dynamic.dynamicStateCount = 4
+        unsafe dynamic.pDynamicStates = p.array([
+            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+            VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
+        ])
+
+        var ci = unsafe VkGraphicsPipelineCreateInfo()
+        unsafe ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
+        unsafe ci.pNext = UnsafeRawPointer(p.copy(format))
+        unsafe ci.stageCount = 2
+        unsafe ci.pStages = p.array(stages)
+        unsafe ci.pVertexInputState = UnsafePointer(p.copy(input))
+        unsafe ci.pInputAssemblyState = UnsafePointer(p.copy(assembly))
+        unsafe ci.pViewportState = UnsafePointer(p.copy(viewport))
+        unsafe ci.pRasterizationState = UnsafePointer(p.copy(raster))
+        unsafe ci.pMultisampleState = UnsafePointer(p.copy(ms))
+        unsafe ci.pDepthStencilState = UnsafePointer(p.copy(depth))
+        unsafe ci.pColorBlendState = UnsafePointer(p.copy(blend))
+        unsafe ci.pDynamicState = UnsafePointer(p.copy(dynamic))
+        unsafe ci.layout = layout.handle
+        var output: VkPipeline?
+        let result = unsafe api.vkCreateGraphicsPipelines!(gpu.handle, nil, 1, &ci, nil, &output)
+        guard result == VK_SUCCESS, let handle = unsafe output else {
+            throw .pipeline(name: d.label, message: "vkCreateGraphicsPipelines: \(result.rawValue)")
+        }
+        unsafe pipeline = VkOwned(adopting: handle, device: gpu) { device, handle in
+            unsafe api.vkDestroyPipeline!(device, handle, nil)
+        }
+    }
+}
+#endif

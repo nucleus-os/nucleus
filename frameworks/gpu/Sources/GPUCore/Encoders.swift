@@ -5,27 +5,12 @@
 // the backend; recording allocates nothing.
 
 /// One frame being recorded (`device.frame { frame in … }`).
-@frozen public struct Frame<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
+@frozen public struct Frame<Device: RenderDevice & ~Copyable>: ~Copyable, ~Escapable {
     @usableFromInline var device: MutableRef<Device>
 
     @_lifetime(&device) @inlinable
     init(device: inout Device) {
         self.device = MutableRef(&device)
-    }
-
-    /// The surface image to render into this frame, if the device presents to one.
-    @inlinable public mutating func acquireSurface() -> TextureHandle? {
-        device.value.acquireSurface()
-    }
-
-    /// Records a compute pass. Each pass first waits for all earlier GPU work of the queue.
-    @inlinable
-    public mutating func compute<Result: ~Copyable, Failure: Error>(
-        _ label: StaticString, _ body: (inout ComputeEncoder<Device>) throws(Failure) -> Result
-    ) throws(Failure) -> Result {
-        var encoder = ComputeEncoder(device: &device.value, label: label)
-        defer { encoder.end() }
-        return try body(&encoder)
     }
 
     /// Records a render pass into `targets`. Each pass first waits for all earlier GPU work of
@@ -40,6 +25,9 @@
         return try body(&encoder)
     }
 
+}
+
+extension Frame where Device: GPUDevice & ~Copyable {
     /// Runs a temporal upscaler, between passes.
     @inlinable public mutating func upscale(_ upscaler: UpscalerHandle, _ inputs: UpscaleInputs) {
         device.value.upscale(upscaler, inputs)
@@ -60,6 +48,21 @@
         device.value.pushDebugGroup(label)
         defer { device.value.popDebugGroup() }
         return try body(&self)
+    }
+
+    /// The surface image to render into this frame, if the device presents to one.
+    @inlinable public mutating func acquireSurface() -> TextureHandle? {
+        device.value.acquireSurface()
+    }
+
+    /// Records a compute pass. Each pass first waits for all earlier GPU work of the queue.
+    @inlinable
+    public mutating func compute<Result: ~Copyable, Failure: Error>(
+        _ label: StaticString, _ body: (inout ComputeEncoder<Device>) throws(Failure) -> Result
+    ) throws(Failure) -> Result {
+        var encoder = ComputeEncoder(device: &device.value, label: label)
+        defer { encoder.end() }
+        return try body(&encoder)
     }
 }
 
@@ -170,7 +173,7 @@
 }
 
 /// Records one render pass.
-@frozen public struct RenderEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
+@frozen public struct RenderEncoder<Device: RenderDevice & ~Copyable>: ~Copyable, ~Escapable {
     @usableFromInline var device: MutableRef<Device>
     @usableFromInline let pass: Device.RenderPass
 
@@ -181,18 +184,6 @@
     }
 
     @inlinable mutating func end() { device.value.endRender(pass) }
-
-    @inlinable public mutating func setConstants<T: BitwiseCopyable>(
-        _ value: T, stage: RenderStage, at slot: Int
-    ) {
-        device.value.setConstants(value, stage: stage, slot: slot, pass: pass)
-    }
-
-    @inlinable public mutating func setConstants<T: BitwiseCopyable>(
-        _ values: Span<T>, stage: RenderStage, at slot: Int
-    ) {
-        device.value.setConstants(values, stage: stage, slot: slot, pass: pass)
-    }
 
     /// Restricts the following draws to a rectangle of the target, in pixels (viewport and
     /// scissor): rendering into one tile of an atlas.
@@ -237,6 +228,21 @@
             primitive: primitive, indices: indices, indexType: indexType, indexCount: indexCount,
             firstIndex: firstIndex, baseVertex: baseVertex, instanceCount: instanceCount, pass: pass
         )
+    }
+
+}
+
+extension RenderEncoder where Device: GPUDevice & ~Copyable {
+    @inlinable public mutating func setConstants<T: BitwiseCopyable>(
+        _ value: T, stage: RenderStage, at slot: Int
+    ) {
+        device.value.setConstants(value, stage: stage, slot: slot, pass: pass)
+    }
+
+    @inlinable public mutating func setConstants<T: BitwiseCopyable>(
+        _ values: Span<T>, stage: RenderStage, at slot: Int
+    ) {
+        device.value.setConstants(values, stage: stage, slot: slot, pass: pass)
     }
 
     /// A triangle draw whose arguments (vertex count, instance count, first vertex, first

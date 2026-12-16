@@ -119,9 +119,9 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             log.error("conflicting Graphite text borrow provider")
             return nil
         }
-        guard connection.dmaBuf != nil, connection.drmSyncobj != nil else {
+        guard connection.dmaBuf != nil else {
             log.error(
-                "the compositor lacks zwp_linux_dmabuf_v1 or wp_linux_drm_syncobj_manager_v1, "
+                "the compositor lacks zwp_linux_dmabuf_v1, "
                     + "which presenting requires")
             return nil
         }

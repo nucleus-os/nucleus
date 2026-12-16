@@ -324,6 +324,13 @@ compressed baseline separately and requires a diagnostic naming the
 function. Recording the change must pass. The catalog independence
 fixture covers edits to each role's baseline.
 
+The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
+to its parent `RenderDevice`. Rebuild existing device conformances and
+clients together. Linux adds the `GPUVulkan` re-export through `NucleusGPU`.
+The refreshed desktop reports also capture the existing `BackdropView`
+and shader APIs. The staged Linux client checks plugin resource generation
+and rejects overlapping buffer slots before device creation.
+
 At `68887b51` Linux and macOS matched the four checked-in reports byte
 for byte. Both staged SDK consumers and release checks passed in
 `20261215T074730.812Z-464942077` and `20261215T074734.417Z-3334315185`.

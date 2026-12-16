@@ -2,6 +2,7 @@
 import PackageDescription
 
 #if os(Linux)
+let shaderPlugins: [Target.PluginUsage] = [.plugin(name: "NucleusShaders", package: "nucleus-sdk")]
 let linuxTargets: [Target] = [
     .executableTarget(
         name: "DesktopConsumer",
@@ -12,6 +13,7 @@ let linuxTargets: [Target] = [
         swiftSettings: [.interoperabilityMode(.Cxx)])
 ]
 #else
+let shaderPlugins: [Target.PluginUsage] = []
 let linuxTargets: [Target] = []
 #endif
 
@@ -44,7 +46,8 @@ let package = Package(
         .executableTarget(
             name: "GPUConsumer",
             dependencies: [.product(name: "NucleusGPU", package: "nucleus-sdk")],
+            exclude: ["Shaders"],
             swiftSettings: [.interoperabilityMode(.Cxx)],
-            linkerSettings: runtime),
+            linkerSettings: runtime, plugins: shaderPlugins),
     ] + linuxTargets,
     cxxLanguageStandard: .cxx20)
