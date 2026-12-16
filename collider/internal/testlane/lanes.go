@@ -213,7 +213,8 @@ func (lane Lane) Task() task.Task {
 	}
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware, Configuration: build.Configuration.Name,
-		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
+		Measures: lane.Measure,
+		Holds:    holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
 		Tools: append(build.RequiredTools(), lane.Tools...),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}

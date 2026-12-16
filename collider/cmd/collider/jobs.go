@@ -31,9 +31,10 @@ func jobsCommand() *cobra.Command {
 		Short: "Divide the hosted tasks with work among a run's jobs",
 		Long: "Plan every task hosted CI runs without executing, and print the jobs that " +
 			"have work, each with its runner and its tasks, with the key of every task " +
-			"this host derived, and the jobs that repeat what the run builds of the SDK " +
-			"release. With --github-output, write them as the step outputs jobs, " +
-			"reproduce and keys.",
+			"this host derived, the jobs that repeat what the run builds of what it " +
+			"releases, and the jobs of a sweep, which repeat every product the store " +
+			"holds. With --github-output, write them as the step outputs jobs, " +
+			"reproduce, sweep and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.HostedPlan()
@@ -100,7 +101,11 @@ func jobsCommand() *cobra.Command {
 			if err := cijobs.Budget(jobs, tasks); err != nil {
 				return err
 			}
-			reproduce, err := cijobs.Reproduce(tasks, results, catalog.Release)
+			reproduce, err := cijobs.Reproduce(tasks, results, catalog.Releases)
+			if err != nil {
+				return err
+			}
+			sweep, err := cijobs.Sweep(tasks, results)
 			if err != nil {
 				return err
 			}
@@ -113,14 +118,16 @@ func jobsCommand() *cobra.Command {
 			if !githubOutput {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")
-				return encoder.Encode(map[string]any{"jobs": jobs, "reproduce": reproduce, "keys": keys})
+				return encoder.Encode(map[string]any{
+					"jobs": listed(jobs), "reproduce": listed(reproduce), "sweep": listed(sweep), "keys": keys,
+				})
 			}
 			file, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_WRONLY|os.O_APPEND, 0)
 			if err != nil {
 				return fmt.Errorf("open GITHUB_OUTPUT: %w", err)
 			}
 			defer file.Close()
-			return writeOutputs(file, jobs, reproduce, keys)
+			return writeOutputs(file, jobs, reproduce, sweep, keys)
 		},
 	}
 	flags := command.Flags()
@@ -129,19 +136,21 @@ func jobsCommand() *cobra.Command {
 	return command
 }
 
+// listed is jobs as a list a workflow can read: it tells an empty matrix
+// from a missing output by "[]".
+func listed(jobs []cijobs.Job) []cijobs.Job {
+	if jobs == nil {
+		return []cijobs.Job{}
+	}
+	return jobs
+}
+
 // The products action receives keys in one environment variable. The
 // full JSON exceeds Linux's per-string limit, so compress it for transit.
-func writeOutputs(output io.Writer, jobs, reproduce []cijobs.Job, keys map[string]string) error {
-	// A workflow tells an empty matrix from a missing output by "[]".
-	if jobs == nil {
-		jobs = []cijobs.Job{}
-	}
-	if reproduce == nil {
-		reproduce = []cijobs.Job{}
-	}
+func writeOutputs(output io.Writer, jobs, reproduce, sweep []cijobs.Job, keys map[string]string) error {
 	var text strings.Builder
 	text.WriteString("jobs=")
-	if err := json.NewEncoder(&text).Encode(jobs); err != nil {
+	if err := json.NewEncoder(&text).Encode(listed(jobs)); err != nil {
 		return err
 	}
 	shares := map[string]int{}
@@ -153,7 +162,11 @@ func writeOutputs(output io.Writer, jobs, reproduce []cijobs.Job, keys map[strin
 		return err
 	}
 	text.WriteString("reproduce=")
-	if err := json.NewEncoder(&text).Encode(reproduce); err != nil {
+	if err := json.NewEncoder(&text).Encode(listed(reproduce)); err != nil {
+		return err
+	}
+	text.WriteString("sweep=")
+	if err := json.NewEncoder(&text).Encode(listed(sweep)); err != nil {
 		return err
 	}
 	text.WriteString("keys=")

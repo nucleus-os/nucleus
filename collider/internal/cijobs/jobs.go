@@ -39,6 +39,29 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	return tasks.divide(catalog, "", func(t task.Task) bool { return state[t.Name] != plan.StateHit })
+}
+
+// Sweep names every hosted product the store holds that claims to follow
+// its key, in the jobs that build its tree. Each job executes its tasks
+// again from stored inputs and compares what it wrote. A push repeats only
+// what it builds, so only a sweep rebuilds a product long after its inputs
+// were fixed and finds an input its key does not name. A task with no
+// stored product has nothing to compare, and a measurement follows no key.
+func Sweep(catalog []task.Task, results []plan.Result) ([]Job, error) {
+	state := states(results)
+	tasks, err := index(catalog)
+	if err != nil {
+		return nil, err
+	}
+	return tasks.divide(catalog, "reproduce-", func(t task.Task) bool {
+		return state[t.Name] == plan.StateHit && !t.Measures
+	})
+}
+
+// divide gathers the hosted tasks include accepts into one job for each
+// role and group, named prefix and then both.
+func (tasks graph) divide(catalog []task.Task, prefix string, include func(task.Task) bool) ([]Job, error) {
 	jobs := make(map[string]*Job)
 	var order []string
 	for _, t := range catalog {
@@ -50,10 +73,10 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner.Role)
 		}
-		if state[t.Name] == plan.StateHit {
+		if !include(t) {
 			continue
 		}
-		name := owner.Role
+		name := prefix + owner.Role
 		// A release and its tests share one macOS toolchain. Keep them
 		// on one runner so neither waits in a second capacity queue.
 		if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
@@ -76,40 +99,50 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 	return out, nil
 }
 
-// Reproduce names what a run repeats before its release is published: on
-// each role, the tasks the release reads that the run builds. A
-// reproduction job executes them again on another runner, in another
+// Reproduce names what a run repeats before anything it releases is
+// published: on each role, the tasks the releases read that the run builds.
+// A reproduction job executes them again on another runner, in another
 // directory, and requires every output to match the product the run
 // published. A hit was repeated by the run that built it. A portable task
 // repeats on the role that built it.
-func Reproduce(catalog []task.Task, results []plan.Result, release string) ([]Job, error) {
+func Reproduce(catalog []task.Task, results []plan.Result, releases []string) ([]Job, error) {
 	state := states(results)
 	tasks, err := index(catalog)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := tasks[release]; !ok {
-		return nil, fmt.Errorf("the catalog declares no %s", release)
-	}
-	read := map[string]bool{}
-	var visit func(string)
-	visit = func(name string) {
-		if read[name] {
+	read := map[string]string{}
+	var visit func(name, release string)
+	visit = func(name, release string) {
+		if read[name] != "" {
 			return
 		}
-		read[name] = true
+		read[name] = release
 		for _, need := range tasks[name].Needs {
-			visit(need)
+			visit(need, release)
 		}
 	}
-	visit(release)
+	for _, release := range releases {
+		if _, ok := tasks[release]; !ok {
+			return nil, fmt.Errorf("the catalog declares no %s", release)
+		}
+		visit(release, release)
+	}
 	var jobs []Job
 	for _, t := range catalog {
-		if !read[t.Name] || state[t.Name] == plan.StateHit {
+		release := read[t.Name]
+		if release == "" {
 			continue
 		}
+		// What ships follows its key all the way down.
 		if t.Hardware != "" {
 			return nil, fmt.Errorf("%s reads %s, which needs %s", release, t.Name, t.Hardware)
+		}
+		if t.Measures {
+			return nil, fmt.Errorf("%s reads %s, which is a measurement", release, t.Name)
+		}
+		if state[t.Name] == plan.StateHit {
+			continue
 		}
 		owner := tasks.home(t).Role
 		runner, ok := Runners[owner]

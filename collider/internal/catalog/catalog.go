@@ -268,7 +268,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			report := surface.Report(target)
 			tasks = append(tasks, report, release.Check(slice, report))
 		}
-		tasks = append(tasks, release.Release(Release, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
+		tasks = append(tasks, release.Release(sdkRelease, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
@@ -361,9 +361,13 @@ var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewport
 // declares the tiers it runs on, so both lanes run the whole suite.
 var sessionTests = []string{"SessionIntegrationTests"}
 
-// Release is the task that assembles the SDK release protected main
-// publishes.
-const Release = "sdk.release"
+// sdkRelease assembles the SDK release.
+const sdkRelease = "sdk.release"
+
+// Releases are the tasks whose outputs protected main publishes beyond the
+// product store. A run reproduces what it builds of them before it
+// publishes any.
+var Releases = []string{sdkRelease}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

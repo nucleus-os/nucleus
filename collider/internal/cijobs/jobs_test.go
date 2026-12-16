@@ -92,7 +92,7 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 		{Task: "tests.linux", State: plan.StateWaiting}, {Task: "library.macos", State: plan.StatePending},
 		{Task: "docs.macos", State: plan.StateWaiting}, {Task: "release", State: plan.StateWaiting},
 	}
-	jobs, err := Reproduce(graph, results, "release")
+	jobs, err := Reproduce(graph, results, []string{"release"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,19 +106,57 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 	for index := range results {
 		results[index].State = plan.StateHit
 	}
-	if jobs, err := Reproduce(graph, results, "release"); err != nil || len(jobs) != 0 {
+	if jobs, err := Reproduce(graph, results, []string{"release"}); err != nil || len(jobs) != 0 {
 		t.Fatalf("a run that built nothing repeats %+v, %v", jobs, err)
 	}
-	if _, err := Reproduce(graph, results, "absent"); err == nil {
+	if _, err := Reproduce(graph, results, []string{"absent"}); err == nil {
 		t.Fatal("a release the catalog lacks divided into jobs")
+	}
+	// What ships follows its key all the way down.
+	graph[0].Measures = true
+	if _, err := Reproduce(graph, results, []string{"release"}); err == nil {
+		t.Fatal("a release that reads a measurement divided into jobs")
 	}
 }
 
-// A cold run repeats every task the release reads exactly once, on a
+// A sweep repeats every hosted product the store holds, in the jobs that
+// build it, and leaves out what it cannot compare: a task with no stored
+// product, a measurement, and a task no hosted runner can run.
+func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
+	graph := []task.Task{
+		{Name: "skia.linux", Role: role.Linux},
+		{Name: "library.linux", Role: role.Linux, Group: "tests", Needs: []string{"skia.linux"}},
+		{Name: "lane.linux", Role: role.Linux, Group: "tests", Needs: []string{"library.linux"}},
+		{Name: "benchmark.linux", Role: role.Linux, Group: "benchmark", Needs: []string{"library.linux"}, Measures: true},
+		{Name: "seat.linux", Role: role.Linux, Group: "tests", Hardware: "a seat"},
+		{Name: "library.macos", Role: role.MacOS, Group: "shipping"},
+		{Name: "unbuilt.macos", Role: role.MacOS, Needs: []string{"library.macos"}},
+	}
+	results := []plan.Result{
+		{Task: "skia.linux", State: plan.StateHit}, {Task: "library.linux", State: plan.StateHit},
+		{Task: "lane.linux", State: plan.StateHit}, {Task: "benchmark.linux", State: plan.StateHit},
+		{Task: "seat.linux", State: plan.StateHit}, {Task: "library.macos", State: plan.StateHit},
+		{Task: "unbuilt.macos", State: plan.StatePending},
+	}
+	jobs, err := Sweep(graph, results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Job{
+		{Name: "reproduce-linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux"},
+		{Name: "reproduce-linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "library.linux lane.linux"},
+		{Name: "reproduce-macos-arm64-shipping", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos"},
+	}
+	if !slices.Equal(jobs, want) {
+		t.Fatalf("got %+v, want %+v", jobs, want)
+	}
+}
+
+// A cold run repeats every task its releases read exactly once, on a
 // hosted runner of each role.
 func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 	tasks := catalog.Tasks(framework.Release)
-	jobs, err := Reproduce(tasks, nil, catalog.Release)
+	jobs, err := Reproduce(tasks, nil, catalog.Releases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +174,9 @@ func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 			}
 		}
 	}
-	visit(catalog.Release)
+	for _, release := range catalog.Releases {
+		visit(release)
+	}
 	placed := map[string]bool{}
 	for _, job := range jobs {
 		if Runners[job.Role] != job.Runner || job.Name != "reproduce-"+job.Role {
@@ -178,6 +218,44 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 	for _, task := range tasks {
 		if !placed[task.Name] && task.Hardware == "" {
 			t.Fatalf("%s is in no job", task.Name)
+		}
+	}
+}
+
+// A sweep of a full store repeats every hosted task exactly once, short of
+// the measurements, and no task's key reads a measurement.
+func TestTheCatalogDividesIntoASweep(t *testing.T) {
+	tasks := catalog.Tasks(framework.Release)
+	var results []plan.Result
+	measures := map[string]bool{}
+	for _, t := range tasks {
+		results = append(results, plan.Result{Task: t.Name, State: plan.StateHit})
+		measures[t.Name] = t.Measures
+	}
+	jobs, err := Sweep(tasks, results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed := make(map[string]bool)
+	for _, job := range jobs {
+		if Runners[job.Role] != job.Runner || !strings.HasPrefix(job.Name, "reproduce-"+job.Role) {
+			t.Fatalf("job %+v", job)
+		}
+		for name := range strings.FieldsSeq(job.Tasks) {
+			if placed[name] {
+				t.Fatalf("%s is in two jobs", name)
+			}
+			placed[name] = true
+		}
+	}
+	for _, task := range tasks {
+		if placed[task.Name] == (task.Hardware != "" || task.Measures) {
+			t.Fatalf("%s: repeated %v, needs %q, measures %v", task.Name, placed[task.Name], task.Hardware, task.Measures)
+		}
+		for _, need := range task.Needs {
+			if measures[need] {
+				t.Fatalf("%s reads the measurement %s", task.Name, need)
+			}
 		}
 	}
 }

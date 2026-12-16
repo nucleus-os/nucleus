@@ -1,16 +1,17 @@
 name: Reproduce products
 
-# Rebuilds the selected tasks and everything they read on both roles at one
-# revision, from a checkout in another directory than any job built them
-# in, and requires each output digest to match the stored, verified
-# product. Protected main repeats what each run builds of the release
-# itself; this covers a whole closure at once, hits included.
+# A sweep: every hosted product the store holds at this revision is rebuilt
+# from stored inputs, in a checkout in another directory than any job built
+# it in, and each output must match the stored, verified product. A push
+# repeats only what it builds of what it releases, so a product a thousand
+# pushes reused is compared here, long after its inputs were fixed. Collider
+# divides the sweep as it divides a build. Each task fails on its own: a job
+# keeps both copies of every output that differed with its run records, and
+# goes on to rebuild that task's consumers from the stored product.
 on:
+  schedule:
+    - cron: '41 4 * * 1'
   workflow_dispatch:
-    inputs:
-      tasks:
-        description: Task-name patterns whose closures to rebuild
-        default: sdk.release
 
 permissions:
   contents: read
@@ -20,17 +21,67 @@ jobs:
   linux-role:
     uses: ./.github/workflows/linux-role.yml
 
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      sweep: ${{ steps.plan.outputs.sweep }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check out planning inputs
+        run: |
+          # Keys read Tracy's public headers and the Android host's local
+          # swift-java packages.
+          git submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - name: Plan the sweep
+        id: plan
+        run: |
+          tools/collider ci jobs > "$RUNNER_TEMP/plan.json"
+          printf 'sweep=%s\n' "$(jq -c .sweep "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
+          # A task the store holds no product for has nothing to compare
+          # with, so the sweep says which it left out.
+          jq -r '
+            [.sweep[].tasks | split(" ")[]] as $repeated |
+            [.jobs[].tasks | split(" ")[]] as $absent |
+            "The sweep repeats \($repeated | length) products.",
+            if ($absent | length) > 0 then
+              "",
+              "The store holds no product for \($absent | length) tasks at this revision, so the sweep leaves them out:",
+              "",
+              ($absent[] | "- `\(.)`")
+            else empty end' "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+
   reproduce:
-    needs: linux-role
+    needs: [plan, linux-role]
+    if: needs.plan.outputs.sweep != '[]'
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, xcode-27]
+        include: ${{ fromJSON(needs.plan.outputs.sweep) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     steps:
       # The actions and the role's scripts run from the workspace.
-      - name: Check out the protected revision
+      - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -41,20 +92,32 @@ jobs:
           ref: ${{ github.sha }}
           path: reproduction
           persist-credentials: false
-      - name: Rebuild and compare this role's products
+      # Gradle resolves the Android Gradle plugin and its dependencies from
+      # Maven Central, which rate-limits a runner that fetches them cold.
+      - name: Restore Gradle's distributions and dependency cache
+        if: contains(matrix.tasks, 'android.project')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('platforms/android/gradle/**/*.gradle.kts', 'platforms/android/gradle/gradle/**') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Rebuild and compare this job's tasks
         uses: ./.github/actions/products
         with:
           linux-role: ${{ needs.linux-role.outputs.key }}
-          name: reproduce-${{ matrix.runner }}
-          tasks: ${{ inputs.tasks }}
+          name: ${{ matrix.name }}
           mode: reproduce
+          tasks: ${{ matrix.tasks }}
           directory: reproduction
-          # Rebuild the closure, not only the tasks named.
-          await: ''
+          await: 5m
       - name: Keep the reproduction results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: reproduce-${{ matrix.runner }}
+          name: ${{ matrix.name }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
+          retention-days: 14

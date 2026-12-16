@@ -61,6 +61,11 @@ type Task struct {
 	// Hardware names what the task needs that no hosted runner has; hosted
 	// CI does not run it.
 	Hardware string
+	// Measures says an output records what one run observed, such as how
+	// long its work took, so two runs of one key write different bytes.
+	// Every other task's outputs follow its key. Nothing compares a
+	// measurement with another, and a reproduction leaves the task out.
+	Measures bool
 	// Holds names a machine resource the task's run uses alone, such as the
 	// test seat's virtual displays and input devices: runs that hold the
 	// same resource take turns, across every checkout of the account. It is

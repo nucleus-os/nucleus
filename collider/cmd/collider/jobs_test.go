@@ -18,10 +18,10 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 		keys[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
 	}
 	var output strings.Builder
-	if err := writeOutputs(&output, nil, nil, keys); err != nil {
+	if err := writeOutputs(&output, nil, nil, nil, keys); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

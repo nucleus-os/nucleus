@@ -407,6 +407,108 @@ func TestAwaitedDependenciesComeFromTheRepository(t *testing.T) {
 	}
 }
 
+// A reproduction that rebuilds a task differently fails that task alone. Both
+// copies of the output stay in the run's directory and the failure names the
+// entry they disagree on. The stored product serves the consumer, which is
+// rebuilt from it and judged on its own. A measurement is never repeated.
+func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	packed := func(changed string) []byte {
+		t.Helper()
+		tree, output := t.TempDir(), filepath.Join(t.TempDir(), "out")
+		for name, content := range map[string]string{"same": "same", "changed": changed} {
+			if err := os.WriteFile(filepath.Join(tree, name), []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := archive.Write(tree, output); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	stored, rebuilt := packed("stored"), packed("rebuilt")
+	writes := map[string][]byte{"producer": rebuilt, "consumer": []byte("consumer"), "measure": []byte("a second timing")}
+	published := map[string][]byte{"producer": stored, "consumer": []byte("consumer"), "measure": []byte("a timing")}
+	built := map[string]bool{}
+	var read []byte
+	build := func(name string, needs ...string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"}, Needs: needs,
+			Measures: name == "measure",
+			Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
+				inputs := identity.Inputs{Task: name, Consumed: map[string]string{}}
+				for _, need := range needs {
+					consumed, err := env.Digest(need, "out")
+					if err != nil {
+						return inputs, err
+					}
+					inputs.Consumed[need] = consumed
+				}
+				return inputs, nil
+			},
+			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				built[name] = true
+				for _, need := range needs {
+					path, err := env.Fetch(ctx, need, "out")
+					if err != nil {
+						return nil, err
+					}
+					if read, err = os.ReadFile(path); err != nil {
+						return nil, err
+					}
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, writes[name], 0644)
+			},
+		}
+	}
+	catalog := []task.Task{build("producer"), build("consumer", "producer"), build("measure")}
+	selected := map[string]bool{"producer": true, "consumer": true, "measure": true}
+	p := testPlanner(t, root, baseline, role.Linux, Options{Reproduce: true})
+	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		for name, content := range published {
+			if result := p.results[name]; result != nil && result.Key == key {
+				return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
+					Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromBytes(content), Size: int64(len(content))}}}}, nil
+			}
+		}
+		return product.VerifiedProduct{}, product.ErrMissing
+	}
+	p.materialize = func(_ context.Context, output oci.Descriptor, destination string) error {
+		for _, content := range published {
+			if digest.FromBytes(content) == output.Digest {
+				return os.WriteFile(destination, content, 0644)
+			}
+		}
+		return product.ErrMissing
+	}
+	err := p.resolveAll(t.Context(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "changed differs") || strings.Contains(err.Error(), "same") {
+		t.Fatalf("want the failure to name the one entry that differs, got %v", err)
+	}
+	producer, consumer, measure := p.results["producer"], p.results["consumer"], p.results["measure"]
+	if producer.State != StateFailed || len(producer.Diverged) != 1 || producer.Diverged[0] != "out" ||
+		producer.Outputs["out"] != digest.FromBytes(stored).String() {
+		t.Fatalf("producer is %s, diverged %v, outputs %v", producer.State, producer.Diverged, producer.Outputs)
+	}
+	if consumer.State != StateReproduced || string(read) != string(stored) {
+		t.Fatalf("consumer is %s and read the rebuilt producer: %v", consumer.State, string(read) == string(rebuilt))
+	}
+	if measure.State != StateHit || built["measure"] {
+		t.Fatalf("measure is %s, executed %v", measure.State, built["measure"])
+	}
+	kept := filepath.Join(p.session.Dir(), DifferencesDirectory, "producer")
+	for name, want := range map[string][]byte{"out.stored": stored, "out.rebuilt": rebuilt} {
+		if got, err := os.ReadFile(filepath.Join(kept, name)); err != nil || string(got) != string(want) {
+			t.Errorf("%s does not hold that copy: %v", name, err)
+		}
+	}
+}
+
 // A developer machine on a revision CI is still producing waits for the
 // product with --wait-for-ci, stops when the run finishes without it, and
 // is told once about the run when it is not waiting.

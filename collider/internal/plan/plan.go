@@ -124,6 +124,11 @@ type Result struct {
 	Differences []string `json:"differences,omitempty"`
 	// Awaited marks a task another job produces for this run.
 	Awaited bool `json:"awaited,omitempty"`
+	// Diverged lists the outputs a reproduction rebuilt differently from
+	// the stored product. The task failed, Outputs are the stored product's,
+	// and that product serves the task's consumers, so each of them is
+	// judged on its own.
+	Diverged []string `json:"diverged,omitempty"`
 	// Inputs are the canonical inputs the key hashes, and Reads the producer
 	// outputs whose digests they consumed.
 	Inputs json.RawMessage `json:"inputs,omitempty"`
@@ -246,10 +251,11 @@ type planner struct {
 	// activity measures the time the run waited for other jobs with
 	// nothing of its own executing.
 	activity activity
-	// lookup finds a key's verified product, and observe reads this host's
-	// tool facts.
-	lookup  func(ctx context.Context, key string) (product.VerifiedProduct, error)
-	observe func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error)
+	// lookup finds a key's verified product, materialize stages one of its
+	// outputs, and observe reads this host's tool facts.
+	lookup      func(ctx context.Context, key string) (product.VerifiedProduct, error)
+	materialize func(ctx context.Context, output oci.Descriptor, destination string) error
+	observe     func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error)
 }
 
 // Session holds the local outputs of one resolution until Close.
@@ -760,6 +766,9 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
 		return options.Verifier.Lookup(ctx, options.Repository, key)
 	}
+	p.materialize = func(ctx context.Context, output oci.Descriptor, destination string) error {
+		return product.MaterializeCached(ctx, options.Repository, output, destination)
+	}
 	installed := new(packages)
 	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
 		return observe(ctx, baseline, t, declared, installed.installed)
@@ -1122,7 +1131,10 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	for _, need := range t.Needs {
 		switch p.results[need].State {
 		case StateFailed, StateBlocked:
-			blocked = append(blocked, need)
+			// A task that only failed to reproduce still has its product.
+			if len(p.results[need].Diverged) == 0 {
+				blocked = append(blocked, need)
+			}
 		case StatePending, StateWaiting:
 			waiting = append(waiting, need)
 		}
@@ -1206,6 +1218,13 @@ func (p *planner) ciProducing(ctx context.Context, t task.Task) (time.Duration, 
 // it does not name, or names for another role.
 func (p *planner) awaited(t task.Task) bool {
 	return p.Await > 0 && (!p.named[t.Name] || !p.runsHere(t.Role))
+}
+
+// repeats reports whether this resolution executes t again to compare it
+// with its stored product. A reproduction repeats what this host owns and
+// does not await, short of measurements, whose outputs follow no key.
+func (p *planner) repeats(t task.Task) bool {
+	return p.Reproduce && p.runsHere(t.Role) && !p.awaited(t) && !t.Measures
 }
 
 // runsHere reports whether this host executes a miss of a task of role: its
@@ -1557,13 +1576,13 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			}
 		}
 	}
-	var expected map[string]string
+	var stored *product.VerifiedProduct
 	switch {
 	case err == nil:
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
-		if !p.Reproduce || !p.runsHere(t.Role) || p.awaited(t) {
+		if !p.repeats(t) {
 			result.State = StateHit
 			p.mu.Lock()
 			p.remote[t.Name] = verified
@@ -1571,7 +1590,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			p.log(result)
 			return result, nil
 		}
-		expected, result.Outputs = result.Outputs, make(map[string]string)
+		stored, result.Outputs = &verified, make(map[string]string)
 	case errors.Is(err, product.ErrMissing):
 		result.Miss = "missing"
 	case errors.Is(err, product.ErrUnproven):
@@ -1580,11 +1599,11 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		result.Cause = CauseUnavailable
 		return result, fmt.Errorf("look up %s: %w", key, err)
 	}
-	if expected == nil {
+	if stored == nil {
 		result.State = "missing"
 	}
 	// An earlier job of this contributor run produced it.
-	if handed, ok := p.handoffResult(key); ok && expected == nil {
+	if handed, ok := p.handoffResult(key); ok && stored == nil {
 		for slot, descriptor := range handed.Outputs {
 			result.Outputs[slot] = descriptor.Digest.String()
 		}
@@ -1595,7 +1614,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		p.log(result)
 		return result, nil
 	}
-	if p.Reproduce && expected == nil {
+	if p.Reproduce && stored == nil {
 		return result, fmt.Errorf("product %s is %s; reproduction compares against stored products", key, result.Miss)
 	}
 	if p.FetchOnly {
@@ -1621,10 +1640,10 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	// What reaches here unpublished with a differing host is a CI job
 	// planning before it installs the declared toolchains: it reports what
 	// it would execute. Only publishing and reproducing need them now.
-	if len(differences) > 0 && (p.Publish || expected != nil) {
+	if len(differences) > 0 && (p.Publish || stored != nil) {
 		return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
 	}
-	return p.produce(ctx, t, env, inputs, result, expected)
+	return p.produce(ctx, t, env, inputs, result, stored)
 }
 
 // explainMiss records why a task that executes, or would, reuses nothing,
@@ -1659,11 +1678,11 @@ func (p *planner) explainMiss(result *Result, local product.Presence, reproducin
 }
 
 // produce reuses this account's result for a task's key, or executes it.
-// expected holds the stored outputs a reproduction compares against.
-func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, inputs identity.Inputs, result *Result, expected map[string]string) (*Result, error) {
+// stored is the product a reproduction compares against.
+func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, inputs identity.Inputs, result *Result, stored *product.VerifiedProduct) (*Result, error) {
 	key := result.Key
 	presence := product.Absent
-	if !p.Publish && expected == nil {
+	if !p.Publish && stored == nil {
 		looking := p.begin(t.Name, trace.SpanLocalLookup, trace.Event{})
 		saved, found, err := product.LoadLocal(ctx, key)
 		outcome := ""
@@ -1687,7 +1706,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 			return result, nil
 		}
 	}
-	p.explainMiss(result, presence, expected != nil)
+	p.explainMiss(result, presence, stored != nil)
 	if p.DryRun {
 		result.State = StatePending
 		p.log(result)
@@ -1742,7 +1761,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
 	}
 	storing := p.begin(t.Name, trace.SpanStore, trace.Event{})
-	var stored int64
+	var size int64
 	for slot, path := range outputs {
 		sum, err := fileDigest(path)
 		if err != nil {
@@ -1750,34 +1769,37 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 			return result, err
 		}
 		if info, err := os.Stat(path); err == nil {
-			stored += info.Size()
+			size += info.Size()
 		}
 		result.Outputs[slot] = sum.String()
 	}
-	p.mu.Lock()
-	p.local[t.Name] = outputs
-	p.mu.Unlock()
-	if expected != nil {
-		var differing []string
-		for slot, digest := range expected {
-			if result.Outputs[slot] != digest {
-				differing = append(differing, fmt.Sprintf("%s: stored %s, rebuilt %s", slot, digest, result.Outputs[slot]))
+	if stored != nil {
+		var diverged []string
+		for slot, output := range stored.Outputs {
+			if result.Outputs[slot] != output.Digest.String() {
+				diverged = append(diverged, slot)
 			}
 		}
-		if len(differing) > 0 {
-			slices.Sort(differing)
-			err := fmt.Errorf("rebuilt outputs differ from the stored product:\n  %s", strings.Join(differing, "\n  "))
-			storing.end(ctx, err, trace.Event{Bytes: stored})
+		if len(diverged) > 0 {
+			slices.Sort(diverged)
+			err := p.diverge(ctx, t, result, *stored, outputs, diverged)
+			storing.end(ctx, err, trace.Event{Bytes: size})
 			return result, err
 		}
-		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: stored})
+		p.mu.Lock()
+		p.local[t.Name] = outputs
+		p.mu.Unlock()
+		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: size})
 		result.State = StateReproduced
 		p.log(result)
 		return result, nil
 	}
+	p.mu.Lock()
+	p.local[t.Name] = outputs
+	p.mu.Unlock()
 	result.State = StateExecuted
 	_, err = product.SaveLocal(ctx, key, outputs)
-	result.Timing.StoreSeconds = storing.end(ctx, err, trace.Event{Bytes: stored})
+	result.Timing.StoreSeconds = storing.end(ctx, err, trace.Event{Bytes: size})
 	if err != nil {
 		return result, fmt.Errorf("keep the result: %w", err)
 	}
@@ -1788,7 +1810,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if p.Run != nil && !result.Local {
 		sharing := p.begin(t.Name, trace.SpanShare, trace.Event{})
 		err := p.share(ctx, t, key, outputs)
-		result.Timing.ShareSeconds = sharing.end(ctx, err, trace.Event{Bytes: stored})
+		result.Timing.ShareSeconds = sharing.end(ctx, err, trace.Event{Bytes: size})
 		if err != nil {
 			return result, fmt.Errorf("share with the run: %w", err)
 		}
@@ -1850,14 +1872,19 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 	handed, isHanded := p.handed[task]
 	verified, isRemote := p.remote[task]
 	result := p.results[task]
+	diverged := result != nil && len(result.Diverged) > 0
 	p.mu.Unlock()
 	if staged {
 		return path, nil
 	}
 	directory := filepath.Join(p.work, task)
-	if isRemote && p.tasks[task].Apple != nil {
+	switch {
+	case isRemote && p.tasks[task].Apple != nil:
 		// A rejected reload can still need the source recipe's output paths.
 		directory = filepath.Join(directory, "declared")
+	case isRemote && diverged:
+		// The task's own directory holds what it rebuilt.
+		directory = filepath.Join(directory, "stored")
 	}
 	path = filepath.Join(directory, slot)
 	stage := func(descriptor oci.Descriptor, materialize func(context.Context) error) (string, error) {
@@ -1911,7 +1938,7 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 		}
 		return stage(descriptor, func(ctx context.Context) error {
 			started := time.Now()
-			if err := product.MaterializeCached(ctx, p.Repository, descriptor, path); err != nil {
+			if err := p.materialize(ctx, descriptor, path); err != nil {
 				return fmt.Errorf("fetch %s output %s: %w", task, slot, err)
 			}
 			p.mu.Lock()

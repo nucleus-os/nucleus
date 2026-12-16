@@ -3,10 +3,10 @@ description: >-
   Resolve the selected tasks on this runner's role. A full hit skips toolchain
   installation and execution; otherwise build the named tasks this role
   owns, publishing and proving each as it finishes, and await every other
-  task's product from the job that names it. In reproduce
-  mode, rebuild the named tasks this role owns and compare their outputs
-  with the stored products, publishing nothing; with an empty await, rebuild
-  everything they read on this role as well. In share mode, read the store
+  task's product from the job that names it. In reproduce mode, rebuild the
+  named tasks this role owns from stored inputs and compare their outputs
+  with the stored products, publishing nothing and keeping both copies of an
+  output that differs with the run's records. In share mode, read the store
   anonymously and publish nothing: share what this job builds, and what
   fails, with the run's other jobs as run artifacts, and await theirs.
 inputs:
@@ -123,7 +123,7 @@ runs:
       run: |
         set -f
         # shellcheck disable=SC2086
-        tools/collider build --reproduce ${AWAIT:+--await "$AWAIT"} \
+        tools/collider build --reproduce --await "$AWAIT" \
           --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build

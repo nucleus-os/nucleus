@@ -159,6 +159,10 @@ for Skia and CEF.
 declares its name, role, needs, recipe package, outputs, tools, inputs, and
 run function (`internal/task`); its build group gathers the tasks hosted CI
 builds in one tree, and its hardware names what no hosted runner has. A
+task's outputs follow its key: two executions of one key write the same
+bytes. The exception is declared. A measurement records what one run
+observed, such as how long its work took, so no other task reads it and
+no reproduction repeats it. A
 task that holds a machine resource, such as the test seat's virtual
 displays and input devices, executes only while no other task holding it
 does, in any checkout of the account; holding schedules a run and enters no
@@ -633,6 +637,19 @@ starting at five seconds and settling around twenty. The first unproven
 manifest shortens the next wait to about a second. At the deadline or
 when a watched producer finishes, perform a final verified lookup.
 Trust failures propagate immediately.
+
+`--reproduce` executes again the selected tasks this host owns, hits
+included, and requires every output to match the stored, verified
+product. It publishes nothing, refuses a host that differs from its
+declared role, and leaves out measurements and, with `--await`, the tasks
+its patterns did not name. A task that writes other bytes fails. The
+run's directory keeps both copies of each differing output under
+`differences/TASK/` as `SLOT.stored` and `SLOT.rebuilt`, and the failure
+names the entries two archives disagree on. The stored product then
+serves that task's consumers, so each is rebuilt from verified inputs and
+judged on its own, and one run finds every task that does not reproduce.
+[Hosted CI](ci-architecture.md#jobs) repeats what each push builds of a
+release before publishing it, and sweeps the whole store every week.
 
 ## Hosted CI
 

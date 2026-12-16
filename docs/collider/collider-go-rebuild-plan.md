@@ -1,8 +1,8 @@
 # Collider Go rebuild plan
 
 Status: active. Phases 1 and 2 are complete. Phases 3 through 7 are
-implemented and await their gates: a dispatched reproduction of the
-products outside the release for Phase 3,
+implemented and await their gates: a passing sweep of the products
+outside the release for Phase 3,
 passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
@@ -161,9 +161,10 @@ host libraries and links a consumer with lld, and on macOS a consumer links
 and runs from an application bundle; two macOS packages produce one digest.
 `build --reproduce` re-executes the host's tasks and requires each output to
 match the stored product. Protected main's `reproduce` job runs it over what
-each run builds of the release, and the dispatch-only Reproduce workflow
-over a whole closure on both roles, each from a second checkout in another
-directory.
+each run builds of the release, and the weekly Reproduce workflow over every
+hosted product the store holds on both roles, each from a second checkout in
+another directory. A task that does not reproduce fails alone and keeps both
+copies of what differed.
 
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated
@@ -174,7 +175,7 @@ the whole release path as hits with its native sources absent.
 The release reproduces. At `7831bee6`, a revision that built all of it,
 fresh runners rebuilt in another directory all 83 Linux and 88 Mac tasks
 `sdk.release` reads and matched their 284 and 210 published output
-digests. The products outside the release await a dispatched sweep.
+digests. The products outside the release await a passing sweep.
 
 ## Phase 4 — Build and run the test lanes
 
@@ -493,7 +494,7 @@ in turn. The concurrent layout lands with these changes:
   between roles fails at the task it concerns. That replaces the separate
   read-only verification and comparison jobs. Protected main's `reproduce`
   job rebuilds and compares what each run builds of the release, and the
-  Reproduce workflow a selected closure on dispatch.
+  Reproduce workflow every stored product each week.
 - A Linux test product runs with `--skip-build` after its runner target is
   built.
 

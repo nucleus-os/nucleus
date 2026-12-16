@@ -110,7 +110,7 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, and the jobs that repeat what the run builds of the SDK release. With --github-output, write them as the step outputs jobs, reproduce and keys.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. With --github-output, write them as the step outputs jobs, reproduce, sweep and keys.
 
 Usage: `collider ci jobs [flags]`
 

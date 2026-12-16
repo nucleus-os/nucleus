@@ -122,16 +122,19 @@ for pull requests.
   run, through the run's artifacts in a pull request. Each must derive the
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
-- `reproduce` gates the release on protected main. `plan` names, for each
-  role, the tasks `sdk.release` reads that the run builds. After `build`
-  succeeds, a fresh runner of each role checks the revision out a second
-  time in another directory, executes those tasks there and requires
-  every output digest to match the product the run published. It takes
-  every other product from the store and publishes nothing. A product
-  that carries the clock, the checkout's location or the order of its
-  build fails here, before a release contains it. What a run reuses was
-  repeated by the run that built it, so a run that builds nothing of the
-  release has no reproduction job.
+- `reproduce` gates what protected main releases. The catalog declares
+  the tasks whose outputs leave the product store, today `sdk.release`.
+  `plan` names, for each role, the tasks they read that the run builds.
+  After `build` succeeds, a fresh runner of each role checks the revision
+  out a second time in another directory, executes those tasks there and
+  requires every output digest to match the product the run published. It
+  takes every other product from the store and publishes nothing. A
+  product that carries the clock, the checkout's location or the order of
+  its build fails here, before a release contains it. What a run reuses
+  was repeated by the run that built it, so a run that builds nothing of a
+  release has no reproduction job. A release that reads a measurement or a
+  task needing hardware fails the plan: what ships follows its key all
+  the way down.
 
 Keep macOS product builds and tests on one Xcode runner. A test-only
 miss still selects just the outstanding work. The independent Collider
@@ -225,11 +228,22 @@ for [repeated verification requests](collider-build-qualification.md#hosted-publ
 Release the slot before the network transfer. Anonymous readers and the run's own
 artifacts remain separate.
 
-The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
-selected tasks and everything they read on both roles, hits included,
-and requires their outputs to match the store's. It selects `sdk.release`
-unless told otherwise and, like the `reproduce` job, builds in a second
-checkout in another directory.
+The Reproduce workflow (`reproduce.yml`) is the sweep. Every week, and
+when dispatched, it repeats every hosted product the store holds at the
+revision, not only what one push built: a product is otherwise compared
+once, by the run that first built it, and reused from then on. Its plan
+is `collider ci jobs`, which divides the stored products among the jobs
+that build them and names in the summary each task it leaves out for
+lack of a stored product. A [measurement](collider-architecture.md#execution)
+follows no key and a task that needs hardware has no hosted runner, so
+the sweep repeats neither. Each job builds in a second checkout in
+another directory, like the `reproduce` job, and takes every input from
+the store. A task that does not reproduce fails alone: the job keeps
+both copies of each differing output under `differences/` in its run
+records, names the archive entries they disagree on, and rebuilds that
+task's consumers from the stored product. One sweep therefore names
+every task whose output does not follow its key, and each failure
+belongs to the task that reports it.
 
 After a protected push passes all verification jobs and its reproduction,
 including a plan that reuses all products, the bundle job retrieves
