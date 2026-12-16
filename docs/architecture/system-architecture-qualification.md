@@ -329,7 +329,11 @@ to its parent `RenderDevice`. Rebuild existing device conformances and
 clients together. Linux adds the `GPUVulkan` re-export through `NucleusGPU`.
 The refreshed desktop reports also capture the existing `BackdropView`
 and shader APIs. The staged Linux client checks plugin resource generation
-and rejects overlapping buffer slots before device creation.
+and rejects overlapping buffer slots before device creation. The Linux
+pipeline overload for sampled textures adds fragment image bindings
+without changing the existing buffer-only entry point. Exercise the
+external GPU consumer with `NUCLEUS_TEST_DRM_RENDER_NODE` set on a
+hardware host to check private color and depth reuse before presentation.
 
 The 0.19.0 macOS GPU probe failed to load beside 0.20.0 frameworks
 because the move changed the symbol for `Frame.compute`. Rebuild that

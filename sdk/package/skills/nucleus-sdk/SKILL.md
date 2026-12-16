@@ -175,6 +175,13 @@ Wait for `ExternalImageView.dmaBufTarget` and `pixelSize`. Create the
 `VulkanDevice` with that render device, only its `VulkanDevice.argb8888`
 modifiers, the shader modules, uniform byte counts by binding and the set
 of storage bindings. Bind set zero consistently across both stages.
+For multiple passes, render into private `.rgba16Float` and optional
+`.depth32Float` textures with usage `[.renderTarget, .sampled]`. Clear
+and store the attachments. Declare their fragment slots with
+`makeRenderPipeline(_:sampledTextures:)` on the reading pipeline,
+separate from the device's buffer slots. Bind them with
+`ArgumentTable.texture(_:at:)` and read with Slang `Texture2D.Load`.
+Finish with a single `.bgra8UnormSrgb` presentation pass.
 After submission use `withPresentationImage` to call `present` with a
 `DmaBufImageFrame` using the borrowed descriptor, planes, modifier and
 acquire fence. Hold each image until its release closure runs, even on

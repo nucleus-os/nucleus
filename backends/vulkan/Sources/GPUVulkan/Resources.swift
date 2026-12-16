@@ -70,7 +70,9 @@ extension VulkanDeviceLifetime {
 
 @safe final class Target {
     let view: VkOwned<VkImageView>
-    let depth: VkOwned<VkImage>?
+    let owned: VkOwned<VkImage>?
+    let sampled: Bool
+    let format: TextureFormat
     let allocation: VkOwned<VkDeviceMemory>?
     let external: VulkanDmaBuf?
     let image: VkImage
@@ -87,6 +89,8 @@ extension VulkanDeviceLifetime {
             width > 0, height > 0
         else { throw .invalidResource }
         extent = VkExtent2D(width: width, height: height)
+        self.format = desc.format
+        sampled = desc.usage.contains(.sampled)
         let format: VkFormat
         let aspect: VkImageAspectFlagBits
         switch desc.format {
@@ -103,11 +107,12 @@ extension VulkanDeviceLifetime {
             else { throw .surface(detail) }
             external = shared
             unsafe self.image = shared.image
-            unsafe self.depth = nil
+            unsafe self.owned = nil
             unsafe self.allocation = nil
-        case .depth32Float:
-            format = VK_FORMAT_D32_SFLOAT
-            aspect = VK_IMAGE_ASPECT_DEPTH_BIT
+        case .depth32Float, .rgba16Float:
+            let depth = desc.format.isDepth
+            format = depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT
+            aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT
             var info = unsafe VkImageCreateInfo()
             unsafe info.imageType = VK_IMAGE_TYPE_2D
             unsafe info.format = format
@@ -115,7 +120,11 @@ extension VulkanDeviceLifetime {
             unsafe info.mipLevels = 1
             unsafe info.arrayLayers = 1
             unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
-            unsafe info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.rawValue
+            unsafe info.usage =
+                depth
+                ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.rawValue
+                : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.rawValue
+            if sampled { unsafe info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT.rawValue }
             guard let d = unsafe gpu.createImage(info: info) else { throw .invalidResource }
             var req = VkMemoryRequirements()
             unsafe gpu.dispatch.vkGetImageMemoryRequirements!(gpu.handle, d.handle, &req)
@@ -123,9 +132,9 @@ extension VulkanDeviceLifetime {
                 req, flags: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.rawValue)
             try unsafe checked(
                 gpu.dispatch.vkBindImageMemory!(gpu.handle, d.handle, memory.handle, 0),
-                "bind depth")
+                "bind private target")
             unsafe self.image = d.handle
-            unsafe self.depth = consume d
+            unsafe self.owned = consume d
             unsafe self.allocation = consume memory
             external = nil
         default: throw .invalidResource

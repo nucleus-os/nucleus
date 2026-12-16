@@ -48,17 +48,17 @@ extension VulkanDevice {
         target.layout = layout
     }
 
-    /// Begin one full redraw with a cleared presentation image and optional depth.
+    /// Clear a private or presentation target and optional depth. Present last.
     public mutating func beginRender(_ d: RenderPassDescriptor, label: StaticString) -> UInt64 {
         precondition(d.colorCount == 1 && d.colors[0].resolve.isNone && d.colors[0].store)
         let target = targets[d.colors[0].texture]!
         precondition(
-            target.external != nil && target.extent.width == d.width
+            !target.format.isDepth && queue.output == nil && target.extent.width == d.width
                 && target.extent.height == d.height)
         guard case .clear(let rgba) = d.colors[0].load else {
             preconditionFailure("Color clear required")
         }
-        queue.output = target
+        queue.colorAttachment = target
         transition(target, to: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
         var color = unsafe VkRenderingAttachmentInfo()
         unsafe color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
@@ -71,8 +71,10 @@ extension VulkanDevice {
         if let attachment = d.depth {
             let z = targets[attachment.texture]!
             precondition(
-                z.external == nil && z.extent.width == d.width && z.extent.height == d.height)
+                z.format.isDepth && z.extent.width == d.width && z.extent.height == d.height)
             precondition(attachment.resolve.isNone && attachment.clear != nil)
+            queue.depthAttachment = z
+            queue.storeDepth = attachment.store && z.sampled
             transition(z, to: VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
             unsafe depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
             unsafe depth.imageView = z.view.handle
@@ -99,23 +101,59 @@ extension VulkanDevice {
         return queue.serial
     }
 
-    /// Release the color attachment to the destination after rendering.
+    /// Publish stored sampled attachments to later passes or release the presentation image.
     public mutating func endRender(_ pass: UInt64) {
         precondition(pass == queue.serial)
         unsafe api.vkCmdEndRendering!(cmd)
-        transition(queue.output!, to: VK_IMAGE_LAYOUT_GENERAL, release: true)
+        let color = queue.colorAttachment!
+        if color.external != nil {
+            transition(color, to: VK_IMAGE_LAYOUT_GENERAL, release: true)
+            queue.output = color
+        } else if color.sampled {
+            transition(color, to: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        }
+        if let depth = queue.depthAttachment, queue.storeDepth {
+            transition(depth, to: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        }
+        queue.colorAttachment = nil
+        queue.depthAttachment = nil
     }
 
-    /// Bind shared set-zero buffers at the pipeline's declared byte ranges.
+    /// Bind set-zero buffers and sampled images.
     public mutating func bind(
         _ pipeline: RenderPipelineHandle, geometry: ArgumentTable,
         fragment: ArgumentTable, pass: UInt64
     ) {
         let state = pipelines[pipeline]!
         precondition(
-            geometry.textureMask | fragment.textureMask == 0
+            state.colorFormat == queue.colorAttachment?.format
+                && state.usesDepth == (queue.depthAttachment != nil)
+                && geometry.textureMask == 0 && fragment.textureMask == state.textureMask
                 && geometry.samplerMask | fragment.samplerMask == 0)
         unsafe api.vkCmdBindPipeline!(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle)
+        var images = fragment.textureMask
+        while images != 0 {
+            let slot = images.trailingZeroBitCount
+            images &= images - 1
+            guard let texture = targets[fragment.textures[slot]], texture.external == nil,
+                texture.sampled, texture.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            else {
+                preconditionFailure("Expected a stored sampled attachment from an earlier pass")
+            }
+            var descriptor = unsafe VkDescriptorImageInfo()
+            unsafe descriptor.imageView = texture.view.handle
+            unsafe descriptor.imageLayout = texture.layout
+            withUnsafePointer(to: &descriptor) { pointer in
+                var write = unsafe VkWriteDescriptorSet()
+                unsafe write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+                unsafe write.dstBinding = UInt32(slot)
+                unsafe write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                unsafe write.descriptorCount = 1
+                unsafe write.pImageInfo = pointer
+                unsafe api.vkCmdPushDescriptorSet!(
+                    cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle, 0, 1, &write)
+            }
+        }
         var mask = geometry.bufferMask | fragment.bufferMask
         precondition(mask.nonzeroBitCount == storage.count + uniforms.count)
         while mask != 0 {

@@ -56,6 +56,9 @@ internal import GPUCore
     }
     private(set) var fd: Int32 = -1
     var output: Target?
+    var colorAttachment: Target?
+    var depthAttachment: Target?
+    var storeDepth = false
 
     init(_ gpu: VulkanDeviceLifetime) throws(GPUError) {
         self.gpu = gpu

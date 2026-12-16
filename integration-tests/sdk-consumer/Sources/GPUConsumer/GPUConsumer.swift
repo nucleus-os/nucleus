@@ -1,5 +1,8 @@
 import NucleusGPU
 import Foundation
+#if os(Linux)
+import Glibc
+#endif
 
 #if canImport(Metal)
 import Metal
@@ -38,9 +41,20 @@ struct GPUConsumer {
         precondition(device.pendingReleaseCount == 0 && device.liveBufferCount == 0)
         #endif
         #if os(Linux)
-        let file = Bundle.module.url(forResource: "color", withExtension: "spv")!
-        let code = try Data(contentsOf: file)
-        precondition(code.count > 20 && code.prefix(4) == Data([3, 2, 35, 7]))
+        var shaders: [String: [UInt32]] = [:]
+        for name in ["color", "fill_vertex", "combine"] {
+            let file = Bundle.module.url(forResource: name, withExtension: "spv")!
+            let code = try Data(contentsOf: file)
+            precondition(code.count > 20 && code.prefix(4) == Data([3, 2, 35, 7]))
+            var words = [UInt32](repeating: 0, count: code.count / 4)
+            _ = words.withUnsafeMutableBytes { code.copyBytes(to: $0) }
+            shaders[name] = words
+        }
+        if let path = getenv("NUCLEUS_TEST_DRM_RENDER_NODE") {
+            var node = stat()
+            precondition(lstat(path, &node) == 0)
+            try composite(renderDevice: UInt64(node.st_rdev), shaders: shaders)
+        }
         // Reject incompatible set-zero bindings before opening any adapter.
         do {
             _ = try VulkanDevice(
@@ -50,6 +64,58 @@ struct GPUConsumer {
         #endif
         print("NucleusGPU verified")
     }
+
+    #if os(Linux)
+    static func composite(renderDevice: UInt64, shaders: [String: [UInt32]]) throws {
+        var device = try VulkanDevice(
+            renderDevice: renderDevice, shaders: shaders, uniformBuffers: [:], storageBuffers: [])
+        let fill = try device.makeRenderPipeline(
+            RenderPipelineDescriptor(
+                "fill", vertexEntry: "fill_vertex", fragmentEntry: "color",
+                colorFormats: [.rgba16Float],
+                depthStencil: DepthStencilState(compare: .less, write: true)))
+        let combine = try device.makeRenderPipeline(
+            RenderPipelineDescriptor(
+                "combine", vertexEntry: "fill_vertex", fragmentEntry: "combine",
+                colorFormats: [.bgra8UnormSrgb]), sampledTextures: [0, 1])
+        let color = try device.makeTexture(
+            TextureDescriptor(
+                "color", width: 32, height: 32, format: .rgba16Float,
+                usage: [.renderTarget, .sampled]))
+        let depth = try device.makeTexture(
+            TextureDescriptor(
+                "depth", width: 32, height: 32, format: .depth32Float,
+                usage: [.renderTarget, .sampled]))
+        let output = try device.makeTexture(
+            TextureDescriptor(
+                "output", width: 32, height: 32, format: .bgra8UnormSrgb, usage: .renderTarget))
+        let first = RenderPassDescriptor(
+            width: 32, height: 32, colors: [ColorAttachment(color.handle, load: .clear(.zero))],
+            depth: DepthAttachment(depth.handle, clear: 1, store: true))
+        let last = RenderPassDescriptor(
+            width: 32, height: 32, colors: [ColorAttachment(output.handle, load: .clear(.zero))])
+        for _ in 0..<2 {
+            device.frame { frame in
+                frame.render("fill", first) { pass in
+                    pass.draw(
+                        fill.handle, geometry: ArgumentTable(), fragment: ArgumentTable(),
+                        vertexCount: 3)
+                }
+                frame.render("combine", last) { pass in
+                    pass.draw(
+                        combine.handle, geometry: ArgumentTable(),
+                        fragment: ArgumentTable().texture(color.handle, at: 0).texture(
+                            depth.handle, at: 1),
+                        vertexCount: 3)
+                }
+            }
+            device.waitIdle()
+            try device.withPresentationImage(output) { fd, _, planes, _ in
+                precondition(fd >= 0 && !planes.isEmpty)
+            }
+        }
+    }
+    #endif
 
     #if canImport(Metal)
     static func dispatch(on device: inout MetalDevice) throws {

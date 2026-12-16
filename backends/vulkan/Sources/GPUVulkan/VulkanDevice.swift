@@ -114,7 +114,8 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         }
     }
 
-    /// Allocate an exportable BGRA8 sRGB color target or a private D32 depth target.
+    /// Allocate an exportable BGRA8 sRGB color target or private RGBA16F and D32 targets.
+    /// Include `.sampled` on private targets read by a later fragment shader.
     public mutating func makeTexture(_ d: TextureDescriptor) throws(GPUError) -> GPUTexture {
         guard d.depth == 1, d.width <= limits.maxImageDimension2D,
             d.height <= limits.maxImageDimension2D, d.width <= limits.maxFramebufferWidth,
@@ -129,14 +130,30 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
                 width: d.width, height: d.height, depth: 1, mipLevels: 1), retirement: retirement)
     }
 
-    /// Compile an opaque vertex and fragment pipeline for the presentation format.
+    /// Compile an opaque vertex and fragment pipeline without texture inputs.
     public mutating func makeRenderPipeline(_ d: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
     {
+        try makeRenderPipeline(d, sampledTextures: [])
+    }
+
+    /// Compile a pipeline with fragment-stage sampled images in set zero.
+    /// Bind every declared texture slot with a stored private attachment from
+    /// an earlier pass. Use integer texel loads without a sampler. Image slots
+    /// and the device's buffer slots must be disjoint.
+    public mutating func makeRenderPipeline(
+        _ d: RenderPipelineDescriptor, sampledTextures: Set<Int>
+    ) throws(GPUError) -> RenderPipeline {
+        guard sampledTextures.isDisjoint(with: storage),
+            sampledTextures.isDisjoint(with: uniforms.keys),
+            sampledTextures.allSatisfy({ (0..<ArgumentTable.textureSlots).contains($0) }),
+            sampledTextures.count <= limits.maxPerStageDescriptorSampledImages,
+            sampledTextures.count <= limits.maxDescriptorSetSampledImages
+        else { throw .invalidResource }
         let h: RenderPipelineHandle = register()
         pipelines[h] = try Pipeline(
             queue.gpu, descriptor: d, modules: modules,
-            uniforms: uniforms, storage: storage)
+            uniforms: uniforms, storage: storage, sampled: sampledTextures)
         return RenderPipeline(handle: h, info: .init(isMeshPipeline: false), retirement: retirement)
     }
 
