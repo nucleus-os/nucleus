@@ -55,6 +55,72 @@ func TestWriteIsDeterministicAndRoundTrips(t *testing.T) {
 	}
 }
 
+// A tool that reads a file's time, as a linker does into a debug map and a
+// compiler does to validate a cached module, reads the same time wherever
+// and whenever one archive is extracted, and another once the archive
+// changes, even for the entries that did not.
+func TestExtractGivesEveryEntryATimeTheArchiveChooses(t *testing.T) {
+	root := t.TempDir()
+	tree := filepath.Join(root, "tree")
+	if err := os.MkdirAll(filepath.Join(tree, "include"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	header, unchanged := filepath.Join(tree, "include", "value.h"), filepath.Join(tree, "include", "module.modulemap")
+	for path, content := range map[string]string{header: "#define VALUE 1\n", unchanged: "module Value {}\n"} {
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("include/value.h", filepath.Join(tree, "link")); err != nil {
+		t.Fatal(err)
+	}
+	times := func(name string) map[string]time.Time {
+		t.Helper()
+		archive, restored := filepath.Join(root, name+".tar"), filepath.Join(root, name)
+		if err := Write(tree, archive); err != nil {
+			t.Fatal(err)
+		}
+		if err := Extract(archive, restored); err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]time.Time{}
+		for _, entry := range []string{"include", "include/value.h", "include/module.modulemap", "link"} {
+			info, err := os.Lstat(filepath.Join(restored, entry))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found[entry] = info.ModTime()
+		}
+		return found
+	}
+	first := times("first")
+	// The sources' own times do not reach the archive.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(header, later, later); err != nil {
+		t.Fatal(err)
+	}
+	second := times("second")
+	started := time.Now().Add(-time.Hour)
+	for entry, at := range first {
+		if !at.Equal(first["include"]) || !at.Equal(second[entry]) {
+			t.Errorf("%s was restored at %v, then at %v beside a directory at %v", entry, at, second[entry], first["include"])
+		}
+		if at.After(started) || at.Unix() == 0 {
+			t.Errorf("%s was restored at %v, which is the clock's time or none", entry, at)
+		}
+	}
+	// A change of the same size is one that only a time reveals to a cache
+	// that compares times and sizes.
+	if err := os.WriteFile(header, []byte("#define VALUE 2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for entry, at := range times("changed") {
+		if at.Equal(first[entry]) {
+			t.Errorf("%s kept the time %v after the archive changed", entry, at)
+		}
+	}
+}
+
 func TestExtractRejectsEscapingSymlink(t *testing.T) {
 	root := t.TempDir()
 	tree := filepath.Join(root, "tree")

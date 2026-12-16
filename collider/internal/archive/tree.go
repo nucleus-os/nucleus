@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Write archives a directory with only the facts Git records: sorted
@@ -73,13 +77,22 @@ func Write(root, output string) error {
 // Extract restores a tar, or a gzip- or bzip2-compressed tar, into a new
 // directory. Every
 // entry and symlink target stays inside the destination.
+//
+// Every entry takes one modification time, which the archive's bytes
+// choose, so a tool that copies a file's time into what it writes copies a
+// fact of its input and never the clock. The time changes with the
+// archive: a compiler that validates a cached module by the time and size
+// of the headers it read sees a new time whenever a new product is
+// extracted where another was, and the same time when the same one is.
+// The destination itself keeps the time of its extraction.
 func Extract(archive, destination string) error {
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	buffered := bufio.NewReader(file)
+	digest := sha256.New()
+	buffered := bufio.NewReader(io.TeeReader(file, digest))
 	var input io.Reader = buffered
 	magic, _ := buffered.Peek(3)
 	switch {
@@ -96,7 +109,44 @@ func Extract(archive, destination string) error {
 	if err := os.Mkdir(destination, 0755); err != nil {
 		return err
 	}
-	reader := tar.NewReader(input)
+	if err := restore(tar.NewReader(input), destination); err != nil {
+		return err
+	}
+	// The time covers every byte, including any the tar reader left unread.
+	if _, err := io.Copy(io.Discard, buffered); err != nil {
+		return err
+	}
+	return stamp(destination, modified(digest.Sum(nil)))
+}
+
+// modified is the modification time of the entries of an archive with this
+// SHA-256 digest: a whole second in the 34 years from 1990 that the
+// digest's first 30 bits choose. Every such time is in the past, where no
+// tool takes a file for one written after its outputs, and late enough for
+// formats that count from 1980. It is never zero, which Clang records as a
+// time it does not check.
+func modified(digest []byte) time.Time {
+	const start, span = 631152000, 1 << 30
+	return time.Unix(start+int64(binary.BigEndian.Uint32(digest)%span), 0)
+}
+
+// stamp gives every entry below root the modification time at, links
+// included and root not.
+func stamp(root string, at time.Time) error {
+	times := []unix.Timespec{unix.NsecToTimespec(at.UnixNano()), unix.NsecToTimespec(at.UnixNano())}
+	return filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return err
+		}
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, times, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return &fs.PathError{Op: "utimensat", Path: path, Err: err}
+		}
+		return nil
+	})
+}
+
+// restore writes the entries of a tar stream below destination.
+func restore(reader *tar.Reader, destination string) error {
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
