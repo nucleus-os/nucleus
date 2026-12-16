@@ -85,8 +85,6 @@ jobs:
           restore-keys: |
             go-check-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/linux-role
-        with:
-          key: ${{ needs.linux-role.outputs.key }}
       - name: Check the tree's hygiene
         run: tools/check-hygiene.sh
 
@@ -182,7 +180,6 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          linux-role: ${{ needs.linux-role.outputs.key }}
           name: ${{ matrix.name }}
           mode: ${{ env.PROTECTED == 'true' && 'publish' || 'share' }}
           tasks: ${{ matrix.tasks }}
@@ -224,7 +221,6 @@ jobs:
       - name: Rebuild and compare this job's tasks
         uses: ./.github/actions/products
         with:
-          linux-role: ${{ needs.linux-role.outputs.key }}
           name: ${{ matrix.name }}
           mode: reproduce
           tasks: ${{ matrix.tasks }}
@@ -256,8 +252,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-role
-        with:
-          key: ${{ needs.linux-role.outputs.key }}
       - name: Retrieve only the attested release from this plan
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
@@ -328,8 +322,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/linux-role
         if: runner.os == 'Linux'
-        with:
-          key: ${{ needs.linux-role.outputs.key }}
       - name: Select the declared Xcode
         if: runner.os == 'macOS'
         uses: ./.github/actions/select-xcode

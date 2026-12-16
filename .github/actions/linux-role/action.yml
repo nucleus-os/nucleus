@@ -1,25 +1,43 @@
-name: Activate the prepared Linux role
-description: Restore the exact Swift installation and offline Ubuntu package set
+name: Prepare or activate the Linux role
+description: Share verified Swift and offline Ubuntu packages across runners with the same image
 inputs:
-  key:
-    description: The prepared role for this workflow
-    required: true
+  prepare-only:
+    description: Warm the cache without downloading an existing entry
+    default: 'false'
 runs:
   using: composite
   steps:
+    - id: role
+      shell: bash
+      env:
+        INPUTS: ${{ hashFiles('collider/toolchain/toolchain-inputs.json', 'collider/roles.json', 'tools/install-*.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
+      run: echo "key=linux-role-$RUNNER_ARCH-${ImageVersion:?}-${INPUTS:?}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       id: restore
       with:
         path: ~/.cache/nucleus/linux-role
-        key: ${{ inputs.key }}
-        fail-on-cache-miss: true
-    - name: Activate system packages offline and select Swift
+        key: ${{ steps.role.outputs.key }}
+        lookup-only: ${{ inputs.prepare-only }}
+    - name: Resolve packages and verify Swift for this runner image
+      if: steps.restore.outputs.cache-hit != 'true'
       shell: bash
-      env:
-        EXACT: ${{ steps.restore.outputs.cache-hit }}
       run: |
-        [[ "$EXACT" == true ]]
+        role=$HOME/.cache/nucleus/linux-role
+        tools/install-swift-toolchain-linux.sh collider/toolchain/toolchain-inputs.json "$role/swift" &
+        swift=$!
+        tools/install-linux-role-packages.sh prepare "$role/packages"
+        wait "$swift"
+    - name: Activate system packages offline and select Swift
+      if: inputs.prepare-only != 'true' || steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
         role=$HOME/.cache/nucleus/linux-role
         tools/install-linux-role-packages.sh activate "$role/packages"
         "$role/swift/usr/bin/swift" --version
         echo "$role/swift/usr/bin" >> "$GITHUB_PATH"
+    - name: Save the verified environment for this image
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/nucleus/linux-role
+        key: ${{ steps.role.outputs.key }}

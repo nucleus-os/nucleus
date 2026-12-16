@@ -1469,6 +1469,13 @@ warmup, validation and reporting. These two executables differ. Neither
 the original phase timings nor the cause of the variation can be
 reconstructed from those trial files.
 
+During a hosted Ubuntu rollout, compare the runner image in each job's
+setup log with its Linux role cache key. The [Landscape test job](https://github.com/nucleus-os/nucleus/actions/runs/49870094172/job/153678121216)
+ran image 20261214.36.1 and restored 20261129.15.1. Offline activation
+rejected the mismatch before tests. Require an exact hit or preparation
+for the consuming runner's image, successful offline activation and the
+original planned product keys. A full product hit still skips activation.
+
 The [instrumented run](https://github.com/nucleus-os/nucleus/actions/runs/49373861173)
 restored the exact prepared role. Hygiene spent 64s restoring and
 activating it. The benchmark job hit 91 products and executed only

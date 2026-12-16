@@ -107,7 +107,6 @@ jobs:
       - name: Rebuild and compare this job's tasks
         uses: ./.github/actions/products
         with:
-          linux-role: ${{ needs.linux-role.outputs.key }}
           name: ${{ matrix.name }}
           mode: reproduce
           tasks: ${{ matrix.tasks }}

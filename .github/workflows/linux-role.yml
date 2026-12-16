@@ -2,10 +2,6 @@ name: Prepare the Linux role
 
 on:
   workflow_call:
-    outputs:
-      key:
-        description: Exact hosted image and role inputs
-        value: ${{ jobs.prepare.outputs.key }}
 
 permissions:
   contents: read
@@ -14,35 +10,10 @@ jobs:
   prepare:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    outputs:
-      key: ${{ steps.role.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - id: role
-        env:
-          INPUTS: ${{ hashFiles('collider/toolchain/toolchain-inputs.json', 'collider/roles.json', 'tools/install-*.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
-        run: echo "key=linux-role-$RUNNER_ARCH-${ImageVersion:?}-${INPUTS:?}" >> "$GITHUB_OUTPUT"
-      - name: Look up this image's prepared role
-        id: lookup
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - uses: ./.github/actions/linux-role
         with:
-          path: ~/.cache/nucleus/linux-role
-          key: ${{ steps.role.outputs.key }}
-          lookup-only: true
-      - name: Resolve Ubuntu packages and unpack the verified Swift distribution
-        if: steps.lookup.outputs.cache-hit != 'true'
-        run: |
-          role=$HOME/.cache/nucleus/linux-role
-          tools/install-swift-toolchain-linux.sh collider/toolchain/toolchain-inputs.json "$role/swift" &
-          swift=$!
-          tools/install-linux-role-packages.sh prepare "$role/packages"
-          wait "$swift"
-          tools/install-linux-role-packages.sh activate "$role/packages"
-      - name: Save only the prepared role
-        if: steps.lookup.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.cache/nucleus/linux-role
-          key: ${{ steps.role.outputs.key }}
+          prepare-only: 'true'

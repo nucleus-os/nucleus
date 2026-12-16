@@ -10,9 +10,6 @@ description: >-
   anonymously and publish nothing: share what this job builds, and what
   fails, with the run's other jobs as run artifacts, and await theirs.
 inputs:
-  linux-role:
-    description: The prepared Linux role key
-    required: true
   name:
     description: The job's name, which names its uploaded run records
     required: true
@@ -92,8 +89,6 @@ runs:
         fi
     - uses: ./.github/actions/linux-role
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
-      with:
-        key: ${{ inputs.linux-role }}
     - name: Select the Android project's Java
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash

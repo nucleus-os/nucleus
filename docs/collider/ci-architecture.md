@@ -32,7 +32,9 @@ architecture, role declarations, Swift distribution and installation
 recipes. An exact cache hit skips preparation. On a miss verify and
 unpack Swift, resolve the Ubuntu dependency set once, record its archive
 digests and prove installation offline before saving the environment.
-Hygiene and Linux product jobs [restore that same entry](../../.github/actions/linux-role/action.yml).
+Hygiene and Linux product jobs [select the entry for their own image](../../.github/actions/linux-role/action.yml).
+During hosted rollouts a runner may differ from the preparation job.
+On a miss run the same preparation locally and save under that runner's key.
 Check the image and entire archive set before activating it with downloads
 disabled. Keep dpkg triggers, the user systemd manager and sandbox on the
 host. Each build still checks its own toolchain facts and planned keys.
