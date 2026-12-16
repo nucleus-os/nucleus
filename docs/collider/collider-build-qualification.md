@@ -267,7 +267,8 @@ dispatched there for 0.16.0, called the samples workflow without a
 credential and passed on Ubuntu and Xcode. A dispatched
 [reconciliation](https://github.com/nucleus-os/samples/actions/runs/49724747981)
 then requested one run each for 0.10.0 through 0.15.0 and none for
-0.16.0, which the SDK repository had already run.
+0.16.0, which the SDK repository had already run. All six passed on
+both hosts.
 
 The [focused Ubuntu consumer](https://github.com/nucleus-os/nucleus/actions/runs/49637844834/job/152886467499)
 passed in 3m28s. On the Mac Studio with Xcode 27.3, the GPU and Foundation
