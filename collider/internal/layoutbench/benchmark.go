@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -48,14 +49,33 @@ func Tasks(build framework.Build) []task.Task {
 		needs = append(needs, build.LinkTask(unit))
 	}
 	name := "benchmark.layout." + build.Role
+	linux := build.Role == role.Linux
+	tools := build.RequiredTools()
+	prerequisites := slices.Clone(needs)
+	if linux {
+		products = append(products, browserTask())
+		prerequisites = append(prerequisites, browserName)
+		for _, tool := range []string{"clang-21", "libc6-dev"} {
+			if !slices.Contains(tools, tool) {
+				tools = append(tools, tool)
+			}
+		}
+	}
 	return append(products, task.Task{
 		Name: name, Role: build.Role, Configuration: "release", Group: "benchmark", Measures: true,
-		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(),
-		Outputs: []string{"summary", "samples"},
+		Recipe: identity.Module + "/internal/layoutbench", Needs: prerequisites, Tools: tools,
+		Outputs: []string{"summary", "samples", "memory"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			consumed := map[string]string{}
-			err := framework.Consume(env, consumed, "tree", needs...)
-			return identity.Inputs{Consumed: consumed, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}, err
+			err = framework.Consume(env, consumed, "tree", needs...)
+			if err == nil && linux {
+				err = framework.Consume(env, consumed, "geometry", browserName)
+			}
+			return identity.Inputs{Sources: sources, Consumed: consumed, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			chain, err := build.RunEnvironment(ctx, env.Workspace)
@@ -71,9 +91,16 @@ func Tasks(build framework.Build) []task.Task {
 				}
 				trees[need] = tree
 			}
+			probe, err := buildProbe(ctx, env, name, dir, chain, linux)
+			if err != nil {
+				return nil, err
+			}
 			run := func(id string, r runner, mode, input, output string) error {
 				command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
 					Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
+				if mode == "memory" {
+					observe(&command, probe, output+".memory", linux)
+				}
 				return env.Execute(ctx, []task.Action{{Name: name + "." + id + "." + r.name, Class: task.Test, Exclusive: true, Command: command}})
 			}
 			return measure(dir, build.Role, runners, run)
@@ -81,13 +108,16 @@ func Tasks(build framework.Build) []task.Task {
 	})
 }
 
-const trials = 10
+const trials = 20
 
 type result struct {
 	Fixture, Engine, Operation, Metric string
 	Count                              int
 	P50ns, P95ns, P99ns, MaxNS         int64
 	MedianOfMediansNS                  int64
+	Pairs, RelativePairs               int
+	NoiseNS                            int64
+	NoiseFraction                      *float64
 }
 
 func median(samples []int64) int64 {
@@ -105,7 +135,31 @@ func summarize(workload, engine string, key series, batches [][]int64) result {
 	slices.Sort(samples)
 	n := len(samples)
 	rank := func(p int) int64 { return samples[(n*p+99)/100-1] }
-	return result{workload, engine, key.operation, key.metric, n, rank(50), rank(95), rank(99), rank(100), median(medians)}
+	// Adjacent launches have complementary positions. Compute paired
+	// changes before sorting the medians. A zero duration has no ratio.
+	var deltas []int64
+	var ratios []float64
+	for i := 1; i < len(medians); i += 2 {
+		a, b := medians[i-1], medians[i]
+		deltas = append(deltas, b-a)
+		if a > 0 {
+			ratios = append(ratios, float64(b-a)/float64(a))
+		}
+	}
+	res := result{Fixture: workload, Engine: engine, Operation: key.operation, Metric: key.metric,
+		Count: n, P50ns: rank(50), P95ns: rank(95), P99ns: rank(99), MaxNS: rank(100), MedianOfMediansNS: median(medians),
+		Pairs: len(deltas), RelativePairs: len(ratios)}
+	if len(deltas) > 0 {
+		slices.Sort(deltas)
+		p95 := (len(deltas)*95+99)/100 - 1
+		res.NoiseNS = max(0, deltas[p95])
+		if len(ratios) == len(deltas) {
+			slices.Sort(ratios)
+			allowance := max(0, ratios[p95])
+			res.NoiseFraction = &allowance
+		}
+	}
+	return res
 }
 
 type execute func(id string, r runner, mode, input, output string) error
@@ -126,22 +180,23 @@ type timings map[series][][]int64
 
 func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, order int, engine string, edits []edit, body []byte) error {
 	fields := strings.Fields(string(body))
-	if len(fields) != len(edits)*3 {
-		return fmt.Errorf("%d durations for %d edits, expected three per edit", len(fields), len(edits))
+	if len(fields) != len(edits)*4 {
+		return fmt.Errorf("%d durations for %d edits, expected four per edit", len(fields), len(edits))
 	}
 	for j, e := range edits {
-		var parts [3]int64
+		var parts [4]int64
 		for k := range parts {
-			value := fields[j*3+k]
-			// Three phase durations must sum without overflowing int64.
+			value := fields[j*len(parts)+k]
+			// Four phase durations must sum without overflowing int64.
 			ns, err := strconv.ParseInt(value, 10, 62)
 			if err != nil || ns < 0 {
 				return fmt.Errorf("invalid sample %q", value)
 			}
 			parts[k] = ns
 		}
-		build, layout, apply := parts[0], parts[1], parts[2]
-		if (e.label != "mount" && build != 0) || (e.label == "remove" && apply != 0) || (engine == "FlexView" && apply != 0) {
+		build, mutation, layout, apply := parts[0], parts[1], parts[2], parts[3]
+		swiftView := engine == "FlexView" || engine == "GridView"
+		if (e.label != "mount" && build != 0) || (e.label == "remove" && (mutation != 0 || apply != 0)) || (swiftView && apply != 0) {
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
 		}
 		add := func(metric string, ns int64) {
@@ -155,33 +210,59 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, or
 			}
 			times[key][trial] = append(times[key][trial], ns)
 		}
-		add("native", build+layout+apply)
+		add("native", build+mutation+layout+apply)
 		if e.label == "remove" {
 			continue
 		}
 		if e.label == "mount" {
 			add("construct", build)
 		}
-		if engine == "FlexView" {
-			add("arrange", layout)
+		add("mutation", mutation)
+		add("layout", layout)
+		if swiftView {
+			add("arrange", mutation+layout)
 		} else {
-			add("solve", layout)
+			add("solve", mutation+layout)
 			add("apply", apply)
 		}
 	}
 	return nil
 }
 
-func measure(dir, host string, runners []runner, run execute) (map[string]string, error) {
+func participants(f fixture, all []runner) []runner {
+	if f.nodes[0].kind != grid {
+		return all
+	}
+	// NitroLayout exposes no grid API at the pinned revision.
+	var selected []runner
+	for _, r := range all {
+		switch r.name {
+		case "FlexView":
+			r.name = "GridView"
+		case "taffy", "taffy-unrounded":
+		default:
+			continue
+		}
+		selected = append(selected, r)
+	}
+	return selected
+}
+
+func measure(dir, host string, all []runner, run execute) (map[string]string, error) {
 	var results []result
-	var raw bytes.Buffer
+	var raw, memory bytes.Buffer
+	fmt.Fprintln(&memory, "host,fixture,engine,step,operation,warmup,allocations,measurements,heapBytes,heapDeltaBytes,peakRSSBytes")
 	fmt.Fprintln(&raw, "host,fixture,trial,order,engine,step,operation,warmup,metric,ns")
 	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "output")
-	for _, f := range workloads() {
-		for _, mode := range []string{"verify", "measure"} {
+	for _, mode := range []string{"verify", "memory", "measure"} {
+		for _, f := range workloads() {
+			runners := participants(f, all)
 			count, skip, repeats := 1, 0, 2
 			if mode == "measure" {
-				count, skip, repeats = trials, 6, 24
+				count = trials
+			}
+			if mode != "verify" {
+				skip, repeats = 6, 24
 				if len(f.initial) > 0 {
 					skip, repeats = 8, 128
 				}
@@ -201,12 +282,22 @@ func measure(dir, host string, runners []runner, run execute) (map[string]string
 					if err := run(id, r, mode, input, output); err != nil {
 						return nil, err
 					}
-					body, err := os.ReadFile(output)
+					path := output
+					if mode == "memory" {
+						path += ".memory"
+					}
+					body, err := os.ReadFile(path)
 					if err != nil {
 						return nil, err
 					}
-					if err := os.Remove(output); err != nil {
+					if err := os.Remove(path); err != nil {
 						return nil, err
+					}
+					if mode == "memory" {
+						if err := recordMemory(&memory, host, f, r.name, edits, body); err != nil {
+							return nil, fmt.Errorf("%s %s: %w", id, r.name, err)
+						}
+						continue
 					}
 					if mode == "verify" {
 						if err := f.verify(bytes.NewReader(body), edits); err != nil {
@@ -237,6 +328,10 @@ func measure(dir, host string, runners []runner, run execute) (map[string]string
 		return nil, err
 	}
 	files := map[string]string{"summary": filepath.Join(dir, "summary.json"), "samples": filepath.Join(dir, "samples.csv")}
+	files["memory"] = filepath.Join(dir, "memory.csv")
+	if err := os.WriteFile(files["memory"], memory.Bytes(), 0644); err != nil {
+		return nil, err
+	}
 	if err := os.WriteFile(files["samples"], raw.Bytes(), 0644); err != nil {
 		return nil, err
 	}

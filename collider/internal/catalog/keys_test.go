@@ -108,7 +108,11 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	for _, owner := range []string{role.Linux, role.MacOS} {
 		target := "benchmark.layout." + owner
 		got := selected(Local(framework.Release, []string{target}))
-		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner, target}
+		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner}
+		if owner == role.Linux {
+			want = append(want, "layout-reference.chromium."+owner)
+		}
+		want = append(want, target)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s selected %v, want %v", target, got, want)
 		}

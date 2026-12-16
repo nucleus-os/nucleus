@@ -1,0 +1,71 @@
+// Replay the same integer trace as the native drivers. Use empty boxes with
+// explicit metrics for measured leaves so no platform fonts enter the result.
+function replay(trace) {
+    const numbers = trace.trim().split(/\s+/).map(Number)
+    let index = 0
+    const read = () => numbers[index++]
+    const count = read(), wrap = read(), steps = read()
+    const specs = Array.from({length: count}, () => ({
+        parent: read(), width: read(), height: read(), kind: read()
+    }))
+    const frames = []
+    let nodes = []
+    function size(id, width, height) {
+        const {kind, parent} = specs[id]
+        const view = nodes[id]
+        view.style.height = height + "px"
+        if (id && specs[parent].kind === 5) {
+            // Intrinsic contribution to max-content. The cell itself
+            // stretches to fill the resulting shared track.
+            if (kind === 3) view.firstChild.style.width = width + "px"
+        } else if (kind === 4) {
+            view.style.flex = "1 0 0px"
+        } else {
+            view.style.width = width + "px"
+        }
+    }
+    for (let step = 0; step < steps; step++) {
+        const action = read(), viewport = read(), changes = read()
+        if (action === 1) {
+            for (const [id, {parent, width, height, kind}] of specs.entries()) {
+                const view = document.createElement("div")
+                view.style.flexDirection = kind === 2 ? "column" : "row"
+                if (wrap) view.style.flexWrap = "wrap"
+                if (kind === 5) {
+                    view.style.display = "grid"
+                    view.style.gridTemplateColumns = "max-content 1fr 1fr"
+                    view.style.columnGap = "8px"
+                } else if (kind === 3 && specs[parent].kind === 5) {
+                    view.append(document.createElement("div"))
+                }
+                nodes.push(view)
+                size(id, width, height)
+                ;(id ? nodes[parent] : document.body).append(view)
+            }
+        } else if (action === 2) {
+            nodes[0].remove()
+            nodes = []
+            frames.push(0)
+            continue
+        } else if (action === 3) {
+            nodes[0].prepend(nodes.at(-1))
+        } else if (action === 4) {
+            nodes.at(-1).remove()
+        } else if (action === 5 || action === 6) {
+            nodes[0].append(nodes.at(-1))
+        }
+        nodes[0].style.width = viewport + "px"
+        for (let j = 0; j < changes; j++) size(read(), read(), read())
+        const rects = nodes.filter(n => n.isConnected).map(n => n.getBoundingClientRect())
+        frames.push(rects.length)
+        for (const [id, rect] of rects.entries()) {
+            const parent = rects[specs[id].parent]
+            frames.push(rect.x - parent.x, rect.y - parent.y, rect.width, rect.height)
+        }
+    }
+    if (nodes.length || index !== numbers.length) throw Error("incomplete replay")
+    return frames.join(" ")
+}
+
+const geometry = Object.fromEntries(Object.entries(traces).map(([name, trace]) => [name, replay(trace)]))
+document.body.textContent = "passed:" + btoa(JSON.stringify(geometry))

@@ -1,8 +1,10 @@
 # Aufbau native Swift layout plan
 
-Status: active. Phase 1 has [native measurements](native-layout-qualification.md#initial-measurements)
-for the ten NitroUI feed and tree operations on Linux and macOS at the
-review revision. Complete Phases 1 through 4 with the selected pin in
+Status: active. Phase 1 has [geometry, latency and memory controls](native-layout-qualification.md#run-the-controls)
+for ten fixtures on Linux and macOS at the review revision. Chromium
+checks their geometry on Linux. Confirm the platform pin, finish coverage
+and freeze stable budgets before starting the solver.
+Complete Phases 1 through 4 with the selected pin in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
 Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
@@ -59,7 +61,10 @@ Run all ten [feed and tree operations](native-layout-qualification.md#workloads-
 from the [NitroUI comparison](https://github.com/margelo/nitro-ui/pull/623)
 for every engine. Preserve the additional clean passes, warmed leaf edits
 and wrapping cases. Compare the first edit after mounting separately
-from sustained updates. Extend the traces and geometry checks to the cases below.
+from sustained updates. The controls cover intrinsic invalidation, word
+wrapping, ordered child edits, recycling, fanout and shared tracks.
+Extend them with flex shrink and limits, percentages, grid spans and nested
+flex content. Run shaped text separately from the deterministic word advances.
 Keep the current `FlexView` results for the application comparison. Use
 the [unrounded Taffy measurements](native-layout-qualification.md#swift-solver-targets)
 to guide the first solver implementation. Freeze the matched baselines
@@ -247,6 +252,29 @@ Give the `AufbauCore` fixture host and the `Aufbau` owned tree separate
 benchmark executables and measurement keys. Share the fixture generator
 and verification rules with the retained benchmark. Keep NucleusUI and
 its runtime libraries out of both tasks. Compare results after measurement.
+
+### CPU and GPU experiments
+
+Start with scalar Swift and sparse invalidation. Profile wide sibling
+groups and shared tracks after clean subtrees have been skipped. Use the
+[fanout controls](native-layout-qualification.md#workloads-and-timing)
+to distinguish sibling scans from changed-frame delivery. Inspect optimized
+code before trying Swift SIMD on contiguous, independent dimensions or
+bounds. Include packing, partial vectors and small groups in the comparison.
+Preserve logical precision, ordering, line breaks and changed sets.
+
+Keep both products independent of [Highway](https://github.com/google/highway).
+Reopen that choice only for a measured bottleneck that remains after the
+Swift experiment. Compare one batched C++ call with the same Swift kernel
+on both native hosts. Require a repeatable gain through frame delivery
+after dispatch and data conversion. Check code size and portability for
+all supported consumers before adding a dependency.
+
+Keep synchronous view layout on the CPU. Consider GPU compute only for a
+concrete consumer with large independent batches and GPU-resident results.
+Charge upload, submission, synchronization and any CPU readback required
+by layout, hit testing and accessibility. Evaluate the full update against
+the CPU path before proposing an integration.
 
 **Gate.** Run the Phase 1 cases for each supported feature, including
 mixed flex and grid, nested percentages, overflow, hidden children,

@@ -15,6 +15,8 @@ const (
 	column
 	measured
 	flexible
+	grid
+	cell
 )
 
 type box struct{ parent, width, height, kind int }
@@ -70,7 +72,90 @@ func workloads() []fixture {
 		{label: "leaf", viewport: 256, changes: []change{{1, 16, 16}}},
 		{label: "resize", viewport: 240}, {label: "resize", viewport: 256},
 	}
-	return []fixture{feed(), small, large, wrap}
+	return []fixture{feed(), small, large, wrap, bar(), words(), list(), tracks(), siblings(4), siblings(256)}
+}
+
+// Vary fanout at constant depth. The first edit moves every subsequent
+// sibling, while the same edit at the end changes one delivered frame.
+func siblings(count int) fixture {
+	const viewport = 8192
+	f := fixture{name: fmt.Sprintf("siblings%d", count), nodes: []box{{0, viewport, 16, row}},
+		initial: []edit{{label: "mount", viewport: viewport}}}
+	for range count {
+		f.nodes = append(f.nodes, box{0, 16, 16, item})
+	}
+	for _, target := range []struct {
+		label string
+		id    int
+	}{{"first", 1}, {"last", count}} {
+		for _, width := range []int{24, 16} {
+			f.cycle = append(f.cycle, edit{label: target.label, viewport: viewport, changes: []change{{target.id, width, 16}}})
+		}
+	}
+	return f
+}
+
+// A compact shell bar. The last status item keeps its identity while
+// moving to the front, leaving the hierarchy and returning at the end.
+func bar() fixture {
+	f := fixture{name: "bar", nodes: []box{{0, 1280, 24, row}},
+		initial: []edit{{label: "mount", viewport: 1280}}}
+	for i := range 48 {
+		f.nodes = append(f.nodes, box{0, 16 + i%8, 24, item})
+	}
+	f.cycle = []edit{
+		{label: "reorder", viewport: 1280}, {label: "detach", viewport: 1280},
+		{label: "insert", viewport: 1280}, {label: "clean", viewport: 1280},
+	}
+	return f
+}
+
+// Deterministic word advances isolate intrinsic invalidation and line
+// breaks from font selection and shaping.
+func words() fixture {
+	f := fixture{name: "words", wrap: true, nodes: []box{{0, 320, 512, row}},
+		initial: []edit{{label: "mount", viewport: 320}}}
+	for i := range 96 {
+		f.nodes = append(f.nodes, box{0, 24 + i%7*8, 16, measured})
+	}
+	f.cycle = []edit{
+		{label: "text", viewport: 320, changes: []change{{1, 96, 16}}},
+		{label: "resize", viewport: 224},
+		{label: "text", viewport: 224, changes: []change{{1, 24, 16}}},
+		{label: "resize", viewport: 320}, {label: "clean", viewport: 320},
+	}
+	return f
+}
+
+// A fixed working set for scrolling. Reuse the trailing row at the front
+// with new metrics, then restore the original window.
+func list() fixture {
+	f := fixture{name: "window", nodes: []box{{0, 320, 1024, column}},
+		initial: []edit{{label: "mount", viewport: 320}}}
+	for i := range 24 {
+		f.nodes = append(f.nodes, box{0, 320, 32 + i%4, measured})
+	}
+	f.cycle = []edit{
+		{label: "recycle-front", viewport: 320, changes: []change{{24, 320, 48}}},
+		{label: "recycle-back", viewport: 320, changes: []change{{24, 320, 35}}},
+	}
+	return f
+}
+
+// One max-content track, two equal fractional tracks and 8-point gutters.
+func tracks() fixture {
+	f := fixture{name: "tracks", nodes: []box{{0, 400, 512, grid}},
+		initial: []edit{{label: "mount", viewport: 400}}}
+	for i := range 32 {
+		f.nodes = append(f.nodes, box{0, 64 + i%4*8, 16, measured}, box{0, 0, 16, cell}, box{0, 0, 16, cell})
+	}
+	f.cycle = []edit{
+		{label: "intrinsic", viewport: 400, changes: []change{{1, 128, 16}}},
+		{label: "resize", viewport: 480},
+		{label: "intrinsic", viewport: 480, changes: []change{{1, 64, 16}}},
+		{label: "resize", viewport: 400}, {label: "clean", viewport: 400},
+	}
+	return f
 }
 
 func tree(width, depth int, grow bool) []box {
@@ -152,6 +237,14 @@ func (f fixture) write(w io.Writer, edits []edit) error {
 			action = 1
 		case "remove":
 			action = 2
+		case "reorder", "recycle-front":
+			action = 3
+		case "detach":
+			action = 4
+		case "insert":
+			action = 5
+		case "recycle-back":
+			action = 6
 		}
 		fmt.Fprintln(out, action, e.viewport, len(e.changes))
 		for _, c := range e.changes {
@@ -166,16 +259,28 @@ func (f fixture) write(w io.Writer, edits []edit) error {
 func (f fixture) verify(r io.Reader, edits []edit) error {
 	in := bufio.NewReader(r)
 	var nodes []box
+	front, detached := false, false
 	for step, e := range edits {
 		switch e.label {
 		case "mount":
 			nodes = slices.Clone(f.nodes)
+			front, detached = false, false
 		case "remove":
 			nodes = nil
+		case "reorder", "recycle-front":
+			front = true
+		case "detach":
+			front, detached = false, true
+		case "insert", "recycle-back":
+			front, detached = false, false
+		}
+		attached := nodes
+		if detached {
+			attached = nodes[:len(nodes)-1]
 		}
 		var count int
-		if _, err := fmt.Fscan(in, &count); err != nil || count != len(nodes) {
-			return fmt.Errorf("step %d (%s): expected %d frames, read %d (%v)", step, e.label, len(nodes), count, err)
+		if _, err := fmt.Fscan(in, &count); err != nil || count != len(attached) {
+			return fmt.Errorf("step %d (%s): expected %d frames, read %d (%v)", step, e.label, len(attached), count, err)
 		}
 		if count == 0 {
 			continue
@@ -186,9 +291,33 @@ func (f fixture) verify(r io.Reader, edits []edit) error {
 		}
 		type cursor struct{ x, y int }
 		positions := make([]cursor, len(nodes))
-		for id, n := range nodes {
+		first := 0
+		if nodes[0].kind == grid {
+			for _, n := range nodes[1:] {
+				first = max(first, n.width)
+			}
+		}
+		for id, n := range attached {
 			parent := nodes[n.parent]
 			pos := &positions[n.parent]
+			if front && id == 1 {
+				last := nodes[len(nodes)-1]
+				if parent.kind == column {
+					pos.y = last.height
+				} else {
+					pos.x = last.width
+				}
+			}
+			if front && id == len(nodes)-1 {
+				*pos = cursor{}
+			}
+			if id > 0 && parent.kind == grid {
+				share := (parent.width - first - 16) / 2
+				col := (id - 1) % 3
+				pos.x = [3]int{0, first + 8, first + share + 16}[col]
+				pos.y = (id - 1) / 3 * n.height
+				n.width = [3]int{first, share, share}[col]
+			}
 			if n.kind == flexible {
 				n.width = parent.width / 4
 				nodes[id].width = n.width

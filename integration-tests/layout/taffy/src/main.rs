@@ -7,6 +7,28 @@ use taffy::prelude::*;
 const COLUMN: usize = 2;
 const MEASURED: usize = 3;
 const FLEXIBLE: usize = 4;
+const GRID: usize = 5;
+const CELL: usize = 6;
+
+type Checkpoint = extern "C" fn(i64);
+
+fn observer() -> Checkpoint {
+    use std::ffi::{c_char, c_void};
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    #[cfg(target_os = "macos")]
+    let default = -2isize as *mut c_void;
+    #[cfg(target_os = "linux")]
+    let default = std::ptr::null_mut();
+    // Collider loads memory.c for the lifetime of this diagnostic process.
+    // Its single exported checkpoint takes one signed 64-bit argument.
+    unsafe {
+        let address = dlsym(default, c"layout_checkpoint".as_ptr());
+        assert!(!address.is_null());
+        std::mem::transmute::<*mut c_void, Checkpoint>(address)
+    }
+}
 
 struct Spec {
     parent: usize,
@@ -50,12 +72,20 @@ impl Tree {
                 align_items: AlignItems::FLEX_START,
                 ..Default::default()
             };
+            if spec.kind == GRID {
+                style.display = Display::Grid;
+                style.grid_template_columns = vec![max_content(), fr(1.0), fr(1.0)];
+                style.gap.width = length(8.0);
+                style.justify_items = AlignItems::STRETCH;
+            }
             let node = if spec.kind == MEASURED {
                 tree.new_leaf_with_context(style, spec.size).unwrap()
             } else {
                 style.size.height = length(spec.size.height);
                 style.size.width = if index == 0 {
                     percent(1.0)
+                } else if spec.kind == CELL {
+                    auto()
                 } else if spec.kind == FLEXIBLE {
                     style.flex_grow = 1.0;
                     length(0.0)
@@ -76,7 +106,17 @@ impl Tree {
         }
     }
 
-    fn solve(&mut self, specs: &[Spec], edit: &Edit) {
+    fn mutate(&mut self, specs: &[Spec], edit: &Edit) {
+        let root = self.nodes[0];
+        let last = *self.nodes.last().unwrap();
+        if matches!(edit.action, 3 | 4 | 6) {
+            self.tree.remove_child(root, last).unwrap();
+        }
+        match edit.action {
+            3 => self.tree.insert_child_at_index(root, 0, last).unwrap(),
+            5 | 6 => self.tree.add_child(root, last).unwrap(),
+            _ => (),
+        }
         for &(index, size) in &edit.changes {
             let node = self.nodes[index];
             if specs[index].kind == MEASURED {
@@ -88,22 +128,43 @@ impl Tree {
                 self.tree.set_style(node, style).unwrap();
             }
         }
+    }
+
+    fn solve<const DIAGNOSTIC: bool>(
+        &mut self,
+        specs: &[Spec],
+        edit: &Edit,
+        measurements: &mut i64,
+    ) {
         let space = Size {
             width: AvailableSpace::Definite(edit.viewport),
             height: AvailableSpace::Definite(specs[0].size.height),
         };
         self.tree
             .compute_layout_with_measure(self.nodes[0], space, |inputs, _, context, style| {
-                let intrinsic = context.copied().unwrap_or(Size::ZERO);
-                taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| intrinsic)
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |_, _| {
+                        if let Some(value) = context.as_ref() {
+                            if DIAGNOSTIC {
+                                *measurements += 1;
+                            }
+                            **value
+                        } else {
+                            Size::ZERO
+                        }
+                    },
+                )
             })
             .unwrap();
     }
 
-    fn apply(&mut self) {
+    fn apply(&mut self, attached: usize) {
         // TaffyTree exposes layout by node. Charge the full readback to
         // delivery, separately from the solver's own dirty tracking.
-        for (&node, frame) in self.nodes.iter().zip(&mut self.frames) {
+        for (&node, frame) in self.nodes.iter().zip(&mut self.frames[..attached]) {
             let f = self.tree.layout(node).unwrap();
             *frame = [f.location.x, f.location.y, f.size.width, f.size.height];
         }
@@ -114,6 +175,7 @@ impl Tree {
 fn main() {
     let args: Vec<_> = env::args().collect();
     let verify = args[3] == "verify";
+    let checkpoint = (args[3] == "memory").then(observer);
     let unrounded = args.get(4).is_some_and(|arg| arg == "--unrounded");
     let input = fs::read_to_string(&args[1]).unwrap();
     let mut fields = input
@@ -151,11 +213,21 @@ fn main() {
     let mut output = BufWriter::new(File::create(&args[2]).unwrap());
     let mut current = None;
     let mut times = Vec::with_capacity(steps);
+    if let Some(report) = checkpoint {
+        report(-1);
+    }
     for edit in &edits {
+        let mut measurements = 0;
+        let attached = count - usize::from(edit.action == 4);
         let start = Instant::now();
         if edit.action == 2 {
             drop(current.take().unwrap());
-            times.push((Duration::ZERO, start.elapsed(), Duration::ZERO));
+            times.push((
+                Duration::ZERO,
+                Duration::ZERO,
+                start.elapsed(),
+                Duration::ZERO,
+            ));
         } else {
             let mut ready = start;
             if edit.action == 1 {
@@ -163,15 +235,29 @@ fn main() {
                 ready = Instant::now();
             }
             let tree = current.as_mut().unwrap();
-            tree.solve(&specs, edit);
+            tree.mutate(&specs, edit);
+            let mutated = Instant::now();
+            if checkpoint.is_some() {
+                tree.solve::<true>(&specs, edit, &mut measurements);
+            } else {
+                tree.solve::<false>(&specs, edit, &mut measurements);
+            }
             let solved = Instant::now();
-            tree.apply();
-            times.push((ready - start, solved - ready, solved.elapsed()));
+            tree.apply(attached);
+            times.push((
+                ready - start,
+                mutated - ready,
+                solved - mutated,
+                solved.elapsed(),
+            ));
+        }
+        if let Some(report) = checkpoint {
+            report(measurements);
         }
         if verify {
             let frames = current
                 .as_ref()
-                .map(|tree| tree.frames.as_slice())
+                .map(|tree| &tree.frames[..attached])
                 .unwrap_or_default();
             writeln!(output, "{}", frames.len()).unwrap();
             for [x, y, w, h] in frames {
@@ -180,12 +266,15 @@ fn main() {
         }
     }
     assert!(current.is_none());
-    if !verify {
-        for (build, layout, apply) in times {
+    if let Some(report) = checkpoint {
+        report(-2);
+    } else if !verify {
+        for (build, mutation, layout, apply) in times {
             writeln!(
                 output,
-                "{} {} {}",
+                "{} {} {} {}",
                 build.as_nanos(),
+                mutation.as_nanos(),
                 layout.as_nanos(),
                 apply.as_nanos()
             )
