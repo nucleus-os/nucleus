@@ -73,7 +73,11 @@ the actual input sample and grant outcome in Phase 7.
 
 Keep the existing frame telemetry for tree snapshot, plan construction,
 resource-summary construction, resolution, accumulator preparation, damage,
-composition, blit, snap, submission, and presentation correlation. Add the
+composition, blit, snap, submission, and presentation correlation.
+Deliver the accepted composition's sample with its output result. The DRM
+backend correlates it with submission and presentation. A direct scanout,
+rejection or idle turn produces no composition sample. Keep no shared
+history for applications or virtual displays to drain. Add the
 missing measurements for animation tick, producer cache-hit and cache-miss
 costs by producer kind, runtime-effect compilation, image-upload adoption,
 render-executor queue depth, prepared-frame age, superseded work, deadline

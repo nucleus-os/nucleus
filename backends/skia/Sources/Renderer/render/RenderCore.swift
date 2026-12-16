@@ -79,7 +79,6 @@ import Tracy
     package internal(set) var lastFrameContributions: [FrameContribution] = []
     /// Only the subset with an acquire fence consumed by this submission.
     package internal(set) var lastFrameAcquiredSurfaceIDs: [UInt64] = []
-    var pendingFrameTelemetry: [RenderFrameTelemetry] = []
     let telemetryClock = ContinuousClock()
     var lastFrameRenderStarted: ContinuousClock.Instant?
     var clientCommitInstants: [UInt64: ContinuousClock.Instant] = [:]

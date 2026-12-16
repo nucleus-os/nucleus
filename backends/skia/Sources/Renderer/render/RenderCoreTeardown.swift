@@ -46,7 +46,6 @@ extension RenderCore {
         clientUploadStats.pendingBytes = 0
         clientCommitInstants.removeAll()
         presentedCommitsAwaitingRevisionAck.removeAll()
-        pendingFrameTelemetry.removeAll()
         lastFrameContributions.removeAll()
         lastFrameAcquiredSurfaceIDs.removeAll()
         outputAcquisitionCount = 0

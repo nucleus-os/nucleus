@@ -267,16 +267,6 @@ extension RenderCore {
         return true
     }
 
-    /// Drain telemetry produced by actual frame records since the previous call.
-    /// A queue, rather than a "last frame" slot, preserves every output in a
-    /// multi-output render pass and prevents idle reactor turns from republishing
-    /// stale timings.
-    package func takeFrameTelemetry() -> [RenderFrameTelemetry] {
-        let events = pendingFrameTelemetry
-        pendingFrameTelemetry.removeAll(keepingCapacity: true)
-        return events
-    }
-
     /// Drive a render pass over `backend`: for each presentable output that is
     /// ready and has pending damage, acquire the image to record into, record the
     /// retained tree, and present. Report every scheduled result to the
@@ -286,13 +276,17 @@ extension RenderCore {
         backend: Backend, outputs: [UInt64]? = nil,
         report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
-        renderOutputs(backend: backend, outputs: outputs, scanout: { _ in nil }, report: report)
+        renderOutputs(backend: backend, outputs: outputs, scanout: { _ in nil }) { id, outcome, _ in
+            report(id, outcome)
+        }
     }
 
+    /// Report telemetry with each accepted composition. Direct scanout and
+    /// unsuccessful attempts carry no sample. Hosts retain no timing history.
     @discardableResult
     package func renderWithScanout<Backend: DirectScanoutPresenter>(
         backend: Backend, outputs: [UInt64]? = nil,
-        report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
+        report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void = { _, _, _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
         renderOutputs(
             backend: backend, outputs: outputs,
@@ -305,11 +299,11 @@ extension RenderCore {
     private func renderOutputs<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]?,
         scanout: (UInt64) -> (UInt64, ScanoutSource?)?,
-        report: (UInt64, OutputRenderOutcome) -> Void
+        report: (UInt64, OutputRenderOutcome, RenderFrameTelemetry?) -> Void
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
         guard frameDriver != nil else {
-            for id in outputIDs { report(id, .failed(.unavailable)) }
+            for id in outputIDs { report(id, .failed(.unavailable), nil) }
             return false
         }
         // Client request dispatch only copies/converts SHM. `recordFrame`
@@ -332,7 +326,7 @@ extension RenderCore {
         var acknowledgedUnchanged = false
         for outputID in outputIDs {
             guard backend.isReadyToPresent(outputID) else {
-                report(outputID, .blocked)
+                report(outputID, .blocked, nil)
                 continue
             }
             let hasCopies = hasPendingFrameCopies(outputID)
@@ -354,7 +348,7 @@ extension RenderCore {
                     needsInitialFrame: outputsNeedingInitialFrame.contains(outputID)
                 )
             else {
-                report(outputID, .unchanged)
+                report(outputID, .unchanged, nil)
                 continue
             }
             // The frame rendered now takes the copies waiting for it.
@@ -379,7 +373,7 @@ extension RenderCore {
                     resourceGeneration: targetResourceGeneration)
                 outputsNeedingInitialFrame.remove(outputID)
                 any = true
-                report(outputID, .submitted)
+                report(outputID, .submitted, nil)
                 continue
             }
             guard
@@ -387,7 +381,7 @@ extension RenderCore {
                     outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
             else {
                 restoreFrameCopies(copies, outputID: outputID)
-                report(outputID, .failed(.planning))
+                report(outputID, .failed(.planning), nil)
                 continue
             }
             // A revision that changed nothing this output shows (another
@@ -410,7 +404,7 @@ extension RenderCore {
                     lockGeneration: targetLockGeneration,
                     resourceGeneration: targetResourceGeneration)
                 acknowledgedUnchanged = true
-                report(outputID, .unchanged)
+                report(outputID, .unchanged, nil)
                 continue
             }
             // The display converts the frame where it can, and the frame then
@@ -426,7 +420,7 @@ extension RenderCore {
             let acquireStarted = telemetryClock.now
             guard let target = backend.acquireTarget(outputID) else {
                 restoreFrameCopies(copies, outputID: outputID)
-                report(outputID, .failed(.acquisition))
+                report(outputID, .failed(.acquisition), nil)
                 continue
             }
             outputAcquisitionCount &+= 1
@@ -447,7 +441,7 @@ extension RenderCore {
                 // wait on a still-signaled semaphore and eventually deadlock.
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
                 backend.discardAcquiredTarget(outputID)
-                report(outputID, .failed(.recording))
+                report(outputID, .failed(.recording), nil)
                 continue
             }
             lastFrameTelemetry.acquireTargetNs = acquireTargetNs
@@ -460,7 +454,7 @@ extension RenderCore {
                 abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
                 backend.discardAcquiredTarget(outputID)
-                report(outputID, .failed(.finalization))
+                report(outputID, .failed(.finalization), nil)
                 continue
             }
             let presentStarted = telemetryClock.now
@@ -490,7 +484,6 @@ extension RenderCore {
                     lastFrameTelemetry.recordToSubmitNs = elapsedNanoseconds(
                         renderStarted, telemetryClock.now)
                 }
-                pendingFrameTelemetry.append(lastFrameTelemetry)
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
@@ -499,10 +492,10 @@ extension RenderCore {
                 presentedCommitsAwaitingRevisionAck.merge(
                     lastFrameReferencedCommitInstants, uniquingKeysWith: { _, newest in newest })
                 any = true
-                report(outputID, .submitted)
+                report(outputID, .submitted, lastFrameTelemetry)
             } else {
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
-                report(outputID, .rejected)
+                report(outputID, .rejected, nil)
             }
         }
         if any { backend.didPresentFrame() }

@@ -201,9 +201,8 @@ package final class DRMOutputBackend: OutputBackend {
                 attempts[outputID] = OutputAttempt(
                     generation: result.generation, targetNs: presentNs, revision: revision,
                     outcome: result.outcome, promotionRejected: result.promotionRejected)
-            }
-            for frame in runtime.renderer.takeFrameTelemetry() {
-                if let accepted = telemetryCorrelator.noteFrame(frame) {
+                if let frame = result.telemetry, let accepted = telemetryCorrelator.noteFrame(frame)
+                {
                     publishAcceptedFrame(
                         accepted, uploadStats: runtime.renderer.clientUploadStats)
                 }

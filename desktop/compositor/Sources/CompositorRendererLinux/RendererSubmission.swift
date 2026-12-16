@@ -43,14 +43,21 @@ extension DRMScanoutPresenter {
 
     package func renderOutput(
         _ id: UInt64
-    ) -> (generation: UInt64?, outcome: OutputRenderOutcome, promotionRejected: Bool) {
-        guard let binding = bindings[id] else { return (nil, .failed(.unavailable), false) }
+    ) -> (
+        generation: UInt64?, outcome: OutputRenderOutcome, promotionRejected: Bool,
+        telemetry: RenderFrameTelemetry?
+    ) {
+        guard let binding = bindings[id] else { return (nil, .failed(.unavailable), false, nil) }
         binding.promotionRejected = false
         defer { binding.cursorPlan = .hidden }
         var outcome = OutputRenderOutcome.failed(.unavailable)
-        core.renderWithScanout(backend: self, outputs: [id]) { _, result in outcome = result }
+        var telemetry: RenderFrameTelemetry?
+        core.renderWithScanout(backend: self, outputs: [id]) { _, result, frame in
+            outcome = result
+            telemetry = frame
+        }
         if outcome == .failed(.acquisition), binding.waitingForSlot { outcome = .blocked }
-        return (binding.generation, outcome, binding.promotionRejected)
+        return (binding.generation, outcome, binding.promotionRejected, telemetry)
     }
 
     package func setScanoutCandidates(

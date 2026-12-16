@@ -335,9 +335,12 @@ private final class ReleaseLog {
         }
         func render(_ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted) {
             var result: OutputRenderOutcome?
-            core.renderWithScanout(backend: presenter, outputs: [id]) { _, actual in
+            var samples: [RenderFrameTelemetry] = []
+            core.renderWithScanout(backend: presenter, outputs: [id]) { _, actual, frame in
                 result = actual
+                if let frame { samples.append(frame) }
             }
+            #expect(samples.map(\.outputID) == (outcome == .submitted ? [id] : []))
             core.waitForGpuIdle()
             #expect(result == outcome)
         }

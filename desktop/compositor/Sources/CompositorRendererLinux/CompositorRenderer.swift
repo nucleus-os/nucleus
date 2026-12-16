@@ -399,10 +399,6 @@ package struct ImportedClientBuffer {
             })
     }
 
-    package func takeFrameTelemetry() -> [RenderFrameTelemetry] {
-        core.takeFrameTelemetry()
-    }
-
     /// GPU pipelines compiled while recording the latest composed frame.
     package var lastFrameCompiledPipelines: UInt64 {
         core.lastFrameTelemetry.compiledPipelines
