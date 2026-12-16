@@ -1,6 +1,6 @@
 # Frame scheduling and presentation
 
-Status: active. Phases 1 and 2 are complete. Phase 3 has passed virtual output changes. Physical display changes remain open.
+Status: active. Phases 1 and 2 are complete. Phase 3 has single-output hardware evidence. Mixed displays remain open.
 
 ## Invariant
 
@@ -69,7 +69,11 @@ how older compositors limit rate detection.
 
 Focused checks passed for hidden and active siblings, withheld callbacks,
 input during continuous drawing, invalidation, and changed or unknown
-periods. Next move a live window between different physical refresh rates
+periods. [Physical Wayland checks](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-16)
+confirmed live 120 → 60 → 120 Hz changes and composed fullscreen VRR
+on one output with SDK 0.20.0. Repeat the variable-load case with the
+updated client that leaves unflagged version 3 cadence unknown.
+Next move a live window between different physical refresh rates
 on Wayland and AppKit. Compare callback, target and available presentation
 feedback under variable load with VRR active. Check idle, hide and resume.
 Keep browser throttling and Android timeline selection with their hosts.

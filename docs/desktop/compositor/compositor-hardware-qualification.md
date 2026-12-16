@@ -414,6 +414,33 @@ wait can outlast both. Require completed retirement or documented
 release on device close without a flip timeout. A functional pass alone
 cannot establish that.
 
+### Presentation checks on 2026-12-16
+
+At `8e1edbdf` physical run `20261216T214248.046Z-10304063` used a
+temporary observer and an external SDK 0.20.0 client. The RTX 4090
+drove one 3840 × 2160 HDMI output at 1.5×. Keep one continuously
+drawing client mapped, switch modes through output management, enter
+fullscreen, vary the client's work, then exit fullscreen. Record
+presentation feedback alongside the control socket's frame events and
+sample the output's VRR, direct scanout and deadline counters.
+
+The three settled three-second windows at 120, 60 and 120 Hz produced
+360, 180 and 360 client presentations respectively. Their median
+intervals were 8.33, 16.67 and 8.33 ms. Fullscreen activated VRR with
+composition. The client saw neither rate flag on version 3 feedback.
+Over six seconds of changing work, all 284 intervals between 285
+presentations differed by more than 0.5 ms from the nearest multiple of
+8.333 ms. Median and p95 were 15.95 and 36.76 ms. The output counted
+32 more missed deadlines. No client feedback was discarded. Exiting
+fullscreen restored fixed-rate feedback. This qualifies compositor
+behavior on one output. The older client still submitted commit timers
+on a nominal grid. Repeat with the updated Wayland client to measure
+the effect of removing those predictions.
+
+The original desktop resumed at 120 Hz. The test unit reported exit 143
+during stop. No test login remained, and the kernel logged no NVIDIA
+Xid or DRM flip timeout during the run or the following 30 seconds.
+
 ## Cursor and presentation independence
 
 The compositor already [requests cursor-only updates](../../../desktop/compositor/Sources/CompositorWaylandRuntime/RenderBridge.swift)
