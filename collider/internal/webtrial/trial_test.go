@@ -104,8 +104,6 @@ func runStage(t *testing.T, root, d, src, stage string) {
 	case "offscreen", "probe-pace-pelagia", "probe-wayland-pace-pelagia", "probe-endurance-pelagia", "probe-orca-notes",
 		"probe-sdk", "probe-wayland-sdk", "probe-gecko-sdk", "probe-webkit-sdk", "probe-orca-sdk":
 		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
-	case "serve":
-		serveShowcase(t, src, d)
 	case "live":
 		server := http.Server{Addr: "127.0.0.1:8788", Handler: serveSite(t, d, "showcase"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Interactive WebGPU trial at http://localhost:8788/")

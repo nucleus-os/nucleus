@@ -497,8 +497,7 @@ test. The adapter does no control hit testing or drawing.
 
 After [Linux replay](#replay-on-linux), start the `orbit` server.
 
-Open [Orbit Studio](http://localhost:8789/). The earlier landscape
-showcase and static gallery remain separate. The `probe-orbit` diagnostic
+Open [Orbit Studio](http://localhost:8789/). The `probe-orbit` diagnostic
 uses the virtual X display with forced Vulkan. Both probes drive Chrome
 pointer and keyboard events. Check distinct prints after palette,
 guide, drag and keyboard actions, exact restoration of the initial
@@ -576,25 +575,18 @@ isolated `view-vulkan` run on the pinned shell captured desktop
 and narrow layouts and passed the
 pause and scene switch checks. This does not qualify desktop Chrome.
 
-The local [preview](../../../platforms/web/trial/preview.html) serves
-only saved images and HTML. From `collider/`, generate captures in
-`.nucleus/web-trial/capture` and check the kernel log before starting
-[the static gallery](http://localhost:8787/).
-
-```sh
-WEB_TRIAL=view-vulkan collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
-WEB_TRIAL=serve collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
-```
+Qualify the [packaged applications](web-platform-qualification.md#external-browser-sdk)
+by loading their own HTML, JavaScript and Wasm in Chrome. Drive controls
+on the running application. Keep captures as local evidence for pixel
+comparisons. The test harness uses port 8787 inside its isolated network
+namespace to serve the application under test.
 
 For an explicit interactive test after building showcase, run
 `WEB_TRIAL=live collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial`
 from `collider/` and open [the live trial](http://localhost:8788/).
-This separate loopback server runs the full workload in the visiting
+This loopback server runs the full workload in the visiting
 browser. The original freeze remains unexplained. Space pauses motion,
 the arrow keys switch scenes and dragging moves the glass.
-
-Capture files are local artifacts. Keep live view, view-chrome and
-view-vulkan trials separate from this server.
 
 ### Isolated fault investigation
 
@@ -672,8 +664,7 @@ not deliver the first animation callback even with focus emulation.
 
 Drawing stages use a temporary Chrome window on the active desktop.
 Use `probe-wayland-clear` then the same suffixes as the virtual
-display sequence. Inspect the kernel after each stage. Keep the
-gallery static while investigating the original fault.
+display sequence. Inspect the kernel after each stage.
 
 On December 14 the installed browser passed all eight drawing stages
 on native Wayland with no new kernel Xid. Each process reported the
