@@ -12,7 +12,6 @@ to build inputs, recipes, module boundaries or CI scheduling, read the
 [Collider build qualification](docs/collider/collider-build-qualification.md).
 Check which products must rebuild, which should remain reusable and which
 tests must rerun. Compare the plan, resolved keys and run records.
-Use current paths and declarations until the owning migration moves them.
 
 Before desktop architecture work, read the
 [Nucleus desktop vision](docs/strategy/nucleus-desktop-vision.md) and the architecture
@@ -86,7 +85,9 @@ implementation and qualification records.
   source and Collider graph. Use `collider graph` for target paths.
   Keep build tools, tests and link-only inputs distinct. Declare each
   module's domain, and its shipping targets when it serves only some:
-  its directory grants no dependency access.
+  its directory grants no dependency access. Declare a module with the
+  owner of its directory, at `<owner>/Sources/<Module>` or the category
+  for its kind. Collider's layout check rejects any other placement.
 - Give each change a domain owner. Keep platform details in adapters,
   select implementations at product assembly and preserve explicit
   state ownership, cancellation and lifetime rules. Document unchecked

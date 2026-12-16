@@ -111,6 +111,48 @@ loopback lanes beside the address wire lane, 47 tasks:
   runners.
 - Restoring the source resolved all 47 tasks from the cache both times.
 
+### Module moves
+
+A move changes a module's path and nothing else it declares. Compare the
+move with its predecessor on both roles.
+
+- **Graph.** Write the [architecture report](../architecture/system-architecture-qualification.md#reproduce-the-graph)
+  before and after. Map the old paths to the new and require identical
+  declarations, order, roots, reached sets, generators and tasks.
+  [Placement](collider-architecture.md#frameworks) fails catalog
+  construction, and Collider's tests compare the declarations with the
+  checkout.
+- **Keys and outputs.** Save `collider plan --json` and the `--results`
+  of the same selection on each side. Compare them with
+  `collider explain --from … --to …`. New keys belong to the module's
+  own tasks and their consumers. Compare every output slot, at changed
+  keys too. A moved module's objects, binary module and ABI descriptor
+  record the new paths and its interface stays identical. A relinked
+  ELF file differs in build identifier, dynamic strings and debug
+  sections with identical code and data. An installed prefix keeps its
+  entries, types and modes. A product that stages no moved source stays
+  byte-identical.
+- **Reuse.** Plan the unchanged selection again. No task of the host's
+  role executes.
+- **Consumers.** Run the lanes whose keys changed. Add an
+  [independence row](#independence-fixtures) at the new path when the
+  move separates two owners.
+- **References.** Search every tracked file for the retired path,
+  including relative includes, globs, computed paths and resource
+  lookups. Run `tools/check-hygiene.sh` and Collider's Go tests.
+  Restart SourceKit-LSP, because the build server reads the graph when
+  it starts. Resolve a definition and its references across modules
+  from the new path.
+
+Moving the 20 backend roots changed 449 of 1,643 release keys and reran
+34 of 107 Linux lanes and 7 of 20 Mac lanes. Moving the 81 desktop roots
+changed 442 keys and reran 53 Linux lanes. Its 48 relinked binaries
+differed in build identifier and dynamic strings alone. An edit to the
+framework recipe package in the same change gives nearly every task a
+new key and hides this accounting. Compare output slots then: the 18
+platform roots moved beside such an edit, and 2,443 Linux slots stayed
+identical.
+
 ### Mac package interfaces
 
 Use a newer Xcode than the declared release. Run
@@ -1723,6 +1765,14 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
   relocation separately. The Linux ELF fixture does not establish
   reproducible Apple debug bundles. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
+- **Mac shipping links.** The [shipping build](../../collider/internal/catalog/catalog.go)
+  omits the reproducible linker policy of the other Mac links. Two
+  executions of one shipping link at `58234861` gave libraries that
+  differ in the object modification time of the debug map, the UUID and
+  the signature, with identical objects and load commands otherwise. A
+  recipe edit that reruns the links changes the Mac SDK slice at equal
+  sources. Apply the policy and compare two fresh shipping builds and
+  their symbol bundles.
 - **Benchmark elapsed time.** Measure the hosted effect of overlapping
   local work and publication on the [benchmark critical path](#benchmark-critical-path).
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external

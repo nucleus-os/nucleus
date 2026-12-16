@@ -198,6 +198,24 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `sdk/package/` | SDK documentation, contributor skill, API and ABI baselines and distribution metadata |
 | `third-party/` | Pinned external inputs, each with its own license |
 
+A source directory identifies the owner of a change. Collider's
+declarations decide what a module imports and where it ships, so moving
+a file preserves its permissions, products, terms and the work of its
+consumers. A module lives at `<owner>/Sources/<Module>` and a suite at
+`Tests/<Module>`. Libraries that tests share use `Tests/Support/<Module>`
+and programs a test starts use `Tests/Fixtures/<Module>`. Benchmarks and
+sanitizer harnesses use `Benchmarks/<Module>` and
+`SanitizerHarnesses/<Module>`. Use a subgroup for a subsystem with a
+distinct responsibility, such as the shared Wayland client. Keep a
+module's internal directories, public headers, module map, resources
+and shader inputs with it. Bindings, Web assets, external consumers,
+deployment files and tools keep the form their consumer requires.
+Create a directory only for actual contents.
+[Collider checks placement](../collider/collider-architecture.md#frameworks).
+Move a module directly to its destination with every reference, without
+forwarding modules, alternative lookup paths or symlinks, and follow the
+[move checks](../collider/collider-build-qualification.md#module-moves).
+
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
 

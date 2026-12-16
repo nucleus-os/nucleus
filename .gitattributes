@@ -8,7 +8,6 @@ collider/internal/windispatch/*.patch whitespace=-blank-at-eol,-space-before-tab
 
 # Generated bindings and test vectors owned by Collider
 bindings/vulkan/Sources/Vulkan/Vulkan.swift linguist-generated
-bindings/wayland/Sources/WaylandServerC/** linguist-generated
 bindings/wayland/Sources/WaylandClientC/** linguist-generated
 bindings/wayland/protocol-runtime/Sources/WaylandProtocolsC/** linguist-generated
 bindings/wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated/** linguist-generated

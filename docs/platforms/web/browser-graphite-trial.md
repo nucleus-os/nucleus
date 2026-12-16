@@ -799,6 +799,16 @@ those two stored baselines on the first attempt. Native byte
 reproduction remains unverified because the host development packages
 differ from the declared Linux role.
 
+### Replay after the backend move
+
+At `edc00cc6` the renderer, its bridges and text shaping moved to
+`backends/skia/`. On 2026-12-15 the `build` and `qualify` stages passed
+all 23 checks on the RTX 4090, driver 620.73.04, with no new Xid. They
+reused the prepared compilers and the pinned browser, on a shared
+desktop with no other local build. `qualify-wayland` was not repeated,
+so the installed Chrome acceptance on Wayland is unobserved for the
+moved sources.
+
 ## Toolchain findings
 
 The release control uses [full Swift 6.4.3](https://www.swift.org/documentation/articles/wasm-getting-started.html)

@@ -76,15 +76,6 @@ The [CI diagnostic artifact contract](collider/ci-diagnostic-artifacts-contract.
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Source ownership and repository layout
-
-Follow the [source layout plan](architecture/source-layout-plan.md) in
-order. Establish the graph and build baseline, make dependency policy
-independent of location, then move each owner once. Preserve the current
-SDK and runtime contracts throughout. Use the paths in the working tree
-until the owning phase moves them. This sequence leaves the technical
-order of the desktop, Web and SDK work below unchanged.
-
 ### Compositor responsiveness and display correctness
 
 1. Preserve the [Collider build qualification](collider/collider-build-qualification.md)

@@ -476,6 +476,12 @@ the actual revision and hardware before making product claims.
   gain maps, check the base at headroom one, two and four times the base
   at two and four, and saturation at four for the test image at eight.
   Verify redraw after the headroom changes.
+- The compositor, shell and session sources moved under `desktop/` at
+  `5170f29b` and the Linux system adapters under
+  `platforms/linux/system/` at `58234861`. The fixture and KMS tiers
+  passed on the relinked binaries with the RTX 4090. Those binaries
+  differ from their predecessors in build identifier, dynamic strings
+  and debug sections alone. No seat case was repeated on them.
 
 Carry forward the [unverified cases](../../architecture/nucleus-runtime-architecture.md#verification-boundary).
 Record the KWin comparison, native fullscreen scanout, actual device-loss
