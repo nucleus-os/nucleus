@@ -11,7 +11,7 @@ nucleus::skia::Image decodeWebPNG(std::span<const uint8_t> bytes) noexcept {
     png.version = PNG_IMAGE_VERSION;
     if (!png_image_begin_read_from_memory(&png, bytes.data(), bytes.size()))
         return Image(nullptr);
-    // Keep this fixture's synchronous decode bounded to thumbnail size.
+    // Keep synchronous browser decoding bounded to thumbnail size.
     if (png.width > 256 || png.height > 256) {
         png_image_free(&png);
         return Image(nullptr);

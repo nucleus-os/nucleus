@@ -18,7 +18,7 @@ const (
 	Name   = "web.emdawn"
 	url    = "https://github.com/google/dawn/releases/download/v20261105.214757/emdawnwebgpu_pkg-v20261105.214757.zip"
 	digest = "a6295de2d97473924952f8d09888c08165d753d2ec118622c5303e4fc6d7de7b"
-	patch  = "platforms/web/trial/device-loss.patch"
+	patch  = "platforms/web/patches/device-loss.patch"
 )
 
 func Task() task.Task {

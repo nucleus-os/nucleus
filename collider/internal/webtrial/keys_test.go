@@ -2,6 +2,7 @@ package webtrial
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/website"
 )
 
@@ -25,7 +27,11 @@ func TestBrowserApplicationReuse(t *testing.T) {
 	}
 	root, err := filepath.Abs("../../..")
 	check(t)(err)
-	names := []string{"web.app.browser"}
+	sdk := map[string]bool{}
+	for _, p := range catalog.Local(framework.Release, []string{webapp.Distribution}) {
+		sdk[p.Name] = true
+	}
+	names := []string{"web.app.browser", webapp.Distribution}
 	for _, name := range website.Names {
 		names = append(names, website.Name(name))
 	}
@@ -41,6 +47,9 @@ func TestBrowserApplicationReuse(t *testing.T) {
 			tasks[i].Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 				in, err := p.Inputs(ctx, env)
 				for j, s := range in.Sources {
+					if sdk[p.Name] && strings.HasPrefix(s.Path, "platforms/web/trial/") {
+						return in, fmt.Errorf("SDK task %s consumes experiment %s", p.Name, s.Path)
+					}
 					if s.Path == path {
 						in.Sources[j].Object = "changed"
 					}
@@ -66,11 +75,15 @@ func TestBrowserApplicationReuse(t *testing.T) {
 			t.Errorf("%s reached %v, want %v", path, changed, want)
 		}
 	}
+	verify("platforms/web/trial/EffectRecording.swift", plan.EveryOutputFollowsItsKey, "web.app.land", "web.site.land")
+	verify("platforms/web/trial/UIHost.swift", plan.EveryOutputFollowsItsKey, "web.app.land", "web.app.orbit", "web.app.pelagia", "web.site.land", "web.site.orbit", "web.site.pelagia")
+	verify("platforms/web/Sources/WebApplication/ApplicationScene.swift", plan.EveryOutputFollowsItsKey, "web.app.notes", webapp.Distribution, "web.site.notes")
+	verify("platforms/web/Sources/WebRendering/WebImage.cpp", plan.EveryOutputFollowsItsKey, "web.app.notes", webapp.Distribution, "web.site.notes")
 	verify("platforms/web/trial/Pelagia.swift", plan.EveryOutputFollowsItsKey, "web.app.pelagia", "web.site.pelagia")
-	verify("platforms/web/Runtime/canvas.js", plan.EveryOutputFollowsItsKey, "web.runtime", "web.site.land", "web.site.notes", "web.site.orbit", "web.site.pelagia", "web.site.showcase")
+	verify("platforms/web/Runtime/canvas.js", plan.EveryOutputFollowsItsKey, webapp.Distribution, "web.runtime", "web.site.land", "web.site.notes", "web.site.orbit", "web.site.pelagia", "web.site.showcase")
 	verify("platforms/web/trial/survey.txt", plan.EveryOutputFollowsItsKey, "web.site.notes")
 	const host = "platforms/web/Sources/WebHost/WebAppHost.swift"
-	verify(host, plan.EveryOutputFollowsItsKey, "web.app.notes", "web.app.orbit", "web.app.pelagia", "web.host", "web.site.notes", "web.site.orbit", "web.site.pelagia")
+	verify(host, plan.EveryOutputFollowsItsKey, "web.app.notes", "web.app.orbit", "web.app.pelagia", webapp.Distribution, "web.host", "web.site.notes", "web.site.orbit", "web.site.pelagia")
 	verify(host, func(producer, key, slot string) string {
 		return plan.EveryOutputFollowsItsKey(producer, baseline[producer].Key, slot)
 	}, "web.host")

@@ -21,6 +21,8 @@ the publication prerequisite for Phase 6. Phase 6 is active. The
 builds a version-pinned consumer and the three shared sample applications.
 The [experimental prerelease](web-platform-qualification.md#web-090-preview-1)
 passed independent sample assembly and Chromium delivery checks.
+The SDK and Field Notes now share [application assembly](web-platform-qualification.md#external-browser-sdk).
+Collider checks the SDK dependency closure for trial sources.
 Keep supported publication gated on application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK

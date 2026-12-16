@@ -1,5 +1,5 @@
 #include "GraphiteDevice.hpp"
-#include "WebFrame.hpp"
+#include "ApplicationFrame.hpp"
 #include "include/core/SkPicture.h"
 #include "include/core/SkPictureRecorder.h"
 #include <emscripten.h>
@@ -10,7 +10,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int recordFrame(int width, int height, double ti
         return -1;
     SkPictureRecorder recorder;
     auto canvas = recorder.beginRecording(width, height);
-    int result = web::paintFrame(canvas, nullptr, width, height, time, 0, 0, 0);
+    int result = web::paintFrame(canvas, nullptr, web::applicationPaint(width, height, time));
     if (result < 0)
         return result;
     auto picture = recorder.finishRecordingAsPicture();

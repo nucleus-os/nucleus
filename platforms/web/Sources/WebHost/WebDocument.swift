@@ -231,6 +231,11 @@ extension WebDocument {
         guard let id = event.target.string.flatMap({ targets[$0] }) else { return }
         if let action = AccessibilityAction(rawValue: kind) {
             scene.accessibilityTree.perform(.init(target: id, action: action))
+            // Keyup can publish the DOM selection before the next frame.
+            // Restore text and selection together before returning to JS.
+            if action == .undo || action == .redo {
+                syncEditor(scene, focus: false)
+            }
             return
         }
         guard let field = scene.windows.first?.textInputContext.activeClient as? TextField,

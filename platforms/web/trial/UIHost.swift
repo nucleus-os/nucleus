@@ -11,30 +11,6 @@ import NucleusWindowing
 #if !LANDSCAPE
 import NucleusApp
 import WebHost
-
-@MainActor private var application: WebAppHost?
-
-@MainActor @c(installWebHost)
-public func installWebHost() -> Bool {
-    guard application == nil else { return false }
-    do {
-        application = try WebAppHost.install {
-            let text = TextSystem()
-            precondition(SkiaTextLayoutBackend.install(in: text))
-            return text
-        }
-        return true
-    } catch {
-        print("Browser host installation failed", error)
-        return false
-    }
-}
-
-@MainActor @c(webHostStarted)
-public func webHostStarted() -> Bool { application?.started == true }
-
-@MainActor @c(webEvent)
-public func webEvent() { application?.receiveEvent() }
 #endif
 #if LANDSCAPE
 import TrialBackdrop
@@ -52,9 +28,7 @@ private final class TrialScene {
     let store: RetainedTreeStore
     let scene: WindowScene
     let window: Window
-    #if !WEB_APPLICATION
     let studio: StudioView
-    #endif
     #if LANDSCAPE
     private let effect: nucleus.skia.RuntimeEffect
     private let effectID: UInt64
@@ -62,20 +36,6 @@ private final class TrialScene {
     private var pointer = Point(x: -1, y: -1)
     #endif
     private var pressed = false
-    #if WEB_APPLICATION
-    var textures: [UInt64: nucleus.skia.Image] = [:]
-
-    private func image(_ id: UInt64) -> nucleus.skia.Image? {
-        if let texture = textures[id] { return texture }
-        guard case .encoded(let bytes) = store.resourceHost.images.source(id)?.content else {
-            return nil
-        }
-        let texture = decodeWebPNG(bytes.span)
-        guard texture.isValid() else { return nil }
-        textures[id] = texture
-        return texture
-    }
-    #endif
 
     init(frame: Rect) throws {
         #if LANDSCAPE
@@ -123,9 +83,7 @@ private final class TrialScene {
         store = application.store
         scene = active
         window = scene.windows[0]
-        #if !WEB_APPLICATION
         studio = window.contentView as! StudioView
-        #endif
         #endif
     }
 
@@ -176,23 +134,8 @@ private final class TrialScene {
         #endif
         let result = try unsafe RetainedPaint.render(
             scene: scene, store: store, frame: frame, time: time, onto: canvas,
-            prepareImages: {
-                #if WEB_APPLICATION
-                for change in self.store.resourceHost.images.takeMutations() {
-                    switch change {
-                    case .retry(let id), .replace(let id, _), .evict(let id):
-                        self.textures[id] = nil
-                    }
-                }
-                #endif
-            },
-            resolveImage: { id in
-                #if WEB_APPLICATION
-                return self.image(id)
-                #else
-                return nil
-                #endif
-            },
+            prepareImages: {},
+            resolveImage: { _ in nil },
             resolveEffect: { id in
                 #if LANDSCAPE
                 return id == self.effectID ? self.effect : nil
@@ -227,9 +170,6 @@ private final class TrialScene {
         defer { fullscreen = false }
         return (studio.selection << 3) | (hover ? 1 : 0) | (studio.playing ? 0 : 2)
             | (fullscreen ? 4 : 0)
-        #elseif WEB_APPLICATION
-        application?.publish()
-        return 0
         #else
         return studio.selection
         #endif
@@ -237,13 +177,6 @@ private final class TrialScene {
 }
 
 @MainActor private var host: TrialScene?
-
-#if WEB_APPLICATION
-@MainActor @c(releaseWebImages)
-public func releaseWebImages() {
-    host?.textures.removeAll()
-}
-#endif
 
 // Disconnect only at terminal detach. Device replacement retains the scene.
 @MainActor
@@ -259,8 +192,7 @@ public func closeUI() -> Int32 {
         return 0
     }
     #else
-    application?.detach()
-    application = nil
+    detachApplication()
     host = nil
     return 1
     #endif

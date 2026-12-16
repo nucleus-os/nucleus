@@ -10,7 +10,6 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/webapp"
-	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 )
 
@@ -75,7 +74,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 			for i, file := range files {
 				if filepath.Base(file) == "GraphicsContext.swift" {
 					files[i] = out + "/GraphicsContext.swift"
-					must(webframework.EffectContext(root, file, files[i]))
+					must(webapp.EffectContext(root, file, files[i]))
 				}
 			}
 			build(name, files)

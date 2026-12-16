@@ -81,7 +81,7 @@ Two upstream issues have focused reproducers.
   Enable these exports on full Swift Emscripten and isolate worker sources
   that use Atomic and Mutex when Synchronization is unavailable. Never
   define a false libc target. Recheck the unmodified package on upgrade.
-- Omit the [loss patch](../../../platforms/web/trial/device-loss.patch)
+- Omit the [loss patch](../../../platforms/web/patches/device-loss.patch)
   on a fresh build and run `probe-orbit`. Destroy the device immediately
   after submission with a changed palette. During recorder disposal
   `emwgpuBufferDestroy` runs a deferred writeback into a detached
@@ -209,8 +209,9 @@ Two effects need trial-specific support.
   compiles it once and resolves its handle during PaintRasterizer replay.
   Public Shading exposes colors and gradients. Collider appends a
   [package extension](../../../platforms/web/trial/EffectRecording.swift)
-  to its private GraphicsContext copy on each platform to record a
-  path with the existing effect handle and uniform payload.
+  to Landscape’s private GraphicsContext copy on each platform to
+  record a path with the existing effect handle and uniform payload.
+  Only the Landscape link replaces the shared NucleusUI object and module.
 - VisualEffectView emits a rounded within-window backdrop. The public
   material API has no adjustable Gaussian sigma. The
   [trial executor](../../../platforms/web/trial/UIHost.swift) checks the
@@ -729,8 +730,8 @@ done
 Run `prepare` once per fresh worktree for the standalone compiler
 comparisons, native WebGPU reference and pinned test browser. The
 `build` stage resolves Skia, SkParagraph and the Swift application
-products. Their recipes apply the [experimental delta](../../../platforms/web/trial/emdawn.patch)
-and the [Emdawn loss fix](../../../platforms/web/trial/device-loss.patch).
+products. Their recipes apply the [experimental delta](../../../platforms/web/patches/emdawn.patch)
+and the [Emdawn loss fix](../../../platforms/web/patches/device-loss.patch).
 Compilation runs offline. The [SDK recipe](../../../collider/internal/websdk/sdk.go)
 accepts a SHA-256 verified compiler archive at `.nucleus/snapshot.tar.gz`
 or via `WEB_TRIAL_SWIFT_ARCHIVE`. Repeat from fresh inputs after changes

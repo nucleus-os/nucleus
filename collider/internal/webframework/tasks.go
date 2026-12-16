@@ -24,7 +24,6 @@ const (
 	Host       = "web.host"
 	Compiler   = "/work/" + websdk.Compiler + "/usr/bin/swiftc"
 	Sysroot    = "/work/install/emscripten/cache/sysroot"
-	effect     = "platforms/web/trial/EffectRecording.swift"
 )
 
 func Flags(resources string) []string {
@@ -63,7 +62,7 @@ func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
 	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
-	paths := []string{secure, trace, effect}
+	paths := []string{secure, trace}
 	if name == Host {
 		needs = append(needs, Frameworks, webkitbindings.Name)
 		names = []string{"WebHost"}
@@ -138,7 +137,7 @@ func (m Modules) Task(name string) task.Task {
 					files[i] = "/repo" + strings.TrimPrefix(path, env.Workspace)
 				}
 				if n == "NucleusUI" {
-					files, err = adaptUI(w, files)
+					files, err = AdaptUI(w, files)
 					if err != nil {
 						return nil, err
 					}
@@ -166,22 +165,8 @@ func compileBridges(w *webtools.Workspace, secure, trace string) error {
 	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I"+trace+"/include", "-c", trace+"/TraceBridge.cpp", trace+"/SystemTraceMarkers.cpp")
 }
 
-// EffectContext gives the browser and native reference the same trial
-// extension in the file that owns the private recording state.
-func EffectContext(root, source, destination string) error {
-	data, err := os.ReadFile(source)
-	if err != nil {
-		return err
-	}
-	extra, err := os.ReadFile(filepath.Join(root, effect))
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(destination, append(data, extra...), 0644)
-}
-
 // The current SDK lacks Observation. Omit it only in the browser copy.
-func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
+func AdaptUI(w *webtools.Workspace, files []string) ([]string, error) {
 	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
 	var inputs []string
 	for _, file := range files {
@@ -190,13 +175,6 @@ func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
 			continue
 		}
 		source := w.Root + strings.TrimPrefix(file, "/repo")
-		if name == "GraphicsContext.swift" {
-			if err := EffectContext(w.Root, source, w.Dir+"/"+name); err != nil {
-				return nil, err
-			}
-			inputs = append(inputs, "/work/"+name)
-			continue
-		}
 		data, err := os.ReadFile(source)
 		if err != nil {
 			return nil, err

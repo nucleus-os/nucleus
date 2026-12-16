@@ -121,7 +121,9 @@ async function start() {
                 measuredWidth = width
                 begin = performance.now()
             }
-            return drawInto(app, target, () => app._uiFrame(width, height, time, action, x * width, y * height))
+            return drawInto(app, target, () => documentHost
+                ? app._uiFrame(width, height, time)
+                : app._uiFrame(width, height, time, action, x * width, y * height))
         })
         if (selection === undefined) return
         if (input.length) input.shift()

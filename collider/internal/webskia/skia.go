@@ -18,7 +18,7 @@ import (
 
 const Name = "web.skia"
 const revision = "8545bf8ac90e133321053bad6cce3f8c33788984"
-const patch = "platforms/web/trial/emdawn.patch"
+const patch = "platforms/web/patches/emdawn.patch"
 
 func Task() task.Task {
 	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webskia", Needs: []string{webport.Name}, Outputs: []string{"tree"}, Tools: []string{"patch"},

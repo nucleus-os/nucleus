@@ -26,6 +26,7 @@ import (
 )
 
 const (
+	assembly  = "platforms/web/Sources/WebApplication/"
 	trial     = "platforms/web/trial/"
 	rendering = "platforms/web/Sources/WebRendering/"
 	fallback  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -65,7 +66,13 @@ func Task(m webframework.Modules, name string) task.Task {
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
 			files := []string{Raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
-			fixtures := "module.modulemap draw.h backdrop.h show.h"
+			fixtures := ""
+			if !a.generic() {
+				fixtures = "module.modulemap draw.h backdrop.h show.h"
+			}
+			if a.hosted() {
+				files = append(files, assembly+"Launch.swift")
+			}
 			if a.control() {
 				files = append(files, "integration-tests/wasm-frame/main.swift")
 				fixtures += " Batch.swift Jobs.swift FrameStream.swift Renderer.swift draw.cpp FrameStream.hpp Allocation.cpp"
@@ -74,10 +81,20 @@ func Task(m webframework.Modules, name string) task.Task {
 				}
 			} else {
 				files = append(files, rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", m.Trace()+"/include", m.Path("SecureMemoryC")+"/include", webrender.TextBridge(m)+"/include")
-				fixtures += " UIHost.swift"
+				if !a.generic() {
+					fixtures += " UIHost.swift TrialFrame.cpp"
+				}
 				switch name {
 				case "land":
 					fixtures += " landscape Landscape.cpp Backdrop.hpp"
+					ui, err := m.Sources(env.Workspace, "NucleusUI")
+					if err != nil {
+						return identity.Inputs{}, err
+					}
+					for _, path := range ui {
+						files = append(files, strings.TrimPrefix(path, env.Workspace+"/"))
+					}
+					files = append(files, effect)
 				case "orbit":
 					fixtures += " Controls.swift StudioApp.swift"
 				case "pelagia":
@@ -90,7 +107,7 @@ func Task(m webframework.Modules, name string) task.Task {
 					} else {
 						files = append(files, distributionInputs()...)
 					}
-					fixtures += " WebImage.hpp WebImage.cpp"
+					files = append(files, assembly+"ApplicationScene.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp", rendering+"WebImage.hpp", rendering+"WebImage.cpp")
 					data, err := os.ReadFile(fallback)
 					if err != nil {
 						return identity.Inputs{}, err
@@ -106,6 +123,9 @@ func Task(m webframework.Modules, name string) task.Task {
 				files = append(files, trial+path)
 			}
 			in, err := webframework.Inputs(ctx, env, needs, files)
+			if name == "land" {
+				in.Arguments = append(in.Arguments, m.Arguments("NucleusUI")...)
+			}
 			in.Arguments = append(in.Arguments, a.objects()...)
 			return in, err
 		}, Run: a.build}
@@ -186,7 +206,7 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		}
 	} else {
 		if a.hosted() {
-			flags = a.hostFlags()
+			flags = append(a.hostFlags(), "/repo/"+assembly+"Launch.swift")
 		} else {
 			flags = append(flags, a.UIImports("/repo", "/frameworks")...)
 			flags = append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
@@ -214,14 +234,18 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 			mod := strings.NewReplacer(
 				`header "../`, `header "/render/`,
 				`header "`, `header "/render/include/`,
-				"    export *", "    header \""+src+"WebImage.hpp\"\n    export *",
+				"    export *", "    header \"/repo/"+rendering+"WebImage.hpp\"\n    export *",
 			).Replace(string(data))
-			if err = os.WriteFile(w.Dir+"/Notes.modulemap", []byte(mod), 0644); err != nil {
+			if err = os.WriteFile(w.Dir+"/Application.modulemap", []byte(mod), 0644); err != nil {
 				return err
 			}
-			mapping = "/work/Notes.modulemap"
-			flags = append(flags, "-D", "WEB_APPLICATION", "-Xcc", "-I/render/include")
+			mapping = "/work/Application.modulemap"
+			flags = append(flags, "/repo/"+assembly+"ApplicationScene.swift", "-Xcc", "-I/render/include")
 		} else if a.name == "land" {
+			if err := a.landscapeUI(w); err != nil {
+				return err
+			}
+			flags = append([]string{"-I", "/work"}, flags...)
 			files, err := Landscape(w.Root+"/"+trial, w.Dir)
 			if err != nil {
 				return err
@@ -237,7 +261,14 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 			}
 			flags = append(flags, src+view, src+"StudioApp.swift")
 		}
-		flags = append(flags, "-I", src, "/repo/"+rendering+"RetainedPaint.swift", src+"UIHost.swift")
+		flags = append(flags, "/repo/"+rendering+"RetainedPaint.swift")
+		if !a.generic() {
+			flags = append(flags, "-I", src, src+"UIHost.swift")
+		}
 	}
-	return run(append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+Raster(a.Modules), "-o", "Paint.o"))
+	module := "TrialRenderer"
+	if a.generic() {
+		module = "WebApplication"
+	}
+	return run(append(flags, "-module-name", module, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+webrender.Include, "-Xcc", "-fmodule-map-file="+mapping, "/repo/"+Raster(a.Modules), "-o", "Paint.o"))
 }

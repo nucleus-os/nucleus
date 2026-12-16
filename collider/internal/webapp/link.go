@@ -39,7 +39,11 @@ func (a application) objects() []string {
 	}
 	var objects []string
 	for _, name := range names {
-		objects = append(objects, "/frameworks/"+name+".o")
+		if a.name == "land" && name == "NucleusUI" {
+			objects = append(objects, "NucleusUI.o")
+		} else {
+			objects = append(objects, "/frameworks/"+name+".o")
+		}
 	}
 	return objects
 }
@@ -54,7 +58,7 @@ func (a application) link() []string {
 	}
 	flags := BaseFlags("/skia", "/port", strings.TrimSuffix(render, "/"), strings.TrimSuffix(src, "/"), entry, a.control() || a.name == "pelagia")
 	if a.control() {
-		flags = append(flags, "Frame.o", "-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free")
+		flags = append(flags, "-DTRIAL_RENDERER", "Frame.o", "-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free")
 		if a.name == "showcase" {
 			flags = append(flags, "-DSHOWCASE", "--embed-file", src+"landscape/Terrain.sksl@/Terrain.sksl")
 		}
@@ -63,13 +67,18 @@ func (a application) link() []string {
 		for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 			flags = append(flags, "/render/"+obj+".o")
 		}
+		if a.generic() {
+			flags = append(flags, "/repo/"+assembly+"ApplicationFrame.cpp", "-I/repo/"+assembly)
+		} else {
+			flags = append(flags, src+"TrialFrame.cpp")
+		}
 		if a.name == "land" {
 			flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI", src+"Landscape.cpp")
 		} else {
 			exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
 			if a.generic() {
 				exports += ",_webEvent,_releaseWebImages"
-				flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", src+"WebImage.cpp", "-I/skia/third_party/libpng")
+				flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", render+"WebImage.cpp", "-I/skia/third_party/libpng")
 				if a.name == "notes" {
 					flags = append(flags, "FieldNotes.o", src+"Recording.cpp")
 				} else {
@@ -80,5 +89,5 @@ func (a application) link() []string {
 		}
 	}
 	flags = append(flags, a.objects()...)
-	return append(flags, "-DTRIAL_RENDERER", "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include", "-I"+webrender.Include, "Paint.o", "/render/Drawing.o", runtime+"/wasm32/swiftrt.o", "-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx", "-lswift_StringProcessing", "-lswiftCommandLineSupport", "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8", "-o", "out/"+a.name+".mjs")
+	return append(flags, "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include", "-I"+webrender.Include, "Paint.o", "/render/Drawing.o", runtime+"/wasm32/swiftrt.o", "-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx", "-lswift_StringProcessing", "-lswiftCommandLineSupport", "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8", "-o", "out/"+a.name+".mjs")
 }

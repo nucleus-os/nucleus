@@ -78,7 +78,7 @@ async function start() {
     renderer = graphiteSession(app, device, drawing, 2)
     const frames = frameRequests(signal, () => surface.active && renderer.available, async time => {
         const result = surface.submit(renderer.device, (target, width, height) =>
-            drawInto(app, target, () => app._uiFrame(width, height, time, 0, 0, 0)))
+            drawInto(app, target, () => app._uiFrame(width, height, time)))
         if (result !== undefined && await renderer.fence() && !status.hidden) {
             // Publish the landmark only with the first visible frame.
             status.hidden = true

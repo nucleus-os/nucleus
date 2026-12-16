@@ -841,10 +841,24 @@ async function exerciseNavigation(shortcut, state) {
         throw Error("Lost preedit " + JSON.stringify(composing))
     await send("Input.insertText", { text: "é" })
     if ((await state()).text !== "Café é شاطئ") throw Error("IME replacement did not commit once")
+    // Force keyup before the next rendering opportunity. It must never
+    // publish a selection from the pre-undo DOM value into the restored text.
+    await send("Runtime.evaluate", { expression: `(() => {
+        for (const type of ["keydown", "keyup"]) {
+            document.activeElement.dispatchEvent(new KeyboardEvent(type, {
+                bubbles: true, cancelable: true, key: "z", code: "KeyZ", ctrlKey: true,
+            }))
+        }
+    })()` })
+    function checkUndo(undone) {
+        if (undone.text !== mixed || undone.caret !== 5 || undone.end !== 7 || undone.direction !== "backward")
+            throw Error("IME undo did not restore the original range " + JSON.stringify(undone))
+    }
+    checkUndo(await state())
+    await shortcut("KeyY", "y", 89, 2)
+    if ((await state()).text !== "Café é شاطئ") throw Error("IME redo did not restore the commit")
     await shortcut("KeyZ", "z", 90, 2)
-    const undone = await state()
-    if (undone.text !== mixed || undone.caret !== 5 || undone.end !== 7 || undone.direction !== "backward")
-        throw Error("IME undo did not restore the original range " + JSON.stringify(undone))
+    checkUndo(await state())
     await shortcut("KeyA", "a", 65, 2)
     await shortcut("Backspace", "Backspace", 8)
     await send("Runtime.evaluate", { expression: 'document.documentElement.style.fontSize = ""' })

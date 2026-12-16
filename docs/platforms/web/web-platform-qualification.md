@@ -600,18 +600,25 @@ its pinned digest. Acquisition precedes offline compilation.
 | [web.renderer](../../../collider/internal/webrender/render.go) | Shared drawing and text objects, Swift macro plugin and adapted importer headers. |
 | [web.app.<name>](../../../collider/internal/webapp/app.go) | One matched loader and Wasm pair for each of browser, showcase, land, orbit, pelagia and notes. Only the last three consume the application host. |
 | [web.site.<name>](../../../collider/internal/website/site.go) | One static directory per runnable page, including its matched application, runtime files and resources. |
+| [web.distribution](../../../collider/internal/webapp/distribution.go) | Generic application assembly, toolchain requirements and runtime for the external Web SDK. |
 
 The grouped build and `web-products` run `TestBrowserApplicationReuse`.
-Substitute a changed Pelagia source identity and require only its own
+Resolve the SDK closure alongside the controls and reject any source
+under `platforms/web/trial/` in an SDK task. Change Landscape’s effect
+extension and require only its link and site to change. Change the
+application scene or image decoder and require only Field Notes, its
+site and the SDK to change. Change Pelagia and require only its own
 link and site keys to change. Change the survey and require only the
 Field Notes site to change. Change the host source identity and require
-the host, its three clients and their sites to change. Hold host bytes constant
-and require all clients to remain reusable. Compare the actual warm
-plan with the export run. The warm Linux plan reused all 20 products.
+the host, SDK, three hosted controls and their sites to change.
+Hold host bytes constant and require all clients to remain reusable.
+Compare the warm plan with both export runs. The Linux plan reused all
+21 products including the SDK. A host edit that changed the Field Notes
+binary left the Orbit and Pelagia sites reusable after relinking.
 
 An edit to the [browser runtime](../../../collider/internal/webruntime/runtime.go)
-such as a canvas change requires a fresh runtime, all five sites and
-host tests. It must leave all
+such as a canvas change requires a fresh runtime, SDK package, all five
+sites and host tests. It must leave all
 binary products reusable. A changed SDK tree must reach JavaScriptKit.
 An unchanged tree after a recipe edit must leave JavaScriptKit reusable.
 Check these edges with `TestBrowserCrossBuildSelectionAndReuse` in the
@@ -727,7 +734,7 @@ hardware drawing, device recovery and interaction independently.
 
 Compile the [external client](../../../integration-tests/web-application/FieldNotes.swift)
 unchanged with only `import Nucleus`. Its `App.main()` selects the
-platform host. The [browser assembly](../../../platforms/web/trial/UIHost.swift)
+platform host. The [browser assembly](../../../platforms/web/Sources/WebApplication/Launch.swift)
 installs the executor and host first. The first scene occupies one owned
 document region. Reject a second scene. A canvas replacement retains the
 scene, semantic elements and image source. Release device textures before
@@ -814,7 +821,11 @@ Increase the root font from 16 to 24 CSS pixels. The field grew from
 44 to 53 pixels and rows from 60 to 90. Check the selection pixels and
 select the moon backwards at UTF-16 offsets 7 to 5 in “Café 🌕 شاطئ”.
 Update marked text from “か” to “かな”, resize from 390 × 820 to 390 × 420,
-commit “é” and undo. Check both text and selection direction. The matching
+commit “é” and undo. Send keydown and keyup in one turn, then redo and
+undo through Chromium. Require the original text and backward selection
+after both undos. The host must project history changes synchronously.
+Otherwise keyup can send the old caret at offset 6 into the restored
+surrogate pair and collapse the selection to offset 5. The matching
 `TextFieldTests.mixedScriptCompositionSurvivesTextScalingAndResize` trace
 passed in UITests on Linux x86_64 and macOS arm64.
 
@@ -972,6 +983,26 @@ exclude it. The package compiles the host and Graphite entry points once.
 It consumes the browser compiler, Swift SDK, JavaScriptKit, Emdawn, Skia,
 frameworks, host, drawing objects and browser runtime. Application sources,
 recording entry points and the trial pages stay outside the package.
+
+[WebApplication](../../../platforms/web/Sources/WebApplication/ApplicationScene.swift)
+binds the installed scene to [WebRendering](../../../platforms/web/Sources/WebRendering/RetainedPaint.swift).
+Field Notes and the SDK compile the same launch, scene, frame and PNG
+sources. Pass width, height and time to `uiFrame`. Deliver input through
+the document binding independently of presentation. Only the
+[trial entry](../../../platforms/web/trial/TrialFrame.cpp) takes a
+pointer or key action at frame time. Both entries use the same canvas
+lifetime, tiling and submission code. Keep dependency patches for
+[Skia](../../../platforms/web/patches/emdawn.patch) and
+[Emdawn](../../../platforms/web/patches/device-loss.patch) with the
+browser port.
+
+After separating the application assembly, the extracted SDK built
+Counter, Field Notes, Orbit Studio and Pelagia from clean client
+directories. All four passed cold launch, interaction, resize, warm
+reuse and delivery failure checks in isolated Chromium on the RTX 4090.
+The Counter to Field Notes update, rollback and mixed asset rejection
+passed. This replay covers the local package on Linux. It does not
+qualify other browser engines or a supported release.
 
 Run from the repository root. Use a new scratch directory. Run the native
 check once for a release candidate on the same host. Only that check
