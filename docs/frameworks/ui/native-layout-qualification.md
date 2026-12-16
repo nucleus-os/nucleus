@@ -98,6 +98,48 @@ leaf sample before warmup. Then warm up for eight cycles and measure
 edit or resize. Some clean calls fall below clock resolution. Use traversal
 and measurement counts to qualify clean work.
 
+## Retained integration
+
+Use this comparison once [Aufbau](native-layout-plan.md#public-library)
+can solve the shared fixtures. Establish standalone solver performance
+first. Then measure the cost of integrating that solver with the same
+live views in two ways.
+
+| Path | Storage and work charged |
+| --- | --- |
+| Standalone | An external Swift client uses Aufbau's owned tree. Report construction, solve and changed-result iteration separately. |
+| Separate tree control | A benchmark owns the same NucleusUI views as the direct path and an Aufbau tree. Forward only the actual mutations and apply only changed results back to views. Charge identity mapping, synchronization, measurement and delivery. |
+| Direct integration | Aufbau borrows the live view hierarchy through its public host interface. Use the view's caches and apply changed results during the same scheduled layout pass. |
+
+Keep the separate tree inside the benchmark executable. Use the same
+solver revision, style, proposals, leaf metrics, edit order and logical
+precision. Start both view timers before mutating a view and stop after
+assigning the final changed frame or releasing the root. Include all work
+needed to keep the two representations in sync in the control. Give
+both paths the same opportunities to skip clean work. Compare against
+the original FlexView measurements separately.
+
+Replay every operation against a fresh solve. Diff the previous and
+current results to verify the exact changed set. In diagnostic passes
+count child visits, measurements, cache hits, frame writes, allocations
+and retained bytes. Check these cases explicitly.
+
+- A clean root returns without enumerating children or measuring leaves.
+- A single independent edit in 5,461 views skips clean branches and
+  writes only the changed leaf. Separate first and warmed edits.
+- A row height change, wrapping, a shared grid track and a reparent
+  update every dependent result. Unchanged descendants retain valid
+  local frames when only an ancestor moves.
+- Teardown releases host references, measurements and cache storage.
+
+Run an external optimized consumer and the actual NucleusUI shipping
+configuration. Measure the cost of crossing the public framework boundary
+before committing to any [inlining or layout guarantees](../native-framework-architecture.md#invariant).
+Use the [paired comparison rules](native-layout-plan.md#comparative-layout-benchmarks)
+for latency and memory. Attribute a gain to retained storage only when
+the direct path beats the separate tree control on matched work. Report
+neutral results and regressions even when the standalone solver is fast.
+
 ## Initial measurements
 
 On 2026-12-16 all five configurations passed the four fixture replays
@@ -147,11 +189,14 @@ where only ten fresh samples exist. Removal has no solve interval.
 | Core i9-13900KF, Ubuntu | Clang 21, Rust 1.94.0 | `20261216T222512.176Z-2208257984` |
 | M2 Ultra, macOS | Xcode 27.3, Rust 1.100.1 | `20261216T222516.658Z-2110838483` |
 
-Preserve Swift's sparse edit cost through frame assignment. On the
-large tree, reading all Taffy frames after each solve adds significant
-work even when rounding is disabled. Limit publication and pixel
-alignment to affected views. Check first layout, batch invalidation
-and wrapping independently.
+Preserve Swift's sparse edit cost through frame assignment. On a warm
+5,461-node leaf edit, the unrounded Taffy driver spent a median 5.2 µs
+on Linux and 9.1 µs on macOS reading all frames. That readback alone
+exceeded the corresponding 4.3 µs and 4.5 µs solve times. This reflects
+the driver's full traversal. Measure the [retained integration](#retained-integration)
+against an incremental control to isolate the effect of storage.
+Limit publication and pixel alignment to affected views. Check first
+layout, batch invalidation and wrapping independently.
 
 These development runs used shared desktops with normal background
 applications. Repeat after changes to pins, fixtures, tools or hardware.

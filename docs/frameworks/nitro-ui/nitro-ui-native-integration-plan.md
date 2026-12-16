@@ -21,8 +21,9 @@ moved and destroyed entirely from Swift.
 
 ## Phase 1 — Establish native ownership
 
-In [native layout Phase 4](../ui/native-layout-plan.md), give the Swift
-engine temporary access to the view's participating children. One
+In [native layout Phase 4](../ui/native-layout-plan.md), use Aufbau's
+public host interface to borrow the view's participating children and
+access its layout state. Keep the owned tree for standalone clients. One
 main-actor operation validates the parent, index, cycle freedom and root
 ownership before changing native order. Reordering preserves identity.
 Reparent by transferring membership once and invalidating both parents.

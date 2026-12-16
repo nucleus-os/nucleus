@@ -94,13 +94,14 @@ hierarchy exists.
   (Phase 5 of the
   [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
-- **NucleusUI owns layout.** The [Swift engine](../ui/native-layout-plan.md)
-  reads native child order directly and measures controls with their
-  native baselines. NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
+- **NucleusUI owns the view hierarchy.** [Aufbau](../ui/native-layout-plan.md)
+  solves layout through its public host interface. NucleusUI supplies
+  native child order, control measurements, baselines and per-view caches.
+  NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
   to those same views. Compare shared behavior with NitroUI's default
   Starlight provider in a separate validation executable. Ship only the
-  Swift engine.
+  Aufbau implementation.
 - **Input waits for the main actor.** AppKit delivers events only on the main
   thread, so on every host input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
