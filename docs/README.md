@@ -344,8 +344,9 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. Move NucleusUI and the shell to one Swift engine, with
-   Starlight confined to reference tests. In platform Phase 2, complete
+   through 4. [Benchmark the Swift engine](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
+   against Taffy, Starlight and Yoga before migrating NucleusUI and the
+   shell. Ship only the Swift engine. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
