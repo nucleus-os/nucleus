@@ -73,7 +73,7 @@ struct GPUConsumer {
             RenderPipelineDescriptor(
                 "fill", vertexEntry: "fill_vertex", fragmentEntry: "color",
                 colorFormats: [.rgba16Float],
-                depthStencil: DepthStencilState(compare: .less, write: true)))
+                blend: .over, depthStencil: DepthStencilState(compare: .less, write: true)))
         let combine = try device.makeRenderPipeline(
             RenderPipelineDescriptor(
                 "combine", vertexEntry: "fill_vertex", fragmentEntry: "combine",

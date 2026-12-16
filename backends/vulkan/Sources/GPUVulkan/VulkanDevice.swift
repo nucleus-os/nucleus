@@ -130,7 +130,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
                 width: d.width, height: d.height, depth: 1, mipLevels: 1), retirement: retirement)
     }
 
-    /// Compile an opaque vertex and fragment pipeline without texture inputs.
+    /// Compile a vertex and fragment pipeline without texture inputs.
     public mutating func makeRenderPipeline(_ d: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
     {

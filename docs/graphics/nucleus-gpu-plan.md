@@ -85,11 +85,12 @@ completion fences and resource retirement with the device and its consumer.
 
 The first Linux implementation shares `RenderDevice`, the direct drawing
 requirements of `GPUDevice`, with Metal. The Vulkan device supports an
-opaque single-sample BGRA8 sRGB presentation pass, optional D32 depth, coherent
+single-sample BGRA8 sRGB presentation pass, optional D32 depth, coherent
 buffers, a shared descriptor set for both stages and SYNC_FD export.
 Earlier passes may store private RGBA16F and D32 images. The backend
 transitions sampled attachments to shader read after rendering. Fragment
 shaders load texels from explicit set-zero bindings disjoint from buffers.
+Color and alpha blend equations apply independently on both color formats.
 Only the final color target transfers to foreign ownership.
 The caller chooses the DRM device and passes the receiver's modifiers.
 The device intersects them with export support and tracks resource

@@ -3,6 +3,35 @@ internal import Vulkan
 internal import VulkanC
 internal import GPUCore
 
+private extension BlendFactor {
+    var vulkan: VkBlendFactor {
+        switch self {
+        case .zero: VK_BLEND_FACTOR_ZERO
+        case .one: VK_BLEND_FACTOR_ONE
+        case .sourceColor: VK_BLEND_FACTOR_SRC_COLOR
+        case .oneMinusSourceColor: VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR
+        case .sourceAlpha: VK_BLEND_FACTOR_SRC_ALPHA
+        case .oneMinusSourceAlpha: VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+        case .destinationColor: VK_BLEND_FACTOR_DST_COLOR
+        case .oneMinusDestinationColor: VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR
+        case .destinationAlpha: VK_BLEND_FACTOR_DST_ALPHA
+        case .oneMinusDestinationAlpha: VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA
+        }
+    }
+}
+
+private extension BlendOperation {
+    var vulkan: VkBlendOp {
+        switch self {
+        case .add: VK_BLEND_OP_ADD
+        case .subtract: VK_BLEND_OP_SUBTRACT
+        case .reverseSubtract: VK_BLEND_OP_REVERSE_SUBTRACT
+        case .min: VK_BLEND_OP_MIN
+        case .max: VK_BLEND_OP_MAX
+        }
+    }
+}
+
 // Pipeline creation copies the SPIR-V and all nested parameters before
 // returning. The Vulkan pipeline and its layouts remain owned together.
 @safe final class Pipeline {
@@ -19,13 +48,13 @@ internal import GPUCore
     ) throws(GPUError) {
         guard d.mesh == nil, d.sampleCount == 1,
             d.colorFormats == [.bgra8UnormSrgb] || d.colorFormats == [.rgba16Float],
-            d.blend.color == nil, d.blend.alpha == nil, d.depthStencil?.stencil == nil,
+            d.depthStencil?.stencil == nil,
             let vertex = modules[d.vertexEntry], let fragment = modules[d.fragmentEntry]
         else {
             throw .pipeline(
                 name: d.label,
                 message:
-                    "Expected single-sample opaque BGRA8 sRGB or RGBA16F and vertex/fragment SPIR-V"
+                    "Expected single-sample BGRA8 sRGB or RGBA16F and vertex/fragment SPIR-V"
             )
         }
         colorFormat = d.colorFormats[0]
@@ -132,6 +161,17 @@ internal import GPUCore
         var blend = unsafe VkPipelineColorBlendStateCreateInfo()
         unsafe blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
         var write = VkPipelineColorBlendAttachmentState()
+        if d.blend.color != nil || d.blend.alpha != nil {
+            let color = d.blend.color ?? BlendEquation(.one, .zero)
+            let alpha = d.blend.alpha ?? BlendEquation(.one, .zero)
+            write.blendEnable = 1
+            write.srcColorBlendFactor = color.source.vulkan
+            write.dstColorBlendFactor = color.destination.vulkan
+            write.colorBlendOp = color.operation.vulkan
+            write.srcAlphaBlendFactor = alpha.source.vulkan
+            write.dstAlphaBlendFactor = alpha.destination.vulkan
+            write.alphaBlendOp = alpha.operation.vulkan
+        }
         write.colorWriteMask = UInt32(d.blend.writeMask.rawValue)
         unsafe blend.attachmentCount = 1
         unsafe blend.pAttachments = UnsafePointer(p.copy(write))
