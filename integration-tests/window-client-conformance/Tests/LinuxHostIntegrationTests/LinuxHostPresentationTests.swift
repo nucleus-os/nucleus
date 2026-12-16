@@ -283,6 +283,71 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    @Test func gpuDRM_liveWindowChangesCadenceWithoutRestarting() throws {
+        let app = try LaunchedApp(
+            test: self,
+            primary: VirtualOutputBackend.Output(
+                id: 7, name: "DP-1", pixelWidth: 2880, pixelHeight: 1620,
+                otherModes: [.init(pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 120_000)],
+                adaptiveSyncCapable: true))
+        app.run(until: { frameLines(app.transcript).count >= 5 }) { app.serve() }
+        for (hz, variable) in [(60, false), (120, false), (120, true), (60, false)] {
+            var result: OutputConfigurationResult?
+            let request = OutputConfigurationRequest(
+                outputID: 7, enabled: true,
+                mode: OutputMode(width: 2880, height: 1620, refresh: Double(hz)),
+                adaptiveSync: variable)
+            let accepted = app.fixture.desktop.outputs.apply([request], finish: { result = $0 })
+            try #require(accepted)
+            // Mirror the runtime's DRM event turn. A modeset can be accepted
+            // before the old output's pending flip drains.
+            app.run(until: { result != nil }) {
+                app.serve()
+                app.fixture.desktop.outputs.continuePendingReconcile()
+            }
+            try #require(result == .succeeded)
+            let display = try #require(app.fixture.desktop.server.layout.display(id: 7))
+            let period = UInt64((1e9 / Double(hz)).rounded())
+            let first = frameLines(app.transcript).count
+            var flips: [UInt64] = []
+            let end = monotonicNanoseconds() + 500_000_000
+            // The usual 2 ms polling sleep can skip the repaint deadline
+            // at 120 Hz. Sample more finely during this measurement only.
+            app.run(until: { monotonicNanoseconds() >= end }, pollMicroseconds: 250) {
+                app.serve()
+                if let flip = display.clock.lastFlipNs, flips.last != flip { flips.append(flip) }
+            }
+            let frames = frameLines(app.transcript).dropFirst(first + 3)
+            func median(_ times: [UInt64]) -> UInt64 {
+                guard times.count > 1 else { return 0 }
+                let values = zip(times, times.dropFirst()).map { $1 >= $0 ? $1 - $0 : 0 }.sorted()
+                return values[values.count / 2]
+            }
+            print(
+                "\(hz) Hz VRR \(variable) median intervals (ns)"
+                    + " target \(median(frames.map(\.time))) callback \(median(frames.map(\.callback)))"
+                    + " flip \(median(Array(flips.dropFirst(3))))")
+            #expect(frames.count >= 5)
+            #expect(flips.count >= 5)
+            #expect(app.fixture.backend.adaptiveSyncEnabled(outputID: 7) == variable)
+            #expect(frames.allSatisfy { $0.interval == (variable ? 0 : period) })
+            for (a, b) in zip(frames, frames.dropFirst()) {
+                #expect(b.callback > a.callback)
+                if !variable {
+                    #expect(b.time >= a.time && (b.time - a.time) % period == 0)
+                }
+            }
+            for (a, b) in zip(flips.dropFirst(), flips.dropFirst(2)) {
+                try #require(b > a)
+                #expect(b - a >= period)
+                if !variable { #expect((b - a) % period == 0) }
+            }
+        }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
+    }
+
     /// The application's window reaches its output's pixels at scale 1.5:
     /// its background fills the middle of its content, and the marker it
     /// draws 64 points square at (16 + frames % 32, 16) covers the logical
@@ -651,6 +716,7 @@ struct LinuxHostPresentationTests {
             test: LinuxHostPresentationTests, executable: String = "LinuxHostFixtureApp",
             environment: [String] = [],
             neighbor: VirtualOutputBackend.Output? = nil,
+            primary: VirtualOutputBackend.Output? = nil,
             colorFacts: DisplayColorFacts = .unreported,
             hdr: Bool = false
         ) throws {
@@ -665,9 +731,10 @@ struct LinuxHostPresentationTests {
                 WaylandRouterTestFixture(
                     renderNode: node,
                     outputs: [
-                        VirtualOutputBackend.Output(
-                            id: 7, name: "DP-1", colorFacts: colorFacts, pixelWidth: 2880,
-                            pixelHeight: 1620)
+                        primary
+                            ?? VirtualOutputBackend.Output(
+                                id: 7, name: "DP-1", colorFacts: colorFacts, pixelWidth: 2880,
+                                pixelHeight: 1620)
                     ] + (neighbor.map { [$0] } ?? []),
                     configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5, hdr: hdr)]))
             process = try SpawnedClient(
@@ -688,13 +755,13 @@ struct LinuxHostPresentationTests {
 
         /// Serve the client and run `pass` until `done` holds, the
         /// application exits, or a minute passes.
-        func run(until done: () -> Bool, _ pass: () -> Void) {
+        func run(until done: () -> Bool, pollMicroseconds: UInt32 = 2_000, _ pass: () -> Void) {
             let deadline = monotonicNanoseconds() + 60_000_000_000
             while !done(), exitStatus == nil, monotonicNanoseconds() < deadline {
                 fixture.runtime.dispatchClientsNonBlocking()
                 pass()
                 process.poll()
-                if exitStatus == nil { usleep(2_000) }
+                if exitStatus == nil { usleep(pollMicroseconds) }
             }
         }
 
@@ -712,24 +779,28 @@ struct LinuxHostPresentationTests {
         var isOnMainThread: Bool
         var window: String
         var time: UInt64
+        var callback: UInt64
+        var interval: UInt64
     }
 
-    /// Parse `frame N size WxH scale S thread main|worker window NAME time T`
+    /// Parse `frame N size WxH scale S thread main|worker window NAME time T callback C interval I`
     /// lines, of every window or only `window`'s.
     private func frameLines(_ transcript: String, window: String? = nil) -> [FrameLine] {
         transcript.split(separator: "\n").compactMap { line in
             let words = line.split(separator: " ")
-            guard words.count == 12, words[0] == "frame", words[2] == "size",
+            guard words.count == 16, words[0] == "frame", words[2] == "size",
                 words[4] == "scale", words[6] == "thread", words[8] == "window",
                 words[10] == "time", window.map({ words[9] == $0 }) ?? true
             else { return nil }
             let extent = words[3].split(separator: "x")
             guard extent.count == 2, let width = Int(extent[0]), let height = Int(extent[1]),
-                let scale = Float(words[5]), let time = UInt64(words[11])
+                let scale = Float(words[5]), let time = UInt64(words[11]),
+                let callback = UInt64(words[13]), let interval = UInt64(words[15])
             else { return nil }
             return FrameLine(
                 width: width, height: height, scale: scale,
-                isOnMainThread: words[7] == "main", window: String(words[9]), time: time)
+                isOnMainThread: words[7] == "main", window: String(words[9]), time: time,
+                callback: callback, interval: interval)
         }
     }
 

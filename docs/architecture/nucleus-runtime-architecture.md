@@ -844,6 +844,14 @@ interval. Only version 3 gets rate flags. Consecutive client-driven
 direct updates with different attachments on the same binding prove
 variable cadence. A competing redraw breaks that evidence.
 
+The Wayland client predicts fixed slots from fixed-rate feedback. A
+variable-rate interval bounds the earliest next presentation. Version 3
+feedback with neither rate flag leaves cadence unknown. Version 1 or 2
+clients use a nonzero interval as a grid estimate. Version 2 cannot
+distinguish a nominal VRR interval from a fixed one. Count a missed slot
+only for an unchanged predicted grid when presentation trails the target
+by more than half a period. Ignore older feedback for grid updates.
+
 ### GPU clocks
 
 The first frame of motion after idle meets its deadline, and a desktop

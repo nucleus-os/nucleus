@@ -40,7 +40,7 @@ final class FixtureRootView: View {
         marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
         addSubview(marker)
         requestFrames { [weak self] time in
-            self?.frameDidArrive(at: time.targetPresentationNanoseconds)
+            self?.frameDidArrive(at: time)
         }
     }
 
@@ -52,7 +52,8 @@ final class FixtureRootView: View {
     private static let showsWideGamut =
         ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_WIDE_GAMUT"] != nil
 
-    private func frameDidArrive(at time: UInt64) {
+    private func frameDidArrive(at time: FrameTime) {
+        let callback = DispatchTime.now().uptimeNanoseconds
         frames += 1
         if Self.showsWideGamut {
             marker.backgroundColor =
@@ -71,7 +72,7 @@ final class FixtureRootView: View {
         // Unbuffered, so the harness reads each frame as it happens.
         FileHandle.standardOutput.write(
             Data(
-                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread) window \(name) time \(time)\n"
+                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread) window \(name) time \(time.targetPresentationNanoseconds) callback \(callback) interval \(time.refreshIntervalNanoseconds ?? 0)\n"
                     .utf8))
     }
 }

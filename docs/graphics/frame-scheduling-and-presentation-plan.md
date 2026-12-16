@@ -1,6 +1,6 @@
 # Frame scheduling and presentation
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is next.
+Status: active. Phases 1 and 2 are complete. Phase 3 has passed virtual output changes. Physical display changes remain open.
 
 ## Invariant
 
@@ -46,13 +46,34 @@ remain in Phase 3.
 
 ## Phase 3 — Adapt demand and cadence
 
-Reevaluate the active display on changes of screen or mode. Combine demand
-per surface, stop idle and hidden rendering, and resume with a fresh target.
-Prove continuous and invalidation-driven clients coexist without starving
-input. Compare target, callback and actual presentation intervals across
-refresh changes, including a variable or unknown rate. Add a public rate
-preference only when a consumer needs to trade smoothness for power.
+The [Linux host test](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/LinuxHostPresentationTests.swift)
+keeps one app running across virtual mode changes on a real GPU. Run
+`gpuDRM_liveWindowChangesCadenceWithoutRestarting` in the GPU DRM lane.
+The fixture records callbacks, targets and virtual flips independently.
+Allow three settling frames per mode. Check the grid and forward progress
+even under load. The observed medians in milliseconds on an RTX 4090 were
+
+| Virtual mode | Target | Callback | Flip |
+| --- | ---: | ---: | ---: |
+| 60 Hz | 16.67 | 16.65 | 16.67 |
+| 120 Hz | 8.33 | 8.36 | 8.33 |
+| Adaptive up to 120 Hz | 8.35 | 8.35 | 8.33 |
+| 60 Hz again | 16.67 | 16.62 | 16.67 |
+
+The fixture's 2 ms polling delay gave 16.67 ms median flips at 120 Hz.
+Reducing it to 250 µs during measurement avoided skipping repaint
+deadlines. The adaptive run verified that the client stopped reporting
+a fixed period. A virtual flip supplies no evidence of physical scanout.
+The [runtime](../architecture/nucleus-runtime-architecture.md) records
+how older compositors limit rate detection.
+
+Focused checks passed for hidden and active siblings, withheld callbacks,
+input during continuous drawing, invalidation, and changed or unknown
+periods. Next move a live window between different physical refresh rates
+on Wayland and AppKit. Compare callback, target and available presentation
+feedback under variable load with VRR active. Check idle, hide and resume.
 Keep browser throttling and Android timeline selection with their hosts.
+Add a public preference only for a concrete smoothness and power tradeoff.
 
 ## Phase 4 — Bound GPU work
 

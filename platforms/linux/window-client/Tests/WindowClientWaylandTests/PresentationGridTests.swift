@@ -63,6 +63,23 @@ import Testing
         #expect(grid.target(tickedAt: 1_000_100_000) == .immediate(1_000_100_000))
     }
 
+    @Test func countMissesOnlyForAPredictedFixedRefresh() {
+        var grid = PresentationGrid()
+        func present(_ instant: UInt64, period: UInt64, variable: Bool = false) -> Bool {
+            let target = grid.target(tickedAt: grid.lastPresentation ?? 0)
+            return grid.presented(
+                at: instant, refreshNanoseconds: period, variableRate: variable, target: target)
+        }
+        #expect(!present(100, period: 10))
+        #expect(!present(110, period: 10))
+        #expect(present(130, period: 10))
+        #expect(!present(150, period: 5))
+        #expect(!present(170, period: 5, variable: true))
+        #expect(!present(200, period: 5, variable: true))
+        #expect(!present(240, period: 0))
+        #expect(!present(260, period: 10))
+    }
+
     @Test func anOlderFeedbackCannotMoveTheGridBack() {
         var grid = PresentationGrid()
         grid.presented(at: 1_000_000_000, refreshNanoseconds: refresh, variableRate: false)

@@ -188,12 +188,14 @@ extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
         guard let (target, input) = takeFeedback(proxy) else { return }
         let seconds = UInt64(tv_sec_hi) << 32 | UInt64(tv_sec_lo)
         let presented = seconds &* 1_000_000_000 &+ UInt64(tv_nsec)
-        grid.presented(
-            at: presented, refreshNanoseconds: UInt64(refresh),
-            variableRate: flags.contains(.variableRate))
-        // A frame shown a refresh or more after its target missed it; half a
-        // refresh of slack absorbs timestamp jitter.
-        if presented > target.presentationNanoseconds &+ UInt64(refresh) / 2 {
+        // Version 3 can advertise a nominal interval without promising
+        // either a fixed grid or client-driven variable refresh.
+        let variable = flags.contains(.variableRate)
+        let known = (presentation?.version ?? 0) < 3 || flags.contains(.fixedRate) || variable
+        if grid.presented(
+            at: presented, refreshNanoseconds: known ? UInt64(refresh) : 0,
+            variableRate: variable, target: target)
+        {
             missedFrames &+= 1
         }
         inputLatency.presented(input, atNanoseconds: presented)
