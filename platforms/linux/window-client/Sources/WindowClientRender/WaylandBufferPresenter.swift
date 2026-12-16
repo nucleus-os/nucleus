@@ -515,19 +515,28 @@ import WaylandProtocolTypes
         let wake = releaseWake
         for held in (pool + retiring).compactMap(\.releasePoint) {
             guard let signal = held.signalDescriptor() else { continue }
-            let descriptor = signal.release()
-            let source = DispatchSource.makeReadSource(
-                fileDescriptor: descriptor, queue: .global(qos: .userInteractive))
-            // Cancelling the source releases its handlers, and with them the
-            // source itself.
-            source.setEventHandler {
-                wake.signalRenderWork()
-                source.cancel()
-            }
-            source.setCancelHandler { close(descriptor) }
-            source.resume()
-            releaseWatches.append(source)
+            releaseWatches.append(
+                Self.watchRelease(descriptor: signal.release()) {
+                    wake.signalRenderWork()
+                })
         }
+    }
+
+    // Both handlers run on a Dispatch worker. Construct them outside the
+    // main actor so neither inherits the presenter's executor requirement.
+    // The source owns the descriptor until its last handler has returned.
+    nonisolated static func watchRelease(
+        descriptor: Int32, wake: @escaping @Sendable () -> Void
+    ) -> any DispatchSourceRead {
+        let source = DispatchSource.makeReadSource(
+            fileDescriptor: descriptor, queue: .global(qos: .userInteractive))
+        source.setEventHandler {
+            source.cancel()
+            wake()
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.activate()
+        return source
     }
 
     static func describe(_ drmFormat: UInt32) -> String {

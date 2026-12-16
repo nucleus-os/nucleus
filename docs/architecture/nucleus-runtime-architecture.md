@@ -567,8 +567,14 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   the next frame's rendering ends. A buffer returns to the pool only when
   its release point signals; while none is free, the client waits on the
   held release points' eventfds. Prefer `linux-drm-syncobj-v1` whenever
-  the compositor advertises it. The buffer owns its signal semaphore
-  through completion, including across pool replacement.
+  the compositor advertises it. Eventfd callbacks wake the host from a
+  worker even when the main actor is busy.
+- **Wayland Vulkan lifetime.** Graphite releases the fully redrawn
+  DMA-BUF to the foreign queue family in GENERAL layout before signaling
+  the export semaphore. Reuse discards the previous pixels. Compositor
+  release governs reuse. Independently, each submission retains its image
+  and semaphore until Graphite reports completion, even when a resize
+  retires the entire pool.
 - **DMA-BUF reservations on other compositors.** Without the Wayland
   syncobj protocol, keep the per-buffer timeline local. Import the
   producer sync_file into the DMA-BUF as a write before commit.

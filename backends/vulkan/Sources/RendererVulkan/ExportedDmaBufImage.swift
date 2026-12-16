@@ -63,7 +63,7 @@ package enum ExportedImageMemory: Sendable {
     package func frameTarget(signaling completion: RenderCompletionSemaphore)
         -> VulkanFrameTarget
     {
-        unsafe VulkanFrameTarget(
+        var target = unsafe VulkanFrameTarget(
             image: imageHandle,
             width: Int32(width),
             height: Int32(height),
@@ -75,6 +75,8 @@ package enum ExportedImageMemory: Sendable {
             hasAlpha: true,
             kind: .clientBackingStore,
             signalSemaphore: completion.semaphore)
+        target.clientBacking = (self, completion)
+        return target
     }
 
     /// Allocate a `width` × `height` image of `drmFormat` for `use` in one of

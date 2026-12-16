@@ -110,6 +110,10 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         var releaseID: UInt64
     }
     private var retiredSurfaceImages: [RetiredSurfaceImage] = []
+    // A compositor release and a Vulkan submission completion are distinct
+    // lifetime boundaries. Retain only the device resources, not the window.
+    private var submittedBackings:
+        [(serial: UInt64, image: ExportedDmaBufImage, signal: RenderCompletionSemaphore)] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     /// The transfers of staged client images into their textures, made with
@@ -285,6 +289,21 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 unsafe target.signalSemaphore.map {
                     unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
                 } ?? 0
+            #if os(Linux)
+            // The compositor can sample or scan out the exclusive DMA-BUF.
+            // Release ownership before signaling the exported sync file.
+            // Each reuse discards all pixels, starting from UNDEFINED.
+            if let backing = target.clientBacking {
+                result = unsafe graphiteContext.submitTransitioningTarget(
+                    surface, recording, waits.span, signal,
+                    VK_IMAGE_LAYOUT_GENERAL.rawValue, VK_QUEUE_FAMILY_FOREIGN_EXT,
+                    submissionSerial, false)
+                if result.isOk() {
+                    submittedBackings.append((submissionSerial, backing.image, backing.signal))
+                }
+                break
+            }
+            #endif
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, signal, submissionSerial, false)
         case .offscreen:
@@ -586,6 +605,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             return true
         }
         let releasedIDs = completed.map(\.releaseID)
+        submittedBackings.removeAll { $0.serial <= completedSerial }
         retiredClientAcquireSemaphores.removeAll {
             ClientResourceRetirement(
                 submissionSerial: $0.serial
@@ -597,6 +617,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
 
     package func releaseAllClientResources() -> [UInt64] {
         clientTransfers?.releaseAll()
+        submittedBackings.removeAll()
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()
         var releasedIDs: [UInt64] = []

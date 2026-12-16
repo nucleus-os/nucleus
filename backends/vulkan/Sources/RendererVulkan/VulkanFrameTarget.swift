@@ -19,9 +19,8 @@ package enum FrameTargetKind {
     /// leaves it in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` and signals the
     /// semaphore the copy waits on.
     case drmScanoutCopySource
-    /// A client-owned DMA-BUF backing store committed to a Wayland surface.
-    /// Graphite leaves it in a general render-complete state; the presenter
-    /// publishes completion through a DRM syncobj timeline.
+    /// A client DMA-BUF. A Wayland presenter supplies the export owners
+    /// for a foreign handoff. Local capture targets stay on the device.
     case clientBackingStore
     /// A Vulkan swapchain image (Android `VK_KHR_android_surface`).
     case swapchainColor
@@ -31,9 +30,8 @@ package enum FrameTargetKind {
 }
 
 /// The Vulkan image the core records one frame into. The backend keeps
-/// ownership of the underlying image; this is a borrow for one frame.
-/// The value only transports opaque identities; it never dereferences them.
-/// The backend keeps each handle alive through the matching frame completion.
+/// ownership of the image. For Wayland the submission also retains the
+/// image and semaphore until Graphite reports completion.
 @safe package struct VulkanFrameTarget {
     /// The borrowed color-attachment `VkImage` the frame is composited into.
     package var image: VkImage?
@@ -56,10 +54,15 @@ package enum FrameTargetKind {
     /// GPU work waits on before rendering, and the semaphore signaled when it
     /// completes (the one `vkQueuePresentKHR` waits on). DRM scanout requires
     /// `signalSemaphore` as the exportable render-complete semaphore KMS consumes;
-    /// only `waitSemaphore` is nil on that path. Client backing stores publish
-    /// their completion in `didSubmitTarget`, so both fields are nil.
+    /// only `waitSemaphore` is nil on that path. Wayland clients supply the
+    /// signal semaphore whose sync file the presenter exports.
     package var waitSemaphore: VkSemaphore?
     package var signalSemaphore: VkSemaphore?
+    #if os(Linux)
+    // The presenter can retire a Wayland pool before Graphite reports the
+    // submission complete. Keep the actual Vulkan owners with the borrow.
+    var clientBacking: (image: ExportedDmaBufImage, signal: RenderCompletionSemaphore)?
+    #endif
 
     package init(
         image: VkImage?,
