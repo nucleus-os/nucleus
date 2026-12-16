@@ -24,11 +24,12 @@ const DifferencesDirectory = "differences"
 
 // diverge fails a reproduction that rebuilt the named outputs of t
 // differently from its stored product. It keeps both copies of each in the
-// run's directory and names the entries they disagree on. The stored product
-// then serves the task's consumers: each of them is rebuilt from verified
-// inputs, so one run finds every task that does not reproduce, and each
-// failure is that task's own.
-func (p *planner) diverge(ctx context.Context, t task.Task, result *Result, stored product.VerifiedProduct, rebuilt map[string]string, slots []string) error {
+// run's directory, the rebuilt one out of the directory t executed in, and
+// names the entries they disagree on. The stored product then serves the
+// task's consumers: each of them is rebuilt from verified inputs, so one run
+// finds every task that does not reproduce, and each failure is that task's
+// own.
+func (p *planner) diverge(ctx context.Context, t task.Task, result *Result, stored product.VerifiedProduct, executed string, rebuilt map[string]string, slots []string) error {
 	session, err := p.open(ctx)
 	if err != nil {
 		return err
@@ -48,7 +49,7 @@ func (p *planner) diverge(ctx context.Context, t task.Task, result *Result, stor
 		descriptor := stored.Outputs[slot]
 		fmt.Fprintf(&text, "\n  %s: stored %s, rebuilt %s", slot, descriptor.Digest, result.Outputs[slot])
 		after, before := filepath.Join(directory, slot+".rebuilt"), filepath.Join(directory, slot+".stored")
-		if err := os.Rename(rebuilt[slot], after); err != nil {
+		if err := take(executed, rebuilt[slot], after); err != nil {
 			kept = errors.Join(kept, fmt.Errorf("keep the rebuilt %s: %w", slot, err))
 			continue
 		}

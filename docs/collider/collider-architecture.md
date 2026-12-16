@@ -523,14 +523,29 @@ swift-java and the Wayland generator), extracted product trees in `.nucleus/tree
 paths fixed by their digests, so incremental builds that read them stay
 valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
 key and canonical inputs each declared task was last satisfied under, which
-is what a later miss is explained against. A resolution stages inputs and
-runs actions in `.nucleus/work/0`, which it empties when it claims it and
-removes when it ends. An overlapping resolution takes the next available
-numbered directory. In each Linux framework compiler's private mount
-namespace, the selected slot appears at `.nucleus/work`. The compiler sees
-the task name without the slot number. This keeps imported module and
-header paths stable in debug information and object names stable in
-AddressSanitizer reports.
+is what a later miss is explained against.
+
+A task executes in `.nucleus/work/<task>`, on every host and whatever else
+the checkout resolves or keeps open. A compiler writes the paths it was
+given into what it produces: imported module and header paths into debug
+information, object names into AddressSanitizer reports. Those paths are
+therefore the task's own and the same for every execution. The
+directories belong to the command that holds the checkout. It empties
+them when it is admitted, so nothing a killed command left stays, and
+removes them when its execution ends. None goes sooner: a compiler's
+shared module cache names the module maps an earlier compile of the
+command read in its task's directory, and a later compile opens them.
+
+What a [resolution keeps](../../collider/internal/plan/work.go) until it
+closes lives apart, in `.nucleus/outputs`: the outputs it fetched, the
+outputs each executed task returned, linked out of the task's directory
+once their digests are taken, and what it exchanges with the run's other
+jobs. A resolution can stay open after its command's execution ends, as
+`collider run` does while the application runs. Overlapping resolutions each hold the lowest numbered slot no other
+holds, and a claim removes what an interrupted resolution left there. No
+tool is given a path inside it. Each resolution's directory has a new
+name, so a path that did reach an output would change its bytes on every
+run and fail the first reproduction.
 
 On first use of an extracted tree, the resolution acquires a shared
 [checkout lease](../../collider/internal/plan/trees.go) through session
@@ -541,7 +556,10 @@ toward a separate 32 GiB of allocated file blocks per checkout. A competing
 reader defers reclamation. A resolution that reads no tree skips the sweep.
 
 Framework compiles name sources relative to the checkout. Swift Testing
-records those names verbatim. Swift objects keep source debug information
+records those names verbatim. A C compile also names each include
+directory of the checkout relative to it: an UndefinedBehaviorSanitizer
+check and the name of an unnamed type carry a header's path as the
+compiler was given it, which no prefix map rewrites. Swift objects keep source debug information
 and omit references to local Clang module cache files, whose paths
 belong to one account's cache. Each compile writes fresh objects and
 disables LLVM incremental code generation so its path-dependent reuse
@@ -603,8 +621,8 @@ publication obligations until all its prerequisites succeed, including
 those reached through hits. The command waits for every task to settle.
 
 A command holds its checkout
-from the first action it executes. A command that reuses everything
-never waits for that lock.
+from the first task it executes, since the task's directory is the
+checkout's. A command that reuses everything never waits for that lock.
 Commands in separate checkouts, such as two worktrees, run at once. A task that holds a machine
 resource takes its checkout first and then the resource's lock in the account
 cache, so commands that wait for each other never deadlock. A task's actions
@@ -618,8 +636,8 @@ its references were taken. A delegated test that starts sessions receives
 a short, private host directory as `TMPDIR`. A bind mount makes that
 directory visible inside the sandbox at the same path so the user manager
 can open application logs and working directories. The lane removes it
-after the runner exits. The framework and lane recipes select compiler and test mounts
-respectively.
+after the runner exits. The lane recipes select the test mounts. A
+framework compiler has none: it sees the checkout as it is.
 The shared process implementation applies the ordered mounts and owns
 network isolation. A policy change in the framework leaves Skia reusable.
 

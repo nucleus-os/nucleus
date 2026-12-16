@@ -529,7 +529,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	defer release()
 	args = append(args, "-module-cache-path", shared)
 	args = append(args, c.swiftFlags(env.Workspace)...)
-	command, work := chain.compileCommand(chain.swiftc, env.Workspace, directory, paths)
+	command := chain.compileCommand(chain.swiftc, env.Workspace)
 	importer, err := c.clangImporter(ctx, chain, env)
 	if err != nil {
 		return err
@@ -550,7 +550,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 		if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
 			return err
 		}
-		files = append(files, filepath.Join(work, "entry.swift"))
+		files = append(files, entry)
 		args = append(args, chain.testing...)
 		testing = true
 	}
@@ -562,7 +562,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	if err := relativeSources(env.Workspace, files); err != nil {
 		return err
 	}
-	outputRoot, err := filepath.Rel(env.Workspace, filepath.Join(work, "objects"))
+	outputRoot, err := filepath.Rel(env.Workspace, filepath.Join(directory, "objects"))
 	if err != nil {
 		return err
 	}
@@ -580,10 +580,10 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 		return err
 	}
 	// Only the program's objects and debugger module reach the link.
-	args = append(args, "-output-file-map", filepath.Join(work, "outputs.json"), "-emit-module-path", filepath.Join(work, "objects", name+".swiftmodule"),
+	args = append(args, "-output-file-map", mapping, "-emit-module-path", filepath.Join(directory, "objects", name+".swiftmodule"),
 		"-avoid-emit-module-source-info",
 		"-Xfrontend", "-no-serialize-debugging-options")
-	if err := c.swiftActions(ctx, env, command, args, files, work); err != nil {
+	if err := c.swiftActions(ctx, env, command, args, files, directory); err != nil {
 		return err
 	}
 	return (linking{Swift: true, Testing: testing}).write(objects)

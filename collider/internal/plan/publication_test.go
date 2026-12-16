@@ -48,6 +48,7 @@ func TestFiveStagePublicationChain(t *testing.T) {
 		return nil
 	})
 	catalog, selected := publicationChain("wire", "server", "support", "objects", "program")
+	admitOutsideBubble(t, p)
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		if err := p.resolveAll(t.Context(), catalog, selected); err != nil {
@@ -57,6 +58,17 @@ func TestFiveStagePublicationChain(t *testing.T) {
 			t.Fatalf("five-stage chain took %s", elapsed)
 		}
 	})
+}
+
+// admitOutsideBubble takes the checkout for p before a test resolves on a
+// virtual clock. The first task a command executes opens its run, whose
+// signal and pulse goroutines outlive the resolution and so cannot start
+// inside the bubble.
+func admitOutsideBubble(t *testing.T, p *planner) {
+	t.Helper()
+	if err := p.admit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func publicationChain(names ...string) ([]task.Task, map[string]bool) {
@@ -112,6 +124,7 @@ func TestAwaitedTaskRequiresPublishedInputs(t *testing.T) {
 		return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
 			Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString("published")}}}}, nil
 	}
+	admitOutsideBubble(t, p)
 	synctest.Test(t, func(t *testing.T) {
 		if err := p.resolveAll(t.Context(), catalog, selected); err != nil {
 			t.Fatal(err)

@@ -268,7 +268,10 @@ credential and passed on Ubuntu and Xcode. A dispatched
 [reconciliation](https://github.com/nucleus-os/samples/actions/runs/49724747981)
 then requested one run each for 0.10.0 through 0.15.0 and none for
 0.16.0, which the SDK repository had already run. All six passed on
-both hosts.
+both hosts. Version 0.17.0 was the first whose publication carried the
+workflow: the publisher pushed the tag, and the tag started
+[its own run](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49728982099),
+which passed on both hosts.
 
 The [focused Ubuntu consumer](https://github.com/nucleus-os/nucleus/actions/runs/49637844834/job/152886467499)
 passed in 3m28s. On the Mac Studio with Xcode 27.3, the GPU and Foundation
@@ -325,7 +328,8 @@ runs on the host. It never touches the account's cache.
 
 Use the same checkout for timing trials. For reproducibility, compare
 each task's key and each output digest across independent cold builds.
-Vary the checkout root, work slot and account cache separately. Exercise
+Vary the checkout root and account cache separately, and repeat beside a
+resolution the checkout keeps open. Exercise
 navigation from the consumer checkout with its own index.
 
 ### Linux compiler reproduction
@@ -333,8 +337,10 @@ navigation from the consumer checkout with its own index.
 Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`
 from `collider/` on Linux with the pinned Swift toolchain. The test builds
 a native library, a Swift framework importing it and a Swift Testing
-program in release and AddressSanitizer configurations. It keeps one
-plan open to force the next resolution into another work slot, then
+program in release, AddressSanitizer and UndefinedBehaviorSanitizer
+configurations. The library's header carries checked arithmetic, whose
+report names the header. The test keeps every plan open, so the next
+resolution of a checkout runs beside the one before it, then
 repeats in another checkout. Each resolution uses an empty account
 cache and an empty product registry. Both programs must report the
 checkout-relative source path. Every key and every output digest must agree.
@@ -364,6 +370,25 @@ path, with a cache holding only acquired sources, executed all 83 tasks
 `sdk.release` reads on Linux, from the Skia build to the release check.
 Their keys and all 284 output digests equal the main checkout's.
 
+The rest of the Linux selection relocates but for one flag. The same
+clone executed 1,254 tasks to equal keys. Their 2,504 outputs equal the
+main checkout's apart from the benchmark measurements and the objects
+of TracyBridge, TextBackendNative and SkiaGraphiteBridge under
+UndefinedBehaviorSanitizer, which named the checkout through their
+include paths and changed the keys of the 31 trees and lanes that read
+them. Their compiles now name those paths
+[relative to the checkout](#work-removed-in-phases-14).
+
+A task executes in a directory named for it alone, and no mount stands
+between a Linux compiler and the checkout. With that change the full
+Linux selection executed 1,271 tasks. Of the 2,521 outputs the build
+before it also wrote, all are equal but those three object sets, the 27
+trees that link them and the three benchmark measurements. The SDK
+slice kept its bytes, and all 107 lanes passed. On the Mac, where the
+directory's number used to reach each object that read a staged import,
+85 object sets and the 48 trees that link them changed once, and the
+slice with them.
+
 On the frozen Wayland server selection, two Linux builds at one checkout
 path used separate account caches and fresh compiler module caches. Each
 reused the same Skia and pinned libwayland products and executed 339
@@ -372,7 +397,8 @@ framework object sets (79 release and 67 address), eight program object
 sets and 112 editor location archives. The warm repeat executed no tasks.
 The checkout retained extracted dependency trees between runs. This
 comparison establishes reproduction across cache roots at that checkout.
-The smaller compiler fixture covers checkout relocation and work slots.
+The smaller compiler fixture covers checkout relocation and a resolution
+held open.
 
 To repeat the selection, pass these lane names to `collider build`:
 
@@ -397,7 +423,8 @@ A Mac product is the same bytes from any checkout directory. Run
 from `collider/` on a Mac. The test builds the same native library,
 Swift framework and Swift Testing program as on Linux, in the release
 configuration and in one whose libraries write symbol bundles, then
-again in a second checkout with an empty account cache. Every key and
+again beside the first plan, which it keeps open, and in a second
+checkout, each with an empty account cache. Every key and
 every output digest must agree. With the earlier link recipe it reports
 each library tree, each program tree and the keys that follow them.
 
@@ -440,6 +467,19 @@ products, the surface, the documentation site and each lane's record
 were unchanged. The 113 link trees, the SDK slice that holds them and
 the record of the consumer that reads the slice changed once.
 
+With each task in a directory of its own, the same pair of checkouts
+agreed again on all 285 keys and 631 output digests, the copy having
+executed 284 tasks in an empty cache, and the 20 Mac lanes passed. The
+compiler fixture no longer excepts a Mac from its second resolution
+beside an open plan.
+
+A task's directory outlives the task. In the first trial each task
+removed its directory as it ended, and two Mac test programs failed to
+build `Testing` from its interface: the compiler's shared module cache
+named a module map that an earlier compile had read in another task's
+directory, and it was gone when the later compile opened it. The
+directories now last until the command's execution ends.
+
 Hosted CI repeats the comparison on every protected push: its
 [`reproduce` job](ci-architecture.md#jobs) rebuilds what the run built of
 the release from a second checkout in another directory of a fresh
@@ -448,6 +488,22 @@ all 88 of its tasks and their 210 output digests under the declared
 Xcode 27.2, from the Skia build through the slice, the documentation
 site and `sdk.release` itself, and the Linux job all 83 and their 284.
 Each job's `results.json` artifact lists the tasks as `reproduced`.
+
+The [sweep](ci-architecture.md#jobs) repeats every stored product that
+follows its key, the lanes' records included, in the jobs the build
+divides into. Dispatch it with
+`gh workflow run reproduce.yml --ref main` once the revision's
+verification has published. Read each job's summary: a task that
+diverged names the archive entries that differ, and the job's
+`collider-runs` artifact holds both copies under `differences/`. The
+[first sweep](https://github.com/nucleus-os/nucleus/actions/runs/49728645052),
+at `4af68a37`, repeated 1,633 tasks in nine jobs on fresh runners.
+1,630 reproduced their 3,244 output digests, among them all 304 Mac
+tasks, the Android chain and 611 release tasks and lanes. Three
+diverged, each judged alone while its consumers reproduced from the
+stored product: the three UndefinedBehaviorSanitizer object sets the
+relocated build had found, in the objects that include Tracy or Skia
+headers.
 
 ## Work removed in Phases 1–4
 
@@ -476,8 +532,10 @@ asked. Each is gone, with the change that removed it.
 - **A work directory with a random name.** Each resolution worked in a
   directory the compiler wrote into objects and debug information, so no
   two clean builds wrote the same bytes and every consumer took a new key.
-  A resolution a checkout runs alone works in one directory, and every
-  interface and binary module now reproduces across clean builds.
+  Numbered directories fixed a checkout that resolved alone, and a mount
+  hid the number from a Linux compiler, which a Mac has no means to do.
+  A task now executes in a directory named for it alone, and what a
+  resolution keeps lives apart, where no tool is given a path.
 - **Waiting for a cache entry nobody stops using.** Tasks that found the
   toolchain's module cache missing each waited to install it alone; once
   one had, the rest waited until no compile held it. A waiting user shares
@@ -487,8 +545,16 @@ asked. Each is gone, with the change that removed it.
   lock under `/tmp` that the other had just released and was checking for.
   A sandboxed test run has a `/tmp` of its own.
 - **Directories of interrupted resolutions.** An interrupted resolution
-  left its work directory in `.nucleus`. The next resolution to claim a
-  directory empties it.
+  left its work directory in `.nucleus`. The next command the checkout
+  admits empties the task directories, and the next resolution to claim
+  a slot for what it keeps empties that.
+- **A header's path in a sanitizer's report.** Clang applies no prefix map
+  to the location of an UndefinedBehaviorSanitizer check or to the name
+  of an unnamed type, so a C++ object that read a header through an
+  absolute include path named its checkout. A relocated build of the
+  Linux selection differed in three objects for that reason, and in the
+  31 trees and lanes that consume them. A C compile names the
+  checkout's include directories relative to it.
 
 ## Graphics configuration changes
 
@@ -1852,19 +1918,6 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
   framework comparison holds that prebuilt input fixed. Qualify its
   relocation separately. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Mac work slots.** A Mac object that reads a staged import names the
-  numbered work slot it was staged in: a Swift object in the include
-  path of each imported module, a C or C++ object in its include
-  directories. Linux hides the slot behind a mount, and
-  [Mac links](#mac-link-relocation) name none. A second plan open in one
-  Mac checkout therefore compiles different objects, which the compiler
-  fixture shows when it holds a plan open on a Mac. A checkout that
-  resolves one plan at a time, as each hosted job does, always takes the
-  first slot. A second prefix map closes it for Clang, where the last
-  matching map applies. It does not for Swift, which applies the first
-  to its own records and passes the maps on to its Clang importer, where
-  the last applies. Reopen when a Mac checkout must resolve two plans at
-  once with equal products.
 - **Benchmark elapsed time.** Measure the hosted effect of overlapping
   local work and publication on the [benchmark critical path](#benchmark-critical-path).
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external

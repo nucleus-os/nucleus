@@ -167,10 +167,35 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 	return root, baseline
 }
 
+// commands holds the planner each test checkout last resolved with. A
+// checkout admits one executing command at a time, so a test that resolves
+// with several planners runs them as commands in turn: asking for the next
+// ends the one before it, as a command's exit does.
+var commands sync.Map
+
+func endCommand(p *planner) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A planner the test concluded has closed its own.
+	if p.session != nil && p.session.Context().Err() == nil {
+		_ = p.record.close()
+		_ = p.session.Close()
+	}
+	p.session = nil
+}
+
 func testPlanner(t *testing.T, root string, baseline role.Baseline, host string, options Options) *planner {
 	t.Helper()
 	options.Workspace, options.Log = root, io.Discard
+	if previous, ok := commands.Load(root); ok {
+		endCommand(previous.(*planner))
+	}
 	p := newPlanner(options, host, baseline, t.TempDir())
+	commands.Store(root, p)
+	t.Cleanup(func() {
+		endCommand(p)
+		commands.CompareAndDelete(root, p)
+	})
 	p.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
 		return product.VerifiedProduct{}, product.ErrMissing
 	}

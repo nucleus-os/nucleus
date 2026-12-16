@@ -325,20 +325,25 @@ func systemFlags(ctx context.Context, chain toolchain, names []string, query str
 	return flags, nil
 }
 
-// DWARF records imported header and module paths and ASan records the
-// object name. Mount the plan's numbered slot over the work root in the
-// compiler's namespace and translate the search paths from search.
-func (chain toolchain) compileCommand(compiler, workspace, directory string, paths []string) (process.Command, string) {
-	cmd := process.Command{Path: compiler, Dir: workspace, Env: chain.variables, Isolated: chain.isolated}
-	if chain.isolated {
-		target := filepath.Join(workspace, ".nucleus", "work")
-		cmd.Mounts = []process.Mount{{Source: filepath.Dir(directory), Target: target}}
-		directory = filepath.Join(target, filepath.Base(directory))
-		for i, path := range paths {
-			paths[i] = filepath.Join(directory, "imports", filepath.Base(path))
-		}
+// compileCommand runs a compiler from the checkout, which every source is
+// named from. DWARF records imported header and module paths and ASan
+// records the object name, and each lies in the task's directory, which
+// is the same for every execution of the task in a checkout. The prefix
+// maps take the checkout's own location out of what remains.
+func (chain toolchain) compileCommand(compiler, workspace string) process.Command {
+	return process.Command{Path: compiler, Dir: workspace, Env: chain.variables, Isolated: chain.isolated}
+}
+
+// fromCheckout names a path of the checkout as a compile run there reads
+// it. A sanitizer's report and the name of an unnamed type carry a header's
+// path as the compiler was given it, which no prefix map rewrites, so clang
+// is given none that names where the checkout is. The spelling is the one
+// the prefix map gives an absolute path.
+func fromCheckout(workspace, path string) string {
+	if relative, err := filepath.Rel(workspace, path); err == nil && filepath.IsLocal(relative) {
+		return "." + string(filepath.Separator) + relative
 	}
-	return cmd, directory
+	return path
 }
 
 // Swift Testing records the spelling of the source argument even with
@@ -480,14 +485,14 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err != nil {
 		return nil, err
 	}
-	command, work := chain.compileCommand(chain.swiftc, env.Workspace, directory, paths)
-	binary := filepath.Join(work, "module", c.Module+".swiftmodule")
+	command := chain.compileCommand(chain.swiftc, env.Workspace)
+	binary := filepath.Join(directory, "module", c.Module+".swiftmodule")
 	shared, release, err := moduleCache(ctx, chain)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	object, err := filepath.Rel(env.Workspace, filepath.Join(work, "objects", c.Module+".o"))
+	object, err := filepath.Rel(env.Workspace, filepath.Join(directory, "objects", c.Module+".o"))
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +506,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 		"-o", object,
 	}
 	if c.Package == "" {
-		stem := filepath.Join(work, "interface", c.Module)
+		stem := filepath.Join(directory, "interface", c.Module)
 		args = append(args, "-enable-library-evolution")
 		// A public framework's interface ships, so the compiler verifies it
 		// reloads. Implementation modules' interfaces are keys only:
@@ -532,7 +537,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err := relativeSources(env.Workspace, files); err != nil {
 		return nil, err
 	}
-	if err := c.swiftActions(ctx, env, command, args, files, work); err != nil {
+	if err := c.swiftActions(ctx, env, command, args, files, directory); err != nil {
 		return nil, err
 	}
 	if err := (linking{Swift: true, Testing: testing}).write(objects); err != nil {
@@ -593,7 +598,7 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 	if err != nil {
 		return err
 	}
-	command, work := chain.compileCommand(chain.clang, env.Workspace, filepath.Dir(objects), paths)
+	command, work := chain.compileCommand(chain.clang, env.Workspace), filepath.Dir(objects)
 	flags, err := c.cFlags(ctx, env, chain, root, paths)
 	if err != nil {
 		return err
@@ -662,7 +667,19 @@ func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain,
 		flags = append(flags, "-DSK_GRAPHITE")
 	}
 	system, err := systemFlags(ctx, chain, c.system(), "--cflags")
-	return append(flags, system...), err
+	if err != nil {
+		return nil, err
+	}
+	flags = append(flags, system...)
+	// Clang is given no path that names where the checkout is.
+	for i, flag := range flags {
+		if path, joined := strings.CutPrefix(flag, "-I"); joined && filepath.IsAbs(path) {
+			flags[i] = "-I" + fromCheckout(env.Workspace, path)
+		} else if filepath.IsAbs(flag) {
+			flags[i] = fromCheckout(env.Workspace, flag)
+		}
+	}
+	return flags, nil
 }
 
 // publishHeaders copies a C module's public headers to destination with a

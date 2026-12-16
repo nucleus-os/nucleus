@@ -208,12 +208,18 @@ const (
 
 type planner struct {
 	Options
-	publisher  publisher
-	env        *task.Env
-	baseline   role.Baseline
-	host       string
-	work       string
-	leave      func()
+	publisher publisher
+	env       *task.Env
+	baseline  role.Baseline
+	host      string
+	// kept is the directory of what this resolution keeps until it closes,
+	// and leave gives the directory up.
+	kept  string
+	leave func()
+	// admitted says the command holds the checkout and has emptied its
+	// task directories, which are the command's until it vacates them.
+	admission  sync.Mutex
+	admitted   bool
 	tasks      map[string]task.Task
 	order      []string
 	priority   map[string]int
@@ -282,7 +288,7 @@ func (session Session) Close() error {
 	for _, lease := range p.interfaces {
 		lease.Release()
 	}
-	err := os.RemoveAll(p.work)
+	err := os.RemoveAll(p.kept)
 	if p.leave != nil {
 		p.leave()
 	}
@@ -321,11 +327,11 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	if err != nil {
 		return nil, err
 	}
-	work, leave, err := claimWork(options.Workspace)
+	kept, leave, err := claimOutputs(options.Workspace)
 	if err != nil {
 		return nil, err
 	}
-	p := newPlanner(options, host, baseline, work)
+	p := newPlanner(options, host, baseline, kept)
 	p.leave = leave
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		p.producing = func(ctx context.Context) (cirun.Run, bool) {
@@ -509,7 +515,7 @@ func (p *planner) conclude(ctx context.Context, catalog []task.Task, selected ma
 	run := ""
 	if p.session != nil {
 		p.session.Conclude(outcomes)
-		closed = errors.Join(p.record.close(), p.session.Close())
+		closed = errors.Join(p.vacate(), p.record.close(), p.session.Close())
 		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
 		run = filepath.Base(p.session.Dir())
 	}
@@ -736,7 +742,7 @@ func (p *planner) appendSummary(path string, catalog []task.Task, selected map[s
 
 // newPlanner prepares a resolution on host, which looks keys up in the
 // options' repository and observes this machine's tools.
-func newPlanner(options Options, host string, baseline role.Baseline, work string) *planner {
+func newPlanner(options Options, host string, baseline role.Baseline, kept string) *planner {
 	if options.Log == nil {
 		options.Log = io.Discard
 	}
@@ -744,7 +750,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	report.Workspace = options.Workspace
 	options.Log = report.Notes()
 	p := &planner{
-		Options: options, host: host, baseline: baseline, work: work, report: report,
+		Options: options, host: host, baseline: baseline, kept: kept, report: report,
 		tasks:    make(map[string]task.Task),
 		named:    make(map[string]bool),
 		results:  make(map[string]*Result),
@@ -758,7 +764,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		poll:     20 * time.Second,
 	}
 	if options.Run != nil {
-		p.handoff = product.NewHandoff(filepath.Join(work, "handoff"))
+		p.handoff = product.NewHandoff(filepath.Join(kept, "handoff"))
 	}
 	if options.Publish {
 		p.publisher = protectedPublisher(options)
@@ -1181,7 +1187,7 @@ func (p *planner) fail(ctx context.Context, t task.Task, result *Result, err err
 	var markErr error
 	switch {
 	case p.Run != nil:
-		reason := filepath.Join(p.work, t.Name+".failure")
+		reason := filepath.Join(p.kept, t.Name+".failure")
 		if markErr = os.WriteFile(reason, []byte(t.Name+": "+err.Error()), 0644); markErr == nil {
 			markErr = p.Run.Put(ctx, p.failureName(result.Key), reason)
 		}
@@ -1435,13 +1441,39 @@ func (p *planner) open(ctx context.Context) (*execution.Session, error) {
 	return p.session, nil
 }
 
-// admit admits the command to the checkout.
+// admit admits the command to the checkout, whose task directories are then
+// the command's alone. It empties them of what a killed command left before
+// its own first task executes.
 func (p *planner) admit(ctx context.Context) error {
 	session, err := p.open(ctx)
 	if err != nil {
 		return err
 	}
-	return session.Admit(ctx)
+	if err := session.Admit(ctx); err != nil {
+		return err
+	}
+	p.admission.Lock()
+	defer p.admission.Unlock()
+	if p.admitted {
+		return nil
+	}
+	if err := os.RemoveAll(workRoot(p.Workspace)); err != nil {
+		return err
+	}
+	p.admitted = true
+	return nil
+}
+
+// vacate removes the directories the command's tasks executed in. The
+// command does so before its execution closes, while it holds the checkout.
+func (p *planner) vacate() error {
+	p.admission.Lock()
+	defer p.admission.Unlock()
+	if !p.admitted {
+		return nil
+	}
+	p.admitted = false
+	return os.RemoveAll(workRoot(p.Workspace))
 }
 
 // observed reads this host's tool facts for t, as a span of its resolution.
@@ -1712,14 +1744,13 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		p.log(result)
 		return result, nil
 	}
-	directory := filepath.Join(p.work, t.Name)
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return result, err
-	}
 	reason := result.Cause
 	if result.Local {
 		reason += ", this host's toolchains"
 	}
+	// A task executes in its own directory of the checkout, so the command
+	// takes the checkout before the task's first step, whether or not that
+	// step is an action.
 	if t.Holds != "" {
 		// The checkout comes before the resource: a run that held the
 		// resource while it waited for the checkout would deadlock with the
@@ -1737,6 +1768,20 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 			return result, err
 		}
 		defer release()
+	} else if err := p.admit(ctx); err != nil {
+		return result, err
+	}
+	// Nothing of an earlier execution stays to be read by this one: a
+	// rejected reload executes its task a second time in one command. The
+	// directory then stays until the command's execution ends, because a
+	// compiler's shared module cache names what an earlier compile of the
+	// command read there, and a later compile opens it.
+	directory := workDirectory(p.Workspace, t.Name)
+	if err := os.RemoveAll(directory); err != nil {
+		return result, err
+	}
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return result, err
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
 	for _, change := range result.Changed {
@@ -1782,21 +1827,31 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		}
 		if len(diverged) > 0 {
 			slices.Sort(diverged)
-			err := p.diverge(ctx, t, result, *stored, outputs, diverged)
+			err := p.diverge(ctx, t, result, *stored, directory, outputs, diverged)
 			storing.end(ctx, err, trace.Event{Bytes: size})
 			return result, err
 		}
-		p.mu.Lock()
-		p.local[t.Name] = outputs
-		p.mu.Unlock()
+	}
+	// The directory goes with the command's execution, and the resolution
+	// can stay open past that, so what it keeps of the task lives apart.
+	for slot, path := range outputs {
+		kept := filepath.Join(p.kept, t.Name, slot)
+		if err := take(directory, path, kept); err != nil {
+			err = fmt.Errorf("keep output %s: %w", slot, err)
+			storing.end(ctx, err, trace.Event{Bytes: size})
+			return result, err
+		}
+		outputs[slot] = kept
+	}
+	p.mu.Lock()
+	p.local[t.Name] = outputs
+	p.mu.Unlock()
+	if stored != nil {
 		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: size})
 		result.State = StateReproduced
 		p.log(result)
 		return result, nil
 	}
-	p.mu.Lock()
-	p.local[t.Name] = outputs
-	p.mu.Unlock()
 	result.State = StateExecuted
 	_, err = product.SaveLocal(ctx, key, outputs)
 	result.Timing.StoreSeconds = storing.end(ctx, err, trace.Event{Bytes: size})
@@ -1872,19 +1927,14 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 	handed, isHanded := p.handed[task]
 	verified, isRemote := p.remote[task]
 	result := p.results[task]
-	diverged := result != nil && len(result.Diverged) > 0
 	p.mu.Unlock()
 	if staged {
 		return path, nil
 	}
-	directory := filepath.Join(p.work, task)
-	switch {
-	case isRemote && p.tasks[task].Apple != nil:
-		// A rejected reload can still need the source recipe's output paths.
+	directory := filepath.Join(p.kept, task)
+	if isRemote && p.tasks[task].Apple != nil {
+		// A rejected reload builds from source and keeps its own outputs.
 		directory = filepath.Join(directory, "declared")
-	case isRemote && diverged:
-		// The task's own directory holds what it rebuilt.
-		directory = filepath.Join(directory, "stored")
 	}
 	path = filepath.Join(directory, slot)
 	stage := func(descriptor oci.Descriptor, materialize func(context.Context) error) (string, error) {
@@ -1969,7 +2019,7 @@ func (p *planner) handoffResult(key string) (product.HandedResult, bool) {
 
 // share hands an executed result to the run's other jobs.
 func (p *planner) share(ctx context.Context, t task.Task, key string, outputs map[string]string) error {
-	packed := filepath.Join(p.work, t.Name+".handoff.tar")
+	packed := filepath.Join(p.kept, t.Name+".handoff.tar")
 	if err := product.Pack(key, t.Name, outputs, packed); err != nil {
 		return err
 	}
@@ -1989,7 +2039,7 @@ func (p *planner) failureName(key string) string {
 // shared fetches what another job of the run shared for key: its result, or
 // why it failed.
 func (p *planner) shared(ctx context.Context, key string) (bool, string, error) {
-	packed := filepath.Join(p.work, key+".handoff.tar")
+	packed := filepath.Join(p.kept, key+".handoff.tar")
 	defer os.Remove(packed)
 	found, err := p.Run.Get(ctx, "product-"+key, packed)
 	if err != nil || found {
@@ -1998,7 +2048,7 @@ func (p *planner) shared(ctx context.Context, key string) (bool, string, error) 
 		}
 		return found, "", err
 	}
-	reason := filepath.Join(p.work, key+".failure")
+	reason := filepath.Join(p.kept, key+".failure")
 	defer os.Remove(reason)
 	failed, err := p.Run.Get(ctx, p.failureName(key), reason)
 	if err != nil || !failed {

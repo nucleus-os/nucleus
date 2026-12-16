@@ -17,12 +17,15 @@ import (
 )
 
 // Exercise the host's actual compiler and linker, including Clang imports,
-// source locations emitted by Testing and a native __FILE__ string. A
-// Mach-O link also writes a debug map, and a library with symbols a bundle
-// beside it, which must carry neither the checkout nor the time its objects
-// were extracted.
+// source locations emitted by Testing, a native __FILE__ string and a
+// header's checked arithmetic, whose report a sanitizer names by the
+// header's path. A Mach-O link also writes a debug map, and a library with
+// symbols a bundle beside it, which must carry neither the checkout nor the
+// time its objects were extracted. A second resolution of the checkout,
+// beside the plan it keeps open, and a resolution of a second checkout
+// both write the bytes the first wrote.
 func TestReproduceFrameworkObjects(t *testing.T) {
-	owner, configurations := role.Linux, []Configuration{Release, Address}
+	owner, configurations := role.Linux, []Configuration{Release, Address, Undefined}
 	switch runtime.GOOS {
 	case "linux":
 		baseline, err := role.Load("../../..")
@@ -46,8 +49,8 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 	}
 	checkout := func() *fixture {
 		f := newFixture(t)
-		f.write("native/include/Native.h", "int answer(void);\n")
-		f.write("native/file.c", "#include \"Native.h\"\nconst char *source = __FILE__;\nint answer(void) { return 42; }\n")
+		f.write("native/include/Native.h", "int answer(void);\nstatic inline int twice(int value) { return value + value; }\n")
+		f.write("native/file.c", "#include \"Native.h\"\nconst char *source = __FILE__;\nint answer(void) { return twice(21); }\n")
 		f.write("other/Other.swift", "import Native\npublic func other() -> Bool { answer() == 42 }\n")
 		// Exercise more primary files than batches, including cross-file
 		// references and a test whose source location must survive batching.
@@ -92,8 +95,8 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		}
 		session, err := plan.Run(t.Context(), options, testlane.Tasks(graph, lanes), []string{"test.other.*"})
 		if session != nil {
-			// Keep the first session open so the second build in this
-			// checkout has to use a different work directory.
+			// Keep every session open, so the second build in a checkout
+			// resolves beside the first.
 			t.Cleanup(func() {
 				if err := session.Close(); err != nil {
 					t.Error(err)
@@ -114,14 +117,7 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 	}
 	f := checkout()
 	want := build(f, t.TempDir())
-	roots := []*fixture{f, checkout()}
-	if owner == role.MacOS {
-		// No mount namespace hides the work slot from a Mac compiler: a
-		// Swift object names the slot its imports were staged in. Links
-		// name none. A checkout that resolves alone always takes the first.
-		roots = roots[1:]
-	}
-	for _, root := range roots {
+	for _, root := range []*fixture{f, checkout()} {
 		got := build(root, filepath.Join(t.TempDir(), "cold"))
 		if len(got) != len(want) {
 			t.Errorf("got %d entries, want %d", len(got), len(want))
