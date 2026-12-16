@@ -430,7 +430,11 @@ the record of the consumer that reads the slice changed once.
 Hosted CI repeats the comparison on every protected push: its
 [`reproduce` job](ci-architecture.md#jobs) rebuilds what the run built of
 the release from a second checkout in another directory of a fresh
-runner.
+runner. At `7831bee6`, which built the whole release, the Mac job reproduced
+all 88 of its tasks and their 210 output digests under the declared
+Xcode 27.2, from the Skia build through the slice, the documentation
+site and `sdk.release` itself, and the Linux job all 83 and their 284.
+Each job's `results.json` artifact lists the tasks as `reproduced`.
 
 ## Work removed in Phases 1–4
 

@@ -1,7 +1,8 @@
 # Collider Go rebuild plan
 
 Status: active. Phases 1 and 2 are complete. Phases 3 through 7 are
-implemented and await their gates: the Reproduce workflow for Phase 3,
+implemented and await their gates: a dispatched reproduction of the
+products outside the release for Phase 3,
 passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
@@ -169,6 +170,11 @@ and the release carries exactly the files its manifest declares. Generated
 sources match the committed copies. Rebuilding every product at the same
 revision reproduces its output digests. A fresh host on either role resolves
 the whole release path as hits with its native sources absent.
+
+The release reproduces. At `7831bee6`, a revision that built all of it,
+fresh runners rebuilt in another directory all 83 Linux and 88 Mac tasks
+`sdk.release` reads and matched their 284 and 210 published output
+digests. The products outside the release await a dispatched sweep.
 
 ## Phase 4 — Build and run the test lanes
 
@@ -485,8 +491,9 @@ in turn. The concurrent layout lands with these changes:
   artifacts.
 - Every job must derive the keys the planning job derived, so a disagreement
   between roles fails at the task it concerns. That replaces the separate
-  read-only verification and comparison jobs; the Reproduce workflow still
-  rebuilds and compares every product on dispatch.
+  read-only verification and comparison jobs. Protected main's `reproduce`
+  job rebuilds and compares what each run builds of the release, and the
+  Reproduce workflow a selected closure on dispatch.
 - A Linux test product runs with `--skip-build` after its runner target is
   built.
 
