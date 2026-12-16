@@ -532,6 +532,15 @@ wrote 126 of 127 output digests as before. The one that changed is the
 bindings tree, whose digest equals the one the sweep's fresh runner
 rebuilt in another directory.
 
+The [third sweep](https://github.com/nucleus-os/nucleus/actions/runs/49749389512),
+at `1bcf0921`, passed. The run before it had rebuilt every product under
+the new keys and published no SDK version, because the release's bytes
+had not changed with its keys. Fresh runners of both roles then repeated
+all 1,633 stored tasks in another directory and reproduced their 3,253
+output digests: 304 Mac tasks with 650 outputs, the five tasks of the
+Android chain, 611 release tasks and lanes, and the address, thread and
+undefined-behavior configurations.
+
 ## Work removed in Phases 1–4
 
 The first isolated trials exposed work that answered no question the build
