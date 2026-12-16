@@ -75,6 +75,7 @@ func TestBrowserApplicationReuse(t *testing.T) {
 			t.Errorf("%s reached %v, want %v", path, changed, want)
 		}
 	}
+	verify("integration-tests/web-client/Package.resolved", plan.EveryOutputFollowsItsKey, webapp.Distribution)
 	verify("platforms/web/trial/landscape/Terrain.swift", plan.EveryOutputFollowsItsKey, "web.app.land", "web.site.land")
 	verify("platforms/web/trial/UIHost.swift", plan.EveryOutputFollowsItsKey, "web.app.land", "web.app.orbit", "web.app.pelagia", "web.site.land", "web.site.orbit", "web.site.pelagia")
 	verify("platforms/web/Sources/WebApplication/ApplicationScene.swift", plan.EveryOutputFollowsItsKey, "web.app.notes", webapp.Distribution, "web.site.notes")

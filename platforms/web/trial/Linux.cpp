@@ -3,7 +3,6 @@
 #include "include/core/SkCanvas.h"
 
 extern "C" int paintUI(const void *, double, double, double, int, double, double);
-extern "C" void reportUI(double, double, double, double);
 extern "C" int closeUI();
 #include "DrawingPriv.hpp"
 #include <gtk/gtk.h>
@@ -21,7 +20,6 @@ struct Host {
     std::deque<Event> events;
     int flags = 0;
     int checkStep = -1;
-    double last = 0, fps = 0, render = 0, present = 0;
     void push(Event event) {
         if (event.action == 3 && !events.empty() && events.back().action == 3)
             events.pop_back();
@@ -29,7 +27,6 @@ struct Host {
         gtk_widget_queue_draw(area);
     }
     bool frame(cairo_t *cr, int w, int h, double now, Event event) {
-        const auto begin = g_get_monotonic_time();
         auto *buffer = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
         if (cairo_surface_status(buffer) != CAIRO_STATUS_SUCCESS) {
             cairo_surface_destroy(buffer);
@@ -47,10 +44,8 @@ struct Host {
             auto canvas = nucleus::skia::Surface(impl).getCanvas();
             auto *raw = impl->surface->getCanvas();
             raw->clear(0xff101014);
-            reportUI(fps, render, present, 4.0 * w * h / 1e6);
             flags = paintUI(&canvas, w, h, now, event.action, event.x, event.y);
         }
-        const auto painted = g_get_monotonic_time();
         cairo_surface_mark_dirty(buffer);
         cairo_set_source_surface(cr, buffer, 0, 0);
         cairo_paint(cr);
@@ -59,11 +54,6 @@ struct Host {
             g_printerr("Scene failed %d\n", flags);
             return false;
         }
-        if (last && now > last)
-            fps = 1000 / (now - last);
-        last = now;
-        render = (painted - begin) / 1e3;
-        present = (g_get_monotonic_time() - painted) / 1e3;
         return true;
     }
 };
@@ -109,7 +99,7 @@ static void draw(GtkDrawingArea *, cairo_t *cr, int width, int height, gpointer 
 static void activate(GtkApplication *app, gpointer data) {
     auto &host = *static_cast<Host *>(data);
     host.window = GTK_WINDOW(gtk_application_window_new(app));
-    gtk_window_set_title(host.window, "NucleusUI · Rendering lab");
+    gtk_window_set_title(host.window, "NucleusUI · Effects probe");
     gtk_window_set_default_size(host.window, 1340, 820);
     host.area = gtk_drawing_area_new();
     gtk_widget_set_size_request(host.area, 360, 694);

@@ -3,8 +3,10 @@ package webapp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,6 +22,46 @@ import (
 
 const Distribution = "web.distribution"
 const packageRoot = "platforms/web/Package"
+const clientLock = "integration-tests/web-client/Package.resolved"
+
+type sdkPin struct {
+	Version  string `json:"version"`
+	Revision string `json:"revision"`
+}
+
+// SwiftPM selects the native dependency. Ship only its immutable SDK
+// identity, without the client's manifest or transitive dependencies.
+func nativePin(path string) (sdkPin, error) {
+	var lock struct {
+		Pins []struct {
+			Identity, Location, Kind string
+			State                    sdkPin
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return sdkPin{}, err
+	}
+	if err := json.Unmarshal(data, &lock); err != nil {
+		return sdkPin{}, err
+	}
+	var selected sdkPin
+	for _, p := range lock.Pins {
+		if p.Identity != "nucleus-sdk" {
+			continue
+		}
+		if selected.Version != "" || p.Kind != "remoteSourceControl" || p.Location != "https://github.com/nucleus-os/nucleus-sdk" ||
+			!regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(p.State.Version) ||
+			!regexp.MustCompile(`^[a-f0-9]{40}$`).MatchString(p.State.Revision) {
+			return sdkPin{}, fmt.Errorf("invalid or duplicate nucleus-sdk pin in %s", path)
+		}
+		selected = p.State
+	}
+	if selected.Version == "" {
+		return sdkPin{}, fmt.Errorf("missing nucleus-sdk pin in %s", path)
+	}
+	return selected, nil
+}
 
 func distributionInputs() []string {
 	files := []string{packageRoot, "LICENSE", "NOTICE"}
@@ -59,6 +101,10 @@ func stage(from, to string) error {
 // Compile the generic host once. Derive offline link arguments from the
 // same recipe as the browser controls, without exporting a Skia source tree.
 func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.Workspace, mounts map[string]string) error {
+	pin, err := nativePin(filepath.Join(env.Workspace, clientLock))
+	if err != nil {
+		return err
+	}
 	out := w.Dir + "/out"
 	var cpp, link []string
 	args := []string{"-c"}
@@ -160,10 +206,11 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		}
 	}
 	spec := struct {
+		Nucleus           sdkPin
 		Swift, Emscripten websdk.Input
 		Compiler, Linker  string
 		Compile, Link     []string
-	}{websdk.Swift, websdk.Emscripten, webframework.Compiler, webrender.Em, a.externalFlags(), link}
+	}{pin, websdk.Swift, websdk.Emscripten, webframework.Compiler, webrender.Em, a.externalFlags(), link}
 	data, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		return err

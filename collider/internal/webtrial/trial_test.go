@@ -109,14 +109,16 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		t.Log("Interactive WebGPU trial at http://localhost:8788/")
 		t.Fatal(server.ListenAndServe())
 	case "land-compare":
-		landscapeParity(t, d)
+		landscapeParity(t, d, "probe-land")
+	case "probe-landscape-sdk":
+		// Refresh both references for this opt-in application comparison.
+		linuxTrial(t, root, d, src, bridge, "linux-check")
+		guardedProbe(t, func() { chrome(t, root, d, src, "probe-reference", node) })
+		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
+		landscapeParity(t, d, stage)
 	case "notes":
 		server := http.Server{Addr: "127.0.0.1:8792", Handler: serveSite(t, d, "notes"), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Field Notes at http://localhost:8792/")
-		t.Fatal(server.ListenAndServe())
-	case "land":
-		server := http.Server{Addr: "127.0.0.1:8790", Handler: serveSite(t, d, "land"), ReadHeaderTimeout: 5 * time.Second}
-		t.Log("NucleusUI landscape at http://localhost:8790/")
 		t.Fatal(server.ListenAndServe())
 	case "pelagia":
 		server := http.Server{Addr: "127.0.0.1:8791", Handler: serveSite(t, d, "pelagia"), ReadHeaderTimeout: 5 * time.Second}

@@ -66,7 +66,9 @@ func (inv inventory) check(root string) error {
 				return fmt.Errorf("missing distribution license for %s", path)
 			}
 		case strings.HasSuffix(path, "/Package.resolved"):
-			var lock struct{ Pins []struct{ Identity string } }
+			var lock struct {
+				Pins []struct{ Identity, Location string }
+			}
 			data, err := os.ReadFile(filepath.Join(root, path))
 			if err != nil {
 				return err
@@ -75,6 +77,11 @@ func (inv inventory) check(root string) error {
 				return err
 			}
 			for _, pin := range lock.Pins {
+				// External consumers also resolve our own Apache-2.0 SDK.
+				// Its dependencies remain subject to the third-party inventory.
+				if pin.Identity == "nucleus-sdk" && pin.Location == "https://github.com/nucleus-os/nucleus-sdk" {
+					continue
+				}
 				if inv.Packages[pin.Identity] == "" {
 					return fmt.Errorf("unreviewed package %s in %s", pin.Identity, path)
 				}

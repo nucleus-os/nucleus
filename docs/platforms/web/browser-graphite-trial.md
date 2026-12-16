@@ -182,25 +182,14 @@ coordinated desktop.
 
 ## Landscape in NucleusUI
 
-Open the [NucleusUI landscape](http://localhost:8790/) and the
-[original](http://localhost:8788/) for comparison after starting the
-respective servers. Both use live GPU work. See the
-[earlier fault](#showcase-and-gpu-fault) before testing.
-
-The [application](../../../platforms/web/trial/landscape/Landscape.swift)
-uses the same Swift sources in Chrome and on Linux. Its retained views
-lay out the scene and controls. Labels use SkParagraph and the same
-Roboto file on both hosts. Sliders and a Toggle own their values.
-[Custom controls](../../../platforms/web/trial/landscape/Instruments.swift)
-draw icons and swatches using GraphicsContext. WindowScene routes pointer
-events including capture during drags. The root view handles global
-shortcuts before focused controls. A view frame callback advances time.
-The hosts provide frame opportunities, measurements and fullscreen.
-Chrome presents Graphite directly into WebGPU canvas textures. The
-[Linux adapter](../../../platforms/web/trial/Linux.cpp) uses GTK 4 for
-windowing and events and a native Skia CPU surface for comparison.
-The Linux counters report raster and Cairo paint costs and buffer size.
-This test leaves the standard Linux App host and Vulkan path unqualified.
+[Landscape](https://github.com/nucleus-os/samples/tree/main/landscape)
+lives in the samples repository. Run it with the published Web SDK.
+The [effects probe](../../../platforms/web/trial/landscape/EffectsProbe.swift)
+keeps the fault replay's geometry, clock, input locations and sampling
+behavior. It uses standard NucleusUI buttons, sliders and a toggle. The
+[Linux adapter](../../../platforms/web/trial/Linux.cpp) draws the same
+probe through GTK and native Skia CPU raster. Keep the original
+[GPU fault control](#showcase-and-gpu-fault) independent of this probe.
 
 [Terrain](../../../platforms/web/trial/landscape/Terrain.swift) binds the
 original SkSL with five floats through NucleusUI Shader. The paint
@@ -210,18 +199,13 @@ clip. The normal Web paint executor and the Linux replay use the same
 Skia backdrop operation. Hiding the lens suppresses the filter and its
 contents. The build uses the shared NucleusUI module for every link.
 
-Keep this instrumented comparison fixed for the original fault and pixel
-checks. Exercise the external application separately through the
-[packaged browser SDK](web-platform-qualification.md#external-browser-sdk).
-
-Follow [Linux replay](#replay-on-linux). From `collider/` use
-`WEB_TRIAL=land` for the retained page, `live` for the original or
-`linux-run` for a native window. Run each in its own terminal.
-`linux-check` renders offscreen, then opens an isolated Xvfb window,
-pauses it and switches scenes. The two Chrome probes use virtual X
-with ANGLE Vulkan. After checking live motion and pause the driver
-freezes animation time, resets and replays matching pointer and key
-events. The new page also enters and exits fullscreen. The shorter
+Follow [Linux replay](#replay-on-linux). After building the controls,
+`linux-check` renders offscreen and exercises an isolated GTK window.
+`probe-reference` and `probe-land` exercise the original and retained
+effects in Chromium. `land-compare` checks the 18 terrain regions,
+four native frames and local changes including blur and lens movement.
+The [external replay](web-platform-qualification.md#external-landscape-comparison)
+checks the full application on the same trace. The shorter
 `probe-wayland-land` opens a temporary installed Chrome window with
 normal GPU settings and checks pause, palette change and resize.
 
@@ -250,9 +234,9 @@ version. Both retained demos share scene execution, and all three pages
 share [adapter selection](../../../platforms/web/trial/gpu.js) and
 [Graphite queue completion](../../../platforms/web/Runtime/graphite.js).
 
-The [comparison](../../../collider/internal/webtrial/parity_test.go)
-measures mean absolute error across RGB channels on a 0–255 scale
-at 1×. It excludes changing counters, and excludes the header with
+Before extraction the [comparison](../../../collider/internal/webtrial/parity_test.go)
+measured mean absolute error across RGB channels on a 0–255 scale
+at 1×. It excluded changing counters and the header with
 its different backend badge for native comparisons.
 
 | Comparison | States | Mean error range | Trial limit |
@@ -262,7 +246,7 @@ its different backend badge for native comparisons.
 | Terrain crop including glass, both widths | 18 | 0–0.380 | 1 |
 | Linux raster vs Chrome NucleusUI | 4 | 0.049–0.167 | 1 |
 
-The trial also checks local pixel changes for speed, wave height,
+The trial also checked local pixel changes for speed, wave height,
 blur and lens movement, no change to the disabled blur slider and
 exact restoration of the artwork after reset. Residual differences
 include text metrics, slider thumb size, rounded pixel placement and
@@ -739,11 +723,10 @@ comparison. Grouped probes compare kernel NVIDIA Xid records before and
 after each GPU run. Stop on a new fault. Run `qualify-wayland` separately
 with permission to show two temporary installed Chrome windows. Use
 individual stages only for diagnosis, with manual journal checks.
-For example, from `collider/` run the following in separate sessions.
+From `collider/` run the following command.
 
 ```sh
 WEB_TRIAL=qualify-wayland collider --go-tool test -v -count=1 -timeout 10m ./internal/webtrial
-WEB_TRIAL=land collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
 ```
 
 Each local server snapshots its assets at startup. Restart after a rebuild.

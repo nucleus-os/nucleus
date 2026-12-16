@@ -97,6 +97,7 @@ func Task(m webframework.Modules, name string) task.Task {
 						files = append(files, app+"/FieldNotes.swift", app+"/NotebookServices.swift")
 						fixtures += " NotebookProvider.swift Recording.cpp"
 					} else {
+						files = append(files, clientLock)
 						files = append(files, distributionInputs()...)
 					}
 					files = append(files, assembly+"ApplicationScene.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp", rendering+"WebImage.hpp", rendering+"WebImage.cpp")

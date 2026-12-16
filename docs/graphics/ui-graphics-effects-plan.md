@@ -56,11 +56,16 @@ the site byte for byte and passed normal Wayland Chrome. Staged Linux and
 macOS SDK builds linked the package. Qualify native input, accessibility and visual parity
 against a published native version before enabling native delivery.
 
-## Phase 7 — Retire the private application
+The [external comparison](../platforms/web/web-platform-qualification.md#external-landscape-comparison)
+now drives the public application directly and preserves all 18 original
+states. This allowed the private application to retire during Phase 6.
+An independent effects probe preserves four native comparisons and the
+original fault replay. SwiftPM supplies the version and revision used by
+the browser builder. Keep the external Web package experimental until
+native publication and qualification.
 
-The private NucleusUI build, injected paint extension and special blur
-executor are gone. The SDK closure and fixture invalidation checks pass.
-After native qualification, reduce the instrumented Landscape scene to
-focused fixtures. Preserve the original GPU fault reproduction and the
-18 Chromium and four native comparisons until replacements cover them.
-Move repeatable evidence to qualification and retire this plan.
+## Phase 7 — Close qualification
+
+Verify both hosts consume the same published version, enable the native
+sample matrix, preserve the repeatable checks in qualification and
+retire this plan.

@@ -10,7 +10,15 @@ import (
 
 // Compare the same interactions at phase zero. A low whole-frame average
 // alone would miss a broken small control, so also check local changes.
-func landscapeParity(t *testing.T, d string) {
+func landscapeParity(t *testing.T, d, stage string) {
+	packaged := stage == "probe-landscape-sdk"
+	target := stage + "/"
+	terrain := func(name string) image.Rectangle {
+		if strings.HasPrefix(name, "mobile") {
+			return image.Rect(22, 139, 368, 334)
+		}
+		return image.Rect(110, 150, 950, 560)
+	}
 	load := func(path string) image.Image {
 		f, err := os.Open(d + "/" + path + ".png")
 		if err != nil {
@@ -39,15 +47,23 @@ func landscapeParity(t *testing.T, d string) {
 	}
 	frames := map[string]image.Image{}
 	for _, name := range strings.Fields("initial fixed tide ember previous next left speed height blur moved off disabled on reset mobile mobileTide mobileMoved") {
-		original, scene := load("probe-reference/"+name), load("probe-land/"+name)
+		original, scene := load("probe-reference/"+name), load(target+name)
 		frames[name] = scene
-		full, art := image.Rect(0, 0, 1340, 714), image.Rect(110, 150, 950, 560)
-		if strings.HasPrefix(name, "mobile") {
-			full, art = image.Rect(0, 0, 390, 954), image.Rect(22, 139, 368, 334)
+		// Only the public app carries the complete controls and lettering.
+		if packaged {
+			full := image.Rect(0, 0, 1340, 714)
+			if strings.HasPrefix(name, "mobile") {
+				full = image.Rect(0, 0, 390, 954)
+			}
+			body := delta(original, scene, full)
+			t.Logf("%s content mean absolute RGB error %.3f", name, body)
+			if body > 2 {
+				t.Errorf("application mismatch: %s", name)
+			}
 		}
-		body, sky := delta(original, scene, full), delta(original, scene, art)
-		t.Logf("%s mean absolute RGB error: content %.3f, terrain %.3f", name, body, sky)
-		if body > 2 || sky > 1 {
+		sky := delta(original, scene, terrain(name))
+		t.Logf("%s terrain mean absolute RGB error %.3f", name, sky)
+		if sky > 1 {
 			t.Errorf("reference mismatch: %s", name)
 		}
 	}
@@ -55,6 +71,9 @@ func landscapeParity(t *testing.T, d string) {
 		r := image.Rect(0, 80, 1340, 710)
 		if pair[0] == "mobile" {
 			r = image.Rect(0, 64, 390, 940)
+		}
+		if packaged {
+			r = terrain(pair[0])
 		}
 		distance := delta(frames[pair[0]], load("linux/"+pair[1]), r)
 		t.Logf("%s native mean absolute RGB error %.3f", pair[0], distance)
@@ -83,7 +102,7 @@ func landscapeParity(t *testing.T, d string) {
 	if delta(frames["initial"], frames["reset"], image.Rect(34, 94, 974, 690)) != 0 {
 		t.Error("reset failed")
 	}
-	if delta(load("probe-land/studio"), load("probe-land/running"), image.Rect(110, 150, 950, 560)) < 0.2 {
+	if delta(load(target+"studio"), load(target+"running"), image.Rect(110, 150, 950, 560)) < 0.2 {
 		t.Error("no animation")
 	}
 }

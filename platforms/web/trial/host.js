@@ -127,8 +127,7 @@ async function start() {
         const dt = last ? Math.min(0.08, Math.max(0, (t - last) / 1000)) : 0
         last = t
         const memory = (studio._contextBytes(0) + studio._recorderBytes(0)) / 1e6
-        if (ui) studio._reportUI(fps, cpu, queue, memory)
-        else {
+        if (!ui) {
             // Swift and C++ consume ShowInput synchronously. Reacquire the view after heap growth.
             new Float32Array(studio.HEAPU8.buffer, data, 9).set([
                 w,

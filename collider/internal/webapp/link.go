@@ -69,7 +69,7 @@ func (a application) link() []string {
 			flags = append(flags, src+"TrialFrame.cpp")
 		}
 		if a.name == "land" {
-			flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
+			flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI")
 		} else {
 			exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
 			if a.generic() {

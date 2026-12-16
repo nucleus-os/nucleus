@@ -221,7 +221,10 @@ try {
     await attach()
     if (mode === "probe-notes") await exerciseHostLifetime()
     if (delivery) {
-        await delivery.exercise({ send, size, shot, wayland, pageURL, edit: orca || ime ? exerciseNotes : null })
+        await delivery.exercise({
+            send, size, shot, wayland, pageURL, edit: orca || ime ? exerciseNotes : null,
+            replay: mode === "probe-landscape-sdk" ? landscape : null,
+        })
         if (exceptions.length) throw Error(exceptions.join("\n"))
         for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     } else if (probe === "find") await exerciseFind()
@@ -1275,7 +1278,11 @@ async function exercisePelagia(initial) {
     await verify("bubbles", 11)
 }
 async function landscape() {
-    const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })
+    const key = async (key) => {
+        const code = ({ " ": "Space", r: "KeyR", g: "KeyG" })[key] ?? key
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key, code })
+        if (delivery) await send("Input.dispatchKeyEvent", { type: "keyUp", key, code })
+    }
     const pointer = (type, x, y, buttons = 1) =>
         send("Input.dispatchMouseEvent", {
             type,
@@ -1299,6 +1306,15 @@ async function landscape() {
     }
     async function verify(name, expected) {
         const data = await shot(name)
+        if (delivery) {
+            const { result } = await send("Runtime.evaluate", {
+                expression: "document.querySelector('main').textContent",
+            })
+            const scene = ["Afterglow", "Blue hour", "Solstice"][expected >> 2]
+            if (!result.value.includes(scene) || !result.value.includes(expected & 2 ? "Play" : "Pause"))
+                throw Error(name + ": " + result.value)
+            return data
+        }
         const { result } = await send("Runtime.evaluate", {
             expression:
                 "document.querySelector('aside').hidden && (document.querySelector('canvas').dataset.selection || 'reference')",
@@ -1334,11 +1350,18 @@ async function landscape() {
         expression:
             "{const raf=window.requestAnimationFrame.bind(window); window.requestAnimationFrame=cb=>raf(()=>cb(0))}",
     })
-    // Keep the pause button out of its hover state for the reset comparison.
-    await pointer("mouseMoved", 980, 410, 0)
-    await key("r")
+    // Reset through the same control both times, including keyboard focus.
+    if (probe === "land" || delivery) await click(1276, 129)
+    else {
+        await pointer("mouseMoved", 980, 410, 0)
+        await key("r")
+    }
     await verify("initial", 1)
-    await key(" ")
+    if (delivery) {
+        // Space activates the focused Reset button in a normal application.
+        await click(72, 132)
+        await pointer("mouseMoved", 980, 410, 0)
+    } else await key(" ")
     await verify("fixed", 3)
     await key("ArrowRight")
     await verify("tide", 7)
@@ -1366,7 +1389,8 @@ async function landscape() {
     await verify("on", 7)
     await click(1276, 129)
     await verify("reset", 1)
-    await key(" ")
+    if (delivery) await click(72, 132)
+    else await key(" ")
     await size(390, 1110)
     await verify("mobile", 3)
     await click(195, 600)

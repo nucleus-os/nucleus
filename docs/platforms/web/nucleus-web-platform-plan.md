@@ -137,8 +137,8 @@ retained NucleusUI controls, scene input, text layout, publication and
 frame preparation in Chrome. It used an experimental single-threaded
 host with a synchronous frame entry. The [landscape trial](browser-graphite-trial.md#landscape-in-nucleusui)
 also ran one view tree on native Linux raster and browser Graphite.
-Qualify custom effect recording and adjustable glass independently of
-the trial's private renderer extensions in the drawing trials.
+The [external application](web-platform-qualification.md#external-landscape-comparison)
+now exercises public shader and backdrop APIs on the same trace.
 
 The GPU-disabled recording host passed with full Swift. The same
 application entry ran on Linux and in Chromium. JavaScriptEventLoop

@@ -13,8 +13,6 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.9.0"
-REVISION = "6ab7b27407103ac541c85ce13355ea4b7be08c80"
 ORIGIN = "https://github.com/nucleus-os/nucleus-sdk"
 BUNDLER = {
     "URL": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz",
@@ -27,7 +25,8 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def package(work):
+def package(work, pin):
+    version = pin["version"]
     # Evaluate only the root manifest. Resolve the destination product from
     # this distribution before SwiftPM can select native targets on Linux.
     manifest = json.loads(subprocess.check_output([
@@ -43,15 +42,15 @@ def package(work):
     if lock.exists():
         pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "nucleus-sdk"]
         require(len(pins) == 1 and pins[0]["location"] == ORIGIN and
-                pins[0]["state"] == {"version": VERSION, "revision": REVISION},
-                f"Expected nucleus-sdk {VERSION} in {lock}")
+                pins[0]["kind"] == "remoteSourceControl" and pins[0]["state"] == pin,
+                f"Expected nucleus-sdk {version} in {lock}")
     if "range" in requirement:
         bounds, = requirement["range"]
         require(lock.exists() and
-                tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, VERSION.split(".")))
-                < tuple(map(int, bounds["upperBound"].split("."))), f"Pin nucleus-sdk {VERSION}")
+                tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, version.split(".")))
+                < tuple(map(int, bounds["upperBound"].split("."))), f"Pin nucleus-sdk {version}")
     else:
-        require(requirement == {"exact": [VERSION]}, f"Expected exact nucleus-sdk {VERSION}")
+        require(requirement == {"exact": [version]}, f"Expected exact nucleus-sdk {version}")
     targets = [t for t in manifest["targets"] if t["type"] == "executable"]
     require(len(targets) == 1, "Expected a single executable target")
     target = targets[0]
@@ -113,8 +112,8 @@ def verify(path, spec):
 
 
 def build(work, options):
-    name, files, resources = package(work)
     spec = json.loads((ROOT / "build.json").read_text())
+    name, files, resources = package(work, spec["Nucleus"])
     compiler = Path(spec["Compiler"]).parts[2]
     prefix = compiler + "/usr/"
     tools = (("Swift", spec["Swift"]), ("Emscripten", spec["Emscripten"]), ("esbuild", BUNDLER))

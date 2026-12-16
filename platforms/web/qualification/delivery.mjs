@@ -47,7 +47,7 @@ export async function serve() {
     return () => server.close()
 }
 
-export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
+export async function exercise({ send, size, shot, wayland, pageURL, edit, replay }) {
     async function evaluate(expression) {
         const { result } = await send("Runtime.evaluate", { expression, returnByValue: true })
         return result.value
@@ -102,6 +102,10 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
     }
     await open()
     const first = await shot("studio")
+    if (replay) {
+        if (initial.title !== "Landscape") throw Error("Select Landscape for the effects replay")
+        return replay()
+    }
     if (edit) {
         if (initial.title !== "FieldNotes") throw Error("Select Field Notes for the editing replay")
         return edit()

@@ -604,8 +604,9 @@ its pinned digest. Acquisition precedes offline compilation.
 
 The grouped build and `web-products` run `TestBrowserApplicationReuse`.
 Resolve the SDK closure alongside the controls and reject any source
-under `platforms/web/trial/` in an SDK task. Change the Landscape fixture’s
-Terrain.swift and require only its link and site to change. Change the
+under `platforms/web/trial/` in an SDK task. Change the Web client's
+Package.resolved and require only the SDK to change. Change the effects
+probe's Terrain.swift and require only its link and site to change. Change the
 application scene or image decoder and require only Field Notes, its
 site and the SDK to change. Change Pelagia and require only its own
 link and site keys to change. Change the survey and require only the
@@ -706,8 +707,8 @@ The [Swift executor](../../../platforms/web/Sources/WebRendering/RetainedPaint.s
 runs the scene, evaluates animations and walks one retained snapshot.
 Replay opaque paint quads with their unclipped destinations and clips.
 Skip transparent quads. Reject partial layer opacity and unsupported
-operations. The landscape fixture supplies its material and effect
-handlers. Field Notes supplies its bounded PNG decoder. These sources
+operations. The shared executor resolves retained shader sources and
+executes clear Gaussian backdrops. Field Notes supplies its bounded PNG decoder. These sources
 compile alongside the rasterizer without adding an SDK module.
 
 The [application entry](../../../platforms/web/Sources/WebRendering/WebFrame.cpp)
@@ -1022,7 +1023,24 @@ NUCLEUS_WEB_NATIVE=1 collider --go-tool test -count=1 -v -timeout 20m ./internal
 The [test](../../../collider/internal/webapp/distribution_test.go)
 stages just the manifest, optional lock, Swift sources and optional Web
 bindings in a temporary consumer. The [counter](../../../integration-tests/web-client/Package.swift)
-pins 0.9.0 and imports only Nucleus. The Swift compiler and linker see
+imports only Nucleus. Its [SwiftPM lockfile](../../../integration-tests/web-client/Package.resolved)
+selects the native SDK pin. Collider exports that version and commit
+under `Nucleus` in build.json. An exact requirement can omit the lock.
+With a range, require a matching lock and check both bounds. A public
+version identifies the dependency used for qualification. A local Web
+build may include newer APIs until the next paired publication.
+
+To advance the pin after native publication, set `NUCLEUS_WEB_RESOLVE`
+to the published version and run
+`collider --go-tool test -count=1 ./internal/webapp -run '^TestResolveBrowserSDK$'`
+from collider/. This updates the counter's lockfile through SwiftPM.
+Set `NUCLEUS_WEB_CLIENT` to update another application instead. Inspect
+the resolved commit and unset both variables. Rebuild the distribution.
+Run `TestWebDependencyMismatch` with the extracted package and require
+both conflicting versions and conflicting revisions to fail. Rebuild
+the native counter with automatic resolution disabled.
+
+The Swift compiler and linker see
 read-only SDK mounts and client files without a checkout or network.
 To repeat offline, set `NUCLEUS_WEB_CACHE` to a populated archive cache.
 For another application set `NUCLEUS_WEB_CLIENT` to the absolute package
@@ -1060,6 +1078,29 @@ Keep the [consumer instructions](../../../platforms/web/Package/README.md)
 with the archive. Validate the MIME types, origin, CSP, integrity,
 cache policy and license directory on the final host.
 
+### External Landscape comparison
+
+Build the [Linux and browser controls](browser-graphite-trial.md#replay-on-linux)
+and the [public sample](https://github.com/nucleus-os/samples/tree/main/landscape)
+through the external consumer procedure. Set `NUCLEUS_WEB_SITE` to the
+built site. From collider/ run
+`WEB_TRIAL=probe-landscape-sdk collider --go-tool test -v -count=1 -timeout 5m ./internal/webtrial -run '^TestBrowser$'`.
+This opt-in replay regenerates Linux and original WebGPU reference frames,
+then opens the deployed application and sends real input. Pause with
+the button after Reset because Space activates the focused control.
+Freeze frame time after confirming motion. Verify semantic state and
+measure pixels after scene changes, slider and lens drags, hide, reset
+and compact layout. Use `probe-sdk` separately for device recovery and
+delivery failures. Nucleus CI needs no samples checkout.
+
+On 2026-12-16 the RTX 4090 Chromium replay passed all 18 states.
+Mean absolute RGB error on the 0–255 scale was 0.577–0.706 for desktop
+content and 1.376–1.532 for compact content against the original
+(limit 2). The four terrain regions against native raster measured
+0.077–0.296 (limit 1). The standalone effects probe also passed all
+18 terrain checks and four native content checks. The public app's
+native window, keyboard and assistive behavior remain separate checks.
+
 ### Web 0.9.0 preview 2
 
 The [experimental archive](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.2)
@@ -1086,8 +1127,8 @@ separate evidence.
 To check the same application sources before native SDK publication,
 export the platform's `sdk.slice.linux` or `sdk.slice.macos` package
 output to a tar. Use a clean consumer with a dependency range accepting
-the local 0.9999 patch and no lockfile. For Landscape the only manifest
-change for this check was replacing `exact:` with `from:`. Set
+the local 0.9999 patch. The test resolves the unchanged manifest against
+the mirror after removing the public lockfile only in its temporary copy. Set
 `NUCLEUS_NATIVE_SLICE` to the absolute tar path and `NUCLEUS_NATIVE_CLIENT`
 to the absolute package directory. From collider/ run
 `collider --go-tool test -count=1 -timeout 20m ./internal/fixture -run '^TestStagedClient$'`.

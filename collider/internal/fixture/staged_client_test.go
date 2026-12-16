@@ -25,6 +25,11 @@ func TestStagedClient(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(client)); err != nil {
 		t.Fatal(err)
 	}
+	// The local mirror contains only the staged tag. Resolve the original
+	// manifest against it without changing the consumer's published lock.
+	if err := os.Remove(filepath.Join(dir, "Package.resolved")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	swift := func(op string, args ...string) {
 		t.Helper()
 		opts := []string{op, "--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}

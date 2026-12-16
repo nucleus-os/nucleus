@@ -13,13 +13,7 @@ import NucleusApp
 import WebHost
 #endif
 #if LANDSCAPE
-private typealias StudioView = Landscape
-@MainActor private var counters = ["0 fps", "0.0 ms", "0.0 ms", "0 MB"]
-@MainActor @c(reportUI)
-public func reportUI(_ fps: Double, _ cpu: Double, _ wait: Double, _ cache: Double) {
-    func ms(_ value: Double) -> String { "\(Int(value)).\(Int(value*10)%10) ms" }
-    counters = ["\(Int(fps.rounded())) fps", ms(cpu), ms(wait), "\(Int(cache)) MB"]
-}
+private typealias StudioView = EffectsProbe
 #endif
 
 @MainActor
@@ -51,16 +45,8 @@ private final class TrialScene {
         let ui = UIContext(
             services: services, resourceHostHandle: resources.identity.rawValue,
             runtimeHost: bundle.layersHost)
-        #if os(Linux)
-        let backend = "Skia CPU", names = ["Frame rate", "CPU render", "CPU present", "Surface"]
-        #else
-        let backend = "WebGPU", names = ["Frame rate", "CPU submit", "Queue wait", "GPU cache"]
-        #endif
         (window, studio) = ui.construct {
-            (
-                Window(title: "Rendering lab", frame: frame),
-                Landscape(effect: terrainSource, backend: backend, counters: names)
-            )
+            (Window(title: "Effects probe", frame: frame), EffectsProbe(effect: terrainSource))
         }
         window.setContentView(studio)
         scene = WindowScene(windows: [window], uiContext: ui, visualContext: visual)
@@ -121,9 +107,6 @@ private final class TrialScene {
         _ canvas: nucleus.skia.Canvas, frame: Rect, time: UInt64
     ) throws -> Int32 {
         if window.frame != frame { window.setFrame(frame) }
-        #if LANDSCAPE
-        studio.report(counters)
-        #endif
         let result = try unsafe painter.render(
             scene: scene, store: store, frame: frame, time: time, onto: canvas,
             prepareImages: {},
