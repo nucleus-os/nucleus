@@ -206,10 +206,15 @@ version and isolated build, cache, security and configuration directories.
 Check that macOS downloads XCFrameworks without compiling Nucleus
 sources. Linux builds from source with its native artifact bundle.
 
-For each macOS release, link the GPU and Foundation executables against
-the preceding binary tag. Save only those executables, remove the old
+For each macOS release, build only the GPU and Foundation executable
+products against the preceding binary tag. Build the full consumer
+package against the new SDK so new application APIs need no historical
+counterpart. Save only the two baseline executables, remove the old
 build, then run them beside the new frameworks without rebuilding them.
 The first binary tag uses two independent resolutions of the same release.
+Xcode 27.3 passed the 0.18.0 to 0.19.0 executable swap after narrowing
+the baseline build. Compiling the entire current UI client against
+0.18.0 had required the newer `BackdropView` before the swap could run.
 Compare framework checksums before attributing a pass to binary changes.
 Before offering shared deployment, additionally check the exact minimum,
 an older runtime and a different ABI family. Require rejection of incompatible

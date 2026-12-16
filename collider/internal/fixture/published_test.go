@@ -35,7 +35,7 @@ func TestPublishedSDK(t *testing.T) {
 		// The subtest removes its entire build, including the original
 		// frameworks. Only the two linked executables survive.
 		if !t.Run("baseline", func(t *testing.T) {
-			bin := buildPublishedClient(t, source, previous)
+			bin := buildPublishedClient(t, source, previous, probes...)
 			for _, probe := range probes {
 				if err := os.Rename(filepath.Join(bin, probe), filepath.Join(saved, probe)); err != nil {
 					t.Fatal(err)
@@ -70,7 +70,7 @@ func TestPublishedSDK(t *testing.T) {
 	}
 }
 
-func buildPublishedClient(t *testing.T, source, version string) string {
+func buildPublishedClient(t *testing.T, source, version string, products ...string) string {
 	t.Helper()
 	state := t.TempDir()
 	dir := filepath.Join(state, "consumer")
@@ -96,7 +96,14 @@ func buildPublishedClient(t *testing.T, source, version string) string {
 	swift("package", "resolve")
 	swift("package", "resolve", "nucleus-sdk", "--version", version)
 	checkSDKVersion(t, dir, version)
-	swift("build", "--disable-automatic-resolution")
+	// Only the two executable probes must compile with the preceding SDK.
+	// The current client also exercises APIs introduced in this release.
+	if len(products) == 0 {
+		swift("build", "--disable-automatic-resolution")
+	}
+	for _, product := range products {
+		swift("build", "--disable-automatic-resolution", "--product", product)
+	}
 	out, err := command("build", "--show-bin-path", "--disable-automatic-resolution").Output()
 	if err != nil {
 		t.Fatal(err)
