@@ -58,7 +58,7 @@ func (m Modules) Path(name string) string {
 
 func (m Modules) Sources(root, name string) ([]string, error) {
 	module := m.Graph.Module(name)
-	if module.Kind != framework.Library || len(module.Sources)+len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx {
+	if module.Kind != framework.Library || len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx {
 		return nil, fmt.Errorf("review trial compilation of %s after declaration change", name)
 	}
 	files, err := filepath.Glob(filepath.Join(root, module.Path, "*.swift"))

@@ -45,8 +45,6 @@ type Module struct {
 	Kind   Kind
 	// Path is the module's directory, relative to the checkout.
 	Path string
-	// Sources narrow the module to these subdirectories of Path.
-	Sources []string
 	// Exclude removes these paths, relative to Path, from its sources, on
 	// every platform or on a setting's Platforms.
 	Exclude []Setting

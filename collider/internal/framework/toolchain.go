@@ -127,46 +127,34 @@ func libraryName(name string, platform Platform) string {
 	return "lib" + name + ".so"
 }
 
-// sourceFiles lists the files under the module's sources with one of
+// sourceFiles lists the files under the module's directory with one of
 // extensions, sorted, leaving out its exclusions.
 func (c compilation) sourceFiles(root string, extensions ...string) ([]string, error) {
-	roots := []string{root}
-	if len(c.Sources) > 0 {
-		roots = nil
-		for _, source := range c.Sources {
-			roots = append(roots, filepath.Join(root, source))
-		}
-	}
 	excluded := map[string]bool{}
 	for _, exclusion := range c.Exclude {
 		excluded[filepath.Join(root, exclusion)] = true
 	}
 	var files []string
-	for _, start := range roots {
-		err := filepath.WalkDir(start, func(path string, entry os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if excluded[path] {
-				if entry.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !entry.IsDir() {
-				for _, extension := range extensions {
-					if filepath.Ext(path) == extension {
-						files = append(files, path)
-					}
-				}
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if excluded[path] {
+			if entry.IsDir() {
+				return filepath.SkipDir
 			}
 			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
-	}
-	return files, nil
+		if !entry.IsDir() {
+			for _, extension := range extensions {
+				if filepath.Ext(path) == extension {
+					files = append(files, path)
+				}
+			}
+		}
+		return nil
+	})
+	return files, err
 }
 
 // importsTesting reports whether any of files imports Swift Testing, which

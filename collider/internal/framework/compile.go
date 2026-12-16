@@ -37,9 +37,8 @@ type compilation struct {
 	Kind    Kind   `json:"kind"`
 	Package string `json:"package,omitempty"`
 	// Path is the module's directory in the checkout or its package's tree;
-	// Sources narrow it and Exclude removes paths from it.
+	// Exclude removes paths from it.
 	Path    string   `json:"path"`
-	Sources []string `json:"sources,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
 	// The module's own Swift settings.
 	Upcoming     []string `json:"upcoming,omitempty"`
@@ -72,7 +71,7 @@ func (build Build) compilation(module Module) compilation {
 	platform := build.Platform()
 	c := compilation{
 		variant: build.variant(), Module: module.Name, Kind: module.Kind, Package: module.Package,
-		Path: module.Path, Sources: module.Sources, Exclude: settings(module.Exclude, platform),
+		Path: module.Path, Exclude: settings(module.Exclude, platform),
 		Upcoming: module.Upcoming, Experimental: module.Experimental, Cxx: module.Cxx,
 		SwiftDefines: settings(module.SwiftDefines, platform), Flags: module.Flags,
 		Public: module.Public, Client: module.Client,

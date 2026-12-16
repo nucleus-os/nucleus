@@ -44,7 +44,8 @@ implementation and qualification records.
   desktop UI. `desktop/session/` owns the session contracts, supervisor
   and packaging. `desktop/config/`, `desktop/ipc/` and `desktop/control/`
   carry configuration, transport and control contracts and services.
-  `platforms/linux/` includes system adapters and dmabuf image import.
+  `platforms/linux/system/` holds the Linux system adapters, beside the
+  accessibility, GPU performance and dmabuf import adapters.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold

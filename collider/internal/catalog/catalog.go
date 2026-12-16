@@ -59,6 +59,9 @@ var Generators = []generated.Generator{
 // Graph is the graph of the checkout's declarations. They are constants,
 // so an error in them is a programming error the catalog's tests catch.
 func Graph() framework.Graph {
+	if err := modules.Place(modules.Owners); err != nil {
+		panic(err)
+	}
 	graph, err := framework.NewGraph(modules.Declared())
 	if err != nil {
 		panic(err)

@@ -289,6 +289,29 @@ product ships it. A module's directory and spelling grant no access and
 determine no target support. No task reads either declaration: an
 ownership edit changes no key.
 
+Each [owner](../../collider/internal/modules/nucleus.go) names a
+directory and declares the modules it holds. Catalog construction checks
+[placement](../../collider/internal/modules/layout.go) from the
+declarations. A module lives under the most specific owner that declares
+it, beneath any subgroups, in a category and a directory of its own
+name. `Sources` holds everything but test suites and `Tests` holds the
+suites. `Tests/Support` holds the libraries tests share. `Tests/Fixtures`
+and `SanitizerHarnesses` hold validation programs. `Benchmarks` holds
+benchmarks and their support. No module's directory contains another's
+unless it excludes that directory on every target. The bindings and
+`integration-tests/` keep the arrangement their generators and outside
+consumers require, so only the owner's root places their modules. A
+directory places a module and grants no dependency access.
+
+Collider's tests compare the declarations with the files a build reads,
+those Git tracks and those it does not ignore. Each module's directory,
+exclusions, resources and pinned checkout exist. A system library has a
+`module.modulemap` at its root and a C library has public headers. Every
+Swift or C-family source, header and module map under a category
+directory belongs to a declared module or to an external package root,
+the directory of a `Package.swift`. Each generator's committed roots
+hold files. No two paths differ only by case.
+
 The [domain rules](../../collider/internal/modules/policy.go) apply to
 each consumer, including link-only edges and runtime helpers. Portable
 values and controls cannot select a graphics backend. A binding cannot

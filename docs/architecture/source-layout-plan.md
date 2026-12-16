@@ -5,8 +5,11 @@ made dependency policy independent of location, Phase 3 removed the
 remnants and gathered the third-party checkouts, Phase 4 gathered the
 SDK assembly and the toolchain inputs and Phase 5 gathered the portable
 frameworks. Phase 6 moved the backends out of `core/` and grouped the
-declarations by owner and Phase 7 gathered the desktop. Phase 8 is next
-in the [execution order](../README.md#source-ownership-and-repository-layout).
+declarations by owner and Phase 7 gathered the desktop. Phase 8 moved
+the Linux system adapters and the Android sources and finished the
+layout check. Its closing step remains in the
+[execution order](../README.md#source-ownership-and-repository-layout):
+transfer the durable rules to their owners and retire this plan.
 
 ## Invariant
 
@@ -741,6 +744,61 @@ versus messages. Retire the old compositor, shell, session, config and
 IPC roots.
 
 ## Phase 8 — Normalize platform owners and close the migration
+
+Complete but for retiring this plan. The 18 module roots below live at
+their destinations. `platforms/linux/system/` holds the system adapters
+with their tests and sanitizer harness, and the Android sources follow
+the category rule under `platforms/android/Sources/`.
+
+Each [owner](../../collider/internal/modules/nucleus.go) names its
+directory beside the modules it declares.
+[Catalog construction](../../collider/internal/modules/layout.go)
+rejects a module outside its owner, inside a more specific owner,
+outside a category, in a category that holds another kind, in a
+directory of another name, or reading another module's directory without
+excluding it on every target. Collider's tests compare the declarations
+with the files a build reads: sources, exclusions, resources, module
+maps, public headers and the pinned checkout exist, every source under
+a category belongs to a module or an external package root, generated
+roots hold files and no two paths differ only by case. Fixtures exercise
+each diagnostic. The bindings and `integration-tests/` keep their own
+arrangement, so only their owner's root places their modules:
+`VulkanProbeC` and `WaylandWireOracleC` sit directly under `Tests/`.
+
+`RenderServerTestSupport` was the last module to select a subdirectory
+of its root. The unused selection is gone from the declaration, the
+compile description, the SDK manifest and the browser's source rule.
+It lived in the framework recipe package, so 1,586 of 1,643 release keys
+changed once and every output it reached was reproduced.
+
+The declarations differ from Phase 7 in the 18 paths alone. Against
+Phase 1 every other difference is a domain, target or checkout
+declaration from Phases 2 and 3, the support library's root and the
+graph's own order. Both role selections hold the same tasks and lanes
+as the baseline. On Linux all 107 lanes passed with 96 rerun, and 2,443
+output slots match Phase 7. The moved modules' objects and binary
+modules record their new paths. Both prefixes hold the same 151 and 166
+entries, and their 17 and 16 changed binaries differ in debug sections,
+build identifier and dynamic strings alone. The Linux SDK archive and
+surface, the Android bindings, host and archive are byte-identical. All
+29 generated native methods resolve to exports of the packaged library,
+which loads beside itself and records no checkout path. The repeated
+plan reuses every Linux task. On macOS all 20 lanes passed and every
+compile output matches the last local build. Its 39 shipping libraries
+differ in the identifier the linker derives from object extraction
+times, because the shipping links omit the reproducible linker policy
+the other Mac links carry.
+
+Collider's build server reports 218 targets, each at an existing
+directory, and the moved modules' sources and compiler arguments at the
+new paths. A restarted SourceKit-LSP resolves a definition and its
+references across modules from them. Independence rows hold an Android
+host edit off the bindings and a Linux reactor edit off Android, the Mac
+and the D-Bus tests. No tracked file names any of the 191 retired
+paths. Device qualification stays with the
+[Android plan](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
+The visible Wayland browser acceptance and the seat cases were not
+repeated after the moves.
 
 | Current owner | Destination | Modules |
 | --- | --- | --- |

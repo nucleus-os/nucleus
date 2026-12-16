@@ -1,12 +1,34 @@
 package modules
 
-import "slices"
+import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
-// Nucleus groups the first-party declarations by the directory that owns
-// each module. NewGraph orders modules by the graph alone, so neither the
-// order of these groups nor a module's place in one reaches any task.
-var Nucleus = slices.Concat(
-	foundationModules, frameworkModules, gpuModules, bindingsModules, waylandModules,
-	backendModules, linuxModules, windowModules, macosModules, androidModules,
-	sdkModules, desktopModules, compositorModules, shellModules, integrationModules,
-)
+// Owners groups the first-party declarations by the directory that owns
+// each module. An owner nested in another holds what lies under its own
+// root. NewGraph orders modules by the graph alone, so neither the order
+// of the owners nor a module's place in one reaches any task.
+var Owners = []Owner{
+	{Root: "frameworks/foundation", Modules: foundationModules},
+	{Root: "frameworks", Modules: frameworkModules},
+	{Root: "frameworks/gpu", Modules: gpuModules},
+	{Root: "bindings", OwnLayout: true, Modules: bindingsModules},
+	{Root: "bindings/wayland", OwnLayout: true, Modules: waylandModules},
+	{Root: "backends", Modules: backendModules},
+	{Root: "platforms/linux", Modules: linuxModules},
+	{Root: "platforms/linux/window-client", Modules: windowModules},
+	{Root: "platforms/macos", Modules: macosModules},
+	{Root: "platforms/android", Modules: androidModules},
+	{Root: "sdk", Modules: sdkModules},
+	{Root: "desktop", Modules: desktopModules},
+	{Root: "desktop/compositor", Modules: compositorModules},
+	{Root: "desktop/shell", Modules: shellModules},
+	{Root: "integration-tests", OwnLayout: true, Modules: integrationModules},
+}
+
+// Nucleus is every first-party module.
+var Nucleus = func() []Module {
+	var modules []Module
+	for _, owner := range Owners {
+		modules = append(modules, owner.Modules...)
+	}
+	return modules
+}()

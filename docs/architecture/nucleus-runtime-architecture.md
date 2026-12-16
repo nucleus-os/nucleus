@@ -173,7 +173,7 @@ The shell selects the window client independently. Use
 to inspect direct imports, runtime helpers and the integration points
 that still cross domain boundaries. Use this ownership map for changes to those boundaries.
 
-| Current sources | Responsibility |
+| Sources | Responsibility |
 | --- | --- |
 | `frameworks/foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
 | `frameworks/` | Graphics, animation, composition and layers, input events, windowing, presentation, the render model and its contracts, UI and the app model |
@@ -181,8 +181,10 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `backends/vulkan/`, `backends/metal/` | Device submission for each graphics API |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
 | `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
+| `platforms/linux/system/` | Linux primitives, reactor, D-Bus, process and DRM adapters |
+| `platforms/linux/desktop/`, `platforms/linux/presentation/` | Accessibility and environment projection for applications, and dmabuf image import |
+| `platforms/linux/gpu-performance/` | GPU performance service and its native adapter |
 | `desktop/compositor/`, `desktop/shell/` | Wayland/DRM compositor and out-of-process desktop UI |
-| `platforms/linux/` | Linux primitives, reactor, system services, dmabuf image import and accessibility |
 | `desktop/session/` | Session protocol, supervisor, command and host packaging |
 | `desktop/ipc/`, `desktop/control/`, `desktop/config/` | Transport, control protocol, configuration and their services |
 | `desktop/shared/` | Theme file work the compositor and shell both use |
@@ -320,7 +322,7 @@ from any state it can reach, including a failed bring-up and a thrown error.
 For independent handles, [OwnedHandle](../../frameworks/foundation/Sources/ResourceOwnership/OwnedHandle.swift)
 holds the closing obligation. A consuming transfer hands the raw handle
 and obligation to the recipient. Explicit disposal or destruction runs
-the adapter's release operation once. The [Linux adapter](../../platforms/linux/Sources/LinuxPrimitives/LinuxRuntimePrimitives.swift)
+the adapter's release operation once. The [Linux adapter](../../platforms/linux/system/Sources/LinuxPrimitives/LinuxRuntimePrimitives.swift)
 validates descriptors before adoption, scopes each syscall borrow and
 owns duplication and close. A failed duplication creates no owner.
 

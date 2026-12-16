@@ -91,9 +91,6 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if len(excludes) > 0 {
 		args = append(args, "exclude: ["+QuotedList(excludes)+"]")
 	}
-	if len(module.Sources) > 0 {
-		args = append(args, "sources: ["+QuotedList(module.Sources)+"]")
-	}
 	if module.PublicHeaders != "" {
 		args = append(args, "publicHeadersPath: "+strconv.Quote(module.PublicHeaders))
 	}
