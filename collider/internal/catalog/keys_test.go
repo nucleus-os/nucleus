@@ -86,6 +86,35 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	}
 }
 
+func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
+	selected := func(tasks []task.Task) []string {
+		var names []string
+		for _, candidate := range tasks {
+			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") {
+				names = append(names, candidate.Name)
+			}
+		}
+		return names
+	}
+	for _, tasks := range [][]task.Task{
+		Tasks(framework.Release),
+		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
+		Local(framework.Debug, []string{"benchmark.layout." + role.Linux}),
+	} {
+		if got := selected(tasks); len(got) != 0 {
+			t.Errorf("unrequested layout toolchains: %v", got)
+		}
+	}
+	for _, owner := range []string{role.Linux, role.MacOS} {
+		target := "benchmark.layout." + owner
+		got := selected(Local(framework.Release, []string{target}))
+		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner, target}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s selected %v, want %v", target, got, want)
+		}
+	}
+}
+
 func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
 	hosted := Tasks(framework.Release)
 	local := Local(framework.Release, []string{"*", "dispatch.*", windispatch.Games})

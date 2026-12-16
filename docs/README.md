@@ -43,6 +43,7 @@ pending work.
 - [CI architecture](collider/ci-architecture.md)
 - [NucleusUI API contract](frameworks/ui/nucleus-ui-api-contract.md)
 - [NucleusUI graphics contract](frameworks/ui/nucleus-ui-graphics-contract.md)
+- [Native layout qualification](frameworks/ui/native-layout-qualification.md)
 - [Application framework architecture](frameworks/application-framework-architecture.md)
 - [Native framework architecture](frameworks/native-framework-architecture.md)
 - [Swift SDK distribution](distribution/swift-sdk-distribution.md)
@@ -344,7 +345,8 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. [Benchmark the Swift engine](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
+   through 4. Establish the [cost of layout](frameworks/ui/native-layout-qualification.md)
+   before writing the solver. [Benchmark the Swift engine](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
    against Taffy, Starlight and Yoga before migrating NucleusUI and the
    shell. Ship only the Swift engine. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

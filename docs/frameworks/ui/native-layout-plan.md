@@ -1,9 +1,10 @@
 # Native Swift layout plan
 
-Status: active. Start in the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
-Phases 1 through 4 land in [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
-after the upstream revision is selected. Phase 5 lands in platform Phase 2
-and Phase 6 in platform Phase 3.
+Status: active. Phase 1 has [initial measurements](native-layout-qualification.md#initial-measurements)
+on Linux and macOS at the NitroUI review revision. Complete Phases 1
+through 4 with the selected pin in [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
+of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
+Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
 
 ## Invariant
 
@@ -24,8 +25,10 @@ No independent parent links, child lists or shadow tree survive a pass.
 
 ## Phase 1 — Establish expected behavior and cost
 
-Use the revision selected in [upstream compatibility Phase 1](../nitro-ui/nitro-ui-upstream-compatibility-plan.md).
-The upstream links below identify the review baseline. Capture inputs
+Run the [layout controls](native-layout-qualification.md#run-the-controls)
+before writing the Swift solver. Confirm the provider revisions against
+[upstream compatibility Phase 1](../nitro-ui/nitro-ui-upstream-compatibility-plan.md)
+and repeat the measurements if the selection changes. Capture inputs
 and results on macOS and Linux. Describe constraints, style, intrinsic
 metrics and ordered edits once per fixture. Record intermediate results
 so a failure identifies the first operation that diverged.
@@ -43,6 +46,13 @@ and resolve the behavior before implementing it. Record deliberate host
 differences in the upstream comparison with a reason and a test.
 
 ### Comparative layout benchmarks
+
+Start with the two [fixed-size fixtures](native-layout-qualification.md#workloads-and-timing).
+Extend the same traces and independent geometry checks to the cases below.
+Keep the current `FlexView` results for the application comparison. Use
+the [unrounded Taffy measurements](native-layout-qualification.md#initial-measurements)
+to guide the first solver implementation. Freeze the matched baselines
+and budgets before Phase 2.
 
 Build release executables through Collider on macOS and Linux. Pin
 [Taffy](https://github.com/DioxusLabs/taffy) and use the Lynx Starlight

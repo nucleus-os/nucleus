@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
+	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -79,15 +80,18 @@ func Graph() framework.Graph {
 // locally.
 func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test) }
 
-// Local includes cross-build experiments only by exact name. Wildcards
+// Local includes experiments only by exact name. Wildcards
 // and hosted plans must not require their additional toolchains.
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
+	local := windispatch.Tasks()
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
+		for _, owner := range []string{role.Linux, role.MacOS} {
+			local = append(local, layoutbench.Tasks(framework.Build{Graph: graph, Role: owner, Configuration: test})...)
+		}
 	}
-	local := windispatch.Tasks()
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
 		local = append(local, websdk.Task(websdk.Name), websdk.Task(websdk.Threaded), webport.Task(), webruntime.Task(),

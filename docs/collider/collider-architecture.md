@@ -740,6 +740,12 @@ tests run again, and none of their sources recompile. A lane's key reads
 its programs and every library they load, so a changed library reaches its
 tests whether or not a program's bytes changed.
 
+The [layout comparison](../frameworks/ui/native-layout-qualification.md)
+uses a local release task selected by exact name. It reads the Swift
+validation executable and its runtime libraries alongside three standalone
+reference executables. Only the local tasks require Cargo, Rust and the
+provider builds. A new observation changes the measurement key alone.
+
 The catalog assembles test suites, benchmarks and sanitizer workloads
 as lanes. The execution recipe in `internal/testlane` imports the build
 model in `internal/framework`. Compiler and linker recipes never import
