@@ -470,6 +470,9 @@ func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
 	selected := map[string]bool{"producer": true, "consumer": true, "measure": true}
 	p := testPlanner(t, root, baseline, role.Linux, Options{Reproduce: true})
 	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		// Independent tasks resolve at once.
+		p.mu.Lock()
+		defer p.mu.Unlock()
 		for name, content := range published {
 			if result := p.results[name]; result != nil && result.Key == key {
 				return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
