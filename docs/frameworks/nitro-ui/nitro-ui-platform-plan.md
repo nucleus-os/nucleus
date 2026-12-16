@@ -37,9 +37,9 @@ hierarchy exists.
   and a gesture recognizer calls its JavaScript callback synchronously. An
   application's main runtime is one Hermes runtime whose event loop is the
   main actor's.
-- **One native hierarchy per connected root.** NucleusUI owns each
-  participating view and its Starlight node. A hybrid host instance
-  borrows the node. An embedded Swift or React subtree joins the same
+- **One native hierarchy per connected root.** Each NucleusUI view owns
+  its layout state. A hybrid host instance borrows a checked identity
+  for that view. An embedded Swift or React subtree joins the same
   layout. Detached portals and separately hosted surfaces can solve
   independently. Match upstream frames under equivalent constraints.
 - **Bindings.** Nitro binds hybrid objects, services and native views.
@@ -94,22 +94,13 @@ hierarchy exists.
   (Phase 5 of the
   [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
-- **Starlight is NucleusUI's layout.** Two layout engines in one window would
-  lay out the same flex style two ways. Starlight is NitroUI's default
-  provider, measured faster than Yoga on incremental updates, and carries
-  grid, linear, and relative algorithms beside flexbox. NucleusUI reaches it
-  through NitroUI's C provider contract rather than Starlight's C++ classes,
-  exactly as NitroUI does. The provider owns the behavior that keeps frames
-  equal to NitroUI's: Starlight's quirks configuration and default style,
-  frame delivery along dirty paths, scroll content fitting, intrinsic portal
-  roots, and solve skipping. Starlight's classes are Lynx renderer internals:
-  Swift imports `LayoutObject` as a copyable value although its tree links
-  are raw pointers, and as a reference type it can neither be constructed
-  nor passed where its `ContainerNode` base is expected, so binding them
-  would rebuild the provider as shims. Swift reaches the contract through a
-  `LayoutNode` that owns its node and exposes typed style properties. The
-  contract gains `display` and grid tracks, in the provider's C++ and
-  offered upstream, because NucleusUI's grids need them.
+- **NucleusUI owns layout.** The [Swift engine](../ui/native-layout-plan.md)
+  reads native child order directly and measures controls with their
+  native baselines. NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
+  at build time. On Nucleus the provider adapts the generated interface
+  to those same views. Compare shared behavior with NitroUI's default
+  Starlight provider in a separate validation executable. Ship only the
+  Swift engine.
 - **Input waits for the main actor.** AppKit delivers events only on the main
   thread, so on every host input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
@@ -120,43 +111,19 @@ hierarchy exists.
   Compiler and Fast Refresh, runs on Bun. Worklets' Babel plugin runs as a
   Rolldown plugin through NitroUI's bundler plugin list.
 
-## Phase 1 — Lay out NucleusUI with Starlight
+## Phase 1 — Lay out NucleusUI in Swift
 
-- **Build.** NitroUI's `nitro-ui-layout` and `nitro-ui-layout-starlight`
-  packages, Lynx Starlight at NitroUI's pin, build from source for macOS and
-  Linux, and Starlight reaches protected main as a prebuilt task, keyed and
-  published like [Skia's](../../collider/collider-architecture.md#skia-build-configurations).
-  A consumer fixture builds and runs against it on both roles, and
-  rebuilding it reproduces its digests.
-- **Nodes.** Each participating NucleusUI view owns one node. Apply
-  [native Phase 1](nitro-ui-native-integration-plan.md) to child mutations,
-  intrinsic invalidation and node destruction. Its style reaches the node
-  through the provider contract, including display, direction,
-  wrap, justification, alignment, gaps, grid tracks and placement, position
-  and insets, margins, padding, borders, sizes with their minimums and
-  maximums, aspect ratio, and overflow. `measure(_:)` becomes the node's
-  measure callback, so labels, images, and controls report their intrinsic
-  sizes.
-- **Passes.** A window's layout pass solves its root and applies frames along
-  dirty paths. A view that places its children itself keeps doing so: a
-  scroll view's content offset, a list's virtualized rows, and a custom
-  `layoutSubviews`.
-- **One model.** `FlexView`, `StackView`, `Spacer`, `FlexibleLayoutResolver`,
-  and `GridView`'s track layout are deleted. Any view is a flex or grid
-  container by its style, and every caller, the shell's included, moves to
-  styles. `StackView`'s arranged-subview removal and reflow transitions
-  become layout animations: a frame that a layout pass changes inside an
-  animation transaction animates from its previous value.
-- **Grid.** The provider contract gains `display` (flex, grid, or none) and
-  grid tracks and placement over Starlight's grid algorithm, offered to
-  NitroUI.
+Open with [upstream compatibility Phase 1](nitro-ui-upstream-compatibility-plan.md).
+Complete [native layout](../ui/native-layout-plan.md) Phases 1 through 4
+in order. Establish reference behavior, implement the portable solver
+and move NucleusUI, the shell and the SDK consumers to styled views.
+Run [native integration Phase 1](nitro-ui-native-integration-plan.md)
+as part of that migration.
 
-Gate: on macOS and Linux x86_64, NucleusUI's layout and view tests pass
-against Starlight's frames, and the shell's panels lay out as before;
-NitroUI's provider checks pass (a measured text node, a child insertion and
-removal, one leaf's change, an intrinsically sized portal, and frames and
-insets after a padding change); changing one leaf's width in a 5,461-view
-tree solves only its dirty path, timed in the render benchmarks.
+**Gate.** Pass the native layout and ownership checks on macOS and Linux,
+the shell panel comparisons on Linux and the portable Swift browser
+checks. The application and shell remain usable without a JavaScript
+runtime.
 
 ## Phase 2 — Run Nitro and the NitroUI runtime on Nucleus
 
@@ -170,9 +137,10 @@ tree solves only its dirty path, timed in the render benchmarks.
   SwiftPM accepts. `nitro-core` gains `@Nucleus`, taking `swift` or `c++`,
   and Nitrogen generates each spec's Nucleus interface: Swift protocols
   bridged as on Apple, compiled for macOS and Linux.
-- **Layout FFI.** Generate and validate the layout adapter under native
-  Phase 2. Keep provider pointers native. Test invalidation and runtime
-  isolation before the renderer uses the interface.
+- **Layout FFI.** Complete [native layout Phase 5](../ui/native-layout-plan.md)
+  with native integration Phase 2. Generate the checked adapter, compare
+  it with the reference provider and test runtime isolation before the
+  renderer uses the interface.
 - **Registries.** `HybridClassRegistry` stops being a static map filled at
   load time: generated registration returns its classes as a table, and
   installing Nitro takes the runtime's registry beside its dispatcher.
@@ -217,7 +185,9 @@ passed to a worker even if its creator retained the wrapper.
   speculative creation, reordering, hide, detach and stale callbacks.
 - **Windows.** Keep `registerApp` for ordinary scenes. Use disposable
   `renderRoot` registrations for native containers, including multiple
-  roots on one runtime. Run native Phase 3 before accepting the renderer.
+  roots on one runtime. Run native integration Phase 3, then complete
+  [native layout Phase 6](../ui/native-layout-plan.md) with upstream
+  compatibility Phase 2 before accepting the renderer.
 
 Gate: on macOS and Linux x86_64, NitroUI's renderer tests pass in a Nucleus
 application through `nitro-ui-harness`, which the fork extends to the

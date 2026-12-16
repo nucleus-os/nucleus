@@ -7,7 +7,7 @@ Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
 ## Invariant
 
 Swift and React compose the same native NucleusUI controls. Each participating
-view has one layout node. Each parent owns one ordered set of children.
+view owns its layout state. Each parent owns one ordered set of children.
 Each connected layout root has one authority for solving and applying
 frames. An application can use NucleusUI alone without linking Hermes,
 React or Nitro. Only the host adapter knows how React reached a view.
@@ -21,13 +21,13 @@ moved and destroyed entirely from Swift.
 
 ## Phase 1 — Establish native ownership
 
-Make the NucleusUI view own its provider node. Use the Starlight C
-provider directly from native code. One main-actor operation validates
-the parent, index, cycle freedom and root ownership before changing both
-native and provider child order. Reordering preserves identity. Reparent
-by transferring membership once. Detach ends membership and callbacks
-for that attachment. Destroy the node only when the owner releases it
-and every active native callback has returned.
+In [native layout Phase 4](../ui/native-layout-plan.md), give the Swift
+engine temporary access to the view's participating children. One
+main-actor operation validates the parent, index, cycle freedom and root
+ownership before changing native order. Reordering preserves identity.
+Reparent by transferring membership once and invalidating both parents.
+Detach ends membership and callbacks for that attachment. Keep the view
+and its layout state alive until every active native callback returns.
 
 Define explicit slots for foreign children. A React-managed list of
 siblings and a Swift-managed list can meet at a slot. Neither edits the
@@ -46,18 +46,19 @@ and shell working without a JavaScript runtime.
 
 Use Nitro for hybrid objects and services. Generate the layout foreign
 function interface with the pinned [nitro-ffigen configuration](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/package.json).
-Make its generator, headers, runtime bindings and provider a single
-compatible set. Exercise development and release generation. Keep the
-Swift-only provider free of JavaScript dependencies.
+Make its generator, headers, runtime bindings and host adapter a single
+compatible set. Exercise development and release generation in
+[native layout Phase 5](../ui/native-layout-plan.md). Keep the generated
+interface on the NitroUI side of the boundary.
 
 Upstream [resolves a numeric layout handle](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-renderer/src/getViewLayoutNode.ts).
 Expose an opaque identity with an exactly representable generation on
 Nucleus. Resolve it inside the native adapter against the live owner,
 runtime, attachment and actor before access. Never expose a dereferenceable
-address or allow JavaScript to free a view's node. Apply the checks to
-every generated entry point that accepts or returns a node. Keep raw
-provider references scoped to native operations. Invalidate identities
-before reuse and retire exhausted generations.
+address or give JavaScript ownership of layout state. Apply the checks to
+every generated entry point that accepts or returns a node. Scope native
+access to the operation. Invalidate identities before reuse and retire
+exhausted generations.
 
 Gate on accepted live operations and controlled rejection after detach,
 runtime replacement, wrong-owner access and attempted reuse. Exercise
@@ -70,7 +71,7 @@ generation preserves the same checks.
 A hybrid host instance retains the native view it presents and borrows
 its layout identity. Adapt the renderer's structural operations to invoke
 the Phase 1 mutation once. Remove the second provider mutation on this
-host. Keep style updates and measurement on the same node. Distinguish
+host. Keep style updates and measurement on the same view. Distinguish
 speculative instance creation from visible attachment. An abandoned
 render must leave no registration, captured input or presentation work.
 

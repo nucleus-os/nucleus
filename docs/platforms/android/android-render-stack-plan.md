@@ -24,9 +24,10 @@ qualifies application operations in Phase 5 after this baseline.
 
 ## Phase 1 — Complete NitroUI content
 
-Build Hermes, Nitro, Starlight, and Worklets for Android, run the
-[NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)'s views on the Android render
-engine, and drive each scene's frames from Choreographer through
+Build Hermes, Nitro and Worklets for Android. Run the
+[NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)'s views with
+[native Swift layout](../../frameworks/ui/native-layout-plan.md) on the Android
+render engine. Drive each scene's frames from Choreographer through
 `WindowScene.runFrame`, with the scene's frame requests arming the vsync
 callback and touch reaching the scene through `receiveInput`, as on the other
 hosts (the frame order of the

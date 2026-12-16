@@ -251,10 +251,9 @@ pixels through `WindowSurfaceTransform` and rounds the frame's absolute edges
 (not its size), so adjacent views still meet without gaps or overlaps. A
 view whose transform is not a translation, or whose frame or transform is
 animating, keeps its exact geometry. Layout, hit testing, and `frame` remain
-logical and unrounded: only the published geometry is aligned. When NitroUI's
-Starlight layout replaces NucleusUI's layout views (Phase 1 of the
-[NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md)), Starlight's own pixel
-rounding is turned off so this stays the one place alignment happens.
+logical and unrounded. Only the published geometry is aligned. Repeat
+these checks with [native Swift layout](native-layout-plan.md) in its
+Phase 4 and with mixed Swift and React roots in its Phase 6.
 
 Rules and strokes of one point or less, such as `Separator`, borders, focus
 rings, and the compositor's window borders, snap their thickness to whole

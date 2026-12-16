@@ -1,8 +1,9 @@
 # Hermes runtime plan
 
-Status: active. Phase 1 is next and opens the NitroUI
-track: Phase 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
-consumes what this plan produces. Phase 6 waits with the
+Status: active. Phases 1 through 5 land in
+[NitroUI platform Phase 2](nitro-ui-platform-plan.md) after the native
+Swift layout migration. Phase 5 verifies the runtime integration.
+Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
 
 ## Invariant

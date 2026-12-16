@@ -298,8 +298,9 @@ checks before claiming SDK cross-compilation support.
 
 The Windows role builds Hermes, as the
 [Hermes runtime plan](../../frameworks/nitro-ui/hermes-runtime-plan.md)'s Windows phase describes, and
-Nitro, Starlight, and Worklets with `clang-cl` against the MSVC STL for
-Windows x86_64, and the [NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md) runs in
+Nitro and Worklets with `clang-cl` against the MSVC STL for Windows x86_64.
+Run the [NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
+with [native Swift layout](../../frameworks/ui/native-layout-plan.md) in
 `NucleusWindowsHost`.
 
 Gate: the NitroUI platform tests that need no GPU pass on the GitHub-hosted

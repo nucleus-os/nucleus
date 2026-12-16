@@ -334,30 +334,33 @@ Nucleus is a NitroUI platform: a NitroUI application builds against the
 published SDK and npm packages on macOS and Linux, shown by a sample in
 `nucleus-os/samples`. It follows the Linux SDK packaging above.
 
-Two plans land inside this sequence. [Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
+[Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
 opens platform Phase 1, then reaches its remaining gates in platform
 Phases 3 and 9 and SDK Phase 4. [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
 lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
 ownership cases before comparing renderer behavior and the staged
 consumer before verifying published packages.
 
-1. Phases 1 and 2 of the [NitroUI platform plan](frameworks/nitro-ui/nitro-ui-platform-plan.md):
-   NucleusUI laid out by Lynx Starlight through NitroUI's layout provider
-   contract, with its flex, stack, and grid layout views deleted; then the
-   `nucleus-os/nitro` fork with the `@Nucleus` platform and per-runtime
-   registries, and NitroUI's runtime on macOS and Linux, over Hermes
-   `static_h` from Phases 1 through 4 of the
-   [Hermes runtime plan](frameworks/nitro-ui/hermes-runtime-plan.md): one Collider product per
-   role and flavor, with `Intl` on Linux over ICU.
+1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
+   Phases 1 and 2 in order. In Phase 1, complete
+   [native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
+   through 4. Move NucleusUI and the shell to one Swift engine, with
+   Starlight confined to reference tests. In platform Phase 2, complete
+   [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
+   for `static_h` on macOS and Linux with ICU on Linux. Add the
+   `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
+   NitroUI runtime. Bind its provider in native layout Phase 5 and
+   verify the runtime in Hermes Phase 5.
 2. Complete Phase 2 of the
    [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
    for gesture recognizers used by scrolling, drag and drop and reordering.
    Phase 1 establishes commands and the keymap in the [shell order](#desktop-shell-parity).
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
    text input, pasteboard, accessibility, and menus.
-4. Phases 3 and 4 of the NitroUI platform plan: NitroUI's views over
-   NucleusUI with React on the main actor, through the `nucleus-os/nitro-ui`
-   fork, then gesture recognizers and animators.
+4. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with
+   React on the main actor through the `nucleus-os/nitro-ui` fork.
+   Complete native layout Phase 6 on mixed Swift and React roots.
+   Then complete platform Phase 4 for gesture recognizers and animators.
 5. Phases 3 through 5 of the desktop foundations plan: the frame-time report
    every frame budget reads, windows opened and closed while running with
    single-instance launch and fullscreen, and split, tab, and outline views.

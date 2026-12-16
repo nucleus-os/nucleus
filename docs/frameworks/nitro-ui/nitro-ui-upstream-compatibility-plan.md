@@ -21,9 +21,11 @@ toolchain and dependency set used at implementation.
 Record the upstream release and immutable revision for each fork, its
 base, the Nucleus changes and the upstream lockfile. Resolve the compatible
 Nitro core and Nitrogen, renderer and React reconciler, layout headers,
-provider, Starlight, FFI generator, Hermes compilers and runtime, bundler
-and Worklets. Include generated outputs, patches, target and compiler
-settings in the relevant Collider identities. Acquire inputs on the host.
+FFI generator, Hermes compilers and runtime, bundler and Worklets. Record
+the default Starlight provider and its Lynx revision separately for the
+[native layout comparisons](../ui/native-layout-plan.md). Include generated
+outputs, patches, target and compiler settings in the relevant Collider
+identities. Acquire inputs on the host.
 
 Record each modification by owning package, affected interfaces, consumer,
 reason, upstream disposition, behavioral fixture and removal condition.
@@ -55,6 +57,7 @@ measurement, visibility, reparenting, portal sizing, application registration
 and teardown. Include the [native integration](nitro-ui-native-integration-plan.md)
 ownership cases. Run equivalent Swift and React scenarios against the same
 NucleusUI implementation to separate native defects from adapter defects.
+Complete [native layout Phase 6](../ui/native-layout-plan.md) here.
 
 Gate on repeatable results and an explanation for every observed difference.
 An existing upstream limitation cannot waive a Nucleus safety requirement.
@@ -64,9 +67,11 @@ An existing upstream limitation cannot waive a Nucleus safety requirement.
 Extend the suite as platform features land. Cover focus, gesture relations,
 accessibility, collection reuse, networking, debugger pause, Fast Refresh,
 worker isolation and Static Hermes release execution. Run old and candidate
-pins in separate qualification inputs with the same workloads. Compare
-generated signatures, public imports, startup, frame tails, idle CPU, heap
-and native resource retention. Apply existing performance and safety gates.
+pins in separate qualification inputs with the same workloads. Replay
+layout edits against each pin's reference provider and the Swift engine.
+Compare generated signatures, public imports, startup, frame tails,
+idle CPU, heap and native resource retention. Apply existing performance
+and safety gates.
 
 Run affected fixtures on every change and a recurring candidate check
 against upstream updates. Keep the selected pin unchanged until the
