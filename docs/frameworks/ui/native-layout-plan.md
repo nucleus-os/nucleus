@@ -1,8 +1,9 @@
 # Native Swift layout plan
 
-Status: active. Phase 1 has [initial measurements](native-layout-qualification.md#initial-measurements)
-on Linux and macOS at the NitroUI review revision. Complete Phases 1
-through 4 with the selected pin in [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
+Status: active. Phase 1 has [native measurements](native-layout-qualification.md#initial-measurements)
+for the ten NitroUI feed and tree operations on Linux and macOS at the
+review revision. Complete Phases 1 through 4 with the selected pin in
+[platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
 Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
 
@@ -47,10 +48,13 @@ differences in the upstream comparison with a reason and a test.
 
 ### Comparative layout benchmarks
 
-Start with the two [fixed-size fixtures](native-layout-qualification.md#workloads-and-timing).
-Extend the same traces and independent geometry checks to the cases below.
+Run all ten [feed and tree operations](native-layout-qualification.md#workloads-and-timing)
+from the [NitroUI comparison](https://github.com/margelo/nitro-ui/pull/623)
+for every engine. Preserve the additional clean passes, warmed leaf edits
+and wrapping cases. Compare the first edit after mounting separately
+from sustained updates. Extend the traces and geometry checks to the cases below.
 Keep the current `FlexView` results for the application comparison. Use
-the [unrounded Taffy measurements](native-layout-qualification.md#initial-measurements)
+the [unrounded Taffy measurements](native-layout-qualification.md#swift-solver-targets)
 to guide the first solver implementation. Freeze the matched baselines
 and budgets before Phase 2.
 
@@ -265,7 +269,11 @@ a recycled row and an abandoned render. Require one native mutation per
 edit, coherent frames, stable focus and no callbacks after detachment.
 
 Repeat the native comparisons against Taffy, Starlight and Yoga with the
-final Swift engine. Rerun the provider comparisons and trace the application
+final Swift engine. For the [ten feed and tree operations](native-layout-qualification.md#workloads-and-timing),
+time a React state update through the last synchronous native frame
+application or removal. Use identical Hermes bytecode across providers
+on each host. Keep this interval separate from the native timings.
+Rerun the provider comparisons and trace the application
 workloads through the adapter in the
 [render benchmarks](../../graphics/render-benchmarking.md#application-and-shell-traces).
 Require the same incremental behavior as Phase 4. Compare every frame

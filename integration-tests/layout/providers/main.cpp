@@ -6,14 +6,80 @@
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
+using NS = std::chrono::nanoseconds;
 
-struct Edit {
-    float viewport;
+enum Kind { Item, Row, Column, Measured, Flexible };
+struct Spec {
+    size_t parent;
+    NLSize size;
+    int kind;
+};
+struct Change {
     size_t index;
-    float width;
+    NLSize size;
+};
+struct Edit {
+    int action;
+    float viewport;
+    std::vector<Change> changes;
 };
 
-int main(int argc, char **argv) {
+struct View {
+    NLNodeRef node;
+    NLSize size;
+    NLFrame frame{};
+};
+
+static NLSize measure(void* context, float, NLConstraintMode, float, NLConstraintMode) {
+    return static_cast<View*>(context)->size;
+}
+
+static void deliver(void* context, float x, float y, float width, float height) {
+    static_cast<View*>(context)->frame = {x, y, width, height};
+}
+
+static std::vector<View> mount(const std::vector<Spec>& specs, bool wrap) {
+    // The provider borrows each View's address until node destruction.
+    std::vector<View> views(specs.size());
+    for (size_t i = 0; i < views.size(); ++i) {
+        auto& view = views[i];
+        const auto& spec = specs[i];
+        auto node = view.node = NLCreate(1);
+        view.size = spec.size;
+        NLSetFrameCallback(node, &view, deliver);
+        NLSetFlexDirection(node, spec.kind == Column ? NLColumn : NLRow);
+        NLSetAlignItems(node, NLAlignStart);
+        NLSetFlexWrap(node, wrap ? NLWrap : NLNoWrap);
+        NLSetFlexShrink(node, 0);
+        if (spec.kind == Measured) {
+            NLSetMeasureCallback(node, &view, measure);
+        } else {
+            NLSetHeight(node, spec.size.height, NLPoint);
+            if (spec.kind == Flexible) {
+                NLSetWidth(node, 0, NLPoint);
+                NLSetFlexGrow(node, 1);
+            } else if (i) {
+                NLSetWidth(node, spec.size.width, NLPoint);
+            }
+        }
+        if (i) NLAppendChild(views.at(spec.parent).node, node);
+    }
+    return views;
+}
+
+static void removeTree(std::vector<View>& views) {
+    for (auto it = views.rbegin(); it != views.rend(); ++it) {
+        if (auto parent = NLParent(it->node)) NLRemoveChild(parent, it->node);
+        NLDestroy(it->node);
+    }
+    std::vector<View>().swap(views);
+}
+
+struct Sample {
+    NS construct, layout, apply;
+};
+
+int main(int argc, char** argv) {
     if (argc != 4) return 1;
     std::ifstream input(argv[1]);
     std::ofstream output(argv[2]);
@@ -22,52 +88,65 @@ int main(int argc, char **argv) {
     size_t count, steps;
     bool wrap;
     if (!(input >> count >> wrap >> steps)) return 1;
-    std::vector<NLNodeRef> nodes(count);
-    float rootHeight = 0;
-    for (size_t i = 0; i < count; ++i) {
-        size_t parent;
-        float width, height;
-        if (!(input >> parent >> width >> height)) return 1;
-        auto node = nodes[i] = NLCreate(1);
-        NLSetFlexDirection(node, NLRow);
-        NLSetFlexWrap(node, wrap ? NLWrap : NLNoWrap);
-        NLSetFlexShrink(node, 0);
-        NLSetHeight(node, height, NLPoint);
-        if (i == 0) {
-            rootHeight = height;
-        } else {
-            NLSetWidth(node, width, NLPoint);
-            NLAppendChild(nodes.at(parent), node);
-        }
+    std::vector<Spec> specs(count);
+    for (auto& s : specs) {
+        if (!(input >> s.parent >> s.size.width >> s.size.height >> s.kind)) return 1;
     }
     std::vector<Edit> edits(steps);
-    for (auto &edit : edits) {
-        if (!(input >> edit.viewport >> edit.index >> edit.width)) return 1;
+    for (auto& edit : edits) {
+        size_t changes;
+        if (!(input >> edit.action >> edit.viewport >> changes)) return 1;
+        edit.changes.resize(changes);
+        for (auto& c : edit.changes) {
+            if (!(input >> c.index >> c.size.width >> c.size.height)) return 1;
+        }
     }
-    std::vector<long long> samples;
+    std::vector<View> views;
+    std::vector<Sample> samples;
     samples.reserve(steps);
-    for (auto edit : edits) {
-        auto start = Clock::now();
-        if (edit.index) NLSetWidth(nodes.at(edit.index), edit.width, NLPoint);
-        NLSolve(nodes[0], edit.viewport, rootHeight);
-        auto elapsed = Clock::now() - start;
-        samples.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
-        // Acknowledge dirty results before the next edit. Application and
-        // traversal are outside the mutation + solve interval.
-        NLApplyLayout(nodes[0]);
+    for (const auto& edit : edits) {
+        const auto start = Clock::now();
+        if (edit.action == 2) {
+            removeTree(views);
+            samples.push_back({{}, std::chrono::duration_cast<NS>(Clock::now() - start), {}});
+        } else {
+            auto ready = start;
+            if (edit.action == 1) {
+                views = mount(specs, wrap);
+                ready = Clock::now();
+            }
+            for (const auto& c : edit.changes) {
+                auto& view = views.at(c.index);
+                if (specs[c.index].kind == Measured) {
+                    view.size = c.size;
+                    NLMarkDirty(view.node);
+                } else {
+                    if (c.size.width != view.size.width) NLSetWidth(view.node, c.size.width, NLPoint);
+                    if (c.size.height != view.size.height) NLSetHeight(view.node, c.size.height, NLPoint);
+                    view.size = c.size;
+                }
+            }
+            NLSolve(views[0].node, edit.viewport, specs[0].size.height);
+            const auto solved = Clock::now();
+            NLApplyLayout(views[0].node);
+            const auto done = Clock::now();
+            samples.push_back({std::chrono::duration_cast<NS>(ready - start),
+                               std::chrono::duration_cast<NS>(solved - ready),
+                               std::chrono::duration_cast<NS>(done - solved)});
+        }
         if (verify) {
-            for (auto node : nodes) {
-                auto f = NLGetFrame(node);
+            output << views.size() << '\n';
+            // Reading the provider directly would hide missed callbacks.
+            for (const auto& view : views) {
+                const auto& f = view.frame;
                 output << f.x << ' ' << f.y << ' ' << f.width << ' ' << f.height << '\n';
             }
         }
     }
     if (!verify) {
-        for (auto ns : samples) output << ns << '\n';
+        for (const auto& s : samples) {
+            output << s.construct.count() << ' ' << s.layout.count() << ' ' << s.apply.count() << '\n';
+        }
     }
-    for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-        if (auto parent = NLParent(*it)) NLRemoveChild(parent, *it);
-        NLDestroy(*it);
-    }
-    return output.flush() ? 0 : 1;
+    return output.flush() && views.empty() ? 0 : 1;
 }

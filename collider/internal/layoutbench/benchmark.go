@@ -81,23 +81,31 @@ func Tasks(build framework.Build) []task.Task {
 	})
 }
 
-const (
-	trials = 10
-	warmup = 8
-	cycles = 128
-)
+const trials = 10
 
 type result struct {
-	Fixture, Engine, Operation string
-	Count                      int
-	P50ns, P95ns, P99ns, MaxNS int64
+	Fixture, Engine, Operation, Metric string
+	Count                              int
+	P50ns, P95ns, P99ns, MaxNS         int64
+	MedianOfMediansNS                  int64
 }
 
-func summarize(workload, engine, op string, samples []int64) result {
+func median(samples []int64) int64 {
+	slices.Sort(samples)
+	lo, hi := samples[(len(samples)-1)/2], samples[len(samples)/2]
+	return lo + (hi-lo)/2
+}
+
+func summarize(workload, engine string, key series, batches [][]int64) result {
+	var samples, medians []int64
+	for _, batch := range batches {
+		medians = append(medians, median(batch))
+		samples = append(samples, batch...)
+	}
 	slices.Sort(samples)
 	n := len(samples)
 	rank := func(p int) int64 { return samples[(n*p+99)/100-1] }
-	return result{workload, engine, op, n, rank(50), rank(95), rank(99), rank(100)}
+	return result{workload, engine, key.operation, key.metric, n, rank(50), rank(95), rank(99), rank(100), median(medians)}
 }
 
 type execute func(id string, r runner, mode, input, output string) error
@@ -113,25 +121,53 @@ func trialOrder(runners []runner, trial int) []runner {
 	return order
 }
 
-type timings map[string][]int64
+type series struct{ operation, metric string }
+type timings map[series][][]int64
 
 func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, order int, engine string, edits []edit, body []byte) error {
 	fields := strings.Fields(string(body))
-	if len(fields) != len(edits) {
-		return fmt.Errorf("%d samples for %d edits", len(fields), len(edits))
+	if len(fields) != len(edits)*3 {
+		return fmt.Errorf("%d durations for %d edits, expected three per edit", len(fields), len(edits))
 	}
-	for j, value := range fields {
-		ns, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || ns < 0 {
-			return fmt.Errorf("invalid sample %q", value)
+	for j, e := range edits {
+		var parts [3]int64
+		for k := range parts {
+			value := fields[j*3+k]
+			// Three phase durations must sum without overflowing int64.
+			ns, err := strconv.ParseInt(value, 10, 62)
+			if err != nil || ns < 0 {
+				return fmt.Errorf("invalid sample %q", value)
+			}
+			parts[k] = ns
 		}
-		op := edits[j].label
-		if j > 0 && j <= warmup*len(f.cycle) {
-			op = "warmup"
+		build, layout, apply := parts[0], parts[1], parts[2]
+		if (e.label != "mount" && build != 0) || (e.label == "remove" && apply != 0) || (engine == "FlexView" && apply != 0) {
+			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
+		}
+		add := func(metric string, ns int64) {
+			fmt.Fprintf(raw, "%s,%s,%d,%d,%s,%d,%s,%t,%s,%d\n", host, f.name, trial, order, engine, j, e.label, e.warmup, metric, ns)
+			if e.warmup {
+				return
+			}
+			key := series{e.label, metric}
+			if len(times[key]) == trial {
+				times[key] = append(times[key], nil)
+			}
+			times[key][trial] = append(times[key][trial], ns)
+		}
+		add("native", build+layout+apply)
+		if e.label == "remove" {
+			continue
+		}
+		if e.label == "mount" {
+			add("construct", build)
+		}
+		if engine == "FlexView" {
+			add("arrange", layout)
 		} else {
-			times[op] = append(times[op], ns)
+			add("solve", layout)
+			add("apply", apply)
 		}
-		fmt.Fprintf(raw, "%s,%s,%d,%d,%s,%d,%s,%d\n", host, f.name, trial, order, engine, j, op, ns)
 	}
 	return nil
 }
@@ -139,15 +175,18 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, or
 func measure(dir, host string, runners []runner, run execute) (map[string]string, error) {
 	var results []result
 	var raw bytes.Buffer
-	fmt.Fprintln(&raw, "host,fixture,trial,order,engine,step,operation,ns")
+	fmt.Fprintln(&raw, "host,fixture,trial,order,engine,step,operation,warmup,metric,ns")
 	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "output")
 	for _, f := range workloads() {
 		for _, mode := range []string{"verify", "measure"} {
-			count, repeats := 1, 1
+			count, skip, repeats := 1, 0, 2
 			if mode == "measure" {
-				count, repeats = trials, warmup+cycles
+				count, skip, repeats = trials, 6, 24
+				if len(f.initial) > 0 {
+					skip, repeats = 8, 128
+				}
 			}
-			edits := f.trace(repeats)
+			edits := f.trace(skip, repeats)
 			var data bytes.Buffer
 			if err := f.write(&data, edits); err != nil {
 				return nil, err
@@ -184,14 +223,15 @@ func measure(dir, host string, runners []runner, run execute) (map[string]string
 				}
 			}
 			for _, r := range runners {
-				for _, op := range []string{"first", "clean", "leaf", "resize"} {
-					if s := times[r.name][op]; len(s) > 0 {
-						results = append(results, summarize(f.name, r.name, op, s))
-					}
+				for key, batches := range times[r.name] {
+					results = append(results, summarize(f.name, r.name, key, batches))
 				}
 			}
 		}
 	}
+	slices.SortFunc(results, func(a, b result) int {
+		return slices.Compare([]string{a.Fixture, a.Engine, a.Operation, a.Metric}, []string{b.Fixture, b.Engine, b.Operation, b.Metric})
+	})
 	summary, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {
 		return nil, err

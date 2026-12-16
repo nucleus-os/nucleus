@@ -22,9 +22,10 @@ NUCLEUS_LAYOUT_RUN=$run collider build "$lane" \
 ```
 
 Keep all three artifacts. The run record identifies the inputs, binaries
-and result digests. The CSV records trial, order, operation and elapsed
+and result digests. The CSV records trial, order, operation, metric and elapsed
 nanoseconds, including warmup. The JSON summary gives nearest-rank p50,
-p95, p99, maximum and count for each engine, fixture and operation.
+p95, p99, maximum and count for each engine, fixture, operation and
+metric. It also reports the median of the individual process medians.
 Use a fresh run label for each observation. A cache hit repeats the
 previous observation. Wildcard builds omit the comparison.
 
@@ -38,79 +39,124 @@ products link none of them.
 
 ## Workloads and timing
 
-The [fixture generator](../../../collider/internal/layoutbench/fixture.go)
-supplies integer boxes, parent indices and ordered edits to every driver.
-Before timing a fixture, replay the first layout and one full edit cycle
-outside the sample population. Check every parent-local rectangle at
-each step against the expected row and wrap positions. Require exact
-equality. Stop on the first mismatch or incomplete result.
+Cover the five operations in the [NitroUI benchmark](https://nitro-ui.com/docs/layout-engine#starlight-and-yoga-benchmarks)
+and the five additional operations in the [original comparison](https://github.com/margelo/nitro-ui/pull/623).
+These are native reconstructions. The published results include React,
+Hermes and platform view updates on phones. The desktop controls start
+with decoded edits and use the following explicit geometry.
 
-- **Tree.** Four children per container, six levels below the root, 5,461
-  boxes. Lay out at 8,192 points wide, repeat unchanged, then widen the
-  final leaf from one point to two and restore it. No sibling moves.
-- **Wrap.** Place 256 squares of side 16 in a 256-point row with wrapping.
-  Repeat unchanged, double the first item's width and restore it, then
-  narrow the viewport to 240 and restore it. Check the resulting line
-  breaks. Report item edits and viewport changes separately.
-
-| Driver | Interval |
+| Fixture | Work per cycle |
 | --- | --- |
-| [Taffy](../../../integration-tests/layout/taffy/src/main.rs) | Style change through `compute_layout` on a retained `TaffyTree`. Run once with rounding to whole points and once with rounding disabled. |
-| [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | NitroLayout style change through `NLSolve` at one pixel per point. Call `NLApplyLayout` after timing to acknowledge results before the next edit. |
-| [FlexView](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | Change the basis or root frame and call `layoutIfNeeded()` on live Swift views. This includes measuring items and assigning frames. |
+| `feed32` | Mount 32 rows. Update row 17, update all 32 in one batch, then remove the feed. |
+| `tree341` | Mount four levels below the root. Widen the last leaf, resize the root from 1,024 to 768 points, then remove the tree. |
+| `tree` | Mount 5,461 nodes and immediately widen the last leaf. Record this first edit separately. Then repeat a clean call and two opposite width edits on the retained tree. |
+| `wrap` | Mount 256 squares of side 16. Repeat a clean call, double and restore the first width, then narrow the viewport from 256 to 240 points and restore it. |
 
-Tree construction, input decoding, frame checks, output and teardown
-stay outside these intervals. The first layout starts with an unsolved
-tree. A clean pass changes nothing. The references use single precision
-and Swift uses double precision. Whole-point results agree at both
-rounding settings. Fractional cases need their own comparison.
+The [feed](../../../collider/internal/layoutbench/fixture.go) has 193 nodes.
+A 320-point row contains an avatar, a column of two measured labels and
+a trailing accessory. Use deterministic intrinsic sizes. A subtitle
+change grows one row from 48 to 64 points and shifts the next 15 rows.
+The batch changes every subtitle and sets all heights to 56 points,
+including the previously edited row. Repeat with shaped text when
+qualifying the application.
+
+Each tree has four children per container. The 341-node tree divides
+the available width equally among sibling containers at every level.
+A resize moves descendant frames. The larger tree fixes container widths
+under an 8,192-point root. Widening the last leaf from one point to two
+leaves every sibling in place.
+
+Before timing each fixture, replay two cycles and check every delivered
+parent-local rectangle at every step. Compare against independent integer
+row, column, equal-share and wrap calculations. Check the empty result
+on removal and the original positions on remount. Fail on missing, stale
+or extra frames. Reading only solver state would hide missed callbacks.
+The references use single precision and Swift uses double precision.
+Use exact equality here and qualify fractional cases separately.
+
+### Timing boundaries
+
+The `native` interval runs from construction or the first mutation through
+frame delivery. For removal it covers releasing the entire tree and frame
+storage. Input decoding, verification and file output stay outside it.
+Record `construct` separately on mount. Use the following subdivisions
+for the remaining work.
+
+| Driver | Layout | Delivery |
+| --- | --- | --- |
+| [Taffy](../../../integration-tests/layout/taffy/src/main.rs) | `solve` includes edits and `compute_layout_with_measure`, with 1× rounding and in a separate run without rounding | `apply` reads every frame into retained storage |
+| [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | `solve` includes edits and `NLSolve` at 1× | `apply` calls `NLApplyLayout` and writes callback results to retained frames |
+| [FlexView](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` | Live Swift view assignment is part of `arrange` |
 
 The [runner](../../../collider/internal/layoutbench/benchmark.go) rotates
-and reverses process order over ten trials. Each process records its first
-layout, warms up for eight cycles and measures 128 cycles. Pool by operation
-for exploration only. This gives 10 first layouts, 1,280 clean calls and
-2,560 samples per paired edit or resize on each fixture. Some clean calls
-fall below clock resolution. Check clean work with traversal and measurement
-counters before setting a time budget.
+and reverses order across ten fresh processes per configuration and
+fixture. For the feed and small tree, warm up for six cycles and measure
+24 per process, giving 240 samples per operation. For the retained trees
+record one mount and removal per process. Take the large tree's first
+leaf sample before warmup. Then warm up for eight cycles and measure
+128 per process, giving 1,280 clean calls and 2,560 samples per paired
+edit or resize. Some clean calls fall below clock resolution. Use traversal
+and measurement counts to qualify clean work.
 
 ## Initial measurements
 
-On 2026-12-16 all five configurations passed both geometry checks on each
-host. Values are microseconds. The first column of timings gives the tree's
-first layout p50. Each warm column gives p50 / p99. The first-layout sample
-is too small to estimate its tail.
+On 2026-12-16 all five configurations passed the four fixture replays
+on both hosts. The table reports **Linux / macOS** in microseconds,
+using the median of ten process medians for each `native` interval.
+The three reference engines deliver to frame storage. FlexView operates
+on live views. Use these boundaries when interpreting the differences.
 
-| Host | Control | Tree first | Tree leaf | Wrap leaf | Wrap resize |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Linux | Taffy unrounded | 1210.2 | 4.2 / 7.3 | 17.9 / 33.9 | 22.7 / 40.6 |
-| Linux | Taffy 1× | 1461.6 | 207.9 / 224.8 | 26.5 / 46.7 | 31.2 / 53.5 |
-| Linux | Starlight 1× | 1438.8 | 302.6 / 326.3 | 45.6 / 54.1 | 45.7 / 55.5 |
-| Linux | Yoga 1× | 1787.4 | 136.7 / 147.3 | 57.6 / 67.2 | 57.7 / 67.5 |
-| Linux | FlexView with frames | 21458.3 | 5.7 / 5.8 | 161.3 / 174.2 | 157.6 / 180.5 |
-| macOS | Taffy unrounded | 1275.7 | 4.3 / 5.9 | 20.3 / 25.7 | 25.7 / 32.6 |
-| macOS | Taffy 1× | 1364.3 | 62.6 / 70.3 | 22.8 / 30.0 | 28.2 / 36.3 |
-| macOS | Starlight 1× | 1116.3 | 154.6 / 164.2 | 41.6 / 50.3 | 42.0 / 49.9 |
-| macOS | Yoga 1× | 1551.2 | 78.7 / 88.4 | 53.4 / 62.5 | 53.4 / 62.3 |
-| macOS | FlexView with frames | 29349.6 | 7.1 / 7.3 | 221.6 / 233.7 | 217.3 / 229.5 |
+| Operation | Taffy unrounded | Taffy 1× | Starlight 1× | Yoga 1× | FlexView |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Feed mount | 70.3 / 75.3 | 76.5 / 79.4 | 67.1 / 59.8 | 79.2 / 75.5 | 786.5 / 994.4 |
+| One row | 4.8 / 4.8 | 11.2 / 6.8 | 14.6 / 11.1 | 11.2 / 9.5 | 85.0 / 134.9 |
+| All rows | 55.1 / 57.7 | 61.6 / 61.5 | 47.9 / 41.2 | 64.4 / 57.8 | 331.9 / 460.9 |
+| Feed removal | 1.5 / 2.6 | 1.5 / 2.6 | 10.2 / 11.4 | 4.7 / 6.3 | 93.4 / 119.8 |
+| 341 mount | 91.8 / 101.6 | 103.1 / 105.6 | 108.6 / 95.8 | 133.0 / 123.4 | 1667.9 / 2128.9 |
+| 341 leaf | 3.5 / 3.5 | 15.5 / 7.1 | 19.8 / 12.5 | 11.3 / 8.8 | 5.2 / 6.8 |
+| 341 resize | 44.2 / 45.8 | 56.2 / 50.0 | 72.1 / 61.3 | 94.8 / 81.6 | 622.8 / 915.4 |
+| 341 removal | 2.3 / 4.2 | 2.3 / 4.3 | 17.7 / 19.0 | 6.9 / 10.7 | 167.5 / 214.2 |
+| 5,461 mount | 3237.9 / 2130.6 | 3383.4 / 2228.0 | 3168.4 / 2027.7 | 3249.3 / 2483.5 | 35943.3 / 44031.7 |
+| 5,461 first leaf | 18.0 / 21.9 | 228.4 / 120.2 | 302.9 / 173.2 | 146.2 / 147.5 | 7.9 / 8.3 |
+| 5,461 warm leaf | 9.4 / 13.6 | 217.5 / 69.5 | 282.3 / 156.0 | 138.3 / 79.1 | 5.9 / 7.3 |
+| Wrap leaf | 18.2 / 20.3 | 26.6 / 22.8 | 42.8 / 42.2 | 60.9 / 56.5 | 161.8 / 220.5 |
+| Wrap resize | 23.0 / 25.9 | 31.2 / 28.3 | 43.1 / 42.6 | 61.0 / 56.9 | 158.0 / 216.1 |
+
+### Swift solver targets
+
+Use unrounded Taffy `solve` as the starting point for Swift logical
+layout. Figures are pooled p50 / p99 in microseconds. Omit the tail
+where only ten fresh samples exist. Removal has no solve interval.
+
+| Operation | Linux | macOS |
+| --- | ---: | ---: |
+| Feed mount | 58.0 / 123.0 | 59.6 / 69.1 |
+| One row | 4.6 / 8.4 | 4.6 / 6.4 |
+| All rows | 55.0 / 98.7 | 57.5 / 67.0 |
+| 341 mount | 71.2 / 115.8 | 75.5 / 83.0 |
+| 341 leaf | 3.1 / 5.2 | 3.2 / 3.7 |
+| 341 resize | 43.8 / 71.5 | 45.3 / 51.9 |
+| 5,461 mount | 1335.1 / — | 1264.0 / — |
+| 5,461 first leaf | 7.7 / — | 6.4 / — |
+| 5,461 warm leaf | 4.3 / 7.9 | 4.5 / 6.0 |
+| Wrap leaf | 17.9 / 40.2 | 20.0 / 25.9 |
+| Wrap resize | 22.7 / 47.6 | 25.5 / 32.5 |
 
 | Host | Local tools | Collider run |
 | --- | --- | --- |
-| Core i9-13900KF, Ubuntu | Clang 21, Rust 1.94.0 | `20261216T221130.000Z-1881004417` |
-| M2 Ultra, macOS | Xcode 27.3, Rust 1.100.1 | `20261216T221133.584Z-1562552466` |
+| Core i9-13900KF, Ubuntu | Clang 21, Rust 1.94.0 | `20261216T222512.176Z-2208257984` |
+| M2 Ultra, macOS | Xcode 27.3, Rust 1.100.1 | `20261216T222516.658Z-2110838483` |
 
-Use the unrounded Taffy row on each host as the initial p50 and p99
-target for Swift logical layout. A sparse edit should touch only its
-dependency path. The change in Taffy timing with rounding enabled makes
-a full-tree pixel alignment pass especially important to avoid. Measure
-the cost of aligning changed edges at publication separately. Preserve
-the existing Swift sparse-edit cost including frame assignment when
-integrating the solver. Prioritize first layout and wrap reflow for
-end-to-end improvement.
+Preserve Swift's sparse edit cost through frame assignment. On the
+large tree, reading all Taffy frames after each solve adds significant
+work even when rounding is disabled. Limit publication and pixel
+alignment to affected views. Check first layout, batch invalidation
+and wrapping independently.
 
 These development runs used shared desktops with normal background
-applications. They establish working targets. The [layout plan](native-layout-plan.md#comparative-layout-benchmarks)
+applications. Repeat after changes to pins, fixtures, tools or hardware.
+The [layout plan](native-layout-plan.md#comparative-layout-benchmarks)
 requires matched noise trials, independent pairs and fixed practical
-thresholds before drawing comparative conclusions. Repeat after changes
-to pins, fixtures, tools or hardware. Intrinsic text, grid, allocation
-and retained memory, full provider delivery and application workloads
-remain open.
+thresholds before drawing comparative conclusions. Real text shaping,
+grid, allocation and retained memory, and React updates through native
+view delivery remain open.
