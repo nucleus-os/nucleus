@@ -604,8 +604,8 @@ its pinned digest. Acquisition precedes offline compilation.
 
 The grouped build and `web-products` run `TestBrowserApplicationReuse`.
 Resolve the SDK closure alongside the controls and reject any source
-under `platforms/web/trial/` in an SDK task. Change Landscape’s effect
-extension and require only its link and site to change. Change the
+under `platforms/web/trial/` in an SDK task. Change the Landscape fixture’s
+Terrain.swift and require only its link and site to change. Change the
 application scene or image decoder and require only Field Notes, its
 site and the SDK to change. Change Pelagia and require only its own
 link and site keys to change. Change the survey and require only the
@@ -1059,6 +1059,125 @@ WEB_TRIAL=probe-sdk collider --go-tool test -v -count=1 ./internal/webtrial -run
 Keep the [consumer instructions](../../../platforms/web/Package/README.md)
 with the archive. Validate the MIME types, origin, CSP, integrity,
 cache policy and license directory on the final host.
+
+### Web 0.9.0 preview 2
+
+The [experimental archive](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.2)
+selects the same SwiftPM dependency as preview 1. Only this Web slice
+provides the new effects at that pin. On 2026-12-16 Collider reused six
+tool and library inputs and rebuilt frameworks, host, renderer and
+distribution. The tar contained 123,357,184 bytes. The gzip contained
+33,001,168 bytes with SHA-256
+`7ea5cd2b2cb9109e5be101a1d0ebf9378ca428b7a22d1ce8ff6808d10dea245f`.
+
+Run the packaged replay above with the counter, Field Notes, Orbit Studio,
+Pelagia and Landscape. All five passed isolated hardware Chrome on the
+RTX 4090. Landscape shipped 13,394,071 Wasm bytes and 112,647 JS bytes.
+Pause, cycle the scene, select Ember and destroy the WebGPU device.
+Require submission on a second device and an identical paused capture.
+Expect aborted maps on the retired device. Verify fullscreen entry and
+exit by clicking the control twice, then reset and resize. This checks
+document fullscreen in isolated Chrome. The visible Wayland path, native
+window interaction and assistive technology still need separate evidence.
+
+To check the same application sources before native SDK publication,
+export the platform's `sdk.slice.linux` or `sdk.slice.macos` package
+output to a tar. Use a clean consumer with a dependency range accepting
+the local 0.9999 patch and no lockfile. For Landscape the only manifest
+change for this check was replacing `exact:` with `from:`. Set
+`NUCLEUS_NATIVE_SLICE` to the absolute tar path and `NUCLEUS_NATIVE_CLIENT`
+to the absolute package directory. From collider/ run
+`collider --go-tool test -count=1 -timeout 20m ./internal/fixture -run '^TestStagedClient
+
+The 2026-12-15 Linux x86_64 run used Ubuntu 26.10, SwiftPM 6.4.3,
+the 2026-12-11 Swift development snapshot, Node 25.8.1 and Python 3.14.8.
+The counter built for native Linux and Web from identical Swift sources.
+The nine browser dependencies stayed cached on a packaging change.
+The SDK tar contained 123,271,680 bytes. Its gzip file contained
+32,961,225 bytes with SHA-256
+`ceca4b4c8d418b68f7485710633033adf13def5c7ef74cee0bfa7255039fce4d`.
+An anonymous download from the [experimental release](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.1)
+matched that checksum. Rebuilding the counter in a clean package with
+the downloaded SDK and cached tools produced byte-identical site files.
+All four Wasm modules export one memory and one indirect function table
+each. Their imports comprise 79 Emscripten environment functions,
+23 JavaScriptKit entries, 26 unused BridgeJS guards and 10 private
+`wasi_snapshot_preview1` imports for clocks, randomness, descriptors
+and environment access. The generated Emscripten glue supplies them.
+No separate WASI runtime is deployed.
+
+The table gives uncompressed application sizes. Downloaded tools and
+the retained notices directory are separate.
+
+| Application | Wasm bytes | Bundled JS bytes |
+| --- | ---: | ---: |
+| Counter with secure field transition | 13,320,237 | 109,406 |
+| Pelagia | 13,345,438 | 109,406 |
+| Orbit Studio | 13,329,868 | 109,406 |
+| Field Notes | 13,363,287 | 110,136 |
+
+The [independent sample build](https://github.com/nucleus-os/samples/actions/runs/49651024647)
+on Ubuntu 26.04 downloaded the release and tool archives with no
+platform checkout. All 81 files in the three sites matched the local
+outputs byte for byte. The downloaded Pelagia site also passed the
+delivery replay with Field Notes as the update. Use the
+[sample command](https://github.com/nucleus-os/samples#browser-preview)
+to rebuild from a checkout of the samples alone.
+
+Chrome 159.0.8154.58 on the RTX 4090 passed the isolated Vulkan
+delivery replay for all four pages. The counter updated to Orbit Studio
+and rolled back using the cached counter. It rejected an otherwise
+valid Orbit Studio script or Wasm paired with the wrong counter
+generation. The three samples also passed
+normal Wayland graphics settings with Vulkan/GL interop. The kernel
+recorded no new NVIDIA Xid. Firefox 162.0 and WebKitGTK 2.52.6 under
+isolated X11 reported missing WebGPU. Neither configuration is supported.
+
+Switching the counter's public field to secure removed the input
+element. Neither the DOM nor Chrome's accessibility tree contained the
+synthetic private value. Restoring public mode republished the public
+value. The host omits secure editing controls from its semantic projection.
+This check covers redaction only.
+
+The packaged Field Notes replay passed IBus composition, undo, mixed
+Arabic and Latin editing, keyboard traversal, accessibility tree checks,
+virtual selection, touch cancellation, scrolling, scaling and search.
+Chrome copied and pasted the draft under permission, then preserved it
+after permission revocation and again on a denied paste after transient
+activation expired. This did not exercise an interactive permission prompt.
+Nine PNGs matched the Phase 5 Chrome control byte for byte, covering
+initial, added, scrolled, compact, list end, large text, cancelled image,
+restored image and search. This comparison does not establish native parity.
+Orca 51.0 announced focus, roles and list changes at the direct
+`#semantics` URL. On a bare URL Orca logged that it ignored the first
+editor focus during Say All. Recheck an ordinary load with real speech
+output before claiming assistive support. The isolated replay records
+utterances without a sound device. Human feedback, mobile keyboards,
+contrast, secure editing and native equivalence
+remain part of the following gate.
+
+## Application and delivery
+
+Use an identical source digest with only `import Nucleus`. Compare logical
+layout, focus, key and text traces, undo, scroll, pointer cancellation,
+selection, accessibility action results and final pixels. Cover combining
+characters, surrogate pairs, RTL, IME cancellation, mobile keyboard
+resizing, clipboard denial and user activation expiry. Verify tab order,
+focus return, live updates and secure field redaction through the browser
+accessibility tree and a real screen reader. Check text zoom, reduced
+motion, contrast and keyboard-only operation.
+
+Record named browser and OS versions across Chromium, WebKit and Gecko.
+Record unsupported configurations explicitly. Establish a supported
+matrix from measured results. Separate automated headless, real-device
+GPU and human assistive-technology checks. Test the published artifact
+on a clean origin with no checkout or private dependency, including
+missing or cached assets, restrictive policy, startup cancellation and
+unavailable WebGPU. Publish only the combinations that passed.`.
+The test resolves an isolated SwiftPM mirror and verifies the selected
+version before building. Both Linux x86_64 and macOS arm64 linked the
+external executable. Keep the samples' native matrix gated on a published
+tag containing the APIs.
 
 ### Web 0.9.0 preview 1
 

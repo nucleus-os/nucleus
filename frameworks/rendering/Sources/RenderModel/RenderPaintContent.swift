@@ -68,7 +68,11 @@ package final class PaintContentStore: Sendable {
 
     private let state = Lock(State())
 
-    package init() {}
+    private let effects: RuntimeEffectStore
+
+    package init(effects: RuntimeEffectStore = RuntimeEffectStore()) {
+        self.effects = effects
+    }
 
     package var count: Int {
         state.withLock { $0.entries.count }
@@ -81,7 +85,10 @@ package final class PaintContentStore: Sendable {
         _ commands: [PaintCommand], payload: [UInt8] = [],
         width: Float, height: Float
     ) -> PaintContentHandle {
-        state.withLock {
+        for command in commands where command.shading == .effect {
+            effects.retain(command.effectHandle)
+        }
+        return state.withLock {
             let handle = PaintContentHandle(raw: $0.nextHandle)
             $0.nextHandle &+= 1
             if $0.nextHandle == 0 { $0.nextHandle = 1 }
@@ -113,6 +120,9 @@ package final class PaintContentStore: Sendable {
                 $0.entries[handle] = entry
             } else {
                 $0.entries[handle] = nil
+                for command in entry.content.commands where command.shading == .effect {
+                    effects.release(command.effectHandle)
+                }
             }
         }
     }

@@ -496,7 +496,10 @@ package enum RenderTransactionLowering {
         let cornerRadii =
             hasShapeRadii ? shapeRadii : uniformRadii(renderFloat(effect.cornerRadius))
         return RenderModel.VisualStyle(
-            backgroundColor: NucleusGraphics.Color(0, 0, 0, renderFloat(effect.opacity)),
+            backgroundColor: NucleusGraphics.Color(
+                0, 0, 0,
+                effect.clearBlurSigma == nil && effect.material != .none
+                    ? renderFloat(effect.opacity) : 0),
             cornerRadii: cornerRadii,
             shadow: nil
         )
@@ -517,6 +520,7 @@ package enum RenderTransactionLowering {
         let role = lowerBackdropMaterialRole(contextId: contextId, material: effect.material)
         return RenderModel.BackdropAttachment(
             materialRole: role,
+            clearBlurSigma: effect.clearBlurSigma,
             blendingMode: effect.blendingMode,
             state: effect.state,
             appearance: effect.appearance,

@@ -19,7 +19,7 @@ package final class SwiftResourceHost: Sendable {
     package let identity: ResourceHostIdentity
     private let live = Lock(true)
     /// Shell-authored paint command lists (refcounted), rasterized at frame time.
-    package let paintContents = PaintContentStore()
+    package let paintContents: PaintContentStore
 
     /// Snapshot-handle registry for `.snapshot` content, resolved through to
     /// the renderer's texture registry.
@@ -43,6 +43,7 @@ package final class SwiftResourceHost: Sendable {
     }
 
     package init() {
+        paintContents = PaintContentStore(effects: runtimeEffects)
         let rawIdentity = Self.identitySequence.withLock { next in
             let current = next
             next &+= 1

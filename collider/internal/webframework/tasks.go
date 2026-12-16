@@ -137,7 +137,7 @@ func (m Modules) Task(name string) task.Task {
 					files[i] = "/repo" + strings.TrimPrefix(path, env.Workspace)
 				}
 				if n == "NucleusUI" {
-					files, err = AdaptUI(w, files)
+					files, err = adaptUI(w, files)
 					if err != nil {
 						return nil, err
 					}
@@ -166,7 +166,7 @@ func compileBridges(w *webtools.Workspace, secure, trace string) error {
 }
 
 // The current SDK lacks Observation. Omit it only in the browser copy.
-func AdaptUI(w *webtools.Workspace, files []string) ([]string, error) {
+func adaptUI(w *webtools.Workspace, files []string) ([]string, error) {
 	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
 	var inputs []string
 	for _, file := range files {

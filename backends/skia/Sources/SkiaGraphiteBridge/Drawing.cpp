@@ -1,5 +1,6 @@
 // Drawing and offscreen recording are independent of device creation and presentation.
 #include "DrawingPriv.hpp"
+#include <cstdio>
 
 #include <algorithm>
 #include <array>
@@ -431,7 +432,10 @@ RuntimeEffect makeRuntimeEffect(
         const auto *source = reinterpret_cast<const char *>(sksl.data());
         auto result = SkRuntimeEffect::MakeForShader(
             sksl.empty() ? SkString() : SkString(source, sksl.size()));
-        if (!result.effect) return RuntimeEffect(nullptr);
+        if (!result.effect) {
+            std::fprintf(stderr, "SkSL shader: %s\n", result.errorText.c_str());
+            return RuntimeEffect(nullptr);
+        }
         auto impl = std::make_shared<RuntimeEffect::Impl>();
         impl->effect = result.effect;
         return RuntimeEffect(std::move(impl));
@@ -447,7 +451,11 @@ sk_sp<SkData> uniformDataFor(
     } else {
         data = SkData::MakeEmpty();
     }
-    if (data->size() != effect.uniformSize()) return nullptr;
+    if (data->size() != effect.uniformSize()) {
+        std::fprintf(stderr, "SkSL expected %zu uniform bytes, received %zu\n",
+                     effect.uniformSize(), data->size());
+        return nullptr;
+    }
     return data;
 }
 }  // namespace
@@ -456,6 +464,10 @@ Shader RuntimeEffect::makeShader(
     std::span<const float> uniforms [[clang::noescape]]) const noexcept {
     return interopOr(Shader(nullptr), [&] {
         if (!isValid()) return Shader(nullptr);
+        if (!impl_->effect->children().empty()) {
+            std::fprintf(stderr, "SkSL requires child effects for this shader\n");
+            return Shader(nullptr);
+        }
         sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
         if (!data) return Shader(nullptr);
         auto impl = std::make_shared<Shader::Impl>();
@@ -597,6 +609,18 @@ void Canvas::clipRect(RectF rect, bool antialias) const noexcept {
         if (!isValid()) return;
         impl_->canvas->clipRect(
             SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height), antialias);
+    });
+}
+
+void Canvas::blurBackdrop(float sigma, float opacity) const noexcept {
+    interopVoid([&] {
+        if (!isValid() || !(sigma > 0) || !std::isfinite(sigma) || !(opacity > 0)) return;
+        impl_->readsBackdrop = true;
+        SkAutoCanvasRestore restore(impl_->canvas, false);
+        auto filter = SkImageFilters::Blur(sigma, sigma, nullptr);
+        SkPaint paint;
+        paint.setAlphaf(std::min(opacity, 1.f));
+        impl_->canvas->saveLayer(SkCanvas::SaveLayerRec(nullptr, &paint, filter.get(), 0));
     });
 }
 

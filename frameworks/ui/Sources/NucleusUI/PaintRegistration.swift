@@ -66,6 +66,18 @@ package enum PaintRegistration {
         // never during recording, so recordings stay comparable.
         var leases: [TextLayoutLease] = []
         var commands = recording.commands
+        var effects: [RuntimeEffect] = []
+        defer { withExtendedLifetime(effects) {} }
+        for i in commands.indices where commands[i].shading == .effect {
+            let index = commands[i].effectHandle
+            guard index > 0, index <= recording.shaderSources.count else {
+                throw LayerError.invalidArgument(detail: "Missing paint shader")
+            }
+            let effect = try RuntimeEffect.register(
+                sksl: recording.shaderSources[Int(index - 1)], in: context)
+            commands[i].effectHandle = effect.handle
+            effects.append(effect)
+        }
         for i in commands.indices where commands[i].kind == .textLayout {
             let index = Int(commands[i].textLayoutHandle)
             guard index > 0, index <= recording.textLayouts.count else {

@@ -68,7 +68,7 @@ func Task(m webframework.Modules, name string) task.Task {
 			files := []string{Raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
 			fixtures := ""
 			if !a.generic() {
-				fixtures = "module.modulemap draw.h backdrop.h show.h"
+				fixtures = "module.modulemap draw.h show.h"
 			}
 			if a.hosted() {
 				files = append(files, assembly+"Launch.swift")
@@ -86,15 +86,7 @@ func Task(m webframework.Modules, name string) task.Task {
 				}
 				switch name {
 				case "land":
-					fixtures += " landscape Landscape.cpp Backdrop.hpp"
-					ui, err := m.Sources(env.Workspace, "NucleusUI")
-					if err != nil {
-						return identity.Inputs{}, err
-					}
-					for _, path := range ui {
-						files = append(files, strings.TrimPrefix(path, env.Workspace+"/"))
-					}
-					files = append(files, effect)
+					fixtures += " landscape"
 				case "orbit":
 					fixtures += " Controls.swift StudioApp.swift"
 				case "pelagia":
@@ -123,9 +115,6 @@ func Task(m webframework.Modules, name string) task.Task {
 				files = append(files, trial+path)
 			}
 			in, err := webframework.Inputs(ctx, env, needs, files)
-			if name == "land" {
-				in.Arguments = append(in.Arguments, m.Arguments("NucleusUI")...)
-			}
 			in.Arguments = append(in.Arguments, a.objects()...)
 			return in, err
 		}, Run: a.build}
@@ -242,10 +231,6 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 			mapping = "/work/Application.modulemap"
 			flags = append(flags, "/repo/"+assembly+"ApplicationScene.swift", "-Xcc", "-I/render/include")
 		} else if a.name == "land" {
-			if err := a.landscapeUI(w); err != nil {
-				return err
-			}
-			flags = append([]string{"-I", "/work"}, flags...)
 			files, err := Landscape(w.Root+"/"+trial, w.Dir)
 			if err != nil {
 				return err

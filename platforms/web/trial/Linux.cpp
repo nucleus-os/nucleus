@@ -1,6 +1,10 @@
 // GTK supplies only a native window, frame clock, input and presentation.
 // All widgets and drawing, including headless checks, run through paintUI.
-#include "Backdrop.hpp"
+#include "include/core/SkCanvas.h"
+
+extern "C" int paintUI(const void *, double, double, double, int, double, double);
+extern "C" void reportUI(double, double, double, double);
+extern "C" int closeUI();
 #include "DrawingPriv.hpp"
 #include <gtk/gtk.h>
 #include <algorithm>
@@ -44,7 +48,7 @@ struct Host {
             auto *raw = impl->surface->getCanvas();
             raw->clear(0xff101014);
             reportUI(fps, render, present, 4.0 * w * h / 1e6);
-            flags = paintUI(&canvas, raw, w, h, now, event.action, event.x, event.y);
+            flags = paintUI(&canvas, w, h, now, event.action, event.x, event.y);
         }
         const auto painted = g_get_monotonic_time();
         cairo_surface_mark_dirty(buffer);

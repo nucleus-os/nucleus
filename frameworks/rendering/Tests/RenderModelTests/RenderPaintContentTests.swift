@@ -5,6 +5,22 @@ import Testing
 
 @MainActor
 @Suite struct RenderPaintContentTests {
+    @Test func shaderSurvivesUntilLastPaintRetires() {
+        let host = SwiftResourceHost()
+        let effects = host.runtimeEffects
+        let source = RuntimeEffectSource(sksl: "half4 main(float2 p) { return half4(1); }")
+        let id = effects.register(source)
+        let command = PaintCommand(kind: .path, shading: .effect, effectHandle: id)
+        let a = host.paintContents.register([command, command], width: 4, height: 4)
+        let b = host.paintContents.register([command], width: 4, height: 4)
+        effects.release(id)
+        host.paintContents.release(a)
+        #expect(effects.source(id) == source)
+        host.paintContents.release(b)
+        #expect(effects.source(id) == nil)
+        #expect(effects.takeEvictedHandles() == [id])
+    }
+
     @Test func renderPaintContent() {
         let store = PaintContentStore()
         #expect(store.count == 0, "initial-empty")

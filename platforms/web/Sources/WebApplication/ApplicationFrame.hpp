@@ -5,7 +5,7 @@ extern "C" int paintUI(const void *, double, double, double);
 
 namespace web {
 inline auto applicationPaint(double width, double height, double time) {
-    return [=](const void *canvas, SkCanvas *) {
+    return [=](const void *canvas) {
         return paintUI(canvas, width, height, time);
     };
 }

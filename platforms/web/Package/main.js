@@ -94,6 +94,7 @@ async function start() {
         surface.detach()
         if (await renderer.replace(old, acquire) && !signal.aborted) surface.replace()
     }
+    host.binding.resource = name => Object.hasOwn(assets.resources, name) ? assets.resources[name] : null
     bind(signal, assets.resources)
     await launchApplication(app, runtime, host.binding, frames.request, signal)
     signal.throwIfAborted()

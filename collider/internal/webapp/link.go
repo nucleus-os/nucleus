@@ -39,11 +39,7 @@ func (a application) objects() []string {
 	}
 	var objects []string
 	for _, name := range names {
-		if a.name == "land" && name == "NucleusUI" {
-			objects = append(objects, "NucleusUI.o")
-		} else {
-			objects = append(objects, "/frameworks/"+name+".o")
-		}
+		objects = append(objects, "/frameworks/"+name+".o")
 	}
 	return objects
 }
@@ -73,7 +69,7 @@ func (a application) link() []string {
 			flags = append(flags, src+"TrialFrame.cpp")
 		}
 		if a.name == "land" {
-			flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI", src+"Landscape.cpp")
+			flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
 		} else {
 			exports := "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted"
 			if a.generic() {

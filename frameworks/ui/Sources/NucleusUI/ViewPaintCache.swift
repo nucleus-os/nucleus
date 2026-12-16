@@ -268,6 +268,7 @@ extension ViewLayerPublisher {
         for byte in recording.payload {
             hasher.combine(byte)
         }
+        for source in recording.shaderSources { hasher.combine(source) }
         for layout in recording.textLayouts {
             hasher.combine(layout.text)
             hasher.combine(layout.lines.count)

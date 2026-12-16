@@ -62,6 +62,23 @@ Clips intersect the current clip and are scoped by `saveGState` and
 `restoreGState`. A command-local clip transform changes the clip geometry
 without leaking its transform into later commands.
 
+## Procedural paint and backdrop sampling
+
+A procedural shader consumes view-local points and returns premultiplied
+color. Its ordered Float arguments use the program's declaration order.
+Bounds are an explicit argument in local units. Record source identity
+separately from changing values. Resolve registration at publication and
+retain the program until the last paint referencing it retires. A failed
+shader draws nothing and reports a diagnostic. Recreate compiled objects
+from retained source after device loss.
+
+A clear backdrop samples earlier content of the same window. Gaussian
+sigma is in local points. Sample beyond the clip, then apply the rounded
+clip to the result. Zero sigma leaves the destination untouched. A clear
+backdrop contributes no semantic tint or material fill. Changes to sampled
+content or the filter invalidate the affected output. Never split a
+backdrop's sampling neighborhood at an intermediate tile boundary.
+
 ## Color, gradients, and compositing
 
 A `Color` is created in a `ColorSpace` (`sRGB`, `displayP3`, `extendedSRGB`,

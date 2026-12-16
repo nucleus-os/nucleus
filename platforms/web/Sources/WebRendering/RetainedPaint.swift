@@ -7,17 +7,30 @@ import SkiaGraphiteBridge
 import NucleusUI
 import NucleusWindowing
 
-// The target owns the canvas. No canvas or plan iterator escapes this frame.
-// Material handlers may consume paired operations from the same snapshot.
+// Each application owns its compiled programs. Source lifetime follows
+// retained paint, independently of the lifetime of the target canvas.
 @MainActor
-enum RetainedPaint {
-    static func render(
+final class RetainedPaint {
+    private var effects: [UInt64: nucleus.skia.RuntimeEffect] = [:]
+
+    func reset() {
+        effects.removeAll()
+    }
+
+    private func resolve(_ id: UInt64, in store: RetainedTreeStore) -> nucleus.skia.RuntimeEffect? {
+        if let effect = effects[id] { return effect.isValid() ? effect : nil }
+        guard let source = store.resourceHost.runtimeEffects.source(id) else { return nil }
+        let bytes = Array(source.sksl.utf8)
+        let effect = nucleus.skia.makeRuntimeEffect(bytes.span)
+        effects[id] = effect
+        return effect.isValid() ? effect : nil
+    }
+
+    func render(
         scene: WindowScene, store: RetainedTreeStore, frame: Rect, time: UInt64,
         onto canvas: nucleus.skia.Canvas,
         prepareImages: () -> Void,
-        resolveImage: (UInt64) -> nucleus.skia.Image?,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?,
-        backdrop: (PlanOp, inout IndexingIterator<[PlanOp]>) -> Bool
+        resolveImage: (UInt64) -> nucleus.skia.Image?
     ) throws -> Int32 {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
         _ = store.evaluateAnimations(atPresentationNs: time)
@@ -33,10 +46,26 @@ enum RetainedPaint {
             rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
         guard !plan.ops.isEmpty else { return -2 }
         prepareImages()
-        var ops = plan.ops.makeIterator()
-        while let op = ops.next() {
-            if case .backdrop = op {
-                guard backdrop(op, &ops) else { return -6 }
+        for id in store.resourceHost.runtimeEffects.takeEvictedHandles() {
+            effects[id] = nil
+        }
+        for op in plan.ops {
+            if case .backdrop(let spec) = op {
+                guard let sigma = spec.clearBlurSigma else { return -6 }
+                guard spec.enabled, spec.alpha > 0 else { continue }
+                let region = spec.region
+                let rect = nucleus.skia.RectF(
+                    x: region.x, y: region.y, width: region.w, height: region.h)
+                unsafe canvas.save()
+                switch spec.shape {
+                case .rect: unsafe canvas.clipRect(rect, true)
+                case .rrect(_, let r):
+                    let radii = nucleus.skia.RRectRadii(
+                        topLeft: r.0, topRight: r.1, bottomRight: r.2, bottomLeft: r.3)
+                    unsafe canvas.clipRRect(rect, radii, true)
+                }
+                unsafe canvas.blurBackdrop(sigma, spec.alpha)
+                unsafe canvas.restore()
                 continue
             }
             guard case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture,
@@ -62,7 +91,7 @@ enum RetainedPaint {
             unsafe PaintRasterizer.draw(
                 commands: paint.commands, payload: paint.payload, onto: canvas,
                 scaleX: 1, scaleY: 1,
-                resolveImage: resolveImage, resolveEffect: resolveEffect)
+                resolveImage: resolveImage, resolveEffect: { self.resolve($0, in: store) })
             unsafe canvas.restore()
         }
         _ = store.takeFrameDamage()

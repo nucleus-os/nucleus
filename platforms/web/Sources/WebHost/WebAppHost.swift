@@ -32,6 +32,9 @@ package final class WebAppHost: PlatformAppHost {
             throw PlatformAppHostError.presentationFailed("Missing browser driver")
         }
         let host = try WebAppHost(driver: driver, makeText: makeText)
+        WebResources.lookup = { [weak host] name in
+            host?.document?.binding.resource.function?(name).string
+        }
         NucleusAppRuntime.installHost(host)
         return host
     }
@@ -72,6 +75,9 @@ package final class WebAppHost: PlatformAppHost {
         }
         self.scene = scene
         scene.transition(to: .active)
+        scene.windows[0].requestFullScreen = { [weak self] active in
+            _ = self?.document?.binding.fullscreen.function?(active)
+        }
         scene.windows[0].orderFront()
         scene.windows[0].makeKey()
         scene.setFrameRequestHandler { [weak self] in _ = self?.driver?.invalidate!() }
@@ -107,6 +113,9 @@ package final class WebAppHost: PlatformAppHost {
         task = nil
         ready = false
         driver = nil
+        scene?.windows.first?.requestFullScreen = nil
+        scene?.windows.first?.confirmFullScreen(false)
+        WebResources.lookup = nil
         document = nil
         do { try scene?.disconnect() } catch { print("Web scene disconnect failed", error) }
         scene?.uiContext.services.pasteboard.shutdown()

@@ -370,6 +370,8 @@ debug symbols and source maps. Record licenses, MIME types, caching,
 origin, CSP and isolation requirements. Detect mismatched files and
 report startup failures before accepting input.
 
+Complete [NucleusUI graphics effects](../../graphics/ui-graphics-effects-plan.md)
+with Landscape as the external shader and backdrop client.
 Require [application equivalence](web-platform-qualification.md#application-and-delivery)
 on the supported matrix. Gate on a clean version-pinned consumer outside the checkout, served over
 a secure origin. Check cold and warm loading, wrong asset versions, update

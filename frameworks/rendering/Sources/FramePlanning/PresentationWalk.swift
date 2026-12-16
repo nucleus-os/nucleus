@@ -333,6 +333,7 @@ package enum PresentationWalk {
                 radii: (radii.0 * s, radii.1 * s, radii.2 * s, radii.3 * s))
         plan.appendBackdropExecSpec(
             ExecSpec(
+                clearBlurSigma: attachment.clearBlurSigma.map { $0 * s },
                 layerId: input.layerId,
                 groupId: groupId,
                 blendingMode: attachment.blendingMode,

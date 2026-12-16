@@ -82,6 +82,24 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
         }, route + " startup")
     }
     await size(1340, 820)
+    if (initial.title === "Landscape" && !wayland) {
+        // Observe real device acquisition and submission without app hooks.
+        await send("Page.enable")
+        await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+            const request = GPUAdapter.prototype.requestDevice
+            window.devices = []
+            GPUAdapter.prototype.requestDevice = async function (...args) {
+                const device = await request.apply(this, args)
+                devices.push(device)
+                const submit = device.queue.submit.bind(device.queue)
+                device.queue.submit = commands => {
+                    submit(commands)
+                    window.submitted = device
+                }
+                return device
+            }
+        ` })
+    }
     await open()
     const first = await shot("studio")
     if (edit) {
@@ -113,6 +131,25 @@ export async function exercise({ send, size, shot, wayland, pageURL, edit }) {
             console.log("Secure field removal and republication passed")
             break
         }
+        case "Landscape":
+            await click("Pause", "Play")
+            await click("Next scene", "Blue hour")
+            await click("Ember", "Solstice")
+            if (!wayland) {
+                const paused = await shot("paused")
+                if (!await evaluate("window.devices?.length === 1 && submitted === devices[0]"))
+                    throw Error("Missing initial device submission")
+                await evaluate("window.devices[0].destroy()")
+                await until(() => evaluate("devices.length === 2 && submitted === devices[1]"), "new device submission")
+                if (paused !== await shot("restored")) throw Error("Paused landscape changed after recovery")
+                console.log("Landscape recovered on a new device with identical pixels")
+            }
+            await click("Fullscreen", "Solstice")
+            await until(() => evaluate("!!document.fullscreenElement"), "enter fullscreen")
+            await click("Fullscreen", "Solstice")
+            await until(() => evaluate("!document.fullscreenElement"), "exit fullscreen")
+            await click("Reset", "Afterglow")
+            break
         case "OrbitStudio": await click("Next palette", "Lagoon"); break
         case "Pelagia":
             if (first === await shot("motion")) throw Error("No animation")

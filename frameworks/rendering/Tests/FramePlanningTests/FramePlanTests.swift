@@ -47,6 +47,16 @@ import Testing
         #expect(plan.damageRects.count == 1 && plan.counters.damageRects == 1, "damage-skip-zero")
     }
 
+    @Test func clearBackdropIncludesNeighboringPixelsInDamage() {
+        let plan = FramePlan()
+        let region = PlanRect(x: 30, y: 40, w: 60, h: 80)
+        let spec = ExecSpec(
+            clearBlurSigma: 4, layerId: 1, groupId: 0, blendingMode: .withinWindow,
+            region: region, shape: .rect((30, 40, 60, 80)), mask: .none)
+        plan.appendBackdropExecSpec(spec)
+        #expect(plan.resourceSummary.backdropBlurRegions == [PlanRect(x: 18, y: 28, w: 84, h: 104)])
+    }
+
     @Test func backdropCommandsPreserveInsertionOrder() {
         let plan = FramePlan()
         func spec(_ layer: UInt64, z: Int32) -> ExecSpec {

@@ -172,7 +172,8 @@ owning contracts change. Keep the native desktop sequence above.
    Preserve the [browser host checks](platforms/web/web-platform-qualification.md#browser-application-host)
    and [static site checks](platforms/web/web-platform-qualification.md#static-browser-sites).
 6. Web Phase 6 is active. Qualify the [external browser SDK](platforms/web/web-platform-qualification.md#external-browser-sdk)
-   and publish the Web slice separately. Native publication and the system
+   and complete the [NucleusUI graphics effects plan](graphics/ui-graphics-effects-plan.md)
+   for external Landscape before supported Web delivery. Native publication and the system
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
 

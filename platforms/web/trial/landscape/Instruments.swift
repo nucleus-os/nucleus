@@ -1,5 +1,4 @@
 import NucleusUI
-import Layers
 
 func ink(_ argb: UInt32) -> Color {
     Color(
@@ -117,7 +116,7 @@ final class Glyph: ActionControl {
 final class Swatch: ActionControl {
     let preview: Terrain
     let label: Label
-    init(_ effect: RuntimeEffect, index: Int, name: String) {
+    init(_ effect: String, index: Int, name: String) {
         preview = Terrain(effect, preview: true)
         label = caption(name, 13, muted, bold: true)
         super.init()
@@ -172,7 +171,7 @@ final class GlassSwitch: Toggle {
 
 @MainActor
 final class Lens: View {
-    let backdrop = VisualEffectView(blendingMode: .withinWindow, state: .active)
+    let backdrop = BackdropView(effect: .gaussianBlur(sigma: 0))
     var move: ((Point) -> Void)?
     override init() {
         super.init()

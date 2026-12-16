@@ -295,13 +295,13 @@ struct FrameRenderResult {
 
     func compiledEffect(handle: UInt64, source: RuntimeEffectSource) -> nucleus.skia.RuntimeEffect?
     {
-        if let existing = compiledEffects[handle], existing.isValid() {
-            return existing
+        if let existing = compiledEffects[handle] {
+            return existing.isValid() ? existing : nil
         }
         let sourceBytes = Array(source.sksl.utf8)
         let effect = nucleus.skia.makeRuntimeEffect(sourceBytes.span)
-        guard effect.isValid() else { return nil }
         compiledEffects[handle] = effect
+        guard effect.isValid() else { return nil }
         return effect
     }
 

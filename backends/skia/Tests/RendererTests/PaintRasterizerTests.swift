@@ -381,6 +381,21 @@ private enum PaintFixtureResources {
         #expect(pixel(pixels, 20, 18, width: 40).0 < 80, "y radius remains 10")
     }
 
+    @Test func invalidShaderDoesNotDrawFallbackPaint() {
+        var payload: [UInt8] = []
+        let (verbs, points) = rectPath(0, 0, 20, 20)
+        let command = pathCommand(
+            verbs: verbs, points: points, into: &payload,
+            shading: .effect, effectHandle: 7)
+        for source in ["invalid", "uniform float v; half4 main(float2 p) { return half4(v); }"] {
+            let pixels = render(
+                width: 20, height: 20, commands: [command], payload: payload,
+                resources: .runtimeEffect(handle: 7, source: source))
+            let p = pixel(pixels, 10, 10, width: 20)
+            #expect(p.0 == 0 && p.1 == 0 && p.2 == 0)
+        }
+    }
+
     @Test func aRuntimeEffectShadesThePath() {
         let source = "half4 main(float2 p) { return half4(1, 0, 0, 1); }"
 

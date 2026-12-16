@@ -28,6 +28,14 @@ handles in callbacks and stored properties.
   bounded log lines. Keep the registration and call `cancel()` to remove
   it. Receivers can overlap and in-flight calls can finish after cancellation.
 
+Use `Shader(sksl:arguments:)` and `.shader(shader, bounds: bounds)` in
+`GraphicsContext.fill` or `stroke` for procedural local-point shading.
+Load the UTF-8 source once from a copied package resource. Bind floating
+point arguments in declaration order. Use `BackdropView(effect:
+.gaussianBlur(sigma: 8))` below controls for a clear within-window filter.
+Use `VisualEffectView` for semantic materials. Call `window.toggleFullScreen()`
+from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmation.
+
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. See <https://github.com/nucleus-os/samples> for controls in UI Basics,
 animation in Pelagia, gestures in Orbit Studio, persistence in Field Notes

@@ -51,6 +51,8 @@ public enum EffectShape: Swift.Sendable {
 }
 
 public struct VisualEffect: Swift.Equatable, Swift.Sendable {
+    /// Local-point Gaussian sigma for a clear within-window filter.
+    package var clearBlurSigma: Float?
     public let material: BackdropMaterialKind
     public let blendingMode: BackdropBlendingMode
     public let state: BackdropState
@@ -104,7 +106,7 @@ public struct VisualEffect: Swift.Equatable, Swift.Sendable {
     }
 
     public func withTint(_ tint: NucleusGraphics.Color) -> VisualEffect {
-        VisualEffect(
+        var result = VisualEffect(
             material: material,
             blendingMode: blendingMode,
             state: state,
@@ -118,6 +120,8 @@ public struct VisualEffect: Swift.Equatable, Swift.Sendable {
             maskImageHandle: maskImageHandle,
             shapeRect: shapeRect,
             shapeRadius: shapeRadius)
+        result.clearBlurSigma = clearBlurSigma
+        return result
     }
 
     private static func finite(_ value: Swift.Float) -> Swift.Float {

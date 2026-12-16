@@ -14,6 +14,8 @@ public final class NucleusDesktopWindow {
     private let toplevel: WaylandProxy<XdgToplevelClient>
     private var alpha: WaylandProxy<WpAlphaModifierSurfaceV1Client>?
     private var surfaceScale: NucleusDesktopSurfaceScale?
+    package private(set) var isFullScreen = false
+    private var pendingFullScreen = false
     private var pendingWidth: Int32 = 0
     private var pendingHeight: Int32 = 0
     private var closed = false
@@ -174,6 +176,7 @@ public final class NucleusDesktopWindow {
         serial: UInt32
     ) {
         try? xdgSurface.ackConfigure(serial: serial)
+        isFullScreen = pendingFullScreen
         onEvent?(
             .configured(
                 width: pendingWidth,
@@ -187,6 +190,8 @@ public final class NucleusDesktopWindow {
         height: Int32,
         states: WaylandClientArrayView
     ) {
+        // xdg_toplevel.state.fullscreen is 2 in xdg-shell.
+        pendingFullScreen = states.copiedElements(of: UInt32.self)?.contains(2) == true
         pendingWidth = max(0, width)
         pendingHeight = max(0, height)
     }

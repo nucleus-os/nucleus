@@ -2,8 +2,10 @@ package import Layers
 public import NucleusGeometry
 public import NucleusGraphics
 
-/// A solid color or gradient used to fill a shape.
+/// A solid color, shader or gradient used to fill a shape.
 public enum Shading: Sendable, Equatable {
+    /// Procedural shading with local bounds for bounding rectangle arguments.
+    case shader(Shader, bounds: Rect)
     case color(Color)
     case linearGradient(from: Point, to: Point, stops: [GradientStop])
     case radialGradient(center: Point, radius: Double, stops: [GradientStop])
@@ -46,6 +48,9 @@ public struct PaintRecording: Sendable, Equatable {
     /// during recording would make every recording containing text unequal to
     /// the last one and re-register the view on every publish.
     package var textLayouts: [TextLayout] = []
+
+    /// One-based indices in effectHandle until publication.
+    package var shaderSources: [String] = []
 
     package var isEmpty: Bool { commands.isEmpty }
 
@@ -485,6 +490,7 @@ public final class GraphicsContext {
 
     private func fillColorFor(_ shading: Shading, fallback: Color? = nil) -> Color {
         if case .color(let color) = shading { return color }
+        if case .shader = shading { return Color(1, 1, 1, 1) }
         return fallback ?? state.fillColor
     }
 
@@ -495,6 +501,10 @@ public final class GraphicsContext {
         var colors: [Color] = []
 
         switch shading {
+        case .shader(let shader, let bounds):
+            guard let values = shader.uniforms(in: bounds) else { return false }
+            scalars = values
+            command.shading = .effect
         case .color:
             command.shading = .color
         case .linearGradient(let from, let to, let stops):
@@ -525,6 +535,10 @@ public final class GraphicsContext {
         else { return false }
         command.payloadOffset = slice.offset
         command.payloadLength = slice.length
+        if case .shader(let shader, _) = shading {
+            storedRecording.shaderSources.append(shader.source)
+            command.effectHandle = UInt64(storedRecording.shaderSources.count)
+        }
         return true
     }
 
@@ -565,6 +579,7 @@ public final class GraphicsContext {
         }
 
         switch shading {
+        case .shader: return shading
         case .color(let color):
             return .color(canonicalColor(color))
         case .linearGradient(let from, let to, let input):

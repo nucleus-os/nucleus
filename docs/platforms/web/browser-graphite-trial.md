@@ -202,26 +202,17 @@ windowing and events and a native Skia CPU surface for comparison.
 The Linux counters report raster and Cairo paint costs and buffer size.
 This test leaves the standard Linux App host and Vulkan path unqualified.
 
-Two effects need trial-specific support.
+[Terrain](../../../platforms/web/trial/landscape/Terrain.swift) binds the
+original SkSL with five floats through NucleusUI Shader. The paint
+resource host retains the source and the renderer caches compilation.
+BackdropView records an adjustable clear Gaussian filter with a rounded
+clip. The normal Web paint executor and the Linux replay use the same
+Skia backdrop operation. Hiding the lens suppresses the filter and its
+contents. The build uses the shared NucleusUI module for every link.
 
-- [Terrain](../../../platforms/web/trial/landscape/Terrain.swift) uses
-  the original SkSL. The host registers the program with Layers,
-  compiles it once and resolves its handle during PaintRasterizer replay.
-  Public Shading exposes colors and gradients. Collider appends a
-  [package extension](../../../platforms/web/trial/EffectRecording.swift)
-  to Landscape’s private GraphicsContext copy on each platform to
-  record a path with the existing effect handle and uniform payload.
-  Only the Landscape link replaces the shared NucleusUI object and module.
-- VisualEffectView emits a rounded within-window backdrop. The public
-  material API has no adjustable Gaussian sigma. The
-  [trial executor](../../../platforms/web/trial/UIHost.swift) checks the
-  paired normalized black material fill and replaces it with the lens
-  finish recorded by the view. It uses the planned shape for a
-  [Skia backdrop filter](../../../platforms/web/trial/Backdrop.hpp)
-  at the requested radius. Hiding the lens suppresses both the filter
-  and its contents. This executor accepts only the fixture's material
-  and opaque or hidden paint layers. Revisit these extensions when
-  NucleusUI supports custom effect fills and adjustable clear glass.
+Keep this instrumented comparison fixed for the original fault and pixel
+checks. Exercise the external application separately through the
+[packaged browser SDK](web-platform-qualification.md#external-browser-sdk).
 
 Follow [Linux replay](#replay-on-linux). From `collider/` use
 `WEB_TRIAL=land` for the retained page, `live` for the original or

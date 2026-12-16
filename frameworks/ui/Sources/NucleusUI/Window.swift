@@ -71,6 +71,26 @@ open class Window: Responder, ~Sendable {
     public package(set) weak var windowScene: WindowScene?
     public private(set) var contentViewController: ViewController?
     public private(set) var isVisible: Bool
+
+    /// Whether the host has confirmed fullscreen presentation for this window.
+    public private(set) var isFullScreen = false
+
+    /// Receives confirmed fullscreen changes, including user-initiated exits.
+    public var onFullScreenChange: (@MainActor (Bool) -> Void)?
+
+    package var requestFullScreen: (@MainActor (Bool) -> Void)?
+
+    package func confirmFullScreen(_ active: Bool) {
+        guard isFullScreen != active else { return }
+        isFullScreen = active
+        onFullScreenChange?(active)
+    }
+
+    /// Ask the host to enter or exit fullscreen. Hosts may decline. In a browser
+    /// invoke this directly from a user gesture.
+    public func toggleFullScreen() {
+        requestFullScreen?(!isFullScreen)
+    }
     public private(set) var isKeyWindow: Bool
     /// The responder keyboard events route to. Set through
     /// `makeFirstResponder(_:)` so both sides get their lifecycle callbacks.

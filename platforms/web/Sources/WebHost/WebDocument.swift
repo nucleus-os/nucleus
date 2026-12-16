@@ -166,6 +166,10 @@ extension WebDocument {
         guard let event = binding.current.object,
             let kind = event.kind.string
         else { return }
+        if kind == "fullscreen" {
+            scene.windows.first?.confirmFullScreen(event.active.boolean == true)
+            return
+        }
         if kind == "environment" {
             scene.uiContext.updateEnvironment(
                 UIEnvironment(

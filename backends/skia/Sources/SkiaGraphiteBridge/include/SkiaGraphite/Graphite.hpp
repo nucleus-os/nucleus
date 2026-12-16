@@ -565,6 +565,8 @@ public:
     /// `bounds.width <= 0`), composited at `alpha` on `restore`.
     void saveLayerAlpha(RectF bounds, float alpha) const noexcept;
     void clipRect(RectF rect, bool antialias) const noexcept;
+    /// Filter the prior contents under the current clip, in local units.
+    void blurBackdrop(float sigma, float opacity) const noexcept;
     void clipRRect(RectF rect, RRectRadii radii, bool antialias) const noexcept;
     void clipPath(const Path &path, bool antialias) const noexcept;
     /// Intersect with `path` after mapping it through `matrix`, without

@@ -1,7 +1,3 @@
-module TrialBackdrop {
-    header "backdrop.h"
-    export *
-}
 module TrialDraw {
     header "draw.h"
     export *

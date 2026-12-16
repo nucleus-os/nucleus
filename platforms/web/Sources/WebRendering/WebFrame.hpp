@@ -2,12 +2,13 @@
 #include "DrawingPriv.hpp"
 #include "GraphiteDevice.hpp"
 #include "include/core/SkPictureRecorder.h"
+#include "include/core/SkPicture.h"
 #include <algorithm>
 
 namespace web {
 template <class Paint>
-int paintFrame(SkCanvas *target, sk_sp<SkSurface> surface, Paint paint) {
-    // Swift may use the wrapper and raw canvas only during this call.
+int paintFrame(SkCanvas *target, sk_sp<SkSurface> surface, Paint paint, bool *readsBackdrop = nullptr) {
+    // Swift may use the wrapper only during this call.
     auto local = std::make_shared<nucleus::skia::Canvas::Impl>();
     if (surface) {
         local->surface = std::make_shared<nucleus::skia::Surface::Impl>();
@@ -15,7 +16,9 @@ int paintFrame(SkCanvas *target, sk_sp<SkSurface> surface, Paint paint) {
     }
     local->canvas = target;
     auto canvas = nucleus::skia::Canvas(local);
-    return paint(&canvas, target);
+    int result = paint(&canvas);
+    if (readsBackdrop) *readsBackdrop = local->readsBackdrop;
+    return result;
 }
 
 template <class Paint>
@@ -30,9 +33,14 @@ int drawFrame(double width, double height, Paint paint) {
     const bool tiled = tilingEnabled() && std::max(surface->width(), surface->height()) > 2048;
     SkPictureRecorder group;
     auto canvas = tiled ? group.beginRecording(width, height) : targetCanvas;
-    int result = paintFrame(canvas, surface, paint);
+    bool backdrop = false;
+    int result = paintFrame(canvas, surface, paint, &backdrop);
     if (result < 0)
         return result;
+    if (tiled && backdrop) {
+        group.finishRecordingAsPicture()->playback(targetCanvas);
+        return insert() && submit() ? result : -5;
+    }
     // Balance the strips so 4K reuses 1080p attachments with no tail strip.
     const int rows = (surface->height() + 1079) / 1080;
     const int strip = (surface->height() + rows - 1) / rows;

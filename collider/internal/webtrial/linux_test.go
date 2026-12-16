@@ -71,12 +71,6 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 		for _, name := range slices.Concat(graph.Frame, graph.UI, []string{"NucleusUI"}) {
 			files, err := graph.Sources(root, name)
 			must(err)
-			for i, file := range files {
-				if filepath.Base(file) == "GraphicsContext.swift" {
-					files[i] = out + "/GraphicsContext.swift"
-					must(webapp.EffectContext(root, file, files[i]))
-				}
-			}
 			build(name, files)
 		}
 		return

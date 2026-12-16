@@ -78,6 +78,16 @@ struct RenderResult {
         var backdropDraws = 0
         for op in ops {
             if case .backdrop(let spec) = op {
+                if let sigma = spec.clearBlurSigma {
+                    if spec.enabled && spec.alpha > 0 {
+                        unsafe canvas.save()
+                        unsafe Backdrop.clip(to: spec.shape, on: canvas)
+                        unsafe canvas.blurBackdrop(sigma, spec.alpha)
+                        unsafe canvas.restore()
+                        backdropDraws += 1
+                    }
+                    continue
+                }
                 let source = unsafe snapshot()
                 backdropDraws += unsafe Backdrop.execute(
                     spec, liveSnapshot: source, prefix: source, onto: canvas)

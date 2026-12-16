@@ -68,6 +68,14 @@ final class LinuxSceneController {
         scene.setFrameRequestHandler { [weak self] in
             self?.needsFrame = true
         }
+        window.requestFullScreen = { [weak self] active in
+            guard let self, !self.isClosed else { return }
+            do {
+                try self.desktopWindow.setFullscreen(active)
+            } catch {
+                NucleusLogger(subsystem: "linux-host").error("fullscreen request failed: \(error)")
+            }
+        }
         window.orderFront()
     }
 
@@ -80,6 +88,7 @@ final class LinuxSceneController {
             // A zero extent leaves the size to the client: keep the current one.
             if width > 0 { logicalWidth = width }
             if height > 0 { logicalHeight = height }
+            window.confirmFullScreen(desktopWindow.isFullScreen)
             isConfigured = true
             applyGeometry()
         case .preferredScale(let preferred):
@@ -204,6 +213,8 @@ final class LinuxSceneController {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        window.requestFullScreen = nil
+        window.confirmFullScreen(false)
         do {
             try scene.disconnect()
         } catch {

@@ -32,6 +32,26 @@ import class Layers.InMemoryCommitSink
         }
     }
 
+    @Test func fullscreenFollowsHostConfirmation() {
+        let window = Window(title: "Display")
+        var requests: [Bool] = []
+        var changes: [Bool] = []
+        window.onFullScreenChange = { changes.append($0) }
+        window.toggleFullScreen()
+        #expect(!window.isFullScreen)
+        window.requestFullScreen = { requests.append($0) }
+        window.toggleFullScreen()
+        #expect(requests == [true])
+        #expect(changes.isEmpty)
+        window.confirmFullScreen(true)
+        window.confirmFullScreen(true)
+        window.toggleFullScreen()
+        #expect(requests == [true, false])
+        #expect(window.isFullScreen)
+        window.confirmFullScreen(false)
+        #expect(changes == [true, false])
+    }
+
     @Test func windowSetTitleStoresUTF8() throws {
         let window = Window(title: "Initial")
         #expect(window.title == "Initial")

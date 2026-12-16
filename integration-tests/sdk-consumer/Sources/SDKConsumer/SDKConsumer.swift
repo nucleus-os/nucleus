@@ -14,6 +14,27 @@ struct SDKConsumer: App {
     }
 }
 
+@MainActor
+private final class ShaderView: View {
+    private let glass = BackdropView(effect: .gaussianBlur(sigma: 3))
+
+    override init() {
+        super.init()
+        addSubview(glass)
+    }
+
+    override func layout() {
+        glass.frame = Rect(x: 4, y: 4, width: 20, height: 20)
+    }
+
+    override func draw(in context: GraphicsContext) {
+        let shader = Shader(
+            sksl: "uniform float4 c; half4 main(float2 p) { return half4(c); }",
+            arguments: [.color(Color(0.12, 0.48, 0.70, 1))])
+        context.fill(bounds, with: .shader(shader, bounds: bounds))
+    }
+}
+
 #if os(Linux)
 /// A Linux producer can query the view before allocating any DMA-BUFs.
 @MainActor
@@ -24,6 +45,9 @@ private final class ConsumerView: View {
     override init() {
         super.init()
         backgroundColor = Color(0.12, 0.48, 0.70, 1)
+        let shader = ShaderView()
+        shader.frame = Rect(x: 0, y: 0, width: 32, height: 32)
+        addSubview(shader)
         addSubview(image)
         addSubview(marker)
     }
@@ -45,6 +69,9 @@ private final class ConsumerView: View {
 
     override init() {
         super.init()
+        let shader = ShaderView()
+        shader.frame = Rect(x: 0, y: 0, width: 32, height: 32)
+        addSubview(shader)
         addSubview(image)
         requestFrames { [weak self] _ in
             self?.renderIfNeeded()

@@ -136,6 +136,7 @@ package enum ContentDelta: Equatable, Sendable {
 /// property of any container layer (mirrors `CALayer.backgroundFilters`), not
 /// nested inside `LayerKind`. Mirrors `BackdropAttachment`.
 package struct BackdropAttachment: Equatable, Sendable {
+    package var clearBlurSigma: Float?
     package var materialRole: BackdropMaterialRole
     package var blendingMode: BackdropBlendingMode
     package var state: BackdropState
@@ -152,6 +153,7 @@ package struct BackdropAttachment: Equatable, Sendable {
 
     package init(
         materialRole: BackdropMaterialRole,
+        clearBlurSigma: Float? = nil,
         blendingMode: BackdropBlendingMode,
         state: BackdropState,
         appearance: BackdropAppearance,
@@ -163,6 +165,7 @@ package struct BackdropAttachment: Equatable, Sendable {
         groupId: UInt64 = 0
     ) {
         self.materialRole = materialRole
+        self.clearBlurSigma = clearBlurSigma
         self.blendingMode = blendingMode
         self.state = state
         self.appearance = appearance

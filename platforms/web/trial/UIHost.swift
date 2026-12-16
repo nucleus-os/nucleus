@@ -13,7 +13,6 @@ import NucleusApp
 import WebHost
 #endif
 #if LANDSCAPE
-import TrialBackdrop
 private typealias StudioView = Landscape
 @MainActor private var counters = ["0 fps", "0.0 ms", "0.0 ms", "0 MB"]
 @MainActor @c(reportUI)
@@ -29,9 +28,8 @@ private final class TrialScene {
     let scene: WindowScene
     let window: Window
     let studio: StudioView
+    let painter = RetainedPaint()
     #if LANDSCAPE
-    private let effect: nucleus.skia.RuntimeEffect
-    private let effectID: UInt64
     private var fullscreen = false
     private var pointer = Point(x: -1, y: -1)
     #endif
@@ -53,12 +51,6 @@ private final class TrialScene {
         let ui = UIContext(
             services: services, resourceHostHandle: resources.identity.rawValue,
             runtimeHost: bundle.layersHost)
-        let registered = try Layers.RuntimeEffect.register(sksl: terrainSource, in: visual)
-        effectID = registered.handle
-        let source = Array(terrainSource.utf8)
-        let compiled = nucleus.skia.makeRuntimeEffect(source.span)
-        precondition(compiled.isValid(), "Failed to compile the terrain shader")
-        effect = compiled
         #if os(Linux)
         let backend = "Skia CPU", names = ["Frame rate", "CPU render", "CPU present", "Surface"]
         #else
@@ -67,7 +59,7 @@ private final class TrialScene {
         (window, studio) = ui.construct {
             (
                 Window(title: "Rendering lab", frame: frame),
-                Landscape(effect: registered, backend: backend, counters: names)
+                Landscape(effect: terrainSource, backend: backend, counters: names)
             )
         }
         window.setContentView(studio)
@@ -126,43 +118,16 @@ private final class TrialScene {
     }
 
     func render(
-        _ canvas: nucleus.skia.Canvas, raw: UnsafeMutableRawPointer, frame: Rect, time: UInt64
+        _ canvas: nucleus.skia.Canvas, frame: Rect, time: UInt64
     ) throws -> Int32 {
         if window.frame != frame { window.setFrame(frame) }
         #if LANDSCAPE
         studio.report(counters)
         #endif
-        let result = try unsafe RetainedPaint.render(
+        let result = try unsafe painter.render(
             scene: scene, store: store, frame: frame, time: time, onto: canvas,
             prepareImages: {},
-            resolveImage: { _ in nil },
-            resolveEffect: { id in
-                #if LANDSCAPE
-                return id == self.effectID ? self.effect : nil
-                #else
-                return nil
-                #endif
-            }
-        ) { op, ops in
-            #if LANDSCAPE
-            guard case .backdrop(let spec) = op else { return false }
-            // The trial's clear glass material uses the UI-provided shape,
-            // placement and opacity. Replace the paired black material fill
-            // from RenderTransactionLowering with the view's gradient finish.
-            guard spec.blendingMode == .withinWindow,
-                case .rrect(let rect, let radii) = spec.shape,
-                case .visualStyle(let style) = ops.next(),
-                style.dst == spec.region, style.backgroundColor == (0, 0, 0, 1),
-                style.borderWidths == (0, 0, 0, 0)
-            else { return false }
-            if spec.enabled && spec.alpha > 0 && self.studio.sigma > 0 {
-                unsafe trialBlur(raw, rect.0, rect.1, rect.2, rect.3, radii.0, self.studio.sigma)
-            }
-            return true
-            #else
-            return false
-            #endif
-        }
+            resolveImage: { _ in nil })
         guard result == 0 else { return result }
         #if LANDSCAPE
         let hit = studio.hitTest(pointer)
@@ -198,12 +163,11 @@ public func closeUI() -> Int32 {
     #endif
 }
 
-// Both single-threaded hosts call on the main thread. The two canvas pointers
-// belong to the current Skia surface and never escape this synchronous call.
+// Both single-threaded hosts call on the main thread. The canvas belongs to the current Skia surface and never escapes this synchronous call.
 @MainActor
 @c(paintUI)
 public func paintUI(
-    _ target: UnsafeRawPointer, _ raw: UnsafeMutableRawPointer, _ width: Double, _ height: Double,
+    _ target: UnsafeRawPointer, _ width: Double, _ height: Double,
     _ milliseconds: Double, _ action: Int32, _ x: Double, _ y: Double
 ) -> Int32 {
     do {
@@ -213,7 +177,7 @@ public func paintUI(
         let time = UInt64(milliseconds * 1_000_000)
         host.dispatch(action, x: x, y: y, time: time)
         let canvas = unsafe target.assumingMemoryBound(to: nucleus.skia.Canvas.self).pointee
-        return try unsafe host.render(canvas, raw: raw, frame: frame, time: time)
+        return try unsafe host.render(canvas, frame: frame, time: time)
     } catch {
         print("Scene failed", error)
         return -1

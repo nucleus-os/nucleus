@@ -98,6 +98,13 @@ export function bindDocument(app, root, typeSize, schedule) {
     }
     const services = documentServices()
     const binding = {
+        fullscreen(active) {
+            if (scope.signal.aborted || !document.fullscreenEnabled) return
+            const target = document.documentElement
+            if (active === (document.fullscreenElement === target)) return
+            const request = active ? target.requestFullscreen() : document.exitFullscreen()
+            request.catch(error => console.warn("Fullscreen request declined", error))
+        },
         clipboard: services.clipboard,
         removeNode(id) {
             nodes.get(id)?.node.remove()
@@ -202,6 +209,9 @@ export function bindDocument(app, root, typeSize, schedule) {
         })
     }
     const metrics = new ResizeObserver(environment)
+    document.addEventListener("fullscreenchange", () => {
+        dispatch("fullscreen", "", { active: document.fullscreenElement === document.documentElement })
+    }, options)
     document.addEventListener("visibilitychange", () => {
         dispatch(document.hidden ? "background" : "active")
     }, options)

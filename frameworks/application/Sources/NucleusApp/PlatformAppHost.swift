@@ -13,6 +13,20 @@ import NucleusDiagnostics
 package import Layers
 import NucleusUI
 
+#if arch(wasm32)
+/// Copied text assets of the currently installed browser application.
+@MainActor
+public enum WebResources {
+    package static var lookup: ((String) -> String?)?
+
+    /// Read a UTF-8 resource by file name, including its extension.
+    /// Returns nil for an unknown name or after the document detaches.
+    public static func text(named name: String) -> String? {
+        lookup?(name)
+    }
+}
+#endif
+
 public struct SceneID: RawRepresentable, Hashable, Sendable {
     public let rawValue: UInt64
 

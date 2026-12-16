@@ -84,6 +84,11 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene.setFrameRequestHandler { [weak self] in
             self?.requestFrame()
         }
+        window.requestFullScreen = { [weak self] active in
+            guard let self, !self.isClosed, self.nsWindow.styleMask.contains(.fullScreen) != active
+            else { return }
+            self.nsWindow.toggleFullScreen(nil)
+        }
         window.orderFront()
         viewGeometryDidChange()
     }
@@ -213,6 +218,14 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     // MARK: NSWindowDelegate
 
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        window.confirmFullScreen(true)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        window.confirmFullScreen(false)
+    }
+
     func windowDidChangeScreen(_ notification: Notification) {
         updateDisplayHeadroom()
         requestFrame()
@@ -246,6 +259,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        window.requestFullScreen = nil
+        window.confirmFullScreen(false)
         view.clock.detach()
         presenter.waitForIdle()
         scene.onCursorChange = nil

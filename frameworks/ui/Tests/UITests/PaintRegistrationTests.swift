@@ -53,6 +53,32 @@ private final class PayloadPaintView: View {
         installTestTextBackend()
     }
 
+    @Test func shaderValuesAreLocalUntilPublication() throws {
+        let bounds = Rect(x: 4, y: 6, width: 18, height: 22)
+        let program =
+            "uniform float4 box; uniform float t; half4 main(float2 p) { return half4(t); }"
+        func draw(_ value: Float) -> PaintRecording {
+            let graphics = GraphicsContext(textSystem: testTextSystem())
+            let shader = Shader(sksl: program, arguments: [.boundingRect, .float(value)])
+            graphics.fill(bounds, with: .shader(shader, bounds: bounds))
+            return graphics.recording
+        }
+        let paint = draw(1)
+        #expect(paint == draw(1))
+        #expect(paint != draw(0))
+        #expect(draw(.infinity).isEmptyDrawing)
+        #expect(!paint.supportsLocalizedDamage)
+        let command = try #require(paint.commands.first)
+        let slice = try #require(
+            PaintPayload.decode(
+                paint.payload, offset: command.payloadOffset, length: command.payloadLength))
+        #expect(Array(slice.scalars) == [4, 6, 18, 22, 1])
+        let host = makeCountingContext()
+        _ = try PaintRegistration.register(
+            paint, width: 22, height: 28, in: host.context, textSystem: testTextSystem())
+        #expect(host.registrar.registrationCount == 1)
+    }
+
     /// Install a host whose paint registrar counts, keeping every other slot
     /// stubbed.
     private func makeCountingContext() -> (

@@ -223,6 +223,15 @@ package enum PlanOp {
 
 /// A fully resolved backdrop execution spec. Mirrors `ExecSpec`.
 package struct ExecSpec {
+    package var clearBlurSigma: Float?
+    /// Keep the input halo even when an opaque sibling covers it later.
+    package var sampleRegion: PlanRect {
+        guard let sigma = clearBlurSigma else { return region }
+        let padding = (3 * sigma).rounded(.up)
+        return PlanRect(
+            x: region.x - padding, y: region.y - padding,
+            w: region.w + 2 * padding, h: region.h + 2 * padding)
+    }
     package var layerId: UInt64
     package var zBand: Int32 = 0
     package var groupId: UInt64
@@ -242,6 +251,7 @@ package struct ExecSpec {
     package var foregroundVariant: ForegroundVibrancyVariant = .light
 
     package init(
+        clearBlurSigma: Float? = nil,
         layerId: UInt64, zBand: Int32 = 0, groupId: UInt64,
         blendingMode: BackdropBlendingMode = .behindWindow, region: PlanRect, shape: EffectShape,
         mask: BackdropMask, tintRgba: Float4 = (0, 0, 0, 0), tintBlend: Float = 0, alpha: Float = 1,
@@ -253,6 +263,7 @@ package struct ExecSpec {
         self.zBand = zBand
         self.groupId = groupId
         self.blendingMode = blendingMode
+        self.clearBlurSigma = clearBlurSigma
         self.region = region
         self.shape = shape
         self.mask = mask
@@ -420,7 +431,7 @@ package struct FrameResourceSummary {
                 shadowMaterials.append(material)
             }
         case .backdrop(let spec):
-            backdropBlurRegions.append(spec.region)
+            backdropBlurRegions.append(spec.sampleRegion)
         case .fillQuad, .visualStyle:
             break
         }
@@ -555,7 +566,9 @@ package final class FramePlan {
                     // A live prefix is sampled before later opaque draws.
                     // Preserve all potential taps until an earlier opaque
                     // draw proves they cannot reach this filter.
-                    backdropInputs.formUnion(footprint)
+                    if let taps = Self.outwardRect(effect.sampleRegion) {
+                        backdropInputs.formUnion(Region(taps))
+                    }
                 }
             }
             kept.append(op)

@@ -1,5 +1,4 @@
 import NucleusUI
-import Layers
 
 // Both hosts supply their own measurements and window operation. All content,
 // interaction and animation use the same retained scene.
@@ -36,7 +35,7 @@ final class Landscape: View {
         Int32(terrain.sceneIndex * 4 + (playing ? 0 : 2) + (glass.isOn ? 1 : 0))
     }
 
-    init(effect: RuntimeEffect, backend: String, counters: [String]) {
+    init(effect: String, backend: String, counters: [String]) {
         terrain = Terrain(effect)
         badge = caption(backend, 14, ink(0xff8ceabe), bold: true)
         metrics = counters.map { caption($0, 14, muted) }
@@ -137,6 +136,7 @@ final class Landscape: View {
         pause.symbol = playing ? .pause : .play
         pause.accessibilityLabel = playing ? "Pause" : "Play"
         lens.isHidden = !glass.isOn
+        lens.backdrop.effect = .gaussianBlur(sigma: Double(sigma))
         sliders[2].isEnabled = glass.isOn
         sliders[2].isHitTestingEnabled = glass.isOn
         terrain.relief = Float(sliders[1].value)

@@ -13,6 +13,7 @@ private final class ApplicationScene {
     let store: RetainedTreeStore
     let scene: WindowScene
     let window: Window
+    let painter = RetainedPaint()
     var textures: [UInt64: nucleus.skia.Image] = [:]
 
     private func image(_ id: UInt64) -> nucleus.skia.Image? {
@@ -37,7 +38,7 @@ private final class ApplicationScene {
 
     func render(_ canvas: nucleus.skia.Canvas, frame: Rect, time: UInt64) throws -> Int32 {
         if window.frame != frame { window.setFrame(frame) }
-        let result = try unsafe RetainedPaint.render(
+        let result = try unsafe painter.render(
             scene: scene, store: store, frame: frame, time: time, onto: canvas,
             prepareImages: {
                 for change in self.store.resourceHost.images.takeMutations() {
@@ -47,9 +48,7 @@ private final class ApplicationScene {
                     }
                 }
             },
-            resolveImage: { self.image($0) },
-            resolveEffect: { _ in nil },
-            backdrop: { _, _ in false })
+            resolveImage: { self.image($0) })
         if result == 0 { application?.publish() }
         return result
     }
@@ -60,6 +59,7 @@ private final class ApplicationScene {
 @MainActor @c(releaseWebImages)
 public func releaseWebImages() {
     host?.textures.removeAll()
+    host?.painter.reset()
 }
 
 @MainActor @c(closeUI)

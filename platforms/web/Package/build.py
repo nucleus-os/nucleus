@@ -79,10 +79,13 @@ def package(work):
     resources = {}
     for item in target["resources"]:
         path = item["path"]
-        require(item["rule"] == {"copy": {}} and re.fullmatch(r"[A-Za-z0-9_-]+\.txt", path),
+        require(item["rule"] == {"copy": {}} and re.fullmatch(r"[A-Za-z0-9_-]+\.(txt|sksl)", path),
                 "Only copied UTF-8 text resources are supported")
         require((source / path).stat().st_size <= 65536, "Text resources are limited to 64 KiB each")
-        resources[path] = (source / path).read_text(encoding="utf-8")
+        text = (source / path).read_text(encoding="utf-8")
+        if path.endswith(".sksl"):
+            require(text.strip() and "\0" not in text, f"Invalid shader resource {path}")
+        resources[path] = text
     return name, files, resources
 
 

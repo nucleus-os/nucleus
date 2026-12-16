@@ -43,15 +43,17 @@ The browser command evaluates the root manifest and selects the Web
 implementation supplied by this archive. It does not resolve the native
 package graph. Use swift build for native platforms. This is a dedicated
 builder with a limited SwiftPM manifest subset. It supports the default
-source layout, macOS-only linker settings and copied UTF-8 .txt resources
+source layout, macOS-only linker settings and copied UTF-8 .txt and .sksl resources
 up to 64 KiB each. An optional Web/bindings.js can export bind(signal,
 resources) to install app services before launch. Resources are keyed by
-file name. The browser slice includes JavaScriptKit for service adapters.
+file name. Read them in Swift with `WebResources.text(named: "Terrain.sksl")`.
+Bind a procedural SkSL program with `Shader(sksl:arguments:)`.
+The browser slice includes JavaScriptKit for service adapters.
 Keep rendering and UI code in Swift.
 
 The preview supports retained NucleusUI drawing and browser document
 input. It excludes Swift Foundation, Observation, native system services,
-custom application shaders, additional windows and native GPU products.
+additional windows and native GPU products.
 Verify accessibility, editing, fonts and input behavior for each app.
 Firefox and WebKitGTK on the tested Linux configuration lack WebGPU.
 No Safari, mobile or assistive-technology support is claimed.

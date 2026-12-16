@@ -204,9 +204,10 @@ internal import FramePlanning
             let shader = unsafe makeShader(
                 command, regions: regions, scaleX: sx, scaleY: sy, resolveEffect: resolveEffect)
         else {
-            unsafe canvas.drawPath(path, paint)
+            if command.shading != .effect { unsafe canvas.drawPath(path, paint) }
             return
         }
+        guard unsafe shader.isValid() else { return }
         unsafe canvas.drawPathWithShader(path, shader, paint)
     }
 
