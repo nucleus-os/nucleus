@@ -1,6 +1,7 @@
 package framework
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,11 +16,13 @@ type Graph struct {
 }
 
 // NewGraph checks identities and orders modules after their prerequisites.
-// Preserve declaration order among independent traversals. A gray vertex
-// identifies the exact portion of the traversal that closes a cycle.
+// The order belongs to the graph alone. Link units order by height, the
+// longest chain of imports beneath one, then by name; a unit's members stay
+// together and order the same way. Where a module is declared and how its
+// imports are listed change no dependency list, and two modules keep their
+// relative order until an import beneath one of them changes.
 func NewGraph(declared Declarations) (Graph, error) {
 	g := Graph{Declarations: declared, index: map[string]int{}}
-	g.Modules = nil
 	packages := map[string]bool{}
 	for _, pkg := range declared.Packages {
 		if packages[pkg.Name] {
@@ -37,34 +40,41 @@ func NewGraph(declared Declarations) (Graph, error) {
 		}
 		modules[m.Name] = m
 	}
-	var stack []string
-	var visit func(Module) error
-	visit = func(m Module) error {
-		if g.Declared(m.Name) {
-			return nil
+	unit := func(m Module) string { return cmp.Or(m.Unit, m.Name) }
+	var names, units []string
+	imports, linked := map[string][]string{}, map[string][]string{}
+	for _, m := range declared.Modules {
+		names = append(names, m.Name)
+		if _, seen := linked[unit(m)]; !seen {
+			units, linked[unit(m)] = append(units, unit(m)), nil
 		}
-		if i := slices.Index(stack, m.Name); i >= 0 {
-			return fmt.Errorf("dependency cycle: %s", strings.Join(append(stack[i:], m.Name), " -> "))
-		}
-		stack = append(stack, m.Name)
 		for _, edge := range m.Imports {
 			next, ok := modules[edge.Name]
 			if !ok {
-				return fmt.Errorf("%s imports %s, which is not declared", m.Name, edge.Name)
+				return Graph{}, fmt.Errorf("%s imports %s, which is not declared", m.Name, edge.Name)
 			}
-			if err := visit(next); err != nil {
-				return err
+			imports[m.Name] = append(imports[m.Name], next.Name)
+			if unit(next) != unit(m) {
+				linked[unit(m)] = append(linked[unit(m)], unit(next))
 			}
 		}
-		stack = stack[:len(stack)-1]
-		g.index[m.Name] = len(g.Modules)
-		g.Modules = append(g.Modules, m)
-		return nil
 	}
-	for _, m := range declared.Modules {
-		if err := visit(m); err != nil {
-			return Graph{}, err
-		}
+	height, err := heights("dependency cycle", names, imports)
+	if err != nil {
+		return Graph{}, err
+	}
+	unitHeight, err := heights("link unit cycle", units, linked)
+	if err != nil {
+		return Graph{}, err
+	}
+	g.Modules = slices.Clone(declared.Modules)
+	slices.SortFunc(g.Modules, func(a, b Module) int {
+		return cmp.Or(
+			cmp.Compare(unitHeight[unit(a)], unitHeight[unit(b)]), strings.Compare(unit(a), unit(b)),
+			cmp.Compare(height[a.Name], height[b.Name]), strings.Compare(a.Name, b.Name))
+	})
+	for i, m := range g.Modules {
+		g.index[m.Name] = i
 	}
 	for _, product := range declared.Products {
 		if !g.Declared(product.Name) {
@@ -72,6 +82,40 @@ func NewGraph(declared Declarations) (Graph, error) {
 		}
 	}
 	return g, nil
+}
+
+// heights gives each node the length of the longest chain of edges beneath
+// it. A gray vertex identifies the exact portion of the traversal that
+// closes a cycle, which the error reports as what.
+func heights(what string, nodes []string, edges map[string][]string) (map[string]int, error) {
+	heights := map[string]int{}
+	var stack []string
+	var visit func(string) error
+	visit = func(node string) error {
+		if _, done := heights[node]; done {
+			return nil
+		}
+		if i := slices.Index(stack, node); i >= 0 {
+			return fmt.Errorf("%s: %s", what, strings.Join(append(stack[i:], node), " -> "))
+		}
+		stack = append(stack, node)
+		height := 0
+		for _, next := range edges[node] {
+			if err := visit(next); err != nil {
+				return err
+			}
+			height = max(height, heights[next]+1)
+		}
+		stack = stack[:len(stack)-1]
+		heights[node] = height
+		return nil
+	}
+	for _, node := range nodes {
+		if err := visit(node); err != nil {
+			return nil, err
+		}
+	}
+	return heights, nil
 }
 
 // Declared reports whether a module is named name.

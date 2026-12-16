@@ -31,4 +31,5 @@ var linuxModules = []Module{
 	{Name: "GPUPerformance", Domain: "gpu-performance", Kind: Library, Path: "platforms/linux/gpu-performance/Sources/GPUPerformance", Imports: Imports("GPUPerformanceC"), Targets: []Platform{Linux}},
 	{Name: "GPUPerformanceService", Domain: "assembly", Kind: Executable, Path: "platforms/linux/gpu-performance/Sources/GPUPerformanceService", Imports: Imports("GPUPerformance", "GPUPerformanceC"), Platforms: []Platform{Linux}, Targets: []Platform{Linux}},
 	{Name: "GPUPerformanceTests", Domain: "validation", Kind: TestSuite, Path: "platforms/linux/gpu-performance/Tests/GPUPerformanceTests", Imports: Imports("GPUPerformance"), Platforms: []Platform{Linux}},
+	{Name: "NucleusDmaBuf", Domain: "surface", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusDmaBuf", Imports: Imports("NucleusUI"), Upcoming: []string{"InternalImportsByDefault"}, Targets: []Platform{Linux}},
 }

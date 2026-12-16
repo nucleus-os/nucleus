@@ -247,9 +247,15 @@ the actual shader inputs. Check [configuration changes](collider-build-qualifica
 ## Frameworks
 
 [Module declarations](../../collider/internal/modules/nucleus.go) are grouped
-by owner. One graph orders them by prerequisite, rejects cycles with an
-edge path and supplies the SDK, editor, development runtime, tests and
-packaging. `collider graph MODULE [DEPENDENCY] --platform linux` explains
+by the directory that owns each module. One graph orders them by
+prerequisite, rejects cycles with an edge path and supplies the SDK,
+editor, development runtime, tests and packaging. The order belongs to
+the graph alone. Link units order by height, the longest chain of
+imports beneath one, then by name. A unit's members stay together and
+order the same way. Where a module is declared and how its imports are
+listed reach no dependency list, so regrouping declarations changes no
+key. Two modules keep their relative order until an import beneath one
+of them changes. `collider graph MODULE [DEPENDENCY] --platform linux` explains
 a shortest path and lists affected roots. Select `macos` or `android` for
 the other targets. `--json` includes the closure, direct edges, owner
 paths, public surface, native modules and link units.

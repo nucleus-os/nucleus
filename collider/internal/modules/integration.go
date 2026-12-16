@@ -18,4 +18,8 @@ var integrationModules = []Module{
 	{Name: "DesktopClient", Domain: "validation", Kind: Library, Client: true, Path: "integration-tests/public-source-contracts/Sources/DesktopClient", Imports: Imports("NucleusDesktop"), Cxx: true},
 	{Name: "SessionProtocolClient", Domain: "validation", Kind: Library, Client: true, Path: "integration-tests/public-source-contracts/Sources/SessionProtocolClient", Imports: Imports("NucleusSessionProtocol"), Cxx: true},
 	{Name: "PublicSourceContractTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "integration-tests/public-source-contracts/Tests/PublicSourceContractTests", Imports: Imports("DesktopClient", "FoundationClient", "PortableAuthoringClient", "SessionProtocolClient"), Cxx: true, Platforms: []Platform{Linux}},
+	{Name: "BenchmarkMetricsC", Domain: "validation", Kind: CLibrary, Path: "integration-tests/rendering/Benchmarks/BenchmarkMetricsC"},
+	{Name: "BenchmarkSupport", Domain: "validation", Kind: Library, Path: "integration-tests/rendering/Benchmarks/BenchmarkSupport", Imports: Imports("BenchmarkMetricsC")},
+	{Name: "HeadlessBenchmarks", Domain: "validation", Kind: Executable, Path: "integration-tests/rendering/Benchmarks/HeadlessBenchmarks", Imports: Imports("BenchmarkSupport", "Layers", "NucleusUI", "RenderModel", "ResourceTestSupport", "NucleusGraphics"), Platforms: []Platform{Linux}},
+	{Name: "BenchmarkSupportTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/rendering/Tests/BenchmarkSupportTests", Imports: Imports("BenchmarkSupport"), Platforms: []Platform{Linux}},
 }
