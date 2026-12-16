@@ -1,9 +1,16 @@
 name: Reproduce products
 
-# Rebuilds every product on both roles at one revision and requires each
-# output digest to match the stored, verified product.
+# Rebuilds the selected tasks and everything they read on both roles at one
+# revision, from a checkout in another directory than any job built them
+# in, and requires each output digest to match the stored, verified
+# product. Protected main repeats what each run builds of the release
+# itself; this covers a whole closure at once, hits included.
 on:
   workflow_dispatch:
+    inputs:
+      tasks:
+        description: Task-name patterns whose closures to rebuild
+        default: sdk.release
 
 permissions:
   contents: read
@@ -20,23 +27,34 @@ jobs:
       matrix:
         runner: [ubuntu-26.04, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
+      # The actions and the role's scripts run from the workspace.
       - name: Check out the protected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out the revision where no job built it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: reproduction
           persist-credentials: false
       - name: Rebuild and compare this role's products
         uses: ./.github/actions/products
         with:
           linux-role: ${{ needs.linux-role.outputs.key }}
           name: reproduce-${{ matrix.runner }}
-          tasks: '*'
+          tasks: ${{ inputs.tasks }}
           mode: reproduce
+          directory: reproduction
+          # Rebuild the closure, not only the tasks named.
+          await: ''
       - name: Keep the reproduction results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: reproduce-${{ matrix.runner }}
           path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore

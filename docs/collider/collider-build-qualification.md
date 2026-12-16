@@ -331,9 +331,25 @@ link keys. Inspect ELF sections and DWARF compilation units. In the
 original same-path reproducer, the changing split DWARF identifiers
 named freshly imported Clang modules. Restoring archived timestamps
 stabilized the Tracy and WaylandServer objects. Keep normal timestamp
-validation for changed headers. Changing cache roots also changed the
+validation for changed headers: a module built from headers at one
+constant time is never rebuilt for a header change of equal size, and
+one built at time zero is never checked against a time again.
+[Extraction](collider-architecture.md#execution) gives an archive's
+entries a time its bytes choose, which fixes the times and keeps the
+validation. Changing cache roots also changed the
 recorded module paths. Changing checkout roots exposed a separate
 incremental LLVM hash even when the remaining sections agreed.
+
+No output follows the time an entry is given. With extraction choosing
+the times, the full Linux selection executed 1,300 tasks whose 2,607
+output digests equal those of the build before it, apart from the three
+benchmark measurements, and all 107 lanes passed. The Mac compile
+outputs were [equally unchanged](#mac-link-relocation).
+
+The Linux half of the release relocates as a whole. A clone at another
+path, with a cache holding only acquired sources, executed all 83 tasks
+`sdk.release` reads on Linux, from the Skia build to the release check.
+Their keys and all 284 output digests equal the main checkout's.
 
 On the frozen Wayland server selection, two Linux builds at one checkout
 path used separate account caches and fresh compiler module caches. Each
@@ -360,6 +376,61 @@ collider build \
   sanitize.address.compositor-wayland-release.linux-x86_64 \
   sanitize.address.compositor-wayland-lifetime.linux-x86_64
 ```
+
+### Mac link relocation
+
+A Mac product is the same bytes from any checkout directory. Run
+`collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`
+from `collider/` on a Mac. The test builds the same native library,
+Swift framework and Swift Testing program as on Linux, in the release
+configuration and in one whose libraries write symbol bundles, then
+again in a second checkout with an empty account cache. Every key and
+every output digest must agree. With the earlier link recipe it reports
+each library tree, each program tree and the keys that follow them.
+
+For the real graph, build the same tasks in two checkouts of one
+revision at different paths. Give the second its own `COLLIDER_CACHE`,
+so it reuses nothing, and compare the keys and output digests of the two
+`--results` files:
+
+```sh
+collider build TASK... --results first.json
+COLLIDER_CACHE=/absolute/other/cache collider build TASK... --results second.json
+```
+
+For a mismatch, extract both trees and compare the images before the
+bundles. `nm -ap` prints the debug map: an `OSO` entry per object and an
+`a` entry per Swift module, each with a path from the task's directory
+and a zero time. `dwarfdump --uuid` gives the identifier the signature
+and the bundle follow. A bundle's `Contents/Resources/Relocations`
+records the image's path as `dsymutil` was given it.
+
+Before the link ran in its task's directory, with Xcode 27.3 and its
+linker, the libraries of thirty shipping tasks built at two paths agreed
+in all 58 compile outputs and differed in all 15 link trees. Without a
+policy the map carried each object's absolute path and modification
+time. `-reproducible` alone left the path, so the UUID followed the
+directory. A Swift program's map named its module by absolute path, and
+each symbol bundle the absolute path of its image.
+
+With the current recipe, one checkout and a copy of it two directories
+deeper under another root resolved all 285 Mac tasks outside the lanes
+to equal keys and 631 equal output digests. The copy built every one in
+a cache of its own. That covers the Skia products, every release and
+shipping library and program, the symbol bundles, the SDK slice, its
+surface, its documentation site and the release check. The symbol
+bundles kept their content: the NucleusUI shipping bundle holds 2
+compile units and 21,293 subprograms before and after, the UI test
+program 65 and 44,182, and `dwarfdump --verify` reports no errors.
+Against the build before the change, every compile output, the Skia
+products, the surface, the documentation site and each lane's record
+were unchanged. The 113 link trees, the SDK slice that holds them and
+the record of the consumer that reads the slice changed once.
+
+Hosted CI repeats the comparison on every protected push: its
+[`reproduce` job](ci-architecture.md#jobs) rebuilds what the run built of
+the release from a second checkout in another directory of a fresh
+runner.
 
 ## Work removed in Phases 1–4
 
@@ -1762,17 +1833,21 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
 - **External inputs and other hosts.** The pinned libwayland fixture's
   cursor library carries its installation prefix for icon lookup. The
   framework comparison holds that prebuilt input fixed. Qualify its
-  relocation separately. The Linux ELF fixture does not establish
-  reproducible Apple debug bundles. The [Android comparison](#android-chain)
+  relocation separately. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Mac shipping links.** The [shipping build](../../collider/internal/catalog/catalog.go)
-  omits the reproducible linker policy of the other Mac links. Two
-  executions of one shipping link at `58234861` gave libraries that
-  differ in the object modification time of the debug map, the UUID and
-  the signature, with identical objects and load commands otherwise. A
-  recipe edit that reruns the links changes the Mac SDK slice at equal
-  sources. Apply the policy and compare two fresh shipping builds and
-  their symbol bundles.
+- **Mac work slots.** A Mac object that reads a staged import names the
+  numbered work slot it was staged in: a Swift object in the include
+  path of each imported module, a C or C++ object in its include
+  directories. Linux hides the slot behind a mount, and
+  [Mac links](#mac-link-relocation) name none. A second plan open in one
+  Mac checkout therefore compiles different objects, which the compiler
+  fixture shows when it holds a plan open on a Mac. A checkout that
+  resolves one plan at a time, as each hosted job does, always takes the
+  first slot. A second prefix map closes it for Clang, where the last
+  matching map applies. It does not for Swift, which applies the first
+  to its own records and passes the maps on to its Clang importer, where
+  the last applies. Reopen when a Mac checkout must resolve two plans at
+  once with equal products.
 - **Benchmark elapsed time.** Measure the hosted effect of overlapping
   local work and publication on the [benchmark critical path](#benchmark-critical-path).
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external

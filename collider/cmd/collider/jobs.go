@@ -31,8 +31,9 @@ func jobsCommand() *cobra.Command {
 		Short: "Divide the hosted tasks with work among a run's jobs",
 		Long: "Plan every task hosted CI runs without executing, and print the jobs that " +
 			"have work, each with its runner and its tasks, with the key of every task " +
-			"this host derived. With --github-output, write them as the step outputs " +
-			"jobs and keys.",
+			"this host derived, and the jobs that repeat what the run builds of the SDK " +
+			"release. With --github-output, write them as the step outputs jobs, " +
+			"reproduce and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.HostedPlan()
@@ -99,6 +100,10 @@ func jobsCommand() *cobra.Command {
 			if err := cijobs.Budget(jobs, tasks); err != nil {
 				return err
 			}
+			reproduce, err := cijobs.Reproduce(tasks, results, catalog.Release)
+			if err != nil {
+				return err
+			}
 			keys := make(map[string]string)
 			for _, result := range results {
 				if result.Key != "" && !result.Local {
@@ -108,14 +113,14 @@ func jobsCommand() *cobra.Command {
 			if !githubOutput {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")
-				return encoder.Encode(map[string]any{"jobs": jobs, "keys": keys})
+				return encoder.Encode(map[string]any{"jobs": jobs, "reproduce": reproduce, "keys": keys})
 			}
 			file, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_WRONLY|os.O_APPEND, 0)
 			if err != nil {
 				return fmt.Errorf("open GITHUB_OUTPUT: %w", err)
 			}
 			defer file.Close()
-			return writeOutputs(file, jobs, keys)
+			return writeOutputs(file, jobs, reproduce, keys)
 		},
 	}
 	flags := command.Flags()
@@ -126,9 +131,13 @@ func jobsCommand() *cobra.Command {
 
 // The products action receives keys in one environment variable. The
 // full JSON exceeds Linux's per-string limit, so compress it for transit.
-func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string) error {
+func writeOutputs(output io.Writer, jobs, reproduce []cijobs.Job, keys map[string]string) error {
+	// A workflow tells an empty matrix from a missing output by "[]".
 	if jobs == nil {
 		jobs = []cijobs.Job{}
+	}
+	if reproduce == nil {
+		reproduce = []cijobs.Job{}
 	}
 	var text strings.Builder
 	text.WriteString("jobs=")
@@ -141,6 +150,10 @@ func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string) e
 	}
 	text.WriteString("shares=")
 	if err := json.NewEncoder(&text).Encode(shares); err != nil {
+		return err
+	}
+	text.WriteString("reproduce=")
+	if err := json.NewEncoder(&text).Encode(reproduce); err != nil {
 		return err
 	}
 	text.WriteString("keys=")

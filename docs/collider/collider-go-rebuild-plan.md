@@ -159,8 +159,10 @@ reads libcef.so's needed libraries with `debug/elf` against the declared
 host libraries and links a consumer with lld, and on macOS a consumer links
 and runs from an application bundle; two macOS packages produce one digest.
 `build --reproduce` re-executes the host's tasks and requires each output to
-match the stored product, and the dispatch-only Reproduce workflow runs it
-on both roles.
+match the stored product. Protected main's `reproduce` job runs it over what
+each run builds of the release, and the dispatch-only Reproduce workflow
+over a whole closure on both roles, each from a second checkout in another
+directory.
 
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated

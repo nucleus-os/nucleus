@@ -4,8 +4,9 @@ description: >-
   installation and execution; otherwise build the named tasks this role
   owns, publishing and proving each as it finishes, and await every other
   task's product from the job that names it. In reproduce
-  mode, rebuild every task this role owns and compare its outputs with the
-  stored products, publishing nothing. In share mode, read the store
+  mode, rebuild the named tasks this role owns and compare their outputs
+  with the stored products, publishing nothing; with an empty await, rebuild
+  everything they read on this role as well. In share mode, read the store
   anonymously and publish nothing: share what this job builds, and what
   fails, with the run's other jobs as run artifacts, and await theirs.
 inputs:
@@ -30,6 +31,11 @@ inputs:
   await:
     description: How long a job waits for products other jobs publish or share
     default: 100m
+  directory:
+    description: >-
+      The checkout Collider resolves in, from the workspace. The workspace
+      itself holds a checkout too, which the actions and role scripts run from.
+    default: .
 runs:
   using: composite
   steps:
@@ -54,12 +60,16 @@ runs:
     - name: Resolve the products
       id: resolve
       shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
         KEYS: ${{ inputs.keys }}
         NAME: ${{ inputs.name }}
       run: |
+        # Task patterns reach Collider as written, never as the files a
+        # shell would match them against.
+        set -f
         # Every run record names the job that wrote it.
         printf 'COLLIDER_JOB=%s\n' "$NAME" >> "$GITHUB_ENV"
         # The SDK source closure reads Tracy's public headers, and the Android
@@ -106,21 +116,27 @@ runs:
       id: reproduce
       if: inputs.mode == 'reproduce'
       shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
+        AWAIT: ${{ inputs.await }}
       run: |
+        set -f
         # shellcheck disable=SC2086
-        tools/collider build --reproduce --results "$RUNNER_TEMP/results.json" $TASKS
+        tools/collider build --reproduce ${AWAIT:+--await "$AWAIT"} \
+          --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
       if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'
       shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         COLLIDER_REGISTRY_USER: ${{ github.actor }}
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
         AWAIT: ${{ inputs.await }}
       run: |
+        set -f
         # shellcheck disable=SC2086
         tools/collider build --publish --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
@@ -132,10 +148,12 @@ runs:
       id: share
       if: inputs.mode == 'share' && steps.resolve.outputs.hit != 'true'
       shell: bash
+      working-directory: ${{ inputs.directory }}
       env:
         TASKS: ${{ inputs.tasks }}
         AWAIT: ${{ inputs.await }}
       run: |
+        set -f
         # shellcheck disable=SC2086
         tools/collider build --share-with-run --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
@@ -147,6 +165,6 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: collider-runs-${{ inputs.name }}
-        path: .nucleus/runs
+        path: ${{ inputs.directory }}/.nucleus/runs
         if-no-files-found: ignore
         retention-days: 14

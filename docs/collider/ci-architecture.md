@@ -122,6 +122,16 @@ for pull requests.
   run, through the run's artifacts in a pull request. Each must derive the
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
+- `reproduce` gates the release on protected main. `plan` names, for each
+  role, the tasks `sdk.release` reads that the run builds. After `build`
+  succeeds, a fresh runner of each role checks the revision out a second
+  time in another directory, executes those tasks there and requires
+  every output digest to match the product the run published. It takes
+  every other product from the store and publishes nothing. A product
+  that carries the clock, the checkout's location or the order of its
+  build fails here, before a release contains it. What a run reuses was
+  repeated by the run that built it, so a run that builds nothing of the
+  release has no reproduction job.
 
 Keep macOS product builds and tests on one Xcode runner. A test-only
 miss still selects just the outstanding work. The independent Collider
@@ -216,11 +226,14 @@ Release the slot before the network transfer. Anonymous readers and the run's ow
 artifacts remain separate.
 
 The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
-selected products and requires their outputs to match the store's.
+selected tasks and everything they read on both roles, hits included,
+and requires their outputs to match the store's. It selects `sdk.release`
+unless told otherwise and, like the `reproduce` job, builds in a second
+checkout in another directory.
 
-After a protected push passes all verification jobs, including a plan
-that reuses all products, the bundle job retrieves `sdk.release` in
-fetch-only mode against the plan's keys. A separate serialized job in
+After a protected push passes all verification jobs and its reproduction,
+including a plan that reuses all products, the bundle job retrieves
+`sdk.release` in fetch-only mode against the plan's keys. A separate serialized job in
 the `nucleus-sdk` environment checks the main tip before minting an App
 token limited to the SDK repository. Only the publisher receives that
 token. It verifies each public download before tagging. Fresh Linux

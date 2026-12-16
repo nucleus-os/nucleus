@@ -103,6 +103,7 @@ jobs:
       jobs: ${{ steps.plan.outputs.jobs }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
+      reproduce: ${{ steps.plan.outputs.reproduce }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -188,15 +189,66 @@ jobs:
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
 
+  # Before protected main releases anything, a fresh runner of each role
+  # repeats what this run built of the release, from a checkout in another
+  # directory, and requires every output to match the product the run
+  # published. What the run reused was repeated by the run that built it.
+  reproduce:
+    needs: [plan, linux-role, build]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
+      needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
+      needs.build.result == 'success' && needs.plan.outputs.reproduce != '[]'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.reproduce) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      # The actions and the role's scripts run from the workspace.
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out the revision where no job built it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: reproduction
+          persist-credentials: false
+      - name: Rebuild and compare this job's tasks
+        uses: ./.github/actions/products
+        with:
+          linux-role: ${{ needs.linux-role.outputs.key }}
+          name: ${{ matrix.name }}
+          mode: reproduce
+          tasks: ${{ matrix.tasks }}
+          directory: reproduction
+          await: 5m
+      - name: Keep the reproduction results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   sdk-bundle:
-    needs: [plan, linux-role, collider, hygiene, build]
+    needs: [plan, linux-role, collider, hygiene, build, reproduce]
     if: >-
       !cancelled() && github.event_name == 'push' &&
       github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
       needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
       needs.collider.result == 'success' && needs.hygiene.result == 'success' &&
-      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]'))
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]')) &&
+      (needs.reproduce.result == 'success' || (needs.reproduce.result == 'skipped' && needs.plan.outputs.reproduce == '[]'))
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:

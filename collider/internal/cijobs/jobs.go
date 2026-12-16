@@ -4,6 +4,7 @@ package cijobs
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
@@ -33,42 +34,10 @@ type Job struct {
 // it; one that reads no such task runs in the Linux role's main job, whose
 // runners cost least.
 func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
-	state := make(map[string]string, len(results))
-	for _, result := range results {
-		state[result.Task] = result.State
-	}
-	tasks := make(map[string]task.Task, len(catalog))
-	for _, t := range catalog {
-		tasks[t.Name] = t
-		for _, need := range t.Needs {
-			producer, ok := tasks[need]
-			if !ok {
-				return nil, fmt.Errorf("%s needs %s, which the catalog declares after it", t.Name, need)
-			}
-			if producer.Hardware != "" && t.Hardware == "" {
-				return nil, fmt.Errorf("%s needs %s, which needs %s", t.Name, need, producer.Hardware)
-			}
-		}
-	}
-	// owner is the task whose role t runs on: t itself, or for a portable
-	// task the first need that resolves to a role.
-	var owner func(t task.Task) (task.Task, bool)
-	owner = func(t task.Task) (task.Task, bool) {
-		if t.Role != "" {
-			return t, true
-		}
-		for _, need := range t.Needs {
-			if found, ok := owner(tasks[need]); ok {
-				return found, true
-			}
-		}
-		return task.Task{}, false
-	}
-	home := func(t task.Task) task.Task {
-		if found, ok := owner(t); ok {
-			return found
-		}
-		return task.Task{Role: role.Linux}
+	state := states(results)
+	tasks, err := index(catalog)
+	if err != nil {
+		return nil, err
 	}
 	jobs := make(map[string]*Job)
 	var order []string
@@ -76,7 +45,7 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		if t.Hardware != "" {
 			continue
 		}
-		owner := home(t)
+		owner := tasks.home(t)
 		runner, ok := Runners[owner.Role]
 		if !ok {
 			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner.Role)
@@ -105,6 +74,101 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		out = append(out, *jobs[name])
 	}
 	return out, nil
+}
+
+// Reproduce names what a run repeats before its release is published: on
+// each role, the tasks the release reads that the run builds. A
+// reproduction job executes them again on another runner, in another
+// directory, and requires every output to match the product the run
+// published. A hit was repeated by the run that built it. A portable task
+// repeats on the role that built it.
+func Reproduce(catalog []task.Task, results []plan.Result, release string) ([]Job, error) {
+	state := states(results)
+	tasks, err := index(catalog)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := tasks[release]; !ok {
+		return nil, fmt.Errorf("the catalog declares no %s", release)
+	}
+	read := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if read[name] {
+			return
+		}
+		read[name] = true
+		for _, need := range tasks[name].Needs {
+			visit(need)
+		}
+	}
+	visit(release)
+	var jobs []Job
+	for _, t := range catalog {
+		if !read[t.Name] || state[t.Name] == plan.StateHit {
+			continue
+		}
+		if t.Hardware != "" {
+			return nil, fmt.Errorf("%s reads %s, which needs %s", release, t.Name, t.Hardware)
+		}
+		owner := tasks.home(t).Role
+		runner, ok := Runners[owner]
+		if !ok {
+			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner)
+		}
+		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Role == owner })
+		if at < 0 {
+			at, jobs = len(jobs), append(jobs, Job{Name: "reproduce-" + owner, Role: owner, Runner: runner})
+		}
+		jobs[at].Tasks = strings.TrimSpace(jobs[at].Tasks + " " + t.Name)
+	}
+	return jobs, nil
+}
+
+// states are the planned states of a run's tasks.
+func states(results []plan.Result) map[string]string {
+	state := make(map[string]string, len(results))
+	for _, result := range results {
+		state[result.Task] = result.State
+	}
+	return state
+}
+
+// graph is a catalog by task name.
+type graph map[string]task.Task
+
+// index checks that hosted CI can order catalog: every producer comes
+// before its consumers, and none a hosted task reads needs hardware.
+func index(catalog []task.Task) (graph, error) {
+	tasks := make(graph, len(catalog))
+	for _, t := range catalog {
+		tasks[t.Name] = t
+		for _, need := range t.Needs {
+			producer, ok := tasks[need]
+			if !ok {
+				return nil, fmt.Errorf("%s needs %s, which the catalog declares after it", t.Name, need)
+			}
+			if producer.Hardware != "" && t.Hardware == "" {
+				return nil, fmt.Errorf("%s needs %s, which needs %s", t.Name, need, producer.Hardware)
+			}
+		}
+	}
+	return tasks, nil
+}
+
+// home is the task whose role t runs on: t itself, or for a portable task
+// its first need that resolves to a role. A portable task that reads no
+// such task runs on the Linux role.
+func (tasks graph) home(t task.Task) task.Task {
+	if t.Role != "" {
+		return t
+	}
+	for _, need := range t.Needs {
+		if found := tasks.home(tasks[need]); found.Name != "" {
+			return found
+		}
+	}
+	return task.Task{Role: role.Linux}
 }
 
 // Budget estimates starts from the job's distinct reads and writes. The

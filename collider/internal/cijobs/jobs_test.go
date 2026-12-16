@@ -1,6 +1,7 @@
 package cijobs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +70,87 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	jobs, err = Divide(graph, results)
 	if err != nil || len(jobs) != 1 || jobs[0].Tasks != "consumer.linux" {
 		t.Fatalf("one leaf ran %+v, %v", jobs, err)
+	}
+}
+
+// A run repeats what it builds of the release, on the role that built it,
+// and nothing the release does not read or the run did not build.
+func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
+	graph := []task.Task{
+		{Name: "skia.linux", Role: role.Linux},
+		{Name: "skia.macos", Role: role.MacOS},
+		{Name: "slice.linux", Needs: []string{"skia.linux"}},
+		{Name: "consumer.linux", Role: role.Linux, Needs: []string{"slice.linux"}},
+		{Name: "tests.linux", Role: role.Linux, Group: "tests", Needs: []string{"skia.linux"}},
+		{Name: "library.macos", Role: role.MacOS, Group: "shipping", Needs: []string{"skia.macos"}},
+		{Name: "docs.macos", Role: role.MacOS, Needs: []string{"library.macos"}},
+		{Name: "release", Needs: []string{"docs.macos", "slice.linux"}},
+	}
+	results := []plan.Result{
+		{Task: "skia.linux", State: plan.StatePending}, {Task: "skia.macos", State: plan.StateHit},
+		{Task: "slice.linux", State: plan.StateWaiting}, {Task: "consumer.linux", State: plan.StateWaiting},
+		{Task: "tests.linux", State: plan.StateWaiting}, {Task: "library.macos", State: plan.StatePending},
+		{Task: "docs.macos", State: plan.StateWaiting}, {Task: "release", State: plan.StateWaiting},
+	}
+	jobs, err := Reproduce(graph, results, "release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Job{
+		{Name: "reproduce-linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux"},
+		{Name: "reproduce-macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "library.macos docs.macos release"},
+	}
+	if !slices.Equal(jobs, want) {
+		t.Fatalf("got %+v, want %+v", jobs, want)
+	}
+	for index := range results {
+		results[index].State = plan.StateHit
+	}
+	if jobs, err := Reproduce(graph, results, "release"); err != nil || len(jobs) != 0 {
+		t.Fatalf("a run that built nothing repeats %+v, %v", jobs, err)
+	}
+	if _, err := Reproduce(graph, results, "absent"); err == nil {
+		t.Fatal("a release the catalog lacks divided into jobs")
+	}
+}
+
+// A cold run repeats every task the release reads exactly once, on a
+// hosted runner of each role.
+func TestTheReleaseDividesIntoReproductions(t *testing.T) {
+	tasks := catalog.Tasks(framework.Release)
+	jobs, err := Reproduce(tasks, nil, catalog.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := map[string][]string{}
+	for _, task := range tasks {
+		needs[task.Name] = task.Needs
+	}
+	read := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if !read[name] {
+			read[name] = true
+			for _, need := range needs[name] {
+				visit(need)
+			}
+		}
+	}
+	visit(catalog.Release)
+	placed := map[string]bool{}
+	for _, job := range jobs {
+		if Runners[job.Role] != job.Runner || job.Name != "reproduce-"+job.Role {
+			t.Fatalf("job %+v", job)
+		}
+		for name := range strings.FieldsSeq(job.Tasks) {
+			if placed[name] || !read[name] {
+				t.Fatalf("%s is repeated twice or is no part of the release", name)
+			}
+			placed[name] = true
+		}
+	}
+	if len(placed) != len(read) || len(jobs) != len(Runners) {
+		t.Fatalf("%d jobs repeat %d of the release's %d tasks", len(jobs), len(placed), len(read))
 	}
 }
 

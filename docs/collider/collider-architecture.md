@@ -538,8 +538,8 @@ reader defers reclamation. A resolution that reads no tree skips the sweep.
 
 Framework compiles name sources relative to the checkout. Swift Testing
 records those names verbatim. Swift objects keep source debug information
-and omit references to local Clang module cache files whose identities
-depend on header extraction times. Each compile writes fresh objects and
+and omit references to local Clang module cache files, whose paths
+belong to one account's cache. Each compile writes fresh objects and
 disables LLVM incremental code generation so its path-dependent reuse
 hash stays out of the object. A program carries its debugger module
 without serialized compiler search options or editor source locations.
@@ -566,11 +566,30 @@ Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.
 
-On macOS the [catalog](../../collider/internal/catalog/catalog.go) selects
-reproducible links for Collider libraries and programs, including the
-editor's build. The linker ignores changing object extraction times.
-The [fresh-cache comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
-checks the output trees independently of editor locations.
+Every link runs in its task's directory and names its output from there.
+On macOS the [link recipe](../../collider/internal/framework/link.go)
+keeps the clock and the checkout's location out of every library and
+program it links, in every configuration. The linker's debug map names
+each object it read and when that file changed, and the image's UUID
+and signature cover the map. The recipe passes `-reproducible`, strips
+the task's directory from the map with `-oso_prefix` and names a
+program's Swift module from that directory. `dsymutil` reads the objects
+from the same directory and records the image's path as given, so a
+symbol bundle carries no location either. The
+[fresh-cache comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
+checks the output trees at one checkout path and the
+[two-directory comparison](collider-build-qualification.md#mac-link-relocation)
+at two.
+
+[Extraction](../../collider/internal/archive/tree.go) gives every entry
+of an archive one modification time, which the archive's bytes choose. A
+tool that copies a file's time into what it writes copies a fact of its
+input and never the clock. The time changes with the archive: a compiler
+that validates a cached module by the times and sizes of the headers it
+read rebuilds the module when another product is extracted at the same
+path and reuses it when the same one is. A constant time would hide a
+header change of equal size from that cache. The extracted directory
+itself keeps the time of its extraction, which orders reclamation.
 
 Independent tasks resolve concurrently. Within a protected publishing
 job, a task releases its local consumers once the planner has the output
