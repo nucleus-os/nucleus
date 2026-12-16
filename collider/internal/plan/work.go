@@ -10,25 +10,6 @@ import (
 	"syscall"
 )
 
-// workRoot holds the directories the tasks of workspace execute in. The
-// checkout admits one executing command at a time, and the root is that
-// command's: it empties the root when it is admitted, so what a killed
-// command left goes with the next one, and removes it when its execution
-// ends. No directory goes sooner. A compiler's shared module cache names
-// the module maps an earlier compile of the command read in its task's
-// directory, and a later compile that finds one named opens it.
-func workRoot(workspace string) string {
-	return filepath.Join(workspace, ".nucleus", "work")
-}
-
-// workDirectory is the directory a task of workspace executes in. A compiler
-// writes the paths it was given into what it produces, so the directory is
-// the task's and nothing else's: every execution of a task in a checkout
-// names the same paths, whatever else the checkout resolves or keeps open.
-func workDirectory(workspace, task string) string {
-	return filepath.Join(workRoot(workspace), task)
-}
-
 // claimOutputs returns a directory for what one resolution of workspace
 // keeps until it closes, and what gives the directory up: the outputs it
 // fetched, the outputs of each task it executed, and what it exchanges with

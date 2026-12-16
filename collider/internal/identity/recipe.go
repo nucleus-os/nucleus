@@ -32,12 +32,21 @@ var deliveries = []string{Module + "/internal/acquire", Module + "/internal/cach
 // would then change outputs unkeyed.
 var contracts = []string{Module + "/internal/task"}
 
+// layout is the package that names the checkout directories in which the
+// planner gives a run its paths: where it executes, and where the trees it
+// reads are extracted. A compiler writes the paths it was given into what
+// it produces, so those names can change an output, and the package is part
+// of every recipe's identity though no recipe imports it. The product store
+// outlives a Collider: without this, a product built under other names
+// would keep its key and no longer be what the task writes.
+const layout = Module + "/internal/layout"
+
 // RecipeSources returns the Git sources of a recipe: the non-test Go files of
 // its package and of every module package it imports, directly or
-// transitively, short of the delivery packages. Package boundaries are
-// responsibility boundaries, so code a recipe does not import cannot change
-// its key. A recipe that imports a third-party module also reads go.sum,
-// which pins that module's bytes.
+// transitively, short of the delivery packages, and of the layout package.
+// Package boundaries are responsibility boundaries, so other code a recipe
+// does not import cannot change its key. A recipe that imports a third-party
+// module also reads go.sum, which pins that module's bytes.
 func RecipeSources(ctx context.Context, root, pkg string) ([]Source, error) {
 	files, external, err := recipeFiles(root, pkg)
 	if err != nil {
@@ -51,7 +60,7 @@ func RecipeSources(ctx context.Context, root, pkg string) ([]Source, error) {
 
 func recipeFiles(root, pkg string) ([]string, bool, error) {
 	seen, checked := map[string]bool{}, map[string]bool{}
-	pending := []string{pkg}
+	pending := []string{pkg, layout}
 	var files []string
 	external := false
 	for len(pending) > 0 {

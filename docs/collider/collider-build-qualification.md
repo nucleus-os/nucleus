@@ -41,8 +41,9 @@ requires each task's key and its run to read one description on both roles.
 | Lane execution or session prefix installation recipe | Test and sanitizer lanes | Frameworks, program objects and links |
 | Sanitizer runtime policy | The address lanes | Every build task and every other lane |
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
-| Framework compiler mount policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
+| Framework compiler sandbox policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
 | Planner, catalog, command and declaration sources | Nothing | Every key |
+| Checkout layout: the directory a task executes in, or the one a tree is extracted to | Every key | Nothing |
 | Toolchain | The role that builds with it | The other role |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
@@ -504,6 +505,32 @@ diverged, each judged alone while its consumers reproduced from the
 stored product: the three UndefinedBehaviorSanitizer object sets the
 relocated build had found, in the objects that include Tracy or Skia
 headers.
+
+The [second sweep](https://github.com/nucleus-os/nucleus/actions/runs/49734982289),
+at `d25704bb`, followed the change that gave each task a directory of
+its own. It repeated 1,334 tasks, and 1,333 reproduced their 2,607 output
+digests, the three sanitizer object sets among them. The Mac products of
+that revision were not yet stored, so its Mac job repeated only the five
+whose keys the change had left alone.
+
+One task diverged: `android.bindings`, in `libSwiftJava.so`. The two
+copies differ only in debug information and the build identifier that
+follows it. Three debug strings name the directories the compile imported
+modules from:
+`./.nucleus/work/0/android.bindings/modules/SwiftJava.swiftmodule` in the
+stored copy and `./.nucleus/work/android.bindings/modules/SwiftJava.swiftmodule`
+in the rebuilt one. The stored product predated the change. The change
+moved the directory, which reached the library's bytes, and edited no file
+of that task's recipe, so the task kept its key and the store kept
+serving the old bytes. The framework products escaped only because the
+same change edited their recipe.
+
+The directory names are now part of every key: `internal/layout` holds
+them, and every recipe's identity includes it. With it, a build of two
+lanes and the Android bindings executed 58 tasks under 58 new keys and
+wrote 126 of 127 output digests as before. The one that changed is the
+bindings tree, whose digest equals the one the sweep's fresh runner
+rebuilt in another directory.
 
 ## Work removed in Phases 1–4
 

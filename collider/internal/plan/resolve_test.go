@@ -153,6 +153,7 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 	write(role.ToolchainInputs, `{"snapshot":"swift-6.4.3-RELEASE"}`)
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\n")
+	write("collider/internal/layout/layout.go", "package layout\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
 		command := exec.Command("git", args...)
 		command.Dir = root

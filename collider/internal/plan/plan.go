@@ -35,6 +35,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/layout"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -828,7 +829,7 @@ func (p *planner) treeFor(ctx context.Context, consumer, producer string) (strin
 	if err != nil {
 		return "", err
 	}
-	directory := filepath.Join(p.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	directory := layout.Tree(p.Workspace, digest)
 	if err := p.treeUse.acquire(filepath.Dir(directory)); err != nil {
 		return "", err
 	}
@@ -1442,8 +1443,9 @@ func (p *planner) open(ctx context.Context) (*execution.Session, error) {
 }
 
 // admit admits the command to the checkout, whose task directories are then
-// the command's alone. It empties them of what a killed command left before
-// its own first task executes.
+// the command's alone: the checkout admits one executing command at a time.
+// It empties them of what a killed command left before its own first task
+// executes.
 func (p *planner) admit(ctx context.Context) error {
 	session, err := p.open(ctx)
 	if err != nil {
@@ -1457,7 +1459,7 @@ func (p *planner) admit(ctx context.Context) error {
 	if p.admitted {
 		return nil
 	}
-	if err := os.RemoveAll(workRoot(p.Workspace)); err != nil {
+	if err := os.RemoveAll(layout.WorkRoot(p.Workspace)); err != nil {
 		return err
 	}
 	p.admitted = true
@@ -1465,7 +1467,10 @@ func (p *planner) admit(ctx context.Context) error {
 }
 
 // vacate removes the directories the command's tasks executed in. The
-// command does so before its execution closes, while it holds the checkout.
+// command does so before its execution closes, while it holds the checkout,
+// and no sooner: a compiler's shared module cache names the module maps an
+// earlier compile of the command read in its task's directory, and a later
+// compile that finds one named opens it.
 func (p *planner) vacate() error {
 	p.admission.Lock()
 	defer p.admission.Unlock()
@@ -1473,7 +1478,7 @@ func (p *planner) vacate() error {
 		return nil
 	}
 	p.admitted = false
-	return os.RemoveAll(workRoot(p.Workspace))
+	return os.RemoveAll(layout.WorkRoot(p.Workspace))
 }
 
 // observed reads this host's tool facts for t, as a span of its resolution.
@@ -1776,7 +1781,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	// directory then stays until the command's execution ends, because a
 	// compiler's shared module cache names what an earlier compile of the
 	// command read there, and a later compile opens it.
-	directory := workDirectory(p.Workspace, t.Name)
+	directory := layout.Work(p.Workspace, t.Name)
 	if err := os.RemoveAll(directory); err != nil {
 		return result, err
 	}

@@ -182,7 +182,12 @@ A key is the SHA-256 of a canonical description of:
   package and the Collider packages it imports. `internal/task`, which holds
   only declarations, and `internal/acquire` and `internal/cache`, which
   deliver only bytes their pins fix, are left out, so changing them rebuilds
-  nothing;
+  nothing. `internal/layout` is in every recipe's identity, though no
+  recipe imports it. It names the checkout directories in which the
+  planner gives a run its paths: where a task executes and where the
+  trees it reads are extracted. A compiler writes those paths into what
+  it produces, and the product store outlives a Collider, so renaming a
+  directory rekeys every task;
 - **the inputs**: the Git blobs of the sources the task reads, gitlinks for
   pinned submodules, and its arguments. A module that compiles upstream
   code in place declares the submodule directory it includes from, and
@@ -529,7 +534,9 @@ A task executes in `.nucleus/work/<task>`, on every host and whatever else
 the checkout resolves or keeps open. A compiler writes the paths it was
 given into what it produces: imported module and header paths into debug
 information, object names into AddressSanitizer reports. Those paths are
-therefore the task's own and the same for every execution. The
+therefore the task's own and the same for every execution, and the
+[layout](../../collider/internal/layout/layout.go) that names them is
+part of [every key](#tasks-and-keys). The
 directories belong to the command that holds the checkout. It empties
 them when it is admitted, so nothing a killed command left stays, and
 removes them when its execution ends. None goes sooner: a compiler's

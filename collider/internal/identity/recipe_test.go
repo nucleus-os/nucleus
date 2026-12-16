@@ -8,7 +8,8 @@ import (
 )
 
 // A recipe's identity is its own package and the module packages it imports,
-// short of the delivery and contract packages, which may hold no code.
+// short of the delivery and contract packages, which may hold no code, and
+// the layout package, whose directory names its run is given.
 func TestRecipeFilesFollowModuleImportsOnly(t *testing.T) {
 	root := t.TempDir()
 	write := func(path, body string) {
@@ -39,12 +40,14 @@ import "`+Module+`/internal/console"`)
 	write("internal/console/console.go", "package console\n")
 	// Delivering pinned inputs is not part of a recipe's identity.
 	write("internal/acquire/acquire.go", "package acquire\nimport _ \"example.com/transport\"\n")
+	// The recipe imports no layout: the planner hands its run the paths.
+	write("internal/layout/layout.go", "package layout\n")
 
 	files, external, err := recipeFiles(root, Module+"/internal/recipe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"collider/internal/helper/helper.go", "collider/internal/recipe/recipe.go"}
+	want := []string{"collider/internal/helper/helper.go", "collider/internal/layout/layout.go", "collider/internal/recipe/recipe.go"}
 	if !slices.Equal(files, want) || external {
 		t.Fatalf("files %v external %v, want %v without external modules", files, external, want)
 	}

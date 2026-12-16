@@ -340,6 +340,14 @@ func TestInvalidationMatrix(t *testing.T) {
 			},
 		},
 		{
+			// The planner gives every run its paths, and a compiler writes
+			// them into what the run produces. No recipe imports the package
+			// that names their directories, and it reaches every task.
+			name:    "checkout layout",
+			change:  func(f *fixture) { f.edit("collider/internal/layout/layout.go", "\n// Renamed.\n") },
+			reaches: everything,
+		},
+		{
 			// A toolchain reaches the role that builds with it.
 			name: "toolchain",
 			change: func(f *fixture) {

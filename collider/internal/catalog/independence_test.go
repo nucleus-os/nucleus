@@ -26,6 +26,12 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
 		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
 		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},
+		// The planner hands every run its paths. The layout names them, so
+		// it reaches every task, and the planner that uses it reaches none.
+		{"collider/internal/layout/layout.go",
+			[]string{"package.swift-system", "framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac, "skia.prebuilt.android-arm64", "android.generator", "android.bindings", "vulkan.generate", "sdk.release"},
+			nil, true},
+		{"collider/internal/plan/work.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "android.bindings", "sdk.release"}, true},
 		{"collider/internal/applesdk/apple.go",
 			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.consumer" + mac, "sdk.release"},
 			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.shipping" + mac, "framework.Nucleus.release" + linux}, true},

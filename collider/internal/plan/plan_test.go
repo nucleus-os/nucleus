@@ -29,6 +29,7 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\nimport _ \""+identity.Module+"/internal/helper\"\n")
 	write("collider/internal/helper/helper.go", "package helper\n")
+	write("collider/internal/layout/layout.go", "package layout\n")
 	write("collider/internal/console/console.go", "package console\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
 		command := exec.Command("git", args...)
@@ -70,8 +71,15 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 		t.Fatal("an edit outside the recipe's imports changed its key")
 	}
 	write("collider/internal/helper/helper.go", "package helper\n\nconst Edited = true\n")
-	if key() == original {
+	imported := key()
+	if imported == original {
 		t.Fatal("an edit to an imported package left the key unchanged")
+	}
+	// The recipe imports no layout, and its run is given paths the layout
+	// names, which a compiler writes into what the run produces.
+	write("collider/internal/layout/layout.go", "package layout\n\nconst Renamed = true\n")
+	if key() == imported {
+		t.Fatal("renaming the directories a run is given left the key unchanged")
 	}
 
 	recipe.Tools = []string{"clang-22"}
