@@ -441,6 +441,21 @@ The original desktop resumed at 120 Hz. The test unit reported exit 143
 during stop. No test login remained, and the kernel logged no NVIDIA
 Xid or DRM flip timeout during the run or the following 30 seconds.
 
+Run `20261216T215441.229Z-726756360` repeated the fullscreen transition
+and variable workload with an optimized SDK 0.21.0 consumer on the same
+output. Both three-second windowed samples delivered 360 presentations.
+With composition and VRR active, version 3 feedback carried neither rate
+flag. Across 1,019 changing client frames, the median commit timer was
+0.046 ms after image handoff and none matched the previous presentation
+plus a whole number of nominal periods. Median and p95 presentation
+intervals were 8.337 and 8.377 ms. Demand stayed close to the display
+maximum. This verifies the client's timer behavior. The earlier slower
+client demonstrated off-grid presentation. The output recorded two
+deadline misses across the fullscreen transitions and none during the
+measured steady or changing workloads. No feedback was discarded.
+The original desktop resumed at 120 Hz. The unit again exited 143 on
+stop and no test login remained.
+
 ## Cursor and presentation independence
 
 The compositor already [requests cursor-only updates](../../../desktop/compositor/Sources/CompositorWaylandRuntime/RenderBridge.swift)

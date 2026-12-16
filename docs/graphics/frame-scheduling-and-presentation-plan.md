@@ -71,8 +71,9 @@ Focused checks passed for hidden and active siblings, withheld callbacks,
 input during continuous drawing, invalidation, and changed or unknown
 periods. [Physical Wayland checks](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-16)
 confirmed live 120 → 60 → 120 Hz changes and composed fullscreen VRR
-on one output with SDK 0.20.0. Repeat the variable-load case with the
-updated client that leaves unflagged version 3 cadence unknown.
+on one output with SDK 0.20.0. SDK 0.21.0 also passed the
+fullscreen workload without projecting a fixed grid from unflagged
+version 3 feedback.
 Next move a live window between different physical refresh rates
 on Wayland and AppKit. Compare callback, target and available presentation
 feedback under variable load with VRR active. Check idle, hide and resume.
