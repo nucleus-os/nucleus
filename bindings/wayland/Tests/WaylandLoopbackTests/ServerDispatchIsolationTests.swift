@@ -387,7 +387,9 @@ struct ServerDispatchIsolationTests {
         let fd = dup(STDIN_FILENO)
         try #require(fd >= 0)
         try peer.send(wire, fds: OwnedTestFD(fd))
-        peer.pump(1)
+        // A turn is bounded in time, so one dispatch can end before the
+        // batch does. Dispatch until its last request arrives.
+        peer.pump { subcompositor.receivedExpectedObjects }
         #expect(offerOwner.acceptedMimeTypes == [nil, ""])
         #expect(offerOwner.receivedMimeType == "text/plain")
         #expect(offerOwner.receivedDescriptorWasOpen)
@@ -419,7 +421,7 @@ struct ServerDispatchIsolationTests {
         var create = WireBuilder()
         create.message(object: 2, opcode: 0) { $0.newId(3) }
         try #require(peer.send(create))
-        peer.pump(1)
+        peer.pump { tracker.createCount == 1 }
         #expect(tracker.createCount == 1)
         #expect(tracker.createdVersion == min(version, WlSurfaceServer.maximumVersion))
         let second = display.withNewID(
@@ -452,7 +454,7 @@ struct ServerDispatchIsolationTests {
             destroy.message(object: id, opcode: 0) { _ in }
         }
         try #require(peer.send(destroy))
-        peer.pump(1)
+        peer.pump { tracker.destroyOnlyOverrideDeinitCount == 1 }
         #expect(tracker.defaultOwnerDeinitCount == 1)
         #expect(tracker.overrideReleaseCount == 1)
         #expect(tracker.overrideOwnerDeinitCount == 1)
