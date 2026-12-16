@@ -34,7 +34,7 @@ carry these boundaries through lifecycle and bindings. Neither they nor
 [Web Phase 4](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing)
 wait for a second Windows renderer.
 
-The [browser trial](../platforms/web/browser-graphite-trial.md) exercised
+The [browser qualification](../platforms/web/browser-graphite-qualification.md) exercised
 Graphite on both the current canvas texture and a texture sampled by a
 separate WebGPU pass. Both paths reused Swift PaintRasterizer and
 the C++ drawing bridge. Preserve that choice per ordered group. Require
@@ -42,11 +42,10 @@ an owned texture for output sampled or retained beyond the canvas turn.
 Keep the browser device and queue under one owner. Share paint and retirement
 contracts with native paths while resolving Emdawn separately from
 Windows Dawn and its native dependencies.
-The [browser recovery trial](../platforms/web/browser-graphite-trial.md#returning-application-and-loss)
+The [browser recovery check](../platforms/web/browser-graphite-qualification.md#returning-application-and-loss)
 keeps the scene alive when the drawing device changes. Bind caches and
 completion callbacks to the device generation. Preserve the scene and its
-resource descriptions across reconstruction. Use [native WebGPU](../platforms/web/browser-graphite-trial.md#offscreen-and-frame-controls)
-as an independent offscreen control.
+resource descriptions across reconstruction. Compare browser output with the independent Linux raster reference.
 
 ## Phase 2 — Qualify two complete paths on one host
 

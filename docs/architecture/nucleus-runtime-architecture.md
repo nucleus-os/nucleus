@@ -134,11 +134,10 @@ APIs and their structural ownership rules.
 | Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
 | Planned Windows application | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
 | Windows D3D12 trial | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
-| Planned browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
-| Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
+| Browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
-Graphite draws on Metal and Vulkan today. The [browser trial](../platforms/web/browser-graphite-trial.md)
+Graphite draws on Metal and Vulkan today. The [browser qualification](../platforms/web/browser-graphite-qualification.md)
 demonstrated shared WebGPU textures with full Swift. See the [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision).
 Keep the code that knows
 both Graphite and a device API with the backends. Keep code that also needs

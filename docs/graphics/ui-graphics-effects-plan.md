@@ -1,7 +1,7 @@
 # NucleusUI graphics effects
 
 Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk).
-The [Landscape trial](../platforms/web/browser-graphite-trial.md#normal-browser-acceptance)
+The [browser comparison](../platforms/web/browser-graphite-qualification.md#normal-browser-acceptance)
 is the comparison point. Keep the native execution and visual primitives
 sequences independent.
 
@@ -29,7 +29,7 @@ uniform changes, retirement and rejected programs.
 ## Phase 3 — Deliver shader resources
 
 SwiftPM copies the application's SkSL. The browser builder checks text
-resources and exposes them through WebResources. The external Landscape
+resources and exposes them through WebResources. The external effects
 package compiled without special flags or generated Swift source.
 
 ## Phase 4 — Compose a clear backdrop
@@ -46,9 +46,9 @@ Skia captures. The external application passed resize and scene changes.
 After forced device loss the replacement device submitted an identical
 paused frame.
 
-## Phase 6 — Run Landscape externally
+## Phase 6 — Run the external effects client
 
-The [external package](https://github.com/nucleus-os/samples/tree/main/landscape)
+The [external package](https://github.com/nucleus-os/samples)
 uses window fullscreen requests and frame callbacks.
 The [preview 2 replay](../platforms/web/web-platform-qualification.md#web-090-preview-2)
 passed input, fullscreen and recovery. The published download reproduced
@@ -56,11 +56,8 @@ the site byte for byte and passed normal Wayland Chrome. Staged Linux and
 macOS SDK builds linked the package. Qualify native input, accessibility and visual parity
 against a published native version before enabling native delivery.
 
-The [external comparison](../platforms/web/web-platform-qualification.md#external-landscape-comparison)
-now drives the public application directly and preserves all 18 original
-states. This allowed the private application to retire during Phase 6.
-An independent effects probe preserves four native comparisons and the
-original fault replay. SwiftPM supplies the version and revision used by
+Run the published app directly from the samples repository.
+SwiftPM supplies the version and revision used by
 the browser builder. Keep the external Web package experimental until
 native publication and qualification.
 

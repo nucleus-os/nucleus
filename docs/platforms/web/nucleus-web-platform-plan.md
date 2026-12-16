@@ -4,27 +4,15 @@ Status: active. Phase 1 passed with [Foundation qualification](../../architectur
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
 Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
-Phase 4 passed after system Phase 6 with the [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
-and [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance).
-Phase 5 closed with the single-window application trial.
-[Field Notes](web-platform-qualification.md#field-notes)
-uses the shared application entry, searches unmounted notes and reaches
-the browser clipboard. The [interaction checks](web-platform-qualification.md#field-notes-interaction)
-cover keyboard traversal, virtual list announcements, text scaling,
-composition across resize and IBus Unicode entry. The
-[notebook service trial](web-platform-qualification.md#notebook-storage-and-import)
-restores submitted rows across Chrome restarts. The native provider
-passed on Linux and macOS. [Browser host integration](#browser-host-integration)
-established five self-contained static sites. Native SDK 0.8.0 satisfies
-the publication prerequisite for Phase 6. Phase 6 is active. The
-[external browser SDK](web-platform-qualification.md#external-browser-sdk)
-builds a version-pinned consumer, three shared samples and Landscape.
-[Preview 2](web-platform-qualification.md#web-090-preview-2) passed
-independent assembly, hardware Chromium delivery and Landscape recovery
-after device loss. Landscape uses the experimental Web slice until a
-published native SDK provides its graphics effects.
-The SDK and Field Notes now share [application assembly](web-platform-qualification.md#external-browser-sdk).
-Collider checks the SDK dependency closure for trial sources.
+Phase 4 passed after system Phase 6 with the [drawing checks](browser-graphite-qualification.md#web-phase-4-qualification)
+and [Wayland acceptance](browser-graphite-qualification.md#normal-browser-acceptance).
+Phase 5 closed with [single-window host integration](web-platform-qualification.md#browser-application-host).
+Native SDK 0.8.0 satisfies the publication prerequisite for Phase 6.
+Phase 6 is active. The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
+builds a version-pinned client. [Preview 2](web-platform-qualification.md#web-090-preview-2)
+passed independent assembly, hardware Chromium delivery and recovery
+after device loss. The external effects client needs a published native
+SDK with the same graphics APIs.
 Keep supported publication gated on application equivalence.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
@@ -132,14 +120,6 @@ drawing workload required of the rendering trials.
 
 ## Phase 3 — Return control to the host
 
-The [Orbit Studio trial](browser-graphite-trial.md#orbit-studio) ran
-retained NucleusUI controls, scene input, text layout, publication and
-frame preparation in Chrome. It used an experimental single-threaded
-host with a synchronous frame entry. The [landscape trial](browser-graphite-trial.md#landscape-in-nucleusui)
-also ran one view tree on native Linux raster and browser Graphite.
-The [external application](web-platform-qualification.md#external-landscape-comparison)
-now exercises public shader and backdrop APIs on the same trace.
-
 The GPU-disabled recording host passed with full Swift. The same
 application entry ran on Linux and in Chromium. JavaScriptEventLoop
 resumed an ordinary main-actor paste after memory growth. Two roots
@@ -206,13 +186,13 @@ without changing browser flags, graphics backends or desktop sessions.
 Keep forced backend runs as diagnostic controls. The browser's own Skia
 backend is independent of the Graphite instance in the application.
 
-The [Graphite trial](browser-graphite-trial.md#web-phase-4-qualification)
+The [Graphite qualification](browser-graphite-qualification.md#web-phase-4-qualification)
 ran the returning Swift application in one Emscripten module. Keep
 Graphite for ordered paint and browser WebGPU for independent passes.
-Use the split-module control for bounded value transfer. The full frame
+The full frame
 stream matched native raster within one channel level. Device replacement
 preserved the scene and its pixels on the virtual display. Both applications
-passed in Chrome on Wayland with normal graphics settings. The landscape
+passed in Chrome on Wayland with normal graphics settings. The terrain
 pause comparison passed twice after one unexplained mismatch. Require unmodified
 toolchain inputs or supported upstream fixes for the Swift importer,
 JavaScriptKit, Skia and Emdawn before production adoption. Audit generated
@@ -317,9 +297,7 @@ accessibility. NucleusUI remains the layout and behavior authority.
 Use the [text interaction experiment](../../frameworks/text-interaction-architecture-plan.md#phase-1--prove-browser-find-and-define-logical-ranges)
 to check browser Find against the canvas application. Chromium found
 projected text but did not highlight the canvas or mount missing content.
-Preserve the browser shortcut. Field Notes searches the full observation
-model and mounts and highlights the selected row. Keep text range
-geometry and general search in the text interaction plan.
+Preserve the browser shortcut. Keep text range geometry and general search in the text interaction plan.
 
 Model clipboard, files, persistence, network, font loading and permissions
 as operations with explicit ownership, result, cancellation and failure.
@@ -338,26 +316,9 @@ as a delivery requirement. The trial did not establish full platform parity.
 ### Browser host integration
 
 Build the [application host](web-platform-qualification.md#browser-application-host)
-independently of sample code, drawing and presentation. One Swift host
-owns a retained scene, its services and the semantic projection. Pass
-typography in at assembly. Bind the document before entering the app
-and keep frame requests pending across renderer backpressure. Retire
-canvas listeners on replacement and the whole host on terminal detach.
-
-The [Graphite session and canvas](web-platform-qualification.md#browser-presentation)
-own separate device and surface lifetimes. Collider keys the Swift SDK,
-JavaScriptKit, Emdawn bindings and browser runtime independently.
-The [retained paint executor](web-platform-qualification.md#retained-paint-and-recording)
-drives Field Notes with the same Wasm on a recording target and
-on Graphite. [Keyed local builds](web-platform-qualification.md#browser-build-products)
-separate Skia, the portable Swift closure, the browser host, drawing
-objects and each application link. Five [static sites](web-platform-qualification.md#static-browser-sites)
-package their matching outputs for deployment under a directory on an
-ordinary HTTP server. Qualify cached pages, missing assets and startup
-diagnostics as part of [Phase 6](#phase-6--deliver-the-web-sdk). Close the
-[interaction gaps](web-platform-qualification.md#field-notes-interaction)
-and [service gaps](web-platform-qualification.md#browser-service-trials)
-for each supported configuration before claiming support.
+independently from rendering. The [distribution](web-platform-qualification.md#browser-build-products)
+packages both for external applications. Run real applications from the
+[samples repository](https://github.com/nucleus-os/samples) for acceptance.
 
 ## Phase 6 — Deliver the Web SDK
 
@@ -373,7 +334,7 @@ origin, CSP and isolation requirements. Detect mismatched files and
 report startup failures before accepting input.
 
 Complete [NucleusUI graphics effects](../../graphics/ui-graphics-effects-plan.md)
-with Landscape as the external shader and backdrop client.
+with an external shader and backdrop client.
 Require [application equivalence](web-platform-qualification.md#application-and-delivery)
 on the supported matrix. Gate on a clean version-pinned consumer outside the checkout, served over
 a secure origin. Check cold and warm loading, wrong asset versions, update

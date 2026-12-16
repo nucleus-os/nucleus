@@ -45,8 +45,8 @@ queue and holds resources until completion. Metal allocation generations
 distinguish identical slot numbers across devices.
 
 The [native consumer and viewport](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
-passed the staged SDK checks. Independent shader tests and Cutaway
-passed against the same export. The [published GPU consumer and Cutaway](../collider/collider-build-qualification.md#first-binary-release)
+passed the staged SDK checks. Independent shader tests and the external GPU sample
+passed against the same export. The [published GPU consumer and the external GPU sample](../collider/collider-build-qualification.md#first-binary-release)
 passed against SDK 0.8.0.
 
 ## Renderer shader build
@@ -103,7 +103,7 @@ Share low-level mechanisms with native rendering only where ownership,
 capability and synchronization requirements agree. Keep the general GPU
 dependency closure free of Skia, UI composition and renderer shaders.
 
-Gate on headless GPU parity tests, Cutaway on the Linux Wayland host and
+Gate on headless GPU parity tests, the external GPU sample on the Linux Wayland host and
 a clean external build on both desktop roles. Verify changes to included
 shader sources invalidate dependent products. Keep application visual
 and performance acceptance in each consumer's own suite.

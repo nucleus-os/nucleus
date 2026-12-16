@@ -1,6 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution](../../distribution/swift-sdk-distribution.md) owns external consumption.
+Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the external GPU sample; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution](../../distribution/swift-sdk-distribution.md) owns external consumption.
 
 ## Invariant
 
@@ -228,7 +228,7 @@ Gate:
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
 Status: complete. The user qualified `NucleusMacSample` on the Mac. It now
-lives on as the cross-platform `ui-basics` sample in `nucleus-os/samples`.
+lives on as the cross-platform UI sample in `nucleus-os/samples`.
 `MacHost` is the first production `PlatformAppHost` and presents
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
@@ -421,7 +421,7 @@ Status: next.
   command at the key window's responder chain and shows the keymap's binding.
 
 Gate: the text-input, pasteboard, accessibility, and menu translators pass
-behavior tests on the `macos-arm64` lane. The user runs the `ui-basics` sample
+behavior tests on the `macos-arm64` lane. The user runs the UI sample
 in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 
 ## Phase 8 — Assemble application bundles

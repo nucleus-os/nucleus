@@ -39,7 +39,7 @@ var (
 // The optional local compiler follows the same pin as the download.
 func (input Input) Open(ctx context.Context, root string) (string, func(), error) {
 	if input == Swift {
-		path := os.Getenv("WEB_TRIAL_SWIFT_ARCHIVE")
+		path := os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE")
 		if path == "" {
 			path = filepath.Join(root, ".nucleus/snapshot.tar.gz")
 		}
@@ -55,7 +55,7 @@ func (input Input) Open(ctx context.Context, root string) (string, func(), error
 			}
 			return path, func() {}, nil
 		}
-		if !os.IsNotExist(err) || os.Getenv("WEB_TRIAL_SWIFT_ARCHIVE") != "" {
+		if !os.IsNotExist(err) || os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE") != "" {
 			return "", nil, err
 		}
 	}

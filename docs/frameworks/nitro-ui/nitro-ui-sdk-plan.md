@@ -138,9 +138,9 @@ Gate: after a publication, a clean machine creates the `nucleus/` project for
 a NitroUI starter application from the published packages and SDK alone, and
 builds and runs it on macOS and on Linux x86_64.
 
-## Phase 4 — The `nitro-ui-basics` sample
+## Phase 4 — The external sample
 
-`nitro-ui-basics` in `nucleus-os/samples` is a NitroUI application with
+The example in `nucleus-os/samples` is a NitroUI application with
 `ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
 declares a Nitro module and a Nitro view in its own Swift, and it installs a
 packed library that ships a Swift and a C++ hybrid object for Nucleus.
@@ -182,7 +182,7 @@ and three.js's `WebGPURenderer` run on Nucleus.
 
 WebGPU complements the native [GPU and Slang toolkit](../../graphics/nucleus-gpu-plan.md).
 
-Gate: on macOS and Linux x86_64, `nitro-ui-basics` runs a TypeGPU compute
+Gate: on macOS and Linux x86_64, the external sample runs a TypeGPU compute
 shader whose result it renders and a three.js scene on `WebGPURenderer`, and
 a canvas updates in the same presented frame as the views around it.
 
@@ -216,7 +216,7 @@ or the engine mixes audio.
 - **Threads.** The graph renders on the device's real-time callback thread,
   so a busy main actor never interrupts playback.
 
-Gate: on macOS and Linux x86_64, `nitro-ui-basics` plays an Opus file and an
+Gate: on macOS and Linux x86_64, the external sample plays an Opus file and an
 oscillator through a biquad filter and a convolver, and keeps playing while
 its main actor is blocked and when the default output device changes; a
 Worklets runtime moves a panner every frame while the main runtime's graph

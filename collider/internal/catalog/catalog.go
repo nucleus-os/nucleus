@@ -44,7 +44,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
-	"github.com/nucleus-os/nucleus/collider/internal/website"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
@@ -92,12 +91,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		local = append(local, websdk.Task(), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web))
-		// The measurement harness has no site. Each page owns a matching link.
-		local = append(local, webapp.Task(web, "browser"), webapp.Task(web, "app"))
-		for _, name := range website.Names {
-			local = append(local, webapp.Task(web, name), website.Task(name))
-		}
+			webrender.Task(web), webapp.Task(web))
 	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {

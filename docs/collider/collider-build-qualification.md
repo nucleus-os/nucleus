@@ -228,9 +228,9 @@ Its sample jobs were cancelled. Independent clean resolutions of the
 [pinned samples](https://github.com/nucleus-os/samples/tree/7f1eba9997297cb0916a0a8248d907324889888a)
 passed on Linux and Xcode 27.3. The [macOS manifest](https://github.com/nucleus-os/nucleus-sdk/blob/0.8.0/Package.swift)
 declared 39 binary targets and zero Swift source targets.
-UI Basics, Orbit Studio, Pelagia and
-Field Notes built on both. The Field Notes persistence test passed.
-Cutaway built and passed 36 tests on macOS. The GPU and Foundation
+Four applications built on both hosts.
+The persistence test passed.
+The GPU example built and passed 36 tests on macOS. The GPU and Foundation
 clients ran on both hosts. Linux also ran the desktop and session
 client. Both saved macOS clients passed the same-tag replacement control.
 The [Pages root](https://nucleus-os.github.io/nucleus-sdk/) selected
@@ -258,8 +258,8 @@ passed on both hosts after that correction.
 [Release discovery](https://github.com/nucleus-os/samples/actions/runs/49640831267)
 selected the new tag and skipped the previously dispatched version.
 The [0.9.0 sample run](https://github.com/nucleus-os/samples/actions/runs/49640850420)
-built four Linux packages and five macOS packages. Field Notes passed
-on both platforms and Cutaway passed 36 tests on macOS.
+built four Linux packages and five macOS packages. Persistence passed
+on both platforms and the GPU example passed 36 tests on macOS.
 
 The hourly schedule never fired in the workflow's first nine hours, and
 versions 0.10.0 through 0.16.0 were tagged untested. The SDK repository
@@ -1470,7 +1470,7 @@ the original phase timings nor the cause of the variation can be
 reconstructed from those trial files.
 
 During a hosted Ubuntu rollout, compare the runner image in each job's
-setup log with its Linux role cache key. The [Landscape test job](https://github.com/nucleus-os/nucleus/actions/runs/49870094172/job/153678121216)
+setup log with its Linux role cache key. The [Linux test job](https://github.com/nucleus-os/nucleus/actions/runs/49870094172/job/153678121216)
 ran image 20261214.36.1 and restored 20261129.15.1. Offline activation
 rejected the mismatch before tests. Require an exact hit or preparation
 for the consuming runner's image, successful offline activation and the

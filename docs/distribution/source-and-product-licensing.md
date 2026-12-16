@@ -36,8 +36,8 @@ and all three samples commits through `d8ec6a7`. The author names
 Madeline, Maddy and Maddy Lane identify one contributor. Co-author
 trailers identify Claude assistance. Madeline Lane, the sole member of
 Noesis Reality LLC, confirmed authority for both repositories, including
-Cutaway's original OpenGL work and its port, and authorized Apache 2.0
-for original contributions. Cutaway's [resource record](https://github.com/nucleus-os/samples/blob/5e4c803/cutaway/Sources/CutawayScene/resources/SOURCES)
+the GPU sample's original OpenGL work and its port, and authorized Apache 2.0
+for original contributions. The [resource record](https://github.com/nucleus-os/samples/blob/5e4c803/cutaway/Sources/CutawayScene/resources/SOURCES)
 retains the CC0 origins of the textures and base mesh. The change
 preserves third-party terms and does not alter earlier distributions.
 

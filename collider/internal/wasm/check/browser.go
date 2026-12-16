@@ -16,9 +16,9 @@ import (
 const (
 	chromium      = "159.0.8154.59"
 	browserDigest = "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693"
-	loader        = "platforms/web/qualification/consumer.js"
-	appLoader     = "platforms/web/qualification/application.js"
-	bridgeLoader  = "platforms/web/qualification/bridge.js"
+	loader        = "platforms/web/qualification/browser/consumer.js"
+	appLoader     = "platforms/web/qualification/browser/application.js"
+	bridgeLoader  = "platforms/web/qualification/browser/bridge.js"
 )
 
 func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte, driver string) (process.Command, error) {

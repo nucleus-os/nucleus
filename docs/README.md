@@ -166,14 +166,12 @@ owning contracts change. Keep the native desktop sequence above.
    [returning application](platforms/web/web-platform-qualification.md#returning-application),
    document lifecycle and [binding checks](platforms/web/web-platform-qualification.md#browser-bindings)
    when changing the application host.
-4. Web Phase 4 passed the [frame and recovery checks](platforms/web/browser-graphite-trial.md#web-phase-4-qualification)
-   and [normal browser acceptance](platforms/web/browser-graphite-trial.md#normal-browser-acceptance).
-5. Web Phase 5 closed with [Field Notes](platforms/web/web-platform-qualification.md#field-notes).
-   Preserve the [browser host checks](platforms/web/web-platform-qualification.md#browser-application-host)
-   and [static site checks](platforms/web/web-platform-qualification.md#static-browser-sites).
+4. Web Phase 4 passed the [frame and recovery checks](platforms/web/browser-graphite-qualification.md#web-phase-4-qualification)
+   and [normal browser acceptance](platforms/web/browser-graphite-qualification.md#normal-browser-acceptance).
+5. Web Phase 5 closed with the [single-window browser host](platforms/web/web-platform-qualification.md#browser-application-host).
 6. Web Phase 6 is active. Qualify the [external browser SDK](platforms/web/web-platform-qualification.md#external-browser-sdk)
    and complete the [NucleusUI graphics effects plan](graphics/ui-graphics-effects-plan.md)
-   for external Landscape before supported Web delivery. Native publication and the system
+   for external applications before supported Web delivery. Native publication and the system
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
 
@@ -341,7 +339,7 @@ consumer before verifying published packages.
 7. Phases 1 through 4 of the [NitroUI SDK plan](frameworks/nitro-ui/nitro-ui-sdk-plan.md):
    `NucleusNitroUI` and `NitroModules` in the SDK, the SwiftPM bundling
    plugin, lockstep npm publication of the `@nucleus-os` and fork packages,
-   and the `nitro-ui-basics` sample with its own Nitro module and view.
+   and the external sample with its own Nitro module and view.
 8. Phase 5 of the NitroUI SDK plan: WebGPU on one Dawn device per
    application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
 9. Phase 6 of the NitroUI SDK plan: Web Audio through `nitro-audio-api` on
@@ -479,7 +477,7 @@ current behavior before using one to change a requirement or claim support.
 - [Collider build qualification](collider/collider-build-qualification.md)
 - [System architecture qualification](architecture/system-architecture-qualification.md)
 - [Web platform qualification](platforms/web/web-platform-qualification.md)
-- [Browser Graphite trial](platforms/web/browser-graphite-trial.md)
+- [Browser Graphite qualification](platforms/web/browser-graphite-qualification.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)

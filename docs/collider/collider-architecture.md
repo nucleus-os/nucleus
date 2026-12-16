@@ -128,20 +128,10 @@ digest enter only the comparison key. These tasks belong to the Linux tests job.
 Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 
-The separate [WebGPU trial](../platforms/web/browser-graphite-trial.md#replay-on-linux)
-uses opt-in Go tests. It derives the portable module closure from the same
-declarations. The Linux catalog exposes [browser build products](../platforms/web/web-platform-qualification.md#browser-build-products)
-by exact local selection and includes their transitive prerequisites.
-`web.host` consumes the Swift framework closure and JavaScriptKit independently
-of Skia. `web.renderer` consumes the framework closure and Skia independently
-of the host. Each `web.app.*` task emits the loader and Wasm in one tree.
-The catalog derives each page's link and site tasks from one list.
-The measurement harness has only a link. Each `web.site.*` assembles the link tree,
-matching runtime files and page resources into a self-contained site.
-The suite exports those sites and the separate measurement controls.
-The JavaScriptKit revision and runtime sources match the recording host. The native Vulkan
-WebGPU control and browser Emdawn provider never link into one artifact.
-Keep these experimental tools and GPU access out of ordinary Wasm checks.
+The Linux catalog exposes [browser build products](../platforms/web/web-platform-qualification.md#browser-build-products)
+by exact local selection. Select `web.distribution` to package the SDK.
+Applications build and run outside this repository. Collider neither
+serves nor drives them.
 
 The [browser application host](../platforms/web/web-platform-qualification.md#browser-application-host)
 extends only the opt-in Emscripten graph. Compile its package module once

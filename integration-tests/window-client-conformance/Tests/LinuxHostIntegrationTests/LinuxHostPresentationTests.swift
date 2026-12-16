@@ -24,8 +24,8 @@ import Testing
 struct LinuxHostPresentationTests {
     /// Check the decoded image and keyboard selection in the ordinary Linux
     /// application host without instrumentation in the application.
-    @Test func gpuDRM_fieldNotesPresentsItsCover() throws {
-        let app = try LaunchedApp(test: self, executable: "FieldNotes")
+    @Test func gpuDRM_listPresentsImageAndKeyboardSelection() throws {
+        let app = try LaunchedApp(test: self, executable: "ListPresentationFixture")
         app.fixture.desktop.wayland.declareVirtualDevices(
             pointer: true, keyboard: true, touch: false)
         var lastPixel: [UInt8] = []
@@ -36,7 +36,7 @@ struct LinuxHostPresentationTests {
             let now = monotonicNanoseconds()
             guard now >= nextSample,
                 let window = app.fixture.desktop.server.windows.windows.first(where: {
-                    $0.title == "Field Notes"
+                    $0.title == "List presentation"
                 })
             else { return }
             nextSample = now + 100_000_000
@@ -51,7 +51,7 @@ struct LinuxHostPresentationTests {
             lastPixel = Array(capture.pixels[offset..<(offset + 4)])
             found = lastPixel[2] > 220 && lastPixel[1] > 140 && lastPixel[0] < 165
         }
-        if found { checkNotebookNavigation(app) }
+        if found { checkListNavigation(app) }
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         let transcript = app.finish()
@@ -59,12 +59,12 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
-    private func checkNotebookNavigation(_ app: LaunchedApp) {
+    private func checkListNavigation(_ app: LaunchedApp) {
         guard
             let window = app.fixture.desktop.server.windows.windows.first(where: {
-                $0.title == "Field Notes"
+                $0.title == "List presentation"
             })
-        else { Issue.record("Field Notes closed before navigation"); return }
+        else { Issue.record("List presentation closed before navigation"); return }
         let rect = window.contentRect(forFrameRect: window.frame)
         let wayland = app.fixture.desktop.wayland
         let now = app.fixture.nowNs
@@ -92,7 +92,7 @@ struct LinuxHostPresentationTests {
                     pointerFrame: false)
             }
         }
-        // The same teal selection as the browser must move between rows
+        // The selection must move between rows
         // after passing through the virtual seat and real Wayland client.
         func checkSelection(_ rowY: Double) {
             let deadline = monotonicNanoseconds() + 5_000_000_000
@@ -118,7 +118,7 @@ struct LinuxHostPresentationTests {
                 selected,
                 "Expected selection at \(rowY), BGRA \(pixel), window \(rect), \(app.transcript)")
         }
-        for _ in 0..<7 { key(15) }  // Tab from the editor to the list.
+        key(15)  // Tab from the editor to the list.
         key(107)  // End
         let bottom = min(340 + 12 * 60, Double(rect.height) - 24)
         checkSelection(bottom - 12)

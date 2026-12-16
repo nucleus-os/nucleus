@@ -1,4 +1,4 @@
-package webtrial
+package webframework_test
 
 import (
 	"slices"
@@ -8,10 +8,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 )
 
-func resolveModules() webframework.Modules { return webframework.Resolve(modules.Declared()) }
-
-func TestTrialModules(t *testing.T) {
-	m := resolveModules()
+func TestBrowserModules(t *testing.T) {
+	m := webframework.Resolve(modules.Declared())
 	built := map[string]bool{"SecureMemoryC": true}
 	for _, name := range slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App,
 		[]string{"JavaScriptKit", "JavaScriptEventLoop", "WebHost"}) {

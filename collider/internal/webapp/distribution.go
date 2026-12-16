@@ -98,8 +98,7 @@ func stage(from, to string) error {
 	return os.WriteFile(to, data, 0644)
 }
 
-// Compile the generic host once. Derive offline link arguments from the
-// same recipe as the browser controls, without exporting a Skia source tree.
+// Compile the host once and export offline link arguments without a Skia source tree.
 func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.Workspace, mounts map[string]string) error {
 	pin, err := nativePin(filepath.Join(env.Workspace, clientLock))
 	if err != nil {
@@ -118,8 +117,6 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		case strings.HasPrefix(arg, "--use-port="), arg == "-O2", arg == "-fwasm-exceptions":
 			args = append(args, arg)
 			link = append(link, arg)
-		case arg == "-g2":
-			// Debug names belong outside the shipped application.
 		case arg == "Paint.o":
 			link = append(link, "/objects/Paint.o")
 		default:

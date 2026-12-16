@@ -1,8 +1,0 @@
-module TrialDraw {
-    header "draw.h"
-    export *
-}
-module TrialShow {
-    header "show.h"
-    export *
-}

@@ -48,7 +48,7 @@ func TestPlacement(t *testing.T) {
 		{"product among benchmarks", ui(placed("Widget", Executable, "assembly", "frameworks/ui/Benchmarks/Widget")), "Benchmarks holds"},
 		{"library among harnesses", ui(placed("WidgetSupport", Library, validation, "frameworks/ui/SanitizerHarnesses/WidgetSupport")), "SanitizerHarnesses holds"},
 
-		{"own layout", []Owner{{Root: "integration-tests", OwnLayout: true, Modules: []Module{placed("Notes", Executable, validation, "integration-tests/web-application")}}}, ""},
+		{"own layout", []Owner{{Root: "integration-tests", OwnLayout: true, Modules: []Module{placed("Notes", Executable, validation, "integration-tests/list-presentation")}}}, ""},
 		{"own layout elsewhere", []Owner{{Root: "integration-tests", OwnLayout: true, Modules: []Module{placed("Notes", Executable, validation, "frameworks/ui/Sources/Notes")}}}, "declared with integration-tests"},
 
 		{"one directory twice", ui(widget, placed("Gadget", Library, "ui", "frameworks/ui/Sources/Widget")), "carries its name"},

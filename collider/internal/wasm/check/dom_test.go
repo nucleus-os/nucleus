@@ -21,7 +21,7 @@ import (
 
 // Keep the upstream comparison out of the application and its product keys.
 func TestDOMBindings(t *testing.T) {
-	if os.Getenv("NUCLEUS_DOM_TRIAL") != "1" {
+	if os.Getenv("NUCLEUS_DOM_CHECK") != "1" {
 		t.Skip("opt-in WebAPIKit comparison")
 	}
 	ctx := t.Context()
@@ -72,16 +72,16 @@ func TestDOMBindings(t *testing.T) {
 	for _, name := range []string{"JavaScriptKit", "JavaScriptEventLoop", "_CJavaScriptKit", "_CJavaScriptEventLoop"} {
 		objects = append(objects, tree+"/"+name+".o")
 	}
-	trial := root + "/platforms/web/qualification/dom"
+	fixture := root + "/platforms/web/qualification/fixtures/dom"
 	read := func(path string) []byte { data, err := os.ReadFile(path); must(err); return data }
 	probe := func(label string, flags ...string) {
 		dest := dir + "/" + label + ".wasm"
-		args := []string{"-parse-as-library", trial + "/Probe.swift", "-o", dest, "-Xlinker", "--gc-sections", "-Xclang-linker", "-mexec-model=reactor", "-Xclang-linker", "-resource-dir=" + sdk.Root + "/swift.xctoolchain/usr/lib/clang"}
+		args := []string{"-parse-as-library", fixture + "/Probe.swift", "-o", dest, "-Xlinker", "--gc-sections", "-Xclang-linker", "-mexec-model=reactor", "-Xclang-linker", "-resource-dir=" + sdk.Root + "/swift.xctoolchain/usr/lib/clang"}
 		start := time.Now()
 		run(sdk.Swift(slices.Concat(includes, args, flags, objects)...))
 		data := read(dest)
 		t.Log(label, len(data), "bytes", time.Since(start))
-		browser, err := prepareBrowser(ctx, root, t.TempDir(), data, read(dir+"/runtime.mjs"), "platforms/web/qualification/dom/probe.js")
+		browser, err := prepareBrowser(ctx, root, t.TempDir(), data, read(dir+"/runtime.mjs"), "platforms/web/qualification/fixtures/dom/probe.js")
 		must(err)
 		var log bytes.Buffer
 		must(capture(browser, &log)(ctx, io.Discard))
@@ -119,7 +119,7 @@ func TestDOMBindings(t *testing.T) {
 // Run installed Chrome with a temporary profile in the comparison sandbox.
 // Only the private loopback interface can reach the two navigation pages.
 func TestHistory(t *testing.T) {
-	if os.Getenv("NUCLEUS_HISTORY_TRIAL") != "1" {
+	if os.Getenv("NUCLEUS_HISTORY_CHECK") != "1" {
 		t.Skip("opt-in installed Chrome navigation")
 	}
 	root, err := filepath.Abs("../../../..")
@@ -150,7 +150,7 @@ func TestHistory(t *testing.T) {
 	}
 	browser.Args = append(browser.Args[:slices.Index(browser.Args, "--")],
 		"--ro-bind", "/opt/google/chrome", "/chrome", "--ro-bind", node, "/node",
-		"--ro-bind", root+"/platforms/web/qualification/history.mjs", "/history.mjs", "--", "/node", "/history.mjs")
+		"--ro-bind", root+"/platforms/web/qualification/browser/history.mjs", "/history.mjs", "--", "/node", "/history.mjs")
 	var log bytes.Buffer
 	if err := capture(browser, &log)(ctx, io.Discard); err != nil {
 		t.Fatalf("%v: %s", err, log.Bytes()[max(0, log.Len()-1300):])

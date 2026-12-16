@@ -259,7 +259,7 @@ unsupported multisample upload failed before allocation. Recreating the
 Graphite context with an outstanding retirement returned its surface
 exactly once. This exercises context loss without physical GPU removal. The macOS SDK archive
 SHA-256 was `c67bf21b963f1118356598d5596dde00895f2be55b79142a0e99d7e840a21c22`.
-The isolated sample build passed all 36 Cutaway tests. UI Basics built,
+The isolated sample build passed all 36 GPU tests. The UI sample built,
 and the independent downstream consumer passed all four shader and
 layout tests. The [published consumer checks](../collider/collider-build-qualification.md#native-sdk-delivery)
 repeat the public GPU and sample checks against SDK 0.8.0.
