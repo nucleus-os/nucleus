@@ -1,0 +1,24 @@
+name: Samples
+run-name: SDK ${{ inputs.version || github.ref_name }}
+
+# Every version this repository tags is built and tested by the public
+# samples. The samples repository owns what that means; this one owns the
+# moment a version exists, and its tag carries the result.
+on:
+  push:
+    tags: ['0.*.0']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Nucleus SDK version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    uses: nucleus-os/samples/.github/workflows/samples.yml@main
+    with:
+      version: ${{ inputs.version || github.ref_name }}

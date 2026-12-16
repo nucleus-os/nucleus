@@ -112,11 +112,25 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 - Each version exercises the external consumer on Ubuntu and in one
   macOS job using the product build's declared Xcode. Nucleus CI
   requires no sample revision, checkout or credentials.
+- Each version tag starts the public samples. The package carries a
+  [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
+  `sdk/package/.github/workflows/samples.yml`, which calls the samples
+  repository's [native workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+  with the tag. The result stands in the SDK repository beside the
+  version it judges, and the call needs no credential. The samples
+  repository owns what a run builds and tests. Inspect a failed run in
+  the SDK repository and rerun it independently of publication. Dispatch
+  the workflow there with a version to check an older release.
 - [Release discovery](https://github.com/nucleus-os/samples/actions/workflows/sdk-releases.yml)
-  in the samples repository checks public SDK tags hourly. It requests
-  a separate sample run for each new version in the last 30 days.
-  Inspect failed runs there and rerun them independently of publication.
-  Use a manual version dispatch to check older releases.
+  in the samples repository reconciles every hour. It requests a sample
+  run for each version of the last 30 days that has none in either
+  repository, so a tag whose run never started is still tested.
+- The publisher's token cannot create or change a workflow. An owner
+  pushes a change to the package's workflow to the SDK repository's
+  `main` before the publication that carries it, and the generated tree
+  then leaves the file as it found it. GitHub refuses a publication
+  whose tree changes the file at the push to `main`, before any asset or
+  tag.
 
 Follow the [native qualification procedure](../collider/collider-build-qualification.md#native-sdk-delivery)
 for staged and published consumers. Repeating the publisher job at

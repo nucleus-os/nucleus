@@ -16,7 +16,8 @@ import (
 )
 
 // PackageFiles is the directory whose files the published package carries
-// at its root: the README, plugin metadata, skill and interface baselines.
+// at its root: the README, plugin metadata, skill, interface baselines and
+// the workflow its repository runs for each version it tags.
 // The facades and their tests beside it are modules, staged only as the
 // product closure reaches them.
 const PackageFiles = "sdk/package"

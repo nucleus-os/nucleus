@@ -196,7 +196,10 @@ publication and retention of the previous documentation site.
 From `collider/`, set `NUCLEUS_SDK_VERSION` to the published tag and run
 `collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture`
 on each role. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
-owns application builds and tests separately.
+owns application builds and tests separately. Read its result for the
+tag among the SDK repository's
+[Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
+each named for its version.
 Require a clean public resolution, an exact lockfile match for the SDK
 version and isolated build, cache, security and configuration directories.
 Check that macOS downloads XCFrameworks without compiling Nucleus
@@ -256,6 +259,15 @@ selected the new tag and skipped the previously dispatched version.
 The [0.9.0 sample run](https://github.com/nucleus-os/samples/actions/runs/49640850420)
 built four Linux packages and five macOS packages. Field Notes passed
 on both platforms and Cutaway passed 36 tests on macOS.
+
+The hourly schedule never fired in the workflow's first nine hours, and
+versions 0.10.0 through 0.16.0 were tagged untested. The SDK repository
+now starts the run itself. Its [first Samples run](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49723319859),
+dispatched there for 0.16.0, called the samples workflow without a
+credential and passed on Ubuntu and Xcode. A dispatched
+[reconciliation](https://github.com/nucleus-os/samples/actions/runs/49724747981)
+then requested one run each for 0.10.0 through 0.15.0 and none for
+0.16.0, which the SDK repository had already run.
 
 The [focused Ubuntu consumer](https://github.com/nucleus-os/nucleus/actions/runs/49637844834/job/152886467499)
 passed in 3m28s. On the Mac Studio with Xcode 27.3, the GPU and Foundation
