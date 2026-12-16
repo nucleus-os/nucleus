@@ -1,8 +1,7 @@
 // SkiaGraphite exposes drawing independently of device creation.
 // The native context factories here support Metal and Vulkan.
 //
-// Replaces the `void *` surface of render-cxx/skia/skia_render_bridge.h
-// with concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
+// The surface is concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
 // raw graphics headers stay private to the implementation. This header exposes
 // Swift-friendly value types (each façade is a small handle holding a shared
 // pointer to its hidden Impl). Exceptions are disabled across the boundary;

@@ -83,7 +83,7 @@ This duplicates descriptors even for windowed content.
 
 ### Stage 3 — Promotion: `tryDirectScanout`
 
-Before acquiring a render target, [RenderCore](../../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
+Before acquiring a render target, [RenderCore](../../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 asks the presenter to try direct scanout. The backend and output must
 admit a commit and the eligible surface must have an explicit release
 point. [DrmOutput](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmOutput.swift)
@@ -113,7 +113,7 @@ generations in use and they may finish in either order.
 - Each KMS commit borrows the same duplicated acquire descriptor.
   Vulkan keeps an independent wait until its first read, including after
   a rejected promotion or successful scanout.
-- The [accepted direct frame](../../../core/swift/Sources/Renderer/render/RenderCoreFrameCopies.swift)
+- The [accepted direct frame](../../../backends/skia/Sources/Renderer/render/RenderCoreFrameCopies.swift)
   keeps the exact Graphite image and its Vulkan allocation available to
   later copies. Replacement or detach closes admission. Each submitted
   copy extends that allocation's last GPU serial, including a copy whose
@@ -126,7 +126,7 @@ generations in use and they may finish in either order.
 
 ### Composed replacements
 
-Each binding owns an [output buffer pool](../../../core/swift/Sources/Renderer/render/OutputBuffer.swift).
+Each binding owns an [output buffer pool](../../../backends/skia/Sources/Renderer/render/OutputBuffer.swift).
 Only a free slot can be reserved. Cancellation before submission returns
 it immediately. GPU submission retains the reservation through render
 and PRIME transfer completion, including on export failure or rejection.

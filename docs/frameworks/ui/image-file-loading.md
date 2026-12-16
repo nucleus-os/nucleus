@@ -44,7 +44,7 @@ Four things, independent of each other. All four are now closed.
 3. ~~**SVG is linked but never called.**~~ *Fixed in phase 3.*
 4. ~~**Decode is synchronous on the render thread.**~~ *Fixed in phase 5.* There was no
    task queue, no thread pool, and no off-main work infrastructure anywhere in
-   `core/swift/Sources`, so a first-paint wallpaper decode blocked a frame.
+   the renderer, so a first-paint wallpaper decode blocked a frame.
 
 ## Scope, from the reference
 

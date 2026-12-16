@@ -98,7 +98,7 @@ hardware cases open in [hardware qualification](compositor-hardware-qualificatio
 
 After the GPU and display owners separate, run the controls again.
 The [client pool](../../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
-reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/RendererVulkan/VulkanRenderGPU.swift)
+reuses up to three buffers. Today the [Vulkan importer](../../../backends/vulkan/Sources/RendererVulkan/VulkanRenderGPU.swift)
 wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
 replaces its scanout reference. Follow the per-buffer ownership in
 wlroots `render/vulkan/texture.c` and `backend/drm/fb.c`. Separate three
@@ -166,7 +166,7 @@ lasting change, CPU cost and input tails against Phase 1.
 
 ## Phase 3 — Restore idle windows after renderer loss
 
-First replace an unusable [Graphite context](../../../core/swift/Sources/Renderer/render/RenderCoreBringup.swift)
+First replace an unusable [Graphite context](../../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
 on a healthy device. Then handle loss of the render device while the
 compositor process survives. Keep Wayland connections, transactions,
 layout, focus, input and lock authority with their existing owners.

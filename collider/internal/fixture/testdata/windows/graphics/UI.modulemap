@@ -3,7 +3,7 @@ module WindowsMainQueue {
   export *
 }
 module BlockingSynchronizationC {
-  header "../../../../../../core/swift/Sources/BlockingSynchronizationC/include/BlockingSynchronizationC.h"
+  header "../../../../../../backends/skia/Sources/BlockingSynchronizationC/include/BlockingSynchronizationC.h"
   export *
 }
 module SecureMemoryC {
@@ -12,6 +12,6 @@ module SecureMemoryC {
 }
 module TextRenderingBridge {
   requires cplusplus
-  header "../../../../../../core/swift/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp"
+  header "../../../../../../backends/skia/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp"
   export *
 }

@@ -4,9 +4,9 @@ Status: active. Phase 1 recorded the baseline at `4fcf4d3e`, Phase 2
 made dependency policy independent of location, Phase 3 removed the
 remnants and gathered the third-party checkouts, Phase 4 gathered the
 SDK assembly and the toolchain inputs and Phase 5 gathered the portable
-frameworks. Phase 6 is in progress in the
-[execution order](../README.md#source-ownership-and-repository-layout):
-the declarations are grouped by owner and the backend moves remain.
+frameworks. Phase 6 moved the backends out of `core/` and grouped the
+declarations by owner. Phase 7 is next in the
+[execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
 
@@ -534,6 +534,48 @@ Retire the old `foundation/` root.
 
 ## Phase 6 — Finish the backend and presentation split
 
+Complete. The 20 module roots below live at their destinations and no
+tracked file remains under `core/`. The C++ formatting settings follow
+the native sources to `backends/skia` and `backends/vulkan`. The
+Windows experiment's module map and instructions name the new owners.
+
+The declarations are grouped by the directory that owns each module.
+No owner grouping reproduces the order the graph took from declaration
+position: the closest needs 31 interleaved groups. The graph now
+[orders modules by itself](../collider/collider-architecture.md#frameworks),
+by link unit height and then by name, so a declaration's position
+reaches no dependency list. The new order changed 1,593 of 1,643
+release keys once. Every compile output stayed byte-identical on both
+roles. Relinked libraries hold the same dependencies in the new order
+with the same sizes, sections and exported symbols, and the SDK
+manifests list the same targets in it. All 107 Linux and 20 macOS lanes
+passed. Regrouping `core.go` into its owners, with the SDK facades and
+the Metal GPU backend beside theirs, then left the resolved
+declarations, the task order and all 3,670 keys identical.
+
+The moves changed 449 release keys and no declaration but its path.
+A moved module's objects and ABI descriptor differ in the source paths
+they record. The exported Linux package holds the same 1,087 paths,
+including the bridge's include tree. Two comments that named `core/`
+changed with the moves: the bridge header's shifts line numbers in its
+consumers' debug information, and the text input documentation
+reaches the SDK documentation. On Linux all 107 lanes passed with 34
+rerun, and the repeated plan reuses every task. On macOS all 20 lanes
+passed with 7 rerun.
+
+The standalone GPU product reaches the renderer on neither desktop
+target. Independence rows hold a Vulkan edit off Android and the Mac
+renderer, a bridge edit off UI and the render model, the UI renderer's
+Metal submission off the GPU product and the Metal GPU backend off the
+renderer and the Mac host. The browser frameworks, renderer, host and
+applications rebuilt from the moved sources, as did the Android host
+and archive. The `build` and `qualify` stages of the
+[browser replay](../platforms/web/browser-graphite-trial.md#replay-on-linux)
+passed all 23 checks on the RTX 4090 with no new kernel fault, on a
+shared desktop with no other local build. They reused the prepared
+compilers and pinned browser. The visible Wayland acceptance was not
+repeated.
+
 Move the remaining implementation and validation modules out of
 `core/`. Graphite and text shaping share Skia. Device submission lives
 with its graphics API. Native image import and window presentation
@@ -572,17 +614,8 @@ Android and browser consumers and verify the
 [browser frame and recovery checks](../platforms/web/browser-graphite-trial.md#web-phase-4-qualification).
 Check that the standalone GPU product still excludes the desktop
 renderer. No tracked source, build input or live reference requires
-`core/`. Preserve test selection.
-
-The declarations are grouped by the directory that owns each module, as
-part of this phase. No owner grouping reproduces the order the graph
-took from declaration position: the closest needs 31 interleaved groups.
-The graph now [orders modules by itself](../collider/collider-architecture.md#frameworks),
-by link unit height and then by name, so a declaration's position
-reaches no dependency list. The new order changed 1,593 of 1,643
-release keys once. Regrouping `core.go` into its owners, with the SDK
-facades and the Metal GPU backend beside theirs, then left the resolved
-declarations, the task order and all 3,670 keys identical.
+`core/`. Group the declarations by their final owners and preserve
+test selection.
 
 ## Phase 7 — Gather the desktop without changing product boundaries
 

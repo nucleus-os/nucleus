@@ -280,9 +280,9 @@ lowers layer transactions into `RetainedTreeStore`. Before acquiring
 the shared texture, update the views, publish, take the revision's damage
 and run [PresentationWalk](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 for the view root in the publisher's context. Keep one panel recorder
-per device. Run the frame driver's [texture resolution](../../core/swift/Sources/Renderer/render/FrameTexturePass.swift)
+per device. Run the frame driver's [texture resolution](../../backends/skia/Sources/Renderer/render/FrameTexturePass.swift)
 and [damage planning](../../frameworks/rendering/Sources/FramePlanning/FrameDamage.swift).
-Repair a transparent [output accumulator](../../core/swift/Sources/Renderer/render/OutputAccumulator.swift)
+Repair a transparent [output accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift)
 and blend its snapshot over the direct producer's pixels. This adds a
 full-surface draw on each frame. The imported surface stays inside Dawn
 write access. The persistent accumulator and cached textures are separate
@@ -312,7 +312,7 @@ and an independently painted red or green indicator. Its 16 by 8 image
 changes under the same handle on zero-based frames 4 and 6. Check the
 quadrants and indicator exactly from retirement order.
 
-Run the [decode queue](../../core/swift/Sources/Renderer/render/ImageDecodeQueue.swift)
+Run the [decode queue](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
 with one Windows worker per device. Normalize the padded rows and make
 immutable raster pixels on the worker. The [window loop](../../collider/internal/fixture/testdata/windows/graphics/Launch.swift)
 uses `MsgWaitForMultipleObjectsEx` with the worker event, the borrowed
@@ -332,9 +332,9 @@ same thread. The fixture checks this code internally and exits with zero
 on success.
 
 Inject a redundant worker wake after frame 0. The
-[output ledger](../../core/swift/Sources/Renderer/render/OutputPresentationLedger.swift)
+[output ledger](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
 must reject that wake without planning or submitting a frame. The render owner
-drains the [image manager](../../core/swift/Sources/Renderer/render/ImageResourceManager.swift)
+drains the [image manager](../../backends/skia/Sources/Renderer/render/ImageResourceManager.swift)
 and uploads with the device's panel recorder. Each upload must invalidate
 only the consuming output. On frame 4, finish a retry before replacing
 the source. Drain that stale success after replacement and require no
@@ -369,7 +369,7 @@ The initial plan placed the fill's rounded corner at the reveal boundary.
 At 48 columns this caused 22 pixel failures. For paint without an explicit
 source sample, preserve the whole backing destination and its corner mask.
 Clip the draw to the visible footprint used for occlusion and damage.
-The [raster test](../../core/swift/Tests/RendererTests/PaintDamageTests.swift)
+The [raster test](../../backends/skia/Tests/RendererTests/PaintDamageTests.swift)
 reveals a central strip and checks every pixel, including a stripe
 that would move if the image were squeezed into the clip.
 
@@ -481,7 +481,7 @@ counts.
 | Initial | 0 | 10,966 | 1 |
 | Replacement | 0 | 10,984 | 1 |
 
-Require exact composition. The [final display pass](../../core/swift/Sources/Renderer/render/FinalPass.swift)
+Require exact composition. The [final display pass](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
 dithers output. Allow one level per channel only for writeback and report
 the differing count. Both sessions exited successfully and the harness
 removed the virtual devices. This comparison covers the two held frames.
@@ -706,15 +706,15 @@ for application claims. Report untested combinations explicitly.
 
 Separate three transfers. The Swift server candidate reads the client's
 file into a charged immutable snapshot on a worker. The
-[frame recorder](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
+[frame recorder](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 drains the latest queued generations after validating the output target.
-The [Graphite bridge](../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
+The [Graphite bridge](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 borrows those rows during `updateBGRA`. It creates a sampled Vulkan image
 with transfer destination usage. At Skia `8545bf8ac90e` this excludes
 host image copy. `Recorder::updateBackendTexture` stages the full image
 in a mapped transfer buffer and records a buffer-to-texture copy. A
 reused texture still incurs that work. On vkms the
-[PRIME copy](../../core/swift/Sources/RendererVulkan/DmaBufImageCopy.swift)
+[PRIME copy](../../backends/vulkan/Sources/RendererVulkan/DmaBufImageCopy.swift)
 then moves the rendered output into linear memory. Its semaphore signals
 the KMS fence. Capture after presentation has a separate readback and
 worker write.
@@ -1137,10 +1137,10 @@ has SHA-256 `e297bbd7215e18c1b60d48775f8ef8587179539d739d8b557e822bff793efcb8`.
 
 Match submitted and flipped frame serials in that trace. Select the 504
 increments of 33,177,600 staged bytes and discard the first four. Rank the
-remaining 500 by registration to page flip. [SHM registration](../../core/swift/Sources/Renderer/render/RenderCoreClientResources.swift)
+remaining 500 by registration to page flip. [SHM registration](../../backends/skia/Sources/Renderer/render/RenderCoreClientResources.swift)
 starts this renderer interval after the snapshot. Client feedback covers
 the longer interval from send. The median timings in ms below include
-upload in [recording](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift).
+upload in [recording](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift).
 GPU execution overlaps submission to flip.
 
 | Registration to flip rank | Commit to pixels | Registration to recording | Recording to submit | GPU | Submit to flip | Registration to flip |
@@ -1287,9 +1287,9 @@ actor work. Measure the savings directly.
 
 The [worker destination](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 already holds immutable pixels before the renderer
-[coalesces uploads](../../core/swift/Sources/Renderer/render/RenderCoreClientResources.swift).
-The [frame driver](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
-lends a span to [Graphite](../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
+[coalesces uploads](../../backends/skia/Sources/Renderer/render/RenderCoreClientResources.swift).
+The [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+lends a span to [Graphite](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 for the duration of `updateBackendTexture`. A staging allocation chosen
 at that call arrives too late for the worker. Arrange any replacement
 storage at slot acquisition and retain it through GPU retirement. Keep
@@ -1482,7 +1482,7 @@ All 294 optimal-image readbacks matched the reference after client mutation.
 Include packed and padded rows. In a separate run without validation,
 alternate which operation runs first on the same pixels. Compare creating,
 querying, importing, binding and retiring the transfer buffer with the
-[bridge's updateBGRA](../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
+[bridge's updateBGRA](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 on a reused texture. Exclude submission, waits and byte checks. Retain
 12 of 16 samples per policy after four warmups. Medians in ms at 4K
 include retirement in the import column. Retirement may occur off the

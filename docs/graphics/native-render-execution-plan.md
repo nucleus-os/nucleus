@@ -62,11 +62,11 @@ specialized fast paths on their qualified devices.
 ## Phase 1 — Attribute the existing frame
 
 Land with render Phase 1. Follow a revision from
-[frame preparation](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
+[frame preparation](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 through resource resolution, recording, snap, submission, GPU completion
 and presentation. Identify the cost of the persistent
-[accumulator](../../core/swift/Sources/Renderer/render/OutputAccumulator.swift),
-prefix snapshots, [output conversion](../../core/swift/Sources/Renderer/render/FinalPass.swift),
+[accumulator](../../backends/skia/Sources/Renderer/render/OutputAccumulator.swift),
+prefix snapshots, [output conversion](../../backends/skia/Sources/Renderer/render/FinalPass.swift),
 uploads and capture. Distinguish a logical snapshot from an actual copy.
 Separate pipeline creation, cache eviction and queue delay from shader
 execution. A late ready signal alone cannot attribute time to Graphite.

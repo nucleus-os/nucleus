@@ -890,7 +890,7 @@ stages a matching texture, draws to the same offscreen target, submits
 and waits for completion. Check readback with zero in X. The RGBA
 control swaps channels and sets alpha in place before publication.
 Both paths use one 33,177,600-byte CPU image and stage the same number
-of visible bytes. The [bridge](../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
+of visible bytes. The [bridge](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 borrows a strided pixmap. Graphite consumes the rows during the update.
 Count this payload separately from the adapter's owned row copy.
 
@@ -1272,7 +1272,7 @@ frames missed 0 of 283.
 The reference router copied newly attached rows before queueing the
 image. The [integrated router](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
 queues the worker's immutable snapshot.
-[Frame recording](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
+[Frame recording](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 stages coalesced uploads after target validation, on the drawing recorder.
 In the sequential comparison the paired increase was 2.095 ms from
 composition start to display commit and 5.953 ms from commit to readiness.

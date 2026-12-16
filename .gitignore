@@ -48,7 +48,6 @@ Desktop.ini
 *.ilk
 *.exp
 *.node
-/core/build/
 /platforms/android/.gradle-out/
 
 # Android build and source state

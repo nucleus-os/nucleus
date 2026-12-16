@@ -513,7 +513,7 @@ including [busy waits](https://skia.googlesource.com/skia/+/8545bf8ac90e13332105
 pipeline creation, readback, loss and destruction.
 
 The [Nucleus prebuilt](../../../collider/internal/skia/prebuilt.go)
-disables Dawn. Its [current bridge](../../../core/swift/Sources/SkiaGraphite/cxx/Graphite.cpp)
+disables Dawn. Its [current bridge](../../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 uses native targets and synchronization. [Native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md)
 and [Emdawnwebgpu](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/emdawnwebgpu/pkg/README.md)
 provide distinct routes to WebGPU. Verify the exact Emscripten port,

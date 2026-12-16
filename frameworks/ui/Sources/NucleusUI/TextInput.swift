@@ -4,8 +4,8 @@ public import NucleusGeometry
 ///
 /// Named for what the field *is*, not for any protocol's enumeration. It maps
 /// onto `zwp_text_input_v3`'s content purpose at the adapter, and would map onto
-/// a different vocabulary on another platform; `core/` resolves no Wayland
-/// dependency and must not adopt its names.
+/// a different vocabulary on another platform; `frameworks/` resolves no
+/// Wayland dependency and must not adopt its names.
 public enum TextInputContentType: Sendable, Equatable {
     case normal
     /// Obscured entry. Adapters must also treat this as "no surrounding text,

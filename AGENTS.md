@@ -34,16 +34,18 @@ implementation and qualification records.
   holds geometry, physical keys, clocks, synchronization, resource
   ownership and diagnostics. The others hold the domain values, host
   contracts, layers, the render model, UI and the application model.
-  `core/` owns the renderer, its graphics backends and native bridges.
-  `platforms/macos/` and `platforms/android/` own their application
-  hosts and presentation integrations.
+- `backends/skia/` owns the renderer, text shaping and their native
+  bridges. `backends/vulkan/` and `backends/metal/` own device
+  submission. `platforms/macos/` and `platforms/android/` own their
+  application hosts and presentation integrations.
 - `platforms/linux/window-client/` owns the Linux application host and shared Wayland
   client stack.
 - `compositor/` and `shell/` own the Linux compositor and desktop UI.
-  `platforms/linux/` includes system adapters and the session supervisor.
+  `platforms/linux/` includes system adapters, dmabuf image import and
+  the session supervisor.
   `session/`, `config/` and `ipc/` carry contracts and service code.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
-  `backends/metal/` implements Metal. Each consumer supplies its shaders.
+  `backends/metal/` also implements them. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations

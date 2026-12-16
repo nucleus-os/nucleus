@@ -177,11 +177,12 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | --- | --- |
 | `frameworks/foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
 | `frameworks/` | Graphics, animation, composition and layers, input events, windowing, presentation, the render model and its contracts, UI and the app model |
-| `core/` | Renderer, graphics backends and native bridges |
+| `backends/skia/` | Renderer, text shaping and their Skia bridges |
+| `backends/vulkan/`, `backends/metal/` | Device submission for each graphics API |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
 | `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
-| `platforms/linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
+| `platforms/linux/` | Linux primitives, reactor, system services, dmabuf image import, accessibility and session supervisor |
 | `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
 | `frameworks/gpu/` | GPU contracts, math and profiling |
 | `backends/metal/` | Metal 4 implementation of the GPU contracts |
@@ -435,9 +436,9 @@ records passes and submits them in dependency order. Graphics describes
 and [source encoding](../../frameworks/graphics/Sources/NucleusGraphics/SurfaceColorSpace.swift).
 The backend determines whether it can perform the conversion.
 
-The [render core](../../core/swift/Sources/Renderer/render/RenderCore.swift)
+The [render core](../../backends/skia/Sources/Renderer/render/RenderCore.swift)
 uses one device for queue retirement, Graphite drawing and image exchange.
-The [presenter](../../core/swift/Sources/Renderer/render/PresentationBackend.swift)
+The [presenter](../../backends/skia/Sources/Renderer/render/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
@@ -473,12 +474,12 @@ in output pixels. Project the hot spot with that display's scale and
 clip the image at its edges. Lock and unlock revoke the previous
 client's cursor binding and outstanding image read. A hardware plane
 can carry a pointer move independently. Otherwise the
-[output pass](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
+[output pass](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 repairs both cursor bounds and blends the image before color conversion.
 The retained scene stays cursor-free. A capture that includes the
 pointer takes the latched image once and freezes it with the copy.
 Composition and capture draw the pointer from one
-[texture](../../core/swift/Sources/Renderer/render/CursorTexture.swift),
+[texture](../../backends/skia/Sources/Renderer/render/CursorTexture.swift),
 converted and uploaded when the image changes and never per frame.
 Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor-plane)
 requires a validated replacement of the primary image.
@@ -496,9 +497,9 @@ retries at least one refresh apart. After that, new content, input or
 output recovery can restart it. Another output can present and sleep
 independently.
 
-The [render loop](../../core/swift/Sources/Renderer/render/RenderCoreFrameRecording.swift)
+The [render loop](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 publishes each revision's transient damage to every attached output
-before checking readiness. Each [binding](../../core/swift/Sources/Renderer/render/OutputPresentationLedger.swift)
+before checking readiness. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
 unions changes in layer-local coordinates until its own acknowledgement.
 An output projects these changes through every appearance of the layer.
 History that outgrows the live tree requires full repair. Detach drops
@@ -506,7 +507,7 @@ that history. Producer completions wait for every remaining binding.
 
 A texture holds what was recorded into it only once the recording that
 carries the upload or the drawing is submitted. The
-[frame driver](../../core/swift/Sources/Renderer/render/FrameDriver.swift)
+[frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 alone turns recorded work into a recording, and tells every owner of
 recorded content whether it was submitted. An owner keeps no texture from
 a recording that was not: decoded images return to awaiting upload and

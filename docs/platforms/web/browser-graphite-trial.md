@@ -343,7 +343,7 @@ pointers. Even unoptimized IR omitted their destructors. In Swift's
 `shared_ptr` with `trivial_abi`. A minimal upstream reproducer should
 return a class containing one shared pointer from C++, drop it in Swift
 and observe destruction using a weak reference. Test copy lifetime too.
-The [bridge](../../../core/swift/Sources/SkiaGraphite/cxx/include/SkiaGraphite/Graphite.hpp)
+The [bridge](../../../backends/skia/Sources/SkiaGraphiteBridge/include/SkiaGraphite/Graphite.hpp)
 now explicitly declares destruction and defaults copy and move operations.
 The release object references `__release_weak` and the sampled frame
 retained no traced allocations after the change. Reconsider the explicit
@@ -859,8 +859,8 @@ only in the importer copy of Graphite.hpp. These are trial inputs.
 Require an unmodified SDK and a single compatible header before adoption.
 
 The [paint client](../../../platforms/web/trial/Renderer.swift) calls
-the existing [PaintRasterizer](../../../core/swift/Sources/Renderer/render/PaintRasterizer.swift)
-and [Drawing.cpp](../../../core/swift/Sources/SkiaGraphite/cxx/Drawing.cpp)
+the existing [PaintRasterizer](../../../backends/skia/Sources/Renderer/render/PaintRasterizer.swift)
+and [Drawing.cpp](../../../backends/skia/Sources/SkiaGraphiteBridge/Drawing.cpp)
 for the gradient path, transformed multiply shape, sampled image and
 runtime shader. C++ lends handles during each synchronous group. Keep
 the remaining shaping, backdrop and mask orchestration in the fixture.

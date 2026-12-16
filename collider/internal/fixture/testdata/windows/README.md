@@ -517,13 +517,13 @@ that filter for execution alone. Compile
 the complete [NucleusGraphics](../../../../../frameworks/graphics/Sources/NucleusGraphics)
 Swift module for Windows with `-static`. Its linear gray check exercises
 the Windows CRT power function. Compile the production
-[PaintRasterizer](../../../../../core/swift/Sources/Renderer/render/PaintRasterizer.swift)
+[PaintRasterizer](../../../../../backends/skia/Sources/Renderer/render/PaintRasterizer.swift)
 with the Swift launch consumer and import the existing Skia bridge.
-Link [Drawing.cpp](../../../../../core/swift/Sources/SkiaGraphite/cxx/Drawing.cpp)
+Link [Drawing.cpp](../../../../../backends/skia/Sources/SkiaGraphiteBridge/Drawing.cpp)
 with the fixture's Dawn device and recorder. Inside each texture access
 interval, lend the recorder and imported surface to Swift. Produce
 offscreen paint textures with the same recorder and composite them
-with [FramePlanRenderer](../../../../../core/swift/Sources/Renderer/render/Renderer.swift).
+with [FramePlanRenderer](../../../../../backends/skia/Sources/Renderer/render/Renderer.swift).
 Never retain the imported surface beyond write access. Use the
 bundled Roboto file through DirectWrite, with
 `icudtl.dat` beside the executable. The desktop Swift modules import

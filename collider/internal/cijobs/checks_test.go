@@ -14,7 +14,7 @@ func TestCheckScope(t *testing.T) {
 		want string
 	}{
 		{"", ""},
-		{"core/Leaf.swift", "Linux Catalog race tests,Linux Launcher and setup,macOS Catalog race tests,macOS Launcher and setup,swift,licenses,docs"},
+		{"frameworks/Leaf.swift", "Linux Catalog race tests,Linux Launcher and setup,macOS Catalog race tests,macOS Launcher and setup,swift,licenses,docs"},
 		{"tools/git-hooks/check", "Linux Catalog race tests,Linux Launcher and setup,macOS Catalog race tests,macOS Launcher and setup,shell,licenses,docs"},
 		{".agents/skills/collider/SKILL.md", "Linux Go race suite,Linux Catalog race tests,Linux Launcher and setup,macOS Go race suite,macOS Catalog race tests,macOS Launcher and setup,skills,licenses,docs"},
 		{".swift-format", "swift,licenses,docs"},
@@ -56,7 +56,7 @@ func TestCheckScope(t *testing.T) {
 		}
 	}
 	// Changing policy in a mixed revision always forces all checks.
-	checks := CheckScope(cirun.Coverage{Revision: "old", Changed: []string{"core/Value.swift", "collider/internal/cirun/coverage.go"}})
+	checks := CheckScope(cirun.Coverage{Revision: "old", Changed: []string{"frameworks/Value.swift", "collider/internal/cirun/coverage.go"}})
 	if slices.ContainsFunc(checks, func(c Check) bool { return c.Reason == "" }) {
 		t.Fatal("policy was reused")
 	}

@@ -29,7 +29,7 @@ the shader or primary plane before changing any stage.
    `wlsunset` left on the CRTC is cleared by the first commit.
 
 `FinalPassParameters.evaluate` in
-`core/swift/Sources/Renderer/presentation/OutputColorPipeline.swift` is
+`backends/skia/Sources/Renderer/presentation/OutputColorPipeline.swift` is
 the same steps on the CPU, without the dither. `FinalPassTests` holds the
 shader to it on the GPU.
 
