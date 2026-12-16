@@ -161,6 +161,11 @@ site root redirecting to the newest version.
   dependencies' archives, so a `NucleusUI` declaration naming `Rect` links to
   `NucleusGeometry`. `docc merge` combines them under a synthesized "Nucleus SDK"
   landing page, and DocC's static-hosting transform writes the site.
+- **The site follows its key.** DocC sorts its JSON keys only when it
+  pretty-prints, so the build sets `DOCC_JSON_PRETTYPRINT`. The site leaves
+  out `link-hierarchy.json` and `linkable-entities.json`, which index one
+  archive for linking from another and which DocC numbers in hash order.
+  Two builds of one key write one site.
 - **Only the publisher knows the version.** The site is built with the base
   path `nucleus-sdk/NUCLEUS-SDK-VERSION`. The docs action fails if that
   placeholder appears in any file but an HTML page, so the publisher's
@@ -202,7 +207,12 @@ repository as macOS.
   without the other. Each slice supplies a resolved manifest section and the
   payload for its own platform. The macOS section names binary frameworks.
   Linux includes its Swift source closure and native binary dependencies.
-  Verify each slice in its own role before joining them.
+  A slice has two forms: its binary in place, which the role's consumer
+  test resolves, and its binary as a checksummed download, which the
+  release carries. Verify each slice in its own role before joining them:
+  `sdk.release-check` evaluates the release form with the role's own
+  SwiftPM and requires the slice to carry every path its targets declare
+  and nothing beside them and its documentation.
 - **Manifest.** `sdk.release` joins the slices: one `Package.swift` whose
   `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
   so each platform evaluates only its own targets and downloads only its own
@@ -227,7 +237,10 @@ repository as macOS.
   search the toolchain's own `usr/include`. Each binary ships zipped as its
   own release asset, under a tag named by its own checksum, and the manifest
   declares it as a remote binary target, so the package repository holds only
-  sources.
+  sources. Collider writes the zip itself, so its bytes follow its contents,
+  and the checksum in the manifest is the one SwiftPM computes. The release
+  tree's `release.json` tells the publisher each asset's tag and checksum,
+  the package's entries and the placeholder the site holds for its version.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux

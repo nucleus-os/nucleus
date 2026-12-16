@@ -1,7 +1,6 @@
 # Hermes runtime plan
 
-Status: active. Phase 1 is next, after the cutover of the
-[Collider Go rebuild](../../collider/collider-go-rebuild-plan.md), and opens the NitroUI
+Status: active. Phase 1 is next and opens the NitroUI
 track: Phase 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
 consumes what this plan produces. Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).

@@ -125,8 +125,9 @@ hierarchy exists.
 - **Build.** NitroUI's `nitro-ui-layout` and `nitro-ui-layout-starlight`
   packages, Lynx Starlight at NitroUI's pin, build from source for macOS and
   Linux, and Starlight reaches protected main as a prebuilt task, keyed and
-  published like Skia's, under Phase 6 of the
-  [Collider Go rebuild](../../collider/collider-go-rebuild-plan.md).
+  published like [Skia's](../../collider/collider-architecture.md#skia-build-configurations).
+  A consumer fixture builds and runs against it on both roles, and
+  rebuilding it reproduces its digests.
 - **Nodes.** Each participating NucleusUI view owns one node. Apply
   [native Phase 1](nitro-ui-native-integration-plan.md) to child mutations,
   intrinsic invalidation and node destruction. Its style reaches the node
@@ -355,7 +356,8 @@ props.
   C++ core includes (`CallInvoker`, `JSBigString`, and
   `react_native_assert`) with interfaces the host implements. The Nucleus
   host installs Worklets into the main runtime, and its Babel plugin runs as
-  a Rolldown plugin.
+  a Rolldown plugin. Its C++ core is a prebuilt task on both roles, with a
+  consumer fixture that builds and runs against it.
 - **Runtimes.** Applications create worker runtimes, each on a thread of its
   own, and runtimes bound to a queue their creator drains, as an engine's
   render thread does. Each is a `JavaScriptRuntime` with NitroUI's globals

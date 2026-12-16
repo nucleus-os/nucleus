@@ -1878,6 +1878,33 @@ coordination, corrupt results and untrusted forks. Require one healthy
 producer per key, bounded recovery, independent revision results and
 less total work without wider permissions.
 
+A cancelled job still uploads the record of the run it interrupted.
+[Run 49480942781](https://github.com/nucleus-os/nucleus/actions/runs/49480942781)
+was cancelled while its five product jobs executed. The Linux tests
+job's `collider-runs` artifact held the run's trace, plan, results and
+task logs. `collider report` reads that directory as an interrupted run:
+one task executed, 103 were hits, and 177 spans never ended.
+
+## Hosts that differ from their role
+
+A host whose toolchains differ from its role builds under keys of its
+own and publishes nothing. On a Mac with Xcode 27.3 against the declared
+27.2, the [whole Mac selection](#mac-link-relocation) builds and its
+lanes pass under observed keys. `collider build --reproduce vulkan.generate`
+there stops before executing anything:
+
+```text
+vulkan.generate failed: this host differs from collider/roles.json, so its results cannot be published or compared:
+  swift: declared Xcode 27.2 (27B52), this host has Xcode 27.3 (27C5035i)
+```
+
+Publication takes the same refusal, which the planner's tests hold. An
+Ubuntu 26.10 host whose packages are newer than the declared ones builds
+its Linux tasks under its own keys the same way. `collider setup` lists
+each fact as declared and as the host has it: a package declared by its
+upstream version matches every Debian revision of that version, and a
+compiler matches its declared revision alone.
+
 ## Reliability controls
 
 Run the pinned Go suite with the race detector and repeat the failure
@@ -1950,3 +1977,29 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
+- **A fresh Linux host.** Run `collider setup --install` on a newly
+  installed Ubuntu 26.04 host and confirm that its misses resolve under
+  the declared keys. Hosted runners take their environment from the
+  [Linux role workflow](ci-architecture.md#build-roles) and run setup only
+  to report.
+- **A fresh Mac resolving the release.** Every protected run's bundle job
+  resolves `sdk.release` in fetch-only mode on a fresh Linux runner that
+  checks out three small submodules and no native source. Repeat it on a
+  Mac with the declared Xcode.
+- **The account cache under contention.** Tests hold one install across
+  sixteen users, pruning around a leased entry and an owner killed during
+  an install. Build in two worktrees of one account while one prunes or
+  exceeds the budget, kill an owner, and confirm that its unused entries
+  become reclaimable.
+- **Product-store collection.** Nothing deletes from the
+  [store](collider-architecture.md#product-store). Before a collector
+  does, exercise it on an isolated registry that holds an old release, a
+  rollback cohort, a shared dependency, an unreferenced product and an
+  interrupted upload. Fetch what it retained again and verify the
+  attestations and qualifications. Compare the production dry run with
+  the retained release inventory before enabling deletion.
+- **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
+  in `UITests` once lost an observed update on hosted Linux: the test
+  yielded on the main actor for 17 seconds and the write never reached
+  the view. The rerun and six earlier runs passed. Add diagnostics to the
+  observation path before any fix.

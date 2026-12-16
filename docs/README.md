@@ -387,13 +387,11 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Finish Phases 3 through 8 of the [Collider Go rebuild](collider/collider-go-rebuild-plan.md).
-   The Go implementation already runs locally and in hosted CI. Qualify
-   shared products, crash evidence and changed and unchanged input sweeps.
+1. Close the [open Collider checks](collider/collider-build-qualification.md#open):
+   a fresh Linux host set up by `collider setup`, a shared account cache
+   under contention, and collection of the product store by reachability.
 2. Complete [hardware qualification records](collider/hosted-ci-plan.md) for
-   the tested product digests. Follow the Collider cutover with package
-   lifecycle qualification and measured hosted concurrency in Collider
-   Phases 9 and 10.
+   the tested product digests.
 3. Complete [contributor CI](collider/contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs. Keep full role checks and hygiene.
@@ -428,7 +426,8 @@ Public builds require only platform sources and independent fixtures.
 ## Deferred product plans
 
 - Linux product delivery remains deferred. Restore package construction
-  and lifecycle evidence under [Collider Phase 9](collider/collider-go-rebuild-plan.md)
+  and lifecycle evidence under Phase 2 of the
+  [Linux package distribution and update plan](distribution/linux-package-distribution-and-update-plan.md)
   before resuming distribution. Then proceed in this order:
   1. Phase 3 of the
      [Linux package distribution and update plan](distribution/linux-package-distribution-and-update-plan.md):

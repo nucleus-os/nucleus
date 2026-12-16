@@ -1,6 +1,6 @@
 # Hosted CI hardware qualification
 
-Status: active. Phase 9 remains after the [Collider cutover](collider-go-rebuild-plan.md).
+Status: active. Phase 9 remains.
 The [CI architecture](ci-architecture.md) owns hosted execution, trust
 and lane assignment. Keep the phase numbers used by downstream gates.
 
@@ -31,8 +31,9 @@ a probe of any larger label before adopting it.
 
 ## Phases 2 through 6 — Hosted execution
 
-Superseded by the Collider rebuild. Its cross-role, hosted lane, cache and
-contributor gates own the remaining evidence.
+Superseded by Collider. The [CI architecture](ci-architecture.md) describes
+hosted execution. The [build qualification](collider-build-qualification.md)
+holds its evidence and its [open checks](collider-build-qualification.md#open).
 
 ## Phase 7 — Retire owned builder state
 
@@ -41,8 +42,10 @@ dedicated builder state. Hardware qualification remains developer-run.
 
 ## Phase 8 — Check unchanged sweeps
 
-Superseded by Collider Phase 8. Its unchanged and leaf-change sweeps remain
-required. Framework caching follows the [native framework architecture](../frameworks/native-framework-architecture.md).
+Superseded by Collider. [Hosted job selection](collider-build-qualification.md#hosted-job-selection)
+records the unchanged and leaf-change runs, and the
+[sweep](collider-build-qualification.md#mac-link-relocation) repeats every
+stored product. Framework caching follows the [native framework architecture](../frameworks/native-framework-architecture.md).
 
 ## Phase 9: Qualify Hardware by Hand
 
@@ -50,8 +53,8 @@ Every lane declares the hardware it needs: a physical GPU, a DRM primary node,
 a physical Apple GPU family absent from the hosted probe, or a benchmark host. `collider test`
 runs such a lane on a development machine against a protected-main revision's
 fetched products and records a qualification bound to their digests. Collider
-runs the lanes today; the hardware declaration and the qualification
-record land with this phase. Linux
+runs the lanes today, and each declares its hardware. The qualification
+record lands with this phase. Linux
 product delivery and Windows delivery consume these records when they resume.
 
 Physical DRM and session qualification has a single owner: Phase 3 of the

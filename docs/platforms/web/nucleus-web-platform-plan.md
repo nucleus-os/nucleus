@@ -81,6 +81,10 @@ inputs. A native builder runs generators, Swift, the linker and validators.
 The output declares its target triple, SDK, CPU features, ABI, runtime
 imports, threading and link model. A runner declares the runtime or browser
 that executes it. A Wasm build requires no browser and earns no browser pass.
+Declare the portable closure and the browser binding closure independently.
+A host generator runs on the builder even when its output targets Wasm:
+validate its target layout with a 32-bit fixture. Check generated imports,
+static link inputs, assets and runtime requirements before execution.
 Start on the Linux builder. Allow another builder only after comparing
 artifacts and teaching the planner which job owns them.
 

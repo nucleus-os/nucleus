@@ -3,8 +3,8 @@
 Status: active. Phase 1's external fork gate remains. Selective execution
 of Collider and hygiene checks is deferred pending approval and timing
 evidence. Full verification remains the default on both events.
-Phase 3's product chain is in `ci.yml`, and Phases 2 and 3
-follow the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover.
+Phase 3's product chain is in `ci.yml`, and the gates of Phases 2 and 3
+follow Phase 1's.
 
 ## Invariant
 

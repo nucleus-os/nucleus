@@ -21,6 +21,8 @@ the store, and execution.
 - **Linux x86_64** runs on the standard `ubuntu-26.04` runner with swift.org's
   pinned Swift, the declared Ubuntu packages, and the image's Android NDK:
   every Linux and Android task, offline in a bubblewrap sandbox. The
+  `gpu-loader` lane, `gpu-headless` on lavapipe and the pinned libwayland
+  lanes run there, against packages the role declares. The
   `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
   `collider setup --install` adds, and run by hand.
 
@@ -95,6 +97,13 @@ for pull requests.
 
 ## Jobs
 
+GitHub Actions schedules work across machines and Collider schedules it
+within one. The product jobs name no task: `plan` gives each its
+selection. A job that cannot produce a task it names records the failure
+for the run's attempt, on the store in a protected run and among the
+run's artifacts in a pull request, and the jobs awaiting that task stop
+with its reason. A retried attempt waits afresh.
+
 - `collider` runs the race suite and checks the launcher on both roles.
   It reports each runner against its role. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
@@ -136,7 +145,10 @@ for pull requests.
   task needing hardware fails the plan: what ships follows its key all
   the way down.
 
-Keep macOS product builds and tests on one Xcode runner. A test-only
+Keep macOS product builds and tests on one Xcode runner. Split a role
+into more jobs only where independent work saves more elapsed time than
+the added setup and product transfers cost, and keep portable work off
+the Mac runner where its inputs and consumers allow. A test-only
 miss still selects just the outstanding work. The independent Collider
 check and published SDK consumer check retain their own environments.
 
@@ -268,7 +280,9 @@ pinned toolchain's compiler-rt, never runtimes from another toolchain. A
 lane's key names that toolchain, so a toolchain update re-executes every
 sanitizer lane, and a lane is otherwise fetched as a pass record like any
 test. The workloads are declared in `internal/catalog` (`sanitized`): suites
-of test products, and the thread sanitizer's harness executables. Every
+of test products, and the thread sanitizer's harness executables. Each
+sanitizer stops at its first report. The address lanes read the leaks the
+checkout accepts from `tools/lsan-suppressions.txt`, a keyed source. Every
 report fails its lane and is fixed at its cause.
 
 Completed sweeps from 28379ca7 through c85f2d20 passed the three

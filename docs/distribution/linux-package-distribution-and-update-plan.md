@@ -1,7 +1,8 @@
 # Linux Package Distribution and Update Plan
 
-Status: deferred until Linux distribution resumes. Phase 9 has a separate
-development workflow gate after the [Collider cutover](../collider/collider-go-rebuild-plan.md).
+Status: deferred until Linux distribution resumes. Phase 2 is the first
+work then: it returns package production to Collider as tasks. Phase 9 has
+a separate development workflow gate.
 
 ## Invariant
 
@@ -53,12 +54,12 @@ verification.
 
 ## Product and Tool Boundaries
 
-Phase 9 of the [Collider Go rebuild](../collider/collider-go-rebuild-plan.md) owns
-producing and qualifying the packages: the runtime prefix, payloads, nFPM
-packages, cohorts, lifecycle checks, and product-store retention. This plan
-owns what follows from a qualified cohort: version reservation, final
-versioned packages, signing, repository snapshots, publication, and the
-update lifecycle.
+Phase 2 owns producing and qualifying the packages: the runtime prefix,
+payloads, nFPM packages, cohorts and lifecycle checks. The later phases own
+what follows from a qualified cohort: version reservation, final versioned
+packages, signing, repository snapshots, publication, and the update
+lifecycle. The [Collider architecture](../collider/collider-architecture.md#product-store)
+owns retention of the product store.
 
 After package production resumes, the Linux x86_64 [build role](../collider/collider-architecture.md#roles) builds the
 Linux runtime and its package cohort on hosted runners and publishes them to
@@ -89,8 +90,8 @@ active generation lives below `.nucleus/runtime/development-runtime`.
 The Linux ABI contract provides the common relocatable runtime payload,
 explicit host dependency contract, content-addressed generations, and
 host-integration templates. The former Swift Collider emitted and qualified
-the x86_64 Debian, RPM, and Arch cohorts (Phase 2). No sweep builds or
-qualifies the packages now; Phase 9 of the Go rebuild rebuilds them as
+the x86_64 Debian, RPM, and Arch cohorts. No sweep builds or
+qualifies the packages now; Phase 2 rebuilds them as
 Collider tasks and restores their lifecycle qualification. Final version-bearing package lifecycle
 qualification and signed repository snapshots remain pending.
 
@@ -287,40 +288,41 @@ developer workflow invokes `collider install session`.
 
 ## Phase 2: Emit Native Distribution Packages
 
-Status: complete.
+Status: deferred until Linux distribution resumes. The Swift Collider
+achieved this phase, and package production left the repository with it.
+Collider has no package task today.
 
-`collider package linux-runtime` emits real `.deb`, `.rpm`, and `.pkg.tar.zst`
-cohorts for x86_64 from exact runtime publications. Each
-package and family cohort is an immutable `ProductArtifactEnvelope` published
-through `LocalProductArtifactStore`. Arch metadata, archive entry ownership and
-mode, path containment, dependency closure, maintainer scripts, and clean
-removal are validated from the package bytes.
+Build the runtime prefix, the payloads, the cohort and the lifecycle checks
+as ordinary tasks of the Linux role. [nFPM](https://nfpm.goreleaser.com)
+builds the `.deb`, `.rpm`, and `.pkg.tar.zst` packages for x86_64 in
+process, from one package description per payload. Validate Arch metadata,
+archive entry ownership and mode, path containment, dependency closure,
+maintainer scripts, and clean removal from the package bytes. RPM disables
+every `__os_install_post` transformation, so the package adapter never
+strips or mutates an already-built payload. A cohort names the immutable
+digests of its packages.
 
-Collider's framework declarations pin Swift System once, by URL and
-revision, so the build carries no duplicate identity. RPM disables every
-`__os_install_post` transformation, so the native package adapter never strips
-or mutates an already-built payload. Package publication is
-incremental. A final retention task runs on every package invocation after qualification,
-keeps the active and one rollback generation, and prunes only known product and archive objects not referenced by
-those retained cohort manifests; unknown store entries survive.
+Each qualification is a result task. Its inputs identify the exact
+candidate cohort, the previous cohort for an upgrade or downgrade, the
+distribution image, the architecture, the capabilities and the test
+procedure. Its result records what passed. Release assembly verifies that
+the required results cover the exact bytes it distributes. Physical GPU,
+DRM and benchmark evidence stays bound to the tested products and the
+actual hardware under the [hosted CI plan](../collider/hosted-ci-plan.md).
+Distribution image jobs take every input from host acquisition. The
+product store keeps cohorts and their results by
+[reachability](../collider/collider-architecture.md#product-store), with
+every published release and supported rollback cohort among its roots.
 
-This phase was achieved by the Swift Collider; Phase 9 of the Go rebuild
-gives it Go form, and its product retention gives way to the Go store's
-reachability collection, whose roots include every published release and
-supported rollback cohort.
-
-Gate evidence, recorded while arm64 was still a target: the corrected native
-package, lifecycle, and retention graph succeeded in run `2026-08-16T17-27-41.466Z-39675` without an RPM
-strip attempt; unchanged run `2026-08-16T17-45-01.664Z-43818` reused every
-package cohort and qualification while still running reachability retention;
-empty-cache dependency resolution selected the pinned forks without an identity
-warning; and retention reduced package/product storage to two generations per
-architecture with zero interrupted candidates.
+Gate: on each distribution, install, upgrade, downgrade, remove and
+reinstall the exact cohort. Evidence for another package digest, baseline
+or distribution is rejected. An unchanged run reuses every package, cohort
+and qualification.
 
 ## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 9
-of the [Collider Go rebuild](../collider/collider-go-rebuild-plan.md) restores native
+Status: deferred until Nucleus is distributed to Linux users, after Phase 2
+restores native
 package production and lifecycle qualification. Until then nobody installs
 Nucleus from a repository, and signing, version authority, and repository
 assembly protect no one.
@@ -530,9 +532,9 @@ distribution-specific Nucleus code or build outputs.
 
 ## Phase 9: Run Development Generations Beside the Installed Session
 
-Status: deferred until the [Collider Go rebuild](../collider/collider-go-rebuild-plan.md)'s
-cutover; its `collider run` already builds the Linux runtime on the Linux
-role.
+Status: in the [developer workflow order](../README.md#developer-workflows),
+now that the Swift Collider is replaced. `collider run` already builds the
+Linux runtime on the Linux role.
 
 `collider run` on the developer's Linux machine builds or reuses a development
 generation from the developer's checkout, in the developer's own store, after
@@ -544,8 +546,9 @@ and native dependency identities, optimization, and instrumentation selection,
 so uncommitted work cannot be mistaken for a qualified product artifact or
 repository release.
 
-This phase builds on the checkout-private development runtime that Phase 6
-of the [Collider Go rebuild](../collider/collider-go-rebuild-plan.md) restores. Generation
+This phase builds on the checkout-private
+[development runtime](../collider/collider-architecture.md#frameworks)
+`collider run` assembles today. Generation
 assembly is an ordinary Linux task: it reuses the product key, deterministic
 tree archive, and verification of the products hosted CI publishes, while
 remaining a distinct unsigned artifact with no qualification or publication

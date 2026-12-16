@@ -58,7 +58,15 @@ other tasks still fetch published products, because their keys are the
 declared ones. `collider setup` compares the host with its role and installs
 what is missing: the collider command and, on Linux, the declared packages
 that are not installed. It installs no Swift toolchain and replaces no
-installed package; a newer one is the host's own.
+installed package; a newer one is the host's own. On macOS it names the
+Xcode to select. A Linux host is Debian-based, because its keys record
+dpkg's package versions, and setup rejects another distribution.
+
+A package declared without a Debian revision names a compatibility
+baseline: every revision of that upstream version matches, so a security
+update to a system header rekeys nothing. A declaration with a revision,
+as each compiler has, matches that revision alone. Publication and
+reproduction refuse a host that differs from its role.
 
 ### Mac release frameworks on a newer Xcode
 
@@ -155,7 +163,14 @@ for Skia and CEF.
 
 ## Tasks and keys
 
-`internal/catalog` assembles every task, producers before consumers. A task
+`internal/catalog` assembles every task, producers before consumers. The
+catalog is one value built in one place, with no registry and no `init`
+function. Each domain package exports the constructors of its tasks and
+owns their recipes, and `internal/plan` resolves, executes and publishes
+whatever a command selects. A command selects tasks by shell patterns over
+their names. A lane is a task like any other, told apart by its name:
+`collider test LANE` selects `test.LANE`, and its `--filter` and `--skip`
+enter only the keys of the lanes they narrow. A task
 declares its name, role, needs, recipe package, outputs, tools, inputs, and
 run function (`internal/task`); its build group gathers the tasks hosted CI
 builds in one tree, and its hardware names what no hosted runner has. A
@@ -277,6 +292,11 @@ The native shell and its PAM helper install from
 libraries. Both use the same framework producers. `collider run` and
 the session test lanes extract the shell under `shell/` and link the
 default executable into `bin/`. Each lane consumes both archive digests.
+`collider run` starts the session on this machine's seat from the
+runtime of the selected build: debug, Tracy, a sanitizer, or under
+Valgrind. `--profile` records the session with the Tracy receivers and
+summarizes the capture. Hosted CI builds the default runtime and the
+receivers. Starting a session needs a seat and stays a developer check.
 
 Validate names on the complete graph before selecting a workload.
 Public declarations and upstream packages supply their own identities.
@@ -442,9 +462,14 @@ executable to cross-compile the SwiftJava modules and runtime with the
 Android Swift SDK. Only Android artifacts and generated sources enter
 the bindings tree. `android.host` consumes that tree and Android Skia,
 then builds the destination package with SwiftPM and checks its imports
-and JNI exports. Local staging preserves unchanged files. A fresh runner
+and JNI exports: `JNI_OnLoad`, every external function the Kotlin contract
+declares, swift-java's thunks and a statically linked Swift runtime.
+Local staging preserves unchanged files. A fresh runner
 can reuse the verified bindings tree across renderer and host edits.
-`android.project` verifies and packages the result with Gradle. The [native framework architecture](../frameworks/native-framework-architecture.md)
+`android.project` verifies and packages the result with Gradle's
+`verifyDebug`. The role declares the NDK revision. A host provides it at
+`ANDROID_NDK_LATEST_HOME`, as hosted runners do, or under its Android
+SDK, and another revision keys that host's own results. The [native framework architecture](../frameworks/native-framework-architecture.md)
 defines the public modules and the layer order.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
@@ -475,6 +500,9 @@ Protected main stages only missing blobs. Concurrent stages share the
 same presence check and upload per repository and job. Verify local bytes
 even on a hit. The [signing queue](../../collider/internal/product/batch.go)
 covers ready results in one in-toto statement within a job and repository.
+The statement is SLSA build provenance, signed with an ephemeral key that
+Fulcio certifies for the job's OIDC identity. Collider signs what it
+publishes, and no workflow step signs.
 The first signs immediately. While a bundle is in flight, collect the
 next group until its predecessor finishes, 16 subjects arrive or two
 seconds elapse. Check the serialized bundle against every digest before
@@ -503,19 +531,42 @@ Rekor transport owns up to eight retries with exponential backoff for
 transient failures. Retry the read without resubmitting the statement.
 A recovered entry must pass the same bundle verification as a new one.
 
+Nothing deletes from the store. Deletion is collection by reachability.
+Its roots are the products of protected-main revisions from the last 90
+days, of the latest passing sweep, of published releases and of supported
+rollback cohorts. Record the roots durably as immutable manifest digests,
+including the hits a run reused from earlier runs. Follow each root to its
+products, layers, qualification results and attestation referrers.
+Protect publications in flight. A missing or incomplete root inventory
+stops deletion. The scheduled collector reports what it would delete
+before its first destructive run. The
+[isolated registry check](collider-build-qualification.md#open) precedes
+enabling it.
+
 ## Local storage
 
 The account cache is shared by every checkout of the user: on macOS under
 `~/Library/Caches/Nucleus/Collider`, on Linux under
 `$XDG_CACHE_HOME/nucleus/collider`. Its sections hold verified downloads,
 bare Git repositories, product payloads with this account's local results,
-and the Swift Android SDK. Entries are content-addressed and immutable; a
-command holds a lease on each entry it uses, and after every command that
+and the Swift Android SDK. Entries are content-addressed and immutable. A
+command installs or evicts an entry under an exclusive kernel lock on the
+entry's lock file and uses it under a shared one, so reclamation never
+takes an entry a command is installing or reading, the moment between its
+lookup and its use included. Users that find an entry missing give up their
+shared locks before one of them installs it, so they cannot deadlock, and
+the entry is checked again once held alone. An install stages beside the
+entry and renames it into place, so an entry appears whole, concurrent
+commands never collide, and a killed installer leaves only staging that
+the entry's next installer or a prune removes.
+
+After every command that
 fills the cache, idle entries are reclaimed least recently used first toward
-a 32 GiB budget. `collider cache usage` and `collider cache prune` show and
-reclaim it. Each entry stages in its own directory, so concurrent commands
-never collide and a killed one leaves nothing the next install or prune does
-not remove. `COLLIDER_CACHE` names a directory a command uses as its cache
+a 32 GiB budget. There is no `clean`: `collider cache usage` lists the
+entries, and `collider cache prune` reclaims on request, toward that budget
+or a smaller `--budget`. It skips an entry in use, which a later prune
+reclaims. Both run while another command builds.
+`COLLIDER_CACHE` names a directory a command uses as its cache
 instead, so a measurement starts from a store it controls and never clears
 the account's; the machine's holds stay the account's, so an isolated
 command still takes its turn on a seat. The
@@ -610,6 +661,8 @@ checks the output trees at one checkout path and the
 [two-directory comparison](collider-build-qualification.md#mac-link-relocation)
 at two.
 
+Collider writes its own archives, zips and staged files with Go's
+standard library, so their bytes follow their contents alone.
 [Extraction](../../collider/internal/archive/tree.go) gives every entry
 of an archive one modification time, which the archive's bytes choose. A
 tool that copies a file's time into what it writes copies a fact of its
@@ -650,18 +703,32 @@ network isolation. A policy change in the framework leaves Skia reusable.
 
 Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
-or a Git commit exported by hash.
+or a Git commit exported by hash. A key reads a pinned submodule by its
+gitlink, so a host takes a native prebuilt as a hit without checking the
+submodule out.
 
 `--await DURATION` waits for products other jobs are building instead of
 building them. In protected-main CI, every job awaits the other roles'
 products on the store; in a pull request, which cannot publish, jobs exchange
 products through the run's artifacts (`--share-with-run`,
-`internal/runstore`). A failure recorded by the producing job ends the wait
+`internal/runstore`). A sharing job stores each result it executed, and
+each failure, as an artifact of the run while the run is in progress. An
+awaiting job stages a shared payload only after checking it against the
+digests its descriptor names. Sharing, publication, reproduction and
+fetch-only exclude one another, so shared bytes never reach the product
+store. A failure recorded by the producing job ends the wait
 at the next observation. Poll with jitter around an increasing interval
 starting at five seconds and settling around twenty. The first unproven
 manifest shortens the next wait to about a second. At the deadline or
 when a watched producer finishes, perform a final verified lookup.
 Trust failures propagate immediately.
+
+A developer's machine does the same for the run of its own revision. When
+the checkout is a clean revision of `main`, a product is missing and the
+protected run of that revision is still producing it, the command names
+the run. With `--wait-for-ci DURATION` it
+waits for each such product instead of building it, and stops waiting
+when the run finishes without one.
 
 `--reproduce` executes again the selected tasks this host owns, hits
 included, and requires every output to match the stored, verified
@@ -700,9 +767,14 @@ Committed generated sources are a generator task's `tree` output: the Vulkan
 and Wayland bindings and the swift-cxx-interop skill's references. Each
 generator's generated-source check fails while the committed files differ
 from its tree, and `collider generate NAME` writes the tree into the
-checkout. The Collider skill renders from Collider's own command tree, so it
+checkout: it makes the committed files under the generator's roots exactly
+the tree and leaves untracked files alone. A host fetches the tree of a
+generator another role owns, so `collider generate wayland` on a Mac
+writes the Linux role's tree. The Collider skill renders from Collider's own command tree, so it
 is no task: `collider generate collider-skill` writes it, and a Go test fails
-while it differs.
+while it differs. The swift-cxx-interop skill renders from a pinned commit
+of `swiftlang/swift-org-website`, and updating it moves the pin. No check
+reads the network or follows an upstream branch.
 
 ## Observation
 
