@@ -16,22 +16,33 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 )
 
-// Exercise the actual Linux compiler, including Clang imports, source
-// locations emitted by Testing and a native __FILE__ string.
+// Exercise the host's actual compiler and linker, including Clang imports,
+// source locations emitted by Testing and a native __FILE__ string. A
+// Mach-O link also writes a debug map, and a library with symbols a bundle
+// beside it, which must carry neither the checkout nor the time its objects
+// were extracted.
 func TestReproduceFrameworkObjects(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux ELF products")
-	}
-	baseline, err := role.Load("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain, err := role.FindLinuxToolchain(t.Context())
-	if err != nil {
-		t.Skip(err)
-	}
-	if chain.Release != baseline.SwiftLinux {
-		t.Skipf("requires %s, found %s", baseline.SwiftLinux, chain.Release)
+	owner, configurations := role.Linux, []Configuration{Release, Address}
+	switch runtime.GOOS {
+	case "linux":
+		baseline, err := role.Load("../../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain, err := role.FindLinuxToolchain(t.Context())
+		if err != nil {
+			t.Skip(err)
+		}
+		if chain.Release != baseline.SwiftLinux {
+			t.Skipf("requires %s, found %s", baseline.SwiftLinux, chain.Release)
+		}
+	case "darwin":
+		symbols := Release
+		symbols.Name = "symbols"
+		symbols.Layout = func(unit string) LibraryLayout { return LibraryLayout{Symbols: unit + ".dSYM"} }
+		owner, configurations = role.MacOS, []Configuration{Release, symbols}
+	default:
+		t.Skip("no role builds on this host")
 	}
 	checkout := func() *fixture {
 		f := newFixture(t)
@@ -75,8 +86,8 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 			t.Fatal(err)
 		}
 		var lanes []testlane.Lane
-		for _, config := range []Configuration{Release, Address} {
-			build := Build{Graph: graph, Configuration: config, Role: role.Linux}
+		for _, config := range configurations {
+			build := Build{Graph: graph, Configuration: config, Role: owner}
 			lanes = append(lanes, testlane.Lane{Name: "test.other." + config.Name, Build: build, Suites: []string{"OtherTests"}})
 		}
 		session, err := plan.Run(t.Context(), options, testlane.Tasks(graph, lanes), []string{"test.other.*"})
@@ -103,7 +114,14 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 	}
 	f := checkout()
 	want := build(f, t.TempDir())
-	for _, root := range []*fixture{f, checkout()} {
+	roots := []*fixture{f, checkout()}
+	if owner == role.MacOS {
+		// No mount namespace hides the work slot from a Mac compiler: a
+		// Swift object names the slot its imports were staged in. Links
+		// name none. A checkout that resolves alone always takes the first.
+		roots = roots[1:]
+	}
+	for _, root := range roots {
 		got := build(root, filepath.Join(t.TempDir(), "cold"))
 		if len(got) != len(want) {
 			t.Errorf("got %d entries, want %d", len(got), len(want))

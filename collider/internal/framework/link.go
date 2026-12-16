@@ -208,7 +208,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 		// the toolchain.
 		args = append(args, "-shared", "-lstdc++", "-L", chain.runtime)
 	}
-	args = append(args, "-o", filepath.Join(lib, file))
+	args = append(args, "-o", filepath.Join("tree", "lib", file))
 	if chain.platform == MacOS {
 		install := l.InstallName
 		if install == "" {
@@ -224,24 +224,40 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	}
 	args = append(args, objects...)
 	args = append(args, linked...)
+	args = append(args, debugMap(chain.platform, directory)...)
 	name := l.linkTask(l.Unit)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: name + ".link", Class: task.Link,
-		Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+		Command: process.Command{Path: compiler, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated},
 	}}); err != nil {
 		return nil, err
 	}
 	if l.Symbols != "" {
-		// dsymutil must run before the extracted object files disappear.
+		// dsymutil reads the objects the debug map names, from the
+		// directory the map names them in and before they disappear. The
+		// bundle records the library's path as given.
 		if err := env.Execute(ctx, []task.Action{{
 			Name: name + ".symbols", Class: task.Link,
-			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join(lib, file), "-o", filepath.Join(tree, l.Symbols)}, Dir: env.Workspace, Env: chain.variables},
+			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)}, Dir: directory, Env: chain.variables},
 		}}); err != nil {
 			return nil, err
 		}
 	}
 	output := filepath.Join(directory, "tree.tar")
 	return map[string]string{"tree": output}, archive.Write(tree, output)
+}
+
+// debugMap keeps the clock and the checkout's location out of a macOS link.
+// The linker's debug map names every object it read and when that file last
+// changed, and the image's UUID and signature cover the map. -reproducible
+// drops the times and -oso_prefix the task's directory, so the map names
+// the objects from the directory every link and dsymutil run in. An ELF
+// link records neither.
+func debugMap(platform Platform, directory string) []string {
+	if platform != MacOS {
+		return nil
+	}
+	return []string{"-Xlinker", "-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", directory + string(filepath.Separator)}
 }
 
 // sanitizerLink instruments a link with a sanitizer: on Linux, UBSan's
@@ -442,17 +458,25 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 		// The debugger finds the module through the linked program: on
 		// macOS the linker records where the binary module is, and on Linux
-		// the compile wrapped it into an object.
+		// the compile wrapped it into an object. The driver would name the
+		// module by its absolute path, so the link names it from the
+		// task's directory, as the debug map names the objects.
 		if module := filepath.Join(extracted, programModule(p.Module)+".swiftmodule"); chain.platform == MacOS && exists(module) {
-			objects = append([]string{module}, objects...)
+			relative, err := filepath.Rel(directory, module)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, "-Xlinker", "-add_ast_path", "-Xlinker", relative)
 		}
 	}
-	args = append(args, "-o", filepath.Join(bin, p.Product))
+	// The driver's dSYM records the program's path as given.
+	args = append(args, "-o", filepath.Join("tree", "bin", p.Product))
 	args = append(args, linked...)
 	args = append(args, objects...)
+	args = append(args, debugMap(chain.platform, directory)...)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: p.productTask(p.Module) + ".link", Class: task.Link,
-		Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+		Command: process.Command{Path: compiler, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated},
 	}}); err != nil {
 		return nil, err
 	}

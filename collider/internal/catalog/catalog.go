@@ -268,7 +268,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			report := surface.Report(target)
 			tasks = append(tasks, report, release.Check(slice, report))
 		}
-		tasks = append(tasks, release.Release("sdk.release", []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
+		tasks = append(tasks, release.Release(Release, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
@@ -361,28 +361,9 @@ var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewport
 // declares the tiers it runs on, so both lanes run the whole suite.
 var sessionTests = []string{"SessionIntegrationTests"}
 
-// macOSBuild selects the linker policy for Collider's Mac products.
-// N_OSO records otherwise inherit the extraction times of cached objects.
-// Declare this once per link, outside SwiftPM's exported module settings.
-// The graph index is unchanged. Only the link descriptions gain a flag.
-func macOSBuild(graph framework.Graph, configuration framework.Configuration, skiaTask string) framework.Build {
-	graph.Modules = slices.Clone(graph.Modules)
-	units := map[string]bool{}
-	for i := range graph.Modules {
-		m := &graph.Modules[i]
-		if m.Kind == framework.SystemLibrary {
-			continue
-		}
-		if m.Unit != "" {
-			if units[m.Unit] {
-				continue
-			}
-			units[m.Unit] = true
-		}
-		m.Link = append(slices.Clone(m.Link), framework.When([]framework.Platform{framework.MacOS}, "-Xlinker", "-reproducible"))
-	}
-	return framework.Build{Graph: graph, Configuration: configuration, Role: role.MacOS, Skia: skiaTask}
-}
+// Release is the task that assembles the SDK release protected main
+// publishes.
+const Release = "sdk.release"
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.
@@ -390,7 +371,7 @@ func EditorBuild(name string) (framework.Build, error) {
 	build := framework.Build{Graph: Graph(), Configuration: framework.Release, Role: name}
 	switch name {
 	case role.MacOS:
-		return macOSBuild(build.Graph, framework.Release, skia.Prebuilt(skia.MacOS).Name), nil
+		build.Skia = skia.Prebuilt(skia.MacOS).Name
 	case role.Linux:
 		build.Skia, build.Tools = skia.Prebuilt(skia.Linux).Name, LinuxTools
 	default:
@@ -402,7 +383,7 @@ func EditorBuild(name string) (framework.Build, error) {
 // Lanes are every test, benchmark, and sanitizer run on both roles, with
 // the tests built in test: Release, or Debug for a developer debugging.
 func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
-	macOS := macOSBuild(graph, test, macOSSkia)
+	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
 	linux := func(configuration framework.Configuration) framework.Build {
 		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
 	}

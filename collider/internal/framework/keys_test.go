@@ -35,7 +35,14 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, root: t.TempDir(), release: Release}
+	// A checkout is where Git says it is. macOS reaches its temporary
+	// directories through a link, which a compiler would resolve and no
+	// prefix map would then match.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, root: root, release: Release}
 	// Collider's own sources are the recipes' identity.
 	collider, err := filepath.Abs("../..")
 	if err != nil {
