@@ -134,8 +134,13 @@ extension VulkanDevice {
             }
             let uniform = uniforms[slot]
             precondition(storage.contains(slot) || uniform != nil)
+            let alignment =
+                uniform == nil
+                ? limits.minStorageBufferOffsetAlignment : limits.minUniformBufferOffsetAlignment
+            precondition(offset >= 0 && offset < buffer.length && UInt64(offset) % alignment == 0)
             let bytes = uniform ?? (buffer.length - offset)
-            precondition(offset >= 0 && bytes > 0 && bytes <= buffer.length - offset)
+            precondition(bytes <= buffer.length - offset)
+            precondition(uniform != nil || bytes <= limits.maxStorageBufferRange)
             var descriptor = unsafe VkDescriptorBufferInfo(
                 buffer: buffer.buffer.handle,
                 offset: UInt64(offset), range: UInt64(bytes))

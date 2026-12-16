@@ -15,8 +15,10 @@ public protocol RenderDevice: ~Copyable {
     /// The backend's state for one open render pass.
     associatedtype RenderPass
 
+    /// Driver-reported name of the selected adapter.
     var adapterName: String { get }
 
+    /// Allocate a buffer owned by this device.
     mutating func makeBuffer(_ descriptor: BufferDescriptor) throws(GPUError) -> GPUBuffer
     /// Copies `values` into `buffer` at byte `offset`. Must not race GPU use of that range.
     mutating func write<T: BitwiseCopyable>(
@@ -26,8 +28,10 @@ public protocol RenderDevice: ~Copyable {
     func read<T: BitwiseCopyable>(
         _ buffer: borrowing GPUBuffer, offset: Int, into destination: inout MutableSpan<T>)
 
+    /// Allocate a texture with a supported format, extent and usage.
     mutating func makeTexture(_ descriptor: TextureDescriptor) throws(GPUError) -> GPUTexture
 
+    /// Compile the shader stages and attachment state for a draw.
     mutating func makeRenderPipeline(_ descriptor: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
 
@@ -39,17 +43,25 @@ public protocol RenderDevice: ~Copyable {
     /// Waits for all submitted work.
     mutating func waitIdle()
 
+    /// Open a pass using the frame encoder's attachment description.
     mutating func beginRender(_ descriptor: RenderPassDescriptor, label: StaticString) -> RenderPass
+    /// Close the pass before submitting its enclosing frame.
     mutating func endRender(_ pass: RenderPass)
+    /// Bind the pipeline and each stage's resources for subsequent draws.
     mutating func bind(
         _ pipeline: RenderPipelineHandle, geometry: ArgumentTable, fragment: ArgumentTable,
         pass: RenderPass)
 
+    /// Map normalized coordinates into the given pixel rectangle.
     mutating func setViewport(x: Int, y: Int, width: Int, height: Int, pass: RenderPass)
+    /// Restrict rasterization to a pixel rectangle.
     mutating func setScissor(x: Int, y: Int, width: Int, height: Int, pass: RenderPass)
+    /// Choose the winding that identifies front-facing triangles.
     mutating func setFrontFace(_ winding: Winding, pass: RenderPass)
+    /// Draw consecutive vertices for each instance.
     mutating func draw(
         primitive: PrimitiveType, vertexCount: Int, instanceCount: Int, pass: RenderPass)
+    /// Draw from an index buffer using an element offset and a signed vertex base.
     mutating func drawIndexed(
         primitive: PrimitiveType, indices: BufferHandle, indexType: IndexType, indexCount: Int,
         firstIndex: Int,

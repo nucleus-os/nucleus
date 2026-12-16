@@ -8,6 +8,26 @@ Keep generator correctness, encoding cost and renderer performance as
 separate results. Repeat the affected checks for each registry, header,
 toolchain, target or binding change.
 
+## Linux direct presentation
+
+Run a continuously drawing Wayland client with validation on the selected
+DRM device. Check the advertised synchronization protocol and negotiated
+format modifier. Exercise resize and close with frames outstanding. Check
+the application log, validation output and kernel log together. Repeat the
+host's release-order and hidden-window tests with explicit synchronization.
+Use presentation timestamps for cadence. Sample live allocations after
+warmup at a fixed size, separating driver memory from host allocations.
+
+An RTX 4090 development run forced a linear render target with a shader
+requiring disabled draw parameters. It lost the device with
+[NVIDIA Xid 69](https://docs.nvidia.com/deploy/xid-errors/latest/analyzing-xid-catalog.html).
+The class error alone does not identify the cause. The device now checks
+and enables shader draw parameters and negotiates layouts with the receiver.
+Subsequent runs used tiled images. Linear-only operation remains unverified.
+On recurrence, preserve the validation messages, shader capabilities,
+driver version, modifier and first failed Vulkan call before isolating
+each variable on a dedicated device.
+
 ## Registry and ABI
 
 Pair the registry, version marker and complete header tree from one

@@ -20,6 +20,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
     let modules: [String: [UInt32]]
     let uniforms: [Int: Int]
     let storage: Set<Int>
+    let limits: VkPhysicalDeviceLimits
     private let retirement = Retirement()
     var buffers: [BufferHandle: Buffer] = [:]
     var targets: [TextureHandle: Target] = [:]
@@ -27,6 +28,8 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
 
     /// Open only the specified device. Each uniform binding supplies its byte
     /// count. Storage buffers extend from the bound offset to the buffer end.
+    /// Use offsets aligned to the adapter's uniform and storage requirements.
+    /// A 256-byte stride satisfies both alignments on Vulkan 1.4.
     public init(
         renderDevice: UInt64, modifiers: [UInt64]? = nil, shaders: [String: [UInt32]],
         uniformBuffers: [Int: Int], storageBuffers: Set<Int>
@@ -49,6 +52,14 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         var properties = VkPhysicalDeviceProperties()
         unsafe device.instance.dispatch.vkGetPhysicalDeviceProperties!(
             device.physicalDevice, &properties)
+        let limits = properties.limits
+        guard uniformBuffers.count <= limits.maxPerStageDescriptorUniformBuffers,
+            storageBuffers.count <= limits.maxPerStageDescriptorStorageBuffers,
+            uniformBuffers.count <= limits.maxDescriptorSetUniformBuffers,
+            storageBuffers.count <= limits.maxDescriptorSetStorageBuffers,
+            uniformBuffers.values.allSatisfy({ $0 <= limits.maxUniformBufferRange })
+        else { throw .invalidResource }
+        self.limits = limits
         adapterName = withUnsafeBytes(of: properties.deviceName) { bytes in
             unsafe String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
         }
@@ -105,6 +116,10 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
 
     /// Allocate an exportable BGRA8 sRGB color target or a private D32 depth target.
     public mutating func makeTexture(_ d: TextureDescriptor) throws(GPUError) -> GPUTexture {
+        guard d.depth == 1, d.width <= limits.maxImageDimension2D,
+            d.height <= limits.maxImageDimension2D, d.width <= limits.maxFramebufferWidth,
+            d.height <= limits.maxFramebufferHeight
+        else { throw .invalidResource }
         let h: TextureHandle = register()
         targets[h] = try Target(queue.gpu, d, modifiers)
         return GPUTexture(
