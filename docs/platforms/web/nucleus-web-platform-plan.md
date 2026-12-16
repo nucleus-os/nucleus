@@ -18,9 +18,11 @@ passed on Linux and macOS. [Browser host integration](#browser-host-integration)
 established five self-contained static sites. Native SDK 0.8.0 satisfies
 the publication prerequisite for Phase 6. Phase 6 is active. The
 [external browser SDK](web-platform-qualification.md#external-browser-sdk)
-builds a version-pinned consumer and the three shared sample applications.
-The [experimental prerelease](web-platform-qualification.md#web-090-preview-1)
-passed independent sample assembly and Chromium delivery checks.
+builds a version-pinned consumer, three shared samples and Landscape.
+[Preview 2](web-platform-qualification.md#web-090-preview-2) passed
+independent assembly, hardware Chromium delivery and Landscape recovery
+after device loss. Landscape uses the experimental Web slice until a
+published native SDK provides its graphics effects.
 The SDK and Field Notes now share [application assembly](web-platform-qualification.md#external-browser-sdk).
 Collider checks the SDK dependency closure for trial sources.
 Keep supported publication gated on application equivalence.

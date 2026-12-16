@@ -48,15 +48,19 @@ paused frame.
 
 ## Phase 6 — Run Landscape externally
 
-The external package uses window fullscreen requests and frame callbacks.
+The [external package](https://github.com/nucleus-os/samples/tree/main/landscape)
+uses window fullscreen requests and frame callbacks.
 The [preview 2 replay](../platforms/web/web-platform-qualification.md#web-090-preview-2)
-passed input, fullscreen and recovery. Staged Linux and macOS SDK builds
-linked the package. Qualify native input, accessibility and visual parity
+passed input, fullscreen and recovery. The published download reproduced
+the site byte for byte and passed normal Wayland Chrome. Staged Linux and
+macOS SDK builds linked the package. Qualify native input, accessibility and visual parity
 against a published native version before enabling native delivery.
 
 ## Phase 7 — Retire the private application
 
-Replace the private Landscape assembly and effect injection with focused
-independent fixtures. Preserve the original fault reproduction and
-performance controls while needed. Verify SDK and fixture invalidation,
-move repeatable evidence to qualification and retire this plan.
+The private NucleusUI build, injected paint extension and special blur
+executor are gone. The SDK closure and fixture invalidation checks pass.
+After native qualification, reduce the instrumented Landscape scene to
+focused fixtures. Preserve the original GPU fault reproduction and the
+18 Chromium and four native comparisons until replacements cover them.
+Move repeatable evidence to qualification and retire this plan.
