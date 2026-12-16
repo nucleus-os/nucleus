@@ -18,7 +18,7 @@ import Testing
         // The callback completes just after the presentation that fed back.
         let target = grid.target(tickedAt: 1_000_200_000)
         #expect(target.presentationNanoseconds == 1_000_000_000 + refresh)
-        #expect(target.deadlineNanoseconds == 1_000_000_000)
+        #expect(target.deadlineNanoseconds == nil)
         #expect(target.refreshIntervalNanoseconds == refresh)
     }
 

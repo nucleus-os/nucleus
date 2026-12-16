@@ -16,6 +16,10 @@ launches on the AppKit host without host-installation code.
 Keep GPU types inside backends and their integrations. Preserve the
 Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 The macOS integration owns drawable acquisition and transaction timing.
+Use the view's display link for [frame scheduling](../../graphics/frame-scheduling-and-presentation-plan.md).
+Check the current screen preference when arming it. A future Metal display
+link must replace the window's grant source if adopted, so an external
+producer never races a second display clock.
 Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
 

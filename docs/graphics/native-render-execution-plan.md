@@ -13,6 +13,10 @@ Consolidate the result in render Phase 9.
 
 ## Invariant
 
+Consume the surface's [frame opportunity](frame-scheduling-and-presentation-plan.md)
+on the existing executor. Keep recording, submission and completion costs
+separate from the time the display reports.
+
 Nucleus owns the work required to produce each frame, its resource
 lifetimes and the evidence that it reached the display. A graphics
 library can implement a drawing operation without becoming the authority

@@ -48,11 +48,10 @@ package struct PresentationGrid: Equatable {
         let refreshes =
             now >= lastPresentation ? (now - lastPresentation) / refreshNanoseconds + 1 : 1
         let presentation = lastPresentation &+ refreshes &* refreshNanoseconds
-        // A Wayland client cannot learn when the compositor latches commits,
-        // so the frame has until one refresh before its presentation.
+        // Presentation feedback does not reveal the compositor's latch deadline.
         return FrameTarget(
             presentationNanoseconds: presentation,
-            deadlineNanoseconds: presentation &- refreshNanoseconds,
+            deadlineNanoseconds: nil,
             refreshIntervalNanoseconds: refreshNanoseconds)
     }
 }

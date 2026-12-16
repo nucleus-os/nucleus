@@ -109,6 +109,10 @@ verification below.
 6. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
 7. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
+   [Frame scheduling](graphics/frame-scheduling-and-presentation-plan.md)
+   Phases 1 through 3 can proceed on existing surface clocks. Phase 4
+   needs separate render ownership and the Phase 6 overload policy below.
+   Then qualify view ownership and compositor integration in order.
    Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
    and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)

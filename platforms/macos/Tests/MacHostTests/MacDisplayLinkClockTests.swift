@@ -18,7 +18,7 @@ import Testing
         let target = FrameTarget(displayLinkTimestamp: 100.0, targetTimestamp: 100.008_333_333)
         #expect(target.presentationNanoseconds == 100_008_333_333)
         #expect(target.refreshIntervalNanoseconds == 8_333_333)
-        #expect(target.deadlineNanoseconds == 100_000_000_000)
+        #expect(target.deadlineNanoseconds == nil)
     }
 
     @Test func aTickWithoutAnIntervalPresentsWhenReady() {

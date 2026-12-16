@@ -14,10 +14,10 @@
 public struct FrameTime: Sendable, Equatable {
     /// When the frame is expected to reach the display.
     public let targetPresentationNanoseconds: UInt64
-    /// The latest time to submit the frame and still make that presentation.
-    public let deadlineNanoseconds: UInt64
-    /// The display's refresh interval, or `nil` when it presents without a
-    /// fixed rate.
+    /// The platform's submission deadline, or `nil` when the host supplies only a target.
+    public let deadlineNanoseconds: UInt64?
+    /// The host's expected frame interval, or `nil` when unknown or variable.
+    /// Use successive targets to measure elapsed time across skipped opportunities.
     public let refreshIntervalNanoseconds: UInt64?
 
     /// A frame targeting `targetPresentationNanoseconds`. The deadline defaults
@@ -28,7 +28,7 @@ public struct FrameTime: Sendable, Equatable {
         refreshIntervalNanoseconds: UInt64? = nil
     ) {
         self.targetPresentationNanoseconds = targetPresentationNanoseconds
-        self.deadlineNanoseconds = deadlineNanoseconds ?? targetPresentationNanoseconds
+        self.deadlineNanoseconds = deadlineNanoseconds
         self.refreshIntervalNanoseconds = refreshIntervalNanoseconds
     }
 }

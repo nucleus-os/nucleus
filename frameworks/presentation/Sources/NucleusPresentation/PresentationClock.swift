@@ -7,15 +7,15 @@
 package struct FrameTarget: Equatable, Sendable {
     /// When the frame is expected to reach the display.
     package var presentationNanoseconds: UInt64
-    /// The latest time to submit the frame and still make that presentation.
-    package var deadlineNanoseconds: UInt64
-    /// The display's refresh interval, or `nil` when it presents without a
-    /// fixed rate.
+    /// The platform's submission deadline, or `nil` when the host supplies only a target.
+    package var deadlineNanoseconds: UInt64?
+    /// The host's expected frame interval, or `nil` when unknown or variable.
+    /// Use successive targets to measure elapsed time across skipped opportunities.
     package var refreshIntervalNanoseconds: UInt64?
 
     package init(
         presentationNanoseconds: UInt64,
-        deadlineNanoseconds: UInt64,
+        deadlineNanoseconds: UInt64?,
         refreshIntervalNanoseconds: UInt64?
     ) {
         self.presentationNanoseconds = presentationNanoseconds
@@ -27,7 +27,7 @@ package struct FrameTarget: Equatable, Sendable {
     /// as it is ready.
     package static func immediate(_ nanoseconds: UInt64) -> FrameTarget {
         FrameTarget(
-            presentationNanoseconds: nanoseconds, deadlineNanoseconds: nanoseconds,
+            presentationNanoseconds: nanoseconds, deadlineNanoseconds: nil,
             refreshIntervalNanoseconds: nil)
     }
 }

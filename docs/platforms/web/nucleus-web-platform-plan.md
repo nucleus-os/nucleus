@@ -20,6 +20,11 @@ qualification follow the [execution order](../../README.md#web-applications).
 
 ## Invariant
 
+Follow the [frame scheduling contract](../../graphics/frame-scheduling-and-presentation-plan.md).
+Use the browser animation callback's time for scene sampling. Leave the
+submission deadline unknown. Resume after throttling without replaying
+missed callbacks or adding a timer.
+
 Build the same Swift application with `import Nucleus` for native hosts
 and the browser. Keep `App`, scenes, windows, retained views, layout,
 controls, responder behavior, editing, animation and accessibility semantics.

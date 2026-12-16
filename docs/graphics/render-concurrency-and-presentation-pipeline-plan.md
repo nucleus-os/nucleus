@@ -483,6 +483,10 @@ runtime and GPU headless lanes in Collider.
 
 ## Phase 6 — Add deadline-driven scheduling and bounded back pressure
 
+Apply [frame scheduling Phase 4](frame-scheduling-and-presentation-plan.md#phase-4--bound-gpu-work)
+here. Use measured pipeline cost for internal predictions. Missing platform
+deadlines cannot disqualify an application frame.
+
 Complete [residency and scheduling](incremental-scene-rendering-plan.md)
 Phase 4, then [materials](visual-primitives-and-materials-plan.md) Phase 3.
 Select operations in [native execution Phase 4](native-render-execution-plan.md#phase-4--qualify-production-desktop-composition)

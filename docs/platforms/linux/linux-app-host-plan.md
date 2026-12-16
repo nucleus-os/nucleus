@@ -49,9 +49,9 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
 - `run()` drives the shell's loop on the main actor, on the main run loop: the
   io_uring reactor
   waits on the Wayland display, the eventfd render wake, and a signalfd for
-  SIGINT and SIGTERM, and a frame renders when something changed, paced to
-  the fastest output's refresh. Each frame samples every scene's
-  `requestFrames` callbacks at the predicted presentation time. The process
+  SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
+  callbacks at the target from its own [surface clock](../../graphics/frame-scheduling-and-presentation-plan.md).
+  Wayland feedback supplies no submission deadline. The process
   exits when its last window closes, on a signal, or when the compositor
   goes away.
 - Rendering uses `NucleusWindowClientRenderEngine` on Vulkan, as the shell

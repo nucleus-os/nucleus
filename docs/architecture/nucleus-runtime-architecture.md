@@ -714,8 +714,9 @@ everything in the frame is sampled at that presentation's time.
 - **One clock per presented surface and per output.** Each surface a host
   presents has a `PresentationClock`; each output the compositor drives has
   its own clock on its `Display`. Work arms a clock, and its tick delivers a
-  `FrameTarget`: the presentation the frame aims at, the deadline to submit
-  by, and the refresh interval, absent under variable refresh. A clock with
+  `FrameTarget` with a predicted presentation, a submission deadline only
+  when supplied, and a cadence estimate when known. [Frame scheduling](../graphics/frame-scheduling-and-presentation-plan.md)
+  keeps elapsed animation time independent of the callback count. A clock with
   nothing armed delivers nothing, so a surface without work, or one the
   platform shows nowhere, renders nothing while its process keeps serving
   input and its connection.
@@ -741,8 +742,9 @@ everything in the frame is sampled at that presentation's time.
   something moves it to the deadline. A Wayland surface ticks on
   `wl_surface.frame` and
   aims at the next refresh
-  on the grid its `wp_presentation` feedback reports. macOS uses the display
-  link's target timestamp, and Android the expected presentation and
+  on the grid its `wp_presentation` feedback reports. macOS uses the view's
+  display link target and requests the current screen's maximum cadence.
+  Neither desktop client clock supplies a latch deadline. Android uses the expected presentation and
   deadline of `Choreographer`'s vsync callback. No host timer or assumed
   refresh interval stands in for any of them.
 - **Animations are functions of presentation time.** A running animation's

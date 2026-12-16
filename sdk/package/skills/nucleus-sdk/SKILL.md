@@ -151,6 +151,12 @@ final class RootView: View {
 
 ## GPU frames in a window
 
+Use `View.requestFrames` for continuous updates. Cancel the request when
+the view no longer needs them. Sample motion at `targetPresentationNanoseconds`
+and use successive targets for elapsed time. `deadlineNanoseconds` is optional.
+Only use a deadline when the platform supplies one. A missing refresh interval
+can indicate variable refresh or missing feedback. Do not add a display timer.
+
 ### Linux
 
 Use `RenderDevice & ~Copyable` for direct drawing shared between Metal and

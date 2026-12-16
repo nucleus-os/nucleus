@@ -11,6 +11,7 @@ import QuartzCore
 final class MacDisplayLinkClock: NSObject, PresentationClock {
     var onTick: ((FrameTarget) -> Void)?
     private var link: CADisplayLink?
+    private weak var view: NSView?
     private var armed = false
 
     /// Create the display link for `view`'s screen. Ticks requested before
@@ -18,8 +19,8 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
     func attach(to view: NSView) {
         guard link == nil else { return }
         let link = view.displayLink(target: self, selector: #selector(displayLinkDidFire(_:)))
-        // ProMotion displays pace up to 120 Hz; others clamp to their own rate.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        self.view = view
+        updatePreference(link)
         link.isPaused = !armed
         // Common modes keep frames flowing while AppKit tracks a live resize
         // or a menu.
@@ -31,11 +32,25 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
     func detach() {
         link?.invalidate()
         link = nil
+        view = nil
     }
 
     func arm() {
         armed = true
-        link?.isPaused = false
+        guard let link else { return }
+        updatePreference(link)
+        link.isPaused = false
+    }
+
+    // A view can move between screens or stay on a screen whose mode changes.
+    private func updatePreference(_ link: CADisplayLink) {
+        // AppKit's window reference is unowned. Read it synchronously on
+        // the main actor while the view is attached, without retaining it.
+        let maximum = unsafe Float(view?.window?.screen?.maximumFramesPerSecond ?? 0)
+        let range: CAFrameRateRange =
+            maximum > 0
+            ? CAFrameRateRange(minimum: 0, maximum: maximum, preferred: maximum) : .default
+        if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
     }
 
     /// Stop delivering ticks until the next `arm()`.
@@ -56,15 +71,14 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
 extension FrameTarget {
     /// The target of a display-link tick: its `targetTimestamp`, on the
     /// `CACurrentMediaTime` base, with the refresh interval since the frame
-    /// on screen at `timestamp`. The frame has until one refresh before its
-    /// presentation.
+    /// on screen at `timestamp`. The link gives no distinct submission deadline.
     package init(displayLinkTimestamp timestamp: Double, targetTimestamp: Double) {
         let presentation = Self.nanoseconds(targetTimestamp)
         let current = Self.nanoseconds(timestamp)
         let refresh = presentation > current ? presentation - current : nil
         self.init(
             presentationNanoseconds: presentation,
-            deadlineNanoseconds: presentation - (refresh ?? 0),
+            deadlineNanoseconds: nil,
             refreshIntervalNanoseconds: refresh)
     }
 

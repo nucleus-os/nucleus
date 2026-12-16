@@ -331,6 +331,13 @@ The refreshed desktop reports also capture the existing `BackdropView`
 and shader APIs. The staged Linux client checks plugin resource generation
 and rejects overlapping buffer slots before device creation.
 
+The 0.19.0 macOS GPU probe failed to load beside 0.20.0 frameworks
+because the move changed the symbol for `Frame.compute`. Rebuild that
+client against 0.20.0. The next timing change makes the public
+`FrameTime.deadlineNanoseconds` getter optional. Rebuild callers and
+handle absent deadlines. Both native API and ABI reports changed only
+that property and its getter for the timing change.
+
 At `68887b51` Linux and macOS matched the four checked-in reports byte
 for byte. Both staged SDK consumers and release checks passed in
 `20261215T074730.812Z-464942077` and `20261215T074734.417Z-3334315185`.

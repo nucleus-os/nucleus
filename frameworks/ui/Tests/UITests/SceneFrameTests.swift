@@ -62,6 +62,17 @@ import Testing
 
     // MARK: - Order
 
+    @Test func callbacksDistinguishAnUnknownDeadlineFromThePresentationTarget() throws {
+        let harness = makeHarness()
+        var deadlines: [UInt64?] = []
+        let request = harness.view.requestFrames { deadlines.append($0.deadlineNanoseconds) }
+        defer { request.cancel() }
+        _ = try harness.scene.runFrame(frame(10))
+        _ = try harness.scene.runFrame(
+            FrameTime(targetPresentationNanoseconds: 20, deadlineNanoseconds: 18))
+        #expect(deadlines == [nil, 18])
+    }
+
     @Test func lateFramesCannotReachDetachedContent() throws {
         let harness = makeHarness()
         let request = harness.view.requestFrames { _ in Issue.record("late callback") }

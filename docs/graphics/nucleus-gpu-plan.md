@@ -79,6 +79,10 @@ Retain tooling only with a concrete consumer.
 
 ## Phase 2 — Supply Vulkan and Slang
 
+The [frame scheduling plan](frame-scheduling-and-presentation-plan.md)
+owns presentation cadence and GPU view demand. Keep queue capacity,
+completion fences and resource retirement with the device and its consumer.
+
 The first Linux implementation shares `RenderDevice`, the direct drawing
 requirements of `GPUDevice`, with Metal. The Vulkan device supports an
 opaque single-sample BGRA8 sRGB triangle pass, optional D32 depth, coherent
