@@ -336,7 +336,8 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 `nucleus-os/samples`. It follows the Linux SDK packaging above.
 
 [Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
-opens platform Phase 1, then reaches its remaining gates in platform
+selected NitroUI 0.6.1 and reproduced its layout bindings on both
+hosts. It reaches its remaining gates in platform
 Phases 3 and 9 and SDK Phase 4. [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
 lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
 ownership cases before comparing renderer behavior and the staged
@@ -345,8 +346,9 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. Establish the [cost of layout](frameworks/ui/native-layout-qualification.md)
-   before writing the solver. Verify [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
+   through 4. Phase 1 established the [layout budgets](frameworks/ui/native-layout-qualification.md#swift-solver-targets).
+   Next, separate the solver from storage and verify
+   [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
    [Benchmark `AufbauCore` and `Aufbau`](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
    against Taffy, Starlight and Yoga before migrating NucleusUI and the
    shell. Qualify [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)

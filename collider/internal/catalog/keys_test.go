@@ -109,6 +109,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		target := "benchmark.layout." + owner
 		got := selected(Local(framework.Release, []string{target}))
 		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner}
+		want = append(want, "layout-reference.bindings."+owner, "layout-reference.shaping."+owner)
 		if owner == role.Linux {
 			want = append(want, "layout-reference.chromium."+owner)
 		}

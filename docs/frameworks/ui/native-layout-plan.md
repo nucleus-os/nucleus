@@ -1,10 +1,8 @@
 # Aufbau native Swift layout plan
 
-Status: active. Phase 1 has [geometry, latency and memory controls](native-layout-qualification.md#run-the-controls)
-for ten fixtures on Linux and macOS at the review revision. Chromium
-checks their geometry on Linux. Confirm the platform pin, finish coverage
-and freeze stable budgets before starting the solver.
-Complete Phases 1 through 4 with the selected pin in
+Status: active. Phase 1 is complete at NitroUI 0.6.1. Phase 2 is next.
+Complete Phases 2 through 4 against the
+[frozen controls](native-layout-qualification.md#swift-solver-targets) in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
 Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
@@ -36,9 +34,8 @@ in the benchmark executable.
 ## Phase 1 — Establish expected behavior and cost
 
 Run the [layout controls](native-layout-qualification.md#run-the-controls)
-before writing the Swift solver. Confirm the provider revisions against
-[upstream compatibility Phase 1](../nitro-ui/nitro-ui-upstream-compatibility-plan.md)
-and repeat the measurements if the selection changes. Capture inputs
+when the [platform pin](../nitro-ui/nitro-ui-upstream-compatibility-plan.md)
+changes. Capture inputs
 and results on macOS and Linux. Describe constraints, style, intrinsic
 metrics and ordered edits once per fixture. Record intermediate results
 so a failure identifies the first operation that diverged.
@@ -63,12 +60,13 @@ for every engine. Preserve the additional clean passes, warmed leaf edits
 and wrapping cases. Compare the first edit after mounting separately
 from sustained updates. The controls cover intrinsic invalidation, word
 wrapping, ordered child edits, recycling, fanout and shared tracks.
-Extend them with flex shrink and limits, percentages, grid spans and nested
-flex content. Run shaped text separately from the deterministic word advances.
+They also cover flex shrink and limits, nested percentages and grid
+spans containing flex rows. Run shaped text separately from the
+deterministic word advances.
 Keep the current `FlexView` results for the application comparison. Use
 the [unrounded Taffy measurements](native-layout-qualification.md#swift-solver-targets)
-to guide the first solver implementation. Freeze the matched baselines
-and budgets before Phase 2.
+to guide the first solver implementation. Retain the original baselines
+alongside new measurements when a toolchain or fixture changes.
 
 Build release executables through Collider on macOS and Linux. Pin
 [Taffy](https://github.com/DioxusLabs/taffy) and use the Lynx Starlight
@@ -125,11 +123,14 @@ resampled by independent pair. Call a lead or loss only when the interval
 clears both noise and the practical threshold. Report unresolved comparisons
 and investigate reproducible losses individually.
 
-**Gate.** Replay both native baselines and the supported browser cases.
-Detect a changed default, stale measurement and missed frame callback in
-negative controls. Demonstrate comparable flexbox results across Taffy,
-Starlight and Yoga on both hosts. Retain per-case coverage, geometry,
-baseline timings and memory measurements for the Swift comparison.
+**Gate passed.** Chromium verified 15 fixtures, including the eight
+independently shaped advances. Linux and macOS replayed all 69 supported
+configurations, with exact frames and separate measurements of latency
+and memory. Negative controls detected a changed axis, stale intrinsic
+metrics, a missed frame and a stale grid span. Ten same-build pairs
+per metric and 300 fresh launches per engine on the cold trace establish
+the [comparison budgets](native-layout-qualification.md#swift-solver-targets).
+Measure the two Swift consumers against these controls in the next phases.
 
 ## Phase 2 — Separate the solver from tree storage
 
@@ -212,6 +213,13 @@ revisions in reuse decisions. Bound entries per view across continuous
 resize. Invalidate dependents when contributions change, including siblings
 that share a flex line or grid track. Reuse clean subtrees when their inputs
 remain valid. A translated subtree can keep its local layout.
+
+Use the [shaped label replay](native-layout-qualification.md#retained-memory)
+to distinguish line placement from text measurement. Reuse a label's
+unconstrained advance when only its parent's line width changes. Count
+both host queries and actual shaping calls. Pair this case with a
+multiline leaf whose measured height depends on the proposed width.
+Require a fresh measurement when that proposal changes.
 
 **Gate.** On both native roles, have the two external consumers lay out
 the same fixture and compare their results. Include a main-actor

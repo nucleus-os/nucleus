@@ -202,6 +202,84 @@ func TestGridParticipants(t *testing.T) {
 	if flex := participants(bar(), all); len(flex) != 5 || flex[4].name != "FlexView" {
 		t.Fatalf("grid changed subsequent flex replay %v", flex)
 	}
+	if got := participants(spans(), all); len(got) != 2 || got[0].name != "taffy" || got[1].name != "taffy-unrounded" {
+		t.Fatalf("span support %v", got)
+	}
+	if got := participants(percentages(), all); len(got) != 4 || got[2].name != "starlight" || got[3].name != "yoga" {
+		t.Fatalf("percentage support %v", got)
+	}
+}
+
+func TestLimitRedistribution(t *testing.T) {
+	f := bounded()
+	initial := "4 0 0 316 16  0 0 100 16  108 0 100 16  216 0 100 16 "
+	shrink := "4 0 0 256 16  0 0 90 16  98 0 75 16  181 0 75 16 "
+	grow := "4 0 0 376 16  0 0 110 16  118 0 125 16  251 0 125 16 "
+	stream := initial + shrink + grow + initial + "0"
+	if err := f.verify(strings.NewReader(stream), f.trace(0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{strings.Replace(stream, "98 0 75", "98 0 80", 1), strings.Replace(stream, "251 0 125", "251 0 120", 1)} {
+		if err := f.verify(strings.NewReader(bad), f.trace(0, 1)); err == nil {
+			t.Error("accepted allocation before redistribution")
+		}
+	}
+}
+
+func TestNestedPercentagesAndSpan(t *testing.T) {
+	p := percentages()
+	mount := "5 0 0 320 16  0 0 160 16  160 0 160 16  0 0 40 16  40 0 120 16 "
+	resize := "5 0 0 448 16  0 0 224 16  224 0 224 16  0 0 56 16  56 0 168 16 "
+	if err := p.verify(strings.NewReader(mount+resize+mount+"0"), p.trace(0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	s := spans()
+	s.nodes = s.nodes[:5]
+	s.cycle = s.cycle[:1]
+	first := "5 0 0 400 512  0 0 64 16  72 0 328 16  0 0 16 16  16 0 32 16 "
+	next := "5 0 0 400 512  0 0 128 16  136 0 264 16  0 0 16 16  16 0 32 16 "
+	if err := s.verify(strings.NewReader(first+next+"0"), s.trace(0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	stale := strings.Replace(next, "136 0 264", "72 0 328", 1)
+	if err := s.verify(strings.NewReader(first+stale+"0"), s.trace(0, 1)); err == nil || !strings.Contains(err.Error(), "step 1 (intrinsic) node 2") {
+		t.Fatalf("stale shared span: %v", err)
+	}
+}
+
+func TestShapeBeforeBreakingLines(t *testing.T) {
+	f := shapedWords()
+	f.nodes = f.nodes[:3]
+	f.initial[0].viewport = 100
+	f.cycle = f.cycle[:1]
+	f.cycle[0].viewport = 100
+	mount := "3 0 0 100 512  0 0 42 16  42 0 58 16 "
+	update := "3 0 0 100 512  0 0 113 16  0 16 58 16 "
+	// Both labels fit exactly at first. An overlong word belongs on
+	// the first line and must push the second label to the next one.
+	if err := f.verify(strings.NewReader(mount+update+"0"), f.trace(0, 1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestColdSamplesAreIndependentLaunchGroups(t *testing.T) {
+	times := timings{}
+	f := fixture{name: "cold"}
+	var raw bytes.Buffer
+	for i := range trials * launchesPerTrial(f.name) {
+		data := "0 1 7 2"
+		if i%15 == 0 {
+			data = "0 1 700 2"
+		}
+		if err := times.record(&raw, "host", f, i, 0, "driver", []edit{{label: "first-leaf"}}, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := series{"first-leaf", "solve"}
+	got := summarize(f.name, "driver", key, times[key])
+	if got.Count != 300 || got.LaunchesPerTrial != 15 || got.Pairs != 10 || got.MedianOfMediansNS != 8 || got.P99ns != 701 || got.NoiseNS != 0 {
+		t.Fatalf("bad grouping %+v", got)
+	}
 }
 
 func TestBalancedLaunchOrder(t *testing.T) {

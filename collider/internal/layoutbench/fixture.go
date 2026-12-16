@@ -17,6 +17,10 @@ const (
 	flexible
 	grid
 	cell
+	limits
+	percentage
+	span
+	shaped
 )
 
 type box struct{ parent, width, height, kind int }
@@ -72,7 +76,58 @@ func workloads() []fixture {
 		{label: "leaf", viewport: 256, changes: []change{{1, 16, 16}}},
 		{label: "resize", viewport: 240}, {label: "resize", viewport: 256},
 	}
-	return []fixture{feed(), small, large, wrap, bar(), words(), list(), tracks(), siblings(4), siblings(256)}
+	// Keep fresh launches separate from the long-lived tree. A short
+	// replay includes construction, the first dirty pass and destruction.
+	cold := fixture{name: "cold", nodes: large.nodes, initial: large.initial}
+	return []fixture{feed(), small, large, wrap, bar(), words(), list(), tracks(), siblings(4), siblings(256),
+		cold,
+		bounded(), percentages(), spans(), shapedWords()}
+}
+
+// Freeze the first child at a limit and redistribute to two peers.
+func bounded() fixture {
+	return fixture{name: "limits", nodes: []box{{0, 316, 16, limits}, {0, 100, 16, item}, {0, 100, 16, item}, {0, 100, 16, item}},
+		initial: []edit{{label: "mount", viewport: 316}},
+		cycle:   []edit{{label: "shrink", viewport: 256}, {label: "grow", viewport: 376}, {label: "restore", viewport: 316}}}
+}
+
+func percentages() fixture {
+	return fixture{name: "percentages", nodes: []box{{0, 320, 16, row}, {0, 50, 16, percentage}, {0, 50, 16, percentage},
+		{1, 25, 16, percentage}, {1, 75, 16, percentage}},
+		initial: []edit{{label: "mount", viewport: 320}},
+		cycle:   []edit{{label: "resize", viewport: 448}, {label: "resize", viewport: 320}}}
+}
+
+// Each second cell spans the fractional columns and is itself a flex row.
+func spans() fixture {
+	f := tracks()
+	f.name = "spans"
+	f.nodes = f.nodes[:1]
+	for i := range 32 {
+		parent := len(f.nodes) + 1
+		f.nodes = append(f.nodes, box{0, 64 + i%4*8, 16, measured}, box{0, 0, 16, span},
+			box{parent, 16, 16, item}, box{parent, 32, 16, item})
+	}
+	return f
+}
+
+// A shaped leaf's width field is the index of its text. All drivers
+// resolve it at measurement time using the same font and shaping library.
+var labels = []string{"Office", "AVATAR", "Coffee", "fiancé", "Typography", "Efficient", "Toffee", "Display settings"}
+
+// Nearest integral advances from the pinned font at 16 logical points.
+var advances = []int{42, 58, 47, 43, 83, 58, 46, 113}
+
+func shapedWords() fixture {
+	f := words()
+	f.name = "shaped"
+	for i := 1; i < len(f.nodes); i++ {
+		f.nodes[i].kind = shaped
+		f.nodes[i].width = (i - 1) % (len(labels) - 1)
+	}
+	f.cycle[0].changes[0].width = len(labels) - 1
+	f.cycle[2].changes[0].width = 0
+	return f
 }
 
 // Vary fanout at constant depth. The first edit moves every subsequent
@@ -294,9 +349,12 @@ func (f fixture) verify(r io.Reader, edits []edit) error {
 		first := 0
 		if nodes[0].kind == grid {
 			for _, n := range nodes[1:] {
-				first = max(first, n.width)
+				if n.parent == 0 && n.kind == measured {
+					first = max(first, n.width)
+				}
 			}
 		}
+		gridRow := -1
 		for id, n := range attached {
 			parent := nodes[n.parent]
 			pos := &positions[n.parent]
@@ -313,16 +371,42 @@ func (f fixture) verify(r io.Reader, edits []edit) error {
 			}
 			if id > 0 && parent.kind == grid {
 				share := (parent.width - first - 16) / 2
-				col := (id - 1) % 3
-				pos.x = [3]int{0, first + 8, first + share + 16}[col]
-				pos.y = (id - 1) / 3 * n.height
-				n.width = [3]int{first, share, share}[col]
+				switch n.kind {
+				case measured:
+					gridRow++
+					pos.x, n.width = 0, first
+				case span:
+					pos.x, n.width = first+8, share*2+8
+				case cell:
+					pos.x += 8
+					n.width = share
+				}
+				pos.y = gridRow * n.height
+			}
+			if id > 0 && parent.kind == limits {
+				available := parent.width - 16
+				bounded := max(90, min(110, available/3))
+				if id == 1 {
+					n.width = bounded
+				} else {
+					pos.x += 8
+					n.width = (available - bounded) / 2
+				}
+			}
+			if n.kind == shaped {
+				n.width = advances[n.width]
+			}
+			if n.kind == percentage {
+				// Use the original percentage on every resize. Ancestors
+				// have already resolved to points in this pass.
+				n.width = parent.width * f.nodes[id].width / 100
+				nodes[id].width = n.width
 			}
 			if n.kind == flexible {
 				n.width = parent.width / 4
 				nodes[id].width = n.width
 			}
-			if f.wrap && pos.x+n.width > parent.width {
+			if f.wrap && pos.x > 0 && pos.x+n.width > parent.width {
 				pos.x = 0
 				pos.y += n.height
 			}

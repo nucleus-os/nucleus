@@ -12,21 +12,21 @@ import Darwin
 @main
 enum LayoutBenchmarks {
     private typealias Checkpoint = @convention(c) (Int64) -> Void
+    private typealias Shape = @convention(c) (Int64) -> Int64
 
-    private static func observer() -> Checkpoint {
+    private static func symbol(_ name: String) -> UnsafeMutableRawPointer {
         #if os(Linux)
         let handle: UnsafeMutableRawPointer? = nil
         #else
         let handle = unsafe UnsafeMutableRawPointer(bitPattern: -2)
         #endif
-        // Collider loads memory.c for the diagnostic process lifetime. The
-        // checkpoint takes one signed 64-bit argument with the C calling convention.
-        let symbol = unsafe dlsym(handle, "layout_checkpoint")!
-        return unsafe unsafeBitCast(symbol, to: Checkpoint.self)
+        // Collider loads the fixture libraries for the process lifetime.
+        return unsafe dlsym(handle, name)!
     }
 
     enum Kind: Int {
-        case item, row, column, measured, flexible, grid, cell
+        case item, row, column, measured, flexible, grid, cell, limits
+        case shaped = 10
     }
 
     struct Spec {
@@ -45,7 +45,11 @@ enum LayoutBenchmarks {
     private class Item: View, ~Sendable {
         isolated deinit {}
         var metrics = Size.zero
-        override var intrinsicContentSize: Size { metrics }
+        static var shape: Shape?
+        override var intrinsicContentSize: Size {
+            guard let shape = Item.shape else { return metrics }
+            return Size(width: Double(shape(Int64(metrics.width))), height: metrics.height)
+        }
     }
 
     @MainActor
@@ -54,7 +58,7 @@ enum LayoutBenchmarks {
         static var measurements: Int64 = 0
         override var intrinsicContentSize: Size {
             Self.measurements += 1
-            return metrics
+            return super.intrinsicContentSize
         }
     }
 
@@ -65,16 +69,19 @@ enum LayoutBenchmarks {
         for (index, spec) in specs.enumerated() {
             let view: View
             switch spec.kind {
-            case .item, .measured, .cell:
-                let leaf = diagnostic && spec.kind == .measured ? CountedItem() : Item()
+            case .item, .measured, .cell, .shaped:
+                let leaf =
+                    diagnostic && (spec.kind == .measured || spec.kind == .shaped)
+                    ? CountedItem() : Item()
                 leaf.metrics = spec.size
                 view = leaf
             case .grid:
                 let grid = GridView(columns: [.content(), .flexible(), .flexible()])
                 grid.columnGap = 8
                 view = grid
-            case .row, .column, .flexible:
+            case .row, .column, .flexible, .limits:
                 let container = FlexView()
+                if spec.kind == .limits { container.columnGap = 8 }
                 container.direction = spec.kind == .column ? .column : .row
                 container.wrap = wrap ? .wrap : .noWrap
                 container.itemAlignment = .leading
@@ -83,11 +90,19 @@ enum LayoutBenchmarks {
             if spec.kind == .flexible {
                 view.growFactor = 1
                 view.layoutBasis = 0
-            } else if spec.kind != .measured {
+            } else if spec.kind != .measured && spec.kind != .shaped {
                 view.layoutBasis =
                     specs[spec.parent].kind == .column ? spec.size.height : spec.size.width
             }
             view.shrinkFactor = 0
+            if index > 0 && specs[spec.parent].kind == .limits {
+                view.shrinkFactor = 1
+                view.growFactor = 1
+                if index == 1 {
+                    view.minimumLayoutExtent = 90
+                    view.maximumLayoutExtent = 110
+                }
+            }
             if index > 0, let grid = views[spec.parent] as? GridView {
                 grid.addArrangedSubview(view)
             } else if index > 0 {
@@ -116,7 +131,7 @@ enum LayoutBenchmarks {
             let view = views[index]
             if let leaf = view as? Item {
                 leaf.metrics = size
-                if spec.kind == .measured {
+                if spec.kind == .measured || spec.kind == .shaped {
                     leaf.invalidateIntrinsicContentSize()
                     continue
                 }
@@ -133,7 +148,10 @@ enum LayoutBenchmarks {
     static func main() throws {
         let arguments = CommandLine.arguments
         let verify = arguments[3] == "verify"
-        let checkpoint = arguments[3] == "memory" ? observer() : nil
+        // The signatures match layout_checkpoint in memory.c and layout_shape in shape.cpp.
+        let checkpoint =
+            arguments[3] == "memory"
+            ? unsafe unsafeBitCast(symbol("layout_checkpoint"), to: Checkpoint.self) : nil
         // Collider owns the integer trace. Decode it before starting the clock.
         let input = try String(contentsOfFile: arguments[1], encoding: .utf8)
         var numbers = input.split(whereSeparator: { $0.isWhitespace }).map { Int($0)! }
@@ -146,6 +164,10 @@ enum LayoutBenchmarks {
         }
         let specs = (0..<count).map { _ in
             Spec(parent: numbers.next()!, size: size(), kind: Kind(rawValue: numbers.next()!)!)
+        }
+        if specs.contains(where: { $0.kind == .shaped }) {
+            Item.shape = unsafe unsafeBitCast(symbol("layout_shape"), to: Shape.self)
+            _ = Item.shape?(-1)
         }
         let edits = (0..<steps).map { _ in
             Edit(

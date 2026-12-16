@@ -9,10 +9,15 @@ const MEASURED: usize = 3;
 const FLEXIBLE: usize = 4;
 const GRID: usize = 5;
 const CELL: usize = 6;
+const LIMITS: usize = 7;
+const PERCENTAGE: usize = 8;
+const SPAN: usize = 9;
+const SHAPED: usize = 10;
 
 type Checkpoint = extern "C" fn(i64);
+type Shape = extern "C" fn(i64) -> i64;
 
-fn observer() -> Checkpoint {
+fn symbol(name: &std::ffi::CStr) -> *mut std::ffi::c_void {
     use std::ffi::{c_char, c_void};
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -21,12 +26,12 @@ fn observer() -> Checkpoint {
     let default = -2isize as *mut c_void;
     #[cfg(target_os = "linux")]
     let default = std::ptr::null_mut();
-    // Collider loads memory.c for the lifetime of this diagnostic process.
-    // Its single exported checkpoint takes one signed 64-bit argument.
+    // Both libraries stay loaded throughout the process. The name is
+    // NUL-terminated and RTLD_DEFAULT is specific to each platform.
     unsafe {
-        let address = dlsym(default, c"layout_checkpoint".as_ptr());
+        let address = dlsym(default, name.as_ptr());
         assert!(!address.is_null());
-        std::mem::transmute::<*mut c_void, Checkpoint>(address)
+        address
     }
 }
 
@@ -78,13 +83,30 @@ impl Tree {
                 style.gap.width = length(8.0);
                 style.justify_items = AlignItems::STRETCH;
             }
-            let node = if spec.kind == MEASURED {
+            if spec.kind == LIMITS {
+                style.gap.width = length(8.0);
+            }
+            if index > 0 && specs[spec.parent].kind == LIMITS {
+                style.flex_grow = 1.0;
+                style.flex_shrink = 1.0;
+                style.min_size.width = length(0.0);
+                if index == 1 {
+                    style.min_size.width = length(90.0);
+                    style.max_size.width = length(110.0);
+                }
+            }
+            if spec.kind == SPAN {
+                style.grid_column.end = span(2);
+            }
+            let node = if matches!(spec.kind, MEASURED | SHAPED) {
                 tree.new_leaf_with_context(style, spec.size).unwrap()
             } else {
                 style.size.height = length(spec.size.height);
                 style.size.width = if index == 0 {
                     percent(1.0)
-                } else if spec.kind == CELL {
+                } else if spec.kind == PERCENTAGE {
+                    percent(spec.size.width / 100.0)
+                } else if matches!(spec.kind, CELL | SPAN) {
                     auto()
                 } else if spec.kind == FLEXIBLE {
                     style.flex_grow = 1.0;
@@ -119,7 +141,7 @@ impl Tree {
         }
         for &(index, size) in &edit.changes {
             let node = self.nodes[index];
-            if specs[index].kind == MEASURED {
+            if matches!(specs[index].kind, MEASURED | SHAPED) {
                 self.tree.set_node_context(node, Some(size)).unwrap();
             } else {
                 let mut style = self.tree.style(node).unwrap().clone();
@@ -135,6 +157,7 @@ impl Tree {
         specs: &[Spec],
         edit: &Edit,
         measurements: &mut i64,
+        shape: Option<Shape>,
     ) {
         let space = Size {
             width: AvailableSpace::Definite(edit.viewport),
@@ -151,7 +174,11 @@ impl Tree {
                             if DIAGNOSTIC {
                                 *measurements += 1;
                             }
-                            **value
+                            let mut size = **value;
+                            if let Some(advance) = shape {
+                                size.width = advance(size.width as i64) as f32;
+                            }
+                            size
                         } else {
                             Size::ZERO
                         }
@@ -175,7 +202,10 @@ impl Tree {
 fn main() {
     let args: Vec<_> = env::args().collect();
     let verify = args[3] == "verify";
-    let checkpoint = (args[3] == "memory").then(observer);
+    // The two signatures match layout_checkpoint in memory.c and layout_shape in shape.cpp.
+    let checkpoint = (args[3] == "memory").then(|| unsafe {
+        std::mem::transmute::<*mut std::ffi::c_void, Checkpoint>(symbol(c"layout_checkpoint"))
+    });
     let unrounded = args.get(4).is_some_and(|arg| arg == "--unrounded");
     let input = fs::read_to_string(&args[1]).unwrap();
     let mut fields = input
@@ -193,6 +223,15 @@ fn main() {
             kind: read(),
         })
         .collect();
+    let shape = specs
+        .iter()
+        .any(|spec| spec.kind == SHAPED)
+        .then(|| unsafe {
+            let advance =
+                std::mem::transmute::<*mut std::ffi::c_void, Shape>(symbol(c"layout_shape"));
+            advance(-1);
+            advance
+        });
     let edits: Vec<_> = (0..steps)
         .map(|_| Edit {
             action: read(),
@@ -238,9 +277,9 @@ fn main() {
             tree.mutate(&specs, edit);
             let mutated = Instant::now();
             if checkpoint.is_some() {
-                tree.solve::<true>(&specs, edit, &mut measurements);
+                tree.solve::<true>(&specs, edit, &mut measurements, shape);
             } else {
-                tree.solve::<false>(&specs, edit, &mut measurements);
+                tree.solve::<false>(&specs, edit, &mut measurements, shape);
             }
             let solved = Instant::now();
             tree.apply(attached);

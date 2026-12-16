@@ -49,9 +49,13 @@ func Tasks(build framework.Build) []task.Task {
 		needs = append(needs, build.LinkTask(unit))
 	}
 	name := "benchmark.layout." + build.Role
+	bindings := reference.Bindings(build.Role)
+	shaping := reference.Shaping(build.Role)
+	products = append(products, bindings, shaping)
+	needs = append(needs, shaping.Name)
 	linux := build.Role == role.Linux
 	tools := build.RequiredTools()
-	prerequisites := slices.Clone(needs)
+	prerequisites := append(slices.Clone(needs), bindings.Name)
 	if linux {
 		products = append(products, browserTask())
 		prerequisites = append(prerequisites, browserName)
@@ -71,7 +75,7 @@ func Tasks(build framework.Build) []task.Task {
 				return identity.Inputs{}, err
 			}
 			consumed := map[string]string{}
-			err = framework.Consume(env, consumed, "tree", needs...)
+			err = framework.Consume(env, consumed, "tree", append(slices.Clone(needs), bindings.Name)...)
 			if err == nil && linux {
 				err = framework.Consume(env, consumed, "geometry", browserName)
 			}
@@ -95,11 +99,21 @@ func Tasks(build framework.Build) []task.Task {
 			if err != nil {
 				return nil, err
 			}
-			run := func(id string, r runner, mode, input, output string) error {
+			run := func(id string, f fixture, r runner, mode, input, output string) error {
 				command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
 					Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
+				var libraries []string
+				if f.name == "shaped" {
+					tree := trees[shaping.Name]
+					libraries = append(libraries, filepath.Join(tree, "shape"))
+					command.Env = append(command.Env, "LAYOUT_FONT="+filepath.Join(tree, "Roboto.ttf"), "LAYOUT_LABELS="+strings.Join(labels, "\n"))
+				}
 				if mode == "memory" {
-					observe(&command, probe, output+".memory", linux)
+					libraries = append(libraries, probe)
+					command.Env = append(command.Env, "LAYOUT_MEMORY_PATH="+output+".memory")
+				}
+				if len(libraries) > 0 {
+					loadLibraries(&command, libraries, linux)
 				}
 				return env.Execute(ctx, []task.Action{{Name: name + "." + id + "." + r.name, Class: task.Test, Exclusive: true, Command: command}})
 			}
@@ -110,11 +124,21 @@ func Tasks(build framework.Build) []task.Task {
 
 const trials = 20
 
+// Each cold result is a first observation in an independent process.
+// Compare equal-size groups to bound the influence of a single launch.
+func launchesPerTrial(workload string) int {
+	if workload == "cold" {
+		return 15
+	}
+	return 1
+}
+
 type result struct {
 	Fixture, Engine, Operation, Metric string
 	Count                              int
 	P50ns, P95ns, P99ns, MaxNS         int64
 	MedianOfMediansNS                  int64
+	LaunchesPerTrial                   int
 	Pairs, RelativePairs               int
 	NoiseNS                            int64
 	NoiseFraction                      *float64
@@ -135,7 +159,7 @@ func summarize(workload, engine string, key series, batches [][]int64) result {
 	slices.Sort(samples)
 	n := len(samples)
 	rank := func(p int) int64 { return samples[(n*p+99)/100-1] }
-	// Adjacent launches have complementary positions. Compute paired
+	// Adjacent trials have complementary positions. Compute paired
 	// changes before sorting the medians. A zero duration has no ratio.
 	var deltas []int64
 	var ratios []float64
@@ -147,7 +171,8 @@ func summarize(workload, engine string, key series, batches [][]int64) result {
 		}
 	}
 	res := result{Fixture: workload, Engine: engine, Operation: key.operation, Metric: key.metric,
-		Count: n, P50ns: rank(50), P95ns: rank(95), P99ns: rank(99), MaxNS: rank(100), MedianOfMediansNS: median(medians),
+		LaunchesPerTrial: launchesPerTrial(workload),
+		Count:            n, P50ns: rank(50), P95ns: rank(95), P99ns: rank(99), MaxNS: rank(100), MedianOfMediansNS: median(medians),
 		Pairs: len(deltas), RelativePairs: len(ratios)}
 	if len(deltas) > 0 {
 		slices.Sort(deltas)
@@ -162,7 +187,7 @@ func summarize(workload, engine string, key series, batches [][]int64) result {
 	return res
 }
 
-type execute func(id string, r runner, mode, input, output string) error
+type execute func(id string, f fixture, r runner, mode, input, output string) error
 
 // Rotate the first engine after each pair. Within a pair, give each
 // engine complementary positions in the process launch order.
@@ -178,7 +203,8 @@ func trialOrder(runners []runner, trial int) []runner {
 type series struct{ operation, metric string }
 type timings map[series][][]int64
 
-func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, order int, engine string, edits []edit, body []byte) error {
+func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, order int, engine string, edits []edit, body []byte) error {
+	group := launch / launchesPerTrial(f.name)
 	fields := strings.Fields(string(body))
 	if len(fields) != len(edits)*4 {
 		return fmt.Errorf("%d durations for %d edits, expected four per edit", len(fields), len(edits))
@@ -200,15 +226,15 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, or
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
 		}
 		add := func(metric string, ns int64) {
-			fmt.Fprintf(raw, "%s,%s,%d,%d,%s,%d,%s,%t,%s,%d\n", host, f.name, trial, order, engine, j, e.label, e.warmup, metric, ns)
+			fmt.Fprintf(raw, "%s,%s,%d,%d,%s,%d,%s,%t,%s,%d\n", host, f.name, launch, order, engine, j, e.label, e.warmup, metric, ns)
 			if e.warmup {
 				return
 			}
 			key := series{e.label, metric}
-			if len(times[key]) == trial {
+			if len(times[key]) == group {
 				times[key] = append(times[key], nil)
 			}
-			times[key][trial] = append(times[key][trial], ns)
+			times[key][group] = append(times[key][group], ns)
 		}
 		add("native", build+mutation+layout+apply)
 		if e.label == "remove" {
@@ -230,7 +256,9 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, trial, or
 }
 
 func participants(f fixture, all []runner) []runner {
-	if f.nodes[0].kind != grid {
+	isGrid := f.nodes[0].kind == grid
+	unsupportedView := slices.ContainsFunc(f.nodes, func(n box) bool { return n.kind == percentage || n.kind == span })
+	if !isGrid && !unsupportedView {
 		return all
 	}
 	// NitroLayout exposes no grid API at the pinned revision.
@@ -238,10 +266,15 @@ func participants(f fixture, all []runner) []runner {
 	for _, r := range all {
 		switch r.name {
 		case "FlexView":
+			if unsupportedView {
+				continue
+			}
 			r.name = "GridView"
 		case "taffy", "taffy-unrounded":
 		default:
-			continue
+			if isGrid {
+				continue
+			}
 		}
 		selected = append(selected, r)
 	}
@@ -252,14 +285,15 @@ func measure(dir, host string, all []runner, run execute) (map[string]string, er
 	var results []result
 	var raw, memory bytes.Buffer
 	fmt.Fprintln(&memory, "host,fixture,engine,step,operation,warmup,allocations,measurements,heapBytes,heapDeltaBytes,peakRSSBytes")
-	fmt.Fprintln(&raw, "host,fixture,trial,order,engine,step,operation,warmup,metric,ns")
+	fmt.Fprintln(&raw, "host,fixture,launch,order,engine,step,operation,warmup,metric,ns")
 	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "output")
 	for _, mode := range []string{"verify", "memory", "measure"} {
 		for _, f := range workloads() {
 			runners := participants(f, all)
+			launches := launchesPerTrial(f.name)
 			count, skip, repeats := 1, 0, 2
 			if mode == "measure" {
-				count = trials
+				count = trials * launches
 			}
 			if mode != "verify" {
 				skip, repeats = 6, 24
@@ -276,10 +310,13 @@ func measure(dir, host string, all []runner, run execute) (map[string]string, er
 				return nil, err
 			}
 			times := map[string]timings{}
-			for trial := range count {
-				for i, r := range trialOrder(runners, trial) {
-					id := fmt.Sprintf("%s.%s.%d", f.name, mode, trial)
-					if err := run(id, r, mode, input, output); err != nil {
+			for launch := range count {
+				// Give corresponding launches in each pair complementary
+				// positions, rotating the first engine within a cold group.
+				group, within := launch/launches, launch%launches
+				for i, r := range trialOrder(runners, group+2*within) {
+					id := fmt.Sprintf("%s.%s.%d", f.name, mode, launch)
+					if err := run(id, f, r, mode, input, output); err != nil {
 						return nil, err
 					}
 					path := output
@@ -308,7 +345,7 @@ func measure(dir, host string, all []runner, run execute) (map[string]string, er
 					if times[r.name] == nil {
 						times[r.name] = timings{}
 					}
-					if err := times[r.name].record(&raw, host, f, trial, i, r.name, edits, body); err != nil {
+					if err := times[r.name].record(&raw, host, f, launch, i, r.name, edits, body); err != nil {
 						return nil, fmt.Errorf("%s %s: %w", id, r.name, err)
 					}
 				}

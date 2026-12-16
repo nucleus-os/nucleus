@@ -114,9 +114,10 @@ hierarchy exists.
 
 ## Phase 1 — Lay out NucleusUI in Swift
 
-Open with [upstream compatibility Phase 1](nitro-ui-upstream-compatibility-plan.md).
-Complete [native layout](../ui/native-layout-plan.md) Phases 1 through 4
-in order. Establish reference behavior, qualify `AufbauCore` and
+The [upstream compatibility selection](nitro-ui-upstream-compatibility-plan.md)
+and [native layout Phase 1](../ui/native-layout-plan.md) established
+the source pin, generated bindings and layout controls. Complete native
+layout Phases 2 through 4 in order. Qualify `AufbauCore` and
 `Aufbau` as independent products of one package, then move NucleusUI,
 the shell and the SDK consumers to styled views.
 Run [native integration Phase 1](nitro-ui-native-integration-plan.md)

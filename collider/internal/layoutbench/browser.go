@@ -3,17 +3,21 @@ package layoutbench
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/chromium"
 	"github.com/nucleus-os/nucleus/collider/internal/headless"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
@@ -31,7 +35,7 @@ func browserTask() task.Task {
 		Recipe: identity.Module + "/internal/layoutbench", Outputs: []string{"geometry"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{script})
-			return identity.Inputs{Sources: sources, Arguments: []string{chromium.Version, chromium.Digest}}, err
+			return identity.Inputs{Sources: sources, Arguments: []string{chromium.Version, chromium.Digest, reference.FontDigest}}, err
 		},
 		Run: checkCSS,
 	})
@@ -50,7 +54,16 @@ func checkCSS(ctx context.Context, env *task.Env, dir string) (map[string]string
 		}
 		traces[f.name] = trace.String()
 	}
-	data, err := json.Marshal(traces)
+	font, err := acquire.Fetch(ctx, reference.FontURL, reference.FontDigest)
+	if err != nil {
+		return nil, err
+	}
+	defer font.Release()
+	raw, err := os.ReadFile(font.Path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(map[string]any{"traces": traces, "labels": labels, "font": base64.StdEncoding.EncodeToString(raw)})
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +71,7 @@ func checkCSS(ctx context.Context, env *task.Env, dir string) (map[string]string
 body { margin: 0; direction: ltr; font: 16px/1 monospace }
 div { display: flex; flex: 0 0 auto; box-sizing: border-box; min-width: 0; min-height: 0;
       align-items: flex-start; align-content: flex-start; justify-content: flex-start }
-</style><body><script>const traces = ` + string(data) + ";\n" + string(js) + "</script>"
+</style><body><script>const {traces, labels, font} = ` + string(data) + ";\n" + string(js) + "</script>"
 	command, err := headless.Page(ctx, env, dir, document, "60000")
 	if err != nil {
 		return nil, err
@@ -78,10 +91,18 @@ div { display: flex; flex: 0 0 auto; box-sizing: border-box; min-width: 0; min-h
 	if err != nil {
 		return nil, err
 	}
-	var geometry map[string]string
-	if err := json.Unmarshal(body, &geometry); err != nil {
+	var result struct {
+		Geometry map[string]string
+		Advances []float64
+		Widths   []int
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, err
 	}
+	if !slices.Equal(result.Widths, advances) {
+		return nil, fmt.Errorf("Chromium shaped widths %v (%v), want %v", result.Widths, result.Advances, advances)
+	}
+	geometry := result.Geometry
 	if len(geometry) != len(traces) {
 		return nil, fmt.Errorf("Chromium returned %d of %d fixtures", len(geometry), len(traces))
 	}

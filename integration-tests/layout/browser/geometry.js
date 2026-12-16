@@ -1,6 +1,6 @@
-// Replay the same integer trace as the native drivers. Use empty boxes with
-// explicit metrics for measured leaves so no platform fonts enter the result.
-function replay(trace) {
+// Resolve shaped runs separately so the DOM and native solvers receive
+// integral advances at the same rounding boundary.
+function replay(trace, widths) {
     const numbers = trace.trim().split(/\s+/).map(Number)
     let index = 0
     const read = () => numbers[index++]
@@ -14,7 +14,11 @@ function replay(trace) {
         const {kind, parent} = specs[id]
         const view = nodes[id]
         view.style.height = height + "px"
-        if (id && specs[parent].kind === 5) {
+        if (kind === 10) {
+            view.style.width = widths[width] + "px"
+        } else if (kind === 8) {
+            view.style.width = width + "%"
+        } else if (id && specs[parent].kind === 5) {
             // Intrinsic contribution to max-content. The cell itself
             // stretches to fill the resulting shared track.
             if (kind === 3) view.firstChild.style.width = width + "px"
@@ -35,6 +39,16 @@ function replay(trace) {
                     view.style.display = "grid"
                     view.style.gridTemplateColumns = "max-content 1fr 1fr"
                     view.style.columnGap = "8px"
+                } else if (kind === 9) {
+                    view.style.gridColumnEnd = "span 2"
+                } else if (kind === 7) {
+                    view.style.columnGap = "8px"
+                } else if (id && specs[parent].kind === 7) {
+                    view.style.flex = "1 1 auto"
+                    if (id === 1) {
+                        view.style.minWidth = "90px"
+                        view.style.maxWidth = "110px"
+                    }
                 } else if (kind === 3 && specs[parent].kind === 5) {
                     view.append(document.createElement("div"))
                 }
@@ -67,5 +81,19 @@ function replay(trace) {
     return frames.join(" ")
 }
 
-const geometry = Object.fromEntries(Object.entries(traces).map(([name, trace]) => [name, replay(trace)]))
-document.body.textContent = "passed:" + btoa(JSON.stringify(geometry))
+async function check() {
+    const binary = Uint8Array.from(atob(font), c => c.charCodeAt(0))
+    const face = await new FontFace("LayoutFixture", binary).load()
+    document.fonts.add(face)
+    const context = document.createElement("canvas").getContext("2d")
+    context.font = "16px LayoutFixture"
+    context.fontKerning = "normal"
+    // Native shaping uses design units. Keep font hinting out of this comparison.
+    context.textRendering = "geometricPrecision"
+    const advances = labels.map(label => context.measureText(label).width)
+    const widths = advances.map(Math.round)
+    const geometry = Object.fromEntries(Object.entries(traces).map(([name, trace]) => [name, replay(trace, widths)]))
+    document.body.textContent = "passed:" + btoa(JSON.stringify({geometry, advances, widths}))
+}
+
+check()

@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -28,21 +29,21 @@ func buildProbe(ctx context.Context, env *task.Env, name, dir string, chain fram
 	return path, env.Execute(ctx, []task.Action{{Name: name + ".probe", Class: task.Compile, Command: command}})
 }
 
-func observe(cmd *process.Command, probe, path string, linux bool) {
-	cmd.Env = append(cmd.Env, "LAYOUT_MEMORY_PATH="+path)
+func loadLibraries(cmd *process.Command, libraries []string, linux bool) {
+	paths := strings.Join(libraries, ":")
 	if linux {
 		// Set the loader variable after entering Collider's execution environment.
-		cmd.Args = slices.Concat([]string{"LD_PRELOAD=" + probe, cmd.Path}, cmd.Args)
+		cmd.Args = slices.Concat([]string{"LD_PRELOAD=" + paths, cmd.Path}, cmd.Args)
 		cmd.Path = "/usr/bin/env"
 	} else {
-		cmd.Env = append(cmd.Env, "DYLD_INSERT_LIBRARIES="+probe)
+		cmd.Env = append(cmd.Env, "DYLD_INSERT_LIBRARIES="+paths)
 	}
 }
 
 func recordMemory(raw *bytes.Buffer, host string, f fixture, engine string, edits []edit, body []byte) error {
 	in := bytes.NewReader(body)
 	var baseline, peak int64
-	hasMetrics := slices.ContainsFunc(f.nodes, func(n box) bool { return n.kind == measured })
+	hasMetrics := slices.ContainsFunc(f.nodes, func(n box) bool { return n.kind == measured || n.kind == shaped })
 	for step := -1; step < len(edits); step++ {
 		e := edit{label: "baseline"}
 		if step >= 0 {

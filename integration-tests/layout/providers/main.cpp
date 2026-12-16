@@ -10,7 +10,7 @@
 using Clock = std::chrono::steady_clock;
 using NS = std::chrono::nanoseconds;
 
-enum Kind { Item, Row, Column, Measured, Flexible };
+enum Kind { Item, Row, Column, Measured, Flexible, Limits = 7, Percentage, Shaped = 10 };
 struct Spec {
     size_t parent;
     NLSize size;
@@ -32,14 +32,15 @@ struct View {
     NLFrame frame{};
 };
 
-static NLSize measure(void* context, float, NLConstraintMode, float, NLConstraintMode) {
-    return static_cast<View*>(context)->size;
-}
-
 static int64_t measurements;
-static NLSize countedMeasure(void* context, float, NLConstraintMode, float, NLConstraintMode) {
-    ++measurements;
-    return static_cast<View*>(context)->size;
+using Shape = int64_t (*)(int64_t);
+static Shape shape;
+template<bool diagnostic>
+static NLSize measure(void* context, float, NLConstraintMode, float, NLConstraintMode) {
+    if constexpr (diagnostic) ++measurements;
+    auto size = static_cast<View*>(context)->size;
+    if (shape) size.width = static_cast<float>(shape(static_cast<int64_t>(size.width)));
+    return size;
 }
 
 static void deliver(void* context, float x, float y, float width, float height) {
@@ -59,15 +60,24 @@ static std::vector<View> mount(const std::vector<Spec>& specs, bool wrap, bool d
         NLSetAlignItems(node, NLAlignStart);
         NLSetFlexWrap(node, wrap ? NLWrap : NLNoWrap);
         NLSetFlexShrink(node, 0);
-        if (spec.kind == Measured) {
-            NLSetMeasureCallback(node, &view, diagnostic ? countedMeasure : measure);
+        if (spec.kind == Limits) NLSetColumnGap(node, 8, NLPoint);
+        if (i && specs[spec.parent].kind == Limits) {
+            NLSetFlexShrink(node, 1);
+            NLSetFlexGrow(node, 1);
+            if (i == 1) {
+                NLSetMinWidth(node, 90, NLPoint);
+                NLSetMaxWidth(node, 110, NLPoint);
+            }
+        }
+        if (spec.kind == Measured || spec.kind == Shaped) {
+            NLSetMeasureCallback(node, &view, diagnostic ? measure<true> : measure<false>);
         } else {
             NLSetHeight(node, spec.size.height, NLPoint);
             if (spec.kind == Flexible) {
                 NLSetWidth(node, 0, NLPoint);
                 NLSetFlexGrow(node, 1);
             } else if (i) {
-                NLSetWidth(node, spec.size.width, NLPoint);
+                NLSetWidth(node, spec.size.width, spec.kind == Percentage ? NLPercent : NLPoint);
             }
         }
         if (i) NLAppendChild(views.at(spec.parent).node, node);
@@ -106,6 +116,12 @@ int main(int argc, char** argv) {
     std::vector<Spec> specs(count);
     for (auto& s : specs) {
         if (!(input >> s.parent >> s.size.width >> s.size.height >> s.kind)) return 1;
+        if (s.kind == Shaped && !shape) {
+            // The shaped trace loads shape.cpp for this process's lifetime.
+            shape = reinterpret_cast<Shape>(dlsym(RTLD_DEFAULT, "layout_shape"));
+            if (!shape) return 1;
+            shape(-1);
+        }
     }
     std::vector<Edit> edits(steps);
     for (auto& edit : edits) {
@@ -139,7 +155,7 @@ int main(int argc, char** argv) {
             if (edit.action == 5 || edit.action == 6) NLAppendChild(root, last);
             for (const auto& c : edit.changes) {
                 auto& view = views.at(c.index);
-                if (specs[c.index].kind == Measured) {
+                if (specs[c.index].kind == Measured || specs[c.index].kind == Shaped) {
                     view.size = c.size;
                     NLMarkDirty(view.node);
                 } else {
