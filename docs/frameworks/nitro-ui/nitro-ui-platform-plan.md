@@ -116,9 +116,10 @@ hierarchy exists.
 
 The [upstream compatibility selection](nitro-ui-upstream-compatibility-plan.md)
 and [native layout Phase 1](../ui/native-layout-plan.md) established
-the source pin, generated bindings and layout controls. Complete native
-layout Phases 2 through 4 in order. Qualify `AufbauCore` and
-`Aufbau` as independent products of one package, then move NucleusUI,
+the source pin, generated bindings and layout controls. Native layout
+Phase 2 verified `AufbauCore` and `Aufbau` as independent products of
+one package. Complete layout algorithms and benchmarks in native layout
+Phase 3, then use Phase 4 to move NucleusUI,
 the shell and the SDK consumers to styled views.
 Run [native integration Phase 1](nitro-ui-native-integration-plan.md)
 as part of that migration.

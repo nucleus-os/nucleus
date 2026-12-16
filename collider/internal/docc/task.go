@@ -138,7 +138,7 @@ func Site(name, slice string) task.Task {
 				{
 					Name: name + ".graphs", After: []string{name + ".symbols"},
 					Func: func(ctx context.Context, log io.Writer) error {
-						return sortGraphs(graphs, filepath.Join(directory, "module-graphs"), order, log)
+						return sortGraphs(graphs, filepath.Join(directory, "module-graphs"), order, sdk.facades, log)
 					},
 				},
 			}
@@ -249,7 +249,7 @@ func readPackage(manifest []byte, root string) (pkg, error) {
 }
 
 // documented returns the modules the products reach through @_exported
-// imports on macOS, excluding the facades themselves. A re-export counts only
+// imports on macOS, including products that define their own API. A re-export counts only
 // where the importer depends on the module on macOS; any other import sits in
 // a branch macOS does not build.
 func (sdk pkg) documented() (map[string]bool, error) {
@@ -283,7 +283,12 @@ func (sdk pkg) documented() (map[string]bool, error) {
 		}
 	}
 	for _, facade := range sdk.facades {
-		delete(reached, facade)
+		switch facade {
+		case "Aufbau", "AufbauCore":
+			reached[facade] = true
+		default:
+			delete(reached, facade)
+		}
 	}
 	return reached, nil
 }

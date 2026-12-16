@@ -1,7 +1,7 @@
 # Aufbau native Swift layout plan
 
-Status: active. Phase 1 is complete at NitroUI 0.6.1. Phase 2 is next.
-Complete Phases 2 through 4 against the
+Status: active. Phases 1 and 2 are complete at NitroUI 0.6.1. Phase 3 is next.
+Complete Phases 3 and 4 against the
 [frozen controls](native-layout-qualification.md#swift-solver-targets) in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
@@ -14,7 +14,7 @@ one solver. Standalone clients use `import Aufbau` for a ready-to-use
 tree. Frameworks with their own hierarchy use `import AufbauCore` to
 solve directly against their storage.
 
-NucleusUI depends directly on `AufbauCore` for Swift and React views.
+In Phase 4, NucleusUI adopts `AufbauCore` directly for Swift and React views.
 Each connected root has one ordered native hierarchy, one owner for each
 child's placement and one coherent set of frames before display. A Swift
 application uses the same layout without linking Nitro, Hermes or Lynx.
@@ -221,17 +221,17 @@ both host queries and actual shaping calls. Pair this case with a
 multiline leaf whose measured height depends on the proposed width.
 Require a fresh measurement when that proposal changes.
 
-**Gate.** On both native roles, have the two external consumers lay out
-the same fixture and compare their results. Include a main-actor
-host with synchronous measurement and a plain value-backed host. Check
-that neither needs an actor hop or unchecked isolation. Check the
-[module boundaries](native-layout-qualification.md#public-module-boundaries)
-and [review both public baselines](../../architecture/system-architecture-qualification.md#baseline-review).
-Run both storage implementations on Wasm as well. Compare every incremental
-result and changed set with a fresh solve and a diff after each edit.
-Exercise unbounded proposals, empty and deep trees, invalid sizes,
-changing text metrics, reparenting and cache eviction. A clean pass
-performs no child walk or measurement.
+**Gate passed.** Linux and macOS built all three
+[product selections](native-layout-qualification.md#public-module-boundaries)
+against the standalone package and the SDK. Both storage paths returned
+identical geometry on both native hosts and Wasm. Synchronous main-actor
+and value hosts passed. Incremental results and changes matched fresh
+solves. A clean pass skipped child traversal and measurement. The
+[shaping replay](native-layout-qualification.md#measurement-reuse)
+distinguished unbounded advances from width-sensitive paragraphs.
+Both [native baselines](../../architecture/system-architecture-qualification.md#baseline-review)
+added only layout declarations. Row and column flow exercise the contract.
+Flex, grid, positioning and comparative timing start in Phase 3.
 
 ## Phase 3 — Implement flex, grid and positioning
 

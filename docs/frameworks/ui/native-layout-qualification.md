@@ -205,25 +205,75 @@ mount, decreasing peak or incomplete trace.
 
 ## Public module boundaries
 
-When the [two public modules](native-layout-plan.md#public-library) land,
-build independent clients from the staged package on macOS and Linux.
-Check the selected products, compiler inputs, linked libraries and
-runtime loads against these expected layout dependencies.
+Build the [two public modules](native-layout-plan.md#public-library)
+and independent clients on each native host. Use `host=macos-arm64` on
+macOS. Run the Wasm comparison on Linux.
+
+```sh
+host=linux-x86_64
+collider build layout.package --output layout.package:package=.nucleus/Aufbau.tar
+collider test AufbauCoreTests.$host AufbauTests.$host layout-consumer.$host
+collider build sdk.consumer.$host sdk.release-check.$host
+collider test wasm-layout-core.linux-x86_64 wasm-layout.linux-x86_64
+```
+
+The [external package](../../../integration-tests/layout/Consumer/Package.swift)
+uses the same clients as the SDK. Each selection builds in an empty
+scratch directory. Check emitted Swift modules and linker input lists,
+compare the two geometry records byte for byte and inspect the runtime
+loader trace in each client run log. The standalone package contains
+only Swift targets. Neither storage path requires a Nucleus framework.
 
 | Client selection | Expected layout modules | Behavior to exercise |
 | --- | --- | --- |
 | `AufbauCore` | `AufbauCore` | Supply storage and measurements using only the public host API. |
 | `Aufbau` | `Aufbau`, `AufbauCore` | Use the owned tree and shared types through one import. |
+| `AufbauCore` and `Aufbau` | One of each layout module | Supply a core style and type the returned metrics explicitly. |
 | `Nucleus` after integration | `AufbauCore` | Lay out retained views without the owned tree library. |
 | `NucleusNitroUI` after integration | `AufbauCore` | Run Swift and React roots through the same retained host. |
 | `Nucleus` and `Aufbau` together | One of each layout module | Use the same core style value with an owned tree and a retained view. Check type identity and a single linked solver. |
 
-Run separate benchmarks for a compact fixture host importing only
+Linux and macOS passed all three selections. The Wasm commands matched
+native geometry in Chromium under the portable import contract.
+The [core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+exercise plain value storage, synchronous main-actor measurement, invalid
+inputs, proposals, translation and partial eviction. The
+[owned tests](../../../frameworks/layout/Tests/AufbauTests/LayoutTreeTests.swift)
+cover detached, empty and 8,193-node trees, stale handles, cycles, moves
+and reorderings. Compare post-edit geometry and exact changed identities
+against a fresh solve, including insets, baselines and descendant overflow
+when a frame stays fixed. Keep one sizing entry and one placement entry per node.
+
+Run separate benchmarks in Phase 3 for a compact fixture host importing only
 `AufbauCore` and an owned tree importing only `Aufbau`. Keep identical
 proposals, measurements and mutations. Report construction, solve,
 changed-result iteration and teardown for each. Check geometry and changed
 sets before comparing timings. Keep both executables independent of UI.
 Differences here include storage policy and access costs.
+
+### Measurement reuse
+
+Run the non-timed [replay](../../../collider/internal/layoutbench/replay.go)
+on each host with the same `host` setting. It supplies the 96 labels,
+edits and pinned HarfBuzz callback from `shaped`. Keep this probe
+independent of flex line breaking. The row passes unconstrained inline
+space to labels. A separate paragraph measures under the actual width.
+
+```sh
+collider build layout.replay.$host --output layout.replay.$host:record=.nucleus/labels.csv
+```
+
+Both hosts returned these counts. Each query made one shaping call.
+The paragraph changed from 16 to 32 logical points high and back.
+
+| Step | Width | Label queries | Label shapes | Paragraph queries | Paragraph shapes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mount | 320 | 96 | 96 | 1 | 1 |
+| Replace Office | 320 | 1 | 1 | 0 | 0 |
+| Narrow | 224 | 0 | 0 | 1 | 1 |
+| Restore Office | 224 | 1 | 1 | 0 | 0 |
+| Widen | 320 | 0 | 0 | 1 | 1 |
+| Clean | 320 | 0 | 0 | 0 | 0 |
 
 ## Retained integration
 

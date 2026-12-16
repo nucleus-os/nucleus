@@ -22,5 +22,6 @@ var integrationModules = []Module{
 	{Name: "BenchmarkSupport", Domain: "validation", Kind: Library, Path: "integration-tests/rendering/Benchmarks/BenchmarkSupport", Imports: Imports("BenchmarkMetricsC")},
 	{Name: "HeadlessBenchmarks", Domain: "validation", Kind: Executable, Path: "integration-tests/rendering/Benchmarks/HeadlessBenchmarks", Imports: Imports("BenchmarkSupport", "FramePlanning", "Layers", "NucleusUI", "RenderModel", "ResourceTestSupport", "NucleusGraphics"), Platforms: []Platform{Linux}},
 	{Name: "LayoutBenchmarks", Domain: "validation", Kind: Executable, Path: "integration-tests/layout/Benchmarks/LayoutBenchmarks", Imports: Imports("Layers", "NucleusUI", "NucleusGeometry"), Platforms: []Platform{Linux, MacOS}},
+	{Name: "LayoutShapingReplay", Domain: "validation", Kind: Executable, Client: true, Path: "integration-tests/layout/Benchmarks/LayoutShapingReplay", Imports: Imports("Aufbau"), Platforms: []Platform{Linux, MacOS}},
 	{Name: "BenchmarkSupportTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/rendering/Tests/BenchmarkSupportTests", Imports: Imports("BenchmarkSupport"), Platforms: []Platform{Linux}},
 }

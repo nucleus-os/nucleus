@@ -65,12 +65,13 @@ qualification proceed on their existing gates.
   Swift registry. If signed releases become a requirement, a self-hosted
   Forgejo or a managed Cloudsmith registry replaces the generated repository;
   only the publication step changes.
-- **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`
-  and `NucleusGPU`. Linux adds `NucleusDesktop` and `NucleusSessionProtocol`.
-  The [Aufbau plan](../frameworks/ui/native-layout-plan.md#independent-consumption)
-  adds `AufbauCore` and `Aufbau` as selectable products of one versioned
-  package on both platforms. Verify the [layout dependency boundaries](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
-  when NucleusUI adopts `AufbauCore`.
+- **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`,
+  `NucleusGPU`, `AufbauCore` and `Aufbau`. Linux adds `NucleusDesktop`
+  and `NucleusSessionProtocol`. Collider also stages both layout products
+  in a single [Swift source package](../../collider/internal/sdk/layout.go)
+  using the same declarations and files. Verify the
+  [layout dependency boundaries](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
+  on both hosts. Version the layout products together.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
   Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
@@ -250,9 +251,9 @@ site root redirecting to the newest version.
 - **Document each public declaration in its defining module.** A facade's
   symbol graph repeats re-exported symbols without their doc comments.
   Use its landing page and document modules reached through `@_exported`
-  imports under their own names. When the layout products land, include
-  the owned tree declarations from `Aufbau` and the solver declarations
-  from `AufbauCore` once each.
+  imports under their own names. Both layout products define API. Process
+  `AufbauCore` first and remove repeated symbol identities and their
+  outgoing relationships from `Aufbau`. Preserve links to the original symbols.
 - **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
   as a dependency, so `sdk.docs` builds a host package that
   depends on the supported macOS products from the local snapshot, with the compiler
@@ -355,8 +356,8 @@ repository as macOS.
   Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the Linux slice, then builds it offline in the Linux
-  role's sandbox with the host's toolchain. It runs the GPU and foundation
-  clients on both hosts and the desktop and session client on Linux.
+  role's sandbox with the host's toolchain. It runs the GPU, foundation
+  and layout clients on both hosts and the desktop and session client on Linux.
 - **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the

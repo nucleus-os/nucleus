@@ -3,6 +3,10 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var frameworkModules = []Module{
+	{Name: "AufbauCore", Domain: "model", Kind: Library, Public: true, Path: "frameworks/layout/Sources/AufbauCore"},
+	{Name: "Aufbau", Domain: "model", Kind: Library, Public: true, Path: "frameworks/layout/Sources/Aufbau", Imports: Imports("AufbauCore")},
+	{Name: "AufbauCoreTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "frameworks/layout/Tests/AufbauCoreTests", Imports: Imports("AufbauCore")},
+	{Name: "AufbauTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "frameworks/layout/Tests/AufbauTests", Imports: Imports("Aufbau")},
 	{Name: "NucleusTextMetrics", Domain: "model", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextMetrics", Imports: Imports("NucleusGeometry")},
 	{Name: "SecureMemoryC", Domain: "mechanism", Kind: CLibrary, Path: "frameworks/typography/Sources/SecureMemoryC"},
 	{Name: "NucleusTextEditing", Domain: "editing", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextEditing", Imports: Imports("NucleusTextMetrics", "SecureMemoryC")},

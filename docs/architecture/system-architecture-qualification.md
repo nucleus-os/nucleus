@@ -270,7 +270,9 @@ Run `sdk.consumer` and `sdk.release-check` with each native role suffix.
 Both passed after SDK packaging began selecting products from each
 platform's declared roots. The isolated SwiftPM package builds the
 Nucleus application without launching it and runs the NucleusFoundation
-geometry and NucleusGPU clients. Linux also runs a client of NucleusDesktop
+geometry and NucleusGPU clients. Both platforms run the three
+[layout selections](../frameworks/ui/native-layout-qualification.md#public-module-boundaries).
+Linux also runs a client of NucleusDesktop
 and NucleusSessionProtocol that checks surface input and standalone shell
 startup without a session supervisor. Neither Linux product is exported
 on macOS. Keep the staged consumer independent of the checkout.
@@ -301,7 +303,7 @@ an application host.
 
 ### Baseline review
 
-The accepted native baseline covers the five products in the
+The accepted native baseline covers the seven products in the
 [SDK audit](#post-split-sdk-audit). Preserve the checked-in descriptors
 across internal renames. Review public declarations and re-exports
 against an external use, fixture, owning product, supported targets and
@@ -620,6 +622,8 @@ except on products and the unprefixed GPU modules.
 
 | Client and targets | Public modules and uses |
 | --- | --- |
+| AufbauCore, both | An external host supplies ordered child identities, style, measurement and per-node state. Check synchronous value and main-actor hosts. |
+| Aufbau, both | The tree uses and re-exports AufbauCore. Check ordered edits, callbacks and parent-local changes through one import. |
 | NucleusFoundation, both | Geometry and Diagnostics supply headless values and logging. Native descriptor redirection borrows its destination. Browser code installs a receiver. |
 | Nucleus, both | App, UI, Animation, Graphics, Composition and Input supply scene construction, controls, curves, colors, paint, view effects and physical keys. Geometry and Diagnostics are shared with the foundation product. |
 | Nucleus text, both | Typography, TextEditing and TextMetrics supply attributed text, fonts, selection, secure editing, glyph and caret geometry. |

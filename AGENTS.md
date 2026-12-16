@@ -47,6 +47,8 @@ implementation and qualification records.
   accessibility, GPU performance and dmabuf import adapters.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
+- `frameworks/layout/` owns the public `AufbauCore` solver and `Aufbau`
+  tree. Both products use the same host contract.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
@@ -110,7 +112,8 @@ implementation and qualification records.
   resynchronize or tell formats apart. Persisted state migrates once or resets.
 - Swift visibility follows the consumer: `public` only in the public
   frameworks, the supported products (`Nucleus`, `NucleusDesktop`,
-  `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) and the
+  `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`, `AufbauCore`,
+  `Aufbau`) and the
   modules they re-export, which Collider declares and whose interfaces it
   verifies; `package` for first-party cross-module API; `internal` or
   narrower otherwise. A public interface imports only public frameworks.

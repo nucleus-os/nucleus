@@ -149,7 +149,7 @@ func Consumer(name, owner, slice string) task.Task {
 					Command: command(true, append([]string{"build", "--disable-automatic-resolution", "--disable-dependency-cache"}, isolation...)...),
 				},
 			}
-			clients := []string{"GPUConsumer", "FoundationConsumer"}
+			clients := []string{"GPUConsumer", "FoundationConsumer", "LayoutHostConsumer", "LayoutTreeConsumer", "LayoutCombinedConsumer"}
 			if owner == role.Linux {
 				clients = append(clients, "DesktopConsumer")
 			}

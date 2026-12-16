@@ -40,11 +40,14 @@ Products:
   points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.
 - `NucleusFoundation` provides shared low-level utilities.
+- `AufbauCore` solves row and column layout over a hierarchy you own.
+- `Aufbau` provides an ordered tree with stable node handles, measurement
+  callbacks and changed results. It re-exports `AufbauCore`.
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.
 - `NucleusSessionProtocol` provides the Linux desktop session channels.
 
 For portable app targets use `.interoperabilityMode(.Cxx)` and set the package's
-`cxxLanguageStandard: .cxx20`. A Foundation-only client can use plain Swift.
+`cxxLanguageStandard: .cxx20`. Foundation and both layout products work with plain Swift.
 Both platforms use Swift 6.4 and `swift build`.
 
 - macOS 27 on Apple silicon with Xcode uses dynamic XCFrameworks. SwiftPM

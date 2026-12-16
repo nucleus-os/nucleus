@@ -214,7 +214,11 @@ func QuotedList(values []string) string {
 // and targets its SwiftPM evaluates, from Collider's declarations, with
 // binary as the native binary target.
 func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
-	modules, packages, err := closure(graph, platform, Products(graph, platform))
+	return section(graph, platform, Products(graph, platform), binary)
+}
+
+func section(graph framework.Graph, platform framework.Platform, roots []string, binary string) (string, error) {
+	modules, packages, err := closure(graph, platform, roots)
 	if err != nil {
 		return "", err
 	}
@@ -226,7 +230,9 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		}
 		targets = append(targets, target)
 	}
-	targets = append(targets, binary)
+	if binary != "" {
+		targets = append(targets, binary)
+	}
 	var dependencies []string
 	for _, pkg := range packages {
 		if pkg.Local != "" {
@@ -235,11 +241,11 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		dependencies = append(dependencies, dependency(pkg))
 	}
 	var products []string
-	if platform == framework.Linux {
+	if platform == framework.Linux && binary != "" {
 		products = append(products, `.plugin(name: "NucleusShaders", targets: ["NucleusShaders"])`)
 		targets = append(targets, `.plugin(name: "NucleusShaders", capability: .buildTool(), dependencies: ["slangc"])`)
 	}
-	for _, name := range Products(graph, platform) {
+	for _, name := range roots {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
 	}

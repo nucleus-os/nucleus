@@ -134,12 +134,16 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 	androidPrebuilt := skia.Prebuilt(skia.Android)
 	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
+	layoutPackage := sdk.LayoutPackage(graph)
 	bridges := skiasdk.Bridges{
 		Drawing: graph.Module("SkiaGraphiteBridge").Path,
 		Text:    graph.Module("TextBackendNative").Path,
 		Trace:   graph.Module("TracyBridge").Path,
 	}
 	tasks := []task.Task{
+		layoutPackage,
+		fixture.Layout(role.Linux, layoutPackage.Name),
+		fixture.Layout(role.MacOS, layoutPackage.Name),
 		slang.Compiler(),
 		linuxPrebuilt,
 		macOSPrebuilt,
@@ -186,6 +190,8 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 	native := framework.Build{Configuration: test, Role: role.Linux}
 	compiled := map[string]bool{}
 	for _, fixture := range []struct{ id, module string }{
+		{"layout-core", "AufbauCore"},
+		{"layout", "Aufbau"},
 		{"input", "NucleusInput"},
 		{"geometry", "NucleusGeometry"},
 		{"time", "TimeConversion"},
@@ -244,6 +250,12 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			compiled[name] = true
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
+		switch fixture.id {
+		case "layout-core":
+			source = "integration-tests/sdk-consumer/Sources/LayoutHostConsumer/main.swift"
+		case "layout":
+			source = "integration-tests/sdk-consumer/Sources/LayoutTreeConsumer/main.swift"
+		}
 		packageName := comparisonPackage(graph.Module(fixture.module))
 		if fixture.id == "app" {
 			tasks = append(tasks, bindings.Task())

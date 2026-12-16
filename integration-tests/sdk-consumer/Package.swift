@@ -31,6 +31,21 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
+            name: "LayoutHostConsumer",
+            dependencies: [.product(name: "AufbauCore", package: "nucleus-sdk")],
+            linkerSettings: runtime),
+        .executableTarget(
+            name: "LayoutTreeConsumer",
+            dependencies: [.product(name: "Aufbau", package: "nucleus-sdk")],
+            linkerSettings: runtime),
+        .executableTarget(
+            name: "LayoutCombinedConsumer",
+            dependencies: [
+                .product(name: "AufbauCore", package: "nucleus-sdk"),
+                .product(name: "Aufbau", package: "nucleus-sdk"),
+            ],
+            linkerSettings: runtime),
+        .executableTarget(
             name: "FoundationConsumer",
             dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")],
             linkerSettings: runtime),

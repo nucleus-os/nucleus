@@ -1,11 +1,11 @@
 ---
 name: nucleus-sdk
-description: Build apps and games on the Nucleus SDK (the nucleus-sdk Swift package): NucleusUI windows and views, NucleusGPU, and GPU frames shown in a Nucleus window. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU, or NucleusFoundation, or hits build errors from them.
+description: Build apps and games on the Nucleus SDK, including NucleusUI windows and views, standalone Aufbau layout and GPU frames. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU, NucleusFoundation, Aufbau or AufbauCore, or hits build errors from them.
 ---
 
 # Nucleus SDK
 
-The `nucleus-sdk` package exposes three cross-platform products and two
+The `nucleus-sdk` package exposes five cross-platform products and two
 Linux products. On Linux, use `NucleusDesktop` to own a desktop host and
 `NucleusSessionProtocol` to participate in a supervised session. An ordinary
 application imports `Nucleus`. Import `NucleusDesktop` to name the host’s
@@ -16,6 +16,16 @@ handles in callbacks and stored properties.
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
   `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning
   context's `TextSystem` when laying out text.
+- Select `Aufbau` for a standalone row or column tree. With just
+  `import Aufbau`, create nodes with `LayoutTree.create(style:measure:)`,
+  insert children in order and call `try tree.layout(root)`. Read each
+  changed node with `try tree.result(of:)`. Frames are parent-local.
+  Call `try tree.invalidateMeasurement(of:)` when callback inputs change.
+- Select `AufbauCore` alone to borrow an existing hierarchy. Conform to
+  `LayoutHost`, store a `LayoutState` per node and call `LayoutSolver.invalidate`
+  on edits, including both parents of a move. Measure synchronously under
+  the resolved content proposal. Only `layout` publishes results. Both
+  layout products use plain Swift.
 - `NucleusGPU` re-exports `GPUMath`, `GPUCore`, `GPUProfile` and the platform backend,
   `GPUMetal` on macOS or `GPUVulkan` on Linux.
 - `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`

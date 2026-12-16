@@ -51,7 +51,7 @@ func Tasks(build framework.Build) []task.Task {
 	name := "benchmark.layout." + build.Role
 	bindings := reference.Bindings(build.Role)
 	shaping := reference.Shaping(build.Role)
-	products = append(products, bindings, shaping)
+	products = append(products, bindings, shaping, replay(build, shaping.Name))
 	needs = append(needs, shaping.Name)
 	linux := build.Role == role.Linux
 	tools := build.RequiredTools()

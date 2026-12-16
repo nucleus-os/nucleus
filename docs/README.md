@@ -347,8 +347,9 @@ consumer before verifying published packages.
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
    through 4. Phase 1 established the [layout budgets](frameworks/ui/native-layout-qualification.md#swift-solver-targets).
-   Next, separate the solver from storage and verify
+   Phase 2 separated the solver from storage and verified
    [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
+   Next, implement flex, grid and positioning in Phase 3.
    [Benchmark `AufbauCore` and `Aufbau`](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
    against Taffy, Starlight and Yoga before migrating NucleusUI and the
    shell. Qualify [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)

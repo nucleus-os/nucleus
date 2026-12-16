@@ -23,6 +23,12 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"frameworks/layout/Sources/AufbauCore/LayoutHost.swift",
+			[]string{"layout.package", "test.layout-consumer" + linux, "test.layout-consumer" + mac, "test.AufbauCoreTests" + linux, "test.AufbauTests" + mac, "wasm.layout-core", "wasm.layout", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs"},
+			[]string{"framework.NucleusUI.release" + linux, "framework.Nucleus.release" + mac, "wasm.app", android}, true},
+		{"frameworks/layout/Sources/Aufbau/LayoutTree.swift",
+			[]string{"layout.package", "test.AufbauTests" + linux, "test.AufbauTests" + mac, "wasm.layout", "sdk.surface" + linux, "sdk.surface" + mac},
+			[]string{"test.AufbauCoreTests" + linux, "test.AufbauCoreTests" + mac, "wasm.layout-core", "framework.NucleusUI.release" + mac}, true},
 		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
 		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
 		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},

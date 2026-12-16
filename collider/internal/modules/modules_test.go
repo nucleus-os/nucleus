@@ -126,6 +126,8 @@ var boundaries = []struct{ from, to string }{
 	{"NucleusWindowClientHost", "TextBackend"},
 	{"MacHost", "RendererMetal"},
 	{"AndroidCore", "VulkanC"},
+	{"AufbauCore", "NucleusUI"},
+	{"Aufbau", "NucleusUI"},
 	{"NucleusFoundation", "Renderer"},
 	{"NucleusFoundation", "NucleusGraphics"},
 	{"NucleusFoundation", "NucleusApplicationEvents"},
@@ -318,6 +320,26 @@ func TestPolicyIsIndependentOfLocation(t *testing.T) {
 		}
 		if before != after {
 			t.Errorf("%s -> %s: %q became %q", c.from, c.edge.Name, before, after)
+		}
+	}
+}
+
+func TestLayoutProductClosures(t *testing.T) {
+	g, err := NewGraph(Declared())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []Platform{Linux, MacOS} {
+		for root, want := range map[string][]string{
+			"AufbauCore": {"AufbauCore"},
+			"Aufbau":     {"AufbauCore", "Aufbau"},
+		} {
+			if got := g.Closure([]string{root}, platform); !slices.Equal(got, want) {
+				t.Errorf("%s %s closure %v, want %v", platform, root, got, want)
+			}
+		}
+		if path := Paths(g, platform, "NucleusUI")["Aufbau"]; path != nil {
+			t.Errorf("%s UI reaches owned storage through %v", platform, path)
 		}
 	}
 }

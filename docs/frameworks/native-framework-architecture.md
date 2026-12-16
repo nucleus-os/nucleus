@@ -73,6 +73,15 @@ that applications, engine users, and third-party developers build against.
     declarations.
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
+  - [AufbauCore](../../frameworks/layout/Sources/AufbauCore/LayoutHost.swift)
+    solves over host identities, ordered children and host-owned state.
+    Borrow the host synchronously. Keep sizing queries separate from
+    published placement. Report style, measurement and child changes
+    before a solve, including both parent paths of a move. A changed
+    result includes the local frame, insets, overflow and baselines.
+    [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
+    owns an editable hierarchy and uses this same public contract.
+    Both model frameworks are independent of the UI and native bindings.
 - **A shared module cache.** Every compile shares its toolchain's module
   cache in the account cache: the Clang modules and the Swift modules built
   from SDK interfaces that it imports. A framework that recompiles after an
