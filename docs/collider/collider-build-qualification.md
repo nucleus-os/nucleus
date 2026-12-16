@@ -2008,7 +2008,11 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
   attestations and qualifications. Compare the production dry run with
   the retained release inventory before enabling deletion.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
-  in `UITests` once lost an observed update on hosted Linux: the test
-  yielded on the main actor for 17 seconds and the write never reached
-  the view. The rerun and six earlier runs passed. Add diagnostics to the
-  observation path before any fix.
+  in `UITests` lost an observed update twice on hosted Linux: the test
+  yielded on the main actor and the write never reached the view. Each
+  rerun passed. The failure now prints the token's progress: the updates
+  that ran, the change callbacks that fired, the main-actor notifications
+  that ran, and whether an update is still scheduled or the token
+  cancelled. Read that line from the next failure before any fix. It
+  tells a callback that never fired from a scheduled update that never
+  ran.
