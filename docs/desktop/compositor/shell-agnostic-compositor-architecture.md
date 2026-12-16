@@ -133,7 +133,7 @@ semantics, and nothing is device-specific.
   sequence start and delivers through end or cancellation; a second device cancels the prior
   seat sequence, and focus loss or resource and client destruction retire state once.
 
-The [overview policy](../../../compositor/compositor-core/Sources/CompositorPolicy/CompositorGesturePolicy.swift)
+The [overview policy](../../../desktop/compositor/Sources/CompositorPolicy/CompositorGesturePolicy.swift)
 publishes progress for windows and spaces. The desktop has no renderer
 for these views yet. [Compositor navigation](compositor-navigation-plan.md)
 owns their presentation and the shell handoff.
@@ -182,8 +182,8 @@ owns the per-window relay and its first consumer.
   state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
-- **Pending changes.** [Output management](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/OutputManagement.swift)
-  requires every head and the published serial. [Topology](../../../compositor/compositor-core/Sources/RenderServerRuntime/OutputTopology.swift)
+- **Pending changes.** [Output management](../../../desktop/compositor/Sources/CompositorWaylandRuntime/OutputManagement.swift)
+  requires every head and the published serial. [Topology](../../../desktop/compositor/Sources/RenderServerRuntime/OutputTopology.swift)
   stages the edits separately from applied overrides. A test validates
   all changed pipelines on their device without publishing them.
   While flips drain the request remains pending. Recheck the client

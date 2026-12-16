@@ -181,9 +181,11 @@ that still cross domain boundaries. Use this ownership map for changes to those 
 | `backends/vulkan/`, `backends/metal/` | Device submission for each graphics API |
 | `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
 | `platforms/linux/window-client/` | Linux application host and shared Wayland client stack |
-| `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
-| `platforms/linux/` | Linux primitives, reactor, system services, dmabuf image import, accessibility and session supervisor |
-| `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
+| `desktop/compositor/`, `desktop/shell/` | Wayland/DRM compositor and out-of-process desktop UI |
+| `platforms/linux/` | Linux primitives, reactor, system services, dmabuf image import and accessibility |
+| `desktop/session/` | Session protocol, supervisor, command and host packaging |
+| `desktop/ipc/`, `desktop/control/`, `desktop/config/` | Transport, control protocol, configuration and their services |
+| `desktop/shared/` | Theme file work the compositor and shell both use |
 | `frameworks/gpu/` | GPU contracts, math and profiling |
 | `backends/metal/` | Metal 4 implementation of the GPU contracts |
 | `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
@@ -397,16 +399,16 @@ Destroying a window cancels its waiting transaction.
 - `CompositorXwayland` owns the X server process, XCB, X11
   properties, selection transfers and the X window manager. The Wayland
   adapter consumes the server socket and ties its managed client to that
-  process. A committed role supplies a [ticket](../../compositor/compositor-core/Sources/CompositorXwayland/SurfacePairings.swift).
+  process. A committed role supplies a [ticket](../../desktop/compositor/Sources/CompositorXwayland/SurfacePairings.swift).
   Losing either side retires the match, including an unpaired ticket.
 - `CompositorWindowManager` checks request origin, role and mapping.
   An application can request maximization before mapping. Desktop actions
   require a live managed window and an unlocked session. Seat focus drives
   X11 keyboard focus. Protocol replies and configure ordering stay with the
   peer adapter.
-- The [surface scheduler](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceScheduling.swift)
+- The [surface scheduler](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceScheduling.swift)
   exposes timing, placement, readiness and transaction queries. Desktop
-  protocol objects read [projections](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/DesktopProjections.swift)
+  protocol objects read [projections](../../desktop/compositor/Sources/CompositorWaylandRuntime/DesktopProjections.swift)
   and submit requests by identity. Cursor images and upload descriptors
   live in `NucleusRendering`. The active render service checks client color
   conversion support.
@@ -460,16 +462,16 @@ submission. A direct or unchanged frame uses a separate submission
 for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
 
-The [backend](../../compositor/compositor-core/Sources/CompositorRenderRuntime/OutputBackend.swift)
+The [backend](../../desktop/compositor/Sources/CompositorRenderRuntime/OutputBackend.swift)
 reports each due output's binding generation, target, revision and
-outcome. The [desktop](../../compositor/compositor-core/Sources/RenderServerRuntime/Desktop.swift)
+outcome. The [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
 freezes sampled commits synchronously on acceptance. A rejected promotion
 followed by composition contributes one submission. Only a proven
 unchanged image settles motion against an earlier flip. A copy taken for
 a new submission must match that pass. A subsequent frame cannot supply
 its timestamp.
 
-Each display gets one [cursor image](../../compositor/compositor-core/Sources/CompositorServer/CursorPlane.swift)
+Each display gets one [cursor image](../../desktop/compositor/Sources/CompositorServer/CursorPlane.swift)
 in output pixels. Project the hot spot with that display's scale and
 clip the image at its edges. Lock and unlock revoke the previous
 client's cursor binding and outstanding image read. A hardware plane
@@ -490,7 +492,7 @@ validation and submission share a full [atomic proposal](../desktop/compositor/d
 Only application changes the advertised layout. A cleared modeset
 buffer establishes no client timing or session-lock evidence.
 
-The [clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
+The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 preserves demand on failure. A blocked output waits for credit from its
 binding. A rejected commit or failed attempt gets up to two automatic
 retries at least one refresh apart. After that, new content, input or
@@ -523,7 +525,7 @@ The last accepted direct source remains available until its replacement
 succeeds. Returning to composition requires full repair. See the
 [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 
-The [lock gate](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SessionLockGate.swift)
+The [lock gate](../../desktop/compositor/Sources/CompositorWaylandRuntime/SessionLockGate.swift)
 tracks the exact composed submission on each live binding under the
 active lock generation. Only its flip establishes coverage. A VT switch
 invalidates pending coverage. Confirmed topology application replaces the
@@ -768,7 +770,7 @@ The compositor's contracts to clients:
   before an output's repaint deadline appears at that output's next
   presentation.
 - A frame callback requests a repaint opportunity on one
-  [pacing output](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfacePacing.swift).
+  [pacing output](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePacing.swift).
   A submission on that clock takes the callbacks of the trees it shows.
   Its flip completes them, and discard returns them. On an unchanged
   output a shared deadline services the latched callbacks at the target,
@@ -781,9 +783,9 @@ The compositor's contracts to clients:
   contribution qualifies for zero-copy feedback.
   Superseded content no frame showed receives a discard.
 
-[Callback visibility](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
+[Callback visibility](../../desktop/compositor/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
 uses scene visibility, window overlap, lock state and fullscreen
-occlusion. [Submission](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/WlCompositor.swift)
+occlusion. [Submission](../../desktop/compositor/Sources/CompositorWaylandRuntime/WlCompositor.swift)
 includes the shown roots' descendants for callbacks. It freezes each
 commit and attachment with its [views](../../frameworks/rendering/Sources/FramePlanning/FrameSampling.swift)
 on the accepted path. The source and destination describe each mapping.
@@ -801,7 +803,7 @@ keeps a sliver on the faster display from taking over and avoids
 switching back and forth near equal coverage. Scale preference, color,
 damage and retirement remain independent.
 
-The [feedback implementation](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfacePresentationState.swift)
+The [feedback implementation](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePresentationState.swift)
 reports the chosen submission's timing and every client binding of
 that output as soon as its flip arrives. A superseded commit seen only
 on another display uses that display's flip. Output generation and

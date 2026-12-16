@@ -416,8 +416,8 @@ cannot establish that.
 
 ## Cursor and presentation independence
 
-The compositor already [requests cursor-only updates](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/RenderBridge.swift)
-and [defers a busy plane to the flip](../../../compositor/compositor-core/Sources/RenderServerRuntime/Desktop.swift).
+The compositor already [requests cursor-only updates](../../../desktop/compositor/Sources/CompositorWaylandRuntime/RenderBridge.swift)
+and [defers a busy plane to the flip](../../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift).
 Preserve both cases when ownership moves. Run the
 [responsiveness protocol](../../graphics/render-benchmarking.md#desktop-responsiveness)
 with idle content, during continuous composition, under GPU contention

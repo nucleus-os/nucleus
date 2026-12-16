@@ -98,7 +98,7 @@ include observer work. Keep timing out of the visual pass criteria.
 
 ### Choose a pacing output
 
-Use the [pacing fixture](../../compositor/compositor-core/Tests/CompositorWaylandRuntimeTests/SurfacePacingTests.swift)
+Use the [pacing fixture](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/SurfacePacingTests.swift)
 before the broader performance
 comparison. Span 60 Hz and 144 Hz outputs with a callback-paced client.
 Reverse submission and flip order independently. Move from a sliver on
@@ -214,7 +214,7 @@ identified by the task inputs alongside the executable for replay. A benchmark
 run requires the same CPU, toolchain, optimization, library versions and
 workload parameters for each side of a comparison.
 
-The [driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks)
+The [driver](../../desktop/compositor/Benchmarks/WaylandBenchmarks)
 runs the production handlers on a single thread pinned within the process's
 allowed CPU set. One independent socketpair client sends one batch, waits
 for its responses and verifies them before proceeding. Each timing starts
@@ -283,7 +283,7 @@ the ten relative regressions (`1 − second / first` for throughput,
 `second / first − 1` for durations). Routine CI no longer estimates
 that allowance or emits pair indices and sides.
 
-The [reference distribution](../../compositor/compositor-core/Benchmarks/Reference/wayland-protocol.json)
+The [reference distribution](../../desktop/compositor/Benchmarks/Reference/wayland-protocol.json)
 covers 860,160 measured exchanges on logical CPU 2 of an i9-13900KF.
 The retained Linux release archive in `.nucleus/wayland-reference/6`
 includes 64 library trees verified against the Collider input manifest.
@@ -324,7 +324,7 @@ system, Rust on logical CPU 2. Use ten pairs per process, 256 warmups
 and 2,048 measured exchanges per side. Report the median of the 40
 trial means for dispatch, pointer emission when applicable and flush.
 
-Use the five non-pixel [request batches](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/Workload.swift).
+Use the five non-pixel [request batches](../../desktop/compositor/Benchmarks/WaylandBenchmarks/Workload.swift).
 Check reply size, callback and deletion order, pointer timestamps and
 registry groups. Give each of 16 registries seven globals including
 `wl_fixes`. This yields 4,288 reply bytes, matching the Swift candidate.
@@ -394,8 +394,8 @@ failure log in `dispatch` and the passing samples in
 ### Full-image SHM reference
 
 After the original seven workloads, the reference used the same socket peer and CPU endpoint
-at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-shm-800x600.json)
-and [3840 × 2160](../../compositor/compositor-core/Benchmarks/Reference/wayland-shm-3840x2160.json).
+at [800 × 600](../../desktop/compositor/Benchmarks/Reference/wayland-shm-800x600.json)
+and [3840 × 2160](../../desktop/compositor/Benchmarks/Reference/wayland-shm-3840x2160.json).
 Each side used 256 warmup and 2,048 measured exchanges at 800 × 600 and
 32 warmup and 256 measured exchanges at 3840 × 2160. Both used three
 iterations of ten pairs. Preserve separate distributions and verify every
@@ -521,7 +521,7 @@ worker nor the protocol reached the archived 752 imports/s at 4K.
 The local archive at `.nucleus/wayland-reference/cutover-4` retains the
 measured binaries, all 66 verified library trees, session logs and
 transfer probe logs. These measurements precede the
-[timestamp regression fix](../../compositor/compositor-core/Tests/CompositorWaylandRuntimeTests/PresentationTimingTests.swift).
+[timestamp regression fix](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/PresentationTimingTests.swift).
 The measured clients do not request commit timestamps.
 
 | Artifact | SHA-256 |
@@ -649,7 +649,7 @@ instrumentation. Keep them separate.
 
 ### Swift SHM storage measurements
 
-The [worker driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
+The [worker driver](../../desktop/compositor/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
 runs after the socket workloads with the same dimensions, warmups, sample
 counts, iterations and byte patterns. Each exchange admits one job and
 waits for the scheduler to deliver its result. Include the poll in
@@ -667,8 +667,8 @@ Use these results to diagnose cost. Only the integrated session measures
 delivery to the display.
 
 The table compares the two endpoints in one release invocation. Each
-endpoint completed 245,760 exchanges at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-800x600.json)
-and 30,720 at [3840 × 2160](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-3840x2160.json).
+endpoint completed 245,760 exchanges at [800 × 600](../../desktop/compositor/Benchmarks/Reference/wayland-storage-800x600.json)
+and 30,720 at [3840 × 2160](../../desktop/compositor/Benchmarks/Reference/wayland-storage-3840x2160.json).
 The links contain the worker distributions. Each cell gives the socket
 result first and the worker result second.
 
@@ -710,7 +710,7 @@ per iteration. In iteration 0 the median service interval was 914 µs on
 even samples and 17 µs on odd ones. The larger time outside service on
 odd samples includes worker execution, scheduling and wakeup.
 
-The [driver](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
+The [driver](../../desktop/compositor/Benchmarks/WaylandBenchmarks/StorageMeasurements.swift)
 holds the previous image until the next delivery. The [worker](../../bindings/wayland/Sources/WaylandServer/WaylandShmStorage.swift)
 allocates a fresh array for each read. Alternating allocation and last
 release are plausible contributors. The samples lack page-fault counts,
@@ -940,7 +940,7 @@ GPU readback to the intended image afterward.
 Invert every pixel for the full control. Change a 2 × 24 caret, scroll
 a 1280 × 384 rectangle up one row, or change two separated 64 × 32
 rectangles at opposite corners. Supply whole affected row ranges. The
-[compositor mapping](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
+[compositor mapping](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
 runs separately in the protocol tests. Check both initial full reads
 before expecting sparse transfers.
 
@@ -1270,7 +1270,7 @@ among sends within 0.5 ms, fresh frames missed 140 of 269 and resident
 frames missed 0 of 283.
 
 The reference router copied newly attached rows before queueing the
-image. The [integrated router](../../compositor/compositor-core/Sources/CompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
+image. The [integrated router](../../desktop/compositor/Sources/CompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
 queues the worker's immutable snapshot.
 [Frame recording](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 stages coalesced uploads after target validation, on the drawing recorder.
@@ -1320,7 +1320,7 @@ work would have to arrive. Count a previous refresh as a candidate
 only if the measured start-to-ready duration and commit margin also
 fit. Confirm any improvement with actual flips.
 
-At 3840 × 2160 the [clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
+At 3840 × 2160 the [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 scheduled all 500 compositions at its maximum lead of 15.672 ms. All
 committed before target and none compiled pipelines. Of 209 misses, 204
 became ready after target. Of 291 hits, one became ready after target.

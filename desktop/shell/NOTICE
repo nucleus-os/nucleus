@@ -1,0 +1,14 @@
+NucleusShell and NucleusShellPamHelper
+Copyright 2026 Noesis Reality LLC
+SPDX-License-Identifier: GPL-3.0-only
+
+These programs are free software. You may redistribute them and modify
+them under the GNU General Public License version 3 only, as published by
+the Free Software Foundation. They are distributed WITHOUT ANY WARRANTY,
+including any implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the accompanying LICENSE for the full terms.
+
+This license covers the shell, its PAM helper and all original sources
+under desktop/shell/ in nucleus-os/nucleus. Reusable platform libraries retain
+their own licenses. See the platform LICENSE and NOTICE and the collected
+THIRD-PARTY-NOTICES.txt in the installed runtime documentation.

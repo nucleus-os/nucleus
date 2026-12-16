@@ -22,7 +22,7 @@ import (
 const recipe = identity.Module + "/internal/devruntime"
 
 // sessionPackage holds the session's host integration.
-const sessionPackage = "compositor/packages/session"
+const sessionPackage = "desktop/session/packaging"
 
 // executable is a runtime module and where the prefix holds it.
 type executable struct{ module, path string }

@@ -1,13 +1,15 @@
 package notices
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
-// CheckSDK verifies the selected targets, including transitive and link-only dependencies.
+// CheckSDK verifies everything the selected targets link.
 func CheckSDK(workspace string, graph framework.Graph, platform framework.Platform, products []string) error {
 	inv, err := load(workspace)
 	if err != nil {
@@ -17,7 +19,7 @@ func CheckSDK(workspace string, graph framework.Graph, platform framework.Platfo
 	if err != nil {
 		return err
 	}
-	for _, name := range graph.Closure(products, platform) {
+	for _, name := range linked(graph, platform, products) {
 		if err := inv.checkTarget(graph.Module(name), client); err != nil {
 			return err
 		}
@@ -25,11 +27,34 @@ func CheckSDK(workspace string, graph framework.Graph, platform framework.Platfo
 	return nil
 }
 
+// linked is what products carry on platform: their imports for every use,
+// and with each shared library the rest of what links into it.
+func linked(graph framework.Graph, platform framework.Platform, products []string) []string {
+	for {
+		reached := graph.Closure(products, platform)
+		units := map[string]bool{}
+		for _, name := range reached {
+			units[cmp.Or(graph.Module(name).Unit, name)] = true
+		}
+		members := reached
+		for _, module := range graph.Modules {
+			if module.Unit != "" && units[module.Unit] && !slices.Contains(reached, module.Name) {
+				members = append(members, module.Name)
+			}
+		}
+		if len(members) == len(reached) {
+			return reached
+		}
+		products = members
+	}
+}
+
 func (inv inventory) checkTarget(module framework.Module, client map[string]bool) error {
 	// Both desktop products are GPL-3.0-only.
-	if strings.HasPrefix(module.Path, "shell/") || strings.HasPrefix(module.Path, "compositor/compositor/") ||
-		strings.HasPrefix(module.Path, "compositor/compositor-core/") {
-		return fmt.Errorf("%s: GPL-3.0-only desktop product source cannot enter the SDK", module.Name)
+	for _, scope := range []Scope{Shell, Compositor} {
+		if strings.HasPrefix(module.Path, productRoot+product(scope)) {
+			return fmt.Errorf("%s: GPL-3.0-only desktop product source cannot enter the SDK", module.Name)
+		}
 	}
 	terms := []string{"Apache-2.0", inv.Other["swift"]}
 	if module.Package != "" {

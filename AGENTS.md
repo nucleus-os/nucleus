@@ -40,10 +40,11 @@ implementation and qualification records.
   application hosts and presentation integrations.
 - `platforms/linux/window-client/` owns the Linux application host and shared Wayland
   client stack.
-- `compositor/` and `shell/` own the Linux compositor and desktop UI.
-  `platforms/linux/` includes system adapters, dmabuf image import and
-  the session supervisor.
-  `session/`, `config/` and `ipc/` carry contracts and service code.
+- `desktop/compositor/` and `desktop/shell/` own the Linux compositor and
+  desktop UI. `desktop/session/` owns the session contracts, supervisor
+  and packaging. `desktop/config/`, `desktop/ipc/` and `desktop/control/`
+  carry configuration, transport and control contracts and services.
+  `platforms/linux/` includes system adapters and dmabuf image import.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
@@ -63,8 +64,9 @@ implementation and qualification records.
 
 ## Engineering posture
 
-- Keep the [compositor](compositor/NOTICE) and [shell](shell/NOTICE)
-  GPL-3.0-only. Keep both implementations out of SDK dependency closures.
+- Keep the [compositor](desktop/compositor/NOTICE) and
+  [shell](desktop/shell/NOTICE) GPL-3.0-only. Keep both implementations
+  out of SDK dependency closures.
   Reusable platform code remains Apache-2.0. Preserve third-party terms.
 
 - Keep proprietary engine features, editor and asset tooling, commercial

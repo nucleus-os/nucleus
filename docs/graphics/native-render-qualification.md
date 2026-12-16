@@ -471,7 +471,7 @@ panel batch. Locate it by its reported frame after motion settles.
 All sixteen application readbacks passed per session. Hold the last
 frame on each device after retirement. Compare its checked RGBA copy
 with both BGRA captures, ignoring alpha and the four 10 by 10 squares
-where the [window scene](../../compositor/compositor-core/Sources/CompositorWindowScene/WindowSceneAuthor.swift)
+where the [window scene](../../desktop/compositor/Sources/CompositorWindowScene/WindowSceneAuthor.swift)
 rounds the corners. The [session test](../../integration-tests/session/Tests/SessionIntegrationTests/WindowsPanelTests.swift)
 checked 85,616 RGB pixels per capture. Both packages produced the same
 counts.
@@ -1155,7 +1155,7 @@ scheduling. This split cannot show whether an earlier start would have
 met the previous target. The query and checks are in the local report
 `.nucleus/wayland-reference/host-import-1/perfetto_analysis_report.md`.
 
-The [frame clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
+The [frame clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 sets its lead from the maximum of the last 64 scheduled-start-to-ready
 costs plus 1 ms. Recover the nominal start from flip minus signed target
 error minus the lead sampled at submission. Recording began within 1 ms
@@ -1201,7 +1201,7 @@ to the previous target.
 **Estimator replay.** Replay that timing session's 500 selections
 against other cost estimators. Keep each frame's observed
 scheduled-to-ready duration and move only its tick and target. Feed
-every estimator the samples the [clock](../../compositor/compositor-core/Sources/CompositorServer/PresentationClock.swift)
+every estimator the samples the [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 records. The model reproduces the recorded target and flip of all 436
 frames after the first window. Earlier and later flips are relative to
 the first row.

@@ -21,8 +21,8 @@ background package client, or distribution-independent replacement for the
 host package manager.
 
 Keep the root license, notice and generated third-party notices with
-each installed runtime. Install the [compositor](../../compositor/NOTICE)
-and [shell](../../shell/NOTICE) notices and GPL-3.0-only license texts
+each installed runtime. Install the [compositor](../../desktop/compositor/NOTICE)
+and [shell](../../desktop/shell/NOTICE) notices and GPL-3.0-only license texts
 with their respective products. Include the shell PAM helper in the
 shell's coverage. Inspect the terms against the libraries in each package.
 For each binary download, provide equivalent access to its exact

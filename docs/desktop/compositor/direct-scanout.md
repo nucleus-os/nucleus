@@ -43,30 +43,30 @@ holds them and runs the pure evaluator during the render loop.
 
 ### Stage 1 — Eligibility: gather → push → evaluate
 
-[Scanout facts](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
+[Scanout facts](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ScanoutFacts.swift)
 identify a fullscreen root without popups or subsurfaces. Visible layer
 surfaces, lock and toplevel motion can block promotion.
-[Display planning](../../../compositor/compositor-core/Sources/CompositorDisplayPlanning/PrimaryPlane.swift)
+[Display planning](../../../desktop/compositor/Sources/CompositorDisplayPlanning/PrimaryPlane.swift)
 joins those facts to output geometry and the binding generation. A
 notification on another output cannot hide a local sampling dependency.
 The presenter discards stale offers for both scanout and variable refresh.
 Surface DMA-BUF feedback advertises an opportunity. Only a presentation
 outcome establishes which attachment reached the primary plane.
 
-[Eligibility](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmScanout.swift)
+[Eligibility](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmScanout.swift)
 requires coverage at rest, no remapping or alpha modifier, an opaque
 scanout format and a supported modifier. A whole-point buffer can extend
 past the last pixel at fractional scale. The plane crops that overhang.
-The [presenter](../../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererSubmission.swift)
+The [presenter](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
 also requires matching output encoding or a solution on the primary
 plane's [color pipeline](../../architecture/nucleus-runtime-architecture.md#output-color).
 It logs eligibility changes separately from kernel acceptance.
 
 ### Stage 2 — Client-buffer retention and KMS import
 
-On attachment [CompositorRenderer](../../../compositor/compositor-core/Sources/CompositorRendererLinux/CompositorRenderer.swift)
+On attachment [CompositorRenderer](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 registers the image with Vulkan before the display decision. On the same
-device [clientBufferImported](../../../compositor/compositor-core/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
+device [clientBufferImported](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
 also retains a new scanout reference when the format has an opaque
 equivalent and the attachment provides explicit synchronization.
 This duplicates descriptors even for windowed content.
@@ -86,7 +86,7 @@ This duplicates descriptors even for windowed content.
 Before acquiring a render target, [RenderCore](../../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
 asks the presenter to try direct scanout. The backend and output must
 admit a commit and the eligible surface must have an explicit release
-point. [DrmOutput](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmOutput.swift)
+point. [DrmOutput](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutput.swift)
 builds one atomic proposal with the framebuffer, geometry, color,
 cursor, VRR, borrowed acquire fence and writeback destination.
 Promotion and modeset tests carry the same modeset permission.
@@ -99,9 +99,9 @@ Presentation feedback follows the flip.
 
 ### Buffer lifetime and deferred release
 
-One [protocol use](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceBufferUse.swift)
+One [protocol use](../../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceBufferUse.swift)
 owns the release point and callbacks for one attachment. The renderer
-receives its finish operation on import. A [ClientAttachment](../../../compositor/compositor-core/Sources/CompositorRendererLinux/CompositorRenderer.swift)
+receives its finish operation on import. A [ClientAttachment](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 shares that operation between the imported image and the plane reference.
 The last reader releases it once. A stable surface ID can have several
 generations in use and they may finish in either order.
@@ -142,10 +142,10 @@ recovery. Only the matching binding can use the wakeup.
 ## Hardware cursor plane
 
 A visible pointer requires a separate plane for direct scanout. Each
-output [selects one path](../../../compositor/compositor-core/Sources/CompositorRendererLinux/CursorPresentation.swift)
+output [selects one path](../../../desktop/compositor/Sources/CompositorRendererLinux/CursorPresentation.swift)
 from the image and position authorized for that output.
 
-- [DrmCursorPlane](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmCursorPlane.swift)
+- [DrmCursorPlane](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCursorPlane.swift)
   prepares the newest image at commit time. The output reserves a free
   ARGB8888 GBM buffer and publishes it only after a successful write.
   Pending and front cursor images retain their own reservations. Both
@@ -170,7 +170,7 @@ from the image and position authorized for that output.
 
 ## Variable refresh
 
-The [refresh policy](../../../compositor/compositor-core/Sources/CompositorRendererLinux/drm/DrmOutputPolicy.swift)
+The [refresh policy](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmOutputPolicy.swift)
 requests VRR on a capable connector when adaptive sync is allowed and
 one client fills the output at rest without a blocking overlay. This
 includes a fullscreen client composed for color conversion. Other frames

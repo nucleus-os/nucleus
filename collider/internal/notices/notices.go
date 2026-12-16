@@ -20,18 +20,40 @@ const (
 	protocols     = "bindings/wayland/Protocols"
 )
 
-// Inputs includes the union of both SDK slices so their shared files agree.
-func Inputs(scope Scope) []string {
-	return append(terms(scope), InventoryPath, texts, protocols)
-}
+// productRoot holds the GPL-3.0-only desktop products. Each keeps its terms
+// and its whole implementation in its own directory there.
+const productRoot = "desktop/"
 
-func terms(scope Scope) []string {
-	files := []string{"LICENSE", "NOTICE"}
+// product is the directory of scope's product, or empty for the SDK.
+func product(scope Scope) string {
 	switch scope {
 	case Shell:
-		files = append(files, "shell/LICENSE", "shell/NOTICE")
+		return "shell/"
 	case Compositor:
-		files = append(files, "compositor/LICENSE", "compositor/NOTICE")
+		return "compositor/"
+	}
+	return ""
+}
+
+// Inputs includes the union of both SDK slices so their shared files agree.
+func Inputs(scope Scope) []string {
+	var paths []string
+	for _, term := range terms(scope) {
+		paths = append(paths, term.source)
+	}
+	return append(paths, InventoryPath, texts, protocols)
+}
+
+// term is a first-party license or notice: where the checkout keeps it, and
+// its name beside the collected notices, which no source move changes.
+type term struct{ source, installed string }
+
+func terms(scope Scope) []term {
+	files := []term{{"LICENSE", "LICENSE"}, {"NOTICE", "NOTICE"}}
+	if name := product(scope); name != "" {
+		for _, file := range []string{"LICENSE", "NOTICE"} {
+			files = append(files, term{productRoot + name + file, name + file})
+		}
 	}
 	return files
 }
@@ -78,15 +100,15 @@ func Install(workspace, destination string, scope Scope) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range terms(scope) {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(destination, name)), 0755); err != nil {
+	for _, term := range terms(scope) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(destination, term.installed)), 0755); err != nil {
 			return err
 		}
-		body, err := os.ReadFile(filepath.Join(workspace, name))
+		body, err := os.ReadFile(filepath.Join(workspace, term.source))
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(destination, name), body, 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(destination, term.installed), body, 0644); err != nil {
 			return err
 		}
 	}

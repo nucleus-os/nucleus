@@ -3,7 +3,7 @@ Copyright 2026 Noesis Reality LLC
 
 The platform is licensed under Apache-2.0. NucleusCompositor, NucleusShell
 and NucleusShellPamHelper are GPL-3.0-only. This covers original sources
-in compositor/compositor/, compositor/compositor-core/ and shell/.
+in desktop/compositor/, except its tools/ directory, and desktop/shell/.
 See the LICENSE and NOTICE in each product directory for details.
 
 Third-party components retain their respective licenses. See

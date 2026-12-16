@@ -5,8 +5,8 @@ made dependency policy independent of location, Phase 3 removed the
 remnants and gathered the third-party checkouts, Phase 4 gathered the
 SDK assembly and the toolchain inputs and Phase 5 gathered the portable
 frameworks. Phase 6 moved the backends out of `core/` and grouped the
-declarations by owner. Phase 7 is next in the
-[execution order](../README.md#source-ownership-and-repository-layout).
+declarations by owner and Phase 7 gathered the desktop. Phase 8 is next
+in the [execution order](../README.md#source-ownership-and-repository-layout).
 
 ## Invariant
 
@@ -618,6 +618,41 @@ renderer. No tracked source, build input or live reference requires
 test selection.
 
 ## Phase 7 — Gather the desktop without changing product boundaries
+
+Complete. The 81 module roots below live under `desktop/`, with each
+product's license, notice and README, the session packaging inputs, the
+benchmark references and the framebuffer verification tool. The old
+compositor, shell, session, config and IPC roots hold no tracked file.
+The declarations of config, transport, control, session and shared
+theme work form one group beside the compositor's and the shell's.
+
+`RenderServerTestSupport` is rooted at its own directory. It compiles
+the same single source. Its key read all 133 files under the parent
+test root before and reads that file alone now, so an edit to a
+compositor test no longer reaches the support library.
+
+The [SDK closure check](../../collider/internal/notices/sdk.go) refuses
+every module under `desktop/compositor/` and `desktop/shell/`. It now
+also follows a shared unit to its other members. Controls cover each
+declared module of both products and a direct, transitive, link-only,
+header, native, executable, shared-unit and target-conditioned reach.
+The notices name the new roots and except the compositor's `tools/`.
+Each prefix still installs its product terms as `compositor/` or
+`shell/` beside the platform's.
+
+The moves changed 442 release keys and no other declaration. Both
+prefixes hold the same 151 and 166 entries with the same types and
+modes. Their 48 relinked binaries differ in build identifier and
+dynamic strings alone, and the three notices in their text. The Linux
+SDK archive holds the same 1,247 entries and differs in the root
+notice. Its surface, the Android host and the bindings are identical.
+On Linux all 107 lanes passed with 53 rerun: every config, transport,
+control, session, theme, shell, compositor and Wayland suite, their
+sanitizer lanes and the KMS session lane. The repeated plan reuses
+every task. On macOS all 20 lanes passed. The existing
+[independence rows](../../collider/internal/catalog/independence_test.go)
+hold PAM against the desktop entry, shell against supervisor and
+transport against messages at the new paths.
 
 Keep [session supervision](../desktop/session/nucleus-session-contract.md),
 [compositor policy](../desktop/compositor/shell-agnostic-compositor-architecture.md)

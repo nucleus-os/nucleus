@@ -111,7 +111,7 @@ and prevent later returns from repopulating the cache.
 An idle slot can supply unchanged rows only when its last successful
 [generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)
 is one of the same surface's two preceding attachments with the same
-layout and mapping. At commit, project [damage](../../../compositor/compositor-core/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
+layout and mapping. At commit, project [damage](../../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfaceShmDamage.swift)
 through the final viewport, scale and transform onto whole buffer rows.
 For a slot two generations behind, read the union of both changes from
 the new buffer. Neither the buffer ID nor the file identifies an image.
@@ -347,6 +347,6 @@ The dispatch fixtures drive requests through socketpairs. Ownership tests
 cover failed construction, nested destruction, ID reuse, semantic storage
 lifetime and typed owner recovery. Generated output verification runs
 separately against the checksum-pinned scanner. The independent
-[socket peer](../../../compositor/compositor-core/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)
+[socket peer](../../../desktop/compositor/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)
 builds and parses bytes without production dispatch. [Wayland server qualification](wayland-server-qualification.md)
 holds the regression checks, the load cases and the client matrix.

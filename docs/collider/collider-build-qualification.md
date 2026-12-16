@@ -1054,7 +1054,7 @@ matched. Sum `roundTripNS` across samples in the trial files only.
 Both runs measured 860,160 protocol exchanges and 276,480 full-image
 exchanges on each of the socket and storage paths. Timed exchanges
 took 288.8s and 329.3s. The two 4K capture series rose from 86.8s to
-121.9s together. The [measurement loop](../../compositor/compositor-core/Benchmarks/WaylandBenchmarks/Measurements.swift)
+121.9s together. The [measurement loop](../../desktop/compositor/Benchmarks/WaylandBenchmarks/Measurements.swift)
 also warms up, validates resources and pixels, computes distributions
 and writes results. It does not time each of those steps separately.
 The same executable previously spent 335.0s in timed exchanges at

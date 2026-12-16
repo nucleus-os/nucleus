@@ -213,7 +213,7 @@ func TestDistributionTerms(t *testing.T) {
 					}
 					continue
 				}
-				want, readErr := os.ReadFile(filepath.Join(root, path))
+				want, readErr := os.ReadFile(filepath.Join(root, "desktop", path))
 				if err != nil || readErr != nil || len(want) == 0 || string(got) != string(want) {
 					t.Errorf("missing or changed %s in scope %d", path, scope)
 				}

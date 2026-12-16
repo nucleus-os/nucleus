@@ -102,10 +102,10 @@ Browse [documentation by domain](docs/README.md#find-a-document) or follow the [
 
 Copyright (C) 2026 Noesis Reality LLC.
 
-The [compositor](compositor/NOTICE) and [shell](shell/NOTICE) are
-[GPL-3.0-only](compositor/LICENSE). This covers `NucleusCompositor`,
+The [compositor](desktop/compositor/NOTICE) and [shell](desktop/shell/NOTICE) are
+[GPL-3.0-only](desktop/compositor/LICENSE). This covers `NucleusCompositor`,
 `NucleusShell`, its PAM helper and the original sources in
-`compositor/compositor/`, `compositor/compositor-core/` and `shell/`.
+`desktop/compositor/`, except its `tools/`, and `desktop/shell/`.
 Other original code, including the SDK and reusable platform libraries,
 is licensed under [Apache-2.0](LICENSE).
 Third-party components retain their [own terms](third-party/inventory.json).

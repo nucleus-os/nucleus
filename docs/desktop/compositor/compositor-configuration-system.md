@@ -4,10 +4,10 @@
 
 ## Authority and ownership
 
-- `config/model/Sources/NucleusConfig` owns the resolved model, defaults, validation, and projection types.
-- `config/Sources/ConfigSyntax` prepares JSON and reports source locations.
-- `config/Sources/ConfigIO` owns file loading, decoding, diagnostics, and export.
-- `config/config-service-core` owns the active generation and publication lifecycle; the session process hosts it and publishes to the children it starts.
+- `desktop/config/Sources/NucleusConfig` owns the resolved model, defaults, validation, and projection types.
+- `desktop/config/Sources/ConfigSyntax` prepares JSON and reports source locations.
+- `desktop/config/Sources/ConfigIO` owns file loading, decoding, diagnostics, and export.
+- `desktop/config` owns the active generation and publication lifecycle; the session process hosts it and publishes to the children it starts.
 - `NucleusSessionProtocol` carries `RenderServerConfiguration` and `ShellConfiguration` publications over dedicated session channels.
 - The render server owns input, binds, and output policy. The shell owns shell appearance and product preferences. Neither receives fields it does not own.
 

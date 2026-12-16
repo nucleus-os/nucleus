@@ -8,5 +8,5 @@ import "slices"
 var Nucleus = slices.Concat(
 	foundationModules, frameworkModules, gpuModules, bindingsModules, waylandModules,
 	backendModules, linuxModules, windowModules, macosModules, androidModules,
-	sdkModules, sessionModules, compositorModules, shellModules, integrationModules,
+	sdkModules, desktopModules, compositorModules, shellModules, integrationModules,
 )
