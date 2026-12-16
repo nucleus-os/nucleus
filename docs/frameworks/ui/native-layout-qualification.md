@@ -98,20 +98,40 @@ leaf sample before warmup. Then warm up for eight cycles and measure
 edit or resize. Some clean calls fall below clock resolution. Use traversal
 and measurement counts to qualify clean work.
 
+## Public module boundaries
+
+When the [two public modules](native-layout-plan.md#public-library) land,
+build independent clients from the staged package on macOS and Linux.
+Check the selected products, compiler inputs, linked libraries and
+runtime loads against these expected layout dependencies.
+
+| Client selection | Expected layout modules | Behavior to exercise |
+| --- | --- | --- |
+| `AufbauCore` | `AufbauCore` | Supply storage and measurements using only the public host API. |
+| `Aufbau` | `Aufbau`, `AufbauCore` | Use the owned tree and shared types through one import. |
+| `Nucleus` after integration | `AufbauCore` | Lay out retained views without the owned tree library. |
+| `NucleusNitroUI` after integration | `AufbauCore` | Run Swift and React roots through the same retained host. |
+| `Nucleus` and `Aufbau` together | One of each layout module | Use the same core style value with an owned tree and a retained view. Check type identity and a single linked solver. |
+
+Run separate benchmarks for a compact fixture host importing only
+`AufbauCore` and an owned tree importing only `Aufbau`. Keep identical
+proposals, measurements and mutations. Report construction, solve,
+changed-result iteration and teardown for each. Check geometry and changed
+sets before comparing timings. Keep both executables independent of UI.
+Differences here include storage policy and access costs.
+
 ## Retained integration
 
-Use this comparison once [Aufbau](native-layout-plan.md#public-library)
-can solve the shared fixtures. Establish standalone solver performance
-first. Then measure the cost of integrating that solver with the same
-live views in two ways.
+After measuring the standalone paths, compare the same NucleusUI workload
+with two storage arrangements. Build each as a separate executable so
+the direct integration cannot acquire the owned tree through the control.
 
 | Path | Storage and work charged |
 | --- | --- |
-| Standalone | An external Swift client uses Aufbau's owned tree. Report construction, solve and changed-result iteration separately. |
-| Separate tree control | A benchmark owns the same NucleusUI views as the direct path and an Aufbau tree. Forward only the actual mutations and apply only changed results back to views. Charge identity mapping, synchronization, measurement and delivery. |
-| Direct integration | Aufbau borrows the live view hierarchy through its public host interface. Use the view's caches and apply changed results during the same scheduled layout pass. |
+| Separate tree control | The benchmark adds an `Aufbau` tree to the live views. Forward only actual mutations and apply only changed results back to views. Charge identity mapping, synchronization, measurement and delivery. |
+| Direct integration | NucleusUI implements the public `AufbauCore` host interface over its retained views. Use the views' caches and apply changed results during the same scheduled layout pass. |
 
-Keep the separate tree inside the benchmark executable. Use the same
+Keep the separate tree inside the control executable. Use the same
 solver revision, style, proposals, leaf metrics, edit order and logical
 precision. Start both view timers before mutating a view and stop after
 assigning the final changed frame or releasing the root. Include all work
@@ -132,8 +152,10 @@ and retained bytes. Check these cases explicitly.
   local frames when only an ancestor moves.
 - Teardown releases host references, measurements and cache storage.
 
-Run an external optimized consumer and the actual NucleusUI shipping
-configuration. Measure the cost of crossing the public framework boundary
+Test optimized external consumers and the actual NucleusUI shipping
+configuration. For the same host and workload, inspect specialization
+and profile child access, cache lookup and measurement calls across the
+`AufbauCore` boundary. Check dispatch costs, allocations and binary size
 before committing to any [inlining or layout guarantees](../native-framework-architecture.md#invariant).
 Use the [paired comparison rules](native-layout-plan.md#comparative-layout-benchmarks)
 for latency and memory. Attribute a gain to retained storage only when

@@ -346,11 +346,11 @@ consumer before verifying published packages.
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
    through 4. Establish the [cost of layout](frameworks/ui/native-layout-qualification.md)
-   before writing the solver. Verify [standalone consumption](frameworks/ui/native-layout-plan.md#independent-consumption)
-   and [benchmark Aufbau](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
+   before writing the solver. Verify [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
+   [Benchmark `AufbauCore` and `Aufbau`](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
    against Taffy, Starlight and Yoga before migrating NucleusUI and the
    shell. Qualify [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)
-   in NucleusUI. Ship only Aufbau as the layout engine. In platform Phase 2, complete
+   through `AufbauCore` alone. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and

@@ -9,12 +9,12 @@ Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
 
 ## Invariant
 
-Aufbau is a general-purpose Swift layout library. A client can import
-`Aufbau` alone, build a tree, measure leaves and read layout results.
-Clients that already own a tree can run the same algorithms directly
-against their storage. Both use the public API from the first implementation.
+Aufbau is one Swift package with two public modules, one version and
+one solver. Standalone clients use `import Aufbau` for a ready-to-use
+tree. Frameworks with their own hierarchy use `import AufbauCore` to
+solve directly against their storage.
 
-NucleusUI uses Aufbau for Swift and React views.
+NucleusUI depends directly on `AufbauCore` for Swift and React views.
 Each connected root has one ordered native hierarchy, one owner for each
 child's placement and one coherent set of frames before display. A Swift
 application uses the same layout without linking Nitro, Hermes or Lynx.
@@ -23,7 +23,7 @@ three in separate validation executables. Starlight also supplies the
 reference behavior for shared NitroUI properties.
 
 Follow [Taffy's low-level design](https://docs.rs/taffy/latest/taffy/#low-level-api)
-for the separation of algorithms from storage. Aufbau owns sizing,
+for the separation of algorithms from storage. `AufbauCore` owns sizing,
 placement and the rules for reusing work. The host owns identity, child
 order, style, measurement resources and storage for caches and results.
 NucleusUI supplies its [retained hierarchy](../../../frameworks/ui/Sources/NucleusUI/ViewHierarchy.swift)
@@ -76,9 +76,9 @@ and browser payloads.
 
 | Comparison | Participants | Work timed |
 | --- | --- | --- |
-| Native flexbox | Standalone Aufbau, Taffy, Starlight, Yoga | Nested rows and columns, wrapping, grow and shrink limits, gaps, percentage sizes and measured leaves |
-| Native grid | Standalone Aufbau, Taffy and any other pin supporting the same case | Intrinsic and fractional tracks, spans, auto-placement and nested flex content |
-| Retained integration | Aufbau on native views and the same views backed by a separate Aufbau tree in a benchmark | Identical edits through final frame assignment, including synchronization, measurement and result delivery |
+| Native flexbox | `AufbauCore` with a fixture host, `Aufbau` with its owned tree, Taffy, Starlight, Yoga | Nested rows and columns, wrapping, grow and shrink limits, gaps, percentage sizes and measured leaves |
+| Native grid | Both Swift modules, Taffy and any other pin supporting the same case | Intrinsic and fractional tracks, spans, auto-placement and nested flex content |
+| Retained integration | NucleusUI using `AufbauCore` directly and a benchmark using the same views with a separate `Aufbau` tree | Identical edits through final frame assignment, including synchronization, measurement and result delivery |
 | NitroUI provider | Swift adapter, Starlight provider and Yoga provider | Identical provider calls from style edits through solve and delivery of changed frames and insets |
 | Application | Original Swift applications, migrated NucleusUI and mixed roots | Real text shaping, arrangement, publication and frame delivery |
 
@@ -128,32 +128,37 @@ baseline timings and memory measurements for the Swift comparison.
 
 ## Phase 2 — Separate the solver from tree storage
 
-Declare `Aufbau` as a public model framework in
-[Collider](../../../collider/internal/modules/frameworks.go). Put its
-sources in `frameworks/layout/Sources/Aufbau` and its tests in
-`frameworks/layout/Tests/AufbauTests`. Depend only on the Swift standard
-library. Express proposals, metrics, offsets and extents in logical units.
-Keep Nucleus geometry conversion, text shaping, actor isolation for views
-and display policy in the host.
+Declare both public model frameworks in
+[Collider](../../../collider/internal/modules/frameworks.go). Under
+`frameworks/layout/`, give each module its own `Sources/<Module>`
+directory and `Tests/<Module>Tests` suite. Build `AufbauCore` first,
+then use its public API to implement `Aufbau`.
 
 ### Public library
 
-Provide two ways to use the same solver.
+| Public module | Direct dependency | Responsibility |
+| --- | --- | --- |
+| `AufbauCore` | Swift standard library | Style and layout values, host protocols, sizing, placement, cache policy, invalidation and changed results |
+| `Aufbau` | `AufbauCore` | Owned tree, stable node handles, ordered edits, measurement callbacks, automatic cache management and result lookup |
 
-- **Owned tree.** Supply a ready-to-use tree with stable node handles,
-  ordered child edits, style updates, leaf measurement and result lookup.
-  Reject stale handles and cycles. Support iteration over changed results
-  so ordinary clients can update a renderer incrementally.
-- **Host storage.** Expose a synchronous generic interface for borrowing
-  children in order, reading style, measuring leaves and accessing cached
-  and final results by host identity. The owned tree implements this
-  interface. A third-party host can implement it with public declarations
-  alone. Keep storage access scoped to the solve and let the caller own
-  isolation. Never retain a host reference or child iterator in a cache.
+Expose a synchronous generic host interface in `AufbauCore` for borrowing
+children in order, reading style, measuring leaves and accessing cached
+and final results by host identity. Express proposals, metrics, offsets
+and extents in logical units. Scope storage access to the solve. Never
+retain a host reference or child iterator in a cache. The host controls
+isolation, text shaping, geometry conversion and display policy.
 
-Use one implementation of flex, grid, invalidation and changed-result
-tracking for both. Supply typed changes for style, intrinsic metrics and
-membership. Invalidate both parent paths on a move. After a successful
+Implement the owned tree in `Aufbau` using that same public interface.
+Use `@_exported import AufbauCore` so one import gives standalone clients
+the shared style and result types. Reject stale handles and cycles.
+Manage cache storage and report edits to the solver automatically.
+Expose iteration over changed results for incremental renderers.
+Both the owned tree and third-party hosts must work through public
+declarations alone.
+
+Keep all layout algorithms and reuse decisions in `AufbauCore`.
+Supply typed changes for style, intrinsic metrics and membership.
+Invalidate both parent paths on a move. After a successful
 pass, expose changed frames, insets and overflow, including changes that
 leave the outer rectangle untouched. Let hosts store an opaque cache
 value per node. Keep its representation and scratch storage internal.
@@ -161,21 +166,26 @@ Require no Nucleus-specific solver entry point.
 
 ### Independent consumption
 
-Stage a SwiftPM library product named `Aufbau` from that single Collider
-declaration. Prove it works in isolation with a minimal source export
-and a separate consumer package. The consumer imports only `Aufbau`.
-It must run without the application SDK, a platform host, native bindings
-or Collider installed in the consumer environment. Collider owns the
-staging and consumer checks. Use the same sources for the standalone
-export and the framework that NucleusUI imports.
+Have Collider stage one SwiftPM package with two selectable library
+products named `AufbauCore` and `Aufbau`. Use the same module declarations
+and sources for the minimal source export and the SDK. Version the two
+products together. Verify with separate consumer targets outside the
+package that each selection works without the application SDK, a
+platform host, native bindings or Collider in the consumer environment.
+
+- Select only `AufbauCore`. Implement a custom host and solve a measured
+  tree. Verify the compiler and linker never require `Aufbau`.
+- Select only `Aufbau`. Build and edit the owned tree, set a core style
+  and read changed frames with just `import Aufbau`.
 
 Review the [product declaration](../../../collider/internal/modules/modules.go),
 [SDK distribution](../../distribution/swift-sdk-distribution.md#decisions),
 public API and ABI descriptors, DocC, SDK skill and supported product
 list together. Give each public declaration a doc comment. In the
-generated SDK, allow selecting Aufbau alone or alongside Nucleus.
-Both products must resolve the same module. Independent publication
-and repository hosting can follow the staged consumer proof.
+generated SDK, keep both layout products selectable independently of
+`Nucleus`. Check that selecting both resolves one copy of `AufbauCore`.
+Independent publication and repository hosting can follow the staged
+consumer proof.
 
 ### Solve and reuse
 
@@ -198,12 +208,12 @@ resize. Invalidate dependents when contributions change, including siblings
 that share a flex line or grid track. Reuse clean subtrees when their inputs
 remain valid. A translated subtree can keep its local layout.
 
-**Gate.** On both native roles, have the external consumer lay out the
-same fixture using the owned tree and its own storage. Exercise the public
-interface outside the Nucleus package boundary. Include a main-actor
+**Gate.** On both native roles, have the two external consumers lay out
+the same fixture and compare their results. Include a main-actor
 host with synchronous measurement and a plain value-backed host. Check
-that neither needs an actor hop or unchecked isolation. Check the standalone
-dependency closure and [review its baseline](../../architecture/system-architecture-qualification.md#baseline-review).
+that neither needs an actor hop or unchecked isolation. Check the
+[module boundaries](native-layout-qualification.md#public-module-boundaries)
+and [review both public baselines](../../architecture/system-architecture-qualification.md#baseline-review).
 Run both storage implementations on Wasm as well. Compare every incremental
 result and changed set with a fresh solve and a diff after each edit.
 Exercise unbounded proposals, empty and deep trees, invalid sizes,
@@ -212,8 +222,9 @@ performs no child walk or measurement.
 
 ## Phase 3 — Implement flex, grid and positioning
 
-Use one typed box model for both algorithms. Resolve points, percentages,
-automatic and intrinsic sizes, min/max constraints, aspect ratio, margins,
+Implement both algorithms in `AufbauCore` over one typed box model.
+Resolve points, percentages, automatic and intrinsic sizes, minimum and
+maximum constraints, aspect ratio, margins,
 padding, borders, gaps, alignment and overflow. Support left-to-right and
 right-to-left flow. Resolve containing blocks for static, relative and
 absolute positioning. Distinguish a hidden view that reserves space from
@@ -232,32 +243,35 @@ Define termination for cyclic intrinsic and percentage dependencies using
 the sizing rules for each algorithm. Keep CSS parsing, the cascade and
 text shaping outside the engine.
 
-Give the standalone solver its own benchmark executable and measurement
-key. Share the fixture generator and verification rules with the retained
-benchmark. Keep NucleusUI and its runtime libraries out of the standalone
-task's inputs. Compare the two result sets after measurement.
+Give the `AufbauCore` fixture host and the `Aufbau` owned tree separate
+benchmark executables and measurement keys. Share the fixture generator
+and verification rules with the retained benchmark. Keep NucleusUI and
+its runtime libraries out of both tasks. Compare results after measurement.
 
 **Gate.** Run the Phase 1 cases for each supported feature, including
 mixed flex and grid, nested percentages, overflow, hidden children,
 fractional tracks and multiline baselines. Compare seeded sequences of
 insertions, removals, moves and style resets against fresh solves. Preserve
 the smallest failing case. Require finite geometry and deterministic order.
-Run the [native benchmarks](#comparative-layout-benchmarks) through the
-standalone product against Taffy, Starlight and Yoga on both hosts before
-migrating NucleusUI. Verify equivalent results through the external host.
+Run the [native benchmarks](#comparative-layout-benchmarks) through both
+public products against Taffy, Starlight and Yoga on both hosts before
+migrating NucleusUI. Require identical Swift geometry and changed sets.
 Report each comparison, isolate repeatable gaps and add regression fixtures.
 
 ## Phase 4 — Move NucleusUI and its consumers together
 
 Apply [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md).
-Declare NucleusUI's direct import of `Aufbau` on every target it serves.
+Declare NucleusUI's direct import of `AufbauCore` on every target it serves.
 Implement the public host interface inside NucleusUI. Borrow participating
 children in native order from their attachment slots. Avoid allocating a
 filtered array per container or creating a wrapper per view per pass.
 Store style, cache entries and results with the view. Translate style
 when it changes and convert results to `NucleusGeometry` at arrangement.
 Use the view's existing identity and retain shaped text with its owner.
-Verify a staged client importing both products links one copy of Aufbau.
+Verify the graph and linked artifacts for a `Nucleus` client. Its layout
+dependency ends at `AufbauCore`. The `Aufbau` module and its tree storage
+stay out of that closure. A client selecting `Nucleus` and `Aufbau`
+together must link one copy of `AufbauCore` and share its type identities.
 
 A typed style on any view selects flex or grid and describes how that view
 participates in its parent. Keep manual placement as the default for
@@ -358,12 +372,14 @@ bounded memory through repeated resize and no retained root resources
 after teardown. Investigate reproducible regressions before acceptance.
 
 **Gate.** Repeat the [build comparison](../../collider/collider-build-qualification.md#invalidation-matrix)
-with target graphs, plans, resolved keys and run records. An engine
-interface edit reaches standalone and NucleusUI consumers and their tests.
-A NucleusUI-only edit preserves the standalone library, its client and
-its solver benchmark. A reference-only edit
-reruns comparisons and leaves shipping products reusable. An adapter edit
+with target graphs, plans, resolved keys and run records. An `AufbauCore`
+interface edit reaches both public clients, NucleusUI and their tests.
+An owned-tree edit reaches `Aufbau` clients and the separate-tree control
+while preserving the core benchmark and direct NucleusUI integration.
+A NucleusUI-only edit preserves both standalone clients and benchmarks.
+A reference-only edit reruns comparisons and leaves shipping products
+reusable. An adapter edit
 leaves Swift-only clients reusable. Verify a warm repeat and inspect the
-staged packages for a single engine. Carry the fixtures into upstream
+staged packages for a single solver. Carry the fixtures into upstream
 upgrade and external embedding checks. Move lasting rules to the UI
 contract and repeatable evidence to qualification when closing the plan.

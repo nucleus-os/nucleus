@@ -94,14 +94,14 @@ hierarchy exists.
   (Phase 5 of the
   [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** [Aufbau](../ui/native-layout-plan.md)
-  solves layout through its public host interface. NucleusUI supplies
+- **NucleusUI owns the view hierarchy.** NucleusUI imports
+  [`AufbauCore`](../ui/native-layout-plan.md#public-library) and supplies
   native child order, control measurements, baselines and per-view caches.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
   to those same views. Compare shared behavior with NitroUI's default
-  Starlight provider in a separate validation executable. Ship only the
-  Aufbau implementation.
+  Starlight provider in a separate validation executable. Keep the
+  standalone `Aufbau` tree out of the NitroUI runtime.
 - **Input waits for the main actor.** AppKit delivers events only on the main
   thread, so on every host input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
@@ -116,8 +116,9 @@ hierarchy exists.
 
 Open with [upstream compatibility Phase 1](nitro-ui-upstream-compatibility-plan.md).
 Complete [native layout](../ui/native-layout-plan.md) Phases 1 through 4
-in order. Establish reference behavior, implement the portable solver
-and move NucleusUI, the shell and the SDK consumers to styled views.
+in order. Establish reference behavior, qualify `AufbauCore` and
+`Aufbau` as independent products of one package, then move NucleusUI,
+the shell and the SDK consumers to styled views.
 Run [native integration Phase 1](nitro-ui-native-integration-plan.md)
 as part of that migration.
 

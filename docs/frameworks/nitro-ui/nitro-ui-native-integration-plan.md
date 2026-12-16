@@ -21,10 +21,12 @@ moved and destroyed entirely from Swift.
 
 ## Phase 1 — Establish native ownership
 
-In [native layout Phase 4](../ui/native-layout-plan.md), use Aufbau's
-public host interface to borrow the view's participating children and
-access its layout state. Keep the owned tree for standalone clients. One
-main-actor operation validates the parent, index, cycle freedom and root
+In [native layout Phase 4](../ui/native-layout-plan.md), NucleusUI imports
+`AufbauCore` directly and implements its public host interface over
+participating children and per-view layout state. Keep the `Aufbau`
+owned tree out of the NitroUI adapter and NucleusUI.
+
+One main-actor operation validates the parent, index, cycle freedom and root
 ownership before changing native order. Reordering preserves identity.
 Reparent by transferring membership once and invalidating both parents.
 Detach ends membership and callbacks for that attachment. Keep the view

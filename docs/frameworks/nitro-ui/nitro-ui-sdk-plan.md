@@ -109,8 +109,9 @@ application type's shows a NitroUI application launched from `@main`.
 Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
 SDK alone, launches a NitroUI application from a bytecode resource, and hosts
 a second NitroUI root inside a NucleusUI scene composed in Swift.
-Verify both roots use the same [Aufbau](../ui/native-layout-plan.md)
-module through NucleusUI's retained views.
+Verify both roots use the same [`AufbauCore` solver](../ui/native-layout-plan.md#public-library)
+through NucleusUI's retained views. Check the [linked layout modules](../ui/native-layout-qualification.md#public-module-boundaries)
+and confirm that selecting `NucleusNitroUI` alone leaves out `Aufbau`.
 Exclude the reference provider from the Nucleus link and SDK payload.
 
 ## Phase 2 — Bundle in the consumer's build

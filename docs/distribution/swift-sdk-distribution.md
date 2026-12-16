@@ -67,6 +67,10 @@ qualification proceed on their existing gates.
   only the publication step changes.
 - **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`
   and `NucleusGPU`. Linux adds `NucleusDesktop` and `NucleusSessionProtocol`.
+  The [Aufbau plan](../frameworks/ui/native-layout-plan.md#independent-consumption)
+  adds `AufbauCore` and `Aufbau` as selectable products of one versioned
+  package on both platforms. Verify the [layout dependency boundaries](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
+  when NucleusUI adopts `AufbauCore`.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
   Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
@@ -243,11 +247,12 @@ served from the SDK repository's GitHub Pages at
 `https://nucleus-os.github.io/nucleus-sdk/<version>/documentation/`, with the
 site root redirecting to the newest version.
 
-- **The documented surface is what the products re-export.** The products are
-  facades, so their own symbol graphs repeat other modules' symbols without
-  their doc comments. The site documents each module reachable from a product
-  through `@_exported` imports, under its own name, and the products
-  themselves contribute only the landing page.
+- **Document each public declaration in its defining module.** A facade's
+  symbol graph repeats re-exported symbols without their doc comments.
+  Use its landing page and document modules reached through `@_exported`
+  imports under their own names. When the layout products land, include
+  the owned tree declarations from `Aufbau` and the solver declarations
+  from `AufbauCore` once each.
 - **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
   as a dependency, so `sdk.docs` builds a host package that
   depends on the supported macOS products from the local snapshot, with the compiler
