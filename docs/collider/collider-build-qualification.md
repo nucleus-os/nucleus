@@ -2251,7 +2251,9 @@ stage and how the attempt stands:
 | --- | --- | --- |
 | complete | closed, no gap | Every hosted task had a product, nothing was suspended and no job was unsuccessful. |
 | partial | closed, with gaps | A task had no product, the policy left work out, or a job was unsuccessful. The inventory names each. |
-| interrupted | opened only | The attempt was cancelled or lost before it closed. Its plan lists the keys it may have published under. |
+| running | opened only, jobs outstanding | The attempt may still publish under the keys its plan lists. |
+| interrupted | opened only, every job ended | The attempt was cancelled or lost before it closed. Its plan lists the keys it may have published under. |
+| swept | swept only | A sweep rebuilt alike every product it names. |
 | unrecorded | nothing | The store has no inventory of the attempt, which is never the same as an empty one. |
 
 `added` is what the closed inventory names that the opened one did not, so

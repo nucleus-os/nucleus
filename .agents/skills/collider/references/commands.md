@@ -115,7 +115,7 @@ Flags:
 
 ## `collider ci inventory`
 
-Read the inventories protected main recorded for one attempt of a run: the opened one its plan wrote before any job published, the closed one written once its checks had ended, and a sweep's. Each lists every hosted task with its key, the manifest and layers the store held for it and what it reads, and counts what it keeps once by digest. Print them with how the attempt stands: complete, partial, interrupted when its plan was recorded and its close was not, or unrecorded. With --since RUN/ATTEMPT, also measure what this attempt names that the other did not. The inventory names what to keep and grants no authority to reuse or release it.
+Read the inventories protected main recorded for one attempt of a run: the opened one its plan wrote before any job published, the closed one written once its checks had ended, and a sweep's. Each lists every hosted task with its key, the manifest and layers the store held for it and what it reads, and counts what it keeps once by digest. Print them with how the attempt stands: complete, partial, running or interrupted when its plan was recorded and its close was not, swept, or unrecorded. With --since RUN/ATTEMPT, also measure what this attempt names that the other did not. The inventory names what to keep and grants no authority to reuse or release it.
 
 Usage: `collider ci inventory RUN ATTEMPT [flags]`
 

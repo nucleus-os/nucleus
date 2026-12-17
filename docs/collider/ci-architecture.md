@@ -369,8 +369,9 @@ product. It counts each manifest and layer once by digest. `plan` records
 the opened inventory before any job publishes. `qualify` records the closed
 one with the attempt's qualifications and unsuccessful jobs. A sweep of
 protected main whose jobs all succeeded records the swept one. An attempt
-with an opened inventory and no closed one was interrupted, and what it
-published is found under the keys its plan lists. `collider ci inventory`
+with an opened inventory and no closed one is still running or, once its
+jobs have all ended, was interrupted, and what it published is found under
+the keys its plan lists. `collider ci inventory`
 reads an attempt's inventories, says how the attempt stands and measures
 what it added. The records sit outside product identity: no key reads one,
 and a record of retained bytes grants no authority to reuse or release.

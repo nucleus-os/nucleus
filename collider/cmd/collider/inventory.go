@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
@@ -17,8 +20,8 @@ import (
 type attemptInventory struct {
 	Run     int64 `json:"run"`
 	Attempt int   `json:"attempt"`
-	// State is how the attempt stands: complete, partial, interrupted or
-	// unrecorded.
+	// State is how the attempt stands: complete, partial, running,
+	// interrupted, swept or unrecorded.
 	State  string            `json:"state"`
 	Opened *cijobs.Inventory `json:"opened,omitempty"`
 	Closed *cijobs.Inventory `json:"closed,omitempty"`
@@ -43,8 +46,9 @@ func inventoryCommand() *cobra.Command {
 			"written once its checks had ended, and a sweep's. Each lists every hosted " +
 			"task with its key, the manifest and layers the store held for it and what " +
 			"it reads, and counts what it keeps once by digest. Print them with how the " +
-			"attempt stands: complete, partial, interrupted when its plan was recorded " +
-			"and its close was not, or unrecorded. With --since RUN/ATTEMPT, also " +
+			"attempt stands: complete, partial, running or interrupted when its plan " +
+			"was recorded and its close was not, swept, or unrecorded. With " +
+			"--since RUN/ATTEMPT, also " +
 			"measure what this attempt names that the other did not. The inventory " +
 			"names what to keep and grants no authority to reuse or release it.",
 		Args: cobra.ExactArgs(2),
@@ -85,7 +89,17 @@ func inventoryCommand() *cobra.Command {
 						found.Swept = &inventory
 					}
 				}
-				found.State = cijobs.Standing(found.Opened, found.Closed)
+				// Only an attempt that opened and never closed needs asking
+				// whether its jobs have ended.
+				running := false
+				if found.Opened != nil && found.Closed == nil {
+					jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), run, attempt)
+					if err != nil {
+						return attemptInventory{}, fmt.Errorf("read the jobs of %d/%d: %w", run, attempt, err)
+					}
+					running = slices.ContainsFunc(jobs, func(job cirun.Conclusion) bool { return !ended(job.Result) })
+				}
+				found.State = cijobs.Standing(found.Opened, found.Closed, found.Swept, running)
 				if found.Opened != nil && found.Closed != nil {
 					added := found.Closed.Growth(*found.Opened)
 					found.Added = &added

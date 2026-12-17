@@ -177,24 +177,35 @@ const (
 	// AttemptPartial: it closed, and left a task without a product, out of
 	// the run, or behind an unsuccessful job.
 	AttemptPartial = "partial"
-	// AttemptInterrupted: its plan was recorded and its close never was, as
-	// a cancelled attempt leaves. What it published is found by its keys.
+	// AttemptRunning: its plan was recorded and jobs of it have yet to end.
+	// It may still publish under the keys its plan lists.
+	AttemptRunning = "running"
+	// AttemptInterrupted: its plan was recorded, every job of it has ended
+	// and its close never was, as a cancelled attempt leaves. What it
+	// published is found by its keys.
 	AttemptInterrupted = "interrupted"
+	// AttemptSwept: it was a sweep, and rebuilt alike every product it names.
+	AttemptSwept = "swept"
 	// AttemptUnrecorded: the store holds no inventory of it. A root without
 	// its inventory is unknown, which is never the same as empty.
 	AttemptUnrecorded = "unrecorded"
 )
 
-// Standing tells a finished attempt from an interrupted one and from one
-// that was never recorded, given its opened and closed inventories.
-func Standing(opened, closed *Inventory) string {
+// Standing tells a finished attempt from a running one, an interrupted one
+// and one that was never recorded, given the inventories recorded for it.
+// running says whether any job of the attempt has yet to end.
+func Standing(opened, closed, swept *Inventory, running bool) string {
 	switch {
 	case closed != nil && closed.Measure.Gaps+closed.Suspended+closed.Blocked+len(closed.Unsuccessful) == 0:
 		return AttemptComplete
 	case closed != nil:
 		return AttemptPartial
+	case opened != nil && running:
+		return AttemptRunning
 	case opened != nil:
 		return AttemptInterrupted
+	case swept != nil:
+		return AttemptSwept
 	}
 	return AttemptUnrecorded
 }

@@ -144,18 +144,25 @@ func TestAnInventoryListsEveryHostedTaskAndCountsEachObjectOnce(t *testing.T) {
 	failed.Unsuccessful = []string{"linux-x86_64-tests"}
 	paused.Suspended = 3
 	for index, recorded := range []struct {
-		opened, closed *Inventory
-		want           string
+		opened, closed, swept *Inventory
+		running               bool
+		want                  string
 	}{
-		{&opened, &closed, AttemptComplete},
-		{nil, &closed, AttemptComplete},
-		{&opened, &failed, AttemptPartial},
-		{&opened, &paused, AttemptPartial},
-		{&opened, &opened, AttemptPartial},
-		{&opened, nil, AttemptInterrupted},
-		{nil, nil, AttemptUnrecorded},
+		{&opened, &closed, nil, false, AttemptComplete},
+		{nil, &closed, nil, false, AttemptComplete},
+		{&opened, &failed, nil, false, AttemptPartial},
+		{&opened, &paused, nil, false, AttemptPartial},
+		{&opened, &opened, nil, false, AttemptPartial},
+		// The close is recorded while later jobs of the attempt still run.
+		{&opened, &closed, nil, true, AttemptComplete},
+		{&opened, nil, nil, true, AttemptRunning},
+		{&opened, nil, nil, false, AttemptInterrupted},
+		// A sweep records only what it rebuilt.
+		{nil, nil, &closed, false, AttemptSwept},
+		{nil, nil, nil, false, AttemptUnrecorded},
+		{nil, nil, nil, true, AttemptUnrecorded},
 	} {
-		if got := Standing(recorded.opened, recorded.closed); got != recorded.want {
+		if got := Standing(recorded.opened, recorded.closed, recorded.swept, recorded.running); got != recorded.want {
 			t.Errorf("attempt %d is %s, want %s", index, got, recorded.want)
 		}
 	}
