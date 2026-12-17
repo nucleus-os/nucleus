@@ -83,6 +83,60 @@ Record the Collider runs, compiler and browser versions, exercised paths
 and any missing evidence. Distinguish submission, queue completion and
 observed presentation. Record worker experiments separately.
 
+## Threaded rendering investigation
+
+These are proposed checks for [Web render concurrency](web-render-concurrency-plan.md).
+Run the [baseline](#shared-rendering-changes) first. Use the same Swift
+source, browser, GPU, scene, scale, input and build settings apart from
+the execution model. Compare on the same isolated origin, then exercise
+selection on an ordinary origin. Keep the real application as the
+[browser acceptance surface](browser-graphite-qualification.md).
+
+1. **Runtime.** Record compiler, Swift runtime, Emscripten and browser
+   versions, response headers, `crossOriginIsolated`, worker startup,
+   memory limits, imports and shared-memory declarations. Compare a C++
+   pthread control with full Swift. Confirm distinct thread-local values,
+   allocation on one thread and destruction on another, concurrent retain
+   and release, and exactly one finalizer. Stress contended locks on
+   workers and verify publication ordering. Grow memory and reacquire
+   JavaScript views. Exercise repeated startup and shutdown without
+   blocking the document event loop.
+2. **Handoff.** Pass real revisions through the proposed executor boundary.
+   Compare order, damage and resource identities with serial preparation.
+   Use the [held-reader workload](../../graphics/render-benchmarking.md#held-revision-publication)
+   to count detached pages, bytes copied and unique live storage including
+   pending reclamation. Stall each owner separately. Check saturation,
+   supersession, cancellation, late completion and owner-local destruction
+   against the ledger of outstanding uses.
+3. **Graphics.** Start with a worker WebGPU texture and blend control.
+   Repeat with Graphite on the same worker and verify the adapter, actual
+   submissions and reference pixels. Check ordered access to a shared GPU
+   texture without staging pixels through the UI. Trace browser calls for
+   synchronous main-thread proxies. Replace the canvas with work pending,
+   lose the device and reject stale callbacks after reconstruction.
+4. **Application.** Exercise focus, composition text, selection, accessibility
+   updates, activation-sensitive clipboard operations, zoom, hide, resume
+   and navigation. Compare semantic output and pixels at the same sampled
+   time. Track event order and the age of geometry used for hit testing.
+   Verify a stalled renderer does not block input dispatch.
+5. **Progress.** Start a spring and a fling before a controlled UI stall.
+   Distinguish worker callbacks, advancing animation samples, GPU submissions
+   and completions. Check interruption after recovery and discard obsolete
+   work. Compare ordinary and stalled input-to-submit latency, missed
+   callbacks, queue depth, CPU and GPU cost, crossings, allocations and peak
+   memory. Report visibility only when independently observed.
+6. **Delivery.** Test missing isolation, denied worker creation, unsupported
+   worker graphics and initialization failure after transfer. Verify the
+   selected build, canvas ownership, cleanup and single application launch.
+   Measure raw and compressed downloads by component, worker startup,
+   first submission and steady-state memory including stacks and caches.
+
+For each gate retain the Collider run identifiers, conditions, control and
+candidate results, failure reproducer and decision. Define comparison
+budgets before collecting paired runs. Keep elapsed-time comparisons in
+benchmark evidence and exact semantic checks in correctness tests. Mark
+unavailable observations explicitly and name the change needed to retry.
+
 ## Portable frame preparation
 
 Run `collider test wasm-frame.linux-x86_64` and export the

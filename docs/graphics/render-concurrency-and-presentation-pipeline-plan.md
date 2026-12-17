@@ -148,7 +148,10 @@ presentation evidence.
 
 ### Web applicability by render concurrency phase
 
-These numbers follow this plan. Keep the
+These numbers follow this plan and describe the required baseline.
+The [threaded Web topologies](../platforms/web/web-render-concurrency-plan.md#candidate-topologies)
+investigate moving the render owner to a worker with shared Wasm memory.
+Keep the
 [single-threaded Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes)
 as a gate at each transition that changes shared rendering.
 
@@ -299,6 +302,13 @@ existing renderer still consumes the snapshot synchronously on the main actor
 until Phase 3, which isolates the semantic change from the executor move.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
+
+Before freezing executor contracts, apply the
+[Web feasibility review](../platforms/web/web-render-concurrency-plan.md#decision-order).
+Check whether the same immutable handoff, cancellation and retirement
+rules work across Wasm threads. Record constraints even if a toolchain
+blocker precludes the handoff. Keep browser deployment and worker selection
+in host assembly. The review can close with a documented blocker.
 
 Before moving ownership, complete [Swift Vulkan](swift-vulkan-bindings-plan.md)
 Phases 3 and 4 in order. Verify dispatch, scoped borrows and handle

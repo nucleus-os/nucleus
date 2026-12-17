@@ -47,6 +47,13 @@ of pure compilation. Use the existing transaction lowering and semantic
 values. The compiled scene is derived state that can be rebuilt from a
 revision. It has no independent authority to mutate a view or layer.
 
+Keep the revision independent of its transport. For the
+[shared-memory handoff](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions),
+verify a reader can retain the same immutable pages without serializing
+the scene. Keep the compiler's mutable indices local to the renderer.
+Swift Sendable checking alone cannot establish safe cross-thread access
+in a Wasm runtime or transfer ownership between independent memories.
+
 Store transforms and scroll spaces, clips, and effect groups independently.
 Refer to shared properties from local geometry. Retain child order in
 chunked drawing ranges. Index bounds in the owning coordinate space so

@@ -1083,10 +1083,14 @@ and `os_unfair_lock` on Apple platforms, both of which the sanitizer
 intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
 `Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
 
-Browser Wasm uses a single owner. Collider checks for unshared
+The browser Wasm baseline uses a single owner. Collider checks for unshared
 wasm32 memory before execution. The lock rejects recursive access before
 projecting the value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
+This guard cannot synchronize concurrent workers. The
+[threaded browser investigation](../platforms/web/web-render-concurrency-plan.md#phase-1--establish-the-threaded-toolchain)
+must establish mutual exclusion and publication ordering before sharing
+Swift state across workers.
 
 `NucleusLogging.install` selects a synchronous receiver for bounded
 UTF-8 lines. The registry snapshots the receiver before delivery and

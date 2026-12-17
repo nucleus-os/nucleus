@@ -160,6 +160,12 @@ JavaScript. Add workers only for measured work, with explicit isolation,
 transfer, cancellation and fallback to the qualified single-thread path.
 Qualify shared memory separately under its deployment requirements.
 
+Keep single-threaded full Swift as the required SDK baseline. Investigate
+[shared-memory render workers](web-render-concurrency-plan.md) as the preferred
+optimization for cross-origin-isolated deployments. Preserve the same
+application source, rendering semantics and browser services in both modes.
+Web Phase 6 proceeds independently of the threaded investigation.
+
 ### Swift and JavaScript
 
 Use [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
