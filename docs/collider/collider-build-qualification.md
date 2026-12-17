@@ -301,7 +301,16 @@ second reproduced the 16 Linux inputs that had no record, the Skia prebuilt
 first among them, and `package-linux` recorded `sdk.package.linux` as
 `sha256:cfe6879e8c599ed406d02d1d26151c613156e3faf81049c2cd7c957b65fd106f`
 for package `sha256:78488a45bd9ecc40112a6500d2955283cf4538c693b46ee5954cf1e81f467300`.
-The Linux package's turn with the macOS role absent remains.
+
+[Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
+at `1b3f264b` qualified the Linux package with the macOS role suspended.
+The plan selected 1,349 of 1,652 tasks and held `sdk.package.macos` and
+`sdk.release`. The Linux role rebuilt the 92 tasks a documented session
+channel changed and repeated the 4 inputs that were due, and
+`package-linux` recorded
+`sha256:d1a13d385571435057dff22e4dd3ecd3663cbbcd0e3752785e1651fea37f7dff`:
+three gates, 88 reproduced inputs and 1,214 other checks. No macOS job ran,
+and `qualify` named the suspension for the two releases it held.
 
 #### Platform publication
 
@@ -383,9 +392,27 @@ The macOS chain qualified the same package bytes a third time, as
 after Skia was rebuilt under a new key and the package's recipe changed,
 and again started no publisher. The first attempt showed the failed-job row
 from the other side: with `linux-x86_64-tests` failed, the macOS chain
-finished and the Linux chain published nothing. The rows that hold a
-suspended target and reject a shared gate remain to be read from hosted
-runs.
+finished and the Linux chain published nothing.
+
+[Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
+at `1b3f264b` published an updated Linux package with the macOS role
+suspended. `publish-linux` pushed `platform/linux-x86_64/e9f94907…` at SDK
+commit `9bfce0f38f1f49a4ccc36955df770861966676d9`, a child of the SDK's
+`main` at `0.29.0`, which stayed where it was and started no sample run.
+`consumer-linux` recorded publication
+`sha256:1b8a167e4d1cbaeeb188a03751596718470baf1606e99931afa42d2b5c7fb7b9`
+and consumption
+`sha256:ecd87694301c3c38bbf30a671270d6e9ed7635d8d1f31001cabc89e422401d07`.
+`package-macos`, `publish-macos` and `consumer-macos` were skipped, and
+`collider ci publication` at that revision reported `sdk.package.macos` and
+`sdk.release` unqualified. Both Linux tags and the macOS tag stand beside
+the versions.
+
+No protected run has failed `plan`, `hygiene` or the Linux Collider check
+since the chains landed, and none has failed a Mac job while Linux
+published. Each package job's conditions and its qualification's three
+gates hold the first row, and the mirrored runs above hold the second. Read
+both from the first run in which one occurs.
 
 #### Unified promotion
 
@@ -455,8 +482,16 @@ which names `platform/linux-x86_64/78488a45…` and
 for `0.29.0` passed. `collider ci publication sdk.release` at the revision
 then printed nothing missing, and `collider ci versions` listed 29
 versions: `0.29.0` with its promotion and the 28 before it without one.
-The rows that hold a version through a suspension, promote once on
-recovery and repeat a finished run remain to be read from hosted runs.
+
+[Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
+at `1b3f264b` held that version through a macOS role suspension while the
+Linux package advanced. The plan held `sdk.release`, so `sdk-bundle`,
+`sdk-candidate`, `publish-sdk`, `sdk-publication` and `sdk-consumer` were
+skipped. `collider ci versions` still listed 29 versions, and the SDK's
+`main` stayed at `0.29.0` beside the new Linux tag. On the Linux
+workstation a fresh client declaring `from: "0.1.0"` resolved `0.29.0`,
+the new Linux pin and the one before it each resolved, built and ran, and
+the macOS pin failed naming its platform.
 
 #### First binary release
 
@@ -2234,9 +2269,9 @@ signed the first protected reproductions: under a `linux-x86_64`
 suspension every product job passed, and `reproduce-macos-arm64` repeated
 85 products alike and recorded each. The plan at that revision then named
 none of them. With the entry removed it named 88 Linux products and four
-macOS ones that only `sdk.release` reads, and none of the 85. The
-unsuspended sweep's paired fetch of `sdk.release` stays open until the
-release has a product.
+macOS ones that only `sdk.release` reads, and none of the 85. Once the
+release had a product, an unsuspended sweep
+[fetched it on both roles](#fresh-release-fetch).
 
 ## Revision isolation
 
@@ -2461,6 +2496,22 @@ and damaged download in fixtures. Each must fail without a local rebuild.
 Keep these checks distinct from fresh compilation and published consumer
 tests.
 
+The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
+of `f9013694`, with nothing suspended and nothing held, fetched every
+release on fresh runners. Each resolved the planned key, verified the
+manifest, downloaded the output its record names and executed nothing.
+
+| Role | Release | Key | Manifest | Output | Transfer |
+| --- | --- | --- | --- | --- | --- |
+| `linux-x86_64` | `sdk.package.linux` | `baa0588df797…` | `sha256:bbddd3acdb23…` | `sha256:78488a45bd9e…` | 91,050,496 bytes in 1.1 s, 88 hits |
+| `macos-arm64` | `sdk.package.macos` | `820fb3a693e0…` | `sha256:e9914ef70e24…` | `sha256:87f267b0a2db…` | 22,365,184 bytes in 0.5 s, 85 hits |
+| `linux-x86_64` | `sdk.release` | `82004e67a604…` | `sha256:a2652d58739c…` | `sha256:0ff5b30f845e…` | 115,231,744 bytes in 1.6 s, 177 hits |
+| `macos-arm64` | `sdk.release` | `82004e67a604…` | `sha256:a2652d58739c…` | `sha256:0ff5b30f845e…` | 115,231,744 bytes in 1.6 s, 177 hits |
+
+Both roles derived one key for `sdk.release` and received one manifest and
+one file. The outputs are the packages and the release that
+[`0.29.0`](#unified-promotion) and its platform tags publish.
+
 ### Product store inventory
 
 Use the [product store retention rules](collider-architecture.md#product-store).
@@ -2533,6 +2584,14 @@ what one revision's hosted tasks hold before
 keys. A rerun plans nothing again, so the attempt has a closed inventory
 and no opened one.
 
+[Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
+at `1b3f264b`, under a macOS role suspension, opened with 93 tasks lacking
+a product and closed with one: `sdk.release`, which the plan held. It added
+92 manifests, 136 layers and 871,883,348 bytes, and its closed inventory
+`sha256:a34b7dd7e7dc9b273ea37ca4860b7d8fe23dc30810ec45991405910f6bb25115`
+names the suspension, the 303 suspended tasks and the one qualification.
+It read `partial`.
+
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
 publisher and a missing record. Neither may permit deletion. Protect
@@ -2563,10 +2622,6 @@ space justifies [collection](product-store-collection-plan.md).
   the declared keys. Compare with the [hosted role](ci-architecture.md#build-roles)
   before the migration. Repeat on the pinned environment in Phase 5 of
   [hermetic Linux builds](hermetic-linux-builds-plan.md).
-- **[Fresh release fetch](#fresh-release-fetch).** The protected Linux
-  bundle job already downloads `sdk.release`. Record the paired sweep and
-  each platform package's fetch on its own role under the
-  [SDK plan](platform-availability-and-sdk-publication-plan.md).
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep now records its inventory. A partial, a
   running, an interrupted and a complete attempt are read. Read a swept

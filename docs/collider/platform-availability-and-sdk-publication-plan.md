@@ -1,12 +1,11 @@
 # Hosted platform availability and independent SDK publication
 
-Status: active. Phase 1 is complete. Phase 2 has passed its hosted matrix
-and keeps one record open. Phase 3 has landed, qualified each package and
-read a complete inventory, and keeps two records open. Phase 4 has landed
-and published both platform packages, and keeps two gate rows open. Phase 5
-has landed and promoted `0.29.0` from both published packages. Its gate's
-suspension, recovery and retry remain, in the
-[developer workflow sequence](../README.md#developer-workflows).
+Status: active. Phases 1 to 3 are complete. Phase 4 has landed and
+published both platform packages, alone and under a suspension, and keeps
+two gate rows that no protected run has yet shown. Phase 5 has landed,
+promoted `0.29.0` from both published packages and held it through a macOS
+suspension while the Linux package advanced. Its gate's recovery and retry
+remain, in the [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
 
@@ -47,7 +46,7 @@ cycle behind a suspension. The race suite passed on both roles.
 
 ## Phase 2 — Schedule the available checks and recover coverage
 
-Landed, with one record open. [Hosted availability](ci-architecture.md#hosted-availability)
+Complete. [Hosted availability](ci-architecture.md#hosted-availability)
 owns the rules: every job follows the plan's selection, the plan holds the
 combined SDK, the protected store records each reproduction, the sweep
 fetches the release on each available role, the probe looks at a suspended
@@ -62,8 +61,9 @@ misses. The probe and the sweep ran under a suspension. No suspension of
 the catalog blocks a task, so the `collider/internal/cijobs` tests hold
 that row. The first signed reproductions are recorded: 85 macOS products
 in the run that qualified the macOS package, which the next plan no longer
-named. The paired fetch of `sdk.release` on both roles stays open until
-the release has a product, which needs main's Linux tests to pass.
+named. Once the release had a product, an unsuspended sweep
+[fetched it on both roles](collider-build-qualification.md#fresh-release-fetch):
+one key, one manifest and one file, with nothing executed.
 
 Use the same plan for protected pushes, pull requests and scheduled sweeps.
 Drive the Collider race and setup checks, product jobs, sanitizers, reproduction
@@ -115,7 +115,7 @@ after both shared and Linux-only edits during the pause.
 
 ## Phase 3 — Qualify each SDK independently
 
-Landed, with records open. [Release qualification](ci-architecture.md#release-qualification)
+Complete. [Release qualification](ci-architecture.md#release-qualification)
 owns the rules: `sdk.package.linux` and `sdk.package.macos` beside
 `sdk.release`, each with a closed list of gates, checks and inputs, the
 `qualify` job and its signed qualification by release and revision, the
@@ -130,9 +130,11 @@ other two releases held. The [inventory](collider-build-qualification.md#product
 record holds a partial, a running, an interrupted and a complete attempt
 and an unrecorded one. The `collider/internal/product` and `collider/internal/cijobs`
 tests hold the rejections. The Linux package qualified once its Skia
-prebuilt [reproduced](collider-build-qualification.md#linux-compiler-reproduction).
-Two records stay open: the Linux package qualifying with the macOS role
-absent, and each package's fetch on its own role.
+prebuilt [reproduced](collider-build-qualification.md#linux-compiler-reproduction),
+and the sweep [fetched each package on its own role](collider-build-qualification.md#fresh-release-fetch).
+With the macOS role suspended the Linux package qualified alone: three
+gates, 88 reproduced inputs, 1,214 other checks, and the other two releases
+held.
 
 Declare Linux and macOS deliverables alongside the unified release in
 `catalog.Releases`. Give each a closed list of shared gates, target checks
@@ -183,8 +185,12 @@ fresh application, the unsupported target was diagnosed, version resolution
 kept `0.28.0`, and later revisions reused the publication by its record.
 The Linux package published once its Skia prebuilt
 [reproduced](collider-build-qualification.md#linux-compiler-reproduction),
-and its pin resolved, built and ran. The rows that hold a suspended target
-and reject a shared gate remain.
+and its pin resolved, built and ran. With the macOS role suspended an
+updated Linux package published alone, and the earlier pin, the new one and
+the version each still resolved. No protected run has failed a shared gate
+or a Mac job beside a publishing Linux chain: the job conditions, the
+qualification's gates and the mirrored runs hold those two rows until one
+does.
 
 Give each target its own verification, reproduction and publication jobs.
 A healthy target can finish while an unrelated job is running, suspended
@@ -231,8 +237,10 @@ published packages, with its candidate and public consumers on both roles
 and its promotion recorded, and the
 [inventory](collider-build-qualification.md#product-store-inventory) record
 holds the storage baseline of that complete attempt. The earlier 28
-versions have no promotion and `collider ci versions` shows each. The
-gate's suspension, recovery and retry remain.
+versions have no promotion and `collider ci versions` shows each. Under a
+macOS role suspension the Linux package advanced to a new platform tag
+while `sdk.release` was held and `0.29.0` stayed the newest version. The
+gate's recovery and retry remain.
 
 Declare Linux x86_64 and macOS arm64 as the required native set independently
 of CI availability. Require both published packages and their consumer
