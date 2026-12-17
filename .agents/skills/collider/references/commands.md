@@ -12,6 +12,7 @@ Subcommands:
 - `build`: Fetch, reuse, or build the tasks whose names match
 - `cache`: Inspect and reclaim the account cache
 - `ci`: Product and SDK plumbing for hosted CI
+- `environment`: Maintain the Linux build environment's pins
 - `explain`: Show which inputs changed a task's key, down to the first change on each path
 - `generate`: Write generated sources into the checkout
 - `graph`: Show direct dependencies, affected roots and shortest paths for a target
@@ -239,6 +240,20 @@ Usage: `collider ci versions [flags]`
 Flags:
 
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider environment`
+
+Maintain the Linux build environment's pins
+
+Subcommands:
+
+- `pin`: Resolve the declared Linux environment against its archive and write its lock
+
+## `collider environment pin`
+
+Read collider/toolchain/linux-environment.json, fetch the signed index of each suite of the dated archive it names, and accept each only under a signature of collider/toolchain/ubuntu-archive-keyring.asc. Resolve every declared tree's packages and their dependencies from the package lists those indices record, and write each package's version, path and SHA-256 to collider/toolchain/linux-environment.lock.json. A build reads the archive through the lock alone, so review the lock's changes as a dependency update.
+
+Usage: `collider environment pin`
 
 ## `collider explain`
 

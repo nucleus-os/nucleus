@@ -1,0 +1,87 @@
+{
+  "archive": "https://snapshot.ubuntu.com/ubuntu/20261215T000000Z",
+  "suites": ["resolute", "resolute-updates", "resolute-security"],
+  "components": ["main", "universe"],
+  "architecture": "amd64",
+  "trees": {
+    "runtime": {
+      "packages": [
+        "bash",
+        "coreutils",
+        "coreutils-from-gnu",
+        "dash",
+        "diffutils",
+        "findutils",
+        "grep",
+        "gzip",
+        "libc6",
+        "libstdc++6",
+        "mawk",
+        "patch",
+        "sed",
+        "tar",
+        "xz-utils"
+      ],
+      "links": {
+        "usr/bin/awk": "mawk"
+      },
+      "files": {
+        "etc/group": "root:x:0:\nbuild:x:1000:\n",
+        "etc/hosts": "127.0.0.1 localhost\n",
+        "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
+        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nbuild:x:1000:1000:build:/home/build:/bin/sh\n"
+      }
+    },
+    "native": {
+      "over": ["runtime"],
+      "packages": [
+        "libaudit-dev",
+        "libc6-dev",
+        "libdisplay-info-dev",
+        "libdrm-dev",
+        "libexpat1-dev",
+        "libffi-dev",
+        "libfontconfig-dev",
+        "libfreetype-dev",
+        "libgbm-dev",
+        "libinput-dev",
+        "liblcms2-dev",
+        "libpam0g-dev",
+        "libseat-dev",
+        "libstdc++-15-dev",
+        "libsystemd-dev",
+        "libudev-dev",
+        "libvulkan-dev",
+        "libwayland-dev",
+        "libxcb-composite0-dev",
+        "libxcb-ewmh-dev",
+        "libxcb-icccm4-dev",
+        "libxcb-res0-dev",
+        "libxcb-xfixes0-dev",
+        "libxcb1-dev",
+        "libxkbcommon-dev",
+        "zlib1g-dev"
+      ]
+    },
+    "llvm": {
+      "over": ["runtime"],
+      "packages": ["clang-21", "lld-21", "llvm-21"]
+    },
+    "tools": {
+      "over": ["runtime"],
+      "packages": ["cmake", "git", "meson", "ninja-build", "pkgconf"]
+    },
+    "test": {
+      "over": ["runtime"],
+      "packages": [
+        "at-spi2-core",
+        "dbus-daemon",
+        "libegl-mesa0",
+        "libegl1",
+        "mesa-vulkan-drivers",
+        "vulkan-validationlayers",
+        "xwayland"
+      ]
+    }
+  }
+}
