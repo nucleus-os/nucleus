@@ -20,7 +20,11 @@ struct DesktopObservationTests {
         while fixture.presentFrame() {}
         let observation = fixture.desktop.observation
         observation.subscription = ControlWatch(framesPerSecond: 1)
-        #expect(observation.takeEvents().map(\.kind) == [.outputAdded])
+        // A new watcher learns of the output, and of the path its settled
+        // frames are displayed by.
+        let initial = observation.takeEvents()
+        #expect(initial.map(\.kind) == [.outputAdded, .outputPathChanged])
+        #expect(initial.last?.output?.rawValue == 1)
 
         let client = try ShmClient(fixture: fixture, title: "observed")
         var configured = false
