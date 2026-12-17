@@ -377,11 +377,15 @@ consumer before verifying published packages.
    [View storage on Linux](frameworks/ui/native-layout-qualification.md#view-storage-on-linux) (8A).
    [Hierarchy changes on Linux](frameworks/ui/native-layout-qualification.md#hierarchy-changes-on-linux) (8B).
    [Root retirement on Linux](frameworks/ui/native-layout-qualification.md#root-retirement-on-linux) (8C).
-   Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 10 [reduced frame delivery cost](frameworks/ui/native-layout-qualification.md#display-damage-on-linux).
-   Phase 11 [Linux results](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux)
-   leave [integrated qualification](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
-   open against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
+   Use the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux)
+   to [attribute execution costs](frameworks/ui/aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+   in Phase 12. Compile container strategies and reuse constraint solutions
+   in Phases 13–14. Repair hierarchy edits, wrap lines and grid tracks in
+   Phases 15–16. Publish geometry in transactions in Phase 17, reduce
+   first-use costs in Phase 18 and specialize measured kernels in Phase 19.
+   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)
+   against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the

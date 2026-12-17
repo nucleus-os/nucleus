@@ -314,10 +314,13 @@ preserves measurement inputs. [View storage on Linux](native-layout-qualificatio
 [Hierarchy changes on Linux](native-layout-qualification.md#hierarchy-changes-on-linux) records Phase 8B.
 [Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux) records Phase 8C.
 [Display damage](native-layout-qualification.md#display-damage-on-linux) reduced
-frame delivery cost. [Qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine) remains open.
+frame delivery cost. [Phase 11](native-layout-qualification.md#integrated-qualification-on-linux)
+established the Linux baseline. Start with
+[execution costs](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the
-[redesign order](../../README.md#nitroui-sdk) through integrated qualification.
+[redesign order](../../README.md#nitroui-sdk).
 Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)

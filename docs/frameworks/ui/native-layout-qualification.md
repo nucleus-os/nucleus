@@ -188,6 +188,51 @@ attachment's delivery at the same geometry.
   retained store and scratch capacities, peak memory and teardown.
   Verify diagnostic and uninstrumented builds agree on results.
 
+### Execution cost checks
+
+For [Phases 12 through 20](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+preserve the [Phase 11 observations](#integrated-qualification-on-linux).
+Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
+and paired decision rule. Record any changed build policy or adapter
+and repeat its baseline before attributing a difference to Aufbau.
+
+| Linux measure | Phase 11 repeated passes | Intermediate target | Final target |
+| --- | ---: | ---: | ---: |
+| Same views, common | 10/36 | 30/36 | 36/36 |
+| Solver only, common | 3/33 | 24/33 | 33/33 |
+| Live against retained frames, common | 2/36 | 18/36 | 36/36 |
+| Live against retained frames, grid | 1/6 | 4/6 | 6/6 |
+| Original live budgets | 28/38 | 38/38 | 38/38 |
+
+Count an operation in the repeated score only if it passes in both
+independent runs. Report each run's wins, losses and unresolved rows.
+For a budget, require both percentiles in each run. Intermediate targets
+track progress. Solver and same-view targets diagnose where time goes.
+Resume macOS confirmation once the [original live scorecard](#linux-scorecard)
+leads on all 36 common and six grid operations on Linux. Keep unsupported
+grid providers explicit. Closing the cost gate also requires all 38
+original live budgets on each host.
+
+1. Extend the [diagnostic replay](#replay-and-attribution) with strategy
+   selection and rebuild counts, retained bytes, buffer growth, elements
+   copied, active constraints, repaired ranges and frames committed.
+   Compare an unchanged root, a single edit, a batch and a full rebuild.
+   Capture the first edit in a fresh process before warming the path.
+2. Compare optimized and fresh results after each edit, including
+   measurement offers, overflow, baselines, callback order and the next
+   pass after a reentrant edit. Exercise strategy changes in both
+   directions and cases that force general distribution.
+3. For each phase report the affected absolute times and work counts
+   beside the live and solver scorecards. Repeat substitution when
+   changing the shared driver, hierarchy or delivery and at final
+   qualification. Keep adapter scans and synchronization visible.
+4. Sum mount and first edit within each launch before computing
+   percentiles. For sustained resize, divide extra mount time by
+   positive per-resize savings and round up. Report no payback if
+   savings are absent and no added preparation if mount is cheaper.
+   Mark estimates unresolved when noise obscures either difference.
+   Check the total against the recorded drag and inbox traces.
+
 ### Solver comparison inside NucleusUI
 
 Use the [live driver](../../../integration-tests/layout/Benchmarks/ViewBenchmarkSupport/ViewRun.swift)

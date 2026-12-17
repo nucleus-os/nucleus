@@ -1,7 +1,9 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phases 8 through 10 have Linux results. Phase 11 is active.
+Phases 8 through 10 have Linux results. Phase 11 established the
+[Linux baseline](native-layout-qualification.md#integrated-qualification-on-linux).
+Phase 12 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -428,7 +430,160 @@ led on two common operations and one grid operation against retained
 frames. They met 28 budgets twice. The solver led on three common
 operations and the same-view comparison on ten. Keep the gate open.
 Address first-edit latency, full-row updates and hierarchy insertions
-before repeating qualification.
+before repeating qualification. Preserve the measured controls, including
+the faster single-pass substitution adapter, for the next round.
+
+## Phase 12 — Attribute execution costs
+
+Start with the [Phase 11 scorecards](native-layout-qualification.md#integrated-qualification-on-linux)
+and follow the [comparison procedure](native-layout-qualification.md#execution-cost-checks).
+Explain why the first cold edit costs about 16 µs against 6 µs warm
+and why bar insertion spends about 17 µs in layout for one delivery.
+Separate first-use allocation, buffer copying, rule selection, arithmetic,
+publication and scheduling. Compare one feed row with all rows and a
+four-child line with 256 children. Measure the clock and unchanged
+viewport assignment separately for clean calls.
+
+Classify containers by actual style and dependency patterns in the
+diagnostic replay. Prototype a fixed line and a flexible line over the
+same recorded inputs. Include preparing their records, invalidating
+them and publishing results. Keep prototypes in validation code.
+
+**Gate.** Account for time and work by stage on each affected trace.
+Record unexplained costs explicitly. Select the first production
+strategy using measured coverage, avoided work and preparation cost.
+Keep instrumentation outside ranked samples.
+
+## Phase 13 — Compile container strategies over dense storage
+
+Extend the root store and compiled rules from Phases 3 and 4. A
+container program consists of a strategy, its input dependencies and
+the numerical data it needs. Select it when rules or membership change.
+Recheck proposal-dependent conditions at execution. Dispatch once per
+container. Keep identity, lifetime and callbacks on the existing views.
+
+Start with fixed extents and prefix positions, then equal flexible
+shares where constraints permit direct distribution. Retain the general
+algorithm for interacting constraints. Share arithmetic and publication
+across strategies. Choose by semantics, independent of fixture identity.
+
+Measure compact records against contiguous columns for extents, origins,
+factors, limits and dirty ranges. Compare Swift 6.4 owned buffers and
+borrowed spans with existing scratch. Keep data that is always consumed
+together adjacent. Bound retained capacity after shrink and reparenting.
+
+**Gate.** Show repeatable savings through delivery on the chosen lines.
+Target zero solver allocations on warmed unchanged-capacity passes.
+Report cold mount, retained bytes, small-tree cost and teardown. Test
+strategy changes after style edits, direction changes and mixed manual
+and arranged children. Remove redundant representations.
+
+## Phase 14 — Reuse constraint solutions across resizes
+
+For independent flexible shares and percentages, retain the terms that
+depend on available space and the interval where the same constraints
+remain active. Evaluate those terms directly while the proof holds.
+Recompute affected bounds when a limit activates or releases. Track
+unfrozen items for cascading clamps. Measure worst-case work as item
+count grows.
+
+Preserve evaluation order and precision. Reject algebraic rewrites that
+change rounding, saturation, measurement offers or line breaks. Fall
+back to general distribution for indefinite inputs, uncertain boundaries
+or changed intrinsic dependencies. A size query cannot alter committed
+geometry or consume a pending edit.
+
+**Gate.** Sweep both directions through each bound, including adjacent
+representable values, alternating widths and text changes. Match fresh
+layout exactly. Report limits, percentages, freeze cascades and the
+number of resizes needed to recover compilation cost.
+
+## Phase 15 — Repair container state after hierarchy edits
+
+Carry append, insert, detach, move and replacement through membership
+invalidation with their affected indices and attachment identities.
+Update the container program in native order. Preserve independent
+measurements and repair prefix positions from the first changed slot.
+Stop when the remaining order, inputs and offsets match. Redistribute
+all dependent shares when free space changes. Merge edits before a
+flush without losing removals or cross-root transfers.
+
+**Gate.** An independent append leaves prior placements untouched.
+Compare insert, detach, reorder and both recycling directions including
+mutation and delivery. Test repeated moves, pending edits, detached
+survivors and reentrant callbacks. Reject stale attachment identities.
+
+## Phase 16 — Repair wrapping lines and grid tracks
+
+Apply the edit ranges to the line breaks and grid contributions retained
+in Phase 9. Keep the inputs that determine each break, occupied range,
+span and baseline. Restart at the earliest affected dependency. Reuse a
+suffix only when its incoming state and remaining membership agree.
+Record a common translation when only positions change. Rebuild the
+affected axis when an intrinsic contribution or auto-placement change
+can propagate across tracks.
+
+**Gate.** Measure local edits and full cascades separately. Cover wrap
+narrowing and widening, shaped reflow, explicit and implicit placement,
+spanning items and shared tracks. Count recomputed lines, probes and
+changed frames. Preserve shaping and bound occupancy storage. Compare
+all six grid operations against both Taffy modes.
+
+## Phase 17 — Publish geometry in transactions
+
+Extend Phase 7's ordered delivery groups to describe a translated range
+or a contiguous set of new rectangles. Use one transaction to apply
+eligible updates to views and layers and propagate shared damage.
+Split ranges wherever custom arrangement, animation policy, clipping,
+manual children or changed metadata require individual handling.
+Preserve sibling reads at each callback, deferred edits, accessibility
+and text input geometry. Keep the observable commit order unchanged.
+
+**Gate.** Run the [delivery checks](native-layout-qualification.md#construction-and-delivery-checks).
+Measure first and last of 256, all feed rows, wrapping and 341-view
+resize through display readiness. Include encoding and consuming
+ranges. Show lower delivery cost without shifting work into the next
+pass, first accessibility access or teardown.
+
+## Phase 18 — Reduce first-use and small-layout costs
+
+Revisit Phase 12 attribution after the representation changes. Trace
+the first allocation, copy or initialization on a cold edit. Eliminate
+avoidable setup. Charge any preparation moved into construction to
+mount. Let eligible small containers execute directly using bounded
+local storage. Preserve iterative traversal for arbitrary depth.
+Check whether an already clean root can return earlier while respecting
+pending manual hooks and deferred edits.
+
+**Gate.** Report mount plus first edit from paired samples, first edit
+alone, sustained edits, clean calls and four-child lines. Compare p50
+and p99 with frozen budgets. Include depth safety, a query before first
+placement and the first accessibility mutation.
+
+## Phase 19 — Specialize measured numerical kernels
+
+Use optimized Swift output and profiles to locate remaining dispatch,
+copies, reference traffic and bounds checks. Test borrowing and
+specialization independently. Coordinate any change to cross-module
+optimization or library evolution with the
+[native Swift deployment plan](../../collider/native-swift-deployment-plan.md).
+Rebaseline each build policy separately.
+
+Compare scalar code, compiler vectorization and explicit SIMD on
+independent contiguous calculations. Include packing, short runs,
+partial vectors and publication. Keep GPU and parallel execution
+deferred under the [CPU and GPU criteria](native-layout-plan.md#cpu-and-gpu-experiments).
+
+**Gate.** Require a repeatable gain through delivery with unchanged
+precision and callback order. Record code size, memory, small cases
+and tail latency. Drop unsuccessful variants and record the evidence.
+
+## Phase 20 — Final qualification
+
+Compare the complete engine with the Phase 11 baseline and report the
+[intermediate and final targets](native-layout-qualification.md#execution-cost-checks).
+Repeat the [module and consumer checks](native-layout-qualification.md#module-and-consumer-checks)
+and all 19 live workloads, including total inbox cost and teardown.
 
 Repeat the [solver comparison](native-layout-qualification.md#solver-comparison-inside-nucleusui)
 and the [live scorecard](native-layout-qualification.md#linux-scorecard).
