@@ -61,6 +61,20 @@ struct SizingFrame {
     var cursor = 0
 }
 
+// A sparse traversal of affected containers. Siblings form a contiguous
+// range, so a parent can resume after each child without native recursion.
+struct LayoutBranch {
+    let node: View
+    let parent: Int
+    let ordinal: Int
+    let first: Int
+    var children = 0..<0
+    var redistribute = false
+    var overflowChanged = false
+    var plans: Range<Int>?
+    var refit: LineRefit?
+}
+
 // Indices into this pass are only propagated from a finished child
 // to its parent. No attachment keeps a reference into the buffer.
 struct LayoutPass: ~Copyable {

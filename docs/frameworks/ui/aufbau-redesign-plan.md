@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 5 and 6A passed on Linux. Phase 6B is next.
+Status: active. Phases 1 through 5, 6A and 6B passed on Linux. Phase 6C is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -176,26 +176,17 @@ the warm leaf and last of 256 led all controls. Each run met 16 of
 
 ### 6B — Stop at unchanged parent inputs
 
-Follow the affected child lists in [layout state](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift).
-Process dirty contributions deepest first with an explicit stack. Merge
-changed children before evaluating their shared parent. Compare the inputs
-the parent consumed under the relevant offer. These include intrinsic
-extents, flex basis and factors, margins, limits, baselines, grid spans
-and propagated overflow. A fixed frame can still pass a changed baseline
-or overflow to its parent. Settle placement-dependent overflow before
-deciding whether to stop propagation.
-
-Start downward assignment at the highest affected containers. Merge
-overlapping walks and revisit a child when its incoming constraints
-change. A new viewport or environment can change the offers used on
-the way up. Revalidate them before using cached work. Retain compact
-contributions only where they save work across passes.
-
-**Gate.** Change labels in three independent rows. If each row absorbs
-the edit, update the labels without redistributing the feed. Then grow
-the middle row and reposition the affected suffix. Match a fresh solve
-when only a baseline or overflow escapes a fixed ancestor. Show fewer
-visits on independent batches without losing descendant placement.
+**Gate passed on Linux.** [Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+compares size and both baselines from the leaves up, assigns from the
+highest affected containers and settles visible overflow afterward.
+Edited item rules or multiple offers require ordinary distribution at
+that boundary. The [row replay](native-layout-qualification.md#changed-contributions-on-linux)
+cut placement visits from 39 to nine for three independent edits.
+Growing the middle row redistributed the feed once and delivered all
+22 changed results. Baselines, clipping, changing offers and interleaved
+queries matched fresh layouts.
+The [ranked runs](native-layout-qualification.md#live-comparison-after-merging-contributions)
+kept two common wins each and met 16 and 12 of 38 budgets.
 
 ### 6C — Reuse default flex lines
 
@@ -212,7 +203,8 @@ fractional factors. Count all scans, including work to maintain the set.
 
 **Gate.** Compare independent edits, redistribution, reversed lines and
 successive freezes at 16, 64 and 256 items. Preserve the single stretched
-measurement in default columns. Keep the active set only if the full
+measurement in default columns. Recheck the first-of-256 p99 regression
+from 6B through frame delivery. Keep the active set only if the full
 operation improves without changing logical results.
 
 ### 6D — Reflow from the first affected line

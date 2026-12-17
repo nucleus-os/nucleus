@@ -9,6 +9,9 @@ import UITestSupport
     private final class Probe: View, LayoutBaselineProviding {
         var index = 0
         var offers: [LayoutConstraints] = []
+        var baseline = 8.0 {
+            didSet { invalidateIntrinsicContentSize() }
+        }
         var desired = LayoutSize(width: 45, height: 12) {
             didSet { invalidateIntrinsicContentSize() }
         }
@@ -21,7 +24,7 @@ import UITestSupport
         }
 
         func layoutBaselines(for size: Size) -> LayoutBaselineMetrics {
-            LayoutBaselineMetrics(firstFromTop: 8, lastFromBottom: 2)
+            LayoutBaselineMetrics(firstFromTop: baseline, lastFromBottom: 2)
         }
     }
 
@@ -43,6 +46,7 @@ import UITestSupport
         for (view, original) in zip(fresh, nodes) {
             view.layoutStyle = original.layoutStyle
             view.desired = original.desired
+            view.baseline = original.baseline
         }
         return fresh
     }
@@ -724,6 +728,78 @@ import UITestSupport
             #expect(nodes[1].layoutResult?.lastBaseline == min(height, 38))
             #expect(nodes[1].layoutResult?.overflow == LayoutInsets(right: 6, bottom: 40 - height))
         }
+    }
+
+    private func checkBatch(_ nodes: [Probe], offer: LayoutProposal = .init()) {
+        let previous = nodes.map(\.layoutResult)
+        let fresh = rebuild(nodes)
+        layout(fresh, proposal: offer)
+        let expected = fresh.map(\.layoutResult)
+        let delivered = layout(nodes, proposal: offer)
+        #expect(nodes.map(\.layoutResult) == expected)
+        #expect(delivered.sorted() == previous.indices.filter { previous[$0] != expected[$0] })
+        #expect(layout(nodes, proposal: offer).isEmpty)
+    }
+
+    @Test func fixedBranchesPassBaselineChangesAndOnlyVisibleOverflow() {
+        let nodes = mount([[1], [2, 3, 4], [5], [6], [7], [], [], []])
+        for i in 0...4 {
+            nodes[i].layoutStyle = LayoutStyle(
+                flow: .row, width: .points(i < 2 ? 120 : 40), height: .points(24))
+        }
+        nodes[1].layoutStyle.alignItems = .firstBaseline
+        nodes[3].layoutStyle.overflow = .clip
+        for i in 5...7 { nodes[i].layoutStyle.width = .points(40) }
+        layout(nodes)
+
+        // The fixed children keep their extents. Only the baseline
+        // changes, so the other row must move within the shared parent.
+        nodes[7].baseline = 10
+        nodes[5].baseline = 11
+        checkBatch(nodes)
+        #expect(nodes[3].layoutResult?.frame.y == 3)
+        #expect(nodes[0].layoutResult?.firstBaseline == 11)
+
+        nodes[6].layoutStyle.width = .points(156)
+        nodes[7].layoutStyle.width = .points(62)
+        checkBatch(nodes)
+        #expect(nodes[3].layoutResult?.overflow.right == 116)
+        #expect(nodes[0].layoutResult?.overflow.right == 22)
+        nodes[7].layoutStyle.width = .points(40)
+        nodes[6].layoutStyle.width = .points(160)
+        checkBatch(nodes)
+        #expect(nodes[0].layoutResult?.overflow.right == 0)
+        nodes[3].layoutStyle.overflow = .visible
+        nodes[5].baseline = 9
+        checkBatch(nodes)
+        #expect(nodes[0].layoutResult?.overflow.right == 80)
+    }
+
+    @Test func changingOneContributionReassignsOtherEditedBranchesOnlyOnce() {
+        let nodes = mount([[1, 2, 3], [4], [5], [6], [7], [8], [9], [], [], []])
+        nodes[0].layoutStyle.flow = .row
+        for i in 1...3 {
+            nodes[i].layoutStyle.shrink = 1
+            nodes[i].layoutStyle.alignItems = .stretch
+        }
+        var offer = LayoutProposal(width: LayoutAxis(definite: 160))
+        layout(nodes, proposal: offer)
+        let previous = nodes.map(\.layoutResult)
+        nodes[9].desired = LayoutSize(width: 48, height: 15)
+        nodes[7].desired = LayoutSize(width: 42, height: 13)
+        _ = LayoutSolver.measure(nodes[0], proposal: offer)
+        #expect(nodes.map(\.layoutResult) == previous)
+        // The middle branch now pushes all three into shrink. The old
+        // leaf offers cannot supply the final placement.
+        nodes[8].desired = LayoutSize(width: 120, height: 14)
+        checkBatch(nodes, offer: offer)
+        #expect((nodes[1].layoutResult?.frame.size.width ?? 160) < 42)
+        nodes[7].layoutStyle.width = .percent(0.5)
+        nodes[9].desired = LayoutSize(width: 52, height: 10)
+        offer.width = LayoutAxis(definite: 220)
+        offer.direction = .rightToLeft
+        offer.environmentRevision += 1
+        checkBatch(nodes, offer: offer)
     }
 
     @Test func isolatedChangeStopsAtStableContributionButPropagatesOverflow() {

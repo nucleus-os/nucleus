@@ -90,6 +90,27 @@ func editBatch() fixture {
 	return f
 }
 
+// Replay only. Each label moves its trailing sibling inside a fixed row.
+// The middle row grows in a batch that also edits the two outer rows.
+func rowBatch() fixture {
+	f := fixture{name: "row-batch", nodes: []box{{0, 320, 1200, column}}}
+	for range 32 {
+		line := len(f.nodes)
+		f.nodes = append(f.nodes, box{0, 320, 28, fixedRow}, box{line, 60, 12, measured}, box{line, 40, 12, measured})
+	}
+	first, middle, last := 2, 2+16*3, 2+31*3
+	f.initial = []edit{
+		{label: "mount", viewport: 320},
+		{label: "independent", viewport: 320, changes: []change{{last, 64, 12}, {first, 66, 12}, {middle, 68, 12}}},
+		{label: "grow", viewport: 320, changes: []change{{first, 72, 12}, {middle - 1, 320, 40}, {middle, 74, 24}, {last, 76, 12}}},
+		{label: "size-only", viewport: 320, changes: []change{{first, 80, 12}, {last, 82, 12}}},
+		{label: "after-query", viewport: 320, changes: []change{{middle, 84, 12}}},
+		{label: "resize", viewport: 96, changes: []change{{first, 90, 12}, {middle, 86, 12}, {last, 88, 12}}},
+		{label: "clean", viewport: 96},
+	}
+	return f
+}
+
 func nested(name string, kind, depth int) fixture {
 	f := fixture{name: fmt.Sprintf("nested-%s-%d", name, depth),
 		initial: []edit{{label: "mount", viewport: 120}}}

@@ -39,13 +39,13 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 }
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
-	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,styleReads,ruleReads"
+	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,rootDistributions,styleReads,ruleReads"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,0"
+	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,0,0"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +84,31 @@ func TestEditBatchRejectsRepeatedWork(t *testing.T) {
 		return
 	}
 	t.Fatal("missing repeat edit")
+}
+
+func TestIndependentRowsRequireLocalWorkAndCompleteDelivery(t *testing.T) {
+	f := rowBatch()
+	for _, e := range f.initial {
+		if e.label != "independent" {
+			continue
+		}
+		work := map[string]int{
+			"hostCalls": 3, "measurements": 3, "sizingVisits": 6, "placementVisits": 9,
+			"changed": 6, "delivered": 6, "plansBuilt": 6,
+		}
+		if err := checkWork(f, e, work); err != nil {
+			t.Fatal(err)
+		}
+		for field, delta := range map[string]int{"sizingVisits": 1, "placementVisits": 1, "rootDistributions": 1, "plansBuilt": 1, "delivered": -1} {
+			work[field] += delta
+			if err := checkWork(f, e, work); err == nil {
+				t.Errorf("accepted incorrect %s", field)
+			}
+			work[field] -= delta
+		}
+		return
+	}
+	t.Fatal("missing independent edits")
 }
 
 func TestSizeQueriesCannotPublishFrames(t *testing.T) {

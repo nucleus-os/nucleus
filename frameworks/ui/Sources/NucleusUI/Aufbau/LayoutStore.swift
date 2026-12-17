@@ -64,7 +64,7 @@ final class LayoutStore {
     var sizingScratch = SizingScratch()
     var placementScratch = PlacementScratch()
     private var queue = LayoutQueue()
-    var pendingPath = UniqueArray<View>()
+    var pendingPath = UniqueArray<LayoutBranch>()
     var planScratch = LayoutPass()
     var lastRootInput: (LayoutToken, LayoutProposal)?
     var sizingLimit: Int { min(256 * 1024, max(4096, count * 512)) }
@@ -72,7 +72,7 @@ final class LayoutStore {
     var pathLimit: Int { min(256, max(8, count)) }
     var scratchBytes: Int {
         sizingScratch.bufferBytes + placementScratch.bufferBytes + planScratch.bytes
-            + queue.bytes + pendingPath.capacity * MemoryLayout<View>.stride
+            + queue.bytes + pendingPath.capacity * MemoryLayout<LayoutBranch>.stride
     }
 
     struct Child {

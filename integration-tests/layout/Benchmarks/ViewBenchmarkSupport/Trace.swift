@@ -10,7 +10,7 @@ package struct Spec {
     package enum Kind: Int {
         case item, row, column, measured, flexible, grid, cell, limits, percentage, span, shaped
         // Only the native view workload driver receives these kinds.
-        case wrapped, resolvedGrid, contentGrid, basis, limited, spanGrid, area, paragraph
+        case wrapped, resolvedGrid, contentGrid, basis, limited, spanGrid, area, paragraph, fixedRow
     }
     package let parent: Int
     package let size: LayoutSize

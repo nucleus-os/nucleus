@@ -30,6 +30,7 @@ const (
 	spanGrid
 	area
 	paragraph
+	fixedRow
 )
 
 type box struct{ parent, width, height, kind int }

@@ -59,7 +59,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			}
 			var evidence viewEvidence
 			types := filepath.Join(dir, "types.csv")
-			for group, fixtures := range [][]fixture{workloads(), append(viewWorkloads(), editBatch())} {
+			for group, fixtures := range [][]fixture{workloads(), append(viewWorkloads(), editBatch(), rowBatch())} {
 				for _, f := range fixtures {
 					module := modules[group]
 					replay := slices.Clone(drivers[module])
@@ -209,7 +209,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 		*header = lines[0]
 		columns := strings.Split(*header, ",")
 		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
-			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs",
+			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs", "rootDistributions",
 			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
@@ -263,6 +263,9 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			branches, visits = 4, 5
 		case "branches":
 			branches, visits = 5, 6
+			if v["rootDistributions"] != 0 || v["placementVisits"] > 18 {
+				return fmt.Errorf("independent columns revisited the feed %v", v)
+			}
 		case "after-query":
 			branches, visits = 2, 3
 		}
@@ -271,6 +274,21 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			(e.label != "mount" && v["measurements"] != distinct) ||
 			v["queueGrowths"] > 1 || (e.label != "siblings" && v["queueGrowths"] != 0) {
 			return fmt.Errorf("unexpected edit batch work %v", v)
+		}
+	}
+	if f.name == "row-batch" {
+		switch e.label {
+		case "independent", "after-query":
+			// Each changed label moves its trailing sibling. Only the three
+			// affected rows and their six children need new assignments.
+			if v["rootDistributions"] != 0 || v["sizingVisits"] > 6 || v["placementVisits"] > 9 ||
+				v["plansBuilt"] > 6 || v["delivered"] != 6 || v["measurements"] != len(e.changes) {
+				return fmt.Errorf("independent rows failed to contain the edit %v", v)
+			}
+		case "grow":
+			if v["rootDistributions"] > 1 || v["delivered"] != 22 {
+				return fmt.Errorf("incorrect row growth or duplicate feed work %v", v)
+			}
 		}
 	}
 	switch e.label {

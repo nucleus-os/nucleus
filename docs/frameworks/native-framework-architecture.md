@@ -118,8 +118,16 @@ that applications, engine users, and third-party developers build against.
     query skipped the child. Merge paths at an already invalid ancestor
     once its dependent measurements are gone. Link affected children by
     committed ordinal and discard that list on membership changes.
-    Follow a shared path while each edge used a single proposal. At a
-    fork solve the whole container. Only completed assignment can clear
+    Resolve affected containers from the leaves up. Split a fork only
+    when every affected child kept its rules and received one proposal.
+    Otherwise redistribute the container. Compare size and both baselines
+    under the committed offer. Merge changes before redistributing a
+    shared parent. Assign down from the highest affected containers,
+    reusing complete child plans only under the same resolved proposal.
+    A new root offer or membership invalidates the corresponding shortcut.
+    Settle visible overflow after placement, recomputing each affected
+    ancestor's extent from committed children until it holds or propagation
+    stops at a clip or scroll boundary. Only completed assignment can clear
     a pending branch. A changed result includes visibility, the local
     frame, insets, overflow and baselines.
     [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) resolves

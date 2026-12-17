@@ -159,71 +159,9 @@ extension LayoutSolver {
         case .clean: return []
         case .moved: return [LayoutDelivery(root)]
         case .solve: break
-        // Follow a shared path only while there is exactly one affected
-        // branch and it used a single offer. At a fork solve that container.
-        case .follow(var index):
-            var parents = UniqueArray<View>()
-            swap(&parents, &store.pendingPath)
-            defer {
-                parents.removeAll()
-                if parents.capacity <= store.pathLimit { swap(&parents, &store.pendingPath) }
-            }
-            var node = root
-            var isolated = true
-            while true {
-                let child = node.layoutChild(at: index)
-                let next = child.withLayoutState { state in
-                    isolated = state.nextAffected < 0 && state.singleProposal
-                    return state.affectedChild
-                }
-                guard isolated, let next else { break }
-                parents.append(node)
-                node = child
-                index = next
-            }
-            let prior = node.withLayoutState {
-                PriorLayout(
-                    key: $0.placement, result: $0.result,
-                    metrics: $0.sizing?.metrics, reuse: $0.sizing?.reuse)
-            }
-            if let key = prior.key, let previous = prior.result {
-                let parentStyle = parents.isEmpty ? style : node.layoutRules
-                let measured: Prepared
-                let start: Int
-                var refit: LineRefit?
-                if isolated, prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
-                    let line = refitLine(
-                        node, index, key.proposal, previous, parentStyle, pass: &pass)
-                {
-                    measured = line.sizing
-                    refit = line
-                    start = index
-                } else if isolated, case .wrapping(let metrics) = prior.reuse,
-                    let sizing = node.withLayoutState({ $0.sizing }),
-                    let reflow = rewrap(node, index, sizing, metrics, parentStyle, pass: &pass)
-                {
-                    measured = reflow
-                    node.withLayoutState { $0.store(reflow.sizing, intent: .assignment) }
-                    start = 0
-                } else {
-                    measured = size(node, style: parentStyle, key: key.proposal, pass: &pass)
-                    start = 0
-                }
-                if parents.isEmpty || measured.metrics == prior.metrics {
-                    place(
-                        node, key, measured, parentStyle,
-                        x: previous.frame.x, y: previous.frame.y, startingAt: start,
-                        refit: refit, pass: &pass, changed: &changed)
-                    if parents.isEmpty { return changed }
-                    let stable = node.withLayoutState { $0.result == previous }
-                    for parent in parents {
-                        parent.withLayoutState {
-                            $0.restoreSizing(reusePlacement: stable)
-                        }
-                    }
-                    if stable { return changed }
-                }
-            }
+        case .follow(let index):
+            resolveBranches(root, index, style, store, pass: &pass, changed: &changed)
+            return changed
         }
         let sizing =
             style.visibility == .excluded
@@ -231,6 +169,222 @@ extension LayoutSolver {
             : size(root, style: style, key: rootKey.proposal, pass: &pass)
         place(root, rootKey, sizing, style, x: 0, y: 0, pass: &pass, changed: &changed)
         return changed
+    }
+
+    // Descend only through unedited items whose committed assignment
+    // supplied every input to the parent. Direct edits (including margins,
+    // factors and track spans), multiple offers and membership changes
+    // require the parent's ordinary distribution. Check every edge at a
+    // fork before starting work below it.
+    private static func expand(
+        _ index: Int, in branches: inout UniqueArray<LayoutBranch>
+    ) -> Bool {
+        let node = branches[index].node
+        let start = branches.count
+        var ordinal = branches[index].first
+        var ordered = true
+        var previous = -1
+        while ordinal >= 0 {
+            let child = node.layoutChild(at: ordinal)
+            let (single, first, next) = child.withLayoutState {
+                ($0.singleProposal, $0.affectedChild, $0.nextAffected)
+            }
+            guard single, let first else {
+                branches.removeLast(branches.count - start)
+                branches[index].redistribute = true
+                return ordinal == branches[index].first && single && next < 0
+            }
+            if ordinal < previous { ordered = false }
+            branches.append(
+                LayoutBranch(node: child, parent: index, ordinal: ordinal, first: first))
+            previous = ordinal
+            ordinal = next
+        }
+        let range = start..<branches.count
+        if !ordered {
+            // The queue reflects edit order. Visit and publish in native
+            // order without scanning the untouched siblings.
+            var siblings = range.map { branches[$0] }
+            siblings.sort { $0.ordinal < $1.ordinal }
+            for i in range { branches[i] = siblings[i - start] }
+        }
+        branches[index].children = range
+        return false
+    }
+
+    private static func resolveBranches(
+        _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
+        pass: inout LayoutPass, changed: inout [LayoutDelivery]
+    ) {
+        var branches = UniqueArray<LayoutBranch>()
+        swap(&branches, &store.pendingPath)
+        defer {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.branchBuffer(0) }
+            #endif
+            branches.removeAll()
+            if branches.capacity <= store.pathLimit { swap(&branches, &store.pendingPath) }
+        }
+        branches.append(LayoutBranch(node: root, parent: -1, ordinal: -1, first: first))
+        // Prepare bottom up. No frames are published until all siblings
+        // have contributed and the highest changed offers are known.
+        var index = 0
+        var entering = true
+        var forked = false
+        while true {
+            let isolated = entering && expand(index, in: &branches)
+            #if LAYOUT_DIAGNOSTICS
+            let bytes = branches.capacity * MemoryLayout<LayoutBranch>.stride
+            LayoutDiagnostics.record { $0.branchBuffer(bytes) }
+            #endif
+            if entering, let first = branches[index].children.first {
+                if branches[index].children.count > 1 { forked = true }
+                index = first
+                continue
+            }
+            let parent = branches[index].parent
+            let node = branches[index].node
+            if branches[index].redistribute {
+                let style = index == 0 ? rootStyle : node.layoutRules
+                let (key, previous, prior) = node.withLayoutState {
+                    ($0.placement!, $0.result!, $0.sizing!)
+                }
+                let measured: Prepared
+                let child = branches[index].first
+                if isolated, prior.reuse.allowsRefit, previous.overflow == LayoutInsets(),
+                    let line = refitLine(node, child, key.proposal, previous, style, pass: &pass)
+                {
+                    measured = line.sizing
+                    branches[index].refit = line.refit
+                } else if isolated, case .wrapping(let metrics) = prior.reuse,
+                    let reflow = rewrap(node, child, prior, metrics, style, pass: &pass)
+                {
+                    measured = reflow
+                    node.withLayoutState { $0.store(reflow.sizing, intent: .assignment) }
+                } else {
+                    measured = size(node, style: style, key: key.proposal, pass: &pass)
+                }
+                if !branches[index].children.isEmpty, let plans = measured.children {
+                    reusePlans(plans, from: branches[index].children, in: branches, pass: &pass)
+                }
+                // With no outstanding sibling the highest assignment is
+                // known as soon as the contribution holds. Apply it while
+                // the prior inputs and resolved rules are still in hand.
+                if parent < 0 || (!forked && measured.metrics == prior.metrics) {
+                    let escaped = assign(
+                        branches[index], key, previous, measured, style,
+                        pass: &pass, changed: &changed)
+                    if parent < 0 { return }
+                    branches[parent].overflowChanged = escaped
+                    index = parent
+                    entering = false
+                    break
+                }
+                branches[index].plans = measured.children
+                if measured.metrics != prior.metrics {
+                    branches[parent].redistribute = true
+                }
+            } else {
+                node.withLayoutState { $0.keepContribution() }
+            }
+            if parent < 0 {
+                entering = true
+                break
+            }
+            entering = index + 1 < branches[parent].children.upperBound
+            index = entering ? index + 1 : parent
+        }
+
+        // Walk only the highest assignments. A changed offer subsumes the
+        // whole lower walk. Normal placement checks the final key, including
+        // direction, environment and the inherited containing block.
+        while true {
+            if entering, !branches[index].redistribute {
+                index = branches[index].children.lowerBound
+                continue
+            }
+            let node = branches[index].node
+            let parent = branches[index].parent
+            let escaped: Bool
+            if branches[index].redistribute {
+                let (key, previous, sizing) = node.withLayoutState {
+                    ($0.placement!, $0.result!, $0.sizing!)
+                }
+                let style = index == 0 ? rootStyle : node.layoutRules
+                let prepared = Prepared(sizing: sizing, children: branches[index].plans)
+                escaped = assign(
+                    branches[index], key, previous, prepared, style, pass: &pass, changed: &changed)
+            } else if branches[index].overflowChanged {
+                escaped = refreshOverflow(node, changed: &changed)
+            } else {
+                node.withLayoutState { $0.finishAssignment() }
+                escaped = false
+            }
+            if parent < 0 { break }
+            if escaped { branches[parent].overflowChanged = true }
+            entering = index + 1 < branches[parent].children.upperBound
+            index = entering ? index + 1 : parent
+        }
+    }
+
+    // A sibling can force a shared parent to redistribute. A complete
+    // child plan is still valid at its old offer. Partial line refits
+    // need a fresh walk, as do assignments that changed the offer.
+    private static func reusePlans(
+        _ range: Range<Int>, from children: Range<Int>,
+        in branches: borrowing UniqueArray<LayoutBranch>, pass: inout LayoutPass
+    ) {
+        for i in children {
+            guard let plans = branches[i].plans, branches[i].refit == nil else { continue }
+            let ordinal = branches[i].ordinal
+            let target = range.lowerBound + ordinal
+            // Out-of-flow children leave gaps. Rebuild on an ambiguous index.
+            guard target < range.upperBound, pass.plans[target].index == ordinal,
+                pass.plans[target].descendants == nil, !pass.plans[target].translate
+            else { continue }
+            let offer = pass.plans[target].key
+            if branches[i].node.withLayoutState({ $0.placement?.proposal == offer }) {
+                pass.plans[target].descendants = plans
+            }
+        }
+    }
+
+    private static func assign(
+        _ branch: borrowing LayoutBranch, _ key: PlacementKey, _ previous: LayoutResult,
+        _ prepared: Prepared, _ style: LayoutRules, pass: inout LayoutPass,
+        changed: inout [LayoutDelivery]
+    ) -> Bool {
+        let node = branch.node
+        place(
+            node, key, prepared, style, x: previous.frame.x, y: previous.frame.y,
+            startingAt: branch.refit == nil ? 0 : branch.first, refit: branch.refit,
+            pass: &pass, changed: &changed)
+        return branch.parent >= 0 && style.overflow == .visible
+            && node.withLayoutState { $0.result?.overflow != previous.overflow }
+    }
+
+    // The child frames, baselines and parent size held, but visible
+    // overflow may have grown or receded. Fold the committed children
+    // once, without remeasuring them or redistributing the line.
+    private static func refreshOverflow(
+        _ node: View, changed: inout [LayoutDelivery]
+    ) -> Bool {
+        let (key, previous, sizing, propagation) = node.withLayoutState {
+            ($0.placement!, $0.result!, $0.sizing!, $0.assignedOverflow)
+        }
+        var frame = Placement(
+            key: key, sizing: sizing, children: 0..<0, count: node.layoutChildCount,
+            x: previous.frame.x, y: previous.frame.y, border: LayoutInsets(),
+            insets: previous.contentInsets, propagation: propagation)
+        for i in 0..<frame.count {
+            let child = node.layoutChild(at: i)
+            child.withLayoutState { frame.include($0.result!, propagation: $0.assignedOverflow) }
+        }
+        if node.withLayoutState({ $0.publish(frame.result, key: key) }) {
+            changed.append(LayoutDelivery(node))
+            return propagation == .visible
+        }
+        return false
     }
 
     private static func rewrap(
@@ -256,7 +410,7 @@ extension LayoutSolver {
     private static func refitLine(
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
         _ style: LayoutRules, pass: inout LayoutPass
-    ) -> LineRefit? {
+    ) -> (sizing: Prepared, refit: LineRefit)? {
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
         guard style.isFixedItem(item), let old = child.withLayoutState({ $0.result })
@@ -294,10 +448,12 @@ extension LayoutSolver {
             state.store(value, intent: .assignment)
             return value
         }
-        return LineRefit(
-            sizing: Prepared(sizing: sizing, children: start..<pass.plans.count), end: end,
-            edge: stable ? nil : coordinate(edge), horizontal: row,
-            gap: row ? style.horizontalGap : style.verticalGap)
+        return (
+            Prepared(sizing: sizing, children: start..<pass.plans.count),
+            LineRefit(
+                end: end, edge: stable ? nil : coordinate(edge), horizontal: row,
+                gap: row ? style.horizontalGap : style.verticalGap)
+        )
     }
 
     private static func place(
@@ -479,13 +635,6 @@ extension LayoutSolver {
     }
 }
 
-private struct PriorLayout {
-    let key: PlacementKey?
-    let result: LayoutResult?
-    let metrics: LayoutMetrics?
-    let reuse: Sizing.Reuse?
-}
-
 private enum RootAction {
     case clean, moved, solve
     case follow(Int)
@@ -507,11 +656,6 @@ extension LayoutState {
         }
         if atOrigin, let edge = affectedChild { return .follow(edge) }
         return .solve
-    }
-
-    fileprivate mutating func restoreSizing(reusePlacement: Bool) {
-        finishAssignment()
-        if !reusePlacement { placement = nil }
     }
 
     fileprivate mutating func translate(_ plan: ChildPlan, _ parent: LayoutVisibility)

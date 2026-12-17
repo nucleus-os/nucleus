@@ -122,6 +122,12 @@ struct LayoutState: Sendable {
         changes == .descendant && staleSizing && firstAffected >= 0 ? firstAffected : nil
     }
 
+    // A sibling may still cause an ancestor to offer new constraints.
+    // Restore the exact metrics while leaving descendant placement dirty.
+    mutating func keepContribution() {
+        staleSizing = false
+    }
+
     mutating func finishAssignment() {
         changes = []
         firstAffected = -1

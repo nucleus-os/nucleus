@@ -16,6 +16,7 @@ final class LayoutDiagnostics {
     var displacements = 0
     var invalidatedEntries = 0
     var sizingVisits = 0
+    var rootDistributions = 0
     var placementVisits = 0
     var invalidationVisits = 0
     var enqueueAttempts = 0
@@ -37,6 +38,7 @@ final class LayoutDiagnostics {
     private var sizingStack = 0
     private var placement = 0
     private var assignments = 0
+    private var branches = 0
     private var peak = 0
 
     func sizingBuffers(stack: Int) {
@@ -54,8 +56,13 @@ final class LayoutDiagnostics {
         temporaryBuffer(0)
     }
 
+    func branchBuffer(_ bytes: Int) {
+        branches = bytes
+        temporaryBuffer(0)
+    }
+
     func temporaryBuffer(_ bytes: Int) {
-        peak = max(peak, placement + sizingStack + assignments + bytes)
+        peak = max(peak, placement + sizingStack + assignments + branches + bytes)
     }
 
     var counters: [(String, Int)] {
@@ -67,9 +74,10 @@ final class LayoutDiagnostics {
             ("placementNs", placementTime.layoutNanoseconds),
         ]
         #else
-        precondition(placement == 0 && sizingStack == 0 && assignments == 0)
+        precondition(placement == 0 && sizingStack == 0 && assignments == 0 && branches == 0)
         return [
             ("sizingVisits", sizingVisits), ("placementVisits", placementVisits),
+            ("rootDistributions", rootDistributions),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),
             ("misses", misses), ("stores", stores), ("displacements", displacements),
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),
@@ -97,7 +105,7 @@ final class LayoutDiagnostics {
             sizes(LayoutAttachment.self), sizes(LayoutStore.Record.self),
             sizes(LayoutStore.Child.self), sizes(LayoutDelivery.self),
             sizes(LayoutRules.self), sizes(MeasurementPayload.self), sizes(SizingFrame.self),
-            sizes(Placement.self),
+            sizes(Placement.self), sizes(LayoutBranch.self),
         ]
     }
 }

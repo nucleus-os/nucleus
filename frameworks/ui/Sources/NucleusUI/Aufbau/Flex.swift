@@ -178,7 +178,6 @@ extension LayoutRules {
 }
 
 struct LineRefit {
-    let sizing: Prepared
     let end: Int
     // The edited child's trailing edge starts the suffix. If its
     // extent held, there is no suffix and the old edge still applies.

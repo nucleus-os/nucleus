@@ -4,8 +4,8 @@ import NucleusGeometry
 import NucleusUI
 import ViewBenchmarkSupport
 
-// Use the actual View initializers. Only the explicit basis, cap and grid
-// placement cases override a leaf's default layout style.
+// Use the actual View initializers. Only explicit constraints and grid
+// placement override a view's default layout style.
 private final class Leaf: View, ~Sendable {
     isolated deinit {}
     let paragraph: Bool
@@ -34,6 +34,8 @@ private final class Leaf: View, ~Sendable {
 private enum Workloads {
     static func update(_ view: View, _ kind: Spec.Kind, _ size: LayoutSize, _ index: Int) {
         switch kind {
+        case .fixedRow:
+            view.layoutStyle.height = .points(size.height)
         case .basis:
             view.layoutStyle.basis = .points(size.width)
         case .limited:
@@ -57,6 +59,9 @@ private enum Workloads {
             switch spec.kind {
             case .column: view = View(flow: .column)
             case .row: view = View(flow: .row)
+            case .fixedRow:
+                view = View(flow: .row, alignment: .start)
+                update(view, spec.kind, size, index)
             case .limits:
                 view = View(flow: .row, gap: 8)
             case .item:

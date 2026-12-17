@@ -166,7 +166,7 @@ attachment's delivery at the same geometry.
 
 - Require all 15 geometry traces and the 153-line change record. Keep
   Chromium and the [geometry oracle](#geometry) independent of Swift.
-  Check the 913 live steps including the batch cases against fresh views.
+  Check the 921 live steps including the batch cases against fresh views.
   Repeat the 480 seeded edits and 8,193-node depth check through UI.
   Compare complete results and delivered identities. Size queries must
   preserve prior results, pending work and frames.
@@ -187,8 +187,8 @@ attachment's delivery at the same geometry.
 
 ### Incremental layout checks
 
-Compare with the [root queue replay](#root-edit-queue-on-linux) and
-the [Phase 5 comparison](#live-comparison-after-separating-measurement).
+Compare with the [row replay](#changed-contributions-on-linux) and
+the [root queue replay](#root-edit-queue-on-linux).
 Keep new diagnostic cases outside the ranked fixtures. For each edit
 sequence compare a single flush with a fresh tree in the same final
 state. Derive the expected changes from the previous and final results.
@@ -966,6 +966,132 @@ on an intrinsic edit. The 256-item freeze took 168.94 and 169.01 ms with
 23.34 and 23.64 to 27.18 and 27.21 µs. It enqueued no edits and kept
 two sizing visits, two placement visits, zero occupied cells and eight
 allocation requests. Isolate the extra layout time in Phase 6E.
+
+### Changed contributions on Linux
+
+The [row batch](../../../collider/internal/layoutbench/workloads.go)
+adds eight diagnostic steps to the [queue replay](#root-edit-queue-on-linux).
+Mount 32 fixed rows, each containing a measured label and a trailing
+sibling. Edit the last, first and middle labels in that order. Then
+grow the middle row, query between edits and narrow the viewport while
+editing. The driver reconstructs a fresh tree at every step. Keep this
+case outside the ranked operations and the 19 timed workloads.
+
+Compare the original queue with these inputs (`inputs00-cpu6`, diagnostic
+key `2ecfa9de30c9`) and the final solver (`inputs02-cpu6`, `234369798bf8`).
+Pairs show before / after. The last column excludes the root.
+
+| Batch | Root distributions | Sizing visits | Placement visits | Child plans built | Deliveries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Three independent rows | 1 / 0 | 36 / 6 | 39 / 9 | 38 / 6 | 6 |
+| Grow the middle row | 1 / 1 | 37 / 37 | 39 / 39 | 38 / 38 | 22 |
+| Three rows across a query | 1 / 0 | 36 / 4 | 39 / 9 | 38 / 6 | 6 |
+| Narrow and edit | 1 / 1 | 100 / 100 | 97 / 97 | 96 / 96 | 96 |
+| Two independent columns | 1 / 0 | 7 / 4 | 49 / 18 | 48 / 16 | 0 |
+| Two growing columns across a query | 1 / 1 | 5 / 4 | 49 / 49 | 48 / 48 | 41 |
+
+The rows across a query and columns across a query show the subsequent
+placement pass alone. Each query preserved all published results.
+The [work checks](../../../collider/internal/layoutbench/diagnostics.go)
+reject redistribution of independent rows and columns. The
+[solver tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
+also change the baseline of a fixed child, extend and retract visible
+overflow beside a clipped branch, force shrink across edited siblings
+and change percentage bases, direction and environment.
+
+The first pass through the branch buffer (`inputs01-cpu6`) raised state
+accesses on a warm leaf from 21 to 27 and at stretch depth 64 from 138
+to 202. Assigning immediately when a single path settles restored both
+counts. Passing complete child plans to a redistributing parent when the
+offer still matches reduced the two growing columns from 64 rebuilt
+plans to 48. A branch entry occupies 112 bytes while in use. The
+5,461-view warm tree kept 18,056 spare scratch bytes against 17,200.
+The layout record stayed at 640 bytes.
+
+All 921 steps preserved the full result and callback trace, including
+16,979 measurements, 27,318 deliveries and 21,957 hooks. The 15 geometry
+traces, 153-line change record, shaping replay and SDK API and ABI matched.
+All 824 UI tests passed. The Linux consumer run shared 230 of 300 keys
+with `queue02`. NucleusUI, linked consumers, the benchmark drivers and
+SDK checks reran. NucleusApp compilation and text editing tests reused
+their products. The first repeat had unresolved diagnostic dependencies.
+After rebuilding the missing inputs, the warm plan matched all 300 keys.
+
+The 19 additional workloads ran as `inputs02-cpu6` (`b5fd6d9ccd6a`)
+and `inputs03-cpu6` (`445b0495cdbc`). Inbox p50 per launch including
+mount and removal was 74.90 and 75.23 ms against 75.02 and 75.10 ms.
+The mixed edit changed constraints, so both solvers visited 101 views
+during placement. It took 238.52 and 239.01 µs and retained 56 allocation
+requests. Mount cost fell against `queue02` on all three continuous
+resizes, leaving no extra cost to repay. The wrap trace took 16.49
+and 16.68 ms against 16.64 and 16.59 ms.
+
+The depth-16 wrapped edit still took 76 sizing visits for two leaf
+measurements. The 256-item freeze still scanned 65,536 factors.
+The 1,024-track resize took 23.26 and 27.15 µs, spanning the earlier
+observations in [both phases](#live-comparison-with-the-root-queue).
+Keep the Phase 6E investigation open.
+
+#### Live comparison after merging contributions
+
+Run Swift 6.4.4 release on Linux x86_64, CPU 6 with 20 matched trials.
+The build monitor interrupted ranked attempts `inputs03` and `inputs04`.
+Exclude both. The completed `inputs03` workload run preceded the
+interruption. The two accepted comparisons and two workload runs had
+no observed overlap. All 42 measurement, 43 report and 112 workload keys
+matched the corresponding warm plans. Both exports matched the measured
+reports. Engine and shaping products kept their keys. The Chromium key
+changed and its geometry stayed identical.
+
+| Label | Measurement key | Evidence |
+| --- | --- | --- |
+| `inputs02-cpu6` | `47bcbbeee18d` | [Pairs](../../../integration-tests/layout/Reference/retained-inputs02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs02-linux-x86_64.csv) |
+| `inputs05-cpu6` | `6c6d613499da` | [Pairs](../../../integration-tests/layout/Reference/retained-inputs05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs05-linux-x86_64.csv) |
+
+Cells give wins / losses / unresolved. The native operation includes
+applying live view frames for Aufbau. Reference drivers deliver to
+retained frame storage. Only Taffy supports grid at these pins.
+
+| Comparison | First | Repeat |
+| --- | ---: | ---: |
+| Common against unrounded Taffy | 6 / 30 / 0 | 6 / 29 / 1 |
+| Common against Taffy 1× | 9 / 26 / 1 | 9 / 26 / 1 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 2 / 34 / 0 | 2 / 33 / 1 |
+| Grid against unrounded Taffy | 0 / 4 / 2 | 1 / 4 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 4 / 2 | 1 / 4 / 1 |
+| Live budgets met out of 38 | 16 | 12 |
+
+| Native p50 in µs unless marked | 6A | 6A repeat | 6B | 6B repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 34,268.93 | 33,452.40 | 34,274.06 | 33,379.26 |
+| First leaf | 21.88 | 19.91 | 22.62 | 20.29 |
+| Warm leaf | 6.64 | 6.62 | 6.66 | 6.67 |
+| First of 256 | 154.14 | 153.82 | 153.52 | 153.72 |
+| First of 256 p99 | 163.46 | 166.09 | 222.54 | 208.07 |
+| Last of 256 | 14.48 | 14.49 | 14.54 | 14.50 |
+| All feed rows | 300.69 | 300.68 | 299.14 | 299.40 |
+| Resize, 341 views | 185.56 | 185.99 | 185.81 | 185.59 |
+| Wrap narrowing | 137.33 | 137.08 | 136.94 | 136.73 |
+| Word resize p99 | 57.77 | 57.40 | 62.94 | 56.80 |
+| Shared tracks resize | 158.17 | 158.36 | 157.87 | 157.83 |
+| Cold removal | 3,981.85 | 3,717.78 | 4,027.55 | 3,722.41 |
+
+The warm leaf and last of 256 led all four references twice. Clean spans
+led both grid controls only on repeat. The median ratio to the fastest
+common control was 6.32 and 6.29 against 6.29 and 6.31 in 6A. Both runs
+still took at least twice as long on 31 common operations. The independent
+row and column improvements are outside the ranked fixtures.
+
+Eleven budgets passed in both runs, down from 14. First of 256 missed
+its 174.90 µs p99 target twice despite retaining one measurement, 257
+placement visits and 256 deliveries. Check the tail with the sibling
+and delivery work. Cold mount p99 was 37.94 and 38.69 ms against 37.02 ms.
+The mount heap delta held at 18,582,352 bytes with 39,845 requests.
+Warm edits still took three requests. The UI library grew from 11,962,368
+to 12,040,544 bytes. The performance gate remains open.
 
 ## Run the controls
 
@@ -1810,11 +1936,14 @@ times and platform-dependent buffer capacities.
 | Wrap, three flex limits and nested percentages | Narrow through 96 even widths and widen through 96 odd widths. Every offer is new since mount. |
 | Successive flex freezes | Alternate one relaxed cap with a geometric series of binding caps for 16, 64 and 256 items. Verify the resulting widths. |
 | Grid occupancy | Compare mixed placement after a 32 × 32 or 128 × 128 span with a fully explicit 1,024 × 1,024 span. |
+| Diagnostic batches | Change siblings and separate columns, then labels in three fixed rows. Include row growth, a query between edits and a resize with edits. |
 
 The work CSV covers mount, two cycles and teardown, one continuous
-drag or the nine-step [edit batch](#root-edit-queue-on-linux). A
+drag, the nine-step [edit batch](#root-edit-queue-on-linux) or the
+eight-step [row batch](#changed-contributions-on-linux). A
 sizing visit enters the iterative sizing loop. A placement visit processes
-a placement root or child. Cache counts include preliminary lookups,
+a placement root or child. `rootDistributions` counts sizing frames opened
+for the connected root, including during a query. Cache counts include preliminary lookups,
 dirty misses and placement lookups. Displacements count stores that
 replace a retained entry. Invalidation discards are separate.
 Remeasurements count calls after the first for a given identity within
@@ -1836,10 +1965,11 @@ the invalidation walk entered views through state and parent accessors.
 split, `styleReads` counted solver reads. Include both in `hostCalls`.
 `peakStackAndItemBytes` tracks the capacity in use by the sizing and
 placement traversals, including frames, items, lines, grid tracks,
-row baselines, occupancy words, temporary flex factors and child
-assignments. Count assignments once when placement initiates sizing.
+row baselines, occupancy words, temporary flex factors, child assignments
+and, since 6B, the affected branch buffer. Count assignments once when
+placement initiates sizing.
 `scratchBytes` reports the root's spare buffer capacity after the step,
-including the pending path and edit queue. `alternateBytes` counts the capacity of
+including affected branches and the edit queue. `alternateBytes` counts the capacity of
 the measurement cache. Before Phase 5 it counted alternate sizing
 payloads and their plan and wrapping buffers. These counters exclude
 allocator metadata and other temporaries. Use the independent

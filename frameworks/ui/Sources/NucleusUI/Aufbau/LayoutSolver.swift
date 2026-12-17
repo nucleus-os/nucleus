@@ -82,6 +82,11 @@ extension SizingScratch {
         _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
         _ resume: consuming ResizedLine?, intent: SizingIntent, pass: inout LayoutPass
     ) {
+        #if LAYOUT_DIAGNOSTICS
+        if node.layoutAttachment?.store.root === node {
+            LayoutDiagnostics.record { $0.rootDistributions += 1 }
+        }
+        #endif
         let inner = key.inset(style.insets)
         frames.append(
             SizingFrame(
