@@ -97,6 +97,13 @@ final class ShmWorkers: WaylandScheduler.Source {
     }
 
     private final class Mailbox: Sendable {
+        private enum Publication { case closed, pending, wake }
+        @MainActor weak var scheduler: WaylandScheduler?
+        @MainActor var token: UInt64 = 0
+        let counter: WaylandCounter
+
+        init(counter: WaylandCounter) { self.counter = counter }
+
         // The worker retains this mailbox until it stops, including during
         // display teardown. Only the actor owns the reservations within it.
         // Never put a charge in a dispatch closure or worker result. The
@@ -108,19 +115,30 @@ final class ShmWorkers: WaylandScheduler.Source {
         deinit { if fd >= 0 { _ = close(fd) } }
 
         func post(_ result: Completion) {
-            let queued = ready.withLock { queue in
-                guard queue != nil else { return false }
+            let publication = ready.withLock { queue -> Publication in
+                guard queue != nil else { return .closed }
+                let first = queue?.isEmpty == true
                 queue?.append(result)
-                return true
+                return first ? .wake : .pending
             }
-            guard queued else {
+            switch publication {
+            case .closed:
                 // The scheduler no longer has a source to drain. Complete
                 // ownership on the actor once this worker has stopped I/O.
                 let client = result.client
                 Task { @MainActor in self.retire(client) }
+            case .pending:
+                // The consumer either drains this result or returns runnable.
                 return
+            case .wake:
+                do {
+                    try counter.signal(fd)
+                } catch {
+                    // The mailbox still owns the result. A removed token
+                    // cannot address a replacement descriptor.
+                    Task { @MainActor in scheduler?.recoverStorageWake(token) }
+                }
             }
-            while eventfd_write(fd, 1) != 0 && errno == EINTR {}
         }
 
         func take() -> Completion? {
@@ -153,7 +171,7 @@ final class ShmWorkers: WaylandScheduler.Source {
         let finish: @MainActor (Result<Image, ShmFailure>) -> Void
     }
 
-    private let mailbox = Mailbox()
+    private let mailbox: Mailbox
     let snapshots = ShmSnapshotCache()
     private var idle: [ShmThread] = []
     private var active: [ObjectIdentifier: (job: Job, worker: ShmThread)] = [:]
@@ -162,7 +180,8 @@ final class ShmWorkers: WaylandScheduler.Source {
     var descriptor: Int32 { mailbox.fd }
     var wantsWrite: Bool { false }
 
-    init?(scheduler: WaylandScheduler) {
+    init?(scheduler: WaylandScheduler, counter: WaylandCounter = WaylandCounter()) {
+        mailbox = Mailbox(counter: counter)
         guard descriptor >= 0 else { return nil }
         for _ in 0..<4 {
             guard let worker = ShmThread.start() else {
@@ -171,10 +190,12 @@ final class ShmWorkers: WaylandScheduler.Source {
             }
             idle.append(worker)
         }
-        guard scheduler.add(self) != nil else {
+        guard let token = scheduler.add(self) else {
             for thread in idle { thread.stop() }
             return nil
         }
+        mailbox.scheduler = scheduler
+        mailbox.token = token
     }
 
     func submit(
@@ -252,11 +273,10 @@ final class ShmWorkers: WaylandScheduler.Source {
         }
     }
 
-    func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+    func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn) throws
         -> WaylandScheduler.Wait
     {
-        var count: eventfd_t = 0
-        while unsafe eventfd_read(descriptor, &count) != 0 && errno == EINTR {}
+        try mailbox.counter.drain(descriptor)
         while !turn.expired {
             guard let next = mailbox.take() else {
                 return .input

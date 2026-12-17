@@ -280,6 +280,68 @@ extension WaylandResourceOwnershipTests {
 }
 
 extension WaylandResourceOwnershipTests {
+    @Test func failedWorkerNotificationUsesSchedulerReadiness() async throws {
+        let scheduler = try #require(WaylandScheduler())
+        let source = ShmWorkers(scheduler: scheduler, counter: WaylandCounter(write: { _ in EIO }))
+        let workers = try #require(source)
+        let accounts = WaylandAccounts()
+        var deliveries = 0
+        var retirements = 0
+        let ticket = workers.submit(
+            accounts: accounts, bytes: 4, retire: { retirements += 1 },
+            work: { _ in .success([1, 2, 3, 4]) },
+            finish: { result in
+                deliveries += 1
+                #expect((try? result.get().pixels) == [1, 2, 3, 4])
+            })
+        try #require(ticket != nil)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !scheduler.hasRunnableWork && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(scheduler.hasRunnableWork)
+        var event = pollfd(fd: scheduler.descriptor, events: Int16(POLLIN), revents: 0)
+        try #require(unsafe poll(&event, 1, 0) == 1)
+        try scheduler.dispatch()
+        try scheduler.dispatch()
+        #expect(deliveries == 1)
+        #expect(retirements == 1)
+        #expect(accounts.used[.operations] == 0)
+        #expect(accounts.used[.snapshots] == 0)
+        #expect(!scheduler.hasRunnableWork)
+    }
+
+    @Test(arguments: [false, true])
+    func terminalMailboxFailureRetiresWithoutDelivery(failRead: Bool) async throws {
+        let broken = WaylandCounter(write: { _ in EIO })
+        let scheduler = try #require(WaylandScheduler(counter: broken))
+        let counter = failRead ? WaylandCounter(read: { _ in EIO }) : broken
+        let workers = try #require(ShmWorkers(scheduler: scheduler, counter: counter))
+        let accounts = WaylandAccounts()
+        var retired = 0
+        let job = workers.submit(
+            accounts: accounts, bytes: 4, retire: { retired += 1 },
+            work: { _ in .success([1, 2, 3, 4]) },
+            finish: { _ in Issue.record("delivered after terminal notification failure") })
+        try #require(job != nil)
+        let deadline = ContinuousClock.now + .seconds(5)
+        if failRead {
+            var event = pollfd(fd: scheduler.descriptor, events: Int16(POLLIN), revents: 0)
+            while unsafe poll(&event, 1, 0) == 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            #expect(throws: WaylandPoller.Failure.self) { try scheduler.dispatch() }
+        }
+        while retired == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try scheduler.dispatch()
+        #expect(retired == 1)
+        #expect(accounts.used[.operations] == 0)
+        #expect(accounts.used[.snapshots] == 0)
+        #expect(!scheduler.hasRunnableWork)
+    }
+
     @Test func eachDeliveredTransferRestoresCreditWithoutYieldingTheMainActor() throws {
         let scheduler = try #require(WaylandScheduler())
         let workers = try #require(scheduler.shmWorkers())

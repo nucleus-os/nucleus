@@ -555,6 +555,23 @@ again, the final pass and the pointer texture are rebuilt, and the
 accumulators the recording drew into take full repair. Client buffers
 upload through their own transfer queue and are unaffected.
 
+Each [image queue](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
+reserves at most 256 generations and 512 MiB of logical input and raster
+storage. Count a source's bytes and the bounded target, allowing eight
+bytes per encoded target pixel and four for raw input. Measure immutable
+base and gain-map spans before publishing. Reject a result that cannot
+fit the remaining credit. The condition protects admission, cancellation
+and retirement. Never call a decoder or wake the renderer under it.
+The render owner keeps credit through deferred upload and recording
+discard. Submission, eviction or terminal disposal releases it.
+
+The [manager](../../backends/skia/Sources/Renderer/render/ImageResourceManager.swift)
+can hold 256 further handles in order without copying source data.
+Try up to 16 per drain. A capacity wait depends on retirement. A full
+waiting list produces one `limitExceeded` terminal result until explicit
+retry or replacement. The queue budget excludes registered source storage,
+decoder scratch, file reads and resident GPU textures. It cannot predict RSS.
+
 A failed recording, finalization or presentation invalidates the affected
 accumulator. A copy fails while that accumulator holds unaccepted pixels.
 The last accepted direct source remains available until its replacement

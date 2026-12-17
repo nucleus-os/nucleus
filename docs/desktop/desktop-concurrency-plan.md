@@ -1,8 +1,9 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phase 1 has a [virtual KMS baseline](desktop-handoff-qualification.md).
-The first Phase 2 wake and service checks run against the current owners.
+Phase 1 has [virtual and physical timing evidence](desktop-handoff-qualification.md).
+Phase 2 bounds decode admission through upload and recovers failed SHM
+notifications through the existing scheduler.
 Complete the remaining attribution and memory review before client isolation.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with client isolation and rendering. Complete

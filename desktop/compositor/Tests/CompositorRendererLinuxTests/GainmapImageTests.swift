@@ -20,12 +20,14 @@ import Testing
         let decoded = nucleus.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 64, 32)
         try #require(decoded.status == .success)
         #expect(decoded.image.hasGainmap())
+        #expect(decoded.image.pixelStorageBytes() > 64 * 32 * 4)
         #expect(decoded.image.isExtendedRange())
 
         let plain = TestJPEG.encode(width: 16, height: 16, value: { _, _ in 128 })
         let sdr = nucleus.skia.decodeEncodedImageMemory(plain.span, 16, 16)
         try #require(sdr.status == .success)
         #expect(!sdr.image.hasGainmap())
+        #expect(sdr.image.pixelStorageBytes() == 16 * 16 * 4)
 
         let scaled = nucleus.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 32, 16)
         try #require(scaled.status == .success)

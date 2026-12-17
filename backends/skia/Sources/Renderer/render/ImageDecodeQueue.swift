@@ -63,10 +63,10 @@ package final class ImageDecodeQueue {
         }
 
         private var pending: [Request] = []
-        private var pendingHead = 0
         private var runningJobs: Set<JobKey> = []
+        private var reservations: [JobKey: (bytes: Int, start: ContinuousClock.Instant)] = [:]
+        private var reservedBytes = 0
         private var cancelledJobs: Set<JobKey> = []
-        private var submittedJobs: Set<JobKey> = []
         private var completed: [ImageDecodeCompletion] = []
         private var running = true
         private var latestCompletionToFrameDemandNs: UInt64?
@@ -84,50 +84,47 @@ package final class ImageDecodeQueue {
             self.decodeOperation = decodeOperation
         }
 
-        func submit(
-            handle: UInt64,
-            generation: UInt64,
-            source: ImageSource
-        ) -> Bool {
-            let key = JobKey(handle: handle, generation: generation)
-            let (accepted, shouldWake) = synchronization.withLock {
-                guard running, handle != 0, generation != 0,
-                    !submittedJobs.contains(key)
-                else { return (false, false) }
+        func submit(key: JobKey, source: ImageSource, bytes: Int) -> Admission {
+            var superseded: Request?
+            defer { withExtendedLifetime(superseded) {} }
+            let (accepted, shouldWake) = synchronization.withLock { () -> (Admission, Bool) in
+                guard running, reservations[key] == nil else { return (.unavailable, false) }
+                guard reservations.count < Limits.maximumJobs,
+                    bytes <= Limits.maximumOutstandingBytes - reservedBytes
+                else { return (.full, false) }
+                reservations[key] = (bytes, .now)
+                reservedBytes += bytes
 
                 // A newer generation supersedes only non-started work. Running
                 // work completes normally and is rejected as stale by its owner.
-                var shouldWake = false
-                if pendingHead < pending.count {
-                    var retained = Array(pending[pendingHead...])
-                    for request in retained
-                    where request.key.handle == handle
-                        && request.key != key
-                    {
-                        shouldWake =
-                            appendCompletion(
-                                key: request.key,
-                                result: .failure(.cancellation)) || shouldWake
-                    }
-                    retained.removeAll {
-                        $0.key.handle == handle && $0.key != key
-                    }
-                    pending = retained
-                    pendingHead = 0
-                } else {
-                    pending.removeAll(keepingCapacity: true)
-                    pendingHead = 0
-                }
-
-                submittedJobs.insert(key)
+                let shouldWake = cancelPending(key.handle, releasing: &superseded)
                 pending.append(Request(key: key, source: source))
                 synchronization.signal()
-                return (true, shouldWake)
+                return (.accepted, shouldWake)
             }
             if shouldWake {
                 signalCompletion()
             }
             return accepted
+        }
+
+        func usage(age: Bool = false) -> (jobs: Int, bytes: Int, oldest: ContinuousClock.Instant?) {
+            synchronization.withLock {
+                (
+                    reservations.count, reservedBytes,
+                    age ? reservations.values.lazy.map(\.start).min() : nil
+                )
+            }
+        }
+
+        func retire(_ result: ImageDecodeCompletion) {
+            let key = JobKey(handle: result.handle, generation: result.generation)
+            synchronization.withLock {
+                guard let charge = reservations.removeValue(forKey: key) else {
+                    preconditionFailure("retired an unreserved decode")
+                }
+                reservedBytes -= charge.bytes
+            }
         }
 
         func drain(maxCount: Int) -> [ImageDecodeCompletion] {
@@ -136,12 +133,6 @@ package final class ImageDecodeQueue {
                 let count = min(maxCount, completed.count)
                 let results = Array(completed.prefix(count))
                 completed.removeFirst(count)
-                for completion in results {
-                    submittedJobs.remove(
-                        JobKey(
-                            handle: completion.handle,
-                            generation: completion.generation))
-                }
                 return results
             }
         }
@@ -154,24 +145,22 @@ package final class ImageDecodeQueue {
             }
         }
 
+        // A submit supersedes the previous pending generation, so there
+        // can be only one queued request for a handle.
+        private func cancelPending(_ handle: UInt64, releasing: inout Request?) -> Bool {
+            guard let index = pending.firstIndex(where: { $0.key.handle == handle })
+            else { return false }
+            let request = pending.remove(at: index)
+            // Never run a source's final release under the worker condition.
+            releasing = request
+            return appendCompletion(key: request.key, result: .failure(.cancellation))
+        }
+
         func cancel(handle: UInt64) {
+            var cancelled: Request?
+            defer { withExtendedLifetime(cancelled) {} }
             let shouldWake = synchronization.withLock {
-                var shouldWake = false
-                if pendingHead < pending.count {
-                    var retained = Array(pending[pendingHead...])
-                    for request in retained where request.key.handle == handle {
-                        shouldWake =
-                            appendCompletion(
-                                key: request.key,
-                                result: .failure(.cancellation)) || shouldWake
-                    }
-                    retained.removeAll { $0.key.handle == handle }
-                    pending = retained
-                    pendingHead = 0
-                } else {
-                    pending.removeAll(keepingCapacity: true)
-                    pendingHead = 0
-                }
+                let shouldWake = cancelPending(handle, releasing: &cancelled)
                 for key in runningJobs where key.handle == handle {
                     cancelledJobs.insert(key)
                 }
@@ -183,18 +172,15 @@ package final class ImageDecodeQueue {
         }
 
         func stop() -> Bool {
-            synchronization.withLock {
+            var cancelled: [Request] = []
+            defer { withExtendedLifetime(cancelled) {} }
+            return synchronization.withLock {
                 guard running else { return false }
                 running = false
-                if pendingHead < pending.count {
-                    for request in pending[pendingHead...] {
-                        _ = appendCompletion(
-                            key: request.key,
-                            result: .failure(.cancellation))
-                    }
+                for request in pending {
+                    _ = appendCompletion(key: request.key, result: .failure(.cancellation))
                 }
-                pending.removeAll()
-                pendingHead = 0
+                swap(&cancelled, &pending)
                 cancelledJobs.formUnion(runningJobs)
                 synchronization.broadcast()
                 return true
@@ -210,30 +196,36 @@ package final class ImageDecodeQueue {
         func workerLoop() {
             while true {
                 synchronization.lock()
-                while running && pendingHead == pending.count {
-                    if pendingHead != 0 {
-                        pending.removeAll(keepingCapacity: true)
-                        pendingHead = 0
-                    }
+                while running && pending.isEmpty {
                     synchronization.wait()
                 }
                 guard running else {
                     synchronization.unlock()
                     return
                 }
-                let request = pending[pendingHead]
-                pendingHead += 1
+                let request = pending.removeFirst()
                 runningJobs.insert(request.key)
-                compactPendingIfNeeded()
                 synchronization.unlock()
 
                 let decoded = decodeOperation(request.source)
+                // A JPEG's auxiliary raster can have independent dimensions.
+                // Measure both immutable spans outside the queue lock.
+                let storage: Int?
+                if case .success(let image) = decoded {
+                    storage = Int(clamping: image.image.pixelStorageBytes())
+                } else {
+                    storage = nil
+                }
 
                 let shouldWake = synchronization.withLock {
                     runningJobs.remove(request.key)
                     let terminal: Result<DecodedImage, ImageDecodeFailure>
                     if cancelledJobs.remove(request.key) != nil {
                         terminal = .failure(.cancellation)
+                    } else if let storage, storage == 0 {
+                        terminal = .failure(.decodeFailure)
+                    } else if let storage, !chargeRaster(storage, key: request.key) {
+                        terminal = .failure(.limitExceeded)
                     } else {
                         terminal = decoded
                     }
@@ -245,6 +237,18 @@ package final class ImageDecodeQueue {
                     signalCompletion()
                 }
             }
+        }
+
+        // The source leaves the worker after decode. Retain at least the
+        // admission charge until retirement, even on cancellation.
+        private func chargeRaster(_ bytes: Int, key: JobKey) -> Bool {
+            guard let charge = reservations[key] else { return false }
+            guard bytes > charge.bytes else { return true }
+            let extra = bytes - charge.bytes
+            guard extra <= Limits.maximumOutstandingBytes - reservedBytes else { return false }
+            reservations[key] = (bytes, charge.start)
+            reservedBytes += extra
+            return true
         }
 
         private func appendCompletion(
@@ -272,13 +276,6 @@ package final class ImageDecodeQueue {
                 latency)
         }
 
-        private func compactPendingIfNeeded() {
-            guard pendingHead >= 64, pendingHead * 2 >= pending.count else {
-                return
-            }
-            pending.removeFirst(pendingHead)
-            pendingHead = 0
-        }
     }
 
     /// The queue joins each worker once before releasing its state.
@@ -348,6 +345,31 @@ package final class ImageDecodeQueue {
 
     private var state: WorkerState?
     private var workers: [WorkerThread] = []
+    var reservedBytes: Int { state?.usage().bytes ?? 0 }
+    var outstanding: Int { state?.usage().jobs ?? 0 }
+    enum Admission: Equatable { case accepted, full, oversized, unavailable }
+
+    private func reservationBytes(_ source: ImageSource) -> Int? {
+        let input: Int
+        var width = Int(source.maxWidth)
+        var height = Int(source.maxHeight)
+        var pixelBytes = 8
+        switch source.content {
+        case .raw(let buffer):
+            input = buffer.pixels.count
+            width = buffer.width
+            height = buffer.height
+            pixelBytes = 4
+        case .file(let path): input = path.utf8.count
+        case .encoded(let bytes): input = bytes.count
+        }
+        guard input <= Limits.maximumDecodedBytes else { return nil }
+        // Invalid dimensions fail before allocating a raster. Keep the
+        // decoder's typed error and reserve a terminal slot in that case.
+        guard Self.validatedDimensions(width: width, height: height, bytesPerPixel: 4) != nil
+        else { return input }
+        return input + min(Limits.maximumDecodedBytes, width * height * pixelBytes)
+    }
 
     package init(
         wakeSink: any AsyncRenderWakeSink,
@@ -387,17 +409,37 @@ package final class ImageDecodeQueue {
         generation: UInt64,
         source: ImageSource
     ) -> Bool {
-        guard hasWorkers, let state else { return false }
-        return state.submit(
-            handle: handle,
-            generation: generation,
-            source: source)
+        admit(handle: handle, generation: generation, source: source) == .accepted
+    }
+
+    func admit(handle: UInt64, generation: UInt64, source: ImageSource) -> Admission {
+        let key = JobKey(handle: handle, generation: generation)
+        guard hasWorkers, let state, handle != 0, generation != 0
+        else { return .unavailable }
+        guard let bytes = reservationBytes(source) else { return .oversized }
+        return state.submit(key: key, source: source, bytes: bytes)
     }
 
     package func drain(
         maxCount: Int = .max
     ) -> [ImageDecodeCompletion] {
-        state?.drain(maxCount: maxCount) ?? []
+        let results = takeForUpload(maxCount: maxCount)
+        for result in results { retire(result) }
+        return results
+    }
+
+    func takeForUpload(maxCount: Int) -> [ImageDecodeCompletion] {
+        if Trace.enabled, let usage = state?.usage(age: true), let oldest = usage.oldest {
+            Trace.plot(
+                "swift.renderer.decode.oldest_ns", saturatingNanoseconds(oldest.duration(to: .now)))
+            Trace.plot("swift.renderer.decode.jobs", Int64(usage.jobs))
+            Trace.plot("swift.renderer.decode.reserved_bytes", Int64(usage.bytes))
+        }
+        return state?.drain(maxCount: maxCount) ?? []
+    }
+
+    func retire(_ result: ImageDecodeCompletion) {
+        state?.retire(result)
     }
 
     package func cancel(handle: UInt64) {
@@ -444,6 +486,8 @@ package final class ImageDecodeQueue {
     }
 
     enum Limits {
+        static let maximumJobs = 256
+        static let maximumOutstandingBytes = 512 * 1024 * 1024
         static let maximumEncodedBytes = 64 * 1024 * 1024
         static let maximumDimension = 32_768
         static let maximumPixels = 64_000_000

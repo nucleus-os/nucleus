@@ -44,7 +44,7 @@ final class WaylandScheduler {
     protocol Source: AnyObject {
         var descriptor: Int32 { get }
         var wantsWrite: Bool { get }
-        func service(readable: Bool, writable: Bool, turn: inout Turn) -> Wait
+        func service(readable: Bool, writable: Bool, turn: inout Turn) throws -> Wait
         func removed()
     }
 
@@ -74,16 +74,18 @@ final class WaylandScheduler {
     private var retiring: [(WaylandObjectTable, WaylandAccounts)] = []
     private var servicing = false
     var observe: ((Observation) -> Void)?
+    weak var display: WaylandDisplay?
     var descriptor: Int32 { poller.descriptor }
     var hasRunnableWork: Bool { !queue.isEmpty || !retiring.isEmpty }
 
     init?(
-        limits: Limits = Limits(), descriptors: WaylandDescriptorBudget = WaylandDescriptorBudget()
+        limits: Limits = Limits(), descriptors: WaylandDescriptorBudget = WaylandDescriptorBudget(),
+        counter: WaylandCounter = WaylandCounter()
     ) {
         guard limits.requests > 0, limits.readBytes > 0, limits.writeBytes > 0,
             (1...WaylandSocket.maximumRights).contains(limits.rights), limits.accepts > 0,
             limits.operations > 0, limits.turn > .zero, limits.round > .zero,
-            let poller = WaylandPoller()
+            let poller = WaylandPoller(counter: counter)
         else { return nil }
         self.descriptors = descriptors
         self.poller = poller
@@ -111,6 +113,7 @@ final class WaylandScheduler {
 
     func remove(_ token: UInt64) {
         guard let entry = entries.removeValue(forKey: token) else { return }
+        if entry.source === storage { storage = nil }
         poller.remove(entry.descriptor)
         if entry.queued != nil { queue.removeAll { $0 == token } }
         entry.source.removed()
@@ -129,6 +132,18 @@ final class WaylandScheduler {
         guard let entry = entries[token] else { return }
         enqueue(token, entry)
         if !servicing { try poller.signal() }
+    }
+
+    /// The worker already published a result but failed to wake its own
+    /// descriptor. If the scheduler also cannot wake, use the same terminal
+    /// path as a failed display dispatch. No client can await this source.
+    func recoverStorageWake(_ token: UInt64) {
+        do {
+            try schedule(token)
+        } catch {
+            remove(token)
+            display?.destroyClients()
+        }
     }
 
     private weak var storage: ShmWorkers?
@@ -229,7 +244,13 @@ final class WaylandScheduler {
             let writable = entry.writable
             entry.readable = false
             entry.writable = false
-            let wait = entry.source.service(readable: readable, writable: writable, turn: &turn)
+            let wait: Wait
+            do {
+                wait = try entry.source.service(readable: readable, writable: writable, turn: &turn)
+            } catch {
+                remove(token)
+                throw error
+            }
             accepts = turn.accepts
             if entries[token] === entry {
                 let write = entry.source.wantsWrite

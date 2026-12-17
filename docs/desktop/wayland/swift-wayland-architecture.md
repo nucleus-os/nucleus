@@ -96,6 +96,15 @@ hit. Release the worker's transfer closure before posting the result.
 Once the actor drains that completion it can retire the pool and reuse
 its descriptor and storage credits immediately.
 
+Each worker can publish one result before the actor returns its slot.
+The first result in an empty mailbox signals its eventfd. Retry interruption
+and treat saturation as a pending wake. On permanent write failure, the
+actor schedules the existing source token via the poller's separate wake.
+An expired service turn requeues the source. A terminal read failure or
+failure of both wake paths removes the source and ends the affected
+display's client connections. Late workers still retire their own charges
+on the actor. Shutdown never waits for a stalled client file.
+
 Check the file before dispatch and its extent again after copying. A
 shrink within the last page can return zeros without a fault. A missing
 page raises SIGBUS in the copier alone. On a failed handoff, lost reply

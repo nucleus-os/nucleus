@@ -25,6 +25,7 @@ import Glibc
         directory = core.directory
         install = core.install
         serial = core.nextSerial
+        scheduler.display = self
         shm = WaylandGlobalRegistration(display: self, specification: sharedMemory)
         if shm == nil { return nil }
     }

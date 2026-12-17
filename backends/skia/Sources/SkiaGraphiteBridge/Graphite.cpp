@@ -450,6 +450,19 @@ bool RasterImage::hasGainmap() const noexcept {
     return isValid() && impl_->gainmap != nullptr;
 }
 
+uint64_t RasterImage::pixelStorageBytes() const noexcept {
+    return interopOr(uint64_t{0}, [&]() -> uint64_t {
+        SkPixmap pixels;
+        if (!isValid() || !impl_->image->peekPixels(&pixels)) return 0;
+        const auto base = pixels.computeByteSize();
+        if (base == SIZE_MAX) return 0;
+        if (!impl_->gainmap) return base;
+        if (!impl_->gainmap->peekPixels(&pixels)) return 0;
+        const auto gain = pixels.computeByteSize();
+        return gain > SIZE_MAX - base ? 0 : base + gain;
+    });
+}
+
 bool RasterImage::readPixelsExtendedSRGB(
     std::span<float> destination [[clang::noescape]],
     int32_t rowFloats) const noexcept {

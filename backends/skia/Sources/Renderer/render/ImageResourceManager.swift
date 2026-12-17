@@ -34,6 +34,9 @@ package enum RenderImageResidency: Sendable, Equatable {
     private static let maximumUploadBytesPerFrame = 64 * 1024 * 1024
 
     private let decodeQueue: ImageDecodeQueue
+    // Handles only. The existing ledger owns each source. Replacement
+    // and eviction remove the handle before changing its generation.
+    private var waiting: [UInt64] = []
     private let uploadOperation: UploadOperation
     private var records: [UInt64: Record] = [:]
     private var deferredCompletions: [ImageDecodeCompletion] = []
@@ -164,17 +167,19 @@ package enum RenderImageResidency: Sendable, Equatable {
                     handle: handle,
                     generation: generation)
             else { return nil }
-            guard
-                decodeQueue.submit(
-                    handle: handle,
-                    generation: generation,
-                    source: source)
-            else {
+            let result =
+                waiting.isEmpty
+                ? decodeQueue.admit(handle: handle, generation: generation, source: source)
+                : .full
+            switch result {
+            case .accepted: break
+            case .full where waiting.count < ImageDecodeQueue.Limits.maximumJobs:
+                waiting.append(handle)
+            case .full, .oversized, .unavailable:
                 _ = finishFailure(
                     handle: handle,
                     generation: generation,
-                    reason: .decodeFailure)
-                return nil
+                    reason: result == .unavailable ? .decodeFailure : .limitExceeded)
             }
             return nil
         case .decoding, .failed:
@@ -200,7 +205,7 @@ package enum RenderImageResidency: Sendable, Equatable {
         // Deferred uploads already occupy this turn's completion budget.
         let remaining = Self.maximumCompletionDrainPerFrame - deferredCompletions.count
         if remaining > 0 {
-            deferredCompletions.append(contentsOf: decodeQueue.drain(maxCount: remaining))
+            deferredCompletions.append(contentsOf: decodeQueue.takeForUpload(maxCount: remaining))
         }
 
         var changed: Set<UInt64> = []
@@ -216,12 +221,14 @@ package enum RenderImageResidency: Sendable, Equatable {
                     == completion.generation,
                 case .decoding? = ledger.phase(for: completion.handle)
             else {
+                decodeQueue.retire(completion)
                 consumed += 1
                 continue
             }
 
             switch completion.result {
             case .failure(let reason):
+                decodeQueue.retire(completion)
                 changed.formUnion(
                     finishFailure(
                         handle: completion.handle,
@@ -229,7 +236,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                         reason: reason))
                 consumed += 1
             case .success(let decoded):
-                let bytes = decodedByteCount(decoded)
+                let bytes = Int(clamping: decoded.image.pixelStorageBytes())
                 let exceedsBudget =
                     uploads >= Self.maximumUploadsPerFrame
                     || (uploadBytes > 0
@@ -250,6 +257,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                             handle: completion.handle,
                             generation: completion.generation))
                 } else {
+                    decodeQueue.retire(completion)
                     changed.formUnion(
                         finishFailure(
                             handle: completion.handle,
@@ -264,13 +272,37 @@ package enum RenderImageResidency: Sendable, Equatable {
         if consumed > 0 {
             deferredCompletions.removeFirst(consumed)
         }
-        decodeQueue.rearmIfNeeded(deferred: !deferredCompletions.isEmpty)
+        var retry = false
+        for _ in 0..<Self.maximumCompletionDrainPerFrame {
+            guard let handle = waiting.first,
+                case .decoding(let generation) = ledger.phase(for: handle),
+                let source = ledger.source(for: handle)
+            else { break }
+            let result = decodeQueue.admit(handle: handle, generation: generation, source: source)
+            if result == .full {
+                retry = false
+                break
+            }
+            waiting.removeFirst()
+            if result != .accepted {
+                changed.formUnion(
+                    finishFailure(
+                        handle: handle, generation: generation,
+                        reason: result == .oversized ? .limitExceeded : .decodeFailure))
+            }
+            retry = !waiting.isEmpty
+        }
+        decodeQueue.rearmIfNeeded(deferred: retry || !deferredCompletions.isEmpty)
         return changed
     }
 
     /// A submitted recording carried every upload made so far: their
     /// textures are filled, and the decoded images are released.
     func recordingSubmitted() {
+        for result in unsubmittedUploads { decodeQueue.retire(result) }
+        if !unsubmittedUploads.isEmpty && !waiting.isEmpty {
+            decodeQueue.rearmIfNeeded(deferred: true)
+        }
         unsubmittedUploads.removeAll(keepingCapacity: true)
     }
 
@@ -282,8 +314,11 @@ package enum RenderImageResidency: Sendable, Equatable {
     func recordingDiscarded() -> Set<UInt64> {
         var changed: Set<UInt64> = []
         var again: [ImageDecodeCompletion] = []
-        for upload in unsubmittedUploads
-        where ledger.phase(for: upload.handle) == .ready(generation: upload.generation) {
+        for upload in unsubmittedUploads {
+            guard ledger.phase(for: upload.handle) == .ready(generation: upload.generation) else {
+                decodeQueue.retire(upload)
+                continue
+            }
             unsafe records[upload.handle]?.resident = nil
             changed.formUnion(
                 ledger.returnToDecoding(handle: upload.handle, generation: upload.generation))
@@ -291,6 +326,7 @@ package enum RenderImageResidency: Sendable, Equatable {
         }
         unsubmittedUploads.removeAll(keepingCapacity: true)
         deferredCompletions.insert(contentsOf: again, at: 0)
+        if !again.isEmpty || !waiting.isEmpty { decodeQueue.rearmIfNeeded(deferred: true) }
         return changed
     }
 
@@ -307,6 +343,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     }
 
     func shutdown() {
+        waiting.removeAll()
         decodeQueue.shutdown()
         deferredCompletions.removeAll()
         unsubmittedUploads.removeAll()
@@ -315,9 +352,20 @@ package enum RenderImageResidency: Sendable, Equatable {
     }
 
     private func cancelOutstanding(_ handle: UInt64) {
+        waiting.removeAll { $0 == handle }
         decodeQueue.cancel(handle: handle)
+        let before = decodeQueue.outstanding
+        for result in deferredCompletions where result.handle == handle {
+            decodeQueue.retire(result)
+        }
+        for result in unsubmittedUploads where result.handle == handle {
+            decodeQueue.retire(result)
+        }
         deferredCompletions.removeAll { $0.handle == handle }
         unsubmittedUploads.removeAll { $0.handle == handle }
+        if before != decodeQueue.outstanding && !waiting.isEmpty {
+            decodeQueue.rearmIfNeeded(deferred: true)
+        }
     }
 
     @discardableResult
@@ -346,12 +394,4 @@ package enum RenderImageResidency: Sendable, Equatable {
             totalFailureCount)
     }
 
-    private func decodedByteCount(_ decoded: DecodedImage) -> Int {
-        let pixels = Int(decoded.width).multipliedReportingOverflow(
-            by: Int(decoded.height))
-        guard !pixels.overflow else { return Int.max }
-        let bytes = pixels.partialValue.multipliedReportingOverflow(
-            by: decoded.image.isExtendedRange() ? 8 : 4)
-        return bytes.overflow ? Int.max : bytes.partialValue
-    }
 }

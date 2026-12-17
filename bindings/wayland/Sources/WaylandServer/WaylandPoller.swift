@@ -1,6 +1,33 @@
 import Glibc
 import WaylandSocketC
 
+/// Both eventfds use nonblocking counters. The syscall boundary returns
+/// errno immediately, before another operation can change it.
+struct WaylandCounter: Sendable {
+    var write: @Sendable (Int32) -> Int32 = { eventfd_write($0, 1) == 0 ? 0 : errno }
+    var read: @Sendable (Int32) -> Int32 = { fd in
+        // The kernel initializes one eventfd_t during this call only.
+        var value: eventfd_t = 0
+        return unsafe eventfd_read(fd, &value) == 0 ? 0 : errno
+    }
+
+    func signal(_ fd: Int32) throws(WaylandPoller.Failure) { try perform(write, on: fd) }
+    func drain(_ fd: Int32) throws(WaylandPoller.Failure) { try perform(read, on: fd) }
+
+    // EAGAIN means the requested state already holds (readable on a
+    // saturated write, drained on a read after a budgeted turn).
+    private func perform(_ operation: @Sendable (Int32) -> Int32, on fd: Int32)
+        throws(WaylandPoller.Failure)
+    {
+        while true {
+            let code = operation(fd)
+            if code == EINTR { continue }
+            guard code == 0 || code == EAGAIN else { throw WaylandPoller.Failure(code: code) }
+            return
+        }
+    }
+}
+
 /// Tokens are monotonic connection or listener identities. Token zero
 /// belongs to the userspace ready queue. Descriptors are never tokens.
 @MainActor
@@ -14,11 +41,13 @@ import WaylandSocketC
 
     private let poll: WaylandOwnedFileDescriptor
     private let wake: WaylandOwnedFileDescriptor
+    private let counter: WaylandCounter
     private var events = unsafe [epoll_event](repeating: epoll_event(), count: 128)
     private var signalled = false
     var descriptor: Int32 { poll.rawValue }
 
-    init?() {
+    init?(counter: WaylandCounter) {
+        self.counter = counter
         poll = WaylandOwnedFileDescriptor(epoll_create1(Int32(EPOLL_CLOEXEC)))
         wake = WaylandOwnedFileDescriptor(eventfd(0, Int32(EFD_CLOEXEC | EFD_NONBLOCK)))
         guard descriptor >= 0, wake.rawValue >= 0,
@@ -43,11 +72,7 @@ import WaylandSocketC
 
     func signal() throws(Failure) {
         guard !signalled else { return }
-        while eventfd_write(wake.rawValue, 1) != 0 {
-            if errno == EINTR { continue }
-            if errno == EAGAIN { break }
-            throw Failure(code: errno)
-        }
+        try counter.signal(wake.rawValue)
         signalled = true
     }
 
@@ -63,15 +88,8 @@ import WaylandSocketC
             let event = unsafe events[i]
             let token = unsafe event.data.u64
             if token == 0 {
-                var value: eventfd_t = 0
-                // The kernel initializes one eventfd_t synchronously. A
-                // permanent error must not leave the queue marked awake.
-                while unsafe eventfd_read(wake.rawValue, &value) != 0 {
-                    if errno == EINTR { continue }
-                    if errno == EAGAIN { break }
-                    throw Failure(code: errno)
-                }
                 signalled = false
+                try counter.drain(wake.rawValue)
                 continue
             }
             let failed = unsafe event.events & (EPOLLERR.rawValue | EPOLLHUP.rawValue) != 0

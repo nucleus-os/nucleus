@@ -12,7 +12,7 @@ and [responsiveness procedure](../graphics/render-benchmarking.md#desktop-respon
 |---|---|---|
 | Pointer and key | LinuxHostReactor owns the compositor's polls and timer. InputHost dispatches libinput, seat policy chooses focus and the Wayland server queues the event on the main actor. The application connection dispatches input before drawing. | Rendering and external I/O can delay acquisition. Separate render ownership in render concurrency Phase 3, then bound input in desktop Phase 4 and cursor service in Phase 5. |
 | Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 128 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and 2 ms round are cooperative checks between operations. | The actor can still wait inside a handler. Client isolation owns client files and X replies. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
-| Render demand | A decode worker publishes under its condition, unlocks, then sets one pending bit. No bytes or rights travel with the bit. The main actor claims it on an explicit reactor wake. A frame drains up to 16 completions and uploads up to four, allowing one oversized upload to progress. | Remaining ready or deferred work requests a turn. Running jobs alone do not. Track aggregate decode retention and shutdown joins with render ownership. The upload budget alone does not bound the worker backlog. |
+| Render demand | A decode worker publishes under its condition, unlocks, then sets one pending bit. No bytes or rights travel with the bit. The main actor claims it on an explicit reactor wake. A frame drains up to 16 completions and uploads up to four, allowing one oversized upload to progress. | Remaining ready or deferred work requests a turn. Running jobs alone do not. The queue limits generations and bytes through recording submission. Render ownership must still account for decoder scratch, retained source descriptions and shutdown joins. |
 | Output change | The reactor delivers hotplug to the actor. OutputTopology reconciles connector state and DRM retains accepted work through the flip or device close. | Enumeration, modesetting, GPU submission and driver waits still share the actor. Render concurrency Phase 3 owns device separation. |
 | Frame copy | The actor admits a copy against a shown frame. GPU retirement precedes delivery. SHM workers own file access, while the actor owns the ticket, release and reply. | Include copies accepted after replacement in the last reader. Test revocation independently of completion through desktop Phase 6. |
 | Lock and stop | The session supervisor owns service lifetime. The compositor owns visibility, lock transitions, seat disable acknowledgement, output retirement and closing the reactor. | The display can owe a flip after disable. Desktop Phase 6 must bound shutdown including joins and delayed service callbacks. |
@@ -32,22 +32,74 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
 |---|---|---|
 | WaylandWire and WaylandServerDispatch, peer bytes and rights | The framer checks header and size before typed decode. Generated handlers use interface signatures. Connection queues own unused rights through disconnect. A protocol error ends that connection. | Replay the [wire corpus](../collider/ci-architecture.md#sanitizer-lanes), compare generated layouts with the independent C oracle and run WaylandResourceOwnershipTests under ASan. |
 | WaylandClientDispatch, libwayland listener userdata | The proxy pins its listener context and connection. Borrowed arrays end with the callback. Destroy or invalidate the proxy before dropping the context. | Run the three libwayland lanes. Recheck native reentry on proxy invalidation with each generator change. |
-| WaylandServer, mutable SHM and worker callbacks | Validate format, extent, stride and account credit. The copier isolates truncation faults. An immutable destination remains charged through its final reader. The worker takes one retained thread context. Cancellation revokes delivery, while retirement waits for the worker. | Exercise truncation, late returns and cancelled snapshots. Audit terminal mailbox failure alongside client isolation. See [SHM ownership](wayland/swift-wayland-architecture.md#shm-snapshot-ownership). |
+| WaylandServer, mutable SHM and worker callbacks | Validate format, extent, stride and account credit. The copier isolates truncation faults. An immutable destination remains charged through its final reader. The worker takes one retained thread context. Cancellation revokes delivery, while retirement waits for the worker. | Exercise truncation, late returns and cancelled snapshots. An injected write failure now verifies independent scheduler readiness and retirement. See [SHM ownership](wayland/swift-wayland-architecture.md#shm-snapshot-ownership). |
 | CompositorInput, libseat and libinput | The seat pins heap listener storage until native close. The input adapter borrows the live seat. Main actor dispatch mediates device opens, disable acknowledgement and close. | SeatSessionOwnershipTests cover failed open and deferred acknowledgement. Check native thread affinity before moving acquisition. |
 | CompositorXwayland, XCB replies and transfer pipes | Property and target limits constrain selection data. Each direction allows 16 transfers with one 64 KiB piece each. Timeout and teardown close pipes. | Run XwaylandPropertyTests and XwaylandSelectionContentTests. Move synchronous reply waits with [client isolation](compositor/compositor-client-isolation-plan.md). |
 | LinuxDBus and LinuxAccessibility, remote calls | AtSPIWireContract checks the member signature. The bus owner keeps pending calls, registrations and subscriptions alive while sd-bus borrows contexts. Slot release ends the borrow. | DBusConnectionTests and AtSPIWireBoundaryTests cover ownership and numeric boundaries. Recheck cancellation inside callbacks on owner changes. |
 | CompositorWaylandRuntime, capture destination | Screencopy checks the advertised layout and active generation. Cancellation invalidates delivery. GPU, storage and scanout readers retain separate uses. | Run the capture and rejection cases in virtual KMS and the [hardware matrix](compositor/compositor-hardware-qualification.md#display-composition-scenarios). |
 | RendererVulkan and CompositorRendererLinux, external planes and KMS callbacks | Check layout and duplicate the borrowed descriptors before import. Refuse failed imports. A borrowed flip token stays pinned across output replacement until device close. | DmabufLayoutValidatorTests, NucleusVulkanDmaBufTests, late-copy and DRM retirement cases cover different owners. Kernel and driver behavior still needs physical checks. |
-| Renderer, decoded raster | Decode workers publish immutable pixels. The owner checks handle and generation before upload. Only DecodedImage needs the unchecked immutable-pixel promise. ImageDecodeCompletion now derives sendability. | ImageDecodeQueueTests and ImageResourceManagerTests cover cancellation, stale results and a burst larger than both budgets. Verify aggregate storage bounds before moving the executor. |
+| Renderer, decoded raster | Decode workers publish immutable pixels. The owner checks handle and generation before upload. DecodedImage assumes immutable pixels. ImageDecodeCompletion derives sendability. | ImageDecodeQueueTests and ImageResourceManagerTests cover cancellation, stale results, exhaustion and recovery. GainmapImageTests checks auxiliary storage. Measure unique physical backing separately. |
 | RenderServerRuntime and LinuxReactor, producer notifications | A single render demand holds no native reference. The control descriptor stays under one lock until close. A pending continuation can be resumed independently of the failed descriptor. | LinuxReactorFaultModelTests inject read and write failure. The Linux and render server thread harnesses exercise descriptor recycling, publication and close. |
 | SessionSupervision and shell, child status and authentication | A readiness packet belongs to one channel. Process and shell generations control admission. PAM calls stay in the helper process. | SessionReadinessTests and the lock and restart cases cover progress. Recheck helper cancellation and secret disposal before the shutdown gate. |
 
-Treat this as a route inventory. The per-adapter proof of every escaped
-pointer, native callback and uninstrumented dependency remains open.
-Record newly trusted operations separately from removed ones. This change
-removes the private compositor eventfd C entry points and their raw
-descriptor exposure. The poller still borrows one initialized counter
-slot per synchronous read.
+### Callback ownership and failure checks
+
+- [SeatSession](../../desktop/compositor/Sources/CompositorInput/InputSeatSession.swift)
+  lends its address to libseat with a heap listener. Test failed open,
+  deferred disable and exactly one release. [Libinput](../../desktop/compositor/Sources/CompositorInput/InputLibinput.swift)
+  retains the seat while the native context can call its restricted open
+  and close functions. Unref the context before releasing the interface.
+  Neither borrow permits another executor to dispatch concurrently.
+- [DrmEventPump](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmEvents.swift)
+  gates the synchronous libdrm read on readiness. The trampoline borrows
+  the runtime token and assumes main actor isolation. A stale output is
+  not permission to free the token. Check late flips through device close
+  before moving dispatch to a device executor.
+- [WaylandProxy](../../bindings/wayland/Sources/WaylandClientDispatch/Support/WaylandClientSupport.swift)
+  installs the listener context before the native call, rejects a second
+  listener and unwinds on failed installation. Local proxy destruction
+  invalidates the handle before releasing the context. Generated listeners
+  must finish borrowing event arrays within dispatch.
+- [DBusSubscription](../../platforms/linux/system/Sources/LinuxDBus/DBusConnection.swift)
+  and [sd-bus calls and registrations](../../platforms/linux/system/Sources/LinuxDBus/SDBusTransport.swift)
+  clear the slot before unref and remove the owner entry afterward.
+  Recheck synchronous cancellation, closure from a completion and late
+  cancellation after connection close in LinuxDBusTests.
+- [SHM threads](../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+  take the caller's retain only after successful pthread creation. The
+  actor reserves operation and snapshot credit before dispatch. The four
+  active jobs bound posted results to four. Allow eight operations per
+  client and 64 per display, with 256 MiB and 1 GiB snapshot limits.
+  The actor owns all reservation releases through shutdown. A failed
+  worker notification queues the same token. A stale token is inert.
+  Run `20261217T034619.225Z-1606426432` exercised a failed worker
+  write, a terminal read and simultaneous failure of both writes under
+  ASan. The first delivered once. The latter two retired without
+  delivery and restored the operation and snapshot accounts.
+- The [decoder](../../backends/skia/Sources/Renderer/render/ImageDecodeQueue.swift)
+  transfers one retain per started thread and joins outside the condition.
+  The [native raster](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
+  inspects immutable pixmaps synchronously. Only a checked byte count
+  crosses to Swift. No pixel address escapes. Refuse an uninspectable
+  result. File and codec execution can still delay a join.
+
+Run `20261217T034312.631Z-3644924711` verified the renderer and compositor,
+Wayland ownership under ASan, release under UBSan and thread harnesses.
+The TSan harness submits 256 jobs concurrently. It found a race in an
+initial owner-only counter. Admission now charges under the worker
+condition before publication. The overflow tests exercise 256 terminal
+slots, two 256 MiB reservations using synthetic bounds, 256 waiting
+handles, one excess request, eviction, recording discard and resubmission.
+Use the `swift.renderer.decode` counters for oldest outstanding age,
+logical bytes and jobs when draining. Synthetic reservations do not
+measure physical allocations. Run `20261217T034701.350Z-3641376667`
+verified lock and output removal, control observation, malformed peer
+rejection and keyed presentation under pressure on virtual KMS.
+
+The [physical 120 Hz baseline](compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz)
+complements the virtual data below. The per-adapter proof of every
+escaped pointer and uninstrumented dependency remains open. Check actual
+queue peaks and retained backing during interactive workloads.
 
 ## Virtual KMS measurements
 

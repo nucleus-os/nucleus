@@ -33,7 +33,8 @@ private final class DeliveryClient {
     private var bytes: Int { stride * height }
     static let title = "Wayland delivery"
 
-    init(_ session: TestSession, width: Int, height: Int) throws {
+    init(_ session: TestSession, width: Int, height: Int, verifyPixels: Bool) throws {
+        self.verifyPixels = verifyPixels && TestSession.tier == .kms
         self.width = width
         self.height = height
         peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
@@ -155,10 +156,9 @@ private final class DeliveryClient {
         return memory
     }
 
-    /// What even and odd frames paint, as ARGB: two dark greys that differ
-    /// only in blue, by an eighth of its range. Consecutive frames fill a
-    /// display with them at its refresh rate, so they must be nearly the
-    /// same brightness: nothing a session test shows may flash.
+    /// Alternate pixels only for virtual capture verification. Even a
+    /// small blue change across a large window flickers on a real display.
+    private let verifyPixels: Bool
     static let evenColor: UInt32 = 0xff_30_30_50
     static let oddColor: UInt32 = 0xff_30_30_30
     /// The blue above which a captured pixel shows an even frame.
@@ -169,7 +169,7 @@ private final class DeliveryClient {
     func present(rows: Range<Int>? = nil) throws -> UInt64 {
         let image = try #require(image)
         frameNumber += 1
-        let color = frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor
+        let color = verifyPixels && frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor
         let painted = rows ?? 0..<height
         let pixels = [UInt32](repeating: color, count: painted.count * width)
         let written = pixels.withUnsafeBytes {
@@ -398,7 +398,8 @@ extension SessionTests {
         /// server cannot answer the same client's sync and presentation.
         @Test func aRejectedPeerLeavesTheForegroundClientResponsive() async throws {
             try await TestSession.run { session in
-                let client = try DeliveryClient(session, width: 640, height: 360)
+                let client = try DeliveryClient(
+                    session, width: 640, height: 360, verifyPixels: true)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }
@@ -518,7 +519,8 @@ extension SessionTests {
                     let mode = try #require(try session.outputs().first?.mode)
                     try #require(Int(mode.width) == width && Int(mode.height) == height)
                 }
-                let client = try DeliveryClient(session, width: width, height: height)
+                let client = try DeliveryClient(
+                    session, width: width, height: height, verifyPixels: !phases)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }
@@ -550,14 +552,25 @@ extension SessionTests {
                     for side in 0..<2 {
                         var samples = [[UInt64]]()
                         var responses: [UInt64] = []
+                        var phaseWaits: [UInt64] = []
                         for step in 0..<perSide {
                             if phases {
                                 let key = keys ? try client.input(session) : 0
+                                let start = monotonicNS()
                                 usleep(
                                     useconds_t(
                                         UInt64(step) * before.refreshNanoseconds
                                             / UInt64(perSide) / 1000))
-                                samples.append([key, try client.present(rows: band), 0])
+                                let delay = monotonicNS() - start
+                                let present = try client.present(rows: band)
+                                samples.append([key, present, 0])
+                                if keys {
+                                    // Keep the phase sweep separate from response time.
+                                    // This case verifies feedback without reading pixels.
+                                    responses.append(
+                                        client.lastPresentation - client.lastInputStart)
+                                    phaseWaits.append(delay)
+                                }
                                 if recordTiming { presentations.append(client.lastPresentation) }
                                 continue
                             }
@@ -576,6 +589,9 @@ extension SessionTests {
                         print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
                         if !responses.isEmpty {
                             print("Wayland response \(label) input-to-presentation ns=\(responses)")
+                        }
+                        if !phaseWaits.isEmpty {
+                            print("Wayland phase wait \(label) ns=\(phaseWaits)")
                         }
                     }
                 }

@@ -412,6 +412,44 @@ Vulkan validation. Repaint retired storage with fresh pixels and an
 independent acquire. Check partial damage against the preceding frame
 and compare copies from the stalled, active and newly attached outputs.
 
+### Wayland phase sweep at 120 Hz
+
+The physical timing fixture must paint **one constant color**, including
+its first commit and warmup. Write every requested row again, report
+damage and wait for that commit's presentation feedback and buffer
+release. Vary pixels only on virtual KMS when verifying a capture.
+The earlier full-window blue-channel alternation visibly flickered even
+at nearly equal brightness. Do not repeat that stimulus on a display.
+
+Run `20261217T033258.276Z-300550795` (key `7b2c83e81c10`) exercised
+`commitPhasesOnTheOwnDisplay` before the color correction and queue
+changes. The RTX 4090 drove 3840 × 2160 at 120 Hz. Both sessions returned
+to the original desktop. The unkeyed case presented 500 frames with one
+missed target. The keyed case presented 500 with none. The user observed
+rapid dark gray and blue alternation consistent with the test colors.
+No desktop pixels were captured. The constant-color version passed the
+virtual full and partial redraw sweeps in run
+`20261217T033459.539Z-928091073` and has no physical visual sign-off.
+
+| Elapsed time in ms | Median | p95 | p99 |
+|---|---:|---:|---:|
+| Unkeyed commit to presentation | 9.972 | 15.698 | 17.779 |
+| Synthetic key to press receipt | 0.204 | 0.340 | 0.414 |
+| Intentional client delay after the key | 4.053 | 7.734 | 8.064 |
+| Injection to feedback timestamp including delay | 16.494 | 24.844 | 24.949 |
+| Keyed commit to presentation | 9.270 | 12.917 | 15.804 |
+| Keyed scheduled time to composition start | 0.089 | 0.229 | 0.277 |
+| Keyed start to ready | 2.244 | 2.430 | 2.540 |
+| Keyed ready to presentation | 1.340 | 2.502 | 5.859 |
+
+Use nearest ranks over 500 samples per column and match composition by
+output and presentation timestamp. The client sweeps 25 phases across
+the refresh period and rewrites 4K SHM before committing. Removing each
+measured sleep from its paired elapsed time gives 15.238 ms median and
+21.854 ms p99. It cannot simulate scheduling without the sleep. Neither
+series measures input to light. The feedback and control clocks include
+host and display waits and do not isolate GPU execution.
+
 ## Display composition scenarios
 
 Apply the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths)

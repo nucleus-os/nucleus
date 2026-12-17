@@ -397,6 +397,63 @@ import Testing
             ])
     }
 
+    @Test func excessDemandFailsOnceAndEvictedWaitersNeverDecode() throws {
+        let queue = ImageDecodeQueue(wakeSink: TestWakeSink()) { _ in .failure(.decodeFailure) }
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in nil })
+        defer { manager.shutdown() }
+        let source = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
+        let last = UInt64(ImageDecodeQueue.Limits.maximumJobs + 2)
+        for handle in 1...last {
+            _ = unsafe manager.image(handle: handle, source: source, outputID: 1)
+            #expect(manager.failure(for: handle) == nil)
+        }
+        for _ in 0..<2 {
+            _ = unsafe manager.image(handle: last + 1, source: source, outputID: 1)
+        }
+        #expect(manager.failure(for: last + 1) == .limitExceeded)
+        #expect(manager.totalFailureCount == 1)
+        for handle in 3...last { manager.evict(handle) }
+        try #require(
+            wait(for: .failed(generation: 1, reason: .decodeFailure), handle: 2, manager: manager))
+        #expect(queue.reservedBytes == 0)
+        #expect(manager.totalFailureCount == 3)
+    }
+
+    @Test func decodeCreditSurvivesDiscardAndReturnsOnSubmission() throws {
+        let wake = TestWakeSink()
+        let queue = ImageDecodeQueue(wakeSink: wake) { _ in
+            ImageDecodeQueue.decodeRaw(
+                ImageSource(
+                    content: .raw(
+                        RawPixelBuffer(width: 1, height: 1, order: .rgba, pixels: [0, 0, 0, 255]))))
+        }
+        let image = unsafe residentImage()
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in unsafe image })
+        defer { manager.shutdown() }
+        // Reserve two maximum half-float outputs without allocating them.
+        let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
+        for handle: UInt64 in 1...3 {
+            _ = unsafe manager.image(handle: handle, source: large, outputID: 1)
+        }
+        #expect(queue.reservedBytes == ImageDecodeQueue.Limits.maximumOutstandingBytes)
+        #expect(queue.outstanding == 2)
+        try #require(wait(for: .ready(generation: 1), handle: 2, manager: manager))
+        #expect(manager.phase(for: 3) == .decoding(generation: 1))
+        manager.recordingDiscarded()
+        #expect(queue.outstanding == 2)
+        manager.drainCompletions()
+        _ = wake.claim()
+        manager.recordingSubmitted()
+        #expect(wake.claim())
+        #expect(queue.reservedBytes == 0)
+        try #require(wait(for: .ready(generation: 1), handle: 3, manager: manager))
+        manager.evict(3)
+        #expect(queue.outstanding == 0)
+        #expect(queue.reservedBytes == 0)
+    }
+
     @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() throws {
         let decodeCount = Lock(0)
         let uploadCount = Lock(0)

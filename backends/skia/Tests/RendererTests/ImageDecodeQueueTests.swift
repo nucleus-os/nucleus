@@ -379,6 +379,24 @@ import Glibc
                 == .decodeFailure)
     }
 
+    @Test func terminalResultsKeepTheirAdmissionUntilDrained() throws {
+        let queue = ImageDecodeQueue(wakeSink: TestWakeSink()) { _ in .failure(.decodeFailure) }
+        let source = ImageSource(content: .encoded(bytes: [1]), maxWidth: 1, maxHeight: 1)
+        let limit = ImageDecodeQueue.Limits.maximumJobs
+        for handle in 1...limit {
+            try #require(queue.submit(handle: UInt64(handle), generation: 1, source: source))
+        }
+        queue.cancel(handle: 1)
+        #expect(queue.admit(handle: 1, generation: 2, source: source) == .full)
+        #expect(queue.reservedBytes == limit * 9)
+        let results = waitForDrain(queue, minimumCount: limit)
+        #expect(results.count == limit)
+        #expect(queue.reservedBytes == 0)
+        #expect(queue.submit(handle: 1, generation: 2, source: source))
+        #expect(queue.shutdown().count == 1)
+        #expect(queue.outstanding == 0)
+    }
+
     @Test func shutdownRefusesNewWork() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         queue.shutdown()

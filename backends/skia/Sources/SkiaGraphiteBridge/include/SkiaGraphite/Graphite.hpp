@@ -309,6 +309,9 @@ public:
     /// Whether the image carries a gain map, which a canvas applies at its
     /// headroom when it draws the image.
     bool hasGainmap() const noexcept;
+    /// Borrowed raster spans including the gain map and row padding.
+    /// Returns zero if the storage cannot be inspected.
+    uint64_t pixelStorageBytes() const noexcept;
     /// Read the base image's pixels as unpremultiplied extended sRGB floats, four a pixel,
     /// keeping colours outside sRGB as components beyond `0...1`.
     bool readPixelsExtendedSRGB(

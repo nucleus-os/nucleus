@@ -1,8 +1,9 @@
 # Desktop memory safety qualification
 
 Status: active. Phase 1 has an initial [boundary inventory](desktop-handoff-qualification.md#boundary-review).
-Phase 2 has wire mutation replay, a live rejection fixture and targeted
-sanitizer coverage. The three phases below land with
+Phase 2 has wire mutation replay, a live rejection fixture, decode
+capacity and notification failure checks and targeted sanitizer coverage.
+The three phases below land with
 [desktop concurrency](desktop-concurrency-plan.md) Phases 1, 2 and 6 in order.
 
 ## Invariant
