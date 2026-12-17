@@ -364,8 +364,12 @@ consumer before verifying published packages.
    [layout roots](frameworks/ui/native-layout-qualification.md#root-storage-on-linux).
    Phase 4 [compiled styles and reused scratch buffers](frameworks/ui/native-layout-qualification.md#compiled-rules-and-scratch-on-linux).
    Phase 5 [separated measurement from placement](frameworks/ui/native-layout-qualification.md#separate-measurement-and-placement-on-linux).
-   Redesign Phase 6 resolves batches from changed contributions.
-   Qualify the internal NucleusUI engine on the
+   Start redesign Phase 6 with [root queues](frameworks/ui/aufbau-redesign-plan.md#6a--coalesce-edits-at-the-root),
+   then update contributions, default flex lines, wrapping and grid in order.
+   Phase 7 [delivers changes in view order](frameworks/ui/aufbau-redesign-plan.md#phase-7--deliver-changes-in-view-order).
+   Phase 8 [reduces construction and teardown costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-cold-construction-and-teardown-costs).
+   Phase 9 [profiles remaining arithmetic](frameworks/ui/aufbau-redesign-plan.md#phase-9--optimize-remaining-arithmetic-and-qualify-the-engine)
+   and qualifies the internal NucleusUI engine on the
    [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

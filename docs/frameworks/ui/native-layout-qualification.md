@@ -185,6 +185,60 @@ attachment's delivery at the same geometry.
   Give this series a new identity when its timing boundary differs
   from the historical compact driver.
 
+### Incremental layout checks
+
+Start from the [Phase 5 comparison](#live-comparison-after-separating-measurement).
+Capture the existing work before replacing single-child invalidation.
+Keep new diagnostic cases outside the ranked fixtures. For each edit
+sequence compare a single flush with a fresh tree in the same final
+state. Derive the expected changes from the previous and final results.
+Repeat with a size query between edits. The query must reflect all edits
+so far and leave the committed frames and outstanding work intact.
+
+| Case | Evidence to collect |
+| --- | --- |
+| One leaf, repeated edits to that leaf, siblings, then separate branches | Count enqueue attempts, unique attachments, merged paths, queue allocations and nodes visited to drain and reset the queue. Include a large clean sibling subtree. |
+| Move between dirty roots, reorder, detach and reuse a slot before flushing | Check both old and new parent contributions, membership order and generations. Reject stale work and deliveries. |
+| Three edited labels in separate fixed rows | Count rows measured, feed redistributions and siblings assigned when all rows absorb their edits. Grow the middle row, then change only a baseline or visible overflow. Compare clipped overflow separately. |
+| Edit and resize together | Change percentage bases, direction and environment. Check the final text width, both baselines and assignments against a fresh solve under the new offer. |
+| Default flex and wrap | Cross the shrink threshold in both directions, change the tallest child, reorder and reverse. Record the first line revisited, lines rebuilt, translated siblings and the point where reuse resumes. |
+| Grid | Change one fixed cell, then an intrinsic or spanning cell. Count cells placed, tracks recomputed and width-sensitive measurements. Compare retained track storage with rebuilding occupancy. |
+
+Repeat the [live workloads](#live-view-workloads) after each affected
+algorithm changes. On `place11-cpu6` the depth-16 wrapped intrinsic edit
+took 76 sizing visits for two leaf calls. The 256-item freeze cascade
+scanned 65,536 factors. Include visits and scans even when no additional
+leaf measurement occurs. Track independent and coupled batches separately.
+
+### Construction and delivery checks
+
+Keep the [native timing boundary](#timing-boundaries) for ranking.
+Use the diagnostic replay to separate solver work from frame delivery.
+The following individual steps from `place11-cpu6` illustrate where
+time went. Instrumented times are for attribution only.
+
+| Step | Leaf calls | Delivered views | Solver µs | Delivery µs |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256, step 1 | 1 | 256 | 37.42 | 117.36 |
+| Resize of 341, step 2 | 0 | 84 | 56.27 | 134.06 |
+| All feed rows, step 2 | 32 | 96 | 106.61 | 137.59 |
+
+Count isolated slots, sibling ranges, frame writes, ancestor marks,
+frame requests and actual callbacks. Compare order and identities with
+the [view replay](#replay-and-attribution). Include an overridden
+`arrange` that queues another edit, an exiting child, a manual sibling
+and a result whose frame holds while its insets change. Check that the
+next pass consumes queued edits and display sees settled geometry.
+
+On the `place13-cpu6` release run, construction alone took 19.20 ms
+at p50 on the 5,461-view cold mount. The complete operation took
+34.72 ms. Report construction, mutation, layout, total native time
+and removal from their own samples. Percentiles do not add. Repeat
+with a small root and with a query during construction. Include first
+edit, warm edit, retained capacity, peak memory and [resize payback](#default-views-and-preparation-cost).
+Repeat the [root lifetime checks](#root-storage-on-linux) with complete
+teardown, a surviving detached branch and a transfer between roots.
+
 ### Module and consumer checks
 
 Run [Collider's invalidation matrix](../../collider/collider-build-qualification.md#invalidation-matrix)

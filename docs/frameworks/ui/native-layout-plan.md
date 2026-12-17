@@ -295,7 +295,10 @@ reduced the mixed inbox trace by 16–17% and met 16 and 17 live budgets.
 [Separating measurement from placement](native-layout-qualification.md#separate-measurement-and-placement-on-linux)
 removed child assignments from size queries and retained the committed
 proposal through intervening measurements. Continue with
-[batched edits](aufbau-redesign-plan.md#phase-6--resolve-batches-from-their-changed-contributions).
+[batched edits](aufbau-redesign-plan.md#phase-6--resolve-batches-from-their-changed-contributions)
+and [ordered delivery](aufbau-redesign-plan.md#phase-7--deliver-changes-in-view-order).
+Measure [construction and teardown](aufbau-redesign-plan.md#phase-8--reduce-cold-construction-and-teardown-costs)
+before [numerical optimization and qualification](aufbau-redesign-plan.md#phase-9--optimize-remaining-arithmetic-and-qualify-the-engine).
 Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)

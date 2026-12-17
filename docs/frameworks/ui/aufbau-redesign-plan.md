@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 5 passed on Linux. Phase 6 is next.
+Status: active. Phases 1 through 5 passed on Linux. Phase 6A is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -143,65 +143,180 @@ All 904 steps preserved observable results. Alternating queries, edits
 and placements matched fresh views for both baselines, grids and a width
 sweep. Shaping counts and the [nested stretch bounds](native-layout-qualification.md#scoped-state-access)
 held. Ignoring redundant bounds on definite leaf axes saved a focused
-measurement but changed no call count in the replay.
+measurement but changed no call count in the replay. The [final runs](native-layout-qualification.md#live-comparison-after-separating-measurement)
+met 12 and 15 of 38 live budgets. Cold mount p99 and nested wrapping
+regressed. The performance gate remains open.
 
 ## Phase 6 — Resolve batches from their changed contributions
 
-Record style, intrinsic, topology, environment and assignment changes
-at their source. Coalesce edits by attachment and dependency in the
-root scheduler. Enqueue each affected branch once per pass. Avoid full
-store scans to find dirty nodes or clear flags. Process contributions
-deepest first, merging shared ancestors. Stop at unchanged parent inputs
-including baselines and overflow. Start assignment at each highest affected
-container. Preserve the single-edit fast case. A dirty descendant still
-receives its own required placement when its parent stops propagation.
+Keep three decisions separate. A change can require a new measurement,
+a different assignment for descendants, or delivery of a changed result.
+Stopping one of these does not cancel the others. Work through 6A to 6E
+in order. Compare each step with the preceding implementation using the
+[incremental checks](native-layout-qualification.md#incremental-layout-checks).
+When independence is uncertain, resolve the entire affected container
+with the ordinary algorithm.
 
-Extend retained flex rules to default shrink and stretch, then wrapping.
-Recompute coupled siblings when factors, margins, constraints or line
-breaks require it. Stop at a stable line boundary only when membership,
-remaining inputs and downstream offsets agree. Check the [Phase 5
-regressions](native-layout-qualification.md#live-comparison-after-separating-measurement)
-on wrapped depth 16 and repeated freezes on 16, 64 and 256 items.
-Track sizing visits as well as leaf calls when a provisional offer
-survives. Preserve violation order and fractional factors.
+### 6A — Coalesce edits at the root
 
-Handle grid next. Reuse placement and track dependencies across edits,
-including spanning cells and width-dependent row heights. Keep extra
-track state only when it beats rebuilding with the existing bitmap.
-When independence is unproven, run the ordinary algorithm for the entire
-affected container.
+First measure the current solver on repeated edits to one attachment,
+edits to siblings and edits in separate branches. Replace the single
+`pendingChild` in [layout state](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
+with a sparse queue in the [root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
+Keep the first pending edit inline. Use reusable `UniqueArray` buffers
+for additional work. Queue stable attachment tokens. Resolve dense
+indices only while accessing the store and reject stale generations.
+Drain the queue inside the existing [layout pass](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift).
+Keep the native hierarchy authoritative for parentage and order.
 
-**Gate.** Show reduced visits on independent batches and unchanged
-contributions, including a fixed ancestor absorbing an edit. Compare
-coupled edits, redistribution, reorder, reverse direction, span changes,
-and shrinking and widening against full results. Preserve the live wrap gains
-while avoiding unnecessary line rebuilds. Measure flex and grid changes independently.
+Record intrinsic, style, membership, environment and assignment changes
+at their sources. Merge reasons per attachment and collect the affected
+child indices at each shared ancestor. A reorder invalidates indices from
+the old membership revision. A move invalidates both parent paths.
+Invalidate dependent measurements before a query can read them, including
+after a second edit in the same batch. Queries leave placement pending.
+Keep edits deferred by measurement or delivery out of the active batch.
+
+**Gate.** Enqueue each affected branch once per pass. Drain and clear
+only touched entries. Preserve the clean root check and the single-edit
+path without a queue allocation. Show that slot reuse, queries between
+edits and moves between dirty roots preserve the right work.
+
+### 6B — Stop at unchanged parent inputs
+
+Process dirty contributions deepest first with an explicit stack. Merge
+changed children before evaluating their shared parent. Compare the inputs
+the parent consumed under the relevant offer. These include intrinsic
+extents, flex basis and factors, margins, limits, baselines, grid spans
+and propagated overflow. A fixed frame can still pass a changed baseline
+or overflow to its parent. Settle placement-dependent overflow before
+deciding whether to stop propagation.
+
+Start downward assignment at the highest affected containers. Merge
+overlapping walks and revisit a child when its incoming constraints
+change. A new viewport or environment can change the offers used on
+the way up. Revalidate them before using cached work. Retain compact
+contributions only where they save work across passes.
+
+**Gate.** Change labels in three independent rows. If each row absorbs
+the edit, update the labels without redistributing the feed. Then grow
+the middle row and reposition the affected suffix. Match a fresh solve
+when only a baseline or overflow escapes a fixed ancestor. Show fewer
+visits on independent batches without losing descendant placement.
+
+### 6C — Reuse default flex lines
+
+Extend [flex reuse](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
+to the default shrink factor of one and stretch alignment. Use resolved
+free space, limits, cross extents and baseline groups to determine which
+siblings depend on an edit. Recheck that decision when a line crosses
+from spare space into shrink, a maximum changes owner or a stretched
+child receives a new cross size.
+
+For coupled lines, measure an active set of unfrozen items with resolved
+limits and factors. Preserve source order, violation selection and
+fractional factors. Count all scans, including work to maintain the set.
+
+**Gate.** Compare independent edits, redistribution, reversed lines and
+successive freezes at 16, 64 and 256 items. Preserve the single stretched
+measurement in default columns. Keep the active set only if the full
+operation improves without changing logical results.
+
+### 6D — Reflow from the first affected line
+
+Retain line boundaries and the contributions needed to restart wrapping.
+Account for a child moving onto the preceding line. Stop when membership,
+remaining inputs and offsets converge. If only a common translation remains,
+reuse downstream local geometry and deliver the moved results. Recompute
+coupled lines when cross-axis distribution changes.
+
+**Gate.** Compare edits, reorder, narrowing and widening with fresh views.
+Preserve the Phase 5 wrap narrowing gains. Check sizing visits as well as
+the two leaf measurements at wrapped depth 16. A surviving provisional
+offer can still cause repeated distribution.
+
+### 6E — Update dependent grid tracks
+
+Keep cell placement while membership and placement rules remain valid.
+Follow changed contributions through spanned columns, new width offers,
+width-sensitive row heights, baseline groups and downstream offsets.
+Recompute coupled tracks together. Rebuild placement when auto-placement,
+order or spans invalidate it.
+
+**Gate.** Measure grid separately from flex. Compare fixed, intrinsic,
+fractional and spanning tracks through edits and continuous resize.
+Keep extra track storage only where it beats rebuilding with the
+[existing bitmap](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Grid.swift),
+including preparation and removal.
 
 ## Phase 7 — Deliver changes in view order
 
-Collect changed slots and contiguous sibling ranges during placement.
-Deliver in existing traversal order without building a second list of
-views. Preserve inset, overflow and baseline changes even when the frame
-is unchanged. Reuse parent-local geometry under translation. Preserve
-`arrange` overrides, manual hooks, animation, invalidation, focus, hit
-testing, scroll anchors and accessibility. Queue callback edits for the
-next pass. Publish a coherent root before display. Keep pixel alignment
-in the [publication layer](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels).
+### 7A — Collect changed slots and sibling ranges
 
-**Gate.** Compare first and last sibling edits, bar reorder, recycling,
-inset-only changes and full-root resize through final frame delivery.
-Verify changed identities, hook order and work after reentrant callbacks.
-Recheck the application and shell with actual shaped text.
+Build a root-owned change buffer during [placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift).
+Keep the [delivery checks](native-layout-qualification.md#construction-and-delivery-checks)
+separate from solver timings through both steps.
+Record isolated tokens and contiguous sibling ranges in existing delivery
+order. Combine a range only when its membership revision and traversal
+order allow it. Validate attachments on consumption. Avoid materializing
+a second list of views. Preserve changes to insets, visibility, overflow
+and baselines even when the frame stays fixed.
 
-## Phase 8 — Qualify the integrated engine
+**Gate.** Compare first and last sibling edits, bar reorder, recycling
+and full-root resize. Verify exact identities and order, including
+inset-only updates, moved parents with unchanged local descendants and
+retired attachments. Measure buffer capacity and delivery separately.
 
-Repeat the full [scorecard](native-layout-qualification.md#integrated-redesign-checks).
-Profile remaining losses by operation. Revisit [vectorization](native-layout-plan.md#cpu-and-gpu-experiments)
-only for measured independent arithmetic that survives sparse updates.
-Include packing, tails and delivery. Keep the synchronous solve on CPU.
+### 7B — Coalesce view invalidation
 
-**Gate.** Establish Linux leadership before running macOS confirmation.
-Resolve deferred platform, SDK and build evidence and meet the original
-live budgets on each host. Keep [native layout Phase 5](native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
+Consume the buffer synchronously on the main actor. Combine redundant
+ancestor marking and frame requests while preserving each observable
+[view callback](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity).
+End store borrows before callbacks. Preserve `arrange` overrides, manual
+layout hooks and animated exits. Queue callback edits for the next pass.
+Settle layout before display and leave pixel alignment to the
+[publication layer](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels).
+
+**Gate.** Show lower cost through frame delivery. Check callback order,
+reentrant edits, scroll anchors, focus, hit testing, accessibility and
+animation. Recheck the application and shell with actual shaped text.
+
+## Phase 8 — Reduce cold construction and teardown costs
+
+Measure [construction, layout and removal](native-layout-qualification.md#construction-and-delivery-checks)
+independently. Reserve storage for known child counts and batch initial
+attachment and rule compilation. Skip repeated invalidation of unmeasured
+ancestors. A query during construction must see the current hierarchy.
+Charge deferred work to the first operation that needs it.
+
+Measure ordinary view initialization and storage per attachment separately. Test
+keeping frequently accessed geometry apart from infrequently used fields.
+Compare contiguous columns with the current paged records using actual
+access patterns. Keep stable slots and bounded storage after contraction.
+
+Release a whole store together when its last consumer goes away. Retire
+individual attachments when a detached subtree, moved view or pending
+callback survives. Preserve independent measurement and reject stale
+deliveries. The store must never own the view hierarchy.
+
+**Gate.** Improve cold costs through first delivery and removal on real
+views. Check small roots, the 5,461-view mount, first and sustained edits,
+partial removal and repeated mount cycles. Report memory, tails and the
+cost of repaying preparation on resize.
+
+## Phase 9 — Optimize remaining arithmetic and qualify the engine
+
+Profile remaining losses by operation after sparse updates and delivery
+are in place. Inspect optimized scalar Swift before testing SIMD on
+independent contiguous bounds, factors or translations. Include packing,
+partial vectors, small groups and delivery. Preserve logical precision
+and reduction order. Follow the [CPU and GPU experiment criteria](native-layout-plan.md#cpu-and-gpu-experiments)
+and keep synchronous layout on the CPU.
+
+**Gate.** Repeat the [live scorecard](native-layout-qualification.md#linux-scorecard).
+Require Linux leads on all 36 common operations and six grid operations
+before macOS confirmation. Resolve deferred platform, SDK and build
+evidence and meet all 38 original live budgets on each host. Keep
+[native layout Phase 5](native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
 blocked while the cost gate is open. Move lasting ownership rules to
 the UI contract and repeatable checks to qualification when closing.
