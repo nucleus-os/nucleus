@@ -186,7 +186,7 @@ func (lane Lane) execution() execution {
 // every host. Any other lane exercises the host it runs on.
 func (lane Lane) isolated(described execution) bool {
 	if lane.Build.Role != role.Linux || lane.Runtime != "" || lane.RenderNode || lane.VirtualDisplay > 0 ||
-		lane.Measure || lane.OwnSeat || lane.Hardware != "" || lane.Libraries != "" {
+		lane.Measure || lane.OwnSeat || lane.Hardware != "" {
 		return false
 	}
 	return !slices.ContainsFunc(described.Runs, func(run run) bool { return run.StartsSessions })

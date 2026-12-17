@@ -8,6 +8,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -41,12 +42,13 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 	if publishScanner {
 		outputs = append(outputs, "scanner")
 	}
-	return task.Task{
+	// The release builds with the distribution's Clang against its expat
+	// and libffi, under Meson and Ninja.
+	return linuxroot.System.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Recipe:  recipe,
 		Outputs: outputs,
-		Tools:   []string{"clang-21", "libc6-dev", "libexpat1-dev", "libffi-dev", "meson", "ninja-build", "pkgconf", "xz-utils"},
 		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
 			return identity.Inputs{Arguments: []string{version, checksum}}, nil
 		},
@@ -62,17 +64,22 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 			// same wherever the task runs.
 			build, staged := filepath.Join(directory, "build"), filepath.Join(directory, "staged")
 			prefix := filepath.Join(staged, "usr")
-			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21"}
+			root, err := linuxroot.System.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			root.Write(directory)
+			variables := []string{"PATH=/usr/bin", "HOME=" + process.Home, "CC=clang-21"}
 			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: directory, Env: variables, Isolated: true}
+				return process.Command{Path: path, Args: args, Dir: directory, Env: variables, Isolated: true, Root: root}
 			}
 			if err := env.Execute(ctx, []task.Action{
-				{Name: name + ".extract", Command: command("tar", "-xJf", download)},
-				{Name: name + ".configure", After: []string{name + ".extract"}, Command: command("meson",
+				{Name: name + ".extract", Command: command("/usr/bin/tar", "-xJf", download)},
+				{Name: name + ".configure", After: []string{name + ".extract"}, Command: command("/usr/bin/meson",
 					"setup", build, release, "--prefix=/usr", "--libdir=lib", "--buildtype=release",
 					"-Dtests=false", "-Ddocumentation=false", "-Ddtd_validation=false", "-Dscanner=true")},
-				{Name: name + ".compile", After: []string{name + ".configure"}, Command: command("meson", "compile", "-C", build)},
-				{Name: name + ".install", After: []string{name + ".compile"}, Command: command("meson", "install", "-C", build, "--no-rebuild", "--destdir", staged)},
+				{Name: name + ".compile", After: []string{name + ".configure"}, Command: command("/usr/bin/meson", "compile", "-C", build)},
+				{Name: name + ".install", After: []string{name + ".compile"}, Command: command("/usr/bin/meson", "install", "-C", build, "--no-rebuild", "--destdir", staged)},
 			}); err != nil {
 				return nil, err
 			}
@@ -91,5 +98,5 @@ func buildRelease(name, version, checksum string, publishScanner bool) task.Task
 			}
 			return products, archive.Write(prefix, products["tree"])
 		},
-	}
+	})
 }
