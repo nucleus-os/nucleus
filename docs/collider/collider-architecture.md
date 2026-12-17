@@ -708,6 +708,10 @@ the interface with the compiler in a fresh cache without access to binary,
 package or private modules. This checks serialized bodies, constraints,
 re-exports and defaults.
 
+The [native Swift deployment plan](native-swift-deployment-plan.md)
+tracks the transition from interface keys and cross-compiler reuse to
+matching compiler and module inputs. The current rules follow.
+
 A Swift framework compiles with library evolution and
 `-package-name Nucleus`. First-party compiles also write the normalized
 `imports` evidence. Its clients' compiles key on its

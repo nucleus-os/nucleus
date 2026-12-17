@@ -1021,7 +1021,7 @@ node alone cannot establish the time per visit across engines.
 
 #### Host specialization experiment
 
-Keep library evolution enabled for the SDK. A private compiler experiment
+The SDK retained library evolution during this experiment. Private builds
 used the same sources, `-wmo -enable-testing -O`, host types, fixture streams
 and [paired trials](#standalone-swift-comparison) as release. Only the
 experimental builds of AufbauCore omitted library evolution and the
@@ -1102,9 +1102,9 @@ binary modules whenever they can embed implementation details. Change
 a private body and verify the rebuild. Check emitted calls, build time,
 code size and live p50 and p99 before widening the policy.
 
-For the distributed SDK, try a small specializable host adapter while
-preserving the public interface and library evolution. Verify external
-imports and binary replacement separately. The existing
+Verify both layout products from external sources in the
+[native Swift deployment plan](../../collider/native-swift-deployment-plan.md).
+Test host specialization in the actual SwiftPM consumer. The existing
 [replacement check](../../collider/collider-build-qualification.md#native-sdk-delivery)
 exercises GPU and Foundation clients. It does not exercise layout.
 

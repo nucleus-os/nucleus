@@ -7,8 +7,8 @@ Apple structures macOS: each framework builds on its own against the
 frameworks below it, and an explicit set of public frameworks forms the contract
 that applications, engine users, and third-party developers build against.
 
-- **Public interfaces are deliberate commitments.** The current five
-  products and their re-exported or exposed modules are the input to
+- **Public interfaces are deliberate commitments.** The five common
+  products, two Linux additions and their exposed modules are the input to
   the SDK review. Collider declares the approved set by platform.
   A public interface imports only supported public frameworks and the
   system. Keep private dependencies internal even when the runtime
@@ -22,10 +22,10 @@ that applications, engine users, and third-party developers build against.
 - **The public ABI changes only on purpose.** Each release commits its
   public frameworks' API and ABI baseline from `swift-api-digester` to the
   repository, and every change is diagnosed against the last release's
-  baseline, so a break fails CI unless it is recorded. An app using a
-  shared runtime declares a minimum Nucleus
-  version within one compatible ABI family. Compatible updates keep existing
-  apps working. Bundled apps ship their matching runtime.
+  baseline, so a break fails CI unless it is recorded. Applications
+  bundle their matching runtime. The [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
+  retires the cross-release Swift ABI check in Phase 3 and changes
+  Collider's framework compilation and reuse rules in Phase 5.
   `@frozen` and `@inlinable` are decisions recorded with
   their reasons, made for value types and hot paths the release benchmarks
   hold; a public type is resilient otherwise.
@@ -64,10 +64,9 @@ that applications, engine users, and third-party developers build against.
   - On macOS the SDK ships each public framework as an XCFramework of its
     shipping build with its public `.swiftinterface`, a remote `binaryTarget`
     in the SDK's package: an application compiles none of Nucleus and bundles its matching runtime.
-  - The Nucleus desktop installs its frameworks once under the runtime
-    prefix with the public frameworks' interfaces, as macOS installs its
-    frameworks, so desktop applications compile against the installed
-    interfaces and survive system updates.
+  - Linux development prefixes include public interfaces beside the
+    libraries the session and shell load. Independently installed
+    applications resolve their own [SDK dependencies](../distribution/swift-sdk-distribution.md#runtime-compatibility).
   - Where SwiftPM cannot consume a binary Swift module, as on Linux, the
     SDK's slice ships the frameworks' sources, built from the same
     declarations.
@@ -191,7 +190,7 @@ Include the [Wasm consumer](../architecture/system-architecture-qualification.md
 in the public source review. Separate the compiler's module boundaries
 from the deployment link model. Verify static linking, entry points,
 dead stripping, runtime imports and loader compatibility on Wasm.
-Keep native resilient dynamic frameworks and ABI checks intact. Diagnose
+Keep the native checks independent of Wasm qualification. Diagnose
 an unsupported interface or availability rule before promising a slice.
 Verify that a shared application needs no conditional imports.
 
@@ -216,8 +215,9 @@ Verify that a shared application needs no conditional imports.
   Nucleus or Linux instead warned and dropped the guard. Neither preserves
   an independent Nucleus version. Use capability checks only for optional
   features such as device support. The SwiftPM package resolves the
-  matching implementation and runtime together. Independent deployment
-  requires the [runtime compatibility checks](../distribution/swift-sdk-distribution.md#runtime-compatibility).
+  matching implementation and runtime together. Follow the
+  [runtime compatibility contract](../distribution/swift-sdk-distribution.md#runtime-compatibility)
+  when upgrading an application.
 - **Layout and specialization.** Both native consumers and GPUCore suites
   passed with resilient texture, blend, stencil and resource creation
   values. Keep their initializers out of client code. Group the exceptions

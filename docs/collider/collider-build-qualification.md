@@ -223,7 +223,7 @@ tag among the SDK repository's
 [Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
 each named for its version.
 
-The macOS candidate holds each version to the one before it. It builds
+The macOS binary Swift candidate holds each version to the one before it. It builds
 only the GPU and Foundation executable products against the newest public
 version, in a resolution of its own, saves those two executables and
 removes that build. It then builds the full consumer package against the
@@ -235,9 +235,8 @@ names the newest version whose executables the next need not run: 0.7.0,
 which delivered sources alone. A deliberate break of the interface the two
 executables link names the newest public version there in the same change.
 Compare framework checksums before attributing a pass to binary changes.
-Before offering shared deployment, additionally check the exact minimum,
-an older runtime and a different ABI family. Require rejection of incompatible
-runtimes before application initialization.
+Phase 3 of the [native Swift deployment plan](native-swift-deployment-plan.md)
+replaces this test with source upgrades and independent application installs.
 
 For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
 follow the Pages root to the newest site. Check the declaration tokens
@@ -503,8 +502,8 @@ navigation from the consumer checkout with its own index.
 
 ### Cross-module optimization across native frameworks
 
-Preserve library evolution and external import checks for distributed
-frameworks. Evaluate a build that ships all its clients together separately.
+Use the current release configuration as the resilient control.
+Evaluate applications built with their frameworks in separate runs.
 Key every client that can see implementation details on the binary modules
 it loads. An unchanged textual interface cannot establish reuse in that case.
 
@@ -692,14 +691,13 @@ restored runs were `20261217T050018.425Z-2998389124`,
 
 #### Decision
 
-Keep the distributed SDK and development cache contracts intact. For
-an application and its entire private dependency closure rebuilt and
-installed together, prioritize Cross. Check every shipping import,
-including C++ interoperability, before switching a closure. Recheck
-compiler failures, application behavior, code size and rebuild reach
-on that graph. The extra frontend flag in All showed no consistent
-advantage. Keep Package out of ordinary development builds. It increased
-recompilation in the body edit without a comparable runtime gain.
+Prioritize Cross for applications built and installed with their
+frameworks. The [native Swift deployment plan](native-swift-deployment-plan.md)
+sequences compiler qualification, SDK delivery, desktop isolation and
+the change to development cache keys. Keep the existing checks until
+their replacements pass. The extra frontend flag in All showed no
+consistent advantage. Keep Package out of ordinary development builds.
+It increased recompilation in the body edit without a comparable runtime gain.
 
 ### Linux compiler reproduction
 

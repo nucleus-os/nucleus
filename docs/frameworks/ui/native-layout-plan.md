@@ -384,10 +384,11 @@ The [specialization experiment](native-layout-qualification.md#host-specializati
 confirmed concrete calls for the compact and live hosts in private binary
 builds. Against the matched generic binary, specialization improved 17
 of 42 compact operations on Linux and 30 on macOS. Live gains covered
-5 and 12 respectively. Keep public evolution intact. Keep identities
-and callbacks in a narrow host adapter and run repeated arithmetic over
-plain values. The compiler experiment left the largest grid and flex
-scans virtually unchanged.
+5 and 12 respectively. Hold compiler settings fixed when comparing solver
+changes. Qualify the [native Swift deployment change](../../collider/native-swift-deployment-plan.md)
+separately. Keep identities and callbacks in a narrow host adapter and
+run repeated arithmetic over plain values. The compiler experiment left
+the largest grid and flex scans virtually unchanged.
 
 The [scratch storage comparison](native-layout-qualification.md#flex-and-grid-scratch-storage)
 isolated those scans before retaining any new state. A compact factor

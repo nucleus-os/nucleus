@@ -6,16 +6,18 @@ delivers those products, their runtime dependencies and their documentation.
 
 ## Runtime compatibility
 
-The reviewed [native API and ABI](../architecture/system-architecture-qualification.md#baseline-review)
-define the external contract for native consumers. Keep Swift availability
-for actual host APIs. A source package resolves its runtime together
-with its sources. For independent shared deployment, declare an ABI
-family and minimum Nucleus runtime in application metadata readable
-before loading code. Default to the SDK version linked. Require a
-consumer check against any lower minimum. Reject an incompatible family
-or insufficient runtime before initialization and identify the required
-installation. Query capabilities for optional device features. Qualify
-the Wasm artifact against its own loader, entry points and imports.
+An application ships the Nucleus code resolved with its SDK. Upgrading
+the desktop leaves independently installed applications on their own
+versions. Application owners rebuild and redistribute to pick up fixes.
+Keep Swift availability for actual host APIs. Query capabilities for
+optional device features. Qualify the Wasm artifact against its own
+loader, entry points and imports.
+
+The [native API and ABI checks](../architecture/system-architecture-qualification.md#baseline-review)
+and macOS executable swap still apply to binary Swift releases. Phase 3
+of the [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
+replaces the Swift binary compatibility checks with rebuilds from consumer
+source. Keep the public source review on both platforms.
 
 ## Invariant
 
