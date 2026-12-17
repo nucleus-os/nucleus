@@ -2001,12 +2001,13 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
 
 ### Shared account cache contention
 
-Extend the [cache tests](../../collider/internal/cache/cache_test.go) and
-[acquisition fixtures](../../collider/internal/acquire/acquire_test.go)
-with one permanent integration test. Start independent Collider processes
-with a shared, empty `COLLIDER_CACHE` and separate working directories.
-Serve pinned bytes from a local fixture. Synchronize readers, the installer
-and the pruner with explicit signals and bound every wait.
+The [process test](../../collider/cmd/collider/cache_test.go) joins the
+[cache tests](../../collider/internal/cache/cache_test.go) and
+[acquisition fixtures](../../collider/internal/acquire/acquire_test.go).
+It starts independent Collider processes with a shared, empty
+`COLLIDER_CACHE` and separate working directories. A local fixture serves
+the pinned bytes. Explicit signals order the readers, the installer and
+the pruner, and every wait is bounded.
 
 1. Hold multiple readers on the same digest. Require one installation
    while it stays leased. Keep a second, idle entry as a reclamation control.
@@ -2025,6 +2026,45 @@ and reclamation checks. Keep the normal account cache untouched. Compare
 the plan, resolved keys, output digests, run records and allocated blocks
 from `collider cache usage` before, during and after the last lease.
 Record functional evidence separately from [timing trials](#measuring-a-build).
+
+The process test first failed on overlapping prunes: one prune's listing
+met an entry another had evicted, and an emptied store kept every lock
+file. One account held 44,007 lock files for 3,536 payloads. A prune now
+counts such an entry as gone and removes a lock file with its entry. At
+`21eac194` the uncached race suite passed on Linux and macOS with the
+process test.
+
+The trial built `test.WaylandWireTests.linux-x86_64` and `android.bindings`,
+eleven tasks, from two Linux worktrees at one revision. A loop ran
+`collider cache prune --budget 0` and `collider cache usage` every two
+seconds for as long as a build lived. A build under the normal account
+cache supplied the keys and output digests to compare. Other tracks
+built throughout, so the trial records no timing.
+
+- **First attempt.** At `4ddb09d9` one of the overlapping builds failed
+  with `the local result's payload was reclaimed`. It had decided to reuse
+  a result the other worktree saved, and a prune took the payload before a
+  consumer staged it. A resolution now leases what it reuses until it
+  closes. The same trial showed that result indexes were never reclaimed:
+  one account held 64,593 of them, 260 MB. They are cache entries now.
+- **Overlap.** At `21eac194` both builds passed across 28 prunes. The
+  second reused six results the first saved. The prunes left 1,184,546,816
+  to 1,184,571,392 allocated bytes while the builds held them and 0 after
+  both ended. Each build resolved the baseline's eleven keys and nineteen
+  output digests.
+- **Owner interruption.** From an empty cache, one build received
+  `SIGKILL` while admitting the `android.generator` tree, 35,848,192 bytes
+  into its staging. The next prune removed that staging. The other build
+  executed the task itself and passed across 27 prunes with the baseline's
+  keys and digests. The killed worktree then built alone with the same
+  result.
+- **Reclamation.** After the last build the cache held 1,744,392,192
+  allocated bytes in 3,031 files. A zero-budget prune left 0 bytes and no
+  file: no payload, result index, staging or lock file.
+
+Every trial command named the trial cache through `COLLIDER_CACHE`. The
+account cache served the other tracks' builds meanwhile, so its totals
+show nothing about the trial.
 
 ### Fresh release fetch
 
@@ -2087,9 +2127,6 @@ space justifies [collection](product-store-collection-plan.md).
 - **[Fresh release fetch](#fresh-release-fetch).** The protected Linux
   bundle job already downloads `sdk.release`. Record the paired sweep
   and the independent packages under the [SDK plan](platform-availability-and-sdk-publication-plan.md).
-- **[Shared account cache contention](#shared-account-cache-contention).**
-  Individual lease and killed-owner tests pass. Record the combined process
-  test on both roles and the two-worktree trial on Linux.
 - **[Product store inventory](#product-store-inventory).** Capture the
   retention roots and both storage measurements. Keep
   [collection](product-store-collection-plan.md) deferred pending evidence.

@@ -1,6 +1,6 @@
 # Hermetic Linux builds
 
-Status: active. Phase 1 is next. Resume at Phase 2 after the SDK and
+Status: active. Phase 1 is complete. Resume at Phase 2 after the SDK and
 diagnostics work in the [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
@@ -20,15 +20,21 @@ until the replacement passes the prototype gate.
 
 ## Phase 1 — Qualify the shared account cache
 
-Before storing large shared toolchains, exercise acquisition, concurrent
-readers, zero-budget pruning and installer death together. Add the permanent
-multiprocess test and run the [shared cache trial](collider-build-qualification.md#shared-account-cache-contention).
-Keep test inputs local and use a dedicated trial cache.
+Complete. The account cache holds under acquisition, concurrent readers,
+zero-budget pruning and installer death together. The permanent
+[process test](../../collider/cmd/collider/cache_test.go) covers them with
+local inputs, and the [shared cache trial](collider-build-qualification.md#shared-account-cache-contention)
+covers real builds against a dedicated trial cache. Both found defects
+that are fixed: prunes that overlap, lock files and result indexes that
+were never reclaimed, and a reused local result whose payload a prune
+took before its consumer read it.
 
-**Gate.** The uncached Go race suite passes on Linux and macOS. Two Linux
-worktrees recover from an interrupted installation, consume only verified
-bytes and reclaim unused entries after the last lease. Record both results
-in build qualification. Keep every product key unchanged.
+**Gate.** At `21eac194` the uncached Go race suite passed on Linux and
+macOS. Two Linux worktrees recovered from an installer killed mid-write,
+resolved the baseline's eleven keys and nineteen output digests, and a
+zero-budget prune after the last lease left no file. Build qualification
+records both results. All 1,222 keys the hosted plan resolved before the
+change are unchanged after it.
 
 ## Phase 2 — Inventory inputs and define the host boundary
 

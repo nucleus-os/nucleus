@@ -400,17 +400,15 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Qualify the shared account cache under contention in Phase 1 of
-   [hermetic Linux builds](collider/hermetic-linux-builds-plan.md). Run the
-   permanent process test on both roles and the two-worktree trial on Linux.
-2. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md).
+1. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md).
    Restore coverage after a suspension, verify fresh release fetches on
    both roles, record retention roots and measure product-store growth.
    Publish individual SDKs before promoting a unified version.
-3. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
+2. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
    compare actual executions across attempts in reports and sweeps.
-4. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
-   at Phase 2. Qualify pinned inputs before replacing the hosted and local
+3. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
+   at Phase 2, after its [cache qualification](collider/collider-build-qualification.md#shared-account-cache-contention).
+   Qualify pinned inputs before replacing the hosted and local
    build environment. Repeat the storage measurements after the change.
 
 Keep the [other open checks](collider/collider-build-qualification.md#open)
