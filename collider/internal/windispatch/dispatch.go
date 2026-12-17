@@ -24,10 +24,13 @@ const (
 	Games   = "dispatch.windows-x86_64.games"
 	Desktop = "dispatch.windows-x86_64.desktop"
 
+	// SwiftVersion matches the Windows SDK and runtime sources used by the probes.
+	SwiftVersion = "6.4.4"
+
 	target = "x86_64-unknown-windows-msvc"
-	tag    = "swift-6.4.3-RELEASE"
+	tag    = "swift-" + SwiftVersion + "-RELEASE"
 	url    = "https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/" + tag
-	sum    = "87c3778dd2b3c9278a650bdaaf9ae42e5d85ef4d6c8bda70fb446a0a1c8f2b30"
+	sum    = "77cb9236fcd365f4c9c36d774e03dc0e1c4de08cb151533d4bdce93dadf6fea9"
 	base   = "collider/internal/windispatch/"
 	vc     = "ms/VC/Tools/MSVC/14.44.17.14/"
 	kit    = "ms/Windows Kits/10/"

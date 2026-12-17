@@ -23,6 +23,7 @@ jobs:
     uses: ./.github/workflows/linux-role.yml
 
   collider:
+    needs: linux-role
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +35,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        if: runner.os == 'Linux'
+      - uses: ./.github/actions/select-xcode
+        if: runner.os == 'macOS'
       # The check job keeps its own cache: its race-instrumented test builds
       # would otherwise lose the shared key to the faster chain jobs. The key
       # follows the module's dependencies only: Go's build cache reuses what

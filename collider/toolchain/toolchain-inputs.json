@@ -1,19 +1,19 @@
 {
-  "snapshot": "swift-6.4.3-RELEASE",
+  "snapshot": "swift-6.4.4-RELEASE",
   "linuxToolchain": {
     "maximumResponseSize": 2147483648,
-    "sha256": "0e408a922a6f00955cbc61ef7a1c40cee3bdbbecb7d50b98ad9aa3b943045613",
-    "url": "https://download.swift.org/swift-6.4.3-release/ubuntu2604/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-ubuntu26.04.tar.gz"
+    "sha256": "4d585ff0964a88f96e9fce4bda9a749b5256533d3353510f6246707099d2db57",
+    "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2604/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu26.04.tar.gz"
   },
   "androidSDK": {
     "maximumResponseSize": 419430400,
-    "sha256": "a78839edf4ec161e03b9f1e22a0ef94e565ece3f3ce5c03e3c79246c6b71f0a9",
-    "url": "https://download.swift.org/swift-6.4.3-release/android-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_android.artifactbundle.tar.gz"
+    "sha256": "02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770",
+    "url": "https://download.swift.org/swift-6.4.4-release/android-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_android.artifactbundle.tar.gz"
   },
   "wasmSDK": {
     "maximumResponseSize": 134217728,
-    "sha256": "5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12",
-    "url": "https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz"
+    "sha256": "01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734",
+    "url": "https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz"
   },
   "androidNDKMajor": 30
 }

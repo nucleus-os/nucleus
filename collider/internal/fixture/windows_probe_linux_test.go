@@ -202,8 +202,8 @@ func TestWindowsProbe(t *testing.T) {
 			t.Skip("opt in to games-partition qualification")
 		}
 		cc := append(clang, "/D"+define)
+		swift := filepath.Join(root, windowsSwiftSource)
 		buildSwift := func(t *testing.T, dispatchBuild string) {
-			swift := root + "/swift-swift-6.4.3-RELEASE"
 			run(t, swift+"/Runtimes", "cmake", "-P", "Resync.cmake")
 			build := root + "/swift-games"
 			flags := "/D" + define
@@ -434,7 +434,6 @@ func TestWindowsProbe(t *testing.T) {
 						replaced := []string{root + "/swift-games/stubs/CMakeFiles/swiftStdlibStubs.dir/LibcShims.cpp.obj",
 							rt + "RuntimeErrorReporting.cpp.obj", "Backtrace.cpp.obj", rt + "LibPrespecialized.cpp.obj"}
 						// The stock SDK includes Backtrace even when standalone Core omits it.
-						swift := root + "/swift-swift-6.4.3-RELEASE"
 						run(t, dir, "clang-cl", append(cc, "/I"+root+"/swift-games/include", "/I"+swift+"/include", "/I"+swift+"/stdlib/public/SwiftShims",
 							"/I"+swift+"/stdlib/include", "/DSWIFT_INLINE_NAMESPACE=__runtime", "/DSWIFT_STATIC_STDLIB",
 							"/DswiftCore_EXPORTS", "/DNDEBUG", "/O2", "/Gy", "/FoBacktrace.cpp.obj", swift+"/stdlib/public/runtime/Backtrace.cpp")...)
@@ -442,7 +441,6 @@ func TestWindowsProbe(t *testing.T) {
 						link = append(link, "/libpath:"+dir)
 					}
 					if dispatchPort && !full {
-						swift := root + "/swift-swift-6.4.3-RELEASE"
 						run(t, dir, "clang-cl", append(cc, "/I"+root+"/swift-games/include", "/I"+swift+"/include", "/I"+swift+"/stdlib/public/SwiftShims",
 							"/I"+swift+"/stdlib/include", "/DSWIFT_INLINE_NAMESPACE=__runtime", "/DSWIFT_STATIC_STDLIB",
 							"/Dswift_Concurrency_EXPORTS", "/DNDEBUG", "/O2", "/Gy", "/FoClock.cpp.obj", swift+"/stdlib/public/Concurrency/Clock.cpp")...)

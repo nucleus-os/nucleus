@@ -28,7 +28,7 @@ NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -
 The opt-in Go fixture uses Collider acquisition and local incremental
 builds. It has no public product or CI role. Keep the SDK, runtime and
 comparison executables private. On Linux x86_64 use Swiftly with Swift
-6.4.3, LLVM 21, CMake, Ninja, Python 3 with Jinja2, dpkg-deb, patch,
+6.4.4, LLVM 21, CMake, Ninja, Python 3 with Jinja2, dpkg-deb, patch,
 Bubblewrap and Xvfb. After accepting the Microsoft license, run from
 `collider/`.
 
@@ -44,8 +44,8 @@ verifies downloads by SHA-256. xwin uses a fixed package manifest and
 its own payload cache. The extraction tools are pinned Ubuntu packages
 unpacked locally. No host installation is required for them.
 
-- Use Linux Swift 6.4.3, its Clang and LLD. Check the x64 Windows
-  installer against the [WinGet manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/s/Swift/Toolchain/6.4.3/Swift.Toolchain.installer.yaml).
+- Use Linux Swift 6.4.4, its Clang and LLD. Check the x64 Windows
+  installer against the [WinGet manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/s/Swift/Toolchain/6.4.4/Swift.Toolchain.installer.yaml).
   Resolve embedded CAB names using the Burn manifest. Extract
   `windows.msi` and `rtl.amd64.msi` with their external cabinets.
   Point `sdk` at the extracted `Windows.sdk` and put the DLLs in `runtime`.
@@ -145,7 +145,7 @@ execution are separate gates. Keep the desktop diagnostics out of them.
 
 ## Static runtime source experiment
 
-Use Ninja, CMake and LLVM 21 with the two 6.4.3 release archives.
+Use Ninja, CMake and LLVM 21 with the two 6.4.4 release archives.
 Provisioning stages Swift under `.nucleus/windows-cross` and applies
 [the Swift changes](games-runtime.patch). Each Dispatch task acquires
 the original release through Collider's download cache. It never reads
@@ -153,8 +153,8 @@ the old mutable Dispatch source or build directories.
 
 | Archive | SHA-256 |
 | --- | --- |
-| [Swift](https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `bb81b230b21c408b5dd9aae46063961a129c7fbf1b68e844fef4f1871c96a5f2` |
-| [Dispatch](https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `87c3778dd2b3c9278a650bdaaf9ae42e5d85ef4d6c8bda70fb446a0a1c8f2b30` |
+| [Swift](https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.4-RELEASE) | `610eac504e85cb2d4c1137ba27354f17c61178d8769d2aa37d7e6ef2f3d8a788` |
+| [Dispatch](https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/swift-6.4.4-RELEASE) | `77cb9236fcd365f4c9c36d774e03dc0e1c4de08cb151533d4bdce93dadf6fea9` |
 
 After provisioning, request each local task by its exact name.
 
@@ -414,7 +414,7 @@ symbol set cannot establish a working graphics implementation.
 
 Use the source-built Swift runtime, Windows headers and libraries, Linux
 DXC, Proton and private display environment above. Run from `collider/`
-on the Linux host with Swiftly selecting Swift 6.4.3. Set
+on the Linux host with Swiftly selecting Swift 6.4.4. Set
 `NUCLEUS_TEST_DRM_RENDER_NODE` as for the direct
 control. Enable only the designated RTX 4090. Require all nested Proton
 checks to run. No native Windows machine or public SDK product is involved.

@@ -1909,10 +1909,10 @@ one task executed, 103 were hits, and 177 spans never ended.
 ## Hosts that differ from their role
 
 A host whose toolchains differ from its role builds under keys of its
-own and publishes nothing. On a Mac with Xcode 27.3 against the declared
-27.2, the [whole Mac selection](#mac-link-relocation) builds and its
-lanes pass under observed keys. `collider build --reproduce vulkan.generate`
-there stops before executing anything:
+own and publishes nothing. When the role declared Xcode 27.2, a Mac
+with Xcode 27.3 built the [whole Mac selection](#mac-link-relocation)
+and passed its lanes under observed keys. On that host
+`collider build --reproduce vulkan.generate` stopped before execution.
 
 ```text
 vulkan.generate failed: this host differs from collider/roles.json, so its results cannot be published or compared:
@@ -1925,6 +1925,19 @@ its Linux tasks under its own keys the same way. `collider setup` lists
 each fact as declared and as the host has it: a package declared by its
 upstream version matches every Debian revision of that version, and a
 compiler matches its declared revision alone.
+
+With both roles on Swift 6.4.4, run `collider setup` and compare the
+plan and resolved keys for each role's `sdk.consumer`, `sdk.release-check`
+and headless Foundation lane. Run `android.project` and the Wasm comparisons
+on Linux. Check that Swift compiles use the new toolchain and that
+unaffected native inputs remain reusable.
+
+Mac run `20261217T052043.098Z-2575677196` matched Xcode 27.3 build
+`27C47` and the installed Metal toolchain. Linux run
+`20261217T052047.460Z-282336947` matched Swift and the NDK. Its Ubuntu
+packages still differed. Both SDK consumers and release checks passed
+without changing public descriptors. Linux reused both Skia prebuilts
+and verified the Android project with the matching Swift SDK.
 
 ## Reliability controls
 

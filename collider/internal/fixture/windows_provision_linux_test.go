@@ -18,6 +18,11 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
+const (
+	windowsSwiftTag    = "swift-" + windispatch.SwiftVersion + "-RELEASE"
+	windowsSwiftSource = "swift-" + windowsSwiftTag
+)
+
 func windowsRoot(t *testing.T) string {
 	t.Helper()
 	path, err := filepath.Abs("../../../.nucleus/windows-cross")
@@ -122,7 +127,7 @@ func TestWindowsProvision(t *testing.T) {
 	}
 	must(os.MkdirAll(filepath.Dir(root), 0700))
 	if _, err := os.Stat(root); err == nil {
-		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap", "dxc-1.10.2611/bin/dxv", "swift-swift-6.4.3-RELEASE/Runtimes/Resync.cmake"} {
+		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap", "dxc-1.10.2611/bin/dxv", windowsSwiftSource + "/Runtimes/Resync.cmake"} {
 			_, err := os.Stat(filepath.Join(root, path))
 			must(err)
 		}
@@ -211,7 +216,7 @@ func TestWindowsProvision(t *testing.T) {
 	extract("ucrt.msi", "crt26100")
 	const crt = "crt26100/Program Files/Windows Kits/10"
 	link(crt, "crt")
-	fetch("https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe", "a4f1369833f77de28dbac998c8debe1c1d6044410dc6380238ae61a0d7ce5f77", "swift.exe")
+	fetch("https://download.swift.org/"+strings.ToLower(windowsSwiftTag)+"/windows10/"+windowsSwiftTag+"/"+windowsSwiftTag+"-windows10.exe", "ead2fd8269437d2fbb993f076f05d04824a93b685f0d290d0cedf4c35a51a525", "swift.exe")
 	// Burn member IDs belong to this exact installer hash.
 	for _, pattern := range []string{"a1[02]", "a2[39]", "a3[012]"} {
 		run(dir+"/tools/usr/bin/cabextract", "-q", "-F", pattern, "swift.exe")
@@ -221,7 +226,7 @@ func TestWindowsProvision(t *testing.T) {
 	}
 	extract("a10", "runtime")
 	extract("a12", "platform")
-	const sdk = "platform/LocalApp/Programs/Swift/Platforms/6.4.3/Windows.platform/Developer/SDKs/Windows.sdk"
+	const sdk = "platform/LocalApp/Programs/Swift/Platforms/" + windispatch.SwiftVersion + "/Windows.platform/Developer/SDKs/Windows.sdk"
 	link(sdk, "sdk")
 	const vc = "ms/VC/Tools/MSVC/14.44.17.14/include"
 	const kit = "ms/Windows Kits/10/"
@@ -233,11 +238,11 @@ func TestWindowsProvision(t *testing.T) {
 	for _, alias := range []string{inc + "um/OCIdl.h", inc + "um/LZExpand.h", kit + "Lib/10.0.26100/um/x64/Imm32.lib"} {
 		link(filepath.Join(filepath.Dir(alias), strings.ToLower(filepath.Base(alias))), alias)
 	}
-	fetch("https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.3-RELEASE", "bb81b230b21c408b5dd9aae46063961a129c7fbf1b68e844fef4f1871c96a5f2", "swift.tar.gz")
+	fetch("https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/"+windowsSwiftTag, "610eac504e85cb2d4c1137ba27354f17c61178d8769d2aa37d7e6ef2f3d8a788", "swift.tar.gz")
 	run("tar", "xf", "swift.tar.gz")
 	patch, err := filepath.Abs("testdata/windows/games-runtime.patch")
 	must(err)
-	run("patch", "-p1", "--batch", "-i", patch)
+	run("patch", "-d", windowsSwiftSource, "-p1", "--batch", "-i", patch)
 	fetch("https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz", "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005", "dxc.tar.gz")
 	must(os.Mkdir(dir+"/dxc-1.10.2611", 0700))
 	run("tar", "xf", "dxc.tar.gz", "-C", "dxc-1.10.2611")

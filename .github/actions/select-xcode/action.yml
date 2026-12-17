@@ -5,14 +5,22 @@ runs:
   steps:
     - shell: bash
       run: |
-        version=$(jq -er '."macos-arm64".xcode | split(" ")[1]' collider/roles.json)
+        declared=$(jq -er '."macos-arm64".xcode' collider/roles.json)
+        version=${declared#Xcode }
+        version=${version%% *}
         export DEVELOPER_DIR="/Applications/Xcode_$version.app/Contents/Developer"
         if [[ ! -d "$DEVELOPER_DIR" ]]; then
           echo "::error::Xcode $version is not installed; available: $(echo /Applications/Xcode*.app)"
           exit 1
         fi
+        selected=$(xcodebuild -version)
+        actual="${selected%%$'\n'*} (${selected##* })"
+        if [[ "$actual" != "$declared" ]]; then
+          echo "::error::Expected $declared, found $actual in $DEVELOPER_DIR"
+          exit 1
+        fi
+        echo "$actual"
         printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
-        xcodebuild -version
         if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
           xcodebuild -downloadComponent MetalToolchain
         fi

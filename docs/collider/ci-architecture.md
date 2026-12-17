@@ -32,7 +32,8 @@ architecture, role declarations, Swift distribution and installation
 recipes. An exact cache hit skips preparation. On a miss verify and
 unpack Swift, resolve the Ubuntu dependency set once, record its archive
 digests and prove installation offline before saving the environment.
-Hygiene and Linux product jobs [select the entry for their own image](../../.github/actions/linux-role/action.yml).
+Collider tests, hygiene, product builds and SDK consumers
+[select the entry for their own Linux image](../../.github/actions/linux-role/action.yml).
 During hosted rollouts a runner may differ from the preparation job.
 On a miss run the same preparation locally and save under that runner's key.
 Check the image and entire archive set before activating it with downloads
@@ -60,8 +61,11 @@ run bubblewrap but lacked the render node for physical DRM tests. Repeat
 the probes before moving hardware work to a different runner. Use
 [hardware qualification](hosted-ci-plan.md) for the outstanding records.
 
-Select the declared Xcode from the hosted image. Reconsider supplying a
-separate toolchain only if image availability blocks a required compiler.
+Select the [declared Xcode](../../.github/actions/select-xcode/action.yml)
+for Collider tests, product builds and SDK consumers. Verify both the
+version and the build number before using the hosted image's Xcode.
+Reconsider supplying a separate toolchain only if image availability
+blocks a required compiler.
 Account for distribution permissions, contributor access, transfer cost,
 storage, integrity verification and compatibility with the runner OS.
 

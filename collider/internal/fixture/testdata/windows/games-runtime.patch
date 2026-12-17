@@ -1,5 +1,5 @@
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/Backtrace.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/Backtrace.cpp
+--- a/stdlib/public/runtime/Backtrace.cpp
++++ b/stdlib/public/runtime/Backtrace.cpp
 @@ -233,4 +233,6 @@
  #ifndef _WIN32
    return isatty(STDERR_FILENO);
@@ -21,8 +21,8 @@
 +  return false;
  #else
    DWORD dwMode;
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/RuntimeErrorReporting.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/RuntimeErrorReporting.cpp
+--- a/stdlib/public/runtime/RuntimeErrorReporting.cpp
++++ b/stdlib/public/runtime/RuntimeErrorReporting.cpp
 @@ -20,5 +20,7 @@
  #include <windows.h>
  
@@ -38,8 +38,8 @@
 +#if defined(_WIN32) && WINAPI_FAMILY == WINAPI_FAMILY_DESKTOP_APP
  SWIFT_ALLOWED_RUNTIME_GLOBAL_CTOR_BEGIN
  // On Windows, exceptions may be swallowed in some cases and the
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/LibcShims.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/LibcShims.cpp
+--- a/stdlib/public/stubs/LibcShims.cpp
++++ b/stdlib/public/stubs/LibcShims.cpp
 @@ -31,5 +31,5 @@
  #include "swift/shims/LibcShims.h"
  
@@ -47,8 +47,8 @@
 +#if defined(_WIN32) && WINAPI_FAMILY == WINAPI_FAMILY_DESKTOP_APP
  SWIFT_ALLOWED_RUNTIME_GLOBAL_CTOR_BEGIN
  static void __attribute__((__constructor__))
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/Concurrency/Clock.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/Concurrency/Clock.cpp
+--- a/stdlib/public/Concurrency/Clock.cpp
++++ b/stdlib/public/Concurrency/Clock.cpp
 @@ -19,6 +19,11 @@
  #define NOMINMAX
  #include <Windows.h>
@@ -100,8 +100,8 @@
 +    readClock(&now);
      delay = deadline - now;
    }
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/LibPrespecialized.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/LibPrespecialized.cpp
+--- a/stdlib/public/runtime/LibPrespecialized.cpp
++++ b/stdlib/public/runtime/LibPrespecialized.cpp
 @@ -37,5 +37,4 @@
  #define WIN32_LEAN_AND_MEAN
  #define NOMINMAX
@@ -118,8 +118,8 @@
 +      pwszBaseName = pwszBuffer.get() + i + 1;
  
    DWORD cchLength =
---- a/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/Random.cpp
-+++ b/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/Random.cpp
+--- a/stdlib/public/stubs/Random.cpp
++++ b/stdlib/public/stubs/Random.cpp
 @@ -22,5 +22,5 @@
  #define NOMINMAX
  #include <Windows.h>
