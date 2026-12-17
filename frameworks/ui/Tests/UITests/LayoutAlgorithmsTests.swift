@@ -302,6 +302,41 @@ import UITestSupport
         #expect(group.layoutResult?.frame.x == 0)
     }
 
+    @Test func gridResizesAfterChangingIntrinsicWidthsAndCellPlacement() {
+        func make(_ width: Double, _ span: Int) -> [View] {
+            var style = LayoutStyle()
+            style.grid = LayoutGrid(columns: [.maxContent, .fraction(1), .fraction(2)])
+            style.alignItems = .firstBaseline
+            let root = add(nil, style)
+            let left = TextProbe()
+            left.preferredWidth = width
+            add(root, LayoutStyle(), left)
+            var cell = LayoutStyle()
+            cell.gridColumn = LayoutPlacement(span: span)
+            let label = TextProbe()
+            label.preferredWidth = 125
+            add(root, cell, label)
+            return [root, left, label, add(root, fixed(30, 16))]
+        }
+        let live = make(45, 2)
+        for (index, width) in [190.0, 140, 200, 170, 200, 300, 160].enumerated() {
+            let intrinsic = index < 2 ? 45.0 : 85.0
+            let span = index < 4 ? 2 : 1
+            if index == 2 {
+                (live[1] as! TextProbe).preferredWidth = intrinsic
+                live[1].invalidateIntrinsicContentSize()
+            }
+            if index == 4 { live[2].layoutStyle.gridColumn = LayoutPlacement(span: span) }
+            let fresh = make(intrinsic, span)
+            let offer = LayoutProposal(
+                width: LayoutAxis(definite: width),
+                direction: index == 6 ? .rightToLeft : .leftToRight)
+            LayoutSolver.layout(live[0], proposal: offer)
+            LayoutSolver.layout(fresh[0], proposal: offer)
+            #expect(live.map(\.layoutResult) == fresh.map(\.layoutResult))
+        }
+    }
+
     @Test func automaticGridWrapsSpansAndReservesCellsAcrossRows() {
         var style = LayoutStyle(gap: 2)
         style.grid = LayoutGrid(columns: [.fixed(10), .fixed(10), .fixed(10)], autoRow: .fixed(8))

@@ -1,7 +1,8 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 9B passed. Next, [Phase 9C](#9c--update-dependent-grid-tracks) updates grid tracks.
+Phase 9B passed. Phase 9C awaits isolated timing. Continue independent
+[proposal checks](#9d--reuse-results-across-independent-proposal-changes).
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -317,6 +318,11 @@ the two leaf measurements at wrapped depth 16. A surviving provisional
 offer can still cause repeated distribution.
 
 ### 9C — Update dependent grid tracks
+
+**Linux correctness checked, cost open.** [Grid resize](native-layout-qualification.md#grid-resize-on-linux)
+skips 32 sizing visits in each ranked grid and avoids materializing
+uniform integer tracks. Check preparation and teardown before retaining
+the cell table.
 
 Keep cell placement while membership and placement rules remain valid.
 Follow changed contributions through spanned columns, new width offers,

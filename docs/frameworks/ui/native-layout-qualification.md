@@ -1766,6 +1766,24 @@ comparison at 3.05× median. All six grid solves lost. Another
 worktree started building before the second solve and stock run.
 Leave those repeats to the next phase.
 
+### Grid resize on Linux
+
+Phase 9C retains cell coordinates and intrinsic widths only for a
+definite-width grid with intrinsic contributions. Both axes of those
+offers are independent of viewport size. Changes to direction, environment,
+membership or descendants require fresh placement. Recompute track sizes
+and height offers, including spanning items and baseline groups. Allocate
+baseline scratch only for participating grids. For fixed implicit tracks
+with zero gaps and start distribution, use integer products through 2⁵³
+to preserve the ordered sums exactly.
+
+The Linux diagnostic replay reduced resize sizing visits from 129 to
+97 for tracks and 97 to 65 for spans. Leaf calls stayed at 64 and zero.
+The explicit 1,024-track resize with no edits reduced peak sizing
+scratch from 131,968 to 936 bytes. All 832 UI tests passed, including
+[fresh grid comparisons](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift).
+All four replays matched 7A. Timing and retained memory remain open.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

@@ -33,23 +33,36 @@ struct Tracks: ~Copyable {
         let base: Int
         let size: Double
         let gap: Double
+        let uniform: Double?
     }
+    private var uniform: Double?
     private var tracks = ScratchRange<GridTrack>()
     var bytes: Int { tracks.bytes }
     var size = 0.0
     var gap = 0.0
 
     mutating func push(
-        _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double
+        _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double,
+        distribution: LayoutDistribution
     ) -> Mark {
-        let mark = Mark(base: tracks.push(), size: size, gap: self.gap)
+        let mark = Mark(base: tracks.push(), size: size, gap: self.gap, uniform: uniform)
+        uniform = nil
+        self.gap = gap
+        // Integer products through 2^53 match the ordered additions
+        // exactly. Other spans retain their original rounding order.
+        if explicit.isEmpty, case .fixed(let unit) = implicit, gap == 0, distribution == .start,
+            unit >= 0, unit.rounded() == unit, unit * Double(count) <= 0x1p53
+        {
+            uniform = unit
+            size = axis.constrain(unit * Double(count))
+            return mark
+        }
         tracks.reserveCapacity(count)
         for i in 0..<count {
             tracks.append(
                 GridTrack(i < explicit.count ? explicit[i] : implicit, definite: axis.definite))
         }
         size = 0
-        self.gap = gap
         return mark
     }
 
@@ -57,17 +70,22 @@ struct Tracks: ~Copyable {
         tracks.pop(mark.base)
         size = mark.size
         gap = mark.gap
+        uniform = mark.uniform
     }
 
-    func origin(_ index: Int) -> Double { tracks[index].offset }
+    func origin(_ index: Int) -> Double {
+        if let uniform { return uniform * Double(index) }
+        return tracks[index].offset
+    }
 
     // Fixed tracks, resolved percentages and fractions under a definite
     // offer have no capacity for intrinsic contributions.
     func needsContribution(_ start: Int, _ span: Int) -> Bool {
-        (start..<(start + span)).contains { tracks[$0].size < tracks[$0].maximum }
+        uniform == nil && (start..<(start + span)).contains { tracks[$0].size < tracks[$0].maximum }
     }
 
     func length(_ start: Int, _ span: Int) -> Double {
+        if let uniform { return uniform * Double(span) }
         let gaps = coordinate(Double(span - 1) * gap)
         return (start..<(start + span)).reduce(gaps) { sum($0, tracks[$1].size) }
     }
@@ -75,6 +93,7 @@ struct Tracks: ~Copyable {
     // Distribute an unsatisfied spanning contribution only over tracks
     // that can still grow. A bounded track can freeze before its peers.
     mutating func contribute(_ value: Double, start: Int, span: Int) {
+        if uniform != nil { return }
         let range = start..<(start + span)
         var remaining = value - length(start, span)
         while remaining > 0 {
@@ -93,6 +112,7 @@ struct Tracks: ~Copyable {
     }
 
     mutating func finish(axis: LayoutAxis, distribution: LayoutDistribution) {
+        if uniform != nil { return }
         if tracks.count == 0 {
             size = axis.constrain(0)
             return
@@ -221,10 +241,19 @@ private struct Cells: ~Copyable {
     }
 }
 
+// Valid only while the grid and its descendants are clean. Intrinsic
+// column offers replace both axes, so viewport changes cannot affect them.
+struct GridCell: Sendable {
+    let column: UInt16
+    let row: UInt16
+    let contribution: Double
+}
+
 struct GridMark {
     let columns: Tracks.Mark
     let rows: Tracks.Mark
     let baselines: Int
+    var cells: [GridCell]?
 }
 
 extension SizingScratch {
@@ -235,7 +264,7 @@ extension SizingScratch {
         rowBaselines.pop(mark.baselines)
     }
 
-    mutating func prepareGrid(_ grid: LayoutGrid) {
+    private mutating func placeCells(_ grid: LayoutGrid) -> (columns: Int, rows: Int) {
         var cells = Cells(columns: grid.columns.count, rows: grid.rows.count)
         swap(&cells.occupied, &occupancy)
         // With automatic placement and one-row spans, every occupied
@@ -271,17 +300,43 @@ extension SizingScratch {
         #endif
         cells.occupied.removeAll()
         swap(&cells.occupied, &occupancy)
+        return (cells.columns, cells.rows)
+    }
+
+    mutating func prepareGrid(_ grid: LayoutGrid, prior: [GridCell]?) {
+        var cells = (columns: grid.columns.count, rows: grid.rows.count)
+        if let prior {
+            for i in items.indices {
+                let cell = prior[i]
+                items[i].column = Int(cell.column)
+                items[i].row = Int(cell.row)
+                cells.columns = max(
+                    cells.columns, Int(cell.column) + items[i].style.gridColumn.span)
+                cells.rows = max(cells.rows, Int(cell.row) + items[i].style.gridRow.span)
+            }
+        } else {
+            cells = placeCells(grid)
+        }
         let columnMark = columns.push(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,
-            axis: inner.width, gap: style.horizontalGap)
+            axis: inner.width, gap: style.horizontalGap, distribution: style.justifyContent)
         let rowMark = rows.push(
             grid.rows, implicit: grid.autoRow, count: cells.rows,
-            axis: inner.height, gap: style.verticalGap)
-        grids.append(GridMark(columns: columnMark, rows: rowMark, baselines: rowBaselines.push()))
-        rowBaselines.reserveCapacity(cells.rows)
-        for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
+            axis: inner.height, gap: style.verticalGap, distribution: style.alignContent)
+        grids.append(
+            GridMark(
+                columns: columnMark, rows: rowMark, baselines: rowBaselines.push(), cells: prior))
         for i in items.indices {
             let item = items[i]
+            let align = item.style.alignSelf ?? style.alignItems
+            if rowBaselines.count == 0 && (align == .firstBaseline || align == .lastBaseline) {
+                rowBaselines.reserveCapacity(cells.rows)
+                for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
+            }
+            if prior != nil {
+                items[i].needsSize = false
+                continue
+            }
             if !columns.needsContribution(item.column, item.style.gridColumn.span) {
                 items[i].deferred = true
                 items[i].needsSize = false
@@ -311,13 +366,24 @@ extension SizingScratch {
     }
 
     mutating func sizeColumns() {
+        let prior = grids[grids.count - 1].cells
         let order = contributionOrder { $0.style.gridColumn.span }
+        var intrinsic = false
         for index in items.indices {
             let i = order?[index] ?? index
             let item = items[i]
             if item.deferred { continue }
+            intrinsic = true
             columns.contribute(
-                item.outerWidth, start: item.column, span: item.style.gridColumn.span)
+                prior?[i].contribution ?? item.outerWidth, start: item.column,
+                span: item.style.gridColumn.span)
+        }
+        if intrinsic, prior == nil, frame.intent == .assignment, inner.width.definite != nil {
+            grids[grids.count - 1].cells = items.indices.map { i in
+                GridCell(
+                    column: UInt16(items[i].column), row: UInt16(items[i].row),
+                    contribution: items[i].deferred ? 0 : items[i].outerWidth)
+            }
         }
         columns.finish(axis: inner.width, distribution: style.justifyContent)
         for i in items.indices {
@@ -341,7 +407,7 @@ extension SizingScratch {
                 && item.style.height == .auto
                 && !rows.needsContribution(item.row, item.style.gridRow.span)
             items[i].request(item.style.resolve(offer))
-            if item.deferred { items[i].needsSize = true }
+            if item.deferred || prior != nil { items[i].needsSize = true }
             if deferRow { items[i].needsSize = false }
             items[i].deferred = deferRow
         }
@@ -354,12 +420,12 @@ extension SizingScratch {
             let item = items[i]
             if item.deferred { continue }
             let span = item.style.gridRow.span
-            if span == 1 {
+            var height = item.outerHeight
+            if span == 1, rowBaselines.count > 0 {
                 rowBaselines[item.row].include(
                     item, alignment: item.style.alignSelf ?? style.alignItems)
+                height = max(height, rowBaselines[item.row].height)
             }
-            let height =
-                span == 1 ? max(item.outerHeight, rowBaselines[item.row].height) : item.outerHeight
             rows.contribute(height, start: item.row, span: span)
         }
         rows.finish(axis: inner.height, distribution: style.alignContent)
@@ -394,7 +460,8 @@ extension SizingScratch {
                     ? inline : columns.size - inline - item.outerWidth
                 items[i].plan.x = coordinate(x + item.style.margin.left)
             }
-            let dy = rowBaselines[item.row].offset(item, alignment: align, height: h)
+            let group = rowBaselines.count == 0 ? Baselines() : rowBaselines[item.row]
+            let dy = group.offset(item, alignment: align, height: h)
             items[i].plan.y = coordinate(rows.origin(item.row) + dy)
         }
         return LayoutSize(width: columns.size, height: rows.size)

@@ -18,6 +18,7 @@ struct Sizing: Sendable {
         case independentColumn(Double)
         case flexibleLine([FlexRule])
         case wrapping([LayoutMetrics])
+        case grid([GridCell])
 
         var isLeaf: Bool {
             switch self {
@@ -170,7 +171,17 @@ extension SizingScratch {
                     metrics: cached ?? LayoutMetrics(),
                     needsSize: !deferSize && cached == nil, deferred: deferSize))
         }
-        if let grid = style.grid { prepareGrid(grid) }
+        if let grid = style.grid {
+            let prior: [GridCell]? = node.withLayoutState { state in
+                guard intent == .assignment, !state.dirty, inner.width.definite != nil,
+                    let old = state.sizing, old.key.direction == key.direction,
+                    old.key.environmentRevision == key.environmentRevision,
+                    case .grid(let cells) = old.reuse, cells.count == items.count
+                else { return nil }
+                return cells
+            }
+            prepareGrid(grid, prior: prior)
+        }
     }
 
     mutating func next(_ pass: borrowing LayoutPass) -> ChildPlan? {
@@ -296,9 +307,13 @@ extension SizingScratch {
         let bytes = pass.bytes
         LayoutDiagnostics.record { $0.assignmentBuffers(bytes) }
         #endif
-        let sizing = Sizing(
-            key: key, metrics: style.outer(metrics, key: key),
-            reuse: assigning ? lineReuse() : contributionReuse())
+        let reuse: Sizing.Reuse
+        if style.isGrid, let cells = grids[grids.count - 1].cells {
+            reuse = .grid(cells)
+        } else {
+            reuse = assigning ? lineReuse() : contributionReuse()
+        }
+        let sizing = Sizing(key: key, metrics: style.outer(metrics, key: key), reuse: reuse)
         return Prepared(sizing: sizing, children: assigning ? start..<pass.plans.count : nil)
     }
 }
