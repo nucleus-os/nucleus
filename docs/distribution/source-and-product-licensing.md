@@ -66,6 +66,24 @@ archives contained the root license, notice and collected terms. [Linux distribu
 owns inspection of native packages and download pages when those
 channels exist. No package manager artifact is produced today.
 
+## Build inputs
+
+Collider's [Linux environment](../collider/hermetic-linux-builds-plan.md)
+reads upstream's own bytes, pinned by digest, and publishes none of them.
+Every host acquires them from their origins.
+
+The Android NDK, platform and build tools come under the Android Software
+Development Kit License Agreement, whose clause 3.4 forbids copying and
+redistributing them except where a component's own licence requires it.
+The pinned headless browser is Google Chrome under Google's terms of
+service. Ubuntu's packages carry their own licences, among them copyleft
+programs whose terms attach source duties to every copy. The Maven
+repository of the Android build holds 320 components whose terms no review
+has covered.
+
+Review a tree's terms and meet the notice and source duties of everything
+in it before a change that publishes one.
+
 ## Application dependencies
 
 The Linux client links statically. The [Wayland generator](../desktop/wayland/swift-wayland-architecture.md#generated-surface)

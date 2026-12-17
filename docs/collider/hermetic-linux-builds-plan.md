@@ -1,6 +1,6 @@
 # Hermetic Linux builds
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is next.
+Status: active. Phases 1, 2 and 3 are complete. Phase 4 is next.
 
 ## Invariant
 
@@ -18,7 +18,7 @@ while exposing the host filesystem. A [fresh Ubuntu 26.04](collider-build-qualif
 derives every declared key and still writes other bytes, because the
 toolchain's directory and the archive's architecture variant reach the
 outputs under keys that name neither. Preserve the existing key
-distinctions until the replacement passes the prototype gate.
+distinctions until Phase 4 replaces the build path.
 
 ## Phase 1 — Qualify the shared account cache
 
@@ -144,63 +144,117 @@ tasks, using no product built inside an environment.
 
 ## Phase 3 — Prototype reproducible tool and system inputs
 
-Use a dated, signed Ubuntu 26.04 archive snapshot, which
-`snapshot.ubuntu.com` serves by timestamp. Take its `amd64` packages and
-never the `amd64v3` variant, which carries the same versions. Pin the
-resolved dependency closure by package, architecture, version and digest.
-Acquire verified upstream bytes on the host. Assemble deterministic,
-independently addressed trees offline, with fixed paths, modes, links and
-generated configuration: accounts, name service, locale, time zone, Git
-and the font cache. Rebuild each tree from its pins without an existing
-store. Keep compiler distributions upstream-built under the [toolchain policy](../architecture/nucleus-runtime-architecture.md#toolchains-and-artifacts).
+Complete. The prototype pins fourteen trees and runs the Linux framework
+builds, both Skia prebuilts, the isolated test lanes and the Android chain
+in roots made of them. It changes those recipes themselves and every Linux
+key with them, so it lands with Phase 4. [Build qualification](collider-build-qualification.md#linux-environment-prototype)
+holds the procedure and the measures.
 
-Separate the base runtime, native headers and libraries, Swift and LLVM tools,
-Android NDK, JDK, Android SDK, Gradle dependencies and Node. Hold one GCC
-installation and the declared linkers alone. Pin the browser and Wasm
-tools their recipes consume, with the shared libraries the browser loads.
-Check [redistribution terms](../distribution/source-and-product-licensing.md)
-before publishing any tree. Keep restricted inputs locally provisioned and
-digest-verified. Only protected CI publishes eligible trees as attested
-Collider products. Lease their verified extractions through the account cache.
+Nine trees hold the `amd64` packages of a dated, signed Ubuntu 26.04
+snapshot, which `snapshot.ubuntu.com` serves by timestamp, and never the
+`amd64v3` variant that carries the same versions. Each pins its resolved
+dependency closure by package, version and digest: the runtime, the
+compiler's system files with one GCC installation and one linker, the
+native headers and libraries, LLVM, the build tools, the test services and
+software drivers, the JDK, Node, and the libraries and fonts the pinned
+headless browser loads. A tree names the trees it lies over and holds
+generated accounts, name service and time zone. Five more are upstream's
+own builds, pinned by address and digest under the [toolchain policy](../architecture/nucleus-runtime-architecture.md#toolchains-and-artifacts):
+the Swift toolchain, the Android NDK, an Android SDK of the pinned
+platform and build tools with the descriptions its installer writes,
+Gradle, and a Maven repository of the 557 artifacts Gradle's verification
+metadata pins. Assembly reads no host tool and rebuilds each tree from its
+pins without a store.
 
-Use a fixture to exercise the mount policy before changing production jobs.
-Mount each tree at one path on every host, because compilers write a
-tool's path into what they produce. Expose only the inputs a task keys,
-including transitive tools, libraries and configuration. Cover loader
-paths, include and link search paths, pkg-config, locale, environment
-variables and cache locations. A host-only header or executable must stay
-invisible. Deny network access during execution and fail clearly on a
-missing input. Start the sandbox with the host's bubblewrap.
+An action's root layers its environment's package trees as `/usr` and
+`/etc` and mounts each upstream tree at one path, because compilers write
+a tool's path into what they produce. It holds the checkout read-only, the
+task's own writable directory and an empty home, and nothing else of the
+host. It has one account and one host name. A build action has no network,
+and an acquisition action shares the host's and nothing more. A compiler that
+maps path prefixes reads the checkout where it is. Gradle and the
+SwiftJava build cannot, and read it at one fixed path. The host supplies
+bubblewrap alone. A fixture holds the policy: a host-only header stays
+invisible, a tree and the sources refuse writes, only the loopback
+interface exists, and a root that lacks a tree starts nothing and names
+it.
 
-**Gate.** Build Swift Foundation, a C++ bridge, Skia and `android.project`
-on the declared Linux role and on Ubuntu 26.10. Compare plans, resolved
-keys, output digests and run records across independent cold roots. Repeat
-with a changed checkout path, a toolchain installed elsewhere on the host,
-unrelated host packages, the other architecture variant's packages and
-empty caches, Gradle's included. Measure acquisition, transfer, warm reuse
-and disk against Phase 2's limits. Resolve unexplained differences before
-replacing the production path.
+The roots exposed inputs no key named. The SwiftJava tools link static
+Foundation against the host's libxml2. Skia ran the host's Python, and its
+Android build the host's `cc`. The toolchain's programs load shared
+libraries that no role package declares. Gradle refuses a project directory it
+cannot write, so it builds a copy of the project's keyed sources, and it
+finds an SDK component only through its installer's description.
+
+No tree is published. The Android NDK, platform and build tools are under
+the Android SDK licence, whose clause 3.4 forbids redistributing them, and
+the headless browser is Chrome under Google's terms. The package trees
+hold Ubuntu's binaries, among them copyleft programs whose licences attach
+source duties to every copy, and the Maven repository holds 320 components
+whose terms are unreviewed. [Source and product licensing](../distribution/source-and-product-licensing.md#build-inputs)
+records the rule. Phase 4 provisions every tree on the host that reads it.
+
+**Gate.** Passed on 2026-12-17. Swift Foundation's test lane, the Skia
+Graphite bridge, the text backend, both Skia prebuilts and
+`android.project` produced equal keys and output digests in two cold
+roots, a cold account and a second checkout path on the Ubuntu 26.10
+workstation, whose toolchain sits under the account's home among 3,441
+packages. The declared role produced the same 40 keys and digests in an
+Ubuntu 26.04 container that built every tree and both Skia prebuilts from
+acquired bytes alone, as another account with no Swift toolchain on its
+path. A container holding the `amd64v3` packages built the selection to
+the same digests. Every build started Gradle from an empty home.
+
+Sandbox start, first acquisition, extracted size and the checkout's size
+meet Phase 2's limits. Two measures exceed them, each for a stated cause.
+A warm build took 1.5 to 1.8 s three times and 3.2 s once, all of it
+product lookups, a third of them for trees: Phase 4's declared digests
+remove those. A cold build took 32 s against 9.3 s because
+`android.project` took 30 s against 8 s. The baseline's Gradle reused a
+home and a task cache that no key names. The action keeps its empty home,
+and a hosted runner already takes 70 to 100 s over it. Hosted restoration
+is unmeasured until a hosted job reads the trees in Phase 4.
+
+Two costs carry into Phase 4. A host holds each tree twice, as an archive
+and extracted. The snapshot service answered two of three sampled
+requests with `503` and took up to ten seconds over each, so 72 packages
+took four minutes.
 
 ## Phase 4 — Replace the host filesystem in build actions
 
-Make the shared bubblewrap policy the sole Linux build path. Move every
-[command that finds a tool through the caller's environment](#phase-2--inventory-inputs-and-define-the-host-boundary)
-to it. Migrate the Web, Wasm and Windows cross-build mounts with it. Keep
-the Windows SDK read-only and local and preserve the existing opt-in task
-scope. Preserve native runtime isolation, socket restrictions and hardware
-requirements. Make Gradle resolve pinned dependencies during acquisition,
-build offline and write to private scratch instead of the checkout.
+Make the [prototype's root](#phase-3--prototype-reproducible-tool-and-system-inputs)
+the sole Linux build path. Move every [command that finds a tool through the caller's environment](#phase-2--inventory-inputs-and-define-the-host-boundary)
+to it. Migrate the Web, Wasm and Windows cross-build mounts with it:
+Emscripten's tools run under the Node tree, and the browser check loads
+the browser tree. Keep the Windows SDK read-only and local and preserve
+the existing opt-in task scope. Preserve native runtime isolation, socket
+restrictions and hardware requirements. A lane that runs on the host, the
+language server and `collider run` take the Swift toolchain from its tree,
+so no host installs one.
+
+Provision each tree on the host that reads it and publish none. The lock
+declares each tree's digest beside its pins, and `collider environment pin`
+writes it. Every role takes a tree's digest from the lock, so a host
+derives the keys of another role's tasks without the tree's bytes, and no
+run looks a tree up in the product store. A host assembles a tree from its
+pins, rejects one whose bytes differ from the lock, and keeps it extracted
+alone, without the archive beside it. It acquires a tree's packages
+several at a time, from the archive's current pool first and from the
+snapshot once the pool no longer holds a version: the pinned digest
+verifies either.
 
 Replace the build role's package version survey, Debian revision matching,
 distribution check and installation of build dependencies with verified
 inputs and explicit host capability checks: bubblewrap, its AppArmor
 profile, user namespaces and the user service manager. Replace the
-image-specific host package setup for builds and the workflow's Gradle
-cache. Preserve setup for genuine host dependencies, the test seat and
-independent SDK consumers. Build Collider with `CGO_ENABLED=0` in the
-launcher. Update launcher and setup help, the generated Collider skill, CI
-preparation, cache keys and diagnostics together. Remove the trial
-fixture's alternative execution path at cutover.
+image-specific host package setup for builds, the role's toolchain cache
+and the workflow's Gradle cache with one cache of acquired bytes, which a
+job verifies by digest before it assembles from them. Preserve setup for
+genuine host dependencies, the test seat and independent SDK consumers.
+Build Collider with `CGO_ENABLED=0` in the launcher. Update launcher and
+setup help, the generated Collider skill, CI preparation, cache keys and
+diagnostics together. The prototype changed the recipes themselves, so no
+alternative execution path remains to remove.
 
 **Gate.** Extend the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
 and compare actual executions against it. Record the initial Linux key
@@ -212,26 +266,28 @@ changes separately from these subsequent edits.
 | Node or an Android SDK component | Only recipes using that component and their affected consumers change. |
 | Native header, compiler or shared runtime | Revalidate each task that can read it. Preserve unrelated tools and macOS keys. |
 | Mount policy | Revalidate every recipe whose visible inputs or execution change. |
-| Missing or corrupt tree | Reject the input or restore its exact verified bytes. Never substitute host files. |
+| A tree's pins | Only that tree and the tasks that read it change, on every role alike. |
+| Missing or corrupt tree, or one whose bytes differ from the lock | Reject the input or restore its exact verified bytes. Never substitute host files. |
 
 ## Phase 5 — Qualify clean hosts and pin updates
 
 Run setup on a clean Ubuntu 26.04 host. Resolve the same unedited revision
-on Ubuntu 26.10 by fetch alone. Explicitly fetch and verify the environment
-trees as well as the [release outputs](collider-build-qualification.md#fresh-release-fetch).
+on Ubuntu 26.10 by fetch alone. Assemble the environment trees from their
+pins there, match the lock's digests, and fetch and verify the [release outputs](collider-build-qualification.md#fresh-release-fetch).
 Rebuild a representative task locally against fetched inputs and match its
 stored digest. Run protected and contributor verification, sanitizers and
 the reproduction sweep. Check native application loading, the external SDK
 and [hardware qualification](hosted-ci-plan.md) separately.
 
-Document how to refresh the signed snapshot and individual tool pins,
-review the resolved dependency and license changes, and prioritize security
-updates. Exercise an update, stale or damaged archive metadata, loss of a
-mirror and restoration of the previous pin set. Retain inputs for supported
-releases and rollback cohorts.
+Document how to refresh the signed snapshot, individual tool pins and
+Gradle's verification metadata, review the resolved dependency and license
+changes, and prioritize security updates. Exercise an update, stale or
+damaged archive metadata, loss of a mirror and restoration of the previous
+pin set. Retain inputs for supported releases and rollback cohorts.
 
 **Gate.** Record fresh-host results, update reach, missing capabilities,
-reproduction and the final cost comparison. Repeat the store inventory
+reproduction and the final cost comparison, with a hosted job's
+restoration and its Gradle build beside today's. Repeat the store inventory
 and record the decision on [collection](product-store-collection-plan.md).
 Transfer the rules to [Collider](collider-architecture.md), [CI](ci-architecture.md)
 and the runtime toolchain policy. Reconcile the hosted and contributor

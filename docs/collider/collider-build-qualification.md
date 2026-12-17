@@ -2514,6 +2514,79 @@ Starting a program in today's sandbox, which binds the whole host, took
 that unshares every namespace and binds 25 directories read-only took 8.3
 to 8.7 ms. The full Linux reproduction started 2,085 sandboxes.
 
+### Linux environment prototype
+
+The [prototype](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
+builds the baseline's selection in roots made of pinned trees, with no
+directory of the host's system. Repeat the check this way after a change
+to a tree, the root or a recipe that runs in one.
+
+1. Seed an account cache: assemble every tree and build both Skia
+   prebuilts, the package sources, the Android generator, its bindings and
+   the Android host library, which the baseline fetched.
+2. Build the selection twice from a copy of the seed in an emptied
+   checkout, then once more warm.
+3. Build it from a seed with no extracted tree, and in a second checkout
+   at another path.
+4. In an Ubuntu 26.04 container that holds the role's packages, build
+   everything in step 1 and the selection from the acquired bytes alone,
+   as another account, with no Swift toolchain on its path and a checkout
+   it does not own. Build the selection from the seed in a container that
+   holds the `amd64v3` packages.
+5. Compare each build's `--results` by key and output digest.
+
+On 2026-12-17 the workstation ran Ubuntu 26.10 with 3,441 packages and a
+Swift toolchain under the account's home. Another track's builds and the
+desktop's applications shared it, at a load of 3 to 8.
+
+| Build | Tasks | Keys and output digests |
+| --- | --- | --- |
+| Two cold builds, the warm build and a cold account on the workstation | 34 | Equal |
+| A second checkout at a longer path | 34 | Equal |
+| Everything from acquired bytes in the 26.04 container: 14 trees, both Skia prebuilts, the Android generator, bindings and host library, and the selection | 40 | Equal to the workstation's |
+| The selection in the `amd64v3` container | 34 | Equal |
+
+| Measure | Limit | Prototype |
+| --- | --- | --- |
+| Cold build | Within a tenth of 9.3 s | 31.8 s and 33.6 s, of which `android.project` is 30.4 s. The work beside it took 7.9 s against the baseline's 6.6 s. |
+| Warm build | Within a second of 1.1 s | 1.5 to 1.8 s in three builds and 3.2 s in a fourth. No action ran and no tree was extracted or hashed. |
+| Sandbox start | 10 ms | 4.0 to 4.1 ms in a root of four layered trees, against 4.2 to 4.3 ms in today's sandbox and 1.9 ms without one, over 300 starts each |
+| First acquisition without Android | 1,616 MB | 1,558 MB: 434 MB in 479 packages and the 1,123 MB toolchain |
+| Hosted restoration for a job | 1,189,452,898 bytes and 74 seconds | Unmeasured. No hosted job has run the prototype. |
+| Extracted trees | 10.2 GB | 9.06 GB |
+| A checkout holds no copy of a tree | | `.nucleus` held 337,211,034 bytes after a cold build, against 335,405,572 |
+
+A warm build is 34 lookups in the product store, one behind another along
+the dependency chain, and 12 of them are for trees. A lookup took 0.1 s at
+the median and 2.3 s at worst, for a tree in the slow build. A tree the
+checkout declares by digest needs no lookup.
+
+`android.project` took 6.1 s in the baseline because Gradle reused its
+home and its task cache, which no key names. In the root Gradle starts
+from an empty home and resolves 557 pinned artifacts from the Maven tree.
+The host's own Gradle took 1 m 06 s from an empty home, downloading, and
+13 s with its dependencies resolved and its task cache off. A hosted
+runner takes 1 m 10 s to 1 m 40 s for the same action today.
+
+The seed took 4 m 20 s. Two trees were not yet acquired: the Node tree's
+22 packages took 258 s and the browser tree's 50 took 108 s, one request
+after another. `snapshot.ubuntu.com` answered two of three sampled
+requests with `503` and took 1.7 to 10.6 s over each. The other seven
+package trees assembled in 0.7 to 1.9 s each from acquired bytes, the
+toolchain in 30 s and the NDK in 16 s. Storing the seed's products took
+34 s for 9,187 MiB, the 14 tree archives nearly all of it, and a cold
+account took 9 s to extract the 8,337 MiB the selection reads, 11 trees
+among them. A host therefore holds each tree twice.
+
+| Tree | Download | Extracted |
+| --- | --- | --- |
+| Nine package trees, 503 packages | 560 MB | 2,154 MB |
+| The Swift toolchain | 1,123 MB | 3,766 MB |
+| The Android NDK | 739 MB | 2,348 MB |
+| The Android platform and build tools | 133 MB | 283 MB |
+| Gradle | 140 MB | 156 MB |
+| The Maven repository, 557 artifacts | 353 MB | 353 MB |
+
 ## Reliability controls
 
 Run the pinned Go suite with the race detector and repeat the failure

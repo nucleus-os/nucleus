@@ -1,7 +1,7 @@
 # Hermetic macOS builds
 
-Status: deferred until [hermetic Linux builds](hermetic-linux-builds-plan.md)
-passes its Phase 3 gate, which settles how a recipe declares what an action
+Status: active. Phase 1 is next. [Hermetic Linux builds](hermetic-linux-builds-plan.md)
+passed its Phase 3 gate, which settled how a recipe declares what an action
 reads, writes and reaches.
 
 ## Invariant

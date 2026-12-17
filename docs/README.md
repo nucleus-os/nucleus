@@ -417,9 +417,12 @@ Public builds require only platform sources and independent fixtures.
 ### Developer workflows
 
 1. Continue [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
-   at Phase 3, after its [input inventory](collider/collider-build-qualification.md#fresh-linux-host).
-   Qualify pinned inputs before replacing the hosted and local
-   build environment. Repeat the storage measurements after the change.
+   at Phase 4, after its [prototype](collider/collider-build-qualification.md#linux-environment-prototype).
+   Replace the hosted and local build environment with the pinned trees.
+   Repeat the storage measurements after the change.
+2. Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) at
+   its input inventory. Its confinement of Mac actions lands after the
+   Linux replacement in Phase 4.
 
 Keep the [other open checks](collider/collider-build-qualification.md#open)
 and the following work independent of the build environment migration.
@@ -462,9 +465,6 @@ and the following work independent of the build environment migration.
 - Resume [product-store collection](collider/product-store-collection-plan.md)
   only if measured growth and reclaimable bytes justify it after the Linux
   migration. Recording retention roots and measuring usage stay active.
-- Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) once
-  hermetic Linux builds passes its Phase 3 gate. Its confinement of Mac
-  actions lands after the Linux replacement in Phase 4.
 
 ## Deferred product plans
 
