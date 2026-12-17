@@ -41,10 +41,14 @@ extension View {
             return
         }
         var ids = Set<ViewID>()
+        ids.reserveCapacity(desired.count)
+        var additions = 0
         for child in desired {
             guard canAdopt(child), ids.insert(child.id).inserted else { return }
-            if child.parentView === self, child.childSlot != slot { return }
-            if child.parentView != nil, (slot == .foreign) != (child.childSlot == .foreign) {
+            let owner = child.parentView
+            if owner !== self { additions += 1 }
+            if owner === self, child.childSlot != slot { return }
+            if owner != nil, (slot == .foreign) != (child.childSlot == .foreign) {
                 return
             }
         }
@@ -52,6 +56,11 @@ extension View {
             slot == child.childSlot && !ids.contains(child.id)
         }
         if !removed.isEmpty { removeSubviews(removed) }
+        if additions > 0 {
+            let capacity = childViews.count + additions
+            childViews.reserveCapacity(capacity)
+            childViewIndices.reserveCapacity(capacity)
+        }
         for child in desired where child.parentView !== self {
             appendChild(child, in: slot)
         }
@@ -93,7 +102,6 @@ extension View {
                 preconditionFailure("attached child is absent from its parent index")
             }
             parentView.childViews.remove(at: index)
-            parentView.childViewsByID[id] = nil
             parentView.childViewIndices[id] = nil
             parentView.reindexChildren(startingAt: index)
             if childSlot.participates { parentView.detachLayoutChild(self) }
@@ -152,7 +160,6 @@ extension View {
         childViewIndices.reserveCapacity(childViews.count)
         for index in start..<childViews.endIndex {
             let child = childViews[index]
-            childViewsByID[child.id] = child
             childViewIndices[child.id] = index
         }
     }

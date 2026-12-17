@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 8A has Linux results. Continue with Phase 8B.
+Phase 8B has Linux results. Continue with Phase 8C.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -372,6 +372,9 @@ allocation requests, retained and peak bytes, first use of deferred state,
 first delivery and the number of resizes needed to repay preparation.
 
 ### 8B — Batch hierarchy changes
+
+**Linux results.** [Hierarchy changes on Linux](native-layout-qualification.md#hierarchy-changes-on-linux)
+use one native child index. Large mount fell to 28.87 ms across 8A and 8B.
 
 Reserve known child counts, compile rules once per attachment and avoid
 repeated invalidation of unmeasured ancestors. Apply bulk changes in

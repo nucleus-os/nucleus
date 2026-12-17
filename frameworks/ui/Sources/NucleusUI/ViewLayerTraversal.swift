@@ -129,7 +129,7 @@ extension ViewLayerPublisher {
                 childIDs = ids
                 let oldChildren = state?.childViewIDs ?? []
                 removalCandidates.formUnion(
-                    oldChildren.filter { view.childViewsByID[$0] == nil })
+                    oldChildren.filter { view.childViewIndices[$0] == nil })
                 structurallyPresent.formUnion(ids)
             } else {
                 childIDs = nil
@@ -184,12 +184,8 @@ extension ViewLayerPublisher {
 
             dirtyChildren.removeAll(keepingCapacity: true)
             for childID in view.dirtyChildViewIDs {
-                guard let child = view.childViewsByID[childID],
-                    let index = view.childViewIndices[childID]
-                else {
-                    continue
-                }
-                dirtyChildren.append((index, child))
+                guard let index = view.childViewIndices[childID] else { continue }
+                dirtyChildren.append((index, view.childViews[index]))
             }
             dirtyChildren.sort { $0.index > $1.index }
             for child in dirtyChildren {

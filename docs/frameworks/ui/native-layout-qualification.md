@@ -1855,6 +1855,29 @@ notification. All four replays matched. Isolated timing remains open.
 - `viewcost01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost01-linux-x86_64.csv).
 - `viewcost02-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost02-linux-x86_64.csv).
 
+### Hierarchy changes on Linux
+
+Use one identity-to-index mapping and retrieve the child from the
+native array. Finish reindexing before notifying layout observers.
+Reserve space for new children in validated replacements. Preserve
+per-attachment callbacks so an intermediate query sees current membership.
+The existing store skips invalidation before the first query and
+transfers compiled rules on reparenting. All 834 UI tests passed and
+all four replays matched.
+
+Against the first 9D run, 8A and 8B together cut cold mount from 30.44
+to 28.87 ms. Construction took 16.55 ms and first arrangement 12.31 ms.
+Requests fell from 33,021 to 23,466. Heap growth was 16,899,072 bytes
+and peak RSS 41,848,832 bytes. Feed and 341-view mounts fell to 801 and
+1,452 µs. Bar insertion, removal and reorder took 19.27, 44.02 and
+33.23 µs. The inbox took 72.46 ms including both recycle directions.
+Live comparisons against retained frames recorded two common wins,
+33 losses, one unresolved and 5.35× median. Views met 19 budgets.
+Clean spans led, four grid operations lost and clean tracks remained
+unresolved.
+
+- `hier01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-hier01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-hier01-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

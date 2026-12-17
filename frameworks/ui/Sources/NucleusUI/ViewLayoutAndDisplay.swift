@@ -29,7 +29,8 @@ struct LayoutChildren {
                 work.append((child, child.attachmentGeneration))
             }
         } else if others.isEmpty {
-            if let child = parent.childViewsByID[first] {
+            if let index = parent.childViewIndices[first] {
+                let child = parent.childViews[index]
                 work.append((child, child.attachmentGeneration))
             }
         } else {
@@ -38,7 +39,8 @@ struct LayoutChildren {
             others.sort { order[$0, default: -1] > order[$1, default: -1] }
             var previous: ViewID?
             for id in others where id != previous {
-                if let child = parent.childViewsByID[id] {
+                if let index = order[id] {
+                    let child = parent.childViews[index]
                     work.append((child, child.attachmentGeneration))
                 }
                 previous = id

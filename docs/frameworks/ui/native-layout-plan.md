@@ -311,7 +311,8 @@ reduced freeze work. [Wrap edits](native-layout-qualification.md#wrap-convergenc
 stop at a matching break. [Grid resize](native-layout-qualification.md#grid-resize-on-linux)
 skips clean contribution probes. [Proposal reuse](native-layout-qualification.md#resolved-bounds-on-linux)
 preserves measurement inputs. [View storage on Linux](native-layout-qualification.md#view-storage-on-linux) records Phase 8A.
-Next, [batch hierarchy changes](aufbau-redesign-plan.md#8b--batch-hierarchy-changes).
+[Hierarchy changes on Linux](native-layout-qualification.md#hierarchy-changes-on-linux) records Phase 8B.
+Next, [release root storage together](aufbau-redesign-plan.md#8c--release-root-storage-together).
 Use both comparisons to improve invalidation and scheduling, then extend
 incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).

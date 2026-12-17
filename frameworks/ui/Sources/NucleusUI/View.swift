@@ -39,7 +39,6 @@ open class View: Responder, Accessible, ~Sendable {
     package weak var parentWindow: Window?
     package weak var owningViewController: ViewController?
     package var childViews: [View]
-    package var childViewsByID: [ViewID: View]
     package var childViewIndices: [ViewID: Int]
     package var dirtyChildViewIDs: Set<ViewID>
     package var intrinsicContentSizeNeedsUpdate: Bool
@@ -132,7 +131,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.semanticLayerKind = .container
         self.semanticBackdropMaterial = .none
         self.childViews = []
-        self.childViewsByID = [:]
         self.childViewIndices = [:]
         self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
@@ -178,7 +176,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.semanticLayerKind = layerDescriptor.kind
         self.semanticBackdropMaterial = layerDescriptor.backdropMaterial
         self.childViews = []
-        self.childViewsByID = [:]
         self.childViewIndices = [:]
         self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
@@ -286,7 +283,6 @@ open class View: Responder, Accessible, ~Sendable {
         } else {
             childViews.insert(child, at: index)
         }
-        childViewsByID[child.id] = child
         reindexChildren(startingAt: index)
         child.parentView = self
         if index + 1 < childViews.count, layoutMemberCount > 0 {
@@ -344,13 +340,12 @@ open class View: Responder, Accessible, ~Sendable {
             child.childSlot = .ordinary
             child.parentWindow = nil
             child.owningViewController = nil
-            childViewsByID[child.id] = nil
             childViewIndices[child.id] = nil
         }
         childViews = retained
-        layoutMembershipChanged()
         childViewIndices.removeAll(keepingCapacity: true)
         reindexChildren(startingAt: 0)
+        layoutMembershipChanged()
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
