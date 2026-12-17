@@ -93,6 +93,92 @@ static void removeTree(std::vector<View>& views) {
     std::vector<View>().swap(views);
 }
 
+#ifdef LAYOUT_ADAPTER
+// The Swift driver owns the measurement context through destruction.
+// A single synchronous solve borrows it and returns contiguous xywh
+// records valid until the next solve or destruction.
+struct Adapter {
+    using Measure = void (*)(void*, size_t, float*);
+    std::vector<View> views;
+    std::vector<float> frames;
+    Measure callback;
+    void* context;
+    float height;
+};
+struct Leaf {
+    Adapter* adapter;
+    size_t index;
+};
+struct Tree : Adapter {
+    std::vector<Leaf> leaves;
+};
+
+extern "C" Tree* layout_mount(size_t count, const int32_t* data, int wrap, int,
+                              Adapter::Measure callback, void* context) {
+    std::vector<Spec> specs(count);
+    for (auto& s : specs) {
+        s = {size_t(data[0]), {float(data[1]), float(data[2])}, data[3]};
+        data += 4;
+    }
+    auto tree = new Tree();
+    tree->views = mount(specs, wrap, false);
+    tree->height = specs.front().size.height;
+    tree->frames.resize(count * 4);
+    tree->leaves.resize(count);
+    tree->callback = callback;
+    tree->context = context;
+    for (size_t i = 0; i < count; ++i) {
+        if (specs[i].kind != Measured && specs[i].kind != Shaped) continue;
+        tree->leaves[i] = {tree, i};
+        NLSetMeasureCallback(tree->views[i].node, &tree->leaves[i],
+            [](void* ptr, float, NLConstraintMode, float, NLConstraintMode) -> NLSize {
+                auto& leaf = *static_cast<Leaf*>(ptr);
+                float size[2];
+                leaf.adapter->callback(leaf.adapter->context, leaf.index, size);
+                return {size[0], size[1]};
+            });
+    }
+    return tree;
+}
+
+extern "C" void layout_mutate(Tree* tree, int action, size_t count, const int32_t* changes) {
+    auto root = tree->views.front().node;
+    auto last = tree->views.back().node;
+    if (action == 3 || action == 4 || action == 6) NLRemoveChild(root, last);
+    if (action == 3) NLInsertBefore(root, last, NLFirstChild(root));
+    if (action == 5 || action == 6) NLAppendChild(root, last);
+    for (size_t i = 0; i < count; ++i, changes += 3) {
+        const auto index = changes[0];
+        auto& view = tree->views.at(index);
+        if (tree->leaves[index].adapter) {
+            NLMarkDirty(view.node);
+        } else {
+            if (changes[1] != view.size.width) NLSetWidth(view.node, changes[1], NLPoint);
+            if (changes[2] != view.size.height) NLSetHeight(view.node, changes[2], NLPoint);
+            view.size = {float(changes[1]), float(changes[2])};
+        }
+    }
+}
+
+extern "C" const float* layout_solve(Tree* tree, float width) {
+    auto root = tree->views.front().node;
+    NLSolve(root, width, tree->height);
+    NLApplyLayout(root);
+    auto out = tree->frames.data();
+    for (const auto& view : tree->views) {
+        *out++ = view.frame.x;
+        *out++ = view.frame.y;
+        *out++ = view.frame.width;
+        *out++ = view.frame.height;
+    }
+    return tree->frames.data();
+}
+
+extern "C" void layout_destroy(Tree* tree) {
+    removeTree(tree->views);
+    delete tree;
+}
+#else
 struct Sample {
     NS construct, mutation, layout, apply;
 };
@@ -196,3 +282,4 @@ int main(int argc, char** argv) {
     }
     return output.flush() && views.empty() ? 0 : 1;
 }
+#endif

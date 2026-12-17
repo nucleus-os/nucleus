@@ -93,6 +93,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
 				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-solve.") || strings.HasPrefix(candidate.Name, "layout.solve.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-views.") || strings.HasPrefix(candidate.Name, "layout.views.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") {
 				names = append(names, candidate.Name)
 			}
@@ -102,7 +103,8 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	for _, tasks := range [][]task.Task{
 		Tasks(framework.Release),
 		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
-		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux, "layout.solve." + role.Linux}),
+		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux, "layout.solve." + role.Linux, "layout.views." + role.Linux}),
+		Local(framework.Release, []string{"layout.views." + role.MacOS}),
 	} {
 		if got := selected(tasks); len(got) != 0 {
 			t.Errorf("unrequested layout toolchains: %v", got)
@@ -138,6 +140,17 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		report := "layout.retained." + owner
 		if got := selected(Local(framework.Release, []string{report})); !slices.Equal(got, append(slices.Clone(want), report)) {
 			t.Errorf("%s must reuse the live view lane alone, selected %v", report, got)
+		}
+		if owner == role.Linux {
+			target := "layout.views." + owner
+			expected := slices.Clone(want[3 : len(want)-1])
+			for _, engine := range []string{"taffy", "starlight", "yoga"} {
+				expected = append(expected, "layout-reference.adapter."+engine+"."+owner)
+			}
+			expected = append(expected, "benchmark.layout-views."+owner, target)
+			if got := selected(Local(framework.Release, []string{target})); !slices.Equal(got, expected) {
+				t.Errorf("%s selected %v, want %v", target, got, expected)
+			}
 		}
 		solve := "benchmark.layout-solve." + owner
 		report = "layout.solve." + owner

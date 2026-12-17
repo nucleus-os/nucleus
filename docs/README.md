@@ -379,8 +379,9 @@ consumer before verifying published packages.
    [Root retirement on Linux](frameworks/ui/native-layout-qualification.md#root-retirement-on-linux) (8C).
    Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 10 [reduced frame delivery cost](frameworks/ui/native-layout-qualification.md#display-damage-on-linux).
-   Phase 11 [qualifies the integrated engine](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
-   against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
+   Phase 11 [Linux results](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux)
+   leave [integrated qualification](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
+   open against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the

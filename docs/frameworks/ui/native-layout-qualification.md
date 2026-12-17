@@ -284,6 +284,38 @@ Run matched trials through final delivery or removal. List adapter cost
 separately in the diagnostic replay. This comparison answers what an
 engine substitution costs in NucleusUI. It cannot replace a live win.
 
+On Linux select `layout.views.linux-x86_64` by exact name. Follow
+[the control procedure](#run-the-controls) with
+`lane=benchmark.layout-views.linux-x86_64`. Request the report instead
+of the lane and add these outputs to the same command.
+
+```sh
+  --output "$lane:adapter=$out-adapter.csv" \
+  --output "layout.views.linux-x86_64:comparisons=$out-pairs.csv" \
+  --output "layout.views.linux-x86_64:scorecard=$out-scorecard.csv"
+```
+
+The release driver with `LAYOUT_SUBSTITUTION` loads one provider per
+reference process. The native process loads none. A reference attaches
+ordinary children to the same view classes and calls the provider from
+the root layout hook. It forwards measured leaves to Swift and reads
+all attached frames after a dirty solve. The driver rebuilds postorder
+after hierarchy edits and compares rectangles and propagated right and
+bottom overflow before calling the batched frame setters. Clean passes
+skip this work. The fixtures have integral inputs and need no baselines,
+negative offsets or clipping. This adapter cannot qualify those semantics.
+The pinned NitroLayout bindings have no grid API.
+
+Before timing, check each delivery against a fresh native hierarchy
+and compare the ordered callback stream across engines. In the adapter
+CSV, `syncNS` includes construction, edit synchronization or destruction,
+`solveReadbackNS` includes measurement callbacks and exporting frames,
+and `diffNS` covers Swift frame import, overflow and change detection.
+These single diagnostic observations exclude actual frame application.
+Timed trials include it and disable the diagnostic clocks. Use only
+`native` for this comparison. Keep the frozen budgets on the original
+release lane.
+
 ### Incremental layout checks
 
 Compare with the [row replay](#changed-contributions-on-linux) and
@@ -1940,6 +1972,104 @@ spans with four losses and clean tracks unresolved. Both solve runs
 won three common operations, lost 29 and left one unresolved at 3.15× /
 3.14× median. All six grid solves lost. Linux leadership remains open.
 
+### Integrated qualification on Linux
+
+Phase 11 repeated the release lanes on CPU 6 with Swift 6.4.4. All
+372 tasks matched the warm plan, including the staged SDK consumer,
+application, shell, UI tests, browser and validation adapters. The four
+Phase 7A replays matched byte for byte. Discard any observation that
+overlaps another build. The second live run used a fresh label after
+the guard stopped the previous attempt during verification.
+
+- `qual04-cpu6` [retained](../../../integration-tests/layout/Reference/retained-qual04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-qual04-linux-x86_64.csv).
+- `qual04-cpu6` [solve](../../../integration-tests/layout/Reference/solve-qual04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-qual04-linux-x86_64.csv).
+- `qual05r1-cpu6` [retained](../../../integration-tests/layout/Reference/retained-qual05r1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-qual05r1-linux-x86_64.csv).
+- `qual05-cpu6` [solve](../../../integration-tests/layout/Reference/solve-qual05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-qual05-linux-x86_64.csv).
+
+| Comparison | Leads | Losses | Unresolved | Median p50 ratio to fastest |
+| --- | ---: | ---: | ---: | ---: |
+| Live vs retained frames, common | 2 | 33 | 1 | 5.12× / 5.14× |
+| Live vs retained frames, grid | 1 | 4 | 1 | 2.39× / 2.39× |
+| Solve, common | 3 | 29 | 1 | 3.135× / 3.145× |
+| Solve, grid | 0 | 6 | 0 | 2.17× / 2.17× |
+
+Both live runs led on the warm leaf and last sibling. Cold first edit
+was unresolved. Grid led on clean spans with clean tracks unresolved.
+The solver also led on shaped resize. Its 341-view leaf was unresolved.
+The 341-view resize spent 49.53 / 49.77 µs through solve against
+44.17 / 44.22 µs for unrounded Taffy. Delivery added 58.96 / 58.98 µs
+and scheduling after delivery another 9.16 / 9.15 µs.
+
+| Native p50 unless noted | Phase 7A | First | Repeat |
+| --- | ---: | ---: | ---: |
+| Cold mount, ms | 32.46 | 25.36 | 25.34 |
+| Cold removal, ms | 3.65 | 2.64 | 2.65 |
+| First leaf, µs | 19.19 | 16.25 | 16.09 |
+| Warm leaf, µs | 6.64 | 5.97 | 5.99 |
+| 341-view resize, µs | 179.69 | 117.98 | 118.43 |
+| First of 256, µs | 125.25 | 96.15 | 96.30 |
+| Last of 256, µs | 14.45 | 3.29 | 3.30 |
+| Bar insert, µs | 21.95 | 19.69 | 19.62 |
+| Bar reorder, µs | 41.73 | 33.47 | 33.44 |
+| Wrap resize, µs | 110.10 | 93.31 | 93.70 |
+| Words resize p99, µs | 47.25 | 39.80 | 46.38 |
+| Shared tracks resize, µs | 152.44 | 107.32 | 107.51 |
+
+The live runs met 30 and 28 of 38 budgets, 28 twice. Both missed
+bar clean, cold first edit, feed removal, limits restore, tracks clean
+and resize, and both tree leaf edits. The cold first edit took
+16.25 / 16.09 µs against 7.41 µs. Bar insert and feed mount missed
+only on repeat at p99. The scorecards retain every actual and target.
+
+Across the 19 additional workloads (`qual04-cpu6`, key `eddd3da6704a`),
+the mixed inbox fell from 72.10 to 56.17 ms per launch against 7A.
+The 192-resize totals fell from 16.31 to 15.26 ms for wrapping,
+1.45 to 1.10 ms for limits and 2.13 to 1.57 ms for percentages.
+All three mounted faster, so no extra preparation cost needed repayment.
+The 256-item freeze trace fell from 156.75 to 113.36 ms and the
+1,024-track occupancy trace from 6.22 to 0.70 ms. These are independent
+observations including mount and teardown, excluding warmups.
+
+Cold mount requested 23,466 allocations against 39,849 in 7A. The
+heap delta fell from 18,584,096 to 16,899,216 bytes and after removal
+from 152,384 to 19,888 bytes in both runs. Cold process peak RSS was
+41.89 / 42.15 MB against 43.13 MB. These observations cover the fixture
+lifetimes. First accessibility mutation remains unpriced.
+
+#### Same-view results
+
+The [substitution driver](#reference-engines-on-the-same-views)
+passed all 71 supported engine and fixture combinations on each run.
+Both runs led on the same ten common operations, lost 17 and left
+nine unresolved. Median ratios to the fastest substitute were
+1.041× / 1.045×. Individual common leads were 12 / 12 against
+unrounded Taffy, 16 / 15 against rounded Taffy, 16 / 17 against
+Starlight and 19 / 19 against Yoga. Grid led on clean tracks twice
+and clean spans once. The other clean spans result was unresolved.
+Four grid operations lost twice.
+
+- `same02-cpu6` [same views](../../../integration-tests/layout/Reference/views-same02-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-same02-linux-x86_64.csv) and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-same02-linux-x86_64.csv).
+- `same03-cpu6` [same views](../../../integration-tests/layout/Reference/views-same03-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-same03-linux-x86_64.csv) and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-same03-linux-x86_64.csv).
+
+| Native p50 in µs | Aufbau | Fastest substitute | Provider |
+| --- | ---: | ---: | --- |
+| Warm leaf | 6.00 / 6.01 | 166.32 / 163.69 | Taffy unrounded |
+| Last of 256 | 3.36 / 3.36 | 23.52 / 23.50 | Taffy unrounded |
+| 341-view resize | 118.89 / 118.54 | 124.69 / 124.74 | Taffy unrounded |
+| Bar insert | 19.55 / 19.56 | 8.79 / 8.78 | Taffy unrounded |
+| Feed all rows | 244.42 / 244.97 | 179.64 / 180.25 | Starlight |
+| Cold mount | 25,814 / 25,620 | 22,898 / 22,758 | Starlight |
+
+The resize comparison was unresolved. Adapter design matters on
+sparse edits. A preliminary two-pass Swift scan spent 906 µs on step
+three of the unrounded Taffy tree replay. Consuming descendant extents
+in postorder and materializing rectangles only for changed views cut
+that diagnostic to 182 / 146 µs. Common leads fell from 17 to ten.
+The remaining scan still reads every attached frame on dirty passes.
+An adapter that exports changed subtrees could narrow this gap.
+These figures characterize the tested integrations. Continue to use
+the original release scorecard for Linux leadership and frozen budgets.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -1980,7 +2110,7 @@ and [Yoga](https://github.com/react/yoga/tree/0fd2a96ea46dd2898eeeb37583ccb5bc6c
 gitlinks. Each control runs in a separate process. Applications and SDK
 products link none of them.
 
-Both cross-engine timing lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
+All cross-engine timing lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
 It acquires the release, checks the lockfile, runs the upstream Clang
 header generator under Bun and compiles the generated TypeScript with
 the release's host `shermes`. All five files must match the release.

@@ -82,6 +82,13 @@ package enum ViewRun {
         let index: Int
         let verify: Bool
         var delivered = false
+        #if LAYOUT_SUBSTITUTION
+        weak var reference: ViewReference?
+
+        override func layout() {
+            if index == 0 { reference?.layout() }
+        }
+        #endif
 
         init(_ trace: Trace, _ index: Int, _ verify: Bool) {
             self.trace = trace
@@ -100,6 +107,9 @@ package enum ViewRun {
             if verify {
                 precondition(!delivered)
                 delivered = true
+                #if LAYOUT_SUBSTITUTION
+                trace.deliveryOrder.append(index)
+                #endif
             }
             super.arrange(in: rect)
         }
@@ -129,6 +139,12 @@ package enum ViewRun {
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         var output = ""
         var changes = ""
+        #if LAYOUT_SUBSTITUTION
+        var order = ""
+        var adapter = ""
+        let unrounded = args.last == "--unrounded"
+        let reference = args.count > 4 ? ViewReference(unrounded: unrounded, verify: verify) : nil
+        #endif
         #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
         var work = ""
         var events = ""
@@ -157,6 +173,9 @@ package enum ViewRun {
                 var ready = start
                 var mutated = start
                 if edit.action == 2 {
+                    #if LAYOUT_SUBSTITUTION
+                    reference?.destroy()
+                    #endif
                     views = []
                     trace.sizes = []
                 } else {
@@ -168,9 +187,18 @@ package enum ViewRun {
                             let item = Item(trace, index, verify)
                             views.append(item)
                             if index > 0 {
+                                #if LAYOUT_SUBSTITUTION
+                                if reference != nil {
+                                    views[spec.parent].addSubview(item)
+                                    continue
+                                }
+                                #endif
                                 views[spec.parent].addArrangedSubview(item)
                             }
                         }
+                        #if LAYOUT_SUBSTITUTION
+                        reference?.mount(views, trace)
+                        #endif
                         ready = DispatchTime.now().uptimeNanoseconds
                     }
                     let root = views[0]
@@ -180,6 +208,12 @@ package enum ViewRun {
                         case 3: root.insertSubview(last, at: 0)
                         case 4: last.removeFromSuperview()
                         case 5:
+                            #if LAYOUT_SUBSTITUTION
+                            if reference != nil {
+                                root.addSubview(last)
+                                break
+                            }
+                            #endif
                             root.addArrangedSubview(last)
                         case 6: root.addSubview(last)
                         default: preconditionFailure()
@@ -196,6 +230,9 @@ package enum ViewRun {
                     }
                     root.frame = Rect(
                         x: 0, y: 0, width: edit.viewport, height: trace.sizes[0].height)
+                    #if LAYOUT_SUBSTITUTION
+                    reference?.update(edit)
+                    #endif
                     mutated = DispatchTime.now().uptimeNanoseconds
                     root.layoutIfNeeded()
                 }
@@ -216,6 +253,11 @@ package enum ViewRun {
                 _ = ViewLayoutDiagnostics.begin()
                 #endif
                 if verify {
+                    #if LAYOUT_SUBSTITUTION
+                    order += trace.deliveryOrder.map(String.init).joined(separator: ",") + "\n"
+                    trace.deliveryOrder.removeAll()
+                    if let reference { adapter += reference.diagnostic() }
+                    #endif
                     if edit.action == 1 {
                         mountedRoot = views[0]
                         previous = Array(repeating: nil, count: views.count)
@@ -238,8 +280,11 @@ package enum ViewRun {
                         let f = item.frame
                         let result = expected[index].layoutResult!
                         precondition(f == expected[index].frame, "Stale frame at view \(index)")
-                        precondition(
-                            item.layoutResult == result, "Stale result at view \(index)")
+                        #if LAYOUT_SUBSTITUTION
+                        if reference == nil { precondition(item.layoutResult == result) }
+                        #else
+                        precondition(item.layoutResult == result, "Stale result at view \(index)")
+                        #endif
                         let differs = previous[index] != result
                         if differs { changed.append(String(index)) }
                         precondition(item.delivered == (index != 0 && differs))
@@ -276,8 +321,208 @@ package enum ViewRun {
         }
         #endif
         if verify {
+            #if LAYOUT_SUBSTITUTION
+            try order.write(toFile: args[2] + ".order", atomically: false, encoding: .utf8)
+            if reference != nil {
+                try adapter.write(toFile: args[2] + ".adapter", atomically: false, encoding: .utf8)
+            }
+            #endif
             try changes.write(toFile: args[2] + ".changes", atomically: false, encoding: .utf8)
         }
         try output.write(toFile: args[2], atomically: false, encoding: .utf8)
     }
 }
+
+#if LAYOUT_SUBSTITUTION
+extension ViewRun {
+    // The preloaded provider owns its tree until destroy. It borrows a
+    // measurement context on the UI thread and lends four floats per node
+    // until the next mutation. Only validation processes load this ABI.
+    @MainActor @safe
+    private final class ViewReference {
+        private typealias Measure =
+            @convention(c) (
+                UnsafeMutableRawPointer, Int, UnsafeMutablePointer<Float>
+            ) -> Void
+        private typealias Mount =
+            @convention(c) (
+                Int, UnsafePointer<Int32>, Int32, Int32, Measure, UnsafeMutableRawPointer
+            ) -> UnsafeMutableRawPointer
+        private typealias Mutate =
+            @convention(c) (
+                UnsafeMutableRawPointer, Int32, Int, UnsafePointer<Int32>?
+            ) -> Void
+        private typealias Solve =
+            @convention(c) (
+                UnsafeMutableRawPointer, Float
+            ) -> UnsafePointer<Float>
+        private typealias Destroy = @convention(c) (UnsafeMutableRawPointer) -> Void
+
+        private let create: Mount
+        private let mutate: Mutate
+        private let solve: Solve
+        private let release: Destroy
+        private let unrounded: Bool
+        private var tree: UnsafeMutableRawPointer?
+        private var views: [View] = []
+        private var order: [Int] = []
+        private var changes: [(View, Rect)] = []
+        private var width: Double?
+        private var dirty = false
+
+        // The ranked fixtures have no baselines, negative offsets or
+        // clipping. Right and bottom overflow can still change a delivery.
+        private struct Geometry: Equatable {
+            let x, y, width, height, right, bottom: Double
+        }
+        private struct Extent {
+            var right = 0.0
+            var bottom = 0.0
+        }
+        private var specs: [Spec] = []
+        private var extent: [Extent] = []
+        private var previous: [Geometry?] = []
+
+        private let verify: Bool
+        private var syncNS: UInt64 = 0
+        private var solveNS: UInt64 = 0
+        private var diffNS: UInt64 = 0
+
+        func diagnostic() -> String {
+            defer {
+                syncNS = 0
+                solveNS = 0
+                diffNS = 0
+            }
+            return "\(syncNS),\(solveNS),\(diffNS)\n"
+        }
+
+        init(unrounded: Bool, verify: Bool) {
+            self.verify = verify
+            self.unrounded = unrounded
+            unsafe create = unsafeBitCast(ViewRun.symbol("layout_mount"), to: Mount.self)
+            unsafe mutate = unsafeBitCast(ViewRun.symbol("layout_mutate"), to: Mutate.self)
+            unsafe solve = unsafeBitCast(ViewRun.symbol("layout_solve"), to: Solve.self)
+            unsafe release = unsafeBitCast(ViewRun.symbol("layout_destroy"), to: Destroy.self)
+        }
+
+        func mount(_ items: [View], _ trace: Trace) {
+            let start = verify ? DispatchTime.now().uptimeNanoseconds : 0
+            views = items
+            (views[0] as! ViewRun.Item).reference = self
+            specs = trace.specs
+            extent = Array(repeating: Extent(), count: items.count)
+            previous = Array(repeating: nil, count: items.count)
+            var words: [Int32] = []
+            words.reserveCapacity(items.count * 4)
+            for spec in trace.specs {
+                words.append(Int32(spec.parent))
+                words.append(Int32(spec.size.width))
+                words.append(Int32(spec.size.height))
+                words.append(Int32(spec.kind.rawValue))
+            }
+            // The adapter calls back synchronously from layout on the same
+            // thread. It never retains the pointer past destroy.
+            let measure: Measure = { ptr, index, output in
+                let driver = unsafe Unmanaged<ViewReference>.fromOpaque(ptr).takeUnretainedValue()
+                let size = MainActor.assumeIsolated {
+                    driver.views[index].measure(.unconstrained)
+                }
+                unsafe output[0] = Float(size.width)
+                unsafe output[1] = Float(size.height)
+            }
+            unsafe tree = words.withUnsafeBufferPointer { buffer in
+                unsafe create(
+                    items.count, buffer.baseAddress!, trace.wrap ? 1 : 0, unrounded ? 1 : 0,
+                    measure, Unmanaged.passUnretained(self).toOpaque())
+            }
+            if verify { syncNS += DispatchTime.now().uptimeNanoseconds - start }
+        }
+
+        func update(_ edit: Edit) {
+            guard edit.action != 0 || !edit.changes.isEmpty || width != edit.viewport else {
+                return
+            }
+            let start = verify ? DispatchTime.now().uptimeNanoseconds : 0
+            if edit.action != 0 {
+                // Children publish before their parent, in native sibling order.
+                order.removeAll(keepingCapacity: true)
+                var stack = [views[0]]
+                while let node = stack.popLast() {
+                    order.append((node as! ViewRun.Item).index)
+                    stack.append(contentsOf: node.subviews)
+                }
+                order.reverse()
+            }
+            if edit.action >= 3 || !edit.changes.isEmpty {
+                var words: [Int32] = []
+                words.reserveCapacity(edit.changes.count * 3)
+                for (index, size) in edit.changes {
+                    words.append(Int32(index))
+                    words.append(Int32(size.width))
+                    words.append(Int32(size.height))
+                }
+                words.withUnsafeBufferPointer { buffer in
+                    unsafe mutate(tree!, Int32(edit.action), edit.changes.count, buffer.baseAddress)
+                }
+            }
+            width = edit.viewport
+            dirty = true
+            views[0].setNeedsLayout()
+            if verify { syncNS += DispatchTime.now().uptimeNanoseconds - start }
+        }
+
+        func layout() {
+            guard dirty else { return }
+            dirty = false
+            let start = verify ? DispatchTime.now().uptimeNanoseconds : 0
+            let frames = unsafe solve(tree!, Float(width!))
+            let solved = verify ? DispatchTime.now().uptimeNanoseconds : 0
+            // Consume descendants' far edges in postorder. A root never
+            // receives an arrange callback and needs no extent.
+            for index in order where index != 0 {
+                let i = index * 4
+                let x = unsafe Double(frames[i])
+                let y = unsafe Double(frames[i + 1])
+                let w = unsafe Double(frames[i + 2])
+                let h = unsafe Double(frames[i + 3])
+                let right = max(w, extent[index].right)
+                let bottom = max(h, extent[index].bottom)
+                extent[index] = Extent()
+                let parent = specs[index].parent
+                if parent != 0 {
+                    extent[parent].right = max(extent[parent].right, x + right)
+                    extent[parent].bottom = max(extent[parent].bottom, y + bottom)
+                }
+                let geometry = Geometry(
+                    x: x, y: y, width: w, height: h, right: right, bottom: bottom)
+                if geometry != previous[index] {
+                    previous[index] = geometry
+                    changes.append((views[index], Rect(x: x, y: y, width: w, height: h)))
+                }
+            }
+            if verify {
+                solveNS = solved - start
+                diffNS = DispatchTime.now().uptimeNanoseconds - solved
+            }
+            let root = views[0]
+            root.uiContext.deliverReferenceFrames(changes, root: root)
+            changes.removeAll(keepingCapacity: true)
+        }
+
+        func destroy() {
+            let start = verify ? DispatchTime.now().uptimeNanoseconds : 0
+            unsafe release(tree!)
+            unsafe tree = nil
+            width = nil
+            views = []
+            order = []
+            changes = []
+            specs = []
+            extent = []
+            previous = []
+            if verify { syncNS += DispatchTime.now().uptimeNanoseconds - start }
+        }
+    }
+}
+#endif

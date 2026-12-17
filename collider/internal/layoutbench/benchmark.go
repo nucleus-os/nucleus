@@ -78,7 +78,38 @@ func Tasks(build framework.Build) []task.Task {
 	return products
 }
 
+// ViewTasks runs the same Swift driver in separate processes. Only the
+// reference processes load an adapter, never the shipped UI library.
+func ViewTasks(build framework.Build) []task.Task {
+	build.Configuration.Name = "layout-views"
+	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SUBSTITUTION")
+	products := build.Tasks([]string{swift})
+	product := build.ProductTask(swift)
+	shaping := reference.Shaping(build.Role)
+	needs := []string{product, shaping.Name}
+	var runners []runner
+	for _, engine := range []string{"taffy", "starlight", "yoga"} {
+		adapter := reference.Adapter(build.Role, engine)
+		products = append(products, adapter)
+		needs = append(needs, adapter.Name)
+		runners = append(runners, runner{engine, product, "bin/" + swift, []string{adapter.Name}})
+		if engine == "taffy" {
+			runners = append(runners, runner{"taffy-unrounded", product, "bin/" + swift, []string{adapter.Name, "--unrounded"}})
+		}
+	}
+	runners = append(runners, runner{"Retained", product, "bin/" + swift, nil})
+	for _, unit := range build.RuntimeLibraries([]string{swift}) {
+		needs = append(needs, build.LinkTask(unit))
+	}
+	return append(products, lane("benchmark.layout-views."+build.Role, build, runners, needs, shaping, reference.Bindings(build.Role)))
+}
+
 func lane(name string, build framework.Build, runners []runner, needs []string, shaping, bindings task.Task) task.Task {
+	outputs := []string{"summary", "samples", "memory"}
+	compareOrder := build.Configuration.Name == "layout-views"
+	if compareOrder {
+		outputs = append(outputs, "adapter")
+	}
 	linux := build.Role == role.Linux
 	tools := build.RequiredTools()
 	prerequisites := append(slices.Clone(needs), bindings.Name)
@@ -93,7 +124,7 @@ func lane(name string, build framework.Build, runners []runner, needs []string, 
 	return task.Task{
 		Name: name, Role: build.Role, Configuration: build.Configuration.Name, Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: prerequisites, Tools: tools,
-		Outputs: []string{"summary", "samples", "memory"},
+		Outputs: outputs,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			inputs := identity.Inputs{Consumed: map[string]string{}}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
@@ -117,7 +148,7 @@ func lane(name string, build framework.Build, runners []runner, needs []string, 
 			if err != nil {
 				return nil, err
 			}
-			return measure(dir, build.Role, runners, workloads(), []string{"verify", "memory", "measure"}, run)
+			return measure(dir, build.Role, runners, workloads(), []string{"verify", "memory", "measure"}, compareOrder, run)
 		},
 	}
 }
@@ -148,6 +179,9 @@ func executor(ctx context.Context, env *task.Env, dir, name string, build framew
 		command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
 			Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
 		var libraries []string
+		if build.Configuration.Name == "layout-views" && len(r.options) > 0 {
+			libraries = append(libraries, filepath.Join(trees[r.options[0]], "adapter.so"))
+		}
 		if f.name == "shaped" {
 			tree := trees[shaping]
 			libraries = append(libraries, filepath.Join(tree, "shape"))
@@ -335,9 +369,10 @@ func participants(f fixture, all []runner) []runner {
 	return selected
 }
 
-func measure(dir, host string, all []runner, fixtures []fixture, modes []string, run execute) (map[string]string, error) {
+func measure(dir, host string, all []runner, fixtures []fixture, modes []string, compareOrder bool, run execute) (map[string]string, error) {
 	var results []result
-	var raw, memory bytes.Buffer
+	var raw, memory, adapter bytes.Buffer
+	fmt.Fprintln(&adapter, "host,fixture,engine,step,operation,syncNS,solveReadbackNS,diffNS")
 	fmt.Fprintln(&memory, "host,fixture,engine,step,operation,warmup,allocations,measurements,heapBytes,heapDeltaBytes,peakRSSBytes")
 	fmt.Fprintln(&raw, "host,fixture,launch,order,engine,step,operation,warmup,metric,ns")
 	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "output")
@@ -364,6 +399,7 @@ func measure(dir, host string, all []runner, fixtures []fixture, modes []string,
 				return nil, err
 			}
 			times := map[string]timings{}
+			var deliveryOrder []byte
 			for launch := range count {
 				// Give corresponding launches in each pair complementary
 				// positions, rotating the first engine within a cold group.
@@ -391,6 +427,39 @@ func measure(dir, host string, all []runner, fixtures []fixture, modes []string,
 						continue
 					}
 					if mode == "verify" {
+						if compareOrder {
+							order, err := os.ReadFile(output + ".order")
+							if err != nil {
+								return nil, err
+							}
+							if deliveryOrder != nil && !bytes.Equal(deliveryOrder, order) {
+								offset := 0
+								for offset < min(len(order), len(deliveryOrder)) && order[offset] == deliveryOrder[offset] {
+									offset++
+								}
+								return nil, fmt.Errorf("%s %s: delivered views or order differ at byte %d", id, r.name, offset)
+							}
+							deliveryOrder = order
+							if err := os.Remove(output + ".order"); err != nil {
+								return nil, err
+							}
+							if r.name != "Retained" {
+								data, err := os.ReadFile(output + ".adapter")
+								if err != nil {
+									return nil, err
+								}
+								rows := strings.Fields(string(data))
+								if len(rows) != len(edits) {
+									return nil, fmt.Errorf("%s %s: got %d adapter steps, want %d", id, r.name, len(rows), len(edits))
+								}
+								for j, row := range rows {
+									fmt.Fprintf(&adapter, "%s,%s,%s,%d,%s,%s\n", host, f.name, r.name, j, edits[j].label, row)
+								}
+								if err := os.Remove(output + ".adapter"); err != nil {
+									return nil, err
+								}
+							}
+						}
 						if err := f.verify(bytes.NewReader(body), edits); err != nil {
 							return nil, fmt.Errorf("%s %s: %w", f.name, r.name, err)
 						}
@@ -420,6 +489,12 @@ func measure(dir, host string, all []runner, fixtures []fixture, modes []string,
 	}
 	files := map[string]string{"summary": filepath.Join(dir, "summary.json"), "samples": filepath.Join(dir, "samples.csv")}
 	files["memory"] = filepath.Join(dir, "memory.csv")
+	if compareOrder {
+		files["adapter"] = filepath.Join(dir, "adapter.csv")
+		if err := os.WriteFile(files["adapter"], adapter.Bytes(), 0644); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.WriteFile(files["memory"], memory.Bytes(), 0644); err != nil {
 		return nil, err
 	}

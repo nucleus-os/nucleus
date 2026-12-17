@@ -95,6 +95,10 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 				build.Tools = LinuxTools
 			}
 			local = append(local, layoutbench.Tasks(build)...)
+			if owner == role.Linux {
+				local = append(local, layoutbench.ViewTasks(build)...)
+				local = append(local, layoutreport.Views(owner))
+			}
 			if slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
 				local = append(local, layoutbench.WorkloadTasks(build)...)
 			}

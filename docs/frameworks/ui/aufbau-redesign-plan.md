@@ -2,9 +2,8 @@
 
 Status: active. Phases 1 through 7 passed on Linux.
 Phases 8 through 10 have Linux results. Phase 11 is active.
-After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
-resize before changing construction and teardown. Phase numbers
-remain stable for cross-references.
+Phases 9A–9D preceded 8A–8C to isolate sustained edits and
+resize before changing construction and teardown.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -419,6 +418,17 @@ Check small trees, deep traversal, memory, tails and code size. Isolate
 compiler changes from data representation and algorithm experiments.
 
 ## Phase 11 — Qualify the integrated engine
+
+**Linux checks.** The 372-task selection including the validation-only
+adapters matched its warm plan. Geometry, direct delivery, Chromium
+and shaping replays matched Phase 7A byte for byte. The local Linux
+driver checks ordered delivery before starting timed trials.
+[Both Linux runs](native-layout-qualification.md#integrated-qualification-on-linux)
+led on two common operations and one grid operation against retained
+frames. They met 28 budgets twice. The solver led on three common
+operations and the same-view comparison on ten. Keep the gate open.
+Address first-edit latency, full-row updates and hierarchy insertions
+before repeating qualification.
 
 Repeat the [solver comparison](native-layout-qualification.md#solver-comparison-inside-nucleusui)
 and the [live scorecard](native-layout-qualification.md#linux-scorecard).

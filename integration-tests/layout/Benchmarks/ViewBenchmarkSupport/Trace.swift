@@ -43,6 +43,9 @@ package final class Trace {
     private let shape: Shape?
     private let diagnostic: Bool
     package var measurements: Int64 = 0
+    #if LAYOUT_SUBSTITUTION
+    var deliveryOrder: [Int] = []
+    #endif
     package var sizes: [LayoutSize] = []
 
     package init(_ file: String, diagnostic: Bool) throws {

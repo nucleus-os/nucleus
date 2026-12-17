@@ -315,9 +315,9 @@ preserves measurement inputs. [View storage on Linux](native-layout-qualificatio
 [Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux) records Phase 8C.
 [Display damage](native-layout-qualification.md#display-damage-on-linux) reduced
 frame delivery cost. [Qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine) remains open.
-Use both comparisons to improve invalidation and scheduling, then extend
-incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
-through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).
+Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
+separate from the original retained-frame targets. Follow the
+[redesign order](../../README.md#nitroui-sdk) through integrated qualification.
 Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)

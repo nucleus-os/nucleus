@@ -256,6 +256,28 @@ extension View {
 }
 
 extension UIContext {
+    #if LAYOUT_SUBSTITUTION
+    // The validation driver uses ordinary child slots to avoid attaching
+    // Aufbau. Keep frame setters, batching and deferred edits active while
+    // the reference engine supplies its ordered change list.
+    package func deliverReferenceFrames(_ changes: [(View, Rect)], root: View) {
+        deferringLayoutChanges = true
+        deliveryWindow = root.window
+        for (view, rect) in changes {
+            arrangingViewID = view.id
+            deliveryRecipient = view.id
+            deliveryParent = view.parentView
+            view.arrange(in: rect)
+        }
+        arrangingViewID = nil
+        deliveryRecipient = nil
+        deliveryParent = nil
+        deliveryWindow = nil
+        flushGeometry()
+        finishLayoutPass()
+    }
+    #endif
+
     func finishLayoutPass() {
         deferringLayoutChanges = false
         guard !layoutEdits.isEmpty else { return }

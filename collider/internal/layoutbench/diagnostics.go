@@ -121,7 +121,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			if err != nil {
 				return nil, err
 			}
-			return measure(dir, build.Role, []runner{driver}, viewWorkloads(), []string{"memory", "measure"}, run)
+			return measure(dir, build.Role, []runner{driver}, viewWorkloads(), []string{"memory", "measure"}, false, run)
 		},
 	}
 	return append(tasks, diagnose, bench)

@@ -28,6 +28,11 @@ func Retained(owner string) task.Task {
 	return report(owner, "layout.retained.", "benchmark.layout.", live)
 }
 
+// Views charges every engine for the same native view hierarchy.
+func Views(owner string) task.Task {
+	return report(owner, "layout.views.", "benchmark.layout-views.", live)
+}
+
 // Solver excludes delivery on both sides and has independent paired trials.
 func Solver(owner string) task.Task {
 	return report(owner, "layout.solve.", "benchmark.layout-solve.", logical)

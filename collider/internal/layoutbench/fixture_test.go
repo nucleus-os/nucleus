@@ -2,10 +2,37 @@ package layoutbench
 
 import (
 	"bytes"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestDeliveryOrderBeforeTiming(t *testing.T) {
+	f := fixture{name: "row", initial: []edit{{label: "mount", viewport: 4}},
+		nodes: []box{{0, 4, 2, row}, {0, 2, 1, item}, {0, 2, 1, item}}}
+	runners := []runner{{name: "taffy"}, {name: "Retained"}}
+	run := func(id string, f fixture, r runner, mode, input, output string) error {
+		if mode != "verify" {
+			t.Fatal("timed a mismatched replay")
+		}
+		order := "1,2\n\n"
+		if r.name == "taffy" {
+			order = "2,1\n\n"
+			if err := os.WriteFile(output+".adapter", []byte("1,2,3\n1,0,0\n"), 0644); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(output+".order", []byte(order), 0644); err != nil {
+			return err
+		}
+		return os.WriteFile(output, []byte("3 0 0 4 2 0 0 2 1 2 0 2 1 0"), 0644)
+	}
+	_, err := measure(t.TempDir(), "linux", runners, []fixture{f}, []string{"verify", "measure"}, true, run)
+	if err == nil || !strings.Contains(err.Error(), "delivered views or order differ") {
+		t.Fatalf("expected delivery order failure, got %v", err)
+	}
+}
 
 func TestVerifyReflow(t *testing.T) {
 	f := fixture{wrap: true, initial: []edit{{label: "mount", viewport: 4}}, nodes: []box{{0, 4, 2, row}, {0, 2, 1, item}, {0, 2, 1, item}},
