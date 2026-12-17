@@ -2391,6 +2391,129 @@ framework, CEF and Vulkan generation. Keeping `macos-27` beside Xcode 27.2
 would have derived keys no run had built and held all 303 Mac tasks.
 Repeat the comparison above when the role declares Xcode 27.3 again.
 
+### Fresh Linux host
+
+A host that derives the role's keys rebuilds a stored product to the stored
+bytes. Check it where nothing but the role is installed.
+
+1. Start Ubuntu 26.04 from its base image. A container serves when it runs
+   privileged: bubblewrap cannot create its namespaces in an unprivileged
+   one. Mount the checkout as a copy-on-write layer and keep `.nucleus` on
+   a disk, because a full selection extracts tens of gigabytes of trees.
+2. Follow the fresh-clone path as an unprivileged account:
+   `tools/collider setup --install`, then the pinned toolchain with
+   `tools/install-swift-toolchain-linux.sh`. Plan every task the Linux role
+   hosts with `--expect-keys` against the keys `collider ci jobs` wrote.
+3. Run `collider build --reproduce` over the hosted selection. A
+   reproduction repeats the closure of what it names and compares each
+   output with the stored one.
+4. Reduce each difference to one input. The run keeps both outputs under
+   `differences/`. Compare their ELF sections, notes and DWARF strings,
+   change the one input they name and reproduce again.
+
+To record what a build reads, run the reproduction under
+`strace -f -z` for `execve`, `openat`, process creation and `socket`.
+Attribute each path to the program that opened it and each path under the
+system directories to its package through dpkg's file lists. Run the
+AddressSanitizer lanes apart: LeakSanitizer aborts under a tracer.
+
+On 2026-12-17 at `97646b24` the base image held 87 packages. The launcher
+needed `git`, `curl`, CA certificates and `shasum`, which Perl supplies,
+before its first step. It then downloaded the pinned Go and built Collider
+with no C compiler installed. `setup --install` installed 492 packages
+from 493 MB of archives into 2,125 MB. Every declared fact then matched
+but two. Setup names the Android NDK and does not install it, and the role
+declared `ffmpeg` at Ubuntu 26.10's version until `e01ee509`. The host
+derived the declared key of each of the 1,354 tasks the Linux role hosts,
+and the plan showed every one a hit.
+
+The first reproduction then found three inputs that no key names.
+
+| Input | Evidence | Reach |
+| --- | --- | --- |
+| The toolchain's directory | A C object and a Swift object differed. The stored line table names `/home/runner/.cache/nucleus/linux-role/swift/usr/lib/clang/21/include` and the rebuilt one `/opt/swift/usr/lib/clang/21/include`. With the toolchain moved to the runner's path both reproduced. | Every compile. A release identifies the toolchain, and a developer's installation of that release under another directory writes other bytes under the same key. |
+| Ubuntu's architecture variant | The libwayland scanner differed in its build ID and one byte of `.note.gnu.property`: the stored one needs `x86-64-v3`. The hosted image installs the `amd64v3` variant of each package under the version the `amd64` one carries. With `APT::Architecture-Variants "amd64v3"` and `libc6-dev` reinstalled, `Scrt1.o` carried the marker and the scanner reproduced. | Every linked executable. The loader refuses each on a processor below x86-64-v3, a requirement no document states. |
+| ICU's development headers | `skia_text_backend.cpp` did not compile: Skia's `unicode/uchar.h` includes `unicode/utypes.h`, and no search path named Skia's ICU. The hosted image and both workstations install `libicu-dev`, which the role never declared. | The text backend, the 28 tasks behind it and the SDK's Skia bundle, on a host and for an SDK consumer alike. `b87fdcc2` compiles and exports Skia's own ICU headers. On that revision a host without `libicu-dev` built the backend and the bundle, and built and ran `sdk.consumer`. |
+
+With the toolchain at the runner's path, the `amd64v3` variants and
+`libicu-dev` installed, 1,213 of the 1,354 tasks reproduced: 563 framework
+compiles, 404 libraries, 102 object sets, both Skia prebuilts, CEF, Slang,
+Tracy, the five Wayland tasks, 34 Wasm tasks, the four package sources,
+the runtime and shell images, ten SDK tasks, the four Android tasks, 71
+test lanes and 7 sanitizer lanes. No build product differed. The three
+benchmarks, the public interface checks and the frameworks only those
+reach were outside the selection.
+
+The Android tasks reproduced with Ubuntu's OpenJDK 17 in place of the
+hosted image's JDK and the workstation's Android SDK mounted at the hosted
+path. Gradle downloaded its 9.5.0 distribution and its dependencies during
+the action, read platform `android-37.0`, build tools `37.0.0` and the
+NDK through `ANDROID_HOME`, and wrote its build beneath
+`platforms/android/gradle` in the checkout.
+
+Lanes that failed there name what else a host supplies:
+
+| Lane | Cause |
+| --- | --- |
+| The ten `test.wasm-*` browser checks | The pinned `chrome-headless-shell` loads `libnspr4.so` and its other libraries from the host's `/usr`. The hosted image installs them and the role declares none. |
+| `test.LinuxSessionTests` | It starts a delegated service and found no user systemd manager, which a hosted job enables. |
+| `test.gpu-headless` | The privileged container exposed the workstation's render nodes without their drivers, and the lane chose one. |
+| Eleven `sanitize.address.*` lanes | The tracer. |
+| `test.CompositorWaylandRuntimeTests` | It ended on SIGPIPE. The [lane comparison](#lane-comparison) already shows this lane failing and passing under one key. |
+
+An Ubuntu 26.10 workstation with the declared Swift and NDK differs in 21
+of the 45 declared packages and builds its Linux tasks under its own keys.
+
+### Linux environment baseline
+
+[Hermetic Linux builds](hermetic-linux-builds-plan.md) replace what a host
+installs with verified trees. These are the costs the trees are compared
+with, read on 2026-12-17.
+
+| What a host holds today | Download | Extracted |
+| --- | --- | --- |
+| The role's packages on a base Ubuntu 26.04, 492 beyond the image | 493 MB | 2,125 MB |
+| The Swift toolchain | 1,123 MB | 3.6 GB |
+| The Android NDK | | 2.3 GB |
+| The Android platform, build tools and command-line tools | | 774 MB |
+| JDK 17 | | 263 MB |
+| Node | | 386 MB |
+| Gradle's distribution and dependencies, in the caller's home | | 971 MB |
+
+A hosted job restores the role's 1,189,452,898-byte cache and activates it
+offline, in [74 seconds](#linux-environment-and-publication-comparison) of
+which 38 restore it. The Android job also restores Gradle's distributions
+and dependencies from a workflow cache that no key names. The
+workstation's account cache stood at 34,194,722,816 of its 34,359,738,368
+bytes, 27.21 GiB of them products, and the product store at the
+[measure below](#product-store-inventory).
+
+The [trial](#measuring-a-build) at `e01ee509` built
+`test.HeadlessFoundationTests.linux-x86_64`, the Skia Graphite bridge, the
+text backend and `android.project` on the 26.10 workstation under its own
+keys. Its seed of 2,077,548,661 bytes held the downloads, the Swift
+Android SDK, both Skia prebuilts, the package sources and the Android
+bindings. No other build ran.
+
+| Measure | Cold, two trials | Warm |
+| --- | --- | --- |
+| Wall | 9.3 s, spread 0% | 1.1 s |
+| Tasks | 17 executed, 3 cached, 2 fetched | 20 cached, 2 fetched |
+| Executed work | 14.8 s | none |
+| Compile actions | 8.0 s | |
+| Transfer | 246.5 MiB in 2.1 s | |
+| Account cache growth | 120,856,041 bytes | |
+| Checkout `.nucleus` | 335,405,572 bytes | |
+
+`android.project.verify` took 6.1 s of the cold build because the
+workstation's Gradle home already held everything it downloads, a cache
+outside both budgets.
+
+Starting a program in today's sandbox, which binds the whole host, took
+4.4 to 4.7 ms against 2.1 ms without one, over 300 starts each. A sandbox
+that unshares every namespace and binds 25 directories read-only took 8.3
+to 8.7 ms. The full Linux reproduction started 2,085 sandboxes.
+
 ## Reliability controls
 
 Run the pinned Go suite with the race detector and repeat the failure
@@ -2640,6 +2763,24 @@ It read `partial`. The
 1,652 manifests, 2,297 layers and 5,954,960,486 bytes, having added the
 one release of 115,245,365 bytes.
 
+[Run 50125986249](https://github.com/nucleus-os/nucleus/actions/runs/50125986249)
+at `97646b24` changed no key and closed on the same measure, having added
+nothing. Counted once by digest and grouped by the tasks that name them,
+its layers divide as follows.
+
+| Tasks | Layers | Bytes |
+| --- | --- | --- |
+| Linux | 1,720 | 4,004,995,941 |
+| macOS | 437 | 1,030,787,934 |
+| Android | 6 | 469,813,973 |
+| Neither role's alone | 19 | 334,497,664 |
+| Wasm | 58 | 94,250,253 |
+| Both roles | 57 | 82,012 |
+
+The Linux, Android and Wasm layers, 4,569,060,167 bytes, bound what the
+first [hermetic](hermetic-linux-builds-plan.md) keys replace once: a layer
+whose bytes do not change is stored once under both keys.
+
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
 publisher and a missing record. Neither may permit deletion. Protect
@@ -2713,8 +2854,15 @@ once, the reading took 1m56s from a workstation. Asked about one run at a
 time it took 5m29s for 2.5 seconds of processor time: GitHub answers each
 job listing in one to three seconds.
 
-The sweep's `lanes` job has yet to run. Read its summary and its
-`lane-comparison` record from the first sweep after this change.
+The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50128468096)
+of `97646b24` ran the `lanes` job with the hosted token while
+`reproduce-linux-x86_64-tests` failed, and the job succeeded in 2m15s. Its
+`lane-comparison` record covers the same fourteen days: 695 runs, 198
+passed in their only attempt, 105 with no failed job, 95 read and 297 left
+unread at 515 of 600 requests. It holds 38 records from 108 attempts, the
+same 4 matched lanes and 13 unmatched ones, and 222 failed jobs without
+evidence: 147 whose listed records hold none of their attempt, 74 with
+none listed and the 84 MiB archive.
 
 ## Open
 
@@ -2728,11 +2876,19 @@ The sweep's `lanes` job has yet to run. Read its summary and its
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **A fresh Linux host.** Run `collider setup --install` on a newly
-  installed Ubuntu 26.04 host and confirm that its misses resolve under
-  the declared keys. Compare with the [hosted role](ci-architecture.md#build-roles)
-  before the migration. Repeat on the pinned environment in Phase 5 of
-  [hermetic Linux builds](hermetic-linux-builds-plan.md).
+- **A [fresh Linux host](#fresh-linux-host).** A base Ubuntu 26.04 derives
+  the declared keys and reproduces the stored products once it has the
+  runner's toolchain path, the `amd64v3` packages and, before `b87fdcc2`,
+  `libicu-dev`. Reproduce the benchmarks' frameworks, the public interface
+  checks and the AddressSanitizer lanes there without a tracer. Repeat the
+  whole check on the pinned environment in Phase 5 of
+  [hermetic Linux builds](hermetic-linux-builds-plan.md), where no host
+  package may matter.
+- **The processor a Linux executable needs.** Hosted builds link the
+  `amd64v3` start files, so every published Linux executable requires
+  x86-64-v3 while its own code is compiled for the baseline. Decide the
+  requirement and state it. The [environment's pins](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
+  name the variant either way.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep now records its inventory. A partial, a
   running, an interrupted and a complete attempt are read, and the complete
@@ -2749,11 +2905,6 @@ The sweep's `lanes` job has yet to run. Read its summary and its
   finish, and a later revision that assembles the same release. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
-- **[Lane comparison](#lane-comparison) in a sweep.** The report holds on
-  fixtures and on retained hosted records. Read the sweep's `lanes` job
-  from the first sweep that runs it: its summary, its `lane-comparison`
-  record, and that the hosted token read the runs within its request
-  budget.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
   in `UITests` lost an observed update twice on hosted Linux: the test
   yielded on the main actor and the write never reached the view. Each

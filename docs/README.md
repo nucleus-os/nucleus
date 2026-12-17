@@ -405,8 +405,8 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
-   at Phase 2, after its [cache qualification](collider/collider-build-qualification.md#shared-account-cache-contention).
+1. Continue [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
+   at Phase 3, after its [input inventory](collider/collider-build-qualification.md#fresh-linux-host).
    Qualify pinned inputs before replacing the hosted and local
    build environment. Repeat the storage measurements after the change.
 
