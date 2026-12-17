@@ -78,6 +78,37 @@ private struct Host: LayoutHost {
     #expect(host.visits.proposals[1]?.count == 3)
 }
 
+@Test func measuredLeafPlacementTracksInsetsVisibilityAndOutOfFlowChildren() {
+    var host = Host([[1], [], []])
+    host.styles[0].visibility = .hidden
+    let initial = LayoutSolver.layout(0, in: &host)
+    #expect(initial.sorted() == [0, 1])
+    #expect(host.visits.walks.filter { $0 == 1 }.count == 1)
+    #expect(host.states[1].result?.visibility == .hidden)
+    #expect(host.states[1].result?.firstBaseline == 8)
+    #expect(host.states[1].result?.lastBaseline == 10)
+    host.styles[1].border = LayoutInsets(top: 2)
+    host.styles[1].padding = LayoutInsets(top: 3)
+    LayoutSolver.invalidate(1, .style, in: &host)
+    LayoutSolver.layout(0, in: &host)
+    #expect(host.states[1].result?.contentInsets.top == 5)
+    #expect(host.states[1].result?.firstBaseline == 13)
+
+    host.styles[1] = LayoutStyle(width: .points(10), height: .points(10))
+    host.styles[2].position = .absolute
+    host.styles[2].width = .points(20)
+    host.children[1] = [2]
+    LayoutSolver.invalidate(1, .children, in: &host)
+    #expect(LayoutSolver.layout(0, in: &host).sorted() == [0, 1, 2])
+    #expect(host.states[2].result?.visibility == .hidden)
+    #expect(host.states[1].result?.overflow.right == 10)
+    host.children[1] = []
+    LayoutSolver.invalidate(1, .children, in: &host)
+    #expect(LayoutSolver.layout(0, in: &host).sorted() == [0, 1])
+    #expect(host.states[1].result?.overflow == LayoutInsets())
+    #expect(host.states[1].result?.firstBaseline == 8)
+}
+
 @Test func translationPreservesLocalResultsAndRemeasuresOnlyTheEditedLeaf() {
     var host = Host([[1, 2], [], [3], []])
     host.styles[0].flow = .row
@@ -214,6 +245,63 @@ func fixedLinesMatchFreshPlacementAcrossDependencyChanges(flow: LayoutFlow) {
     check(4) { $0.offsets.left = .points(2) }
 }
 
+@Test(arguments: [LayoutFlow.row, .column])
+func reflowMatchesFreshWrapAcrossResizesAndEdits(flow: LayoutFlow) {
+    var host = Host([[1, 2, 3, 4, 5], [], [], [], [], []])
+    host.styles[0].flow = flow
+    host.styles[0].wrap = .wrap
+    host.styles[0].columnGap = 0.1
+    host.styles[0].rowGap = 0.3
+    for i in 1...5 {
+        host.sizes[i] = LayoutSize(width: 20.1 + Double(i), height: 11.4 + Double(i))
+    }
+    var offer = LayoutProposal(width: LayoutAxis(definite: 100), height: LayoutAxis(definite: 100))
+    func check() {
+        host.visits.styleReads = 0
+        host.visits.proposals = [:]
+        let previous = host.states.map(\.result)
+        let changed = LayoutSolver.layout(0, proposal: offer, in: &host)
+        var fresh = Host(host.children)
+        fresh.styles = host.styles
+        fresh.sizes = host.sizes
+        LayoutSolver.layout(0, proposal: offer, in: &fresh)
+        let expected = fresh.states.map(\.result)
+        #expect(host.states.map(\.result) == expected)
+        #expect(changed.sorted() == previous.indices.filter { previous[$0] != expected[$0] })
+    }
+    check()
+    for limit in [48.5, 4, 65.2, 40] {
+        if flow == .row {
+            offer.width = LayoutAxis(definite: limit)
+        } else {
+            offer.height = LayoutAxis(definite: limit)
+        }
+        check()
+        #expect(host.visits.proposals.isEmpty)
+        #expect(host.visits.styleReads <= 2)
+    }
+    host.sizes[2] = LayoutSize(width: 12, height: 18)
+    LayoutSolver.invalidate(2, .intrinsic, in: &host)
+    check()
+    #expect(Array(host.visits.proposals.keys) == [2])
+    #expect(host.visits.styleReads <= 3)
+    offer.environmentRevision += 1
+    check()
+    #expect(host.visits.proposals.count == 5)
+    offer.width = LayoutAxis(definite: 17)
+    offer.height = LayoutAxis(definite: 27)
+    check()
+    host.styles[2].width = .percent(0.75)
+    host.styles[2].minHeight = .percent(0.25)
+    LayoutSolver.invalidate(2, .style, in: &host)
+    check()
+    offer.width = LayoutAxis(definite: 65)
+    offer.height = LayoutAxis(definite: 80)
+    check()
+    offer.direction = .rightToLeft
+    check()
+}
+
 @Test func isolatedChangeStopsAtStableContributionButPropagatesOverflow() {
     var host = Host([[1, 2], [3, 4], [], [], []])
     for index in host.styles.indices {
@@ -254,6 +342,7 @@ func fixedLinesMatchFreshPlacementAcrossDependencyChanges(flow: LayoutFlow) {
     LayoutSolver.layout(0, proposal: initial, in: &host)
     host.visits.proposals = [:]
     host.visits.childReads = 0
+    host.visits.styleReads = 0
     let wide = LayoutProposal(width: LayoutAxis(definite: 480))
     let changed = LayoutSolver.layout(0, proposal: wide, in: &host)
     // The first cell stays at the origin. Later rows move upward as
@@ -263,6 +352,7 @@ func fixedLinesMatchFreshPlacementAcrossDependencyChanges(flow: LayoutFlow) {
     #expect(host.visits.proposals.count == 2 * count)
     #expect(host.visits.proposals.values.allSatisfy { $0.count == 1 })
     #expect(host.visits.childReads <= 4 * count * 3)
+    #expect(host.visits.styleReads <= count * 3 + 2)
     print(
         "shared tracks child reads", host.visits.childReads, "measurements",
         host.visits.proposals.count, "changed", changed.count)

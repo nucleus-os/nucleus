@@ -121,7 +121,7 @@ private struct Cells {
     var rows: Int
     let limit = LayoutGrid.limit
 
-    mutating func reserve(_ item: inout Item) {
+    mutating func reserve(_ item: inout Item, trackOccupancy: Bool) {
         let x = item.style.gridColumn
         let y = item.style.gridRow
         let lastRow = limit - y.span
@@ -136,6 +136,7 @@ private struct Cells {
                     r += 1
                     c = 0
                 }
+                if !trackOccupancy { break }
                 var collision: Int?
                 for j in r..<(r + y.span) {
                     if let k = (c..<(c + x.span)).first(where: { occupied.contains(j * limit + $0) }
@@ -155,8 +156,10 @@ private struct Cells {
         }
         item.column = c
         item.row = r
-        for j in r..<(r + y.span) {
-            for k in c..<(c + x.span) { occupied.insert(j * limit + k) }
+        if trackOccupancy {
+            for j in r..<(r + y.span) {
+                for k in c..<(c + x.span) { occupied.insert(j * limit + k) }
+            }
         }
         columns = max(columns, c + x.span)
         rows = max(rows, r + y.span)
@@ -170,18 +173,25 @@ private struct Cells {
 extension Container {
     func prepareGrid(_ grid: LayoutGrid) {
         var cells = Cells(columns: grid.columns.count, rows: grid.rows.count)
-        for item in items {
-            let x = item.style.gridColumn
+        // With automatic placement and one-row spans, every occupied
+        // cell is behind the cursor. Column spans still wrap normally.
+        var trackOccupancy = false
+        for i in items.indices {
+            let x = items[i].style.gridColumn
+            let y = items[i].style.gridRow
+            if x.start != nil || y.start != nil || y.span > 1 { trackOccupancy = true }
             cells.columns = max(cells.columns, (x.start ?? 0) + x.span)
         }
         // Reserve fully explicit areas before items locked to a row, then
         // place remaining items in source order using the sparse cursor.
-        for pass in 0...2 {
+        for pass in (trackOccupancy ? 0 : 2)...2 {
             for i in items.indices {
                 let child = items[i].style
                 let priority =
                     child.gridRow.start == nil ? 2 : child.gridColumn.start == nil ? 1 : 0
-                if pass == priority { cells.reserve(&items[i]) }
+                if pass == priority {
+                    cells.reserve(&items[i], trackOccupancy: trackOccupancy)
+                }
             }
         }
         columns = Tracks(
@@ -202,10 +212,24 @@ extension Container {
         }
     }
 
+    // Equal spans contribute in source order. Allocate a permutation only
+    // when a shorter span actually follows a longer one.
+    private func contributionOrder(_ span: (Item) -> Int) -> [Int]? {
+        var previous = 0
+        for i in items.indices {
+            let current = span(items[i])
+            if current < previous {
+                return items.indices.sorted { span(items[$0]) < span(items[$1]) }
+            }
+            previous = current
+        }
+        return nil
+    }
+
     func sizeColumns() {
-        for i in items.indices.sorted(by: {
-            items[$0].style.gridColumn.span < items[$1].style.gridColumn.span
-        }) {
+        let order = contributionOrder { $0.style.gridColumn.span }
+        for index in items.indices {
+            let i = order?[index] ?? index
             let item = items[i]
             columns.contribute(
                 item.outerWidth, start: item.column, span: item.style.gridColumn.span)
@@ -230,9 +254,9 @@ extension Container {
     }
 
     func sizeRows() {
-        for i in items.indices.sorted(by: {
-            items[$0].style.gridRow.span < items[$1].style.gridRow.span
-        }) {
+        let order = contributionOrder { $0.style.gridRow.span }
+        for index in items.indices {
+            let i = order?[index] ?? index
             let item = items[i]
             let span = item.style.gridRow.span
             if span == 1 {

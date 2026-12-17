@@ -192,6 +192,33 @@ private func add(
     #expect(try tree.result(of: group)?.frame.x == 0)
 }
 
+@Test func automaticGridWrapsSpansAndReservesCellsAcrossRows() throws {
+    let tree = LayoutTree()
+    var style = LayoutStyle(gap: 2)
+    style.grid = LayoutGrid(columns: [.fixed(10), .fixed(10), .fixed(10)], autoRow: .fixed(8))
+    let root = tree.create(style: style)
+    var two = LayoutStyle()
+    two.gridColumn = LayoutPlacement(span: 2)
+    let first = try add(tree, root, two)
+    let second = try add(tree, root, two)
+    let third = try add(tree, root, LayoutStyle())
+    try tree.layout(root)
+    #expect(try tree.result(of: first)?.frame.size.width == 22)
+    #expect(try tree.result(of: second)?.frame.y == 10)
+    #expect(try tree.result(of: third)?.frame.x == 24)
+    #expect(try tree.result(of: third)?.frame.y == 10)
+
+    two.gridRow = LayoutPlacement(span: 2)
+    try tree.setStyle(two, for: first)
+    try tree.layout(root)
+    #expect(try tree.result(of: second)?.frame.y == 20)
+    #expect(try tree.result(of: third)?.frame.y == 20)
+    try tree.remove(first)
+    try tree.layout(root)
+    #expect(try tree.result(of: second)?.frame.y == 0)
+    #expect(try tree.result(of: third)?.frame.y == 0)
+}
+
 @Test func percentageHeightLimitsUseResolvedGridAreaWithoutStretch() throws {
     let tree = LayoutTree()
     var style = LayoutStyle()

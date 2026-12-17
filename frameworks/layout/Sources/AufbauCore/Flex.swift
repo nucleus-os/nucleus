@@ -4,18 +4,43 @@ struct FlexLine {
     var baselines = Baselines()
 }
 
+extension LayoutProposal {
+    func permitsReflow(_ flow: LayoutFlow) -> Bool {
+        let main = flow == .row ? width : height
+        return main.definite != nil && main.available != .minContent
+            && main.available != .maxContent
+    }
+}
+
 extension LayoutStyle {
+    private func isSimpleItem(_ child: LayoutStyle) -> Bool {
+        child.visibility != .excluded && child.position == .relative
+            && child.grow == 0 && child.shrink == 0 && child.basis == .auto
+            && (child.alignSelf ?? alignItems) == .start
+            && child.margin == LayoutInsets() && child.offsets == LayoutOffsets()
+    }
+
     // A fixed item cannot change the space assigned to an earlier sibling.
     // Its resolved main extent is available directly from its proposal.
     func isFixedItem(_ child: LayoutStyle) -> Bool {
-        guard child.visibility != .excluded, child.position == .relative,
-            child.grow == 0, child.shrink == 0, child.basis == .auto,
-            (child.alignSelf ?? alignItems) == .start,
-            child.margin == LayoutInsets(), child.offsets == LayoutOffsets()
-        else { return false }
+        guard isSimpleItem(child) else { return false }
         switch flow == .row ? child.width : child.height {
         case .points, .percent: return true
         default: return false
+        }
+    }
+
+    // A wrapping item gets unbounded space along the main axis. Only
+    // percentages on that axis can read the changing line length.
+    func isIndependentItem(_ child: LayoutStyle) -> Bool {
+        guard isSimpleItem(child) else { return false }
+        let lengths =
+            flow == .row
+            ? (child.width, child.minWidth, child.maxWidth)
+            : (child.height, child.minHeight, child.maxHeight)
+        switch lengths {
+        case (.percent, _, _), (_, .percent, _), (_, _, .percent): return false
+        default: return true
         }
     }
 
@@ -42,6 +67,54 @@ extension LayoutStyle {
 }
 
 extension Sizing {
+    func resized(to proposal: LayoutProposal, style: LayoutStyle) -> Sizing? {
+        guard case .wrapping(let metrics) = reuse,
+            key.direction == proposal.direction,
+            key.environmentRevision == proposal.environmentRevision,
+            proposal.permitsReflow(style.flow),
+            style.flow == .row ? key.height == proposal.height : key.width == proposal.width
+        else { return nil }
+        return Sizing.reflow(style, proposal, children, metrics)
+    }
+
+    // Recompute breaks, origins and both baselines from independent
+    // contributions. Keep the break test and cursor additions in the same
+    // order as formLines and placeLines for fractional gaps.
+    static func reflow(
+        _ style: LayoutStyle, _ key: LayoutProposal, _ children: consuming [ChildPlan],
+        _ metrics: [LayoutMetrics]
+    ) -> Sizing {
+        let horizontal = style.flow == .row
+        let size = key.constrain(LayoutSize())
+        let limit = horizontal ? size.width : size.height
+        let gap = horizontal ? style.horizontalGap : style.verticalGap
+        let lineGap = horizontal ? style.verticalGap : style.horizontalGap
+        var cursor = 0.0
+        var cross = 0.0
+        var breadth = 0.0
+        var first: Double?
+        var last: Double?
+        for i in children.indices {
+            let item = metrics[i]
+            let main = horizontal ? item.size.width : item.size.height
+            if i > 0 && sum(cursor, main) > limit {
+                cross = coordinate(cross + breadth + lineGap)
+                cursor = 0
+                breadth = 0
+            }
+            breadth = max(breadth, horizontal ? item.size.height : item.size.width)
+            children[i].x = horizontal ? cursor : cross
+            let y = horizontal ? cross : cursor
+            children[i].y = y
+            if first == nil, let baseline = item.firstBaseline { first = coordinate(y + baseline) }
+            if let baseline = item.lastBaseline { last = coordinate(y + baseline) }
+            cursor = coordinate(cursor + main + gap)
+        }
+        return Sizing(
+            key: key, metrics: LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last),
+            children: children, reuse: .wrapping(metrics))
+    }
+
     // Reproduce the forward cursor arithmetic, including saturation and
     // rounding, instead of translating the suffix by an accumulated delta.
     mutating func updateFixedLine(

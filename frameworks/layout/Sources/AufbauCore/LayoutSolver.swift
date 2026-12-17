@@ -1,8 +1,16 @@
 struct Sizing: Sendable {
+    enum Reuse: Sendable {
+        case none
+        // Empty flow alone cannot rule out absolute children.
+        case plainLeaf
+        case fixedLine
+        case wrapping([LayoutMetrics])
+    }
+
     let key: LayoutProposal
     let metrics: LayoutMetrics
     var children: [ChildPlan] = []
-    var fixedLine = false
+    var reuse: Reuse = .none
 }
 
 // One frame per unfinished container. Each phase issues child proposals
@@ -16,6 +24,7 @@ final class Container {
     var mainSize = 0.0
     var crossSize = 0.0
     var fixedLine: Bool
+    var wrapping: Bool
     var columns = Tracks()
     var rows = Tracks()
     var rowBaselines: [Baselines] = []
@@ -28,20 +37,26 @@ final class Container {
         self.style = style
         self.key = key
         inner = key.inset(style.insets)
-        fixedLine =
-            style.grid == nil && style.wrap == .noWrap && !style.reverse
+        let forward =
+            style.grid == nil && !style.reverse
             && style.flexSizing == .flexible && style.justifyContent == .start
             && key.direction == .leftToRight && style.insets == LayoutInsets()
             && inner.width.definite != nil && inner.height.definite != nil
+        fixedLine = forward && style.wrap == .noWrap
+        wrapping =
+            forward && style.wrap == .wrap && style.alignContent == .start
+            && key.permitsReflow(style.flow)
         items.reserveCapacity(count)
         for index in 0..<count {
             let identity = host.child(at: index, of: node)
             var child = host.style(of: identity)
             if child.visibility == .excluded || child.position == .absolute {
                 fixedLine = false
+                wrapping = false
                 continue
             }
             if fixedLine && !style.isFixedItem(child) { fixedLine = false }
+            if wrapping && !style.isIndependentItem(child) { wrapping = false }
             // An intrinsic basis replaces the preferred main dimension
             // during both the initial query and any cross-axis stretch.
             if style.grid == nil, child.basis.intrinsic != nil {
@@ -100,6 +115,8 @@ final class Container {
         cursor += 1
     }
 
+    var requestedStyle: LayoutStyle { items[cursor].style }
+
     func finish() -> Sizing {
         let size = style.grid == nil ? placeLines() : placeGrid()
         var first: Double?
@@ -130,9 +147,10 @@ final class Container {
             plans.append(plan)
         }
         let metrics = LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last)
+        let reuse: Sizing.Reuse =
+            wrapping ? .wrapping(items.map(\.metrics)) : fixedLine ? .fixedLine : .none
         return Sizing(
-            key: key, metrics: style.outer(metrics, key: key), children: plans,
-            fixedLine: fixedLine)
+            key: key, metrics: style.outer(metrics, key: key), children: plans, reuse: reuse)
     }
 }
 
@@ -148,7 +166,12 @@ public enum LayoutSolver {
         // final placement. Coalesce overlapping paths until measured again.
         var current: Host.Node? = node
         var child: Int?
-        while let next = current, host[layout: next].invalidate(child: &child) {
+        while let next = current {
+            var state = host[layout: next]
+            if state.dirty && state.pendingChild == nil { break }
+            let propagate = state.invalidate(child: &child)
+            host[layout: next] = state
+            if !propagate { break }
             current = host.parent(of: next)
         }
     }
@@ -165,41 +188,57 @@ public enum LayoutSolver {
     static func size<Host: LayoutHost>(
         _ root: Host.Node, key: LayoutProposal, in host: inout Host
     ) -> Sizing {
-        var stack: [(node: Host.Node, work: Container)] = []
+        // Keep identities out of the sizing frames. A leaf uses the style
+        // collected by its parent and never pushes a frame of its own.
+        var stack: [Container] = []
+        var parents: [Host.Node] = []
         var node = root
         var proposal = key
         while true {
             var result: Sizing
-            if let hit = host[layout: node].lookup(proposal) {
+            var state = host[layout: node]
+            if let hit = state.lookup(proposal) {
                 result = hit
             } else {
-                let style = host.style(of: node)
+                let style = stack.last?.requestedStyle ?? host.style(of: node)
                 let count = host.childCount(of: node)
-                if count == 0 && style.grid == nil {
-                    let measured = host.measure(node, proposal: proposal.inset(style.insets))
-                    result = Sizing(key: proposal, metrics: style.outer(measured, key: proposal))
+                if count > 0, !state.dirty, let prior = state.sizing,
+                    let reflow = prior.resized(to: proposal, style: style)
+                {
+                    result = reflow
+                } else if count == 0 && style.grid == nil {
+                    let insets = style.insets
+                    let measured = host.measure(node, proposal: proposal.inset(insets))
+                    result = Sizing(
+                        key: proposal, metrics: style.outer(measured, key: proposal),
+                        reuse: insets == LayoutInsets() ? .plainLeaf : .none)
                 } else {
                     let work = Container(node, count, style, proposal, host)
                     if let plan = work.next() {
-                        stack.append((node, work))
+                        stack.append(work)
+                        parents.append(node)
                         node = host.child(at: plan.index, of: node)
                         proposal = plan.key
                         continue
                     }
                     result = work.finish()
                 }
-                host[layout: node].store(result)
+                state.store(result)
+                host[layout: node] = state
             }
             while true {
                 guard let parent = stack.last else { return result }
-                parent.work.accept(result.metrics)
-                if let plan = parent.work.next() {
-                    node = host.child(at: plan.index, of: parent.node)
+                parent.accept(result.metrics)
+                if let plan = parent.next() {
+                    node = host.child(at: plan.index, of: parents[parents.count - 1])
                     proposal = plan.key
                     break
                 }
-                result = parent.work.finish()
-                host[layout: parent.node].store(result)
+                result = parent.finish()
+                let identity = parents.removeLast()
+                var completed = host[layout: identity]
+                completed.store(result)
+                host[layout: identity] = completed
                 stack.removeLast()
             }
         }

@@ -678,6 +678,78 @@ live operations. The two additions were shaped text edits and the last
 of 256 siblings. Warm leaf p99 remained 9.16 / 13.08 µs against
 6.15 / 7.75 µs. Retain the [original budgets](#swift-solver-targets).
 
+### Leaf placement and line reflow
+
+The [core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+compare wrapping rows and columns with a fresh solve after every edit.
+Changing only the available line length for independent items reads at
+most two styles and performs no measurements. Editing one intrinsic size
+measures one child. Changing the environment measures all five. Check
+fractional gaps, both baselines, a cross-axis change, percentage limits
+and a change in direction. The shared grid resize reads at most 98 styles
+for 96 children and measures the same 64 cells.
+
+The [grid cases](../../../frameworks/layout/Tests/AufbauTests/AlgorithmsTests.swift)
+check automatic placement, including a column span wrapping to the next
+row. A row span or explicit start requires occupancy tracking. Removing
+that item restores automatic placement. A box with only absolute children
+still publishes those children and their overflow. Changing a measured
+leaf's padding or border must update its insets and baselines.
+
+All four drivers reproduced the [Phase 4](#phase-4-measurements) change
+digest on both hosts. The SDK API and ABI matched their baselines. Both
+hosts used the same toolchains and scheduling as the previous comparison.
+Discarded one Linux attempt that overlapped a desktop test. No competing
+builds were observed during the six completed measurements. Their keys
+matched the cached plans and all four CSV digests matched the reports.
+
+| Host and label | Compact key | Owned key | Live key | Reports |
+| --- | --- | --- | --- | --- |
+| Linux `p4-core6-flow` | `8ee46ab80cf6` | `96962bb07e26` | `3c23247b6ac0` | [Standalone](../../../integration-tests/layout/Reference/aufbau-reflow-linux-x86_64.csv), [live](../../../integration-tests/layout/Reference/retained-reflow-linux-x86_64.csv) |
+| macOS `p4-studio-flow` | `05defcec8e02` | `966b62bc4ace` | `296fc4f873e4` | [Standalone](../../../integration-tests/layout/Reference/aufbau-reflow-macos-arm64.csv), [live](../../../integration-tests/layout/Reference/retained-reflow-macos-arm64.csv) |
+
+Paired counts are **slower / unresolved / faster** using the same metrics
+and exclusions as [Phase 4](#phase-4-measurements).
+
+| Host | Candidate | Separate | Unrounded Taffy | Rounded Taffy | Starlight | Yoga |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux | Compact | — | 37 / 2 / 3 | 23 / 4 / 15 | 21 / 0 / 15 | 23 / 1 / 12 |
+| Linux | Owned | — | 39 / 0 / 3 | 29 / 2 / 11 | 23 / 7 / 6 | 25 / 1 / 10 |
+| Linux | Retained | 8 / 17 / 17 | 38 / 1 / 3 | 32 / 0 / 10 | 33 / 0 / 3 | 33 / 0 / 3 |
+| macOS | Compact | — | 39 / 0 / 3 | 31 / 0 / 11 | 25 / 5 / 6 | 23 / 0 / 13 |
+| macOS | Owned | — | 39 / 0 / 3 | 31 / 0 / 11 | 31 / 1 / 4 | 29 / 2 / 5 |
+| macOS | Retained | 8 / 13 / 21 | 36 / 2 / 4 | 32 / 0 / 10 | 33 / 0 / 3 | 33 / 0 / 3 |
+
+Of 36 operations shared by all engines, Compact beat both Taffy modes,
+Starlight and Yoga on warm leaf edits and final sibling edits on both
+hosts. It also beat all four controls on shaped reflow on Linux. Compare
+the same operation and metric across all references before counting a win.
+
+Retained p50 in microseconds, **Linux / macOS**. The earlier measurements
+come from [fixed lines and owned storage](#fixed-lines-and-owned-storage).
+Treat differences across revisions as unpaired observations.
+
+| Operation | Earlier | Reflow |
+| --- | ---: | ---: |
+| Wrap resize | 234.57 / 307.62 | 171.55 / 220.58 |
+| Shaped reflow | 92.36 / 120.92 | 67.41 / 86.62 |
+| Grid resize | 244.37 / 322.21 | 241.91 / 300.75 |
+| Spanning grid resize | 284.55 / 372.58 | 314.21 / 388.71 |
+| First of 256 | 172.20 / 227.75 | 191.05 / 245.67 |
+| Warm leaf | 8.15 / 10.17 | 9.53 / 11.12 |
+
+Compact wrap resize fell from 86.57 / 126.79 to 30.20 / 39.46 µs.
+Compact grid resize requested 17 / 16 allocations, down from 417 / 608.
+Fewer allocations did not always improve latency. Retained warm edits
+requested 10 allocations per host, down from 27. Their p99 rose from
+9.16 / 13.08 to 11.84 / 13.71 µs.
+
+**Cost gate open.** Retained met both original targets on 7 of 38 Linux
+operations and 12 of 38 macOS operations. Both Linux window recycling
+operations still met p50 but missed p99. Mac gained cold mount, word
+resize and word edits. Isolate host state reads and writes from reflow
+before attributing the regressions to a specific change.
+
 ## Initial measurements
 
 On 2026-12-16 Chromium 159.0.8154.59 passed all 15 fixtures. Both native

@@ -342,6 +342,15 @@ on 9 of 38 operations per host. It beat the improved separate tree on
 22 of 42 comparisons on Linux and 26 on macOS. The separate tree won
 warm leaf edits and bar insertion on both hosts.
 
+The [second comparison](native-layout-qualification.md#leaf-placement-and-line-reflow)
+covers direct publication of measured leaves, automatic grid placement
+and reuse of independent child sizes on wrapping lines. Compact wrap
+resize took about a third of its previous time. Live warm leaf edits
+and spanning grid resize regressed on both hosts. The live path now
+meets both original targets on 7 of 38 Linux operations and 12 on macOS.
+
+Isolate the cost of writing full solver state on ancestor paths and
+translated siblings. Recheck Linux scrolling p99 and spanning grids.
 Separate time in the solver from frame assignment and manual layout
 hooks on warm leaf edits and bar insertion. Profile cached state reads
 and track sizing on grid resize. Check clean owned solves and teardown

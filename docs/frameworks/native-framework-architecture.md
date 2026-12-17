@@ -94,6 +94,12 @@ that applications, engine users, and third-party developers build against.
     cannot move earlier items or change the parent's size or baselines.
     Recompute overflow from the suffix only if prior overflow was zero.
     Otherwise include the whole line.
+    Reuse measured sizes during wrapping only when the line length cannot
+    affect child proposals. Recompute line breaks, origins and baselines.
+    Changing the cross-axis proposal, direction or measurement environment
+    requires a fresh sizing pass. Publish a measured leaf directly only
+    when it has no insets or descendants. An empty flow can still contain
+    absolute children.
     [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
     owns an editable hierarchy and uses this same public contract.
     It validates each handle against its current occupant before passing
