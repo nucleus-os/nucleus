@@ -193,10 +193,12 @@ and qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
-The [developer workflow sequence](#developer-workflows) places Phases 3–5
-of the [platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
-after scheduling and recovery. Qualify and publish each platform independently,
-then promote one SwiftPM version from the same source revision.
+Each platform's package qualifies and publishes independently, and one
+SwiftPM version is promoted from them at the same source revision, under
+the [publication contract](distribution/swift-sdk-distribution.md#publication-contract).
+The [platform publication](collider/collider-build-qualification.md#platform-publication)
+and [unified promotion](collider/collider-build-qualification.md#unified-promotion)
+records hold the matrices and the rows no protected run has shown yet.
 
 1. The [framework ABI policy](frameworks/native-framework-architecture.md#abi-and-performance-policy)
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
@@ -403,13 +405,9 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md)
-   from the hosted gate of Phase 5. Both platform packages are published,
-   `0.29.0` is promoted from them and held through a macOS suspension while
-   the Linux package advanced. Promote once on recovery and repeat the run.
-2. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
+1. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
    compare actual executions across attempts in reports and sweeps.
-3. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
+2. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
    at Phase 2, after its [cache qualification](collider/collider-build-qualification.md#shared-account-cache-contention).
    Qualify pinned inputs before replacing the hosted and local
    build environment. Repeat the storage measurements after the change.

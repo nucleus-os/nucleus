@@ -1,6 +1,6 @@
 # Hermetic Linux builds
 
-Status: active. Phase 1 is complete. Resume at Phase 2 after the SDK and
+Status: active. Phase 1 is complete. Resume at Phase 2 after the
 diagnostics work in the [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant

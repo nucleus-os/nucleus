@@ -98,6 +98,14 @@ and publishes each as soon as it qualifies, whatever became of the other
 platform. One version covers every platform. It is promoted from those
 published packages and from nothing else, under the rules after these.
 
+A version requires Linux x86_64 and macOS arm64, whatever CI can host on a
+given day. Adding a target to that set is a product decision. Android and
+the browser archive deliver through their own gates,
+[Android qualification](../platforms/android/android-swift-java-qualification.md)
+and [Web distribution](#web-distribution), each once its own packaging and
+consumer requirements pass, and the browser archive keeps its requirement
+on a native version.
+
 - A platform's package is published in `nucleus-os/nucleus-sdk` under the
   annotated tag `platform/<target>/<package digest>`, where the digest is
   the SHA-256 of the package Collider exported and its qualification names.

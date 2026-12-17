@@ -11,9 +11,10 @@ and verifiable from an empty cache. Follow the [store's retention rules](collide
 An incomplete inventory, unresolved proof or concurrent publication takes
 precedence over reclaiming space.
 
-The [SDK publication plan](platform-availability-and-sdk-publication-plan.md)
-owns recording durable roots and measuring growth. Keep those records even
-if collection remains deferred. Before resuming, record the measured cost,
+Protected main [records the durable roots](ci-architecture.md#release-qualification):
+each qualification, publication, consumption and promotion. The
+[inventory](collider-build-qualification.md#product-store-inventory)
+measures growth. Keep those records even if collection remains deferred. Before resuming, record the measured cost,
 expected recovery, operating budget and decision in build qualification.
 
 ## Phase 1 — Compute reachability without deleting

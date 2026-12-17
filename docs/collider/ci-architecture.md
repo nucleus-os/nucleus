@@ -12,10 +12,11 @@ the store, and execution.
 
 [Hosted availability](#hosted-availability) defines how a reviewed policy
 suspends hosted work, what a run then schedules, holds and reports as
-outstanding, and how the checks return. The
-[platform availability and SDK publication plan](platform-availability-and-sdk-publication-plan.md)
-defines how each platform's SDK qualifies and publishes on its own and how
-a unified SDK is promoted.
+outstanding, and how the checks return.
+[Release qualification](#release-qualification) and the
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+define how each platform's SDK qualifies and publishes on its own and how
+one version is promoted from them.
 
 ## Build roles
 

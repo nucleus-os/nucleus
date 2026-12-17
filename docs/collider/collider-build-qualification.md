@@ -410,9 +410,13 @@ the versions.
 
 No protected run has failed `plan`, `hygiene` or the Linux Collider check
 since the chains landed, and none has failed a Mac job while Linux
-published. Each package job's conditions and its qualification's three
-gates hold the first row, and the mirrored runs above hold the second. Read
-both from the first run in which one occurs.
+published. `TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails`
+in `collider/internal/cijobs` holds both rules: a gate that did not succeed
+blocks every release that requires it, and a package qualifies while
+another target's job fails. Each package job also waits for `plan`,
+`hygiene` and the Linux Collider check to succeed before it starts, and the
+runs above show the second row from the macOS side. Read both rows from the
+first protected run in which one occurs.
 
 #### Unified promotion
 
@@ -492,6 +496,45 @@ skipped. `collider ci versions` still listed 29 versions, and the SDK's
 workstation a fresh client declaring `from: "0.1.0"` resolved `0.29.0`,
 the new Linux pin and the one before it each resolved, built and ran, and
 the macOS pin failed naming its platform.
+
+[Run 50056053102](https://github.com/nucleus-os/nucleus/actions/runs/50056053102)
+at `480da913` removed the suspension. The plan selected all 1,652 tasks
+and named one outstanding miss, `sdk.release`. Both package jobs qualified
+their packages at the revision and found them public and consumed, so no
+platform publisher ran. `qualify` recorded `sdk.release` as
+`sha256:696fc309e9a37f10226a8795289cff554c9bda8649e8c24c6b51ebbd46f4d3c6`
+for release `sha256:8acf188baf76f213a888975bdfdd1436d56c32cf532722015953c8437df2d7af`:
+four gates, 177 reproduced inputs and 1,426 other checks. `sdk-candidate`
+passed on both roles and `publish-sdk` pushed `0.30.0` at SDK commit
+`83b652ce3e30bb3f152daa7593b051abcaf201bb`. `sdk-publication` recorded
+publication `sha256:c71ba1c0b63355f6492af0f68b0caf790e690d00de0cc528835f38f8a85c444b`
+and promotion `sha256:70a8041697f7878aa2f2597427e53c4ac6cf29b5a003182734d251e1d698b189`,
+which joins `platform/linux-x86_64/e9f94907…`, the package the suspended
+run published, with `platform/macos-arm64/87f267b0…`. `sdk-consumer`
+recorded both roles. `collider ci versions` listed 30 versions, the last
+two each with its promotion.
+
+The run's second attempt repeated every job at that revision. `sdk-bundle`
+read the release public and consumed with nothing missing, so the
+candidates, the publisher, the publication record and both consumers were
+skipped, as were both platform publishers and their consumers.
+`collider ci versions` printed the same 30 versions and promotions,
+`collider ci publication sdk.release` printed the same record, the SDK's
+`main` stayed at `0.30.0` beside the same three platform tags, and the
+attempt's inventory opened and closed alike with nothing added.
+
+Both versions and every platform pin stayed usable afterwards. On the Linux
+workstation `0.29.0` and `0.30.0` each resolved, built and ran, as did both
+Linux pins. On a Mac `0.29.0` passed with its binary baseline and the macOS
+pin resolved, built and ran. The qualifications of the two versions name
+177 inputs each: the 88 of the Linux package, the 85 of the macOS package,
+and the Skia framework, the documentation sources, the documentation site
+and the release itself. 172 are the same key and product in both versions.
+The five that differ are the four Linux tasks the documented session
+channel changed and the release. The SDK repository's
+[sample run](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50059312040)
+for `0.30.0` passed on Linux, and its Mac job passed when rerun after
+GitHub provisioned no runner for the first attempt.
 
 #### First binary release
 
@@ -2590,7 +2633,12 @@ a product and closed with one: `sdk.release`, which the plan held. It added
 92 manifests, 136 layers and 871,883,348 bytes, and its closed inventory
 `sha256:a34b7dd7e7dc9b273ea37ca4860b7d8fe23dc30810ec45991405910f6bb25115`
 names the suspension, the 303 suspended tasks and the one qualification.
-It read `partial`.
+It read `partial`. The
+[run](https://github.com/nucleus-os/nucleus/actions/runs/50056053102) at
+`480da913` that removed the suspension opened with that one gap and closed
+`complete` as `sha256:af51f6d1bfd634cf065340fcd43ae0b854c52b8b18290686cfcfbffd7d818864`:
+1,652 manifests, 2,297 layers and 5,954,960,486 bytes, having added the
+one release of 115,245,365 bytes.
 
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
@@ -2624,9 +2672,20 @@ space justifies [collection](product-store-collection-plan.md).
   [hermetic Linux builds](hermetic-linux-builds-plan.md).
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep now records its inventory. A partial, a
-  running, an interrupted and a complete attempt are read. Read a swept
-  one, then take both storage measurements. Keep [collection](product-store-collection-plan.md)
+  running, an interrupted and a complete attempt are read, and the complete
+  one gives the storage measure before hermetic Linux builds. Read a swept
+  one from the first sweep whose jobs all pass, and repeat the measure
+  after the Linux keys change. Keep [collection](product-store-collection-plan.md)
   deferred pending evidence.
+- **Publication rows no protected run has shown.** Under
+  [platform publication](#platform-publication): a shared gate that fails,
+  a Mac job that fails while Linux publishes, a tip that advances before a
+  publisher starts, a publisher that stops before its tag, and a public
+  consumer that fails. Under [unified promotion](#unified-promotion): a
+  candidate that fails, a package whose publisher or consumer did not
+  finish, and a later revision that assembles the same release. Fixtures
+  hold each rule except the tip check, which is a step of the publisher
+  jobs. Read each row from the first protected run in which it occurs.
 - **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
   execution comparisons in both reports and sweep summaries.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
@@ -2642,3 +2701,18 @@ space justifies [collection](product-store-collection-plan.md).
   `sharedModelKeepsContextMutationAndTeardownIsolated`, which waited five
   seconds three times and reported `Expected updates (2, 2), got (1, 1)`.
   That test's latch prints no token progress.
+- **A file job's charge after its client is revoked.** The
+  [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
+  of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
+  `CompositorWaylandRuntimeTests` in both attempts, in the `revoke` case
+  alone: the display still reported pending storage when the test's
+  three-second pump ended. Every other sweep job passed, so the swept
+  inventory stays unrecorded. On the workstation the case passed 40 times,
+  and three more confined to one processor. A file job's charges are
+  released by an isolated deinitializer, which runs at once when the main
+  thread drops the mailbox last and is queued on the main actor when the
+  worker does. The test pumps without yielding, so a worker that finishes
+  after the revocation would leave the charge counted until the test
+  returns. That cause is unconfirmed. Print which side released the
+  mailbox last from the next failure before any fix, and check that the
+  compositor's loop runs main-actor jobs.

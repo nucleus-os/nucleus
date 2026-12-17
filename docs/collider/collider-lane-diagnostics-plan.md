@@ -1,7 +1,7 @@
 # Collider lane diagnostics
 
-Status: active. Start Phase 1 after independent SDK publication and unified
-promotion in the [developer workflow sequence](../README.md#developer-workflows).
+Status: active. Phase 1 is next in the
+[developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
 
