@@ -4,12 +4,23 @@ struct FlexLine {
     var baselines = Baselines()
 }
 
-extension Container {
-    private var horizontal: Bool { style.flow == .row }
-    private var mainGap: Double { horizontal ? style.horizontalGap : style.verticalGap }
-    private var crossGap: Double { horizontal ? style.verticalGap : style.horizontalGap }
+extension LayoutStyle {
+    // A fixed item cannot change the space assigned to an earlier sibling.
+    // Its resolved main extent is available directly from its proposal.
+    func isFixedItem(_ child: LayoutStyle) -> Bool {
+        guard child.visibility != .excluded, child.position == .relative,
+            child.grow == 0, child.shrink == 0, child.basis == .auto,
+            (child.alignSelf ?? alignItems) == .start,
+            child.margin == LayoutInsets(), child.offsets == LayoutOffsets()
+        else { return false }
+        switch flow == .row ? child.width : child.height {
+        case .points, .percent: return true
+        default: return false
+        }
+    }
 
-    func flexOffer(for child: LayoutStyle) -> LayoutProposal {
+    func flexOffer(for child: LayoutStyle, in inner: LayoutProposal) -> LayoutProposal {
+        let horizontal = flow == .row
         var offer = inner
         offer.width = inner.width.child(
             main: horizontal, margin: child.margin.horizontal,
@@ -28,6 +39,35 @@ extension Container {
         }
         return offer
     }
+}
+
+extension Sizing {
+    // Reproduce the forward cursor arithmetic, including saturation and
+    // rounding, instead of translating the suffix by an accumulated delta.
+    mutating func updateFixedLine(
+        _ index: Int, child: LayoutStyle, proposal: LayoutProposal, parent: LayoutStyle
+    ) -> Sizing {
+        children[index].key = proposal
+        children[index].visibility = child.visibility
+        children[index].overflow = child.overflow
+        for i in (index + 1)..<children.count {
+            let previous = children[i - 1]
+            if parent.flow == .row {
+                children[i].x = coordinate(
+                    previous.x + previous.key.width.definite! + parent.horizontalGap)
+            } else {
+                children[i].y = coordinate(
+                    previous.y + previous.key.height.definite! + parent.verticalGap)
+            }
+        }
+        return self
+    }
+}
+
+extension Container {
+    private var horizontal: Bool { style.flow == .row }
+    private var mainGap: Double { horizontal ? style.horizontalGap : style.verticalGap }
+    private var crossGap: Double { horizontal ? style.verticalGap : style.horizontalGap }
 
     private func margin(_ item: Item) -> Double {
         horizontal ? item.style.margin.horizontal : item.style.margin.vertical
@@ -47,6 +87,7 @@ extension Container {
         var start = 0
         var longest = 0.0
         var used = 0.0
+        var needsDistribution = style.flexSizing == .equal || style.flexSizing == .proportional
         for i in items.indices {
             let child = items[i].style
             let basisIsAuto =
@@ -56,6 +97,11 @@ extension Container {
             let basis =
                 preferred.length(main.definite) ?? (horizontal ? items[i].width : items[i].height)
             let size = clamp(basis, child)
+            if child.grow > 0 || child.shrink > 0
+                || size != (horizontal ? items[i].width : items[i].height)
+            {
+                needsDistribution = true
+            }
             items[i].basis = basis
             items[i].target = size
             let outer = sum(size, margin(items[i]))
@@ -69,7 +115,9 @@ extension Container {
         }
         if start < items.count { lines.append(FlexLine(range: start..<items.count)) }
         mainSize = main.constrain(max(used, longest))
-        for line in lines { distribute(line.range) }
+        if needsDistribution {
+            for line in lines { distribute(line.range) }
+        }
     }
 
     // Freeze only violations in the direction of the net correction. An
@@ -94,7 +142,7 @@ extension Container {
         for i in range {
             let item = items[i]
             if !item.deferred && item.target == (horizontal ? item.width : item.height) { continue }
-            var offer = flexOffer(for: item.style)
+            var offer = style.flexOffer(for: item.style, in: inner)
             if horizontal {
                 offer.width = LayoutAxis(
                     definite: item.target, percentageBase: inner.width.definite)
@@ -218,11 +266,14 @@ extension Container {
         for line in lines {
             let equalSpacing = style.flexSizing == .equalSpacing
             let gap = equalSpacing ? 0 : mainGap
-            var used = coordinate(Double(line.range.count - 1) * gap)
-            for i in line.range {
-                used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
-            }
             let distribution = equalSpacing ? LayoutDistribution.spaceBetween : style.justifyContent
+            var used = 0.0
+            if distribution != .start {
+                used = coordinate(Double(line.range.count - 1) * gap)
+                for i in line.range {
+                    used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
+                }
+            }
             var (cursor, space) = distribution.distribute(mainSize - used, line.range.count)
             let origin = reverseCross ? crossSize - cross - line.cross : cross
             for i in line.range {

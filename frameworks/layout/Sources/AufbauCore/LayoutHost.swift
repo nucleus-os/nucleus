@@ -43,7 +43,7 @@ public struct LayoutState: Sendable {
     var ordinal: Int?
     var pendingChild: Int?
 
-    mutating func invalidate(child: Int?) -> Bool {
+    mutating func invalidate(child: inout Int?) -> Bool {
         if dirty {
             if pendingChild != nil { evict() }
             return false
@@ -58,6 +58,7 @@ public struct LayoutState: Sendable {
         } else {
             evict()
         }
+        child = ordinal
         return true
     }
 

@@ -138,12 +138,29 @@ extension LayoutSolver {
                 node = child
                 current = next
             }
-            if !parents.isEmpty, let key = current.placement, let previous = current.result {
-                let measured = size(node, key: key.proposal, in: &host)
-                if measured.metrics == current.sizing?.metrics {
+            if let key = current.placement, let previous = current.result,
+                let index = current.pendingChild
+            {
+                let parentStyle = parents.isEmpty ? style : host.style(of: node)
+                let previousMetrics = current.sizing?.metrics
+                let measured: Sizing
+                let start: Int
+                if current.sizing?.fixedLine == true, previous.overflow == LayoutInsets(),
+                    let line = refitLine(
+                        node, index, key.proposal, previous, parentStyle, in: &host)
+                {
+                    measured = line
+                    start = index
+                } else {
+                    measured = size(node, key: key.proposal, in: &host)
+                    start = 0
+                }
+                if parents.isEmpty || measured.metrics == previousMetrics {
                     place(
-                        node, key, measured, host.style(of: node),
-                        x: previous.frame.x, y: previous.frame.y, in: &host, changed: &changed)
+                        node, key, measured, parentStyle,
+                        x: previous.frame.x, y: previous.frame.y, startingAt: start,
+                        in: &host, changed: &changed)
+                    if parents.isEmpty { return changed }
                     let stable = host[layout: node].result == previous
                     for parent in parents {
                         host[layout: parent].restoreSizing(reusePlacement: stable)
@@ -159,9 +176,35 @@ extension LayoutSolver {
         return changed
     }
 
+    // A single edit to a definite, start-aligned line leaves its prefix
+    // unchanged. Zero previous overflow means none of the skipped children
+    // contributed to it. Recompute overflow from the affected suffix.
+    private static func refitLine<Host: LayoutHost>(
+        _ node: Host.Node, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
+        _ style: LayoutStyle, in host: inout Host
+    ) -> Sizing? {
+        let child = host.child(at: index, of: node)
+        let item = host.style(of: child)
+        guard style.isFixedItem(item), let old = host[layout: child].result else { return nil }
+        let proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
+        let metrics = size(child, key: proposal, in: &host).metrics
+        guard old.firstBaseline == metrics.firstBaseline, old.lastBaseline == metrics.lastBaseline
+        else { return nil }
+        // Moving a later row can move the parent's last baseline.
+        if style.flow == .column, old.frame.size.height != metrics.size.height,
+            previous.firstBaseline != nil || previous.lastBaseline != nil,
+            index + 1 < host.childCount(of: node)
+        {
+            return nil
+        }
+        return host[layout: node].sizing?.updateFixedLine(
+            index, child: item, proposal: proposal, parent: style)
+    }
+
     private static func place<Host: LayoutHost>(
         _ root: Host.Node, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutStyle,
-        x: Double, y: Double, in host: inout Host, changed: inout [Host.Node]
+        x: Double, y: Double, startingAt start: Int = 0, in host: inout Host,
+        changed: inout [Host.Node]
     ) {
         let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
         // Keep generic identities separate so mutating the cursor and
@@ -170,36 +213,40 @@ extension LayoutSolver {
         var stack = [
             Placement(
                 key: rootKey, sizing: sizing, count: host.childCount(of: root),
-                x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow)
+                x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
+                index: start, flowIndex: start)
         ]
-        while let parent = stack.last {
+        while !stack.isEmpty {
             let top = stack.count - 1
-            if parent.index == parent.count {
+            let index = stack[top].index
+            if index == stack[top].count {
+                let parent = stack.removeLast()
                 let node = nodes.removeLast()
                 let result = parent.result
                 if host[layout: node].publish(result, key: parent.key) { changed.append(node) }
-                stack.removeLast()
                 if top > 0 { stack[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
-            let child = host.child(at: parent.index, of: nodes[top])
+            let child = host.child(at: index, of: nodes[top])
+            let flowIndex = stack[top].flowIndex
+            let parentVisibility = stack[top].key.visibility
             stack[top].index += 1
             var plan: ChildPlan
             var style: LayoutStyle?
-            if parent.flowIndex < parent.sizing.children.count,
-                parent.sizing.children[parent.flowIndex].index == parent.index
+            if flowIndex < stack[top].sizing.children.count,
+                stack[top].sizing.children[flowIndex].index == index
             {
-                plan = parent.sizing.children[parent.flowIndex]
+                plan = stack[top].sizing.children[flowIndex]
                 stack[top].flowIndex += 1
             } else {
                 let childStyle = host.style(of: child)
                 style = childStyle
                 plan = ChildPlan(
-                    index: parent.index, key: zero.key, visibility: .excluded,
+                    index: index, key: zero.key, visibility: .excluded,
                     position: childStyle.position, overflow: childStyle.overflow)
-                if parent.key.visibility != .excluded, childStyle.visibility != .excluded {
+                if parentVisibility != .excluded, childStyle.visibility != .excluded {
                     let absolute = Absolute(
-                        childStyle, block: parent.block, proposal: parent.key.proposal)
+                        childStyle, block: stack[top].block, proposal: stack[top].key.proposal)
                     let measured = size(child, key: absolute.key, in: &host)
                     (plan.x, plan.y) = absolute.position(measured.metrics.size)
                     plan.key = absolute.key
@@ -207,19 +254,20 @@ extension LayoutSolver {
                 }
             }
             var visibility = plan.visibility
-            if parent.key.visibility == .hidden && visibility == .visible { visibility = .hidden }
+            if parentVisibility == .hidden && visibility == .visible { visibility = .hidden }
             var key = PlacementKey(proposal: plan.key, visibility: visibility)
             if plan.position == .static && visibility != .excluded {
-                let block = parent.block
+                let block = stack[top].block
                 key.inherited = LayoutFrame(
                     x: coordinate(block.x - plan.x), y: coordinate(block.y - plan.y),
                     size: block.size)
             }
             let state = host[layout: child]
-            if state.ordinal != parent.index { host[layout: child].ordinal = parent.index }
+            if state.ordinal != index { host[layout: child].ordinal = index }
             if !state.dirty, state.placement == key, let previous = state.result {
-                let result = previous.at(x: plan.x, y: plan.y)
-                if result != previous {
+                var result = previous
+                if previous.frame.x != plan.x || previous.frame.y != plan.y {
+                    result = previous.at(x: plan.x, y: plan.y)
                     host[layout: child].result = result
                     changed.append(child)
                 }

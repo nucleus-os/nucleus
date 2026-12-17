@@ -90,8 +90,14 @@ that applications, engine users, and third-party developers build against.
     ancestor's padding box or the root's. Static ancestors translate that
     box into local coordinates. Hidden children reserve space and excluded
     subtrees receive zero frames. Hosts own clipping and scroll offsets.
+    Reuse a prefix of a fixed flex line only when a single edited item
+    cannot move earlier items or change the parent's size or baselines.
+    Recompute overflow from the suffix only if prior overflow was zero.
+    Otherwise include the whole line.
     [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
     owns an editable hierarchy and uses this same public contract.
+    It validates each handle against its current occupant before passing
+    slot indices to the solver. Reusing a slot never revives an old handle.
     Both model frameworks are independent of the UI and native bindings.
     [NucleusUI](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
     re-exports only the core layout module. Each view supplies its own

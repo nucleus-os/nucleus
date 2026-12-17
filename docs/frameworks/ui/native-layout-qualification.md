@@ -590,11 +590,93 @@ release, weak loads and reference count slow paths.
 
 The bar had 107 reference-management samples below child access. Shared
 tracks had 574. Sizing appeared in 5,123 shared-track solver samples.
-Profile child ownership and the copies made by cache reads first.
 The stacks cover all operations in each fixture, including warmup. They
 cannot attribute costs to a particular insertion or predict the speedup
 from eliminating a copy. Keep the public boundary unchanged until a
 matched experiment isolates those effects.
+
+### Fixed lines and owned storage
+
+The [core host](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+measures traversal separately from delivery. On the 256-item row, editing
+the first child took 258 child reads and four style reads. The last took
+three and four. Both edits measured one leaf. The first changed 256 frames
+and the last changed one. Compare each edit with a fresh solve when varying
+fractional gaps, baselines, exclusion, overflow and flex factors. A column
+edit that moves a later baseline must update the parent.
+
+The [owned tree tests](../../../frameworks/layout/Tests/AufbauTests/LayoutTreeTests.swift)
+check order snapshots and stale handles after partial removal, slot reuse
+and complete teardown. Both hosts reproduced the Phase 4 change digest
+for all 15 fixtures across both standalone and both live drivers. Both
+SDK interface and ABI records matched their checked-in baselines.
+
+An exploratory macOS run using unretained view identities produced the
+same digest. Across 42 repeated live operations the median ratio of
+p50 to the earlier direct run was 1.046. These runs were unpaired.
+They supplied no evidence to justify unchecked view lifetimes.
+
+The optimized runs used the [Phase 4 conditions](#phase-4-measurements).
+The Linux desktop and browser remained active. Two interrupted
+measurements overlapped desktop tests and were discarded. No competing builds
+were observed during the six completed measurements. Each executed key
+matched the subsequent cached plan. Each report digest matched its CSV.
+
+| Host and label | Compact key | Owned key | Live key | Reports |
+| --- | --- | --- | --- | --- |
+| Linux `p4-core6-opt2` | `a99b0514cbbc` | `1b40cb386df2` | `aa86d9fcdaab` | [Standalone](../../../integration-tests/layout/Reference/aufbau-optimized-linux-x86_64.csv), [live](../../../integration-tests/layout/Reference/retained-optimized-linux-x86_64.csv) |
+| macOS `p4-studio-opt` | `aa96beacdcbb` | `c6518ef68afa` | `026ed36e010a` | [Standalone](../../../integration-tests/layout/Reference/aufbau-optimized-macos-arm64.csv), [live](../../../integration-tests/layout/Reference/retained-optimized-macos-arm64.csv) |
+
+Paired comparisons use **slower / unresolved / faster** in the same
+order and metrics as [Phase 4](#phase-4-measurements). Each host has
+880 standalone and 315 live comparisons including diagnostics.
+
+| Host | Candidate | Separate | Unrounded Taffy | Rounded Taffy | Starlight | Yoga |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux | Compact | — | 38 / 1 / 3 | 27 / 2 / 13 | 27 / 0 / 9 | 29 / 0 / 7 |
+| Linux | Owned | — | 39 / 0 / 3 | 29 / 1 / 12 | 29 / 1 / 6 | 31 / 0 / 5 |
+| Linux | Retained | 7 / 13 / 22 | 37 / 1 / 4 | 32 / 0 / 10 | 33 / 0 / 3 | 33 / 0 / 3 |
+| macOS | Compact | — | 39 / 0 / 3 | 31 / 0 / 11 | 28 / 2 / 6 | 29 / 1 / 6 |
+| macOS | Owned | — | 40 / 0 / 2 | 32 / 1 / 9 | 32 / 0 / 4 | 33 / 0 / 3 |
+| macOS | Retained | 8 / 8 / 26 | 36 / 2 / 4 | 32 / 0 / 10 | 33 / 0 / 3 | 33 / 0 / 3 |
+
+Both standalone paths beat unrounded Taffy on the warm 5,461-node
+edit and the last of 256 siblings on both hosts. The compact warm edit
+took 2.13 / 3.54 µs against 4.30 / 4.58 µs for Taffy. The owned path
+took 2.78 / 4.29 µs. The two Swift paths made 25 and 26 allocation
+requests respectively on each host. Most workloads still favored Taffy.
+
+Live p50 in microseconds, **Linux / macOS**. Earlier and current builds
+were measured separately. Only the current engines ran in matched pairs.
+
+| Operation | Earlier Retained | Retained | Separate |
+| --- | ---: | ---: | ---: |
+| One feed row | 42.11 / 51.88 | 26.23 / 33.46 | 29.08 / 37.83 |
+| All feed rows | 418.09 / 508.29 | 406.12 / 496.08 | 398.69 / 508.71 |
+| 5,461 first leaf | 32.49 / 25.42 | 25.97 / 21.00 | 22.60 / 20.21 |
+| 5,461 warm leaf | 11.14 / 13.83 | 8.15 / 10.17 | 7.35 / 9.50 |
+| Bar insertion | 33.12 / 40.12 | 30.40 / 38.00 | 22.69 / 28.75 |
+| First of 256 | 267.86 / 341.71 | 172.20 / 227.75 | 194.97 / 285.08 |
+| Last of 256 | 156.13 / 188.21 | 15.86 / 19.58 | 16.22 / 20.33 |
+| Grid resize | 245.34 / 326.96 | 244.37 / 322.21 | 213.40 / 280.04 |
+
+The faster owned tree also improved Separate. On warm leaf edits
+Retained trailed it by 0.799 µs on Linux (95% interval 0.765–0.838) and
+0.666 µs on macOS (0.625–0.708). Direct mutation took 1.61 / 1.83 µs
+versus 1.62 / 2.00 µs. Layout including delivery took 6.53 / 8.33 µs
+versus 5.73 / 7.50 µs. These intervals include manual layout hooks.
+The direct path used 18.63 / 18.72 MiB mounted versus 28.83 / 31.15 MiB
+for Separate. Both released the root.
+
+Check clean calls and teardown independently of edits. The owned clean
+solve rose from 287 / 417 ns to 349 / 458 ns. Cold removal on macOS
+rose from 335.50 to 379.33 µs. On Linux it fell from 513.07 to 401.96 µs.
+The measurements across revisions do not establish paired differences.
+
+**Cost gate open.** Both hosts met the original p50 and p99 for 9 of 38
+live operations. The two additions were shaped text edits and the last
+of 256 siblings. Warm leaf p99 remained 9.16 / 13.08 µs against
+6.15 / 7.75 µs. Retain the [original budgets](#swift-solver-targets).
 
 ## Initial measurements
 

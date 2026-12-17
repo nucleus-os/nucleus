@@ -321,21 +321,33 @@ and Chromium [application replay](../../platforms/web/web-platform-qualification
 passed. Native tests cover scroll anchors, accessibility order, focus,
 hit targets and shared layer edges across resize and scale changes.
 
-**Cost gate open.** Both [standalone and retained comparisons](native-layout-qualification.md#phase-4-measurements)
+**Cost gate open.** The initial [standalone and retained comparisons](native-layout-qualification.md#phase-4-measurements)
 ran on Linux and macOS. The solver reuses child metrics during the initial
 scan and stops an isolated edit at a stable contribution. Direct storage
 beat the separate tree on 36 of 42 comparisons per host. Only 7 of 38
 operations met both original live-view targets on each host.
 
 The [Linux profile](native-layout-qualification.md#linux-solver-profile)
-puts reference management and copying first. Measure the cost of borrowing
-child identities and reading cached metrics without copying full state.
-Protect callback lifetimes, changed sets and the independent public host
-contract. Check bar insertion, large sibling scans, grid track resolution
-and first and warmed leaf edits. Separate time in the solver from manual
-layout hooks. Preserve the original targets. Repeat
-the paired measurements, the 15 geometry and change traces, the coupled
-and independent edit checks and the native, SDK and browser checks.
+identified reference management and copying as major costs. Borrowing
+view identities failed to show a benefit on macOS. Keep strong references
+through measurement and delivery. The [first optimization](native-layout-qualification.md#fixed-lines-and-owned-storage)
+reuses the prefix of a fixed flex line when a single edit leaves it
+independent. The standalone tree validates handle identity once per
+operation and uses slot indices inside the solver. Both changes preserve
+the public host contract and the 15 geometry and change traces.
+
+Both standalone paths beat unrounded Taffy on warm leaf and final sibling
+edits on Linux and macOS. Direct storage met both original live targets
+on 9 of 38 operations per host. It beat the improved separate tree on
+22 of 42 comparisons on Linux and 26 on macOS. The separate tree won
+warm leaf edits and bar insertion on both hosts.
+
+Separate time in the solver from frame assignment and manual layout
+hooks on warm leaf edits and bar insertion. Profile cached state reads
+and track sizing on grid resize. Check clean owned solves and teardown
+alongside edit cost and mounted memory. Preserve the original targets.
+Repeat the paired measurements, the 15 geometry and change traces, the
+coupled and independent edit checks and the native, SDK and browser checks.
 Keep Phase 5 blocked until the native budget passes.
 
 ## Phase 5 — Bind NitroUI to the same views

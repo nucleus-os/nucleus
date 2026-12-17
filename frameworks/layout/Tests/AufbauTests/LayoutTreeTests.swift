@@ -112,6 +112,29 @@ import Testing
     #expect(try tree.measure(replacement).size == LayoutSize())
 }
 
+@Test func reusedStoragePreservesSnapshotsAndRejectsRemovedHandles() throws {
+    let tree = LayoutTree()
+    let root = tree.create()
+    let original = tree.create()
+    let sibling = tree.create()
+    try tree.insert(original, into: root)
+    try tree.insert(sibling, into: root)
+    let snapshot = try tree.children(of: root)
+    try tree.layout(root)
+    try tree.remove(original)
+    tree.evictCaches()
+    let replacement = tree.create()
+    try tree.insert(replacement, into: root)
+    #expect(try tree.layout(root) == [replacement])
+    #expect(try tree.children(of: root) == [sibling, replacement])
+    #expect(snapshot == [original, sibling])
+    #expect(throws: LayoutTreeError.invalidNode) { try tree.detach(original) }
+    try tree.remove(root)
+    let nextRoot = tree.create()
+    #expect(throws: LayoutTreeError.invalidNode) { try tree.insert(root, into: nextRoot) }
+    #expect(try tree.layout(nextRoot) == [nextRoot])
+}
+
 @Test func deepTreesSolveInvalidateAndRemoveWithoutRecursion() throws {
     let tree = LayoutTree()
     let root = tree.create()

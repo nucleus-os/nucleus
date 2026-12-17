@@ -171,8 +171,8 @@ func fanoutSeparatesTraversalFromChangedDelivery(count: Int) {
         let changed = LayoutSolver.layout(0, in: &host)
         #expect(changed.sorted() == Array(index...count))
         #expect(Array(host.visits.proposals.keys) == [index])
-        #expect(host.visits.childReads <= 2 * count + 2)
-        #expect(host.visits.styleReads <= count + 4)
+        #expect(host.visits.childReads <= changed.count + 2)
+        #expect(host.visits.styleReads <= 4)
         print(
             "fanout", count, "edit", index, "child reads", host.visits.childReads,
             "style reads", host.visits.styleReads, "changed", changed.count)
@@ -180,6 +180,38 @@ func fanoutSeparatesTraversalFromChangedDelivery(count: Int) {
         #expect(LayoutSolver.layout(0, in: &host).isEmpty)
         #expect(host.visits.childReads == 0)
     }
+}
+
+@Test(arguments: [LayoutFlow.row, .column])
+func fixedLinesMatchFreshPlacementAcrossDependencyChanges(flow: LayoutFlow) {
+    var host = Host([[1, 2, 3, 4], [], [], [], []])
+    host.styles[0] = LayoutStyle(
+        flow: flow, width: .points(100), height: .points(100), gap: 0.1)
+    for i in 1...4 {
+        host.styles[i] = LayoutStyle(width: .percent(0.17), height: .points(15))
+    }
+    LayoutSolver.layout(0, in: &host)
+    func check(_ index: Int, _ edit: (inout LayoutStyle) -> Void) {
+        let before = host.states.map(\.result)
+        edit(&host.styles[index])
+        LayoutSolver.invalidate(index, .style, in: &host)
+        let changed = LayoutSolver.layout(0, in: &host)
+        var fresh = Host(host.children)
+        fresh.styles = host.styles
+        LayoutSolver.layout(0, in: &fresh)
+        let expected = fresh.states.map(\.result)
+        #expect(host.states.map(\.result) == expected)
+        #expect(changed.sorted() == before.indices.filter { before[$0] != expected[$0] })
+    }
+    check(2) { $0.width = .points(22.3) }
+    check(2) { $0.height = .points(18) }
+    check(4) { $0.visibility = .hidden }
+    check(3) { $0.padding = LayoutInsets(top: 4) }
+    check(1) { $0.width = .points(140) }
+    check(1) { $0.width = .points(13) }
+    check(2) { $0.grow = 1 }
+    check(3) { $0.visibility = .excluded }
+    check(4) { $0.offsets.left = .points(2) }
 }
 
 @Test func isolatedChangeStopsAtStableContributionButPropagatesOverflow() {

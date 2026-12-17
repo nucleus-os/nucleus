@@ -2,6 +2,7 @@ struct Sizing: Sendable {
     let key: LayoutProposal
     let metrics: LayoutMetrics
     var children: [ChildPlan] = []
+    var fixedLine = false
 }
 
 // One frame per unfinished container. Each phase issues child proposals
@@ -14,6 +15,7 @@ final class Container {
     var lines: [FlexLine] = []
     var mainSize = 0.0
     var crossSize = 0.0
+    var fixedLine: Bool
     var columns = Tracks()
     var rows = Tracks()
     var rowBaselines: [Baselines] = []
@@ -26,11 +28,20 @@ final class Container {
         self.style = style
         self.key = key
         inner = key.inset(style.insets)
+        fixedLine =
+            style.grid == nil && style.wrap == .noWrap && !style.reverse
+            && style.flexSizing == .flexible && style.justifyContent == .start
+            && key.direction == .leftToRight && style.insets == LayoutInsets()
+            && inner.width.definite != nil && inner.height.definite != nil
         items.reserveCapacity(count)
         for index in 0..<count {
             let identity = host.child(at: index, of: node)
             var child = host.style(of: identity)
-            if child.visibility == .excluded || child.position == .absolute { continue }
+            if child.visibility == .excluded || child.position == .absolute {
+                fixedLine = false
+                continue
+            }
+            if fixedLine && !style.isFixedItem(child) { fixedLine = false }
             // An intrinsic basis replaces the preferred main dimension
             // during both the initial query and any cross-axis stretch.
             if style.grid == nil, child.basis.intrinsic != nil {
@@ -40,7 +51,8 @@ final class Container {
                     child.height = child.basis
                 }
             }
-            let proposal = style.grid == nil ? child.resolve(flexOffer(for: child)) : inner
+            let proposal =
+                style.grid == nil ? child.resolve(style.flexOffer(for: child, in: inner)) : inner
             // A definite flex basis can form a line without probing the
             // subtree at a width that distribution will immediately replace.
             let base = style.flow == .row ? inner.width.definite : inner.height.definite
@@ -95,16 +107,16 @@ final class Container {
         let edges = style.insets
         var plans: [ChildPlan] = []
         plans.reserveCapacity(items.count)
-        for item in items {
-            var plan = item.plan
-            if first == nil, let baseline = item.metrics.firstBaseline {
+        for i in items.indices {
+            var plan = items[i].plan
+            if first == nil, let baseline = items[i].metrics.firstBaseline {
                 first = coordinate(plan.y + baseline)
             }
-            if let baseline = item.metrics.lastBaseline { last = coordinate(plan.y + baseline) }
+            if let baseline = items[i].metrics.lastBaseline { last = coordinate(plan.y + baseline) }
             plan.x = coordinate(plan.x + edges.left)
             plan.y = coordinate(plan.y + edges.top)
-            if item.style.position == .relative {
-                let offsets = item.style.offsets
+            if plan.position == .relative {
+                let offsets = items[i].style.offsets
                 let left = offsets.left.offset(size.width)
                 let right = offsets.right.offset(size.width)
                 let dx =
@@ -118,7 +130,9 @@ final class Container {
             plans.append(plan)
         }
         let metrics = LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last)
-        return Sizing(key: key, metrics: style.outer(metrics, key: key), children: plans)
+        return Sizing(
+            key: key, metrics: style.outer(metrics, key: key), children: plans,
+            fixedLine: fixedLine)
     }
 }
 
@@ -134,8 +148,7 @@ public enum LayoutSolver {
         // final placement. Coalesce overlapping paths until measured again.
         var current: Host.Node? = node
         var child: Int?
-        while let next = current, host[layout: next].invalidate(child: child) {
-            child = host[layout: next].ordinal
+        while let next = current, host[layout: next].invalidate(child: &child) {
             current = host.parent(of: next)
         }
     }
