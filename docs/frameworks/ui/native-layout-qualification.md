@@ -139,11 +139,9 @@ byte for byte.
 
 ### Replay and attribution
 
-Before retiring any driver, run the [standalone](#standalone-swift-comparison),
-[retained](#retained-integration) and [live](#live-view-workloads) checks.
-Preserve raw samples, results, compiler flags, seeds and run keys. Check
-the replacement report against the same samples. Migrate these procedures
-and the links to their inputs when the module graph changes.
+Run the [retained](#retained-integration) and [live](#live-view-workloads)
+checks together. Preserve raw samples, results, compiler flags, seeds
+and run keys. Check report changes against the same samples.
 
 The [view-only replay](../../../collider/internal/layoutbench/diagnostics.go)
 uses the ordinary, counter and phase-clock builds of the two live view
@@ -192,8 +190,9 @@ attachment's delivery at the same geometry.
 Run [Collider's invalidation matrix](../../collider/collider-build-qualification.md#invalidation-matrix)
 on the graph before and after the move. Compare target paths, plans,
 resolved keys and run records for a warm repeat, each edit and restoration.
-Record build time and executable size. Today `NucleusUI` reaches
-`AufbauCore` directly and has no path to `Aufbau` on Linux.
+Record build time and executable size. Before integration NucleusUI reached
+AufbauCore directly and had no path to the owned tree. Both modules
+are now absent from the graph.
 
 | Edit after the move | Expected effect |
 | --- | --- |
@@ -213,6 +212,129 @@ product, a reference engine nor NitroUI belongs in that application.
 After binding, verify the same solver in a mixed application. Record
 macOS checks as outstanding until they run on that host.
 
+### Integration on Linux
+
+The NucleusUI solver now consumes views directly. No algorithm, cache
+capacity, scheduling rule or delivery boundary changed. The measurements
+below use Swift 6.4.4, Linux x86_64 and the release configuration.
+The controls in [the preceding phase](#linux-baseline-before-integration)
+used an extra driver in the rotation. Compare each live run against its
+own references. Cross-version differences are descriptive.
+
+Run `20261217T074018.168Z-1106927986` passed all 810 UI and 63 shell
+product tests and the application, umbrella, editing, embedder, public
+source and Wasm application checks. Chromium and native exercised the
+same fractional style edit. Android has no path to NucleusUI. The Linux
+SDK consumer (`f1e0c4eb7d6a`) and release check (`5c2c78575be1`) passed.
+The staged executable had a single NucleusUI layout entry point. Its
+link inputs contained no standalone or reference modules. The Linux API
+and ABI descriptors matched the [reviewed exports](../../architecture/system-architecture-qualification.md#baseline-review).
+Formatting the fixture manifest reran only the staged consumer
+(`28fd7b8aee98`), which passed. The warm plan matched all 300 resolved keys. macOS descriptor review,
+staging, DocC and performance remain open.
+
+Diagnostic key `2cc8173893d6` reproduced the 153-line change record,
+callback stream, all 904 rows of deterministic counters and every type
+stride. Chromium reproduced the same geometry. The shaped view replay
+(`9abb64cf27d7`) matched the earlier record byte for byte. The live
+comparison closure shrank from 50 tasks to 42. Taffy, Starlight, Yoga,
+bindings and shaping reused their keys. The browser recipe changed
+alongside the driver and emitted identical frames.
+
+| Linux release file | Before (bytes) | Integrated (bytes) |
+| --- | ---: | ---: |
+| NucleusUI and its layout dependency | 11,493,224 | 11,401,728 |
+| LayoutBenchmarks executable | 52,120 | 38,768 |
+
+The original library total includes 1,059,632 bytes for AufbauCore.
+The executable also lost the storage selector. Compare runtime libraries
+separately from the driver. The integrated solver still uses a 712-byte
+state, 488-byte style and 720-byte scratch item.
+
+For the [private body edit](../../collider/collider-build-qualification.md#incremental-build-check)
+the warm Linux selection included LayoutBenchmarks, AppTests, UITests,
+ShellProductTests and the SDK surface. Reserving four changed views in
+the solve branch executed 21 of 134 tasks. NucleusUI took 37.70 seconds.
+Its objects and serialized module changed. Its imports and public interface
+did not. The three test executables and benchmark recompiled and relinked.
+UITests compilation took 45.92 seconds. Library importers reused their
+compiles, dependent libraries relinked and the SDK surface stayed cached.
+Restoring the line recovered all 134 original keys. The public move
+itself changed the UI interface, application importers, SDK, browser and
+shell. Collider's catalog tests also check the private and public edit
+boundaries.
+
+#### Live comparison after integration
+
+The [live scorecard](#linux-scorecard) includes construction, mutation,
+measurement and actual frame delivery. The references deliver to frame
+storage. Two interrupted attempts overlapped unrelated Collider work
+and were discarded. Each accepted run used 20 trials pinned to logical
+CPU 6 and the original reference binaries. The five-driver lane produces
+248 paired comparisons, including 92 diagnostic rows. The 67 scorecard
+rows include 25 diagnostics. Rank the other 42 operations.
+
+| Label | Measurement key | Results | Live budgets met |
+| --- | --- | --- | ---: |
+| `view05-cpu6` | `6037f5f378c3` | [Pairs](../../../integration-tests/layout/Reference/retained-view05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-view05-linux-x86_64.csv) | 14 / 38 |
+| `view06-cpu6` | `1967299cb9e6` | [Pairs](../../../integration-tests/layout/Reference/retained-view06-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-view06-linux-x86_64.csv) | 12 / 38 |
+
+Each cell below gives wins / losses / unresolved. A common win requires
+a lead against every provider and both Taffy configurations.
+
+| Comparison | First | Repeat |
+| --- | ---: | ---: |
+| Common against unrounded Taffy | 5 / 29 / 2 | 4 / 29 / 3 |
+| Common against Taffy 1× | 9 / 27 / 0 | 9 / 27 / 0 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 2 / 33 / 1 | 1 / 33 / 2 |
+| Grid against unrounded Taffy | 0 / 4 / 2 | 0 / 5 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 4 / 2 | 0 / 5 / 1 |
+
+The last of 256 siblings led in both runs. The warm leaf edit led
+unrounded Taffy by 2.91 and 2.83 µs in the paired medians. The repeat
+did not clear its 7.07 µs noise allowance. The first edit was unresolved
+against unrounded Taffy both times. Of the 36 common operations, 32 took
+at least twice the fastest control's p50 in each run. The median ratio
+was 7.45 and 7.47. The live path still includes view construction and
+delivery missing from the reference engines.
+
+| Native p50 in µs unless marked | Phase 1 repeat | First | Repeat |
+| --- | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 38,102 | 36,891 | 36,798 |
+| First leaf | 32.13 | 20.12 | 20.22 |
+| Warm leaf | 7.68 | 7.02 | 7.01 |
+| Resize, 341 views | 193.12 | 187.19 | 187.30 |
+| First of 256 | 170.02 | 165.91 | 166.23 |
+| Last of 256 | 14.84 | 14.31 | 14.29 |
+| Bar reorder | 55.73 | 54.83 | 54.85 |
+| Bar detach | 55.34 | 54.42 | 54.41 |
+| Bar insert | 29.69 | 29.37 | 29.39 |
+| Wrap resize | 151.41 | 147.95 | 148.20 |
+| Shared tracks resize | 192.40 | 186.40 | 186.62 |
+| Word resize p99 | 68.55 | 66.81 | 67.06 |
+
+Both integrated medians fell below both Phase 1 medians on 41 of the
+42 ranked operations. Cold removal overlapped. Twelve live budgets
+passed both times. The word-resize tail stayed under 71.04 µs. On the
+5,461-view retained tree, mount requested 45,172 allocations against
+45,213 before integration. The last warm edit still allocated eight
+times. The heap delta just before removal was 19,540,752 bytes and
+after removal 161,664 bytes. Peak RSS was 43.50 and 43.68 MB. The
+unchanged work counts and small storage difference leave per-view
+state and allocation as the next targets.
+
+The 19 default-view workloads used `view05-cpu6` (key `dbff4c7dd648`).
+Excluding warmups, the median of summed native inbox time per launch
+fell from 99.92 to 94.43 ms. Narrowing limits, percentages and wrapping
+took 6.33, 10.50 and 99.06 µs respectively against 6.74, 11.12 and
+99.79 µs before integration. Mount also fell in all three cases, so
+there was no additional mount cost to recover. Wrapping still exceeds
+the earlier 92.97 µs control. All measurement and report keys matched
+their warm plans. Both report exports matched the saved CSVs byte for byte.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -224,7 +346,8 @@ uses Linux. Set `lane=benchmark.layout.macos-arm64` on macOS.
 lane=benchmark.layout.linux-x86_64
 run=$(date -u +%Y%m%dT%H%M%SZ)
 out=.nucleus/$lane-$run
-NUCLEUS_LAYOUT_RUN=$run collider build "$lane" \
+export NUCLEUS_LAYOUT_RUN=$run
+collider build "$lane" \
   --results "$out-run.json" \
   --output "${lane}:summary=$out-summary.json" \
   --output "${lane}:samples=$out-samples.csv" \
@@ -306,9 +429,9 @@ leaves every sibling in place.
 The pinned NitroLayout providers expose flexbox. Taffy supports both
 grid fixtures in both rounding modes. The original UI comparison had
 69 combinations because `GridView` lacked spans and `FlexView` lacked
-percentage bases. All four Swift drivers now cover all 15 fixtures,
-giving 71 combinations in each standalone lane and 86 in the live view
-lane on each host.
+percentage bases. The live driver covers all 15 fixtures. With
+both Taffy modes and the two flex providers this gives 71 combinations.
+The pre-integration live lane also ran the separate tree, giving 86.
 
 The [shared text callback](../../../integration-tests/layout/shaping/shape.cpp)
 loads only for `shaped`. Use [Roboto Regular](https://github.com/google/skia/blob/8545bf8ac90e133321053bad6cce3f8c33788984/resources/fonts/Roboto-Regular.ttf)
@@ -364,10 +487,7 @@ constraints to the solver. A phase with no edits still pays for the clock.
 | --- | --- | --- |
 | [Taffy](../../../integration-tests/layout/taffy/src/main.rs) | `solve` includes edits and `compute_layout_with_measure`, with 1× rounding and in a separate run without rounding | `apply` reads every frame into retained storage |
 | [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | `solve` includes edits and `NLSolve` at 1× | `apply` calls `NLApplyLayout` and writes callback results to retained frames |
-| [AufbauCore](../../../integration-tests/layout/Benchmarks/AufbauCoreBenchmarks/Compact.swift) | `solve` includes edits, invalidation and logical layout over compact arrays | `apply` copies changed results into retained storage |
-| [Aufbau](../../../integration-tests/layout/Benchmarks/AufbauTreeBenchmarks/Owned.swift) | `solve` includes owned tree edits and logical layout | `apply` maps changed handles to fixture identities and copies their results |
 | [Retained](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` on native views | Live view assignment is part of `arrange` |
-| [Separate](../../../integration-tests/layout/Benchmarks/SeparateTreeBenchmarks/SeparateTree.swift) | `arrange` also charges synchronization with an owned tree and mapping its changes back to views | Includes frame assignment and the same final layout flush |
 
 The [runner](../../../collider/internal/layoutbench/benchmark.go) rotates
 and reverses order across 20 trials per configuration and fixture.
@@ -419,57 +539,27 @@ mount, decreasing peak or incomplete trace.
 
 ## Public module boundaries
 
-Build the [two public modules](native-layout-plan.md#public-library)
-and independent clients on each native host. Use `host=macos-arm64` on
-macOS. Run the Wasm comparison on Linux.
+Check the [retained SDK consumer](../../../integration-tests/sdk-consumer/Sources/RetainedLayoutConsumer/main.swift)
+and [browser fixture](../../../integration-tests/wasm-app/main.swift) on Linux.
+Use the [baseline procedure](../../architecture/system-architecture-qualification.md#baseline-review)
+for any public change. Migrate former standalone consumers with the
+[SDK instructions](../../../sdk/package/README.md).
 
 ```sh
 host=linux-x86_64
-collider build layout.package --output layout.package:package=.nucleus/Aufbau.tar
-collider test AufbauCoreTests.$host AufbauTests.$host layout-consumer.$host
-collider build sdk.consumer.$host sdk.release-check.$host
-collider test wasm-layout-core.linux-x86_64 wasm-layout.linux-x86_64
+collider graph NucleusApp --platform linux
+collider build test.UITests.$host test.wasm-app.$host sdk.consumer.$host sdk.release-check.$host
 ```
 
-The [external package](../../../integration-tests/layout/Consumer/Package.swift)
-uses the same clients as the SDK. Check the generated Aufbau manifest
-and its consumer against the Swift 6.4 and macOS 27 SDK minimums.
-Omitting the macOS target makes SwiftPM reject `UniqueArray` in the
-grid solver even when native framework builds succeed.
-Each selection builds in an empty scratch directory. Check emitted
-Swift modules and linker input lists,
-compare the two geometry records byte for byte and inspect the runtime
-loader trace in each client run log. The standalone package contains
-only Swift targets. Neither storage path requires a Nucleus framework.
-
-| Client selection | Expected layout modules | Behavior to exercise |
-| --- | --- | --- |
-| `AufbauCore` | `AufbauCore` | Supply storage and measurements using only the public host API. |
-| `Aufbau` | `Aufbau`, `AufbauCore` | Use the owned tree and shared types through one import. |
-| `AufbauCore` and `Aufbau` | One of each layout module | Supply a core style and type the returned metrics explicitly. |
-| `Nucleus` | `AufbauCore` | Lay out retained views without the owned tree library. |
-| `NucleusNitroUI` after integration | `AufbauCore` | Run Swift and React roots through the same retained host. |
-| `Nucleus` and `Aufbau` together | One of each layout module | Use the same core style value with an owned tree and a retained view. Check type identity and a single linked solver. |
-
-Linux and macOS passed all three selections. The Wasm commands matched
-native geometry in Chromium under the portable import contract.
-The [core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
-exercise plain value storage, synchronous main-actor measurement, invalid
-inputs, proposals, translation and partial eviction. The
-[owned tests](../../../frameworks/layout/Tests/AufbauTests/LayoutTreeTests.swift)
-cover detached, empty and 8,193-node trees, stale handles, cycles, moves
-and reorderings. Compare post-edit geometry and exact changed identities
-against a fresh solve, including insets, baselines and descendant overflow
-when a frame stays fixed. Check the unbounded contribution, the latest
-bounded sizing, the optional alternate for a different set of definite
-axes and the independent placement key. Eviction drops all reuse.
-
-Run the [algorithm cases](../../../frameworks/layout/Tests/AufbauTests/AlgorithmsTests.swift)
-for fractional sizes, limits, positioning, visibility, overflow, reversed
-flow and multiline baselines. The [incremental replay](../../../frameworks/layout/Tests/AufbauTests/IncrementalTests.swift)
-rebuilds a separate tree after each of 160 steps for each seed (7, 37 and
-541). Compare the complete result and the exact set of changes, including
-after moves, style resets, eviction and intervening sizing queries.
+Check fractional placement after a resize, a percentage edit and a clean
+repeat through `import Nucleus`. The [algorithm tests](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift)
+exercise limits, positioning, intrinsic sizing, baselines and track
+placement. The [solver tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
+drive real views, including bounded stretch probes, grid remeasurement,
+overflow, invalidation and partial eviction. Compare changes against
+fresh views in the [seeded replay](../../../frameworks/ui/Tests/UITests/LayoutReplayTests.swift).
+Keep arranged and manual ownership, reentrant measurement, lifetime
+and delivery checks in [UI tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift).
 
 ### Measurement reuse
 
@@ -497,42 +587,14 @@ The paragraph changed from 16 to 32 logical points high and back.
 
 ## Standalone Swift comparison
 
-Use the [control conditions](#run-the-controls) on each host. Check the
-two storage paths together before measuring them separately. The
-[Swift driver](../../../integration-tests/layout/Benchmarks/AufbauBenchmarkSupport/Trace.swift)
-rejects duplicate, unchanged and missing deliveries. The
-[storage replay](../../../collider/internal/layoutbench/storage.go) checks
-frames against the common geometry oracle and compares the sorted changed
-identities after every operation. Compare the resulting record across hosts.
+The compact and owned drivers are historical controls. Their `solve`
+interval included edits and layout. Their `apply` interval copied changed
+results into fixture storage. The separate-tree driver synchronized a
+second tree with live views and mapped results back. Each standalone lane
+ran its own references. Only compare drivers against their own controls.
+Keep the method below for live `native` observations.
 
-Use `host=macos-arm64` on the Mac. On the hybrid Linux host run the timed
-builds with `taskset --cpu-list 6`. Keep one fresh label through the two
-sequential measurements and the report.
-
-```sh
-host=linux-x86_64
-collider build layout.verify.$host --output "layout.verify.$host:record=.nucleus/changes-$host.txt"
-export NUCLEUS_LAYOUT_RUN=$(date -u +%Y%m%dT%H%M%SZ)
-for lane in benchmark.aufbau-core.$host benchmark.aufbau.$host
-do
-  out=.nucleus/$lane-$NUCLEUS_LAYOUT_RUN
-  collider build "$lane" --results "$out-run.json" \
-    --output "${lane}:summary=$out-summary.json" \
-    --output "${lane}:samples=$out-samples.csv" \
-    --output "${lane}:memory=$out-memory.csv"
-done
-collider build layout.report.$host --output "layout.report.$host:comparisons=.nucleus/aufbau-$host.csv"
-```
-
-Check the resolved keys and run records. The compact lane depends on
-`AufbauCore` alone for layout. The owned lane uses both modules. Neither
-links NucleusUI. Each lane runs its own references, so compare each Swift
-driver to its own controls. The [report](../../../collider/internal/layoutreport/report.go)
-reads the summaries and samples after measurement. Reuse their keys when
-changing the analysis.
-
-Report pooled counts, p50, p95, p99 and maximum for both `solve` and
-`native`. Within each lane subtract the reference trial median from the
+Report pooled counts, p50, p95, p99 and maximum. Within each lane subtract the reference trial median from the
 corresponding Swift trial median. Report the median difference and the
 2.5th and 97.5th percentiles of 5,000 bootstrap medians (PCG seeds 17 and
 96). Resample the 20 matched trials. Keep repeated edits within a trial
@@ -599,8 +661,7 @@ Memory on the final warm leaf edit and following removal, **Linux / macOS**.
 | Compact | 93 / 117 | 7.70 / 7.71 | 19,312 / 16,752 | 25.93 / 13.17 |
 | Owned | 165 / 189 | 11.26 / 11.22 | 22,000 / 18,928 | 32.13 / 24.91 |
 
-Use the [instrumented host](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
-to separate traversal from measurement and delivery.
+The original fixture host isolated traversal from measurement and delivery.
 
 - Changing either end of a 256-item row required 768 child reads, 515
   style reads and one leaf measurement. The first edit changed 256 frames
@@ -623,43 +684,27 @@ contiguous arithmetic loop accounts for a measured share of the update.
 ## Retained integration
 
 Run the [view replay](../../../integration-tests/layout/Benchmarks/ViewBenchmarkSupport/ViewRun.swift)
-before timing. Compare its change record byte for byte with the standalone
-record for the same host. Run the [control command](#run-the-controls)
-with the same fresh label as the standalone lanes. Use that label to
-derive both reports from the cached raw measurements. Verify the three
-measurement keys against the corresponding run records.
+with the [control command](#run-the-controls). Keep that run label in
+the environment. Reuse the live samples for the [paired report](../../../collider/internal/layoutreport/report.go).
+Only the analysis should rerun after a report change.
 
 ```sh
-collider build layout.views.$host --output "layout.views.$host:record=.nucleus/views-$host.txt"
-cmp .nucleus/changes-$host.txt .nucleus/views-$host.txt
+host=linux-x86_64
+check=layout.diagnose.$host
+collider build "$check" --output "$check:record=$out-changes.txt" \
+  --output "$check:replay=$out-events.txt" --output "$check:work=$out-work.csv" \
+  --output "$check:types=$out-types.csv"
 collider build layout.retained.$host \
-  --output "layout.retained.$host:comparisons=.nucleus/retained-$host.csv" \
-  --output "layout.retained.$host:scorecard=.nucleus/scorecard-$host.csv"
-collider plan layout.report.$host layout.retained.$host --results .nucleus/$host-layout-plan.json
+  --output "layout.retained.$host:comparisons=$out-comparisons.csv" \
+  --output "layout.retained.$host:scorecard=$out-scorecard.csv"
+collider plan layout.retained.$host --results "$out-plan.json"
 ```
 
-Compare the `native` interval only. Mount includes construction and
-removal includes release. Use the paired confidence intervals for the
-two storage paths. Compare the original live-view targets by host,
-fixture and operation separately. Those historical observations have
-no matched trial with the new implementation.
-
-After measuring the standalone paths, compare the same NucleusUI workload
-with two storage arrangements. Build each as a separate executable so
-the direct integration cannot acquire the owned tree through the control.
-
-| Path | Storage and work charged |
-| --- | --- |
-| Separate tree control | The benchmark adds an `Aufbau` tree to the live views. Forward only actual mutations and apply only changed results back to views. Charge identity mapping, synchronization, measurement and delivery. |
-| Direct integration | NucleusUI implements the public `AufbauCore` host interface over its retained views. Use the views' caches and apply changed results during the same scheduled layout pass. |
-
-Keep the separate tree inside the control executable. Use the same
-solver revision, style, proposals, leaf metrics, edit order and logical
-precision. Start both view timers before mutating a view and stop after
-assigning the final changed frame or releasing the root. Include all work
-needed to keep the two representations in sync in the control. Give
-both paths the same opportunities to skip clean work. Compare against
-the original FlexView measurements separately.
+Check the [record digest](#phase-4-measurements) and compare the
+callback trace with the preceding version. Compare the `native` interval
+including construction on mount and release on removal. Apply the
+[paired rules](#standalone-swift-comparison) to each reference. Compare
+the original live targets separately as historical observations.
 
 Replay every operation against a fresh solve. Diff the previous and
 current results to verify the exact changed set. In diagnostic passes
@@ -674,15 +719,9 @@ and retained bytes. Check these cases explicitly.
   local frames when only an ancestor moves.
 - Teardown releases host references, measurements and cache storage.
 
-Test optimized external consumers and the actual NucleusUI shipping
-configuration. For the same host and workload, inspect specialization
-and profile child access, cache lookup and measurement calls across the
-`AufbauCore` boundary. Check dispatch costs, allocations and binary size
-before committing to any [inlining or layout guarantees](../native-framework-architecture.md#invariant).
-Use the [paired comparison rules](native-layout-plan.md#comparative-layout-benchmarks)
-for latency and memory. Attribute a gain to retained storage only when
-the direct path beats the separate tree control on matched work. Report
-neutral results and regressions even when the standalone solver is fast.
+Inspect the actual optimized NucleusUI code for allocation, state access
+and callback costs. Record binary sizes and changed build keys. Report
+neutral results and regressions alongside any improvements.
 
 ### Phase 4 measurements
 
@@ -768,10 +807,10 @@ last-sibling result was unresolved. Profile shared track sizing and
 placement separately. Even the compact grid resize still used 417 / 608
 allocation requests without intrinsic calls.
 
-The Linux release UI library imports the generic core measure, layout
-and invalidate functions. The core library occupies 821,008 / 336,896
+The original Linux release UI library imported the generic core measure, layout
+and invalidate functions. The core library occupied 821,008 / 336,896
 bytes and the UI library 10,432,512 / 5,190,432 bytes on disk. The
-direct driver links the core alone. Separate also links the owned tree.
+direct driver linked the core alone. Separate also linked the owned tree.
 
 ### Linux solver profile
 
@@ -792,7 +831,7 @@ digests as the Linux live run. Match each driver's exec records from
 `perf script --show-task-events --no-inline` in order to its 610 Collider
 actions. Check that one monotonic clock offset places every launch
 inside the corresponding action. Use only measurement launches and
-stacks containing `AufbauCore.LayoutSolver.layout`. Count each sample
+stacks containing `NucleusUI.LayoutSolver.layout` (formerly `AufbauCore.LayoutSolver.layout`). Count each sample
 once by its innermost symbol. The reference column includes Swift retain,
 release, weak loads and reference count slow paths.
 
@@ -813,16 +852,14 @@ compare alternate ways to update cached results.
 
 ### Fixed lines and owned storage
 
-The [core host](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
-measures traversal separately from delivery. On the 256-item row, editing
+The retired compact driver measured traversal separately from delivery. On the 256-item row, editing
 the first child took 258 child reads and four style reads. The last took
 three and four. Both edits measured one leaf. The first changed 256 frames
 and the last changed one. Compare each edit with a fresh solve when varying
 fractional gaps, baselines, exclusion, overflow and flex factors. A column
 edit that moves a later baseline must update the parent.
 
-The [owned tree tests](../../../frameworks/layout/Tests/AufbauTests/LayoutTreeTests.swift)
-check order snapshots and stale handles after partial removal, slot reuse
+The retired owned tree tests checked order snapshots and stale handles after partial removal, slot reuse
 and complete teardown. Both hosts reproduced the Phase 4 change digest
 for all 15 fixtures across both standalone and both live drivers. Both
 SDK interface and ABI records matched their checked-in baselines.
@@ -896,7 +933,7 @@ of 256 siblings. Warm leaf p99 remained 9.16 / 13.08 µs against
 
 ### Leaf placement and line reflow
 
-The [core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+The [core tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
 compare wrapping rows and columns with a fresh solve after every edit.
 Changing only the available line length for independent items reads at
 most two styles and performs no measurements. Editing one intrinsic size
@@ -905,7 +942,7 @@ fractional gaps, both baselines, a cross-axis change, percentage limits
 and a change in direction. The shared grid resize reads at most 98 styles
 for 96 children and measures the same 64 cells.
 
-The [grid cases](../../../frameworks/layout/Tests/AufbauTests/AlgorithmsTests.swift)
+The [grid cases](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift)
 check automatic placement, including a column span wrapping to the next
 row. A row span or explicit start requires occupancy tracking. Removing
 that item restores automatic placement. A box with only absolute children
@@ -986,9 +1023,8 @@ subscript for writes raised allocation requests on the first of 256
 siblings from 13 / 12 to 271 / 270 (Linux / macOS). Grouping placement
 under that subscript still required 272 / 271. Boxing the intrinsic cache
 separately reduced mounted memory on macOS but wrap resize rose from
-39.46 to 44.21 µs. Keep both caches inline. The [host callback](../../../frameworks/layout/Sources/AufbauCore/LayoutHost.swift)
-lets each host pass the stored value directly to the solver. Complete
-the access before asking the host to measure or fetch another node.
+39.46 to 44.21 µs. Keep both caches inline. [View state access](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+ends before measuring or fetching another view.
 
 Check the first edit in a fresh process separately. The compact host
 returned the prior key, result, metrics and reuse policy as a tuple in
@@ -997,11 +1033,11 @@ in `borrow` reduced first-edit allocation requests from 14 / 12 to 9 / 7.
 Median solve time fell from 13.14 / 13.08 to 10.37 / 9.54 µs. The
 previous revision took 10.86 / 9.38 µs. These are separate runs.
 
-The [common trace](../../../integration-tests/layout/Benchmarks/AufbauBenchmarkSupport/Trace.swift)
+The [common trace](../../../integration-tests/layout/Benchmarks/ViewBenchmarkSupport/Trace.swift)
 sets explicit styles. It uses start alignment even for live views.
 Qualify [default view columns](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
 separately with stretch and shrink enabled. The
-[core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+[core tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
 observed 2, 8 and 64 leaf measurements through one, three and six
 stretched columns before the solver offered the known cross size
 immediately. Each depth now needs one measurement per width. The live

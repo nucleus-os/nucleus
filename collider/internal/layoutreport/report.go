@@ -23,39 +23,24 @@ import (
 
 const targets = "integration-tests/layout/Reference/targets.csv"
 
-// Report consumes the two independent measurement keys for one host.
-func Report(owner string) task.Task {
-	lanes := []string{"benchmark.aufbau-core." + owner, "benchmark.aufbau." + owner}
-	return comparison(owner, "layout.report.", lanes, []string{"AufbauCore", "Aufbau"})
-}
-
-// Retained pairs the two storage designs within the same view workload.
+// Retained compares live views with each supported reference.
 func Retained(owner string) task.Task {
-	return comparison(owner, "layout.retained.", []string{"benchmark.layout." + owner}, []string{"Retained"})
-}
-
-func comparison(owner, prefix string, lanes, engines []string) task.Task {
-	outputs := []string{"comparisons"}
-	if engines[0] == "Retained" {
-		outputs = append(outputs, "scorecard")
-	}
+	lane := "benchmark.layout." + owner
 	return task.Task{
-		Name: prefix + owner, Role: owner, Needs: lanes,
-		Recipe: identity.Module + "/internal/layoutreport", Outputs: outputs,
+		Name: "layout.retained." + owner, Role: owner, Needs: []string{lane},
+		Recipe: identity.Module + "/internal/layoutreport", Outputs: []string{"comparisons", "scorecard"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{targets})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			inputs := identity.Inputs{Sources: sources, Consumed: map[string]string{}}
-			for _, lane := range lanes {
-				for _, slot := range []string{"summary", "samples"} {
-					digest, err := env.Digest(lane, slot)
-					if err != nil {
-						return inputs, err
-					}
-					inputs.Consumed[lane+"."+slot] = digest
+			for _, slot := range []string{"summary", "samples"} {
+				digest, err := env.Digest(lane, slot)
+				if err != nil {
+					return inputs, err
 				}
+				inputs.Consumed[lane+"."+slot] = digest
 			}
 			return inputs, nil
 		},
@@ -67,32 +52,27 @@ func comparison(owner, prefix string, lanes, engines []string) task.Task {
 			var report strings.Builder
 			scores := make(scorecard)
 			report.WriteString("host,fixture,operation,metric,engine,reference,n,trials,p50NS,p95NS,p99NS,maxNS,referenceP50NS,referenceP95NS,referenceP99NS,referenceMaxNS,pairedDeltaNS,lower95NS,upper95NS,thresholdNS,classification\n")
-			for i, lane := range lanes {
-				stats, err := env.Fetch(ctx, lane, "summary")
-				if err != nil {
-					return nil, err
-				}
-				samples, err := env.Fetch(ctx, lane, "samples")
-				if err != nil {
-					return nil, err
-				}
-				engine := engines[i]
-				if err := compare(&report, owner, engine, stats, samples, budgets, scores); err != nil {
-					return nil, fmt.Errorf("%s: %w", lane, err)
-				}
+			stats, err := env.Fetch(ctx, lane, "summary")
+			if err != nil {
+				return nil, err
+			}
+			samples, err := env.Fetch(ctx, lane, "samples")
+			if err != nil {
+				return nil, err
+			}
+			if err := compare(&report, owner, stats, samples, budgets, scores); err != nil {
+				return nil, fmt.Errorf("%s: %w", lane, err)
 			}
 			paths := map[string]string{"comparisons": filepath.Join(dir, "comparisons.csv")}
-			if engines[0] == "Retained" {
-				path := filepath.Join(dir, "scorecard.csv")
-				body, err := scores.csv(owner, limits)
-				if err != nil {
-					return nil, err
-				}
-				if err := os.WriteFile(path, body, 0644); err != nil {
-					return nil, err
-				}
-				paths["scorecard"] = path
+			path := filepath.Join(dir, "scorecard.csv")
+			body, err := scores.csv(owner, limits)
+			if err != nil {
+				return nil, err
 			}
+			if err := os.WriteFile(path, body, 0644); err != nil {
+				return nil, err
+			}
+			paths["scorecard"] = path
 			return paths, os.WriteFile(paths["comparisons"], []byte(report.String()), 0644)
 		},
 	}
@@ -173,7 +153,8 @@ func interval(candidate, reference []int64) (delta, low, high int64) {
 	return median(differences), estimates[124], estimates[4874]
 }
 
-func compare(out io.Writer, host, engine, summary, samples string, budgets map[key]float64, scores scorecard) error {
+func compare(out io.Writer, host, summary, samples string, budgets map[key]float64, scores scorecard) error {
+	const engine = "Retained"
 	data, err := os.ReadFile(summary)
 	if err != nil {
 		return err
@@ -184,7 +165,7 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 	}
 	stats := map[key]distribution{}
 	for _, r := range results {
-		if r.Metric == "native" || (engine != "Retained" && r.Metric == "solve") {
+		if r.Metric == "native" {
 			stats[key{r.Fixture, r.Operation, r.Metric, r.Engine}] = r
 		}
 	}
@@ -208,7 +189,7 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 		if err != nil {
 			return err
 		}
-		if row[7] == "true" || row[8] != "native" && (engine == "Retained" || row[8] != "solve") {
+		if row[7] == "true" || row[8] != "native" {
 			continue
 		}
 		k := key{row[1], row[6], row[8], row[4]}
@@ -239,10 +220,7 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 	}
 	seen := map[key]bool{}
 	for _, ref := range results {
-		if engine == "Retained" && ref.Metric != "native" {
-			continue
-		}
-		if ref.Engine == engine || ref.Metric != "native" && ref.Metric != "solve" {
+		if ref.Engine == engine || ref.Metric != "native" {
 			continue
 		}
 		reference := key{ref.Fixture, ref.Operation, ref.Metric, ref.Engine}
@@ -274,17 +252,15 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 		case high < -threshold:
 			classification = "faster"
 		}
-		if engine == "Retained" && ref.Engine != "Separate" {
-			if err := scores.add(r, ref.Engine, classification); err != nil {
-				return err
-			}
+		if err := scores.add(r, ref.Engine, classification); err != nil {
+			return err
 		}
 		fmt.Fprintf(out, "%s,%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s\n",
 			host, r.Fixture, r.Operation, r.Metric, engine, ref.Engine, r.Count, n, r.P50ns, r.P95ns, r.P99ns, r.MaxNS,
 			ref.P50ns, ref.P95ns, ref.P99ns, ref.MaxNS, delta, low, high, threshold, classification)
 	}
 	for k := range budgets {
-		if engine == "Retained" && k.metric != "native" {
+		if k.metric != "native" {
 			continue
 		}
 		if !seen[k] {

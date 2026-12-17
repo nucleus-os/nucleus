@@ -1,4 +1,4 @@
-// Saturate intermediate coordinates before they reach host state.
+// Saturate intermediate coordinates before they reach view state.
 func coordinate(_ value: Double) -> Double {
     if value.isNaN { return 0 }
     return max(-Double.greatestFiniteMagnitude, min(Double.greatestFiniteMagnitude, value))
@@ -165,7 +165,7 @@ extension LayoutAlignment {
 }
 
 // Only positions, proposals and stable child indices survive the pass.
-// Styles and scratch arrays never retain host storage.
+// Styles and scratch arrays never retain views.
 struct ChildPlan: Sendable {
     let index: Int
     var key: LayoutProposal

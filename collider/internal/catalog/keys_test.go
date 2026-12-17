@@ -91,7 +91,6 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		var names []string
 		for _, candidate := range tasks {
 			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
-				strings.HasPrefix(candidate.Name, "benchmark.aufbau") || strings.HasPrefix(candidate.Name, "layout.report.") ||
 				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") {
 				names = append(names, candidate.Name)
@@ -138,25 +137,6 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		report := "layout.retained." + owner
 		if got := selected(Local(framework.Release, []string{report})); !slices.Equal(got, append(slices.Clone(want), report)) {
 			t.Errorf("%s must reuse the live view lane alone, selected %v", report, got)
-		}
-		for _, lane := range []string{"benchmark.aufbau-core.", "benchmark.aufbau."} {
-			name := lane + owner
-			tasks := Local(framework.Release, []string{name})
-			closure := selected(tasks)
-			if !slices.Equal(closure, append(slices.Clone(want[:len(want)-1]), name)) {
-				t.Errorf("%s selected %v", name, closure)
-			}
-			for _, candidate := range tasks {
-				if candidate.Name != name {
-					continue
-				}
-				for _, input := range candidate.Needs {
-					if strings.Contains(input, "NucleusUI") || strings.Contains(input, "LayoutBenchmarks") ||
-						lane == "benchmark.aufbau-core." && strings.HasPrefix(input, "framework.Aufbau.") {
-						t.Errorf("%s acquired %s", name, input)
-					}
-				}
-			}
 		}
 	}
 }

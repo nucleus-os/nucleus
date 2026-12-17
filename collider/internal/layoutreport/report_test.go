@@ -60,7 +60,7 @@ func TestRetainedRankingNeedsOnlyViewAndReferenceSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	scores := make(scorecard)
-	if err := compare(io.Discard, "host", "Retained", summary, raw, nil, scores); err != nil {
+	if err := compare(io.Discard, "host", summary, raw, nil, scores); err != nil {
 		t.Fatal(err)
 	}
 	row := scores[operation{"tree", "leaf"}]

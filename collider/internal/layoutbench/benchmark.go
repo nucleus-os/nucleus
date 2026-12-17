@@ -49,43 +49,19 @@ func Tasks(build framework.Build) []task.Task {
 	if build.Role == role.Linux {
 		products = append(products, browserTask())
 	}
-	driver := func(name, module string) runner {
-		return runner{name, build.ProductTask(module), "bin/" + module, nil}
+	runners = append(runners, runner{"Retained", build.ProductTask(swift), "bin/" + swift, nil})
+	needs = append(needs, shaping.Name, build.ProductTask(swift))
+	for _, unit := range build.RuntimeLibraries([]string{swift}) {
+		needs = append(needs, build.LinkTask(unit))
 	}
-	core := driver("AufbauCore", "AufbauCoreBenchmarks")
-	owned := driver("Aufbau", "AufbauTreeBenchmarks")
-	direct := driver("Retained", swift)
-	separate := driver("Separate", "SeparateTreeBenchmarks")
-	return append(products,
-		lane(build, "layout.verify", nil, nil, shaping, bindings, core, owned),
-		lane(build, "layout.views", nil, nil, shaping, bindings, direct, separate),
-		lane(build, "benchmark.layout", runners, needs, shaping, bindings, direct, separate),
-		lane(build, "benchmark.aufbau-core", runners, needs, shaping, bindings, core),
-		lane(build, "benchmark.aufbau", runners, needs, shaping, bindings, owned))
+	return append(products, lane(build, runners, needs, shaping, bindings))
 }
 
-func lane(build framework.Build, prefix string, references []runner, dependencies []string, shaping, bindings task.Task, drivers ...runner) task.Task {
-	name := prefix + "." + build.Role
-	verify := len(references) == 0
-	runners := slices.Concat(references, drivers)
-	needs := append(slices.Clone(dependencies), shaping.Name)
-	for _, driver := range drivers {
-		needs = append(needs, driver.producer)
-		for _, unit := range build.RuntimeLibraries([]string{filepath.Base(driver.path)}) {
-			link := build.LinkTask(unit)
-			if !slices.Contains(needs, link) {
-				needs = append(needs, link)
-			}
-		}
-	}
+func lane(build framework.Build, runners []runner, needs []string, shaping, bindings task.Task) task.Task {
+	name := "benchmark.layout." + build.Role
 	linux := build.Role == role.Linux
 	tools := build.RequiredTools()
-	prerequisites := slices.Clone(needs)
-	outputs := []string{"record"}
-	if !verify {
-		prerequisites = append(prerequisites, bindings.Name)
-		outputs = []string{"summary", "samples", "memory"}
-	}
+	prerequisites := append(slices.Clone(needs), bindings.Name)
 	if linux {
 		prerequisites = append(prerequisites, browserName)
 		for _, tool := range []string{"clang-21", "libc6-dev"} {
@@ -95,21 +71,19 @@ func lane(build framework.Build, prefix string, references []runner, dependencie
 		}
 	}
 	return task.Task{
-		Name: name, Role: build.Role, Configuration: "release", Group: "benchmark", Measures: !verify,
+		Name: name, Role: build.Role, Configuration: "release", Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: prerequisites, Tools: tools,
-		Outputs: outputs,
+		Outputs: []string{"summary", "samples", "memory"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			inputs := identity.Inputs{Consumed: map[string]string{}}
-			if !verify {
-				sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
-				if err != nil {
-					return inputs, err
-				}
-				inputs.Sources = sources
-				inputs.Arguments = []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}
-				if err := framework.Consume(env, inputs.Consumed, "tree", bindings.Name); err != nil {
-					return inputs, err
-				}
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
+			if err != nil {
+				return inputs, err
+			}
+			inputs.Sources = sources
+			inputs.Arguments = []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}
+			if err := framework.Consume(env, inputs.Consumed, "tree", bindings.Name); err != nil {
+				return inputs, err
 			}
 			if linux {
 				if err := framework.Consume(env, inputs.Consumed, "geometry", browserName); err != nil {
@@ -119,12 +93,9 @@ func lane(build framework.Build, prefix string, references []runner, dependencie
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			run, err := executor(ctx, env, dir, name, build, needs, shaping.Name, !verify)
+			run, err := executor(ctx, env, dir, name, build, needs, shaping.Name, true)
 			if err != nil {
 				return nil, err
-			}
-			if verify {
-				return verifyStorage(dir, runners, run)
 			}
 			return measure(dir, build.Role, runners, workloads(), []string{"verify", "memory", "measure"}, run)
 		},
@@ -272,7 +243,7 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 			parts[k] = ns
 		}
 		build, mutation, layout, apply := parts[0], parts[1], parts[2], parts[3]
-		swiftView := engine == "Retained" || engine == "Separate"
+		swiftView := engine == "Retained"
 		if (e.label != "mount" && build != 0) || (e.label == "remove" && (mutation != 0 || apply != 0)) || (swiftView && apply != 0) {
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
 		}

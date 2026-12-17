@@ -1,8 +1,11 @@
 import Foundation
 import Layers
-import AufbauBenchmarkSupport
 import NucleusGeometry
+#if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
 package import NucleusUI
+#else
+internal import NucleusUI
+#endif
 
 #if os(Linux)
 import Glibc
@@ -38,8 +41,7 @@ package enum ViewRun {
         for callback in stats.callbacks {
             switch callback {
             case .measure(let id, let p):
-                events += "measure \(ids[id]!) \(axis(p.width)) \(axis(p.height)) "
-                events += "\(p.direction) \(p.environmentRevision)\n"
+                events += "measure \(ids[id]!) \(p)\n"
             case .arrange(let id): events += "arrange \(ids[id]!)\n"
             case .layout(let id): events += "layout \(ids[id]!)\n"
             }
@@ -62,9 +64,6 @@ package enum ViewRun {
         value.map { String($0) } ?? "-"
     }
 
-    private static func axis(_ value: LayoutAxis) -> String {
-        "\(value.minimum) \(value.available) \(number(value.definite)) \(number(value.percentageBase))"
-    }
     #endif
 
     private static func symbol(_ name: String) -> UnsafeMutableRawPointer {
@@ -93,7 +92,7 @@ package enum ViewRun {
         }
 
         override var intrinsicContentSize: Size {
-            let size = trace.measure(index).size
+            let size = trace.measure(index)
             return Size(width: size.width, height: size.height)
         }
 
@@ -122,7 +121,7 @@ package enum ViewRun {
         return items
     }
 
-    package static func run<Storage: ViewStorage>(_ storage: Storage.Type) throws {
+    package static func run() throws {
         let args = CommandLine.arguments
         let verify = args[3] == "verify"
         let checkpoint = args[3] == "memory" ? memoryProbe() : nil
@@ -134,9 +133,8 @@ package enum ViewRun {
         var work = ""
         var events = ""
         #endif
-        try context.construct {
+        context.construct {
             var views: [View] = []
-            var tree: Storage?
             var previous: [LayoutResult?] = []
             var front = false
             weak var mountedRoot: View?
@@ -152,26 +150,19 @@ package enum ViewRun {
                 var ready = start
                 var mutated = start
                 if edit.action == 2 {
-                    tree = nil
                     views = []
                     trace.sizes = []
                 } else {
                     if edit.action == 1 {
                         trace.sizes = trace.specs.map(\.size)
-                        tree = Storage()
                         views.reserveCapacity(trace.specs.count)
                         for index in trace.specs.indices {
                             let spec = trace.specs[index]
                             let item = Item(trace, index, verify)
                             views.append(item)
                             if index > 0 {
-                                if Storage.direct {
-                                    views[spec.parent].addArrangedSubview(item)
-                                } else {
-                                    views[spec.parent].addSubview(item)
-                                }
+                                views[spec.parent].addArrangedSubview(item)
                             }
-                            try tree!.insert(item, parent: spec.parent, measured: spec.measured)
                         }
                         ready = DispatchTime.now().uptimeNanoseconds
                     }
@@ -182,15 +173,10 @@ package enum ViewRun {
                         case 3: root.insertSubview(last, at: 0)
                         case 4: last.removeFromSuperview()
                         case 5:
-                            if Storage.direct {
-                                root.addArrangedSubview(last)
-                            } else {
-                                root.addSubview(last)
-                            }
+                            root.addArrangedSubview(last)
                         case 6: root.addSubview(last)
                         default: preconditionFailure()
                         }
-                        try tree!.move(edit.action)
                     }
                     for (index, size) in edit.changes {
                         trace.sizes[index] = size
@@ -200,12 +186,11 @@ package enum ViewRun {
                         } else {
                             views[index].layoutStyle = trace.style(index)
                         }
-                        try tree!.update(index, views[index], measured: measured)
                     }
                     root.frame = Rect(
                         x: 0, y: 0, width: edit.viewport, height: trace.sizes[0].height)
                     mutated = DispatchTime.now().uptimeNanoseconds
-                    try tree!.arrange(views)
+                    root.layoutIfNeeded()
                 }
                 let done = DispatchTime.now().uptimeNanoseconds
                 samples.append((ready - start, mutated - ready, done - mutated))
@@ -237,10 +222,8 @@ package enum ViewRun {
                         let f = item.frame
                         let result = expected[index].layoutResult!
                         precondition(f == expected[index].frame, "Stale frame at view \(index)")
-                        if Storage.direct {
-                            precondition(
-                                item.layoutResult == result, "Stale result at view \(index)")
-                        }
+                        precondition(
+                            item.layoutResult == result, "Stale result at view \(index)")
                         let differs = previous[index] != result
                         if differs { changed.append(String(index)) }
                         precondition(item.delivered == (index != 0 && differs))
@@ -264,7 +247,7 @@ package enum ViewRun {
         try events.write(toFile: args[2] + ".events", atomically: false, encoding: .utf8)
         if args.count > 4 {
             var types = "type,size,stride,alignment\n"
-            for (type, size, stride, alignment) in LayoutDiagnostics.typeSizes {
+            for (type, size, stride, alignment) in ViewLayoutDiagnostics.typeSizes {
                 types += "\(type),\(size),\(stride),\(alignment)\n"
             }
             try types.write(toFile: args[4], atomically: false, encoding: .utf8)
@@ -275,14 +258,4 @@ package enum ViewRun {
         }
         try output.write(toFile: args[2], atomically: false, encoding: .utf8)
     }
-}
-
-@MainActor
-package protocol ViewStorage {
-    static var direct: Bool { get }
-    init()
-    mutating func insert(_ view: View, parent: Int, measured: Bool) throws
-    mutating func move(_ action: Int) throws
-    mutating func update(_ index: Int, _ view: View, measured: Bool) throws
-    mutating func arrange(_ views: [View]) throws
 }

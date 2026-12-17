@@ -45,16 +45,16 @@ public struct LayoutInsets: Equatable, Sendable {
 }
 
 /// The size and optional text baselines of one box.
-public struct LayoutMetrics: Equatable, Sendable {
+struct LayoutMetrics: Equatable, Sendable {
     /// Extent of the box.
-    public let size: LayoutSize
+    let size: LayoutSize
     /// Distance from the top edge to the first baseline.
-    public let firstBaseline: Double?
+    let firstBaseline: Double?
     /// Distance from the top edge to the last baseline.
-    public let lastBaseline: Double?
+    let lastBaseline: Double?
 
     /// Discards nonfinite baselines and bounds the remaining offsets by the height.
-    public init(
+    init(
         size: LayoutSize = .init(), firstBaseline: Double? = nil, lastBaseline: Double? = nil
     ) {
         self.size = size
@@ -101,7 +101,7 @@ public struct LayoutResult: Equatable, Sendable {
 }
 
 /// Space offered on one axis, including explicit intrinsic sizing queries.
-public enum LayoutSpace: Equatable, Sendable {
+enum LayoutSpace: Equatable, Sendable {
     /// No upper bound.
     case unbounded
     /// An upper bound in logical units.
@@ -113,19 +113,19 @@ public enum LayoutSpace: Equatable, Sendable {
 }
 
 /// Independent constraints and percentage reference for a single axis.
-public struct LayoutAxis: Equatable, Sendable {
+struct LayoutAxis: Equatable, Sendable {
     /// Lower bound in logical units.
-    public let minimum: Double
+    let minimum: Double
     /// The available space or intrinsic query.
-    public let available: LayoutSpace
+    let available: LayoutSpace
     /// A required size, if known, clamped to the offered range.
-    public let definite: Double?
+    let definite: Double?
     /// The reference length for a percentage, or nil while indefinite.
-    public let percentageBase: Double?
+    let percentageBase: Double?
 
     /// Normalizes a range. Positive infinity means unbounded space. Invalid
     /// maxima collapse to the minimum. Equal bounds imply a definite size.
-    public init(
+    init(
         minimum: Double = 0, available: LayoutSpace = .unbounded,
         definite: Double? = nil, percentageBase: Double? = nil
     ) {
@@ -149,7 +149,7 @@ public struct LayoutAxis: Equatable, Sendable {
     }
 
     /// Resolves a content contribution against this axis.
-    public func constrain(_ length: Double) -> Double {
+    func constrain(_ length: Double) -> Double {
         if let definite { return definite }
         let value = max(minimum, extent(length))
         if case .limited(let upper) = available { return min(upper, value) }
@@ -166,18 +166,18 @@ public enum LayoutDirection: Sendable {
 }
 
 /// All external sizing and placement inputs for a box.
-public struct LayoutProposal: Equatable, Sendable {
+struct LayoutProposal: Equatable, Sendable {
     /// Horizontal constraints.
-    public var width: LayoutAxis
+    var width: LayoutAxis
     /// Vertical constraints.
-    public var height: LayoutAxis
+    var height: LayoutAxis
     /// Inline direction shared by the subtree.
-    public var direction: LayoutDirection
+    var direction: LayoutDirection
     /// Change this value when global measurement inputs such as fonts change.
-    public var environmentRevision: UInt64
+    var environmentRevision: UInt64
 
     /// Offers unbounded space by default.
-    public init(
+    init(
         width: LayoutAxis = .init(), height: LayoutAxis = .init(),
         direction: LayoutDirection = .leftToRight, environmentRevision: UInt64 = 0
     ) {

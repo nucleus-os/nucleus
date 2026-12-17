@@ -359,8 +359,9 @@ consumer before verifying published packages.
    with Taffy, Starlight and Yoga. Phase 4 migrated NucleusUI and the
    shell to styled views. Complete the [Aufbau redesign](frameworks/ui/aufbau-redesign-plan.md)
    within Phase 4. The [Linux baseline](frameworks/ui/native-layout-qualification.md#linux-baseline-before-integration)
-   preserves the controls. Retire the standalone products in redesign
-   Phase 2. Qualify the internal NucleusUI engine on the
+   preserves the controls. Redesign Phase 2 moved the solver into NucleusUI
+   and retired the standalone products. Phase 3 moves storage to layout roots.
+   Qualify the internal NucleusUI engine on the
    [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

@@ -1,6 +1,6 @@
 ---
 name: nucleus-sdk
-description: Build apps and games on the Nucleus SDK, including NucleusUI windows and views, standalone Aufbau layout and GPU frames. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU, NucleusFoundation, Aufbau or AufbauCore, or hits build errors from them.
+description: Build apps and games on the Nucleus SDK, including NucleusUI windows, views, automatic layout and GPU frames. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU or NucleusFoundation, or hits build errors from them.
 ---
 
 # Nucleus SDK
@@ -16,25 +16,6 @@ handles in callbacks and stored properties.
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
   `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning
   context's `TextSystem` when laying out text.
-- Select `Aufbau` for a standalone flex or grid tree. With just
-  `import Aufbau`, create nodes with `LayoutTree.create(style:measure:)`,
-  insert children in order and call `try tree.layout(root)`. Read each
-  changed node with `try tree.result(of:)`. Frames are parent-local.
-  Call `try tree.invalidateMeasurement(of:)` when callback inputs change.
-  Set `LayoutStyle.flow`, `wrap`, `grow`, `shrink` and `basis` for flex.
-  Set `style.grid = LayoutGrid(columns: [.maxContent, .fraction(1)])`
-  for grid. Place children with zero-based `gridColumn` and `gridRow`.
-  Percentages use fractions. The nearest positioned ancestor or root
-  supplies an absolute box's reference edges. Hidden nodes reserve space,
-  excluded subtrees have zero frames, and the host clips or scrolls.
-- Select `AufbauCore` alone to borrow an existing hierarchy. Conform to
-  `LayoutHost` and store one `LayoutState` per live node. Implement
-  `withLayoutState(of:_:)` by calling the closure once on that state,
-  for example `return body(&states[node])` with integer indices.
-  Call `LayoutSolver.invalidate` on edits, including both parents of a
-  move. Measure synchronously under
-  the resolved content proposal. Only `layout` publishes results. Both
-  layout products use plain Swift.
 - `NucleusGPU` re-exports `GPUMath`, `GPUCore`, `GPUProfile` and the platform backend,
   `GPUMetal` on macOS or `GPUVulkan` on Linux.
 - `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`
@@ -156,15 +137,16 @@ final class RootView: View {
 - Views are main-actor classes. For manual placement use `addSubview` or
   `setBody` and override `layout()` to assign frames. Colours come from
   `effectivePalette`, which follows the system appearance.
-- For automatic layout, `import Nucleus` provides the shared AufbauCore
-  types. Create `let row = View(flow: .row, gap: 8, alignment: .center)`
+- For automatic layout, use `import Nucleus`. Create `let row = View(flow: .row, gap: 8, alignment: .center)`
   and call `row.setArrangedBody { title; View().grow(1); button }`.
   Use `View(flow: .column)` for vertical stacks and `View(grid:)` with
   `LayoutGrid` for tracks. Set `layoutStyle` on each member for grow,
   shrink, basis, size limits and positioning. Views default to shrink 1.
   Call `invalidateIntrinsicContentSize()` when custom leaf metrics change.
   Read fractional frames and `layoutResult` after `layoutIfNeeded()`.
-  Only select the separate `Aufbau` product when you also need an owned tree.
+  Grid positions are zero-based. Percentages use fractions. Hidden views
+  reserve space and excluded views have zero frames. The nearest positioned
+  ancestor or root supplies an absolute box's reference edges.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events

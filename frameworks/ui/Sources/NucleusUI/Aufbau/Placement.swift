@@ -107,13 +107,13 @@ extension LayoutSolver {
     /// Publishes parent-local results and returns each changed identity once.
     /// First placement reports the entire tree. A clean pass skips all children.
     @discardableResult
-    public static func layout<Host: LayoutHost>(
-        _ root: Host.Node, proposal: LayoutProposal = .init(), in host: inout Host
-    ) -> [Host.Node] {
-        let style = host.style(of: root)
+    static func layout(
+        _ root: View, proposal: LayoutProposal = .init()
+    ) -> [View] {
+        let style = root.effectiveLayoutStyle
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
-        var changed: [Host.Node] = []
-        switch host.withLayoutState(of: root, { $0.start(rootKey) }) {
+        var changed: [View] = []
+        switch root.withLayoutState({ $0.start(rootKey) }) {
         case .clean: return []
         case .moved: return [root]
         case .solve: break
@@ -122,60 +122,58 @@ extension LayoutSolver {
         // entire solve. A second proposal, grid track, membership edit or
         // intervening measure forces the normal dependency walk.
         case .follow(var edge):
-            var parents: [Host.Node] = []
+            var parents: [View] = []
             var node = root
             while true {
-                let child = host.child(at: edge.index, of: node)
+                let child = node.layoutChild(at: edge.index)
                 guard
-                    let next = host.withLayoutState(
-                        of: child,
-                        {
-                            $0.placement?.proposal == edge.proposal ? $0.dependency : nil
-                        })
+                    let next = child.withLayoutState({
+                        $0.placement?.proposal == edge.proposal ? $0.dependency : nil
+                    })
                 else { break }
                 parents.append(node)
                 node = child
                 edge = next
             }
             // Keep the child plan uniquely owned for in-place fixed-line edits.
-            let prior = host.withLayoutState(of: node) {
+            let prior = node.withLayoutState {
                 PriorLayout(
                     key: $0.placement, result: $0.result,
                     metrics: $0.sizing?.metrics, reuse: $0.sizing?.reuse)
             }
             if let key = prior.key, let previous = prior.result {
                 let index = edge.index
-                let parentStyle = parents.isEmpty ? style : host.style(of: node)
+                let parentStyle = parents.isEmpty ? style : node.effectiveLayoutStyle
                 let measured: Sizing
                 let start: Int
                 var end: Int?
                 if prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
                     let line = refitLine(
-                        node, index, key.proposal, previous, parentStyle, in: &host)
+                        node, index, key.proposal, previous, parentStyle)
                 {
                     measured = line.sizing
                     end = line.end
                     start = index
                 } else if case .wrapping(let metrics) = prior.reuse,
-                    let sizing = host.withLayoutState(of: node, { $0.sizing }),
-                    let reflow = rewrap(node, index, sizing, metrics, parentStyle, in: &host)
+                    let sizing = node.withLayoutState({ $0.sizing }),
+                    let reflow = rewrap(node, index, sizing, metrics, parentStyle)
                 {
                     measured = reflow
-                    host.withLayoutState(of: node) { $0.store(reflow) }
+                    node.withLayoutState { $0.store(reflow) }
                     start = 0
                 } else {
-                    measured = size(node, style: parentStyle, key: key.proposal, in: &host)
+                    measured = size(node, style: parentStyle, key: key.proposal)
                     start = 0
                 }
                 if parents.isEmpty || measured.metrics == prior.metrics {
                     place(
                         node, key, measured, parentStyle,
                         x: previous.frame.x, y: previous.frame.y, startingAt: start,
-                        endingBefore: end, in: &host, changed: &changed)
+                        endingBefore: end, changed: &changed)
                     if parents.isEmpty { return changed }
-                    let stable = host.withLayoutState(of: node) { $0.result == previous }
+                    let stable = node.withLayoutState { $0.result == previous }
                     for parent in parents {
-                        host.withLayoutState(of: parent) {
+                        parent.withLayoutState {
                             $0.restoreSizing(reusePlacement: stable)
                         }
                     }
@@ -186,21 +184,21 @@ extension LayoutSolver {
         let sizing =
             style.visibility == .excluded
             ? Sizing(key: .init(), metrics: .init())
-            : size(root, style: style, key: rootKey.proposal, in: &host)
-        place(root, rootKey, sizing, style, x: 0, y: 0, in: &host, changed: &changed)
+            : size(root, style: style, key: rootKey.proposal)
+        place(root, rootKey, sizing, style, x: 0, y: 0, changed: &changed)
         return changed
     }
 
-    private static func rewrap<Host: LayoutHost>(
-        _ node: Host.Node, _ index: Int, _ prior: Sizing, _ metrics: [LayoutMetrics],
-        _ style: LayoutStyle, in host: inout Host
+    private static func rewrap(
+        _ node: View, _ index: Int, _ prior: Sizing, _ metrics: [LayoutMetrics],
+        _ style: LayoutStyle
     ) -> Sizing? {
-        let child = host.child(at: index, of: node)
-        let item = host.style(of: child)
+        let child = node.layoutChild(at: index)
+        let item = child.effectiveLayoutStyle
         guard style.isIndependentItem(item) else { return nil }
         let proposal = item.resolve(style.flexOffer(for: item, in: prior.key.inset(style.insets)))
         var updated = metrics
-        updated[index] = size(child, style: item, key: proposal, in: &host).metrics
+        updated[index] = size(child, style: item, key: proposal).metrics
         var plans = prior.children
         plans[index].key = proposal
         plans[index].visibility = item.visibility
@@ -211,35 +209,34 @@ extension LayoutSolver {
     // A single edit to a definite, start-aligned line leaves its prefix
     // unchanged. Zero previous overflow means none of the skipped children
     // contributed to it. Include the suffix only if its positions change.
-    private static func refitLine<Host: LayoutHost>(
-        _ node: Host.Node, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
-        _ style: LayoutStyle, in host: inout Host
+    private static func refitLine(
+        _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
+        _ style: LayoutStyle
     ) -> LineRefit? {
-        let child = host.child(at: index, of: node)
-        let item = host.style(of: child)
-        guard style.isFixedItem(item), let old = host.withLayoutState(of: child, { $0.result })
+        let child = node.layoutChild(at: index)
+        let item = child.effectiveLayoutStyle
+        guard style.isFixedItem(item), let old = child.withLayoutState({ $0.result })
         else { return nil }
         let proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
-        let metrics = size(child, style: item, key: proposal, in: &host).metrics
+        let metrics = size(child, style: item, key: proposal).metrics
         guard old.firstBaseline == metrics.firstBaseline, old.lastBaseline == metrics.lastBaseline
         else { return nil }
         // Moving a later row can move the parent's last baseline.
         if style.flow == .column, old.frame.size.height != metrics.size.height,
             previous.firstBaseline != nil || previous.lastBaseline != nil,
-            index + 1 < host.childCount(of: node)
+            index + 1 < node.layoutChildCount
         {
             return nil
         }
-        return host.withLayoutState(of: node) {
+        return node.withLayoutState {
             $0.sizing?.updateFixedLine(index, child: item, proposal: proposal, parent: style)
         }
     }
 
-    private static func place<Host: LayoutHost>(
-        _ root: Host.Node, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutStyle,
+    private static func place(
+        _ root: View, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutStyle,
         x: Double, y: Double, startingAt start: Int = 0, endingBefore end: Int? = nil,
-        in host: inout Host,
-        changed: inout [Host.Node]
+        changed: inout [View]
     ) {
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
@@ -255,12 +252,11 @@ extension LayoutSolver {
         defer { LayoutDiagnostics.record { $0.placementBuffers(0) } }
         #endif
         let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
-        // Keep generic identities separate so mutating the cursor and
-        // overflow never copies a dynamically sized stack frame.
+        // Keep view references separate from the mutable placement cursors.
         var nodes = [root]
         var stack = [
             Placement(
-                key: rootKey, sizing: sizing, count: end ?? host.childCount(of: root),
+                key: rootKey, sizing: sizing, count: end ?? root.layoutChildCount,
                 x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
                 index: start, flowIndex: start)
         ]
@@ -268,7 +264,7 @@ extension LayoutSolver {
             #if LAYOUT_DIAGNOSTICS
             let bytes =
                 stack.capacity * MemoryLayout<Placement>.stride
-                + nodes.capacity * MemoryLayout<Host.Node>.stride
+                + nodes.capacity * MemoryLayout<View>.stride
             LayoutDiagnostics.record { $0.placementBuffers(bytes) }
             #endif
             let top = stack.count - 1
@@ -280,7 +276,7 @@ extension LayoutSolver {
                 // The parent cursor advanced when this child was pushed.
                 // The root of a partial placement keeps its old ordinal.
                 let ordinal = top > 0 ? stack[top - 1].index - 1 : nil
-                let updated = host.withLayoutState(of: node) {
+                let updated = node.withLayoutState {
                     let changed = $0.publish(result, key: parent.key, ordinal: ordinal)
                     $0.publishedLine = false
                     if parent.sizing.reuse.independentAxis != nil,
@@ -297,7 +293,7 @@ extension LayoutSolver {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.placementVisits += 1 }
             #endif
-            let child = host.child(at: index, of: nodes[top])
+            let child = nodes[top].layoutChild(at: index)
             let flowIndex = stack[top].flowIndex
             let parentVisibility = stack[top].key.visibility
             stack[top].index += 1
@@ -309,7 +305,7 @@ extension LayoutSolver {
                 plan = stack[top].sizing.children[flowIndex]
                 stack[top].flowIndex += 1
             } else {
-                let childStyle = host.style(of: child)
+                let childStyle = child.effectiveLayoutStyle
                 style = childStyle
                 plan = ChildPlan(
                     index: index, key: zero.key, visibility: .excluded,
@@ -317,7 +313,7 @@ extension LayoutSolver {
                 if parentVisibility != .excluded, childStyle.visibility != .excluded {
                     let absolute = Absolute(
                         childStyle, block: stack[top].block, proposal: stack[top].key.proposal)
-                    let measured = size(child, style: childStyle, key: absolute.key, in: &host)
+                    let measured = size(child, style: childStyle, key: absolute.key)
                     (plan.x, plan.y) = absolute.position(measured.metrics.size)
                     plan.key = absolute.key
                     plan.visibility = childStyle.visibility
@@ -332,7 +328,7 @@ extension LayoutSolver {
                     x: coordinate(block.x - plan.x), y: coordinate(block.y - plan.y),
                     size: block.size)
             }
-            let placement = host.withLayoutState(of: child) {
+            let placement = child.withLayoutState {
                 $0.place(key, ordinal: index, x: plan.x, y: plan.y)
             }
             switch placement {
@@ -340,14 +336,14 @@ extension LayoutSolver {
                 if updated { changed.append(child) }
                 stack[top].include(result, propagation: plan.overflow)
             case .descend(let cached):
-                let childStyle = style ?? host.style(of: child)
+                let childStyle = style ?? child.effectiveLayoutStyle
                 let measured =
                     visibility == .excluded
-                    ? zero : cached ?? size(child, style: childStyle, key: plan.key, in: &host)
+                    ? zero : cached ?? size(child, style: childStyle, key: plan.key)
                 nodes.append(child)
                 stack.append(
                     Placement(
-                        key: key, sizing: measured, count: host.childCount(of: child),
+                        key: key, sizing: measured, count: child.layoutChildCount,
                         x: plan.x, y: plan.y, border: childStyle.border, insets: childStyle.insets,
                         propagation: plan.overflow))
             }
@@ -360,8 +356,6 @@ private struct PendingChild {
     let proposal: LayoutProposal
 }
 
-// A named result avoids initializing tuple metadata on the first edit
-// through the generic host callback.
 private struct PriorLayout {
     let key: PlacementKey?
     let result: LayoutResult?
@@ -403,8 +397,8 @@ extension LayoutState {
         if !reusePlacement { placement = nil }
     }
 
-    // Resolve a translated child or measured leaf in one host access.
-    // End the access before descending or invoking any host callback.
+    // Resolve a translated child or measured leaf in one state access.
+    // End the access before descending or invoking any view callback.
     fileprivate mutating func place(
         _ key: PlacementKey, ordinal: Int, x: Double, y: Double
     ) -> ChildPlacement {

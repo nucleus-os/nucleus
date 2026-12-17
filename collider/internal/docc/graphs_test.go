@@ -1,32 +1,36 @@
 package docc
 
 import (
-	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-func TestReexportedProductLinksToItsDefiningModule(t *testing.T) {
-	owners := map[string]string{}
-	core := []byte(`{"symbols":[{"identifier":{"precise":"style"}}],"relationships":[]}`)
-	if _, err := productGraph(core, "Core", owners); err != nil {
-		t.Fatal(err)
+func TestDocumentationFollowsPublicDependenciesThroughFacades(t *testing.T) {
+	sdk := pkg{
+		facades: []string{"App", "Base"},
+		paths:   map[string]string{},
+		dependencies: map[string][]string{
+			"App":  {"Base", "UI", "Private"},
+			"Base": {"Geometry"},
+		},
 	}
-	data, err := productGraph([]byte(`{
-		"symbols":[{"identifier":{"precise":"style"}},{"identifier":{"precise":"tree"}}],
-		"relationships":[{"source":"style","target":"value"},{"source":"tree","target":"style"}]
-	}`), "Tree", owners)
+	for module, source := range map[string]string{
+		"App":      "@_exported import Base\n@_exported import UI\nimport Private\n@_exported import OtherPlatform",
+		"Base":     "@_exported import Geometry",
+		"Geometry": "", "UI": "", "Private": "", "OtherPlatform": "",
+	} {
+		dir := t.TempDir()
+		sdk.paths[module] = dir
+		if err := os.WriteFile(filepath.Join(dir, "Main.swift"), []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules, err := sdk.documented()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var graph struct {
-		Symbols       []struct{ Identifier struct{ Precise string } }
-		Relationships []struct{ Source, Target string }
-	}
-	if err := json.Unmarshal(data, &graph); err != nil {
-		t.Fatal(err)
-	}
-	if len(graph.Symbols) != 1 || graph.Symbols[0].Identifier.Precise != "tree" ||
-		len(graph.Relationships) != 1 || graph.Relationships[0].Source != "tree" || graph.Relationships[0].Target != "style" {
-		t.Fatalf("the product must retain its own declaration and link to the original: %s", data)
+	if len(modules) != 2 || !modules["UI"] || !modules["Geometry"] {
+		t.Fatalf("expected the two defining modules, got %v", modules)
 	}
 }

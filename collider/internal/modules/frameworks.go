@@ -3,10 +3,6 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var frameworkModules = []Module{
-	{Name: "AufbauCore", Domain: "model", Kind: Library, Public: true, Path: "frameworks/layout/Sources/AufbauCore"},
-	{Name: "Aufbau", Domain: "model", Kind: Library, Public: true, Path: "frameworks/layout/Sources/Aufbau", Imports: Imports("AufbauCore")},
-	{Name: "AufbauCoreTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "frameworks/layout/Tests/AufbauCoreTests", Imports: Imports("AufbauCore")},
-	{Name: "AufbauTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "frameworks/layout/Tests/AufbauTests", Imports: Imports("Aufbau")},
 	{Name: "NucleusTextMetrics", Domain: "model", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextMetrics", Imports: Imports("NucleusGeometry")},
 	{Name: "SecureMemoryC", Domain: "mechanism", Kind: CLibrary, Path: "frameworks/typography/Sources/SecureMemoryC"},
 	{Name: "NucleusTextEditing", Domain: "editing", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextEditing", Imports: Imports("NucleusTextMetrics", "SecureMemoryC")},
@@ -23,7 +19,7 @@ var frameworkModules = []Module{
 	{Name: "NucleusRendering", Domain: "model", Kind: Library, Public: true, Path: "frameworks/rendering/Sources/NucleusRendering", Imports: Imports("NucleusGraphics")},
 	{Name: "NucleusWindowing", Domain: "model", Kind: Library, Public: true, Path: "frameworks/windowing/Sources/NucleusWindowing"},
 	{Name: "Layers", Domain: "model", Kind: Library, Path: "frameworks/composition/Sources/Layers", Imports: Imports("NucleusGeometry", "NucleusSynchronization", "NucleusAnimation", "NucleusComposition", "NucleusGraphics")},
-	{Name: "NucleusUI", Domain: "ui", Kind: Library, Public: true, Path: "frameworks/ui/Sources/NucleusUI", Imports: append(Imports("AufbauCore", "NucleusTypography", "TimeConversion", "NucleusGeometry", "NucleusInput", "Layers", "NucleusTextEditing", "NucleusAnimation", "NucleusComposition", "NucleusGraphics"), Only("Tracy", Linux, MacOS, Android))},
+	{Name: "NucleusUI", Domain: "ui", Kind: Library, Public: true, Path: "frameworks/ui/Sources/NucleusUI", Imports: append(Imports("NucleusTypography", "TimeConversion", "NucleusGeometry", "NucleusInput", "Layers", "NucleusTextEditing", "NucleusAnimation", "NucleusComposition", "NucleusGraphics"), Only("Tracy", Linux, MacOS, Android))},
 	{Name: "NucleusApp", Domain: "ui", Kind: Library, Public: true, Path: "frameworks/application/Sources/NucleusApp", Imports: Imports("NucleusUI", "Layers", "NucleusDiagnostics")},
 	{Name: "RenderModel", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/RenderModel", Imports: Imports("NucleusSynchronization", "NucleusComposition", "NucleusGraphics")},
 	{Name: "AppHostBundle", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/AppHostBundle", Imports: Imports("NucleusSynchronization", "Layers", "RenderModel", "NucleusComposition", "NucleusGraphics"), Upcoming: []string{"InternalImportsByDefault"}},

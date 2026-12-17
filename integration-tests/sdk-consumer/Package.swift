@@ -33,25 +33,9 @@ let package = Package(
         .executableTarget(
             name: "RetainedLayoutConsumer",
             dependencies: [
-                .product(name: "Nucleus", package: "nucleus-sdk"),
-                .product(name: "Aufbau", package: "nucleus-sdk"),
+                .product(name: "Nucleus", package: "nucleus-sdk")
             ],
             swiftSettings: [.interoperabilityMode(.Cxx)],
-            linkerSettings: runtime),
-        .executableTarget(
-            name: "LayoutHostConsumer",
-            dependencies: [.product(name: "AufbauCore", package: "nucleus-sdk")],
-            linkerSettings: runtime),
-        .executableTarget(
-            name: "LayoutTreeConsumer",
-            dependencies: [.product(name: "Aufbau", package: "nucleus-sdk")],
-            linkerSettings: runtime),
-        .executableTarget(
-            name: "LayoutCombinedConsumer",
-            dependencies: [
-                .product(name: "AufbauCore", package: "nucleus-sdk"),
-                .product(name: "Aufbau", package: "nucleus-sdk"),
-            ],
             linkerSettings: runtime),
         .executableTarget(
             name: "FoundationConsumer",

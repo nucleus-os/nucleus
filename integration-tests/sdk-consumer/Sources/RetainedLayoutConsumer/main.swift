@@ -1,40 +1,32 @@
-import Aufbau
 import Nucleus
 
 @MainActor
-func compareLayouts() throws {
+func checkLayout() {
     let scene = WindowScene(inMemoryWindows: [])
-    try scene.uiContext.construct {
-        let tree = LayoutTree()
+    scene.uiContext.construct {
         let root = View(flow: .row, gap: 4)
-        let style = LayoutStyle(width: .percent(0.5), height: .points(16))
         let cell = View()
-        cell.layoutStyle = style
-        root.addArrangedSubview(cell)
-        let parent = tree.create(style: root.layoutStyle)
-        let child = tree.create(style: cell.layoutStyle)
-        try tree.insert(child, into: parent)
+        cell.layoutStyle = LayoutStyle(width: .percent(0.5), height: .points(16))
+        let sibling = View()
+        sibling.layoutStyle = LayoutStyle(width: .points(8), height: .points(16))
+        root.replaceArrangedSubviews(with: [cell, sibling])
+        @MainActor func check(_ width: Double) {
+            precondition(
+                cell.layoutResult?.frame.size.width == width && cell.frame.size.width == width)
+            precondition(
+                sibling.layoutResult?.frame.x == width + 4 && sibling.frame.origin.x == width + 4)
+            precondition(!root.needsLayout)
+        }
         for width in [101.5, 203.25, 101.5] {
             root.arrange(in: Rect(x: 8, y: 4, width: width, height: 40))
-            try tree.layout(
-                parent,
-                proposal: LayoutProposal(
-                    width: LayoutAxis(definite: width), height: LayoutAxis(definite: 40)))
-            let expected = try tree.result(of: child)
-            precondition(cell.layoutResult == expected && cell.frame.size.width == width / 2)
+            check(width / 2)
         }
         cell.layoutStyle.width = .percent(0.25)
-        try tree.setStyle(cell.layoutStyle, for: child)
         root.layoutIfNeeded()
-        let proposal = LayoutProposal(
-            width: LayoutAxis(definite: 101.5), height: LayoutAxis(definite: 40))
-        let changes = try tree.layout(parent, proposal: proposal)
-        let updated = try tree.result(of: child)
-        precondition(changes.count == 1 && changes.first === child)
-        precondition(cell.layoutResult == updated && cell.frame.size.width == 101.5 / 4)
-        let clean = try tree.layout(parent, proposal: proposal)
-        precondition(clean.isEmpty && !root.needsLayout)
+        check(101.5 / 4)
+        root.layoutIfNeeded()
+        check(101.5 / 4)
     }
 }
 
-try compareLayouts()
+checkLayout()

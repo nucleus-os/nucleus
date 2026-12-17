@@ -1,5 +1,4 @@
 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
-import AufbauCore
 
 @MainActor
 package final class ViewLayoutDiagnostics {
@@ -18,7 +17,7 @@ package final class ViewLayoutDiagnostics {
     var hooks = Duration.zero
     var hookCalls = 0
     package enum Callback {
-        case measure(ObjectIdentifier, LayoutProposal)
+        case measure(ObjectIdentifier, String)
         case arrange(ObjectIdentifier)
         case layout(ObjectIdentifier)
     }
@@ -27,7 +26,18 @@ package final class ViewLayoutDiagnostics {
     func measure(_ view: View, _ proposal: LayoutProposal) {
         measurements += 1
         measured.insert(ObjectIdentifier(view))
-        callbacks.append(.measure(ObjectIdentifier(view), proposal))
+        func axis(_ value: LayoutAxis) -> String {
+            func number(_ value: Double?) -> String { value.map { String($0) } ?? "-" }
+            return
+                "\(value.minimum) \(value.available) \(number(value.definite)) \(number(value.percentageBase))"
+        }
+        let offer =
+            "\(axis(proposal.width)) \(axis(proposal.height)) \(proposal.direction) \(proposal.environmentRevision)"
+        callbacks.append(.measure(ObjectIdentifier(view), offer))
+    }
+
+    package static var typeSizes: [(String, Int, Int, Int)] {
+        LayoutDiagnostics.typeSizes
     }
 
     func layout(_ view: View) {

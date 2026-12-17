@@ -1,31 +1,5 @@
-/// Synchronous access to an ordered tree. Nodes stay valid and topology stays
-/// fixed throughout a solve. The host owns isolation and all persistent state.
-/// Solve from detached roots and report edits before the next query.
-public protocol LayoutHost {
-    /// Stable identity within the host.
-    associatedtype Node
-
-    /// Returns the current parent, or nil for a root.
-    func parent(of node: Node) -> Node?
-    /// Returns the number of immediate children.
-    func childCount(of node: Node) -> Int
-    /// Borrows one child identity in layout order.
-    func child(at index: Int, of node: Node) -> Node
-    /// Supplies this node's box and flow.
-    func style(of node: Node) -> LayoutStyle
-    /// Measures a leaf's content without publishing geometry. Honor the
-    /// content proposal and report baselines at the constrained size.
-    mutating func measure(_ node: Node, proposal: LayoutProposal) -> LayoutMetrics
-    /// Calls `body` exactly once with exclusive access to this node's
-    /// persistent state. The solver ends the access before calling any
-    /// other host operation. Store one independent state per live node.
-    mutating func withLayoutState<Result>(
-        of node: Node, _ body: (inout LayoutState) -> Result
-    ) -> Result
-}
-
 /// Changes that invalidate a node's contributions to its ancestors.
-public enum LayoutChange: Sendable {
+enum LayoutChange: Sendable {
     /// Box dimensions or placement rules changed.
     case style
     /// Measured content or its baselines changed.
@@ -35,16 +9,16 @@ public enum LayoutChange: Sendable {
 }
 
 // Allocate the extra entry only for nodes queried with different definite
-// axes. A copied host may safely share this immutable measurement.
+// axes.
 private final class AlternateSizing: Sendable {
     let value: Sizing
     init(_ value: Sizing) { self.value = value }
 }
 
-/// Host-owned cache and published geometry for a single identity.
-public struct LayoutState: Sendable {
+/// View-owned cache and published geometry for a single identity.
+struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
-    public internal(set) var result: LayoutResult?
+    var result: LayoutResult?
     var sizing: Sizing?
     var contribution: Sizing?
     private var alternate: AlternateSizing?
@@ -60,7 +34,7 @@ public struct LayoutState: Sendable {
 
     #if LAYOUT_DIAGNOSTICS
     // The box payload and its child buffers, excluding allocator headers.
-    package var alternateBytes: Int {
+    var alternateBytes: Int {
         guard let value = alternate?.value else { return 0 }
         var bytes =
             MemoryLayout<Sizing>.stride + value.children.capacity * MemoryLayout<ChildPlan>.stride
@@ -116,7 +90,7 @@ public struct LayoutState: Sendable {
     mutating func request(_ key: LayoutProposal) -> Request {
         if let cached = resolved(key) { return .hit(cached.metrics) }
         // The dimensions changed, but a clean leaf still has no children,
-        // grid or insets. Its host can measure the resolved proposal directly.
+        // grid or insets. The view can measure the resolved proposal directly.
         if !dirty, case .plainLeaf = sizing?.reuse { return .leaf }
         return .solve
     }
@@ -124,7 +98,7 @@ public struct LayoutState: Sendable {
     mutating func resolved(_ key: LayoutProposal) -> Sizing? {
         if let cached = lookup(key) { return cached }
         // The fixed line already contains the complete assignment. Update
-        // its outer size in this access without reading any more host data.
+        // its outer size in this access without reading any more view data.
         // A column's clamped baselines need the original contributions.
         if let axis = sizing?.reuse.independentAxis, canResize(to: key, along: axis),
             let prior = sizing,
@@ -191,10 +165,10 @@ public struct LayoutState: Sendable {
     }
 
     /// Creates state for a new node.
-    public init() {}
+    init() {}
 
     /// Drops reusable work while preserving the last result for comparison.
-    public mutating func evict() {
+    mutating func evict() {
         #if LAYOUT_DIAGNOSTICS
         countInvalidated(includePrimary: true)
         #endif

@@ -1,4 +1,4 @@
-package import AufbauCore
+package import NucleusUI
 import Foundation
 #if os(Linux)
 import Glibc
@@ -25,7 +25,6 @@ package struct Edit {
 }
 
 private typealias Shape = @convention(c) (Int64) -> Int64
-private typealias Checkpoint = @convention(c) (Int64) -> Void
 
 private func symbol(_ name: String) -> UnsafeMutableRawPointer {
     #if os(Linux)
@@ -72,15 +71,14 @@ package final class Trace {
         }
     }
 
-    package func measure(_ id: Int) -> LayoutMetrics {
-        guard specs[id].measured else { return LayoutMetrics() }
+    package func measure(_ id: Int) -> LayoutSize {
+        guard specs[id].measured else { return LayoutSize() }
         if diagnostic { measurements += 1 }
         let size = sizes[id]
         if let shape {
-            return LayoutMetrics(
-                size: LayoutSize(width: Double(shape(Int64(size.width))), height: size.height))
+            return LayoutSize(width: Double(shape(Int64(size.width))), height: size.height)
         }
-        return LayoutMetrics(size: size)
+        return size
     }
 
     package func style(_ id: Int) -> LayoutStyle {
@@ -114,85 +112,4 @@ package final class Trace {
         }
         return style
     }
-}
-
-package protocol Driver {
-    associatedtype Node
-    init(_ trace: Trace) throws
-    mutating func edit(_ edit: Edit) throws
-    mutating func layout(_ proposal: LayoutProposal) throws -> [Node]
-    func index(_ node: Node) -> Int
-    func result(_ id: Int) throws -> LayoutResult
-}
-
-package func run<D: Driver>(_ driver: D.Type) throws {
-    let args = CommandLine.arguments
-    let verify = args[3] == "verify"
-    // The signed step marker and count match layout_checkpoint in memory.c.
-    let checkpoint =
-        args[3] == "memory"
-        ? unsafe unsafeBitCast(symbol("layout_checkpoint"), to: Checkpoint.self) : nil
-    let trace = try Trace(args[1], diagnostic: checkpoint != nil)
-    var tree: D?
-    var delivered: [LayoutResult?] = []
-    var samples: [(UInt64, UInt64, UInt64, UInt64)] = []
-    samples.reserveCapacity(trace.edits.count)
-    var output = ""
-    var changes = ""
-    checkpoint?(-1)
-    for edit in trace.edits {
-        trace.measurements = 0
-        let start = DispatchTime.now().uptimeNanoseconds
-        var ready = start
-        var mutated = start
-        let solved: UInt64
-        var changed: [D.Node] = []
-        if edit.action == 2 {
-            tree = nil
-            trace.sizes = []
-            delivered = []
-            solved = DispatchTime.now().uptimeNanoseconds
-        } else {
-            if edit.action == 1 {
-                trace.sizes = trace.specs.map(\.size)
-                tree = try D(trace)
-                delivered = Array(repeating: nil, count: trace.specs.count)
-                ready = DispatchTime.now().uptimeNanoseconds
-            }
-            try tree!.edit(edit)
-            let offer = LayoutProposal(width: LayoutAxis(definite: edit.viewport))
-            mutated = DispatchTime.now().uptimeNanoseconds
-            changed = try tree!.layout(offer)
-            solved = DispatchTime.now().uptimeNanoseconds
-            for node in changed {
-                let id = tree!.index(node)
-                let result = try tree!.result(id)
-                if verify { precondition(delivered[id] != result) }
-                delivered[id] = result
-            }
-        }
-        let done = edit.action == 2 ? solved : DispatchTime.now().uptimeNanoseconds
-        samples.append((ready - start, mutated - ready, solved - mutated, done - solved))
-        checkpoint?(trace.measurements)
-        if verify {
-            let count = delivered.count - (edit.action == 4 ? 1 : 0)
-            output += "\(count)\n"
-            changes +=
-                changed.map { tree!.index($0) }.sorted().map(String.init).joined(separator: ",")
-                + "\n"
-            for id in 0..<count {
-                let value = try tree!.result(id)
-                precondition(value == delivered[id])
-                let frame = value.frame
-                output += "\(frame.x) \(frame.y) \(frame.size.width) \(frame.size.height)\n"
-            }
-        }
-    }
-    checkpoint?(-2)
-    if verify {
-        try changes.write(toFile: args[2] + ".changes", atomically: false, encoding: .utf8)
-    } else if checkpoint == nil {
-        output = samples.map { "\($0.0) \($0.1) \($0.2) \($0.3)\n" }.joined()
-    }
-    try output.write(toFile: args[2], atomically: false, encoding: .utf8)
 }

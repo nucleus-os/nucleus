@@ -1,4 +1,3 @@
-@_exported import AufbauCore
 import NucleusGeometry
 
 extension LayoutStyle {
@@ -30,65 +29,62 @@ extension LayoutConstraints {
     }
 }
 
-@MainActor
-private struct ViewLayoutHost: @MainActor LayoutHost {
-    func parent(of node: View) -> View? {
+extension View {
+    var layoutParent: View? {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.parentReads += 1
         #endif
-        return node.childSlot.participates ? node.parentView : nil
+        return childSlot.participates ? parentView : nil
     }
 
-    func childCount(of node: View) -> Int {
+    var layoutChildCount: Int {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.countReads += 1
         #endif
-        return node.layoutMemberCount
+        return layoutMemberCount
     }
 
-    func child(at index: Int, of node: View) -> View {
+    func layoutChild(at index: Int) -> View {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.childReads += 1
         #endif
-        if node.layoutMemberCount == node.childViews.count { return node.childViews[index] }
+        if layoutMemberCount == childViews.count { return childViews[index] }
         // Mixed containers index the native slots once per membership edit.
-        if node.mixedLayoutIndices == nil {
-            node.mixedLayoutIndices = node.childViews.indices.filter {
-                node.childViews[$0].childSlot.participates
+        if mixedLayoutIndices == nil {
+            mixedLayoutIndices = childViews.indices.filter {
+                childViews[$0].childSlot.participates
             }
         }
-        return node.childViews[node.mixedLayoutIndices![index]]
+        return childViews[mixedLayoutIndices![index]]
     }
 
-    func style(of node: View) -> LayoutStyle {
+    var effectiveLayoutStyle: LayoutStyle {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.styleReads += 1
         #endif
-        var style = node.storedLayoutStyle
-        if node.collapsesLayout { style.visibility = .excluded }
+        var style = storedLayoutStyle
+        if collapsesLayout { style.visibility = .excluded }
         return style
     }
 
-    func measure(_ node: View, proposal: LayoutProposal) -> LayoutMetrics {
+    func measureLeaf(proposal: LayoutProposal) -> LayoutMetrics {
         #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.measure(node, proposal)
+        ViewLayoutDiagnostics.current.measure(self, proposal)
         #endif
         let constraints = LayoutConstraints(proposal)
-        let size = constraints.constrain(node.measure(constraints))
-        let baseline = (node as? any LayoutBaselineProviding)?.layoutBaselines(for: size)
+        let size = constraints.constrain(measure(constraints))
+        let baseline = (self as? any LayoutBaselineProviding)?.layoutBaselines(for: size)
         return LayoutMetrics(
             size: LayoutSize(width: size.width, height: size.height),
             firstBaseline: baseline?.firstFromTop,
             lastBaseline: baseline.map { size.height - $0.lastFromBottom })
     }
 
-    func withLayoutState<Result>(
-        of node: View, _ body: (inout LayoutState) -> Result
-    ) -> Result {
+    func withLayoutState<Result>(_ body: (inout LayoutState) -> Result) -> Result {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.stateAccesses += 1
         #endif
-        return body(&node.layoutState)
+        return body(&layoutState)
     }
 }
 
@@ -178,8 +174,7 @@ extension View {
     }
 
     func invalidateLayout(_ change: LayoutChange) {
-        var host = ViewLayoutHost()
-        LayoutSolver.invalidate(self, change, in: &host)
+        LayoutSolver.invalidate(self, change)
         layoutRoot.setNeedsLayout()
     }
 
@@ -192,14 +187,13 @@ extension View {
         guard !measuringLayout else { return constraints.constrain(.zero) }
         measuringLayout = true
         let nested = uiContext.deferringLayoutChanges
-        var host = ViewLayoutHost()
         var proposal = constraints.proposal
         proposal.direction = layoutRoot.layoutDirection
         uiContext.deferringLayoutChanges = true
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         #endif
-        let metrics = LayoutSolver.measure(self, proposal: proposal, in: &host)
+        let metrics = LayoutSolver.measure(self, proposal: proposal)
         #if LAYOUT_PHASES
         ViewLayoutDiagnostics.current.solver += start.duration(to: .now)
         #endif
@@ -209,14 +203,13 @@ extension View {
     }
 
     func solveLayout() {
-        var host = ViewLayoutHost()
         var proposal = LayoutConstraints.tight(frame.size).proposal
         proposal.direction = layoutDirection
         uiContext.deferringLayoutChanges = true
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         #endif
-        let changed = LayoutSolver.layout(self, proposal: proposal, in: &host)
+        let changed = LayoutSolver.layout(self, proposal: proposal)
         #if LAYOUT_PHASES
         let solved = ContinuousClock.now
         #elseif LAYOUT_DIAGNOSTICS

@@ -553,7 +553,8 @@ each configuration before timing programs. Compare the plan with the
 resolved compile arguments, consumed slots and run records. Sum file
 sizes in the linked trees and binary module archives separately. Exclude
 separate debug symbols. The programs include `LayoutBenchmarks`,
-`LayoutWorkloads`, `AufbauCoreBenchmarks` and the library `NucleusApp`.
+`LayoutWorkloads` and the library `NucleusApp`. The historical matrix
+also included the retired `AufbauCoreBenchmarks` driver.
 Linux also includes `HeadlessBenchmarks` and `LinuxBenchmarks`. Exclude
 Wayland from this comparison so that all six columns have the same
 products. The two machines have different selections.
@@ -666,7 +667,8 @@ measurements. They do not establish GPU frame time or display latency.
 #### Incremental build check
 
 For each Linux configuration, build `LayoutBenchmarks` and a lane with
-`AppTests`, `AufbauCoreTests` and `AufbauTests`. Warm all six selections.
+`AppTests` and `UITests`. Warm all six selections. The original runs
+used separate solver suites before integration.
 In `LayoutSolver.layout`, change only the solve branch from `break` to
 `changed.reserveCapacity(4)`. Replan and rebuild. Restore that one line
 and repeat. Check the actual object digest for NucleusUI as well as its

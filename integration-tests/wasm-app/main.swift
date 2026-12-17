@@ -145,6 +145,19 @@ private final class Session {
         application = Fixture.current
         precondition(application != nil)
         scene = host.presentedScenes[0].scene
+        scene.uiContext.construct {
+            let row = View(flow: .row, gap: 0.5)
+            let cell = View()
+            cell.layoutStyle.width = .percent(0.5)
+            let tail = View()
+            row.replaceArrangedSubviews(with: [cell, tail])
+            row.arrange(in: Rect(x: 0, y: 0, width: 101.5, height: 16))
+            precondition(tail.frame.origin.x == 51.25)
+            cell.layoutStyle.width = .percent(0.25)
+            row.layoutIfNeeded()
+            precondition(tail.layoutResult?.frame.x == 25.875)
+            precondition(tail.frame.origin.x == 25.875)
+        }
         let window = scene.windows[0]
         field = window.contentView!.arrangedSubviews[0].arrangedSubviews[0] as! TextField
         window.setFrame(Rect(x: 0, y: 0, width: 180, height: 32))

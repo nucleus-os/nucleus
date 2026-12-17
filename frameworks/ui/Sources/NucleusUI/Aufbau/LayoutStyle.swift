@@ -8,7 +8,7 @@ public enum LayoutVisibility: Sendable {
     case excluded
 }
 
-/// Overflow propagation. The host owns clipping and scrolling.
+/// Overflow propagation. Views own clipping and scrolling.
 public enum LayoutOverflow: Sendable {
     /// Include descendant overflow in the parent's extent.
     case visible

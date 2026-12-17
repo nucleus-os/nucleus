@@ -72,11 +72,11 @@ that applications, engine users, and third-party developers build against.
     declarations.
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
-  - [AufbauCore](../../frameworks/layout/Sources/AufbauCore/LayoutHost.swift)
-    solves over host identities, ordered children and host-owned state.
-    Borrow one node's state synchronously through `withLayoutState(of:_:)`.
-    End exclusive access before querying the host, measuring a leaf or
-    descending to another node. Keep sizing queries separate from
+  - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+    is internal to NucleusUI. The main-actor solver walks participating
+    views using explicit stacks. Each view owns its style, state and
+    geometry. Index mixed child slots once per membership edit.
+    End exclusive state access before measuring or descending. Keep sizing queries separate from
     published placement. Match the entire proposal on every sizing hit.
     Keep an unbounded contribution and a bounded result. When a new
     bounded proposal changes which axes are definite, preserve one
@@ -85,7 +85,7 @@ that applications, engine users, and third-party developers build against.
     Report style, measurement and child changes
     before a solve, including both parent paths of a move. A changed
     result includes visibility, the local frame, insets, overflow and baselines.
-    [Flex](../../frameworks/layout/Sources/AufbauCore/Flex.swift) resolves
+    [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) resolves
     each line before cross-axis alignment. When a single line has a
     definite cross size, measure automatic stretched children with that
     size from the first proposal. Deduct margins and apply item limits.
@@ -95,7 +95,7 @@ that applications, engine users, and third-party developers build against.
     redistribution, keep resolved limits and weights in line-local
     storage. Accumulate remaining space in source order and freeze only
     violations in the direction of the net correction.
-    [Grid](../../frameworks/layout/Sources/AufbauCore/Grid.swift)
+    [Grid](../../frameworks/ui/Sources/NucleusUI/Aufbau/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
     tracks. Skip a contribution only if no spanned track can grow from
     it. A stretched item in a resolved row can wait for final assignment.
@@ -106,11 +106,11 @@ that applications, engine users, and third-party developers build against.
     A percentage requires a definite base. Treat unresolved sizes
     as automatic and unresolved tracks as content-sized during intrinsic
     measurement. Never iterate a child contribution against its own result.
-    [Placement](../../frameworks/layout/Sources/AufbauCore/Placement.swift)
+    [Placement](../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
     positions absolute children outside flow against the nearest positioned
     ancestor's padding box or the root's. Static ancestors translate that
     box into local coordinates. Hidden children reserve space and excluded
-    subtrees receive zero frames. Hosts own clipping and scroll offsets.
+    subtrees receive zero frames. Views own clipping and scroll offsets.
     Reuse a prefix of a fixed flex line only when a single edited item
     cannot move earlier items or change the parent's size or baselines.
     Include the whole line if prior overflow was nonzero. With zero prior
@@ -122,17 +122,10 @@ that applications, engine users, and third-party developers build against.
     requires a fresh sizing pass. Publish a measured leaf directly only
     when it has no insets or descendants. An empty flow can still contain
     absolute children.
-    [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
-    owns an editable hierarchy and uses this same public contract.
-    It validates each handle against its current occupant before passing
-    slot indices to the solver. Reusing a slot never revives an old handle.
-    Both model frameworks are independent of the UI and native bindings.
-    [NucleusUI](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-    re-exports only the core layout module. Each view supplies its own
-    identity, style, state and geometry. Containers borrow the ordered
-    child array directly, indexing mixed slots once per membership edit.
-    The owned tree enters an application only through a separate selection
-    of `Aufbau`.
+    [View layout](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+    exposes styles, tracks, constraints and results through NucleusUI.
+    Keep proposals, traversal, plans and caches internal. The scheduler
+    defers reentrant edits until changed frames have been delivered.
 - **A shared module cache.** Every compile shares its toolchain's module
   cache in the account cache: the Clang modules and the Swift modules built
   from SDK interfaces that it imports. A framework that recompiles after an

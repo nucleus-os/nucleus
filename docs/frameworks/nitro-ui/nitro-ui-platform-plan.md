@@ -120,7 +120,8 @@ Phase 2 verified `AufbauCore` and `Aufbau` as independent products of
 one package. Native layout Phase 3 implemented flex, grid and positioning
 and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
-styled views. [Native integration Phase 1](nitro-ui-native-integration-plan.md)
+styled views and retired the standalone layout products.
+[Native integration Phase 1](nitro-ui-native-integration-plan.md)
 passed its initial ownership checks. Complete the [Aufbau redesign](../ui/aufbau-redesign-plan.md)
 and [integrated checks](../ui/native-layout-qualification.md#integrated-redesign-checks)
 before starting the runtime.

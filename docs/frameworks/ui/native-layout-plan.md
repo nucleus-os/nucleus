@@ -18,7 +18,7 @@ and publication path. Swift applications use it without Nitro, Hermes
 or Lynx. Keep Taffy, Starlight and Yoga in validation executables.
 Starlight supplies reference behavior for shared NitroUI properties.
 
-Phase 4 brings Aufbau inside NucleusUI and retires the standalone
+Phase 4 brought Aufbau inside NucleusUI and retired the standalone
 products verified in Phases 2 and 3. Keep the numerical algorithms
 testable independently of views. Expose the view-facing contract through
 `Nucleus`. Judge performance through delivery to live views.
@@ -69,11 +69,11 @@ for Taffy, generated headers, compiler flags and enabled features. Keep
 reference engines and their toolchains out of applications, SDK slices
 and browser payloads.
 
-| Comparison | Original participants | Work timed |
+| Comparison | Participants | Work timed |
 | --- | --- | --- |
-| Native flexbox | `AufbauCore` with a fixture host, `Aufbau` with its owned tree, Taffy, Starlight, Yoga | Nested rows and columns, wrapping, grow and shrink limits, gaps, percentage sizes and measured leaves |
-| Native grid | Both Swift modules, Taffy and any other pin supporting the same case | Intrinsic and fractional tracks, spans, auto-placement and nested flex content |
-| Retained integration | NucleusUI using `AufbauCore` directly and a benchmark using the same views with a separate `Aufbau` tree | Identical edits through final frame assignment, including synchronization, measurement and result delivery |
+| Native flexbox | Live NucleusUI views, Taffy, Starlight, Yoga | Nested rows and columns, wrapping, grow and shrink limits, gaps, percentage sizes and measured leaves |
+| Native grid | Live NucleusUI views and both Taffy modes | Intrinsic and fractional tracks, spans, auto-placement and nested flex content |
+| Retained integration | Styled NucleusUI views across solver revisions | Identical edits through final frame assignment, including synchronization, measurement and result delivery |
 | NitroUI provider | Swift adapter, Starlight provider and Yoga provider | Identical provider calls from style edits through solve and delivery of changed frames and insets |
 | Application | Original Swift applications, migrated NucleusUI and mixed roots | Real text shaping, arrangement, publication and frame delivery |
 
@@ -122,13 +122,13 @@ and memory. Negative controls detected a changed axis, stale intrinsic
 metrics, a missed frame and a stale grid span. Ten same-build pairs
 per metric and 300 fresh launches per engine on the cold trace establish
 the [comparison budgets](native-layout-qualification.md#swift-solver-targets).
-Measure the two Swift consumers against these controls in the next phases.
+Compare live views against these controls. Keep retired drivers as historical evidence.
 
 ## Phase 2 — Separate the solver from tree storage
 
 Phase 2 established two public modules under `frameworks/layout/`.
 The [redesign](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
-replaces this initial distribution and host boundary in Phase 4.
+replaced this initial distribution and host boundary in Phase 4.
 
 ### Public library
 
@@ -143,8 +143,8 @@ used the same solver. NucleusUI adopted only the core.
 Collider staged a SwiftPM package from the same sources as the SDK.
 External consumers selected the core, the owned tree and both together.
 They exercised a custom host, owned edits and shared type identity with
-one linked solver. Keep the [original checks](native-layout-qualification.md#public-module-boundaries)
-until the live replay and SDK consumer cover the retained use case.
+one linked solver. The [current checks](native-layout-qualification.md#public-module-boundaries)
+exercise the integrated API through `Nucleus`.
 
 ### Solve and reuse
 
@@ -266,7 +266,7 @@ Styled views replaced `StackView`, `FlexView`, `Spacer`, `GridView` and
 including interruption and reduced motion, and the
 [staged SDK checks](../../collider/collider-build-qualification.md#native-sdk-delivery)
 after the [source and ABI break](../../architecture/system-architecture-qualification.md#baseline-review).
-Only the combined UI client linked the owned tree. Linux shell panel
+Before integration, only the combined UI client linked the owned tree. Linux shell panel
 tests and the native and Chromium [application replay](../../platforms/web/web-platform-qualification.md#browser-application-host)
 passed. Native tests cover scroll anchors, accessibility order, focus,
 hit targets and shared layer edges across resize and scale changes.
@@ -286,10 +286,11 @@ The [Linux comparison](native-layout-qualification.md#retained-flex-rules-on-lin
 shows a compact solver win on 341-node resize. The [redesign baseline](native-layout-qualification.md#linux-baseline-before-integration)
 recorded one and two live wins on 36 common operations across two runs.
 Direct storage met 7 and 10 of 38 live targets. Wrap narrowing remained
-slower. Continue with [redesign Phase 2](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
-to address work across the entire view update, from invalidation through
-publication. Keep compiler experiments separate from representation and
-algorithm changes.
+slower. [Redesign Phase 2](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
+moved the same algorithms into NucleusUI. The [integrated runs](native-layout-qualification.md#live-comparison-after-integration)
+met 14 and 12 of the 38 budgets. Continue with
+[root-owned storage](aufbau-redesign-plan.md#phase-3--give-each-root-dense-retained-storage).
+Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
 and original budgets before Phase 5. Requalify the ownership and lifetime

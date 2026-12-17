@@ -16,8 +16,6 @@ import (
 // Products are the libraries Nucleus ships, the roots every platform builds
 // beside its tests and executables.
 var Products = []Import{
-	{Name: "AufbauCore"},
-	{Name: "Aufbau"},
 	{Name: "Nucleus"}, {Name: "NucleusGPU"}, {Name: "NucleusFoundation"},
 	Only("NucleusDesktop", Linux), Only("NucleusSessionProtocol", Linux),
 }

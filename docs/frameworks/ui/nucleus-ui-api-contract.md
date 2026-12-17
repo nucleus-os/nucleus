@@ -150,8 +150,10 @@ supersedes the previous request.
 
 ## Layout, scrolling, and collection identity
 
-Layout runs on the main actor. `measure(_:)` returns a size without changing
-geometry. `arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
+Layout runs on the main actor. Use `import Nucleus` for the layout values
+defined by NucleusUI. [Aufbau](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+is internal. `measure(_:)` returns a size without changing geometry.
+`arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
 minimums, maximums and invalid proposals. Each view stores its own
 [`LayoutStyle`, measurement cache and logical result](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
 `View(flow:)` configures flex and `View(grid:)` configures grid. A view's

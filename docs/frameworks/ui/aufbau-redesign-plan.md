@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phase 1 passed on Linux. Phase 2 is next.
+Status: active. Phases 1 and 2 passed on Linux. Phase 3 is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -15,11 +15,10 @@ alone owns membership, order and lifetime. Swift and future NitroUI
 clients mutate those same views. Only NucleusUI can schedule, solve and
 publish a root.
 
-The current [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-already bypasses the owned tree. Removing that product simplifies the
-SDK. The performance opportunity is to carry the identity of a changed
-view all the way from mutation to frame delivery, crossing into view code
-only for work that needs the view. Keep flex, grid and box calculations
+[View layout](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+uses the view as its only identity. Carry the identity of a changed view
+from mutation to frame delivery. Call view code only for work that needs
+the view. Keep flex, grid and box calculations
 as independently testable functions over plain values inside NucleusUI.
 
 The [Linux measurements](native-layout-qualification.md#retained-flex-rules-on-linux)
@@ -48,50 +47,32 @@ counts and the shaped replay matched byte for byte.
 The [UI replay](../../../frameworks/ui/Tests/UITests/LayoutReplayTests.swift)
 covers 480 seeded edits, 8,193 views in a chain, sibling and branch
 batches and a move between two dirty roots. It rejected stale measurement,
-missed delivery and callbacks from a previous attachment. Carry these
-checks into Phase 2. Keep both live runs visible when judging the
+missed delivery and callbacks from a previous attachment. Repeat these
+checks at every phase. Keep both live runs visible when judging the
 word-resize tail and the warm leaf comparison.
 
 ## Phase 2 — Make the view the only client
 
-Move the solver and its numerical tests into the UI owner. Place the
-implementation in `frameworks/ui/Sources/NucleusUI/Aufbau/`. Replace
-`LayoutHost` and `ViewLayoutHost` with concrete main-actor access to
-participating children, measurement, state and results. Keep existing
-per-view storage, scheduling, algorithms and frame delivery for this
-comparison. Keep pure computations independent of actor-bound callbacks.
+[NucleusUI](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+now owns the solver and numerical tests. Traversal accesses participating
+children, measurements and state through main-actor views. Flex, grid
+and box computations remain independent of callbacks. This step preserved
+per-view storage, scheduling and frame delivery.
 
-This is a deliberate source and ABI break. Retire `AufbauCore`, `Aufbau`,
-`LayoutTree`, the generic host and public solver entry points together.
-Expose through NucleusUI only the values required to author styles and
-flows, configure tracks and constraints, measure controls and observe
-layout. Trace every public signature and its transitive types. Preserve
-the [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
-through `import Nucleus`. Make state, plans, cache keys and solver
-operations internal. Publish migration notes for qualified type names
-and removed standalone uses. Provide no substitute tree or type aliases.
+The [SDK migration](../../../sdk/package/README.md) retires `AufbauCore`,
+`Aufbau`, the standalone package, host protocol and owned tree. It moves
+20 public values to NucleusUI and makes proposals, cache state and solver
+operations internal. Staged applications exercise fractional placement
+and edits through `import Nucleus`. The browser fixture, shaping replay,
+diagnostic builds and timed drivers now use views. Preserve the earlier
+standalone results as historical controls.
 
-Migrate all dependents in the same change.
-
-- Move useful solver, hierarchy, deep-tree and randomized tests to UI.
-  Retire owned-handle tests with their API. Run shaping, Wasm, application
-  replay and diagnostics against the same implementation. Keep release
-  timing on real views and numerical probes in validation targets.
-- Retire `layout.package`, `test.layout-consumer`, the three standalone
-  SDK fixtures (`LayoutHostConsumer`, `LayoutTreeConsumer` and
-  `LayoutCombinedConsumer`), owned and compact executables and the
-  separate-tree control. Replace dependent reports, replay recipes and
-  fixture imports. Exercise fractional placement and edits in `RetainedLayoutConsumer`
-  with `import Nucleus` alone.
-- Update Collider declarations, dependency tests, SDK exports, manifests,
-  documentation sources, DocC, SDK skill, agent guide and editor references.
-  Update the framework and distribution contracts and migrate executable
-  qualification instructions. Preserve old measurements with their scope.
-
-**Gate.** Pass the [boundary checks](native-layout-qualification.md#module-and-consumer-checks)
-and [baseline review](../../architecture/system-architecture-qualification.md#baseline-review)
-for Linux. Record the independent effect on runtime, executable size and
-incremental builds. Keep outstanding platform evidence explicit.
+**Gate passed on Linux.** The [boundary checks](native-layout-qualification.md#integration-on-linux)
+preserved the geometry, callback order, shaped measurements and work counts.
+Both Linux SDK checks passed. The [paired comparisons](native-layout-qualification.md#live-comparison-after-integration)
+recorded two and one common wins, zero combined grid wins and 14 and 12
+of 38 live budgets met. The performance gate remains open. Review the
+macOS descriptors and run the staged client and DocC during macOS qualification.
 
 ## Phase 3 — Give each root dense retained storage
 

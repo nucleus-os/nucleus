@@ -2,9 +2,9 @@
 // Only the synchronous, main-actor benchmark replay compiles these probes.
 // There is no observer, storage or observer dispatch in a release solve.
 @MainActor
-package final class LayoutDiagnostics {
-    package static var current = LayoutDiagnostics()
-    package init() {}
+final class LayoutDiagnostics {
+    static var current = LayoutDiagnostics()
+    init() {}
 
     nonisolated static func record(_ body: @MainActor (LayoutDiagnostics) -> Void) {
         MainActor.assumeIsolated { body(current) }
@@ -48,7 +48,7 @@ package final class LayoutDiagnostics {
         peak = max(peak, placement + containers + sizingStack + bytes)
     }
 
-    package var counters: [(String, Int)] {
+    var counters: [(String, Int)] {
         #if LAYOUT_PHASES
         return [
             ("invalidationNs", invalidationTime.layoutNanoseconds),
@@ -68,7 +68,7 @@ package final class LayoutDiagnostics {
         #endif
     }
 
-    package static var typeSizes: [(String, Int, Int, Int)] {
+    static var typeSizes: [(String, Int, Int, Int)] {
         func sizes<T>(_ type: T.Type) -> (String, Int, Int, Int) {
             (
                 String(describing: type), MemoryLayout<T>.size, MemoryLayout<T>.stride,
@@ -85,7 +85,7 @@ package final class LayoutDiagnostics {
 }
 
 extension Duration {
-    package var layoutNanoseconds: Int {
+    var layoutNanoseconds: Int {
         Int(components.seconds) * 1_000_000_000 + Int(components.attoseconds / 1_000_000_000)
     }
 }
