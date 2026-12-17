@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -82,12 +83,13 @@ func Task() task.Task {
 		arguments = append(arguments, d.name+"="+d.sha256)
 	}
 	arguments = append(arguments, "CPM="+cpmBootstrap.sha256)
-	return task.Task{
+	// The receivers build with the distribution's Clang under CMake and
+	// Ninja.
+	return linuxroot.System.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
-		Tools:   []string{"clang-21", "cmake", "libc6-dev", "libstdc++-15-dev", "ninja-build", "patch", "pkgconf", "xz-utils"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
 			if err != nil {
@@ -112,13 +114,16 @@ func Task() task.Task {
 				return nil, fmt.Errorf("acquire Tracy %s: %w", pinned, err)
 			}
 			// Tracy's build asks Git for the revision its tools report. The
-			// export is no repository, so Git would answer for the checkout
-			// that holds the build directory: stop its search there, and
-			// Tracy reports the revision as unknown.
-			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21", "CXX=clang++-21",
-				"GIT_CEILING_DIRECTORIES=" + directory}
+			// export is no repository and the root holds nothing of the
+			// checkout around it, so Tracy reports the revision as unknown.
+			root, err := linuxroot.System.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			root.Write(directory)
+			variables := []string{"PATH=/usr/bin", "HOME=" + process.Home, "CC=clang-21", "CXX=clang++-21"}
 			command := func(dir, path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: dir, Env: variables, Isolated: true}
+				return process.Command{Path: path, Args: args, Dir: dir, Env: variables, Isolated: true, Root: root}
 			}
 			downloads := make([]string, len(dependencies))
 			for i, d := range dependencies {
@@ -155,15 +160,15 @@ func Task() task.Task {
 				var extracted []string
 				for i, d := range dependencies {
 					step := name + "." + receiver.directory + ".extract-" + d.name
-					actions = append(actions, task.Action{Name: step, Command: command(vendored, "tar", "-xf", downloads[i])})
+					actions = append(actions, task.Action{Name: step, Command: command(vendored, "/usr/bin/tar", "-xf", downloads[i])})
 					extracted = append(extracted, step)
 					configure = append(configure, "-DCPM_"+d.name+"_SOURCE="+filepath.Join(vendored, d.directory))
 				}
 				configureStep := name + "." + receiver.directory + ".configure"
 				actions = append(actions,
-					task.Action{Name: configureStep, After: extracted, Command: command(directory, "cmake", configure...)},
+					task.Action{Name: configureStep, After: extracted, Command: command(directory, "/usr/bin/cmake", configure...)},
 					task.Action{Name: name + "." + receiver.directory + ".compile", After: []string{configureStep},
-						Command: command(directory, "cmake", "--build", build)},
+						Command: command(directory, "/usr/bin/cmake", "--build", build)},
 				)
 			}
 			if err := env.Execute(ctx, actions); err != nil {
@@ -185,7 +190,7 @@ func Task() task.Task {
 			output := filepath.Join(directory, "tree.tar")
 			return map[string]string{"tree": output}, archive.Write(filepath.Dir(stage), output)
 		},
-	}
+	})
 }
 
 func commit(sources []identity.Source) (string, error) {

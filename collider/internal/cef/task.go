@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -57,16 +58,11 @@ func (pinned distribution) major() string {
 // macOS it drops the fallback from the framework and links and runs a
 // consumer from an application bundle's layout.
 func Distribution(name, owner string) task.Task {
-	tools := []string{"xcode"}
-	if owner == role.Linux {
-		tools = []string{"clang-21", "libc6-dev", "lld-21", "llvm-21"}
-	}
-	return task.Task{
+	packaged := task.Task{
 		Name:    name,
 		Role:    owner,
 		Recipe:  recipe,
 		Outputs: []string{"distribution"},
-		Tools:   tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{manifest})
 			return identity.Inputs{Sources: sources}, err
@@ -109,7 +105,7 @@ func Distribution(name, owner string) task.Task {
 				return nil, err
 			}
 			if owner == role.Linux {
-				err = packageLinux(ctx, env, name, root, pinned.LinuxHostLibraries, consumer)
+				err = packageLinux(ctx, env, name, directory, root, pinned.LinuxHostLibraries, consumer)
 			} else {
 				err = packageMacOS(ctx, env, name, root, consumer)
 			}
@@ -120,6 +116,12 @@ func Distribution(name, owner string) task.Task {
 			return map[string]string{"distribution": output}, archive.Write(root, output)
 		},
 	}
+	if owner == role.Linux {
+		// The distribution's LLVM strips the library and links the consumer.
+		return linuxroot.System.Reads(packaged)
+	}
+	packaged.Tools = []string{"xcode"}
+	return packaged
 }
 
 // checkReadme requires the distribution to state the pinned revisions.
@@ -139,7 +141,15 @@ func (pinned distribution) checkReadme(root string) error {
 	return nil
 }
 
-func packageLinux(ctx context.Context, env *task.Env, name, root string, hostLibraries []string, consumer string) error {
+func packageLinux(ctx context.Context, env *task.Env, name, directory, root string, hostLibraries []string, consumer string) error {
+	tools, err := linuxroot.System.Root(ctx, env)
+	if err != nil {
+		return err
+	}
+	tools.Write(directory)
+	command := func(path, dir string, args ...string) process.Command {
+		return process.Command{Path: path, Args: args, Dir: dir, Env: []string{"PATH=/usr/bin", "HOME=" + process.Home}, Isolated: true, Root: tools}
+	}
 	release := filepath.Join(root, "Release")
 	// Nucleus renders through the GPU or not at all.
 	for _, fallback := range []string{"libvk_swiftshader.so", "vk_swiftshader_icd.json"} {
@@ -151,7 +161,7 @@ func packageLinux(ctx context.Context, env *task.Env, name, root string, hostLib
 	executable := filepath.Join(consumer, "consumer")
 	return env.Execute(ctx, []task.Action{
 		// The official build carries full debug information.
-		{Name: name + ".strip", Command: process.Command{Path: "llvm-strip-21", Args: []string{"--strip-debug", library}, Isolated: true}},
+		{Name: name + ".strip", Command: command("/usr/bin/llvm-strip-21", directory, "--strip-debug", library)},
 		{
 			Name: name + ".check", After: []string{name + ".strip"},
 			Func: func(context.Context, io.Writer) error {
@@ -165,13 +175,9 @@ func packageLinux(ctx context.Context, env *task.Env, name, root string, hostLib
 		// the builder does not carry.
 		{
 			Name: name + ".consumer", After: []string{name + ".check"},
-			Command: process.Command{
-				Path: "clang-21", Dir: consumer, Isolated: true,
-				Args: []string{
-					"--target=x86_64-linux-gnu", "--ld-path=/usr/lib/llvm-21/bin/ld.lld", "-I", root, "consumer.c",
-					"-L", release, "-Wl,-rpath,$ORIGIN", "-lcef", "-o", executable,
-				},
-			},
+			Command: command("/usr/bin/clang-21", consumer,
+				"--target=x86_64-linux-gnu", "--ld-path=/usr/lib/llvm-21/bin/ld.lld", "-I", root, "consumer.c",
+				"-L", release, "-Wl,-rpath,$ORIGIN", "-lcef", "-o", executable),
 		},
 		{
 			Name: name + ".consumer-check", After: []string{name + ".consumer"},

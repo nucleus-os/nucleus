@@ -1,20 +1,19 @@
 package skiasdk
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 // MergeLinuxSkia combines every static archive of a Skia prebuilt, in name
-// order, into one library.
-func MergeLinuxSkia(ctx context.Context, tool, archives, destination string, diagnostics io.Writer) error {
+// order, into one library. ar starts the archiver in a directory to read an
+// MRI script.
+func MergeLinuxSkia(ar func(directory string) *exec.Cmd, archives, destination string, diagnostics io.Writer) error {
 	staging, err := os.MkdirTemp(filepath.Dir(destination), ".skia-archive-*")
 	if err != nil {
 		return err
@@ -40,8 +39,7 @@ func MergeLinuxSkia(ctx context.Context, tool, archives, destination string, dia
 	}
 	script.WriteString("SAVE\nEND\n")
 
-	cmd := process.Isolated(ctx, tool, "-M")
-	cmd.Dir = staging
+	cmd := ar(staging)
 	cmd.Stdin = strings.NewReader(script.String())
 	cmd.Stdout = diagnostics
 	cmd.Stderr = diagnostics

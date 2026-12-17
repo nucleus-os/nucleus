@@ -12,6 +12,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
@@ -56,10 +57,16 @@ func (b Bridges) includes() []string {
 	return []string{filepath.Join(b.Trace, "include")}
 }
 
+// The Linux bundle's compiler and archiver, in its root.
 const (
-	clang = "clang++-21"
-	ar    = "llvm-ar-21"
+	clang = "/usr/bin/clang++-21"
+	ar    = "/usr/bin/llvm-ar-21"
 )
+
+// linuxBundling is what the Linux bundle reads of the system: the
+// distribution's Clang and LLVM tools over the native headers the bridges
+// include, and the Swift toolchain for its C++ interoperability headers.
+var linuxBundling = linuxroot.Environment{Layers: linuxroot.System.Layers, Mounts: linuxroot.Compile.Mounts}
 
 // The bridges' Skia configuration on each role.
 var (
@@ -71,13 +78,12 @@ var (
 // LinuxBundle builds the Linux SwiftPM artifact bundle from the Linux Skia
 // prebuilt that task prebuilt produces.
 func LinuxBundle(name, prebuilt string, bridges Bridges) task.Task {
-	return task.Task{
+	return linuxBundling.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Needs:   []string{prebuilt},
 		Recipe:  recipe,
 		Outputs: []string{"zip"},
-		Tools:   []string{"clang-21", "libfontconfig1-dev", "llvm-21", "swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return bridgeInputs(ctx, env, prebuilt, linuxTriple, bridges)
 		},
@@ -86,9 +92,20 @@ func LinuxBundle(name, prebuilt string, bridges Bridges) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			include, err := swiftInclude(ctx)
+			include, err := swiftInclude(ctx, env)
 			if err != nil {
 				return nil, err
+			}
+			// The discovery copies each header from the path the compiler
+			// names, so the root holds the Swift headers where the host
+			// does. No output records a path.
+			root, err := linuxroot.System.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			root.Read(env.Workspace, include).Write(directory)
+			command := func(path, dir string, args ...string) *exec.Cmd {
+				return process.Command{Path: path, Args: args, Dir: dir, Env: []string{"PATH=/usr/bin", "HOME=" + process.Home}, Isolated: true, Root: root}.Exec()
 			}
 			headers := filepath.Join(directory, "headers")
 			library := filepath.Join(directory, "libNucleusSkia.a")
@@ -97,16 +114,17 @@ func LinuxBundle(name, prebuilt string, bridges Bridges) task.Task {
 				{
 					Name: name + ".headers",
 					Func: func(ctx context.Context, log io.Writer) error {
-						compile := func(ctx context.Context, args ...string) *exec.Cmd {
-							return process.Isolated(ctx, clang, args...)
+						compile := func(_ context.Context, args ...string) *exec.Cmd {
+							return command(clang, directory, args...)
 						}
 						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, includes(env, bridges), log)
 					},
 				},
 				{
 					Name: name + ".library",
-					Func: func(ctx context.Context, log io.Writer) error {
-						return MergeLinuxSkia(ctx, ar, filepath.Join(skia, "lib"), library, log)
+					Func: func(_ context.Context, log io.Writer) error {
+						merge := func(staging string) *exec.Cmd { return command(ar, staging, "-M") }
+						return MergeLinuxSkia(merge, filepath.Join(skia, "lib"), library, log)
 					},
 				},
 				{
@@ -120,7 +138,7 @@ func LinuxBundle(name, prebuilt string, bridges Bridges) task.Task {
 				},
 			})
 		},
-	}
+	})
 }
 
 // MacOSFramework builds the XCFramework the SDK package declares for macOS
@@ -232,16 +250,16 @@ func includes(env *task.Env, bridges Bridges) []string {
 	return paths
 }
 
-// swiftInclude finds the C++ interoperability headers of the Linux Swift
-// toolchain.
-func swiftInclude(ctx context.Context) (string, error) {
-	toolchain, err := role.FindLinuxToolchain(ctx)
+// swiftInclude leases the Swift toolchain's tree and returns the directory
+// of its C++ interoperability headers on this host.
+func swiftInclude(ctx context.Context, env *task.Env) (string, error) {
+	toolchain, err := env.Environment(ctx, linuxroot.Swift)
 	if err != nil {
 		return "", err
 	}
-	include := filepath.Join(toolchain.Usr(), "include")
+	include := filepath.Join(toolchain, "usr", "include")
 	if _, err := os.Stat(filepath.Join(include, "swift")); err != nil {
-		return "", fmt.Errorf("the Swift toolchain at %s lacks its C++ interop headers: %w", toolchain.Bin, err)
+		return "", fmt.Errorf("the Swift toolchain lacks its C++ interop headers: %w", err)
 	}
 	return include, nil
 }
