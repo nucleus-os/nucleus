@@ -190,6 +190,11 @@ and qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
+After the native delivery baseline below, follow Phases 3–5 of the
+[platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
+to qualify and publish each platform independently, then promote one
+SwiftPM version from the same source revision.
+
 1. The [framework ABI policy](frameworks/native-framework-architecture.md#abi-and-performance-policy)
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
    Track [accessibility construction](architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
@@ -394,6 +399,11 @@ Public builds require only platform sources and independent fixtures.
    desktops. Private product qualification stays with the consumer.
 
 ### Developer workflows
+
+Start with Phases 1 and 2 of the
+[platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
+for hosted scheduling and recovery. This work is independent of hardware
+qualification and the deferred selection of checks by changed input.
 
 1. Close the [open Collider checks](collider/collider-build-qualification.md#open):
    a fresh Linux host set up by `collider setup`, a shared account cache

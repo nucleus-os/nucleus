@@ -10,6 +10,10 @@ cache entries that save compile time without ever deciding whether a task is
 current. [Collider's architecture](collider-architecture.md) defines keys,
 the store, and execution.
 
+The [platform availability and SDK publication plan](platform-availability-and-sdk-publication-plan.md)
+defines how to suspend hosted work, report partial coverage and recover
+missing checks before promoting a unified SDK.
+
 ## Build roles
 
 - **macOS arm64** runs on the standard `xcode-27` runner with the Xcode

@@ -1,0 +1,173 @@
+# Hosted platform availability and independent SDK publication
+
+Status: active. Phase 1 is next.
+
+## Invariant
+
+A hosted outage limits what CI can verify. It leaves the supported targets,
+local builds, product keys and required contents of each release intact.
+Each platform can publish a usable SDK as soon as its own requirements pass.
+One SwiftPM version still covers every required native target at the same
+protected source revision.
+
+Today [CI](ci-architecture.md#jobs) gates one `sdk.release` on both roles.
+The [Xcode 27.3 rollout](https://github.com/nucleus-os/nucleus/actions/runs/49983491374)
+illustrates the failure. A hosted Mac without the pinned Xcode blocks Linux
+SDK publication even when the Linux slice and its tests succeed. Keep the
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+in force until the corresponding gates below pass.
+
+## Phase 1 — Separate target support, execution and availability
+
+Give each verification root and deliverable in Collider's catalog an explicit
+target set or shared scope. Use OS and architecture plus a variant where the
+runtime requires one. A task's role identifies the machine that can execute it.
+Linux x86_64 hosts both Linux and Android arm64 work. Keep opted-in Wasm work
+under its existing entry points. Build groups only partition jobs.
+
+Declare temporary hosted suspensions in one reviewed CI policy outside
+`collider/roles.json` and product inputs. Each entry names a target or runner
+role, owner, reason and observable condition for resuming. Reject unknown,
+duplicate and incomplete entries. An empty policy enables all supported
+hosted checks. A failed job never changes policy. Preserve local planning,
+hardware requirements and toolchain validation.
+
+Have `collider ci jobs` validate the full graph, then report each root as
+selected, suspended or blocked, with the dependency path and reason. Select
+the union of the eligible closures. Assign each miss once, including shared
+generators. Place portable tasks on an eligible host. If a role is unavailable,
+another target may reuse an exact, attested input from the store. A missing
+producer blocks its consumers. Keep the suspended target's own verification
+visibly outstanding even on a warm store.
+
+**Gate.** Compare the full plan, resolved keys and run records against the
+[build qualification](collider-build-qualification.md#invalidation-matrix).
+With all roles available, preserve coverage. Changing availability alone
+changes no product key. Exercise cold, partial and fully populated stores,
+a shared prerequisite, invalid policy and a dependency cycle behind a pause.
+
+## Phase 2 — Schedule the available checks and recover coverage
+
+Use the same plan for protected pushes, pull requests and scheduled sweeps.
+Drive the Collider race and setup checks, product jobs, sanitizers, reproduction
+and SDK consumers from that selection. Account for Linux environment setup,
+hygiene and Wayland checks explicitly. Distinguish the Ubuntu infrastructure
+used by planning and hygiene from the Linux SDK target. Report an unavailable
+shared prerequisite wherever it is required.
+
+Recompute job budgets, transfer waits and failure reporting for the selected
+producers. No job waits on a skipped producer. Keep [contributor trust
+boundaries](contributor-ci-plan.md#threat-model) and full checks on each
+available role. Record the planned scope and actual outcomes per attempt.
+Report partial coverage prominently, retain real failures and exclude partial
+runs from full verification baselines. Hold the combined SDK whenever either
+native target lacks its checks.
+
+Track successful reproduction against the exact task key, output digests
+and applicable checks in the protected store. A partial run can publish a
+product before reproduction runs. Have `cijobs.Reproduce` schedule missing
+proofs on fresh runners even when every build task hits the cache.
+
+**Gate.** Exercise this matrix on both events. Check the scheduled selection
+and an empty product matrix separately.
+
+| Policy or event | Required result |
+| --- | --- |
+| Pause the macOS arm64 role | Linux tests, sanitizers, Android, eligible Wasm checks, Linux SDK qualification and trusted product reuse continue. Local Macs still build. |
+| Pause Android arm64 | Linux and macOS keep their checks. Shared host tools remain when needed. |
+| Pause the Linux x86_64 target | Ubuntu can still run shared checks and Android. |
+| Lose a required runner | Block every missing dependency on it. Report the cause and finish independent jobs. |
+| An enabled check fails | Record the failure even when another role is suspended. |
+| Remove the suspension | Resolve the current revision and schedule every outstanding check, including checks for cached products. |
+
+Allow a hosted toolchain probe during a pause. For the Xcode case, require
+it to select 27.3 build `27C47` and verify the required Metal tools.
+Removing the one declaration restores normal scheduling. Verify recovery
+after both shared and Linux-only edits during the pause.
+
+## Phase 3 — Qualify each SDK independently
+
+Declare Linux and macOS deliverables alongside the unified release in
+`catalog.Releases`. Give each a closed list of shared gates, target checks
+and reproducible inputs. Require trusted planning, graph validation and
+hygiene, the applicable role and target tests, `sdk.slice`, `sdk.surface`,
+`sdk.release-check` and the staged external `sdk.consumer`. Keep the
+[public surface](../architecture/system-architecture-qualification.md#baseline-review),
+license, notice and dependency checks. Exclude the GPL compositor and shell.
+
+Produce a complete single-target package with its supported products,
+manifest, usage instructions, SDK skill and verified assets. Preserve Linux
+source and native bundles and macOS XCFrameworks under the current delivery
+contract. Keep the macOS-built `sdk.docs` site a unified release requirement.
+Qualify each package against its actual public contents.
+
+Record protected evidence tying the source revision and required checks to
+the exact input keys, output digests and reproduction results. Share proofs
+for identical inputs across deliverables. Keep revision-specific checks
+and run outcomes separate. A missing or cancelled required check blocks
+the deliverables that depend on it.
+
+**Gate.** Run the [native consumer checks](collider-build-qualification.md#native-sdk-delivery)
+per target with the other role absent. Compare a shared API edit, a Linux-only
+implementation edit and a package README edit. Verify expected rebuilds and
+reuse. Reject a changed digest, missing proof, failed required check and
+pull-request evidence.
+
+## Phase 4 — Publish platform packages independently
+
+Give each target its own verification, reproduction and publication jobs.
+A healthy target can finish while an unrelated job is running, suspended
+or failed. Remove the whole-matrix barrier. Keep unrelated failures visible
+in the run. Only the isolated publisher may write to `nucleus-os/nucleus-sdk`.
+Serialize shared writes, recheck the protected tip and verify the fetched
+package and public asset digests before exposing an immutable reference.
+
+Use non-version tags of the form `platform/<target>/<package-digest>` in
+the same SDK repository. Publish the target, source revision, package digest
+and full SDK commit in the release record. A single-platform application
+can pin that commit with `.package(url: …, revision: …)`. Document this
+choice for direct consumers and how to switch back to a version requirement.
+Preserve imports and package identity. Keep the default branch, semantic
+versions, versioned documentation and sample discovery on the unified path.
+Preserve the SDK repository's existing workflow files and publisher permissions.
+
+**Gate.** Publish Linux with a failed Mac job and macOS with a suspended
+Linux target. Reject publication on a shared gate failure. Resolve each
+public revision in a fresh external application. Verify its lockfile,
+build and run it, and diagnose an unsupported target.
+Prove ordinary version resolution still selects the previous unified SDK.
+Exercise simultaneous publication, stale tips, interrupted uploads and
+retries. Reuse identical content and never move a published reference.
+A failed public consumer blocks promotion until verified recovery.
+
+## Phase 5 — Promote one cross-platform version
+
+Declare Linux x86_64 and macOS arm64 as the required native set independently
+of CI availability. Require both published packages and their consumer
+evidence for the same protected source revision. For unchanged bytes, resolve
+the earlier digest against the current plan and record qualification for
+this revision. Never substitute a previous success for missing evidence.
+
+Assemble `sdk.release` from the same verified package inputs without rebuilding
+frameworks. Reuse assets by digest, reject conflicting shared paths or
+manifest declarations and include matching DocC.
+Reproduce the assembly and test the merged package on both hosts before
+advancing the single `0.N.0` version. Preserve unchanged-tree suppression,
+the [published consumer and binary checks](collider-build-qualification.md#native-sdk-delivery),
+versioned Pages and independent public sample runs.
+
+**Gate.** Hold the last unified version through a macOS suspension, publish
+an updated Linux package, then recover macOS against the latest revision.
+Prove exactly one promotion with matching inputs, including on retry.
+Reject a stale slice, changed public download or missing documentation.
+Verify both version pins and platform pins remain usable.
+
+Keep [Android qualification](../platforms/android/android-swift-java-qualification.md)
+and the [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+with their owners. Add each deliverable when its own packaging and consumer
+requirements pass. Adding a target to the unified set requires an explicit
+product decision. Preserve the Web archive's native version dependency.
+
+Move the durable rules into the [CI architecture](ci-architecture.md) and
+[SDK contract](../distribution/swift-sdk-distribution.md), record the matrix
+in [Collider qualification](collider-build-qualification.md) and retire this plan.

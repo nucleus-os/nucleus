@@ -90,6 +90,10 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 
 ## Publication contract
 
+The [platform availability and SDK publication plan](../collider/platform-availability-and-sdk-publication-plan.md)
+describes the proposed single-platform package pins and the checks for
+promoting them into one cross-platform version.
+
 - The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
   `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`
   is one more than the highest published. Until 1.0 every release may break
