@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 8C has Linux results. Continue with Phase 10.
+Phases 8 through 10 have Linux results. Phase 11 is active.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -400,6 +400,10 @@ measurement of survivors, rejection of stale deliveries, contraction
 after partial removal and release of every root across repeated cycles.
 
 ## Phase 10 — Optimize measured hot paths
+
+**Linux results.** [Display damage](native-layout-qualification.md#display-damage-on-linux)
+reduced 341-view resize from 170 to 119–121 µs. Both trials preserved
+the geometry and change replays. Variability at p99 remains open.
 
 Profile remaining losses by operation. Inspect optimized Swift for
 copying, reference traffic, dispatch and exclusivity checks. Test compact

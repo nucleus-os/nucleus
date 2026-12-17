@@ -97,9 +97,12 @@ extension View {
     }
 
     private func normalizedDisplayDamage(_ rect: Rect) -> Rect? {
-        guard rect.isFinite, !rect.isEmpty,
-            bounds.isFinite, !bounds.isEmpty
-        else { return nil }
+        guard rect.isFinite, !rect.isEmpty else { return nil }
+        let bounds = self.bounds
+        // Resizing usually invalidates the entire view. At the origin
+        // this is exactly the full-damage sentinel, without clipping.
+        if rect == bounds, rect.origin == .zero { return .zero }
+        guard bounds.isFinite, !bounds.isEmpty else { return nil }
         let left = max(rect.origin.x, bounds.origin.x)
         let top = max(rect.origin.y, bounds.origin.y)
         let right = min(

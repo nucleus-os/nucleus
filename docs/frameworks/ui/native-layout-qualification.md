@@ -1907,6 +1907,39 @@ One grid comparison led, four lost and one remained unresolved.
 
 - `release01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-release01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-release01-linux-x86_64.csv).
 
+### Display damage on Linux
+
+The CPU 6 profile `lowprofile01` sampled 296,092 cycles events across
+Collider and its children. Filter LayoutBenchmark stacks containing
+`layoutIfNeeded`. Count a solver frame first, then `solveLayout`, then
+remaining scheduler work. Across launches including verification, this
+gave 17,790 solver samples, 26,686 delivery samples and 1,855 others.
+The bounds getter alone accounted for 1,159 delivery samples. Release
+disassembly showed repeated indirect calls and geometry accessors while
+clipping. Snapshot the bounds once. Full damage at zero origin skips
+clipping. Scrolled and partial rectangles retain the same arithmetic.
+This removes scalar work before any vector packing. UI library text
+grew from 4,139,227 to 4,159,019 bytes. All 836 tests and four replays
+passed, including scrolled clipping after a partial update.
+
+- `damage01-cpu6` [solve](../../../integration-tests/layout/Reference/solve-damage01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-damage01-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-damage01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-damage01-linux-x86_64.csv).
+- `damage02-cpu6` [solve](../../../integration-tests/layout/Reference/solve-damage02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-damage02-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-damage02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-damage02-linux-x86_64.csv).
+
+Against 8C, cold mount fell from 30.22 to 26.64 / 26.56 ms. The inbox
+fell from 71.78 to 56.24 ms over a full launch. Live 341-view resize
+fell from 169.82 to 118.66 / 120.81 µs. The split runs spent 49.71 /
+49.84 µs solving and 58.96 / 59.05 µs delivering. Grid resize fell
+from 147.62 to 107.97 / 108.08 µs. First sibling remained near 96 µs.
+Warm leaf p99 varied from 6.22 to 10.31 µs and 341-view resize p99
+from 152.59 to 211.36 µs. Repeat tail checks before claiming a budget.
+
+Common live runs led twice each, lost 34 / 32 and left zero / two
+unresolved against retained frame controls. Median ratios were 5.13× /
+5.09×. Views met 21 / 23 budgets, 18 twice. Grid led only on clean
+spans with four losses and clean tracks unresolved. Both solve runs
+won three common operations, lost 29 and left one unresolved at 3.15× /
+3.14× median. All six grid solves lost. Linux leadership remains open.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

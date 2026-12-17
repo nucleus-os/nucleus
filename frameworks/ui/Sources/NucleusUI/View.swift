@@ -453,9 +453,7 @@ open class View: Responder, Accessible, ~Sendable {
     /// `bounds.origin`, and so stays unaware that scrolling exists.
     public var bounds: Rect {
         get {
-            Rect(
-                x: boundsOrigin.x, y: boundsOrigin.y,
-                width: frame.size.width, height: frame.size.height)
+            Rect(origin: storedBoundsOrigin, size: storedFrame.size)
         }
         set {
             // Size is the frame's to own; assigning it here would contradict

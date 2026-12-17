@@ -151,6 +151,20 @@ import struct Layers.LayerTransaction
         #expect(!view.needsLayout)
     }
 
+    @Test func fullDamageSupersedesPartialDamageAndScrollClipsLocally() {
+        let view = DrawingProbeView()
+        view.frame = Rect(x: 10, y: 20, width: 40, height: 30)
+        view.displayIfNeeded()
+        view.setNeedsDisplay(Rect(x: 3, y: 4, width: 5, height: 6))
+        #expect(view.pendingDisplayDamage == Rect(x: 3, y: 4, width: 5, height: 6))
+        view.setNeedsDisplay()
+        #expect(view.pendingDisplayDamage == .zero)
+        view.displayIfNeeded()
+        view.boundsOrigin = Point(x: 7, y: 12)
+        view.setNeedsDisplay(Rect(x: 5, y: 18, width: 10, height: 11))
+        #expect(view.pendingDisplayDamage == Rect(x: 0, y: 6, width: 8, height: 11))
+    }
+
     @Test func displayInvalidationIsSeparateFromLayout() throws {
         let view = DrawingProbeView()
         view.frame = Rect(x: 0, y: 0, width: 20, height: 20)

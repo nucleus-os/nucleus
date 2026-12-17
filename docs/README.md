@@ -378,7 +378,7 @@ consumer before verifying published packages.
    [Hierarchy changes on Linux](frameworks/ui/native-layout-qualification.md#hierarchy-changes-on-linux) (8B).
    [Root retirement on Linux](frameworks/ui/native-layout-qualification.md#root-retirement-on-linux) (8C).
    Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
-   Phase 10 [optimizes measured hot paths](frameworks/ui/aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
+   Phase 10 [reduced frame delivery cost](frameworks/ui/native-layout-qualification.md#display-damage-on-linux).
    Phase 11 [qualifies the integrated engine](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete

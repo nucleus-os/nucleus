@@ -313,7 +313,8 @@ skips clean contribution probes. [Proposal reuse](native-layout-qualification.md
 preserves measurement inputs. [View storage on Linux](native-layout-qualification.md#view-storage-on-linux) records Phase 8A.
 [Hierarchy changes on Linux](native-layout-qualification.md#hierarchy-changes-on-linux) records Phase 8B.
 [Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux) records Phase 8C.
-Next, [optimize measured hot paths](aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
+[Display damage](native-layout-qualification.md#display-damage-on-linux) reduced
+frame delivery cost. [Qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine) remains open.
 Use both comparisons to improve invalidation and scheduling, then extend
 incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).
