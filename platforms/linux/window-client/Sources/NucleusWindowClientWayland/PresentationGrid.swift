@@ -5,7 +5,7 @@ package import NucleusPresentation
 ///
 /// - **Fixed rate.** The output presents on a grid of refreshes anchored at
 ///   any presentation it reported, so a tick's frame targets the first
-///   refresh on that grid after the tick. Refreshes the compositor skipped,
+///   available refresh on that grid after the tick. Refreshes the compositor skipped,
 ///   frames it discarded, and ticks no presentation fed back fall on the same
 ///   grid. A version 2 compositor's nonzero refresh is taken as fixed.
 /// - **Variable rate.** The output showed the frame as soon as it was ready,
@@ -47,14 +47,21 @@ package struct PresentationGrid: Equatable {
     }
 
     /// The target of a frame started by a tick at `now`.
-    package func target(tickedAt now: UInt64) -> FrameTarget {
+    package func target(tickedAt now: UInt64, earlyCallback: UInt64? = nil) -> FrameTarget {
         guard let lastPresentation, refreshNanoseconds > 0 else { return .immediate(now) }
         if variableRate {
             return .immediate(max(now, lastPresentation &+ refreshNanoseconds))
         }
-        let refreshes =
-            now >= lastPresentation ? (now - lastPresentation) / refreshNanoseconds + 1 : 1
-        let presentation = lastPresentation &+ refreshes &* refreshNanoseconds
+        func nextSlot(after instant: UInt64) -> UInt64 {
+            instant >= lastPresentation ? (instant - lastPresentation) / refreshNanoseconds + 1 : 1
+        }
+        // Reserve the flip following an early callback for the outstanding
+        // frame. Crossing that flip during drawing must not reserve another.
+        var slots = nextSlot(after: now)
+        if let earlyCallback {
+            slots = max(slots, nextSlot(after: earlyCallback) &+ 1)
+        }
+        let presentation = lastPresentation &+ slots &* refreshNanoseconds
         // Presentation feedback does not reveal the compositor's latch deadline.
         return FrameTarget(
             presentationNanoseconds: presentation,

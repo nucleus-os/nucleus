@@ -9,13 +9,11 @@ package import WaylandProtocolTypes
 ///
 /// The surface is *due* from a tick until it presents a frame; the present
 /// carries a frame request, and the request's completion is the next tick. A
-/// due surface's target is the first refresh after now on the grid, so a
-/// surface that renders long after its tick still aims at a presentation it
-/// can make. The compositor completes a request when it
-/// presents a frame that shows the surface, so a surface it shows nowhere
-/// stays armed and renders nothing, while the process keeps serving its
-/// connection. A new surface is due at once: it cannot be shown before its
-/// first frame.
+/// due surface targets the next available refresh. A callback can precede
+/// the flip, so a pending presentation may already occupy the next slot.
+/// A surface the compositor shows nowhere stays armed and renders nothing,
+/// while the process keeps serving its connection. A new surface is due
+/// at once because it cannot be shown before its first frame.
 @MainActor
 package final class NucleusSurfaceFrameClock: PresentationClock {
     package var onTick: ((FrameTarget) -> Void)?
@@ -35,6 +33,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     private let presentation: WaylandProxy<WpPresentationClient>?
     private let now: () -> UInt64
     private var callback: WaylandProxy<WlCallbackClient>?
+    private var earlyCallback: UInt64?
     /// Whether the present in progress queued a feedback request.
     private var presentingFeedback = false
     private var feedbacks:
@@ -57,7 +56,11 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
 
     /// The frame target of a due surface.
     package var target: FrameTarget? {
-        isDue ? grid.target(tickedAt: now()) : nil
+        isDue ? nextTarget() : nil
+    }
+
+    private func nextTarget() -> FrameTarget {
+        grid.target(tickedAt: now(), earlyCallback: earlyCallback)
     }
 
     /// The frame about to render shows input that occurred at `timestamps`.
@@ -75,7 +78,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
 
     /// Spend the current tick without presenting and ask for the next: a
     /// frame request and a commit that attaches nothing. The compositor
-    /// completes it with its next presentation that shows the surface.
+    /// completes it at the next repaint opportunity for the surface.
     package func requestTick() {
         guard isDue else { return }
         isDue = false
@@ -89,7 +92,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// present's own commit carries both. The feedback measures the frame
     /// against `targetNanoseconds`, the presentation it was rendered for.
     package func willPresent(aimingAt targetNanoseconds: UInt64?) {
-        var presentingTarget = grid.target(tickedAt: now())
+        var presentingTarget = nextTarget()
         if let targetNanoseconds { presentingTarget.presentationNanoseconds = targetNanoseconds }
         let input = pendingInput
         pendingInput.removeAll()
@@ -155,6 +158,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
         guard let index = feedbacks.firstIndex(where: { $0.proxy.identity == proxy.identity })
         else { return nil }
         let feedback = feedbacks.remove(at: index)
+        if feedbacks.isEmpty { earlyCallback = nil }
         return (feedback.target, feedback.input)
     }
 }
@@ -168,8 +172,9 @@ extension NucleusSurfaceFrameClock: WlCallbackEvents {
         guard let callback, callback.identity == proxy.identity else { return }
         self.callback = nil
         presentingFeedback = false
+        earlyCallback = feedbacks.isEmpty ? nil : now()
         isDue = true
-        onTick?(grid.target(tickedAt: now()))
+        onTick?(nextTarget())
     }
 }
 

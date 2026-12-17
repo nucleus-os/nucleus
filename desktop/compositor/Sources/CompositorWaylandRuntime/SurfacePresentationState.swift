@@ -2,7 +2,7 @@ import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
-/// Only this binding and submission can complete its callbacks or feedback.
+/// Only the matching binding and submission can complete presentation feedback.
 struct SubmittedFrameKey: Hashable {
     let outputID: UInt64
     let outputGeneration: UInt64
@@ -32,7 +32,6 @@ struct SubmittedFrameKey: Hashable {
 
     private var commits: [UInt64: Commit] = [:]
     private var pending: [Callback] = []
-    private var submitted: [SubmittedFrameKey: [Callback]] = [:]
     private(set) var currentCommitID: UInt64 = 0
     private(set) var completedFrameCallbacks = 0
     private(set) var pacingOutput: UInt64?
@@ -66,14 +65,12 @@ struct SubmittedFrameKey: Hashable {
         }
     }
 
-    func takeFrameCallbacks(_ key: SubmittedFrameKey) {
-        guard !pending.isEmpty, pacingOutput == nil || pacingOutput == key.outputID else { return }
-        submitted[key] = pending
+    /// An accepted submission frees the client to start its next frame.
+    /// Only presentation feedback waits for that submission's flip.
+    func completeFrameCallbacks(timestampNs: UInt64) {
+        guard !pending.isEmpty else { return }
+        let callbacks = pending
         pending.removeAll()
-    }
-
-    func completeFrameCallbacks(_ key: SubmittedFrameKey, timestampNs: UInt64) {
-        guard let callbacks = submitted.removeValue(forKey: key) else { return }
         deliver(callbacks, timestampNs: timestampNs)
     }
 
@@ -81,7 +78,7 @@ struct SubmittedFrameKey: Hashable {
     /// the opportunity. New callbacks wait for another latch.
     var pendingCount: Int { pending.count }
     func completeEstimated(count: Int, timestampNs: UInt64) {
-        guard submitted.isEmpty, count > 0, count <= pending.count else { return }
+        guard count > 0, count <= pending.count else { return }
         let callbacks = Array(pending.prefix(count))
         pending.removeFirst(count)
         deliver(callbacks, timestampNs: timestampNs)
@@ -95,11 +92,6 @@ struct SubmittedFrameKey: Hashable {
             callback.destroy()
             completedFrameCallbacks += 1
         }
-    }
-
-    func returnFrameCallbacks(_ key: SubmittedFrameKey) {
-        guard let callbacks = submitted.removeValue(forKey: key) else { return }
-        pending = callbacks + pending
     }
 
     /// The frame also records views of commits without feedback. They
@@ -155,9 +147,8 @@ struct SubmittedFrameKey: Hashable {
     }
 
     func destroyAll() {
-        for callback in pending + submitted.values.joined() { callback.destroy() }
+        for callback in pending { callback.destroy() }
         pending.removeAll()
-        submitted.removeAll()
         for id in Array(commits.keys) { settle(id, nil) }
     }
 

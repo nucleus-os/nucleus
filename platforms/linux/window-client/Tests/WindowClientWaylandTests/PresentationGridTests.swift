@@ -22,6 +22,21 @@ import Testing
         #expect(target.refreshIntervalNanoseconds == refresh)
     }
 
+    @Test func aCallbackBeforeTheFlipTargetsTheFollowingRefresh() {
+        var grid = PresentationGrid()
+        let last: UInt64 = 1_000_000_000
+        grid.presented(at: last, refreshNanoseconds: refresh, variableRate: false)
+        let tick = last + refresh - 1
+        let early = grid.target(tickedAt: tick, earlyCallback: tick)
+        #expect(early.presentationNanoseconds == last + 2 * refresh)
+        #expect(grid.target(tickedAt: tick + 2, earlyCallback: tick) == early)
+        grid.presented(at: last + refresh, refreshNanoseconds: refresh, variableRate: false)
+        #expect(grid.target(tickedAt: last + refresh + 1) == early)
+        grid.presented(at: last + 2 * refresh, refreshNanoseconds: refresh, variableRate: true)
+        let now = last + 2 * refresh + 1
+        #expect(grid.target(tickedAt: now, earlyCallback: now) == grid.target(tickedAt: now))
+    }
+
     @Test func skippedRefreshesAndTicksWithoutFeedbackStayOnTheGrid() {
         var grid = PresentationGrid()
         grid.presented(at: 1_000_000_000, refreshNanoseconds: refresh, variableRate: false)

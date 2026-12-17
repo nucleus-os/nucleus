@@ -3216,7 +3216,7 @@ struct WaylandProtocolConformanceTests {
 
     /// An accepted frame freezes the exact sampled surface commit, and only the
     /// matching page flip completes its presentation feedback; the callback
-    /// completes with the first presented frame that shows the surface.
+    /// completes at submission so the client can draw during the flip.
     @MainActor @Test func presentTickDeliversFrameCallbackAndFeedback() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
@@ -3266,15 +3266,16 @@ struct WaylandProtocolConformanceTests {
             outputID: 1, outputGeneration: 2, submissionID: 3,
             contributions: [.sampled(100), .sampled(100)],
             shownRootSurfaceIDs: [surface.objectId])
+        let submitted = client.drainEvents()
+        #expect(WireMessage.first(submitted, object: cbId, opcode: 0) != nil)
+        #expect(WireMessage.first(submitted, object: fbId, opcode: 1) == nil)
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
             timestampNs: 7_000_000_123,
             refreshNs: 16_666_666, sequence: 42, flags: 0xf)
         let events = client.drainEvents()
 
-        // wl_surface.frame → wl_callback.done on the callback id.
-        let callback = try #require(WireMessage.first(events, object: cbId, opcode: 0))
-        #expect(callback.u32(0) == 7000)
+        #expect(WireMessage.first(events, object: cbId, opcode: 0) == nil)
         // wp_presentation_feedback.presented with the 64-bit timestamp/seq split into hi/lo.
         let p = try #require(WireMessage.first(events, object: fbId, opcode: 1), "no presented")
         #expect(p.u32(0) == 0)  // tv_sec_hi

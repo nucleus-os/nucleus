@@ -3,7 +3,8 @@
 An eligible fullscreen client supplies the primary plane's framebuffer.
 The compositor skips drawing and GPU submission for presentation. It still
 imports client storage. A hardware cursor can move independently. The
-normal frame callback follows presentation. Today this path takes one
+frame callback follows accepted submission. Only a confirmed flip
+supplies presentation feedback. Today this path takes one
 explicitly synchronized RGB surface on the display's own GPU. The
 [display composition plan](display-composition-plan.md) covers import reuse,
 additional planes and separate devices.

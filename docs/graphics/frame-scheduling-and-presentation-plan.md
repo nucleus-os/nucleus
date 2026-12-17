@@ -73,7 +73,9 @@ periods. [Physical Wayland checks](../desktop/compositor/compositor-hardware-qua
 confirmed live 120 → 60 → 120 Hz changes and composed fullscreen VRR
 on one output with SDK 0.20.0. SDK 0.21.0 also passed the
 fullscreen workload without projecting a fixed grid from unflagged
-version 3 feedback.
+version 3 feedback. The [fullscreen pacing checks](../desktop/compositor/compositor-hardware-qualification.md#fullscreen-pacing-on-the-same-display)
+separate the client's requested target from the output's selected vblank
+and cover a callback that precedes the associated flip.
 Next move a live window between different physical refresh rates
 on Wayland and AppKit. Compare callback, target and available presentation
 feedback under variable load with VRR active. Check idle, hide and resume.

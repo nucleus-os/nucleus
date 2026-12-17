@@ -204,7 +204,7 @@ private func done(_ events: [WireMessage], _ callback: UInt32) -> Bool {
     WireMessage.first(events, object: callback, opcode: 0) != nil
 }
 
-/// Frame callbacks follow visibility: an output's presentation completes the
+/// Frame callbacks follow visibility: an output's submission completes the
 /// callbacks of every surface its frame showed, whatever commit it sampled,
 /// and no others.
 @Suite(.serialized)
@@ -240,7 +240,7 @@ struct FrameCallbackVisibilityTests {
         #expect(compositor.nextCallbackNs(outputs: nil) == nil)
     }
 
-    @Test func submissionTakesARacingDeadlineAndOnlyItsGenerationCanComplete() throws {
+    @Test func submissionBeatsARacingDeadlineAndFlipCannotRepeatTheCallback() throws {
         let scene = try FrameCallbackScene()
         let (wire, surface) = try scene.makeSurface()
         scene.mapWindow(surface)
@@ -250,13 +250,14 @@ struct FrameCallbackVisibilityTests {
         compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
         compositor.estimateCallbacks(outputID: output, targetNs: 10)
         let frame = scene.submitFrame(on: output)
+        #expect(done(scene.client.drainEvents(), callback))
         #expect(compositor.nextCallbackNs(outputs: nil) == nil)
         compositor.serviceCallbacks(nowNs: 10, outputs: nil)
         compositor.presentSubmittedFrame(
             outputID: output, outputGeneration: 0, submissionID: frame,
             timestampNs: 10, refreshNs: 16_666_667, sequence: 1, flags: 0)
         #expect(!done(scene.client.drainEvents(), callback))
-        #expect(done(scene.present(frame, on: output), callback))
+        #expect(!done(scene.present(frame, on: output), callback))
         #expect(surface.presentation.completedFrameCallbacks == 1)
     }
 
@@ -340,16 +341,15 @@ struct FrameCallbackVisibilityTests {
         #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
     }
 
-    /// A frame that took a callback and then never presents hands it to the
-    /// next frame that shows the surface.
-    @Test func aDiscardedFrameReturnsTheCallbacksItTook() throws {
+    @Test func aDiscardAfterSubmissionDoesNotReplayTheCallback() throws {
         let scene = try FrameCallbackScene()
         let (wire, surface) = try scene.makeSurface()
         scene.mapWindow(surface)
         let callback = scene.requestFrame(wire)
         let lost = scene.submitFrame(on: FrameCallbackScene.leftOutput)
+        #expect(done(scene.client.drainEvents(), callback))
         #expect(!done(scene.discard(lost, on: FrameCallbackScene.leftOutput), callback))
-        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
     }
 
     @Test func onlyTheOutputShowingTheSurfaceCompletesItsCallback() throws {

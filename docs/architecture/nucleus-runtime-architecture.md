@@ -755,7 +755,9 @@ everything in the frame is sampled at that presentation's time.
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the
   last 64 frames, from deadline to ready, and a 1 ms commit margin. On a
-  fixed grid the clock allows a margin after the preceding flip when
+  fixed grid ready work arriving inside the wake-up margin starts immediately
+  if the time left covers the larger of the measured cost and the minimum
+  commit margin. The clock allows a margin after the preceding flip when
   choosing a target, so a late wakeup need not skip a refresh. Expensive
   frames can start as early as that preceding flip, once demand or a
   timer permits. An output's first frame after a mode set leaves the
@@ -763,9 +765,10 @@ everything in the frame is sampled at that presentation's time.
   so it composes at once instead of at the deadline, no sooner than a
   refresh after the last frame that presented nothing; demand to show
   something moves it to the deadline. A Wayland surface ticks on
-  `wl_surface.frame` and
-  aims at the next refresh
-  on the grid its `wp_presentation` feedback reports. macOS uses the view's
+  `wl_surface.frame` and aims at the next available refresh on the grid
+  its `wp_presentation` feedback reports. A fixed-rate client reserves one
+  slot for an outstanding presentation when its callback arrives early.
+  macOS uses the view's
   display link target and requests the current screen's maximum cadence.
   Neither desktop client clock supplies a latch deadline. Android uses the expected presentation and
   deadline of `Choreographer`'s vsync callback. No host timer or assumed
@@ -787,9 +790,10 @@ everything in the frame is sampled at that presentation's time.
   bounds through its `LayerResizing`, resolved by the renderer at each
   frame: the content viewport and titlebar autoresize inside the chrome
   insets, and the client's surface tree and the resize snapshot scale to
-  fill the viewport from the model size they were authored at, so content
-  rests unscaled at the size its client committed. The window's parts
-  cannot drift apart.
+  fill the viewport from the full logical surface extent, including any
+  client decoration margins. Buffer pixels describe the texture source.
+  When decorations change, the new frame starts around the old content
+  rectangle so the first frame keeps its size and position.
 - **A frame waits for its target.** A Wayland client commits its buffer
   with a `wp_commit_timer_v1` timestamp at the frame's target, so the
   compositor holds the update until the frame aimed at it. On Android, where
@@ -824,11 +828,12 @@ The compositor's contracts to clients:
   presentation.
 - A frame callback requests a repaint opportunity on one
   [pacing output](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePacing.swift).
-  A submission on that clock takes the callbacks of the trees it shows.
-  Its flip completes them, and discard returns them. On an unchanged
+  An accepted submission on that clock completes the callbacks of the
+  trees it shows so clients can draw while the flip is pending. A later
+  discard cannot replay the opportunity. On an unchanged
   output a shared deadline services the latched callbacks at the target,
   at most once per refresh. Submission wins a race with that deadline.
-  Hidden trees hold callbacks. Estimated callbacks supply no display,
+  Hidden trees hold callbacks. Callbacks supply no display,
   buffer release, lock or capture evidence.
 - Presentation feedback belongs to the commit shown. A frame can reuse
   a composed image without another client read. Only sampled resources

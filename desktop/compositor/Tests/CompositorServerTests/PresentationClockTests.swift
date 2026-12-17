@@ -61,6 +61,28 @@ import Testing
         #expect(clock.composing?.armedNs == vblank - Self.margin + 1)
     }
 
+    @Test func readyDamageCanSpendTheWakeupMarginButStillNeedsTimeToCompose() throws {
+        var clock = Self.clock()
+        let first = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: tick)
+        _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+        let cost: UInt64 = 2_000_000
+        clock.presented(
+            atNs: first + Self.refresh, readyNs: tick + cost, nowNs: first + Self.refresh)
+        let next = first + 2 * Self.refresh
+        #expect(
+            clock.schedule(composingNoEarlierThan: next - 4_000_000).tickNs == next - cost
+                - Self.margin)
+        let ready = next - cost - 100_000
+        let immediate = clock.schedule(composingNoEarlierThan: ready)
+        #expect(immediate.tickNs == ready)
+        #expect(immediate.targetNs == next)
+        #expect(
+            clock.schedule(composingNoEarlierThan: next - cost + 1).targetNs == next + Self.refresh)
+    }
+
     @Test func aFrameHoldsItsTargetWhenComposedLate() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh

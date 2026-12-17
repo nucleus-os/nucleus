@@ -7,7 +7,7 @@
 // with a timeout for the next key repeat; dispatches what arrived; and renders
 // the scenes that have work and whose window's frame clock is due. A window's
 // clock is its `wl_surface.frame` callbacks, so a window renders at most once
-// per presentation the compositor makes of it, and not at all while the
+// per repaint opportunity the compositor grants it, and not at all while the
 // compositor shows it nowhere. A frame samples its scenes' animations at the
 // predicted presentation time, publishes them, and lets the renderer present
 // each due window's surface.

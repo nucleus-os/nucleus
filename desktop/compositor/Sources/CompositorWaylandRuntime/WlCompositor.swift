@@ -26,10 +26,6 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     let outputGeneration: UInt64
     let submissionID: UInt64
     let sampledCommits: [PresentedSurfaceCommit]
-    /// Every surface the frame showed on its output. The frame took their
-    /// pending frame callbacks when it was composed, and its presentation
-    /// completes them.
-    let shownSurfaceIDs: Set<WlSurfaceID>
     let clientDriven: Bool
 }
 
@@ -249,19 +245,20 @@ final class WlCompositor {
             return $0.commitID < $1.commitID
         }
         let shown = shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs)
+        let submittedNs = contentClockNow()
         for surfaceID in shown {
             guard let state = surface(id: surfaceID.rawValue)?.presentation,
                 state.pacingOutput == nil || state.pacingOutput == outputID
             else { continue }
             estimates[surfaceID] = nil
-            state.takeFrameCallbacks(key)
+            state.completeFrameCallbacks(timestampNs: submittedNs)
         }
         submittedFrames[key] = SubmittedOutputFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledCommits: sampled,
-            shownSurfaceIDs: shown, clientDriven: clientDriven)
+            clientDriven: clientDriven)
     }
 
     /// The surfaces shown with these window roots: each root and every
@@ -343,10 +340,6 @@ final class WlCompositor {
             return
         }
         let output = output(id: outputID)
-        for surfaceID in frame.shownSurfaceIDs {
-            surface(id: surfaceID.rawValue)?.presentation.completeFrameCallbacks(
-                key, timestampNs: timestampNs)
-        }
         let previous = cadence.removeValue(forKey: outputID)
         for sampled in frame.sampledCommits {
             var evidence = WpPresentationFeedbackKind(rawValue: flags)
@@ -391,11 +384,6 @@ final class WlCompositor {
             for sampled in frame.sampledCommits {
                 surface(id: sampled.surfaceID.rawValue)?.presentation.discard(
                     commitID: sampled.commitID, key: key)
-            }
-            for surfaceID in frame.shownSurfaceIDs {
-                guard let surface = surface(id: surfaceID.rawValue) else { continue }
-                surface.presentation.returnFrameCallbacks(key)
-                if surface.presentation.wantsCallback { requestFrames(showing: surface) }
             }
         }
     }

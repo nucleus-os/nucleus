@@ -281,7 +281,9 @@ NVIDIA's [scanout allocator](https://github.com/NVIDIA/open-gpu-kernel-modules/b
 requests contiguous video memory. Its [surface validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/src/nvkms-surface.c#L369-L428)
 checks size and address space. An [independent report](https://forums.developer.nvidia.com/t/295314/27)
 measured scattered memory. Placement here remains unmeasured.
-The GEM object class does not establish contiguity. Reopen imported
+The [object query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nv_drm_common_ioctl.h#L331-L342)
+returns only the GEM class. The [framebuffer check](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/kernel-open/nvidia-drm/nvidia-drm-fb.c#L158-L170)
+tests video memory residency. Neither establishes contiguity. Reopen imported
 scanout with a reliable kernel guarantee or verifiable per-object check
 and the physical controls above. Reopen plane conversion with verified
 neutral ramps and primaries across the same profile and transitions.
@@ -342,8 +344,41 @@ discarded frames. The observer saw normal colors and no corruption in both.
 On Nucleus alone the observer saw a brief shift down and right on fullscreen
 entry. The client answered the single fullscreen configure in 8.7 ms.
 The compositor stayed in composition throughout the resize and snapshot
-fade. To isolate the shift, track a centered mark in the snapshot and live
-content against the presented window bounds on every transition frame.
+fade. A 4K virtual recording at 1.5× showed the live image enlarged and
+cropped until the spring settled. The backing used buffer pixels as
+logical bounds. With the committed surface extent and the spring starting
+around the old content rectangle, the same recording stayed centered.
+Run `gpuDRM_fullscreenMotionKeepsFractionalContentCentered` to verify the
+mark in the snapshot and live image during the transition.
+
+### Fullscreen pacing on the same display
+
+At fixed 120 Hz the client targeted the next refresh, but its acquire
+became ready a median 0.53 ms before it. The compositor reserved a median
+2.19 ms. The resulting 60 FPS counted no compositor misses because the
+output had already selected a later target. Compare requested timestamps,
+acquire readiness, the selected target and presentation together.
+
+In short physical runs with the published client, completing callbacks at
+accepted submission yielded 96 FPS. Issuing them before rendering at the
+latch yielded 85 FPS and would grant opportunities even on rejected work.
+Keep submission as the boundary. Starting immediately inside the wake-up
+margin when the measured cost fits raised throughput to 117 FPS. With
+adaptive sync, submission pacing raised throughput from 78 to 115 FPS.
+The client still targeted an occupied refresh on early callbacks.
+Check the SDK's target against actual presentation as well as counting
+flips. The compositor must never infer a release from a callback.
+
+The staged SDK reserves the flip following the callback once, even if
+drawing crosses that refresh. The two fixed-rate checks averaged 107 and
+115 FPS with zero discards. These are functional observations under
+concurrent build or benchmark activity. They establish progress beyond
+every other refresh, without establishing sustained 120 FPS. In the
+second run, excluding the first 60 and last 10 fullscreen presentations,
+781 intervals had median 8.334 ms, p95 8.470 ms and p99 16.801 ms.
+32 of 782 presentations missed the client target by over half a refresh.
+The compositor's missed deadline counter stayed flat during sampling.
+Keep checking the slow intervals against both clocks.
 
 ## Display composition scenarios
 

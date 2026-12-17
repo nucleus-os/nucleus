@@ -22,12 +22,11 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
 /// compositor must start composing it to make that presentation.
 ///
 /// The clock keeps the output's vblank grid: the mode's period, phased by
-/// each flip's kernel timestamp. A frame aims at the first vblank whose
-/// repaint deadline has not passed. The deadline is that vblank less the
-/// longest composition of the last second's frames and a commit margin, and
-/// the compositor
-/// composes at it: client commits applied before the deadline appear in the
-/// frame, later ones wait for the next. Under variable refresh the target is
+/// each flip's kernel timestamp. A timer wakes the compositor ahead of the
+/// vblank by the longest recent composition plus a margin. Ready work on
+/// an idle output can spend that wake-up margin to make the same vblank.
+/// A commit that misses the latch waits for the next frame.
+/// Under variable refresh the target is
 /// the earliest moment the panel accepts after the last flip, or the moment
 /// the frame can be ready, whichever is later.
 ///
@@ -164,11 +163,15 @@ package struct PresentationClock: Sendable {
 
     // MARK: Timing
 
-    /// Keep one margin of tolerance for late wakeups when choosing a
-    /// vblank. Otherwise a flip handled a few microseconds late would
-    /// force every expensive frame to skip a refresh for the whole window.
+    /// On a phased fixed display, work arriving in the wake-up margin
+    /// can start immediately. Reserve the measured cost with the commit
+    /// margin as a floor. Keep one margin of tolerance after the previous
+    /// flip even when the last composition overran a full refresh.
     package var targetLeadNs: UInt64 {
         let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
+        if !variableRefresh, lastFlipNs != nil {
+            return min(max(Self.commitMarginNs, compositionCostNs), most)
+        }
         return min(desiredLeadNs, most)
     }
 
