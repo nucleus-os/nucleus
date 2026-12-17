@@ -1,3 +1,10 @@
 {
-  "suspensions": []
+  "suspensions": [
+    {
+      "role": "macos-arm64",
+      "owner": "platform availability plan, Phase 2 gate",
+      "reason": "exercising the suspension matrix on protected main",
+      "resume": "this exercise's run has finished and its outcome is recorded"
+    }
+  ]
 }
