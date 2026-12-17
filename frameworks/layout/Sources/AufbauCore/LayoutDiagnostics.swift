@@ -79,7 +79,7 @@ package final class LayoutDiagnostics {
             sizes(LayoutProposal.self), sizes(LayoutStyle.self), sizes(LayoutResult.self),
             sizes(LayoutState.self), sizes(Sizing.self), sizes(Optional<Sizing>.self),
             sizes(ChildPlan.self), sizes(Item.self), sizes(LayoutMetrics.self),
-            sizes(FlexFactor.self),
+            sizes(FlexFactor.self), sizes(FlexRule.self),
         ]
     }
 }

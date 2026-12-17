@@ -1177,6 +1177,115 @@ live key `32879bf09ac7`. Discard the Linux live run that overlapped a
 GPU test and use `75e5113c6d95` from `scratch04-cpu6`. All six
 benchmark keys matched the post-run plans.
 
+#### Retained flex rules on Linux
+
+Keep the release flags and CPU 6 fixed. Compare the 192 previously
+unseen widths of each drag against `rulesBase-cpu6` (diagnostic
+`81a522dc80b5`, release `cdae1feb9465`). Charge the first allocation of
+rules to mount. Compare the sum of all measured native inbox operations
+per launch, including the size queries, with warmups removed. These
+before and after launches are independent. Use the paired report within
+each release driver for the cross-engine comparison.
+
+The first solve keeps a rule per child on eligible definite flex lines.
+An independent fixed line uses its existing plans. Reuse requires matching
+direction, environment and cross-axis constraints. Retain the unresolved
+limits and factors, then run the same flex freezing arithmetic for the
+new main size. A fresh child assignment still passes through the host's
+measurement contract. Only a full placement can establish that the last
+child determines the trailing edge. Invalidation clears that evidence.
+
+All 904 replay steps preserved measurement, remeasurement, change,
+delivery and hook counts. Both 153-line change records and the shaped
+replay matched the baseline byte for byte. The standalone, UI and SDK
+checks passed with all 154 resolved keys matching the final plan.
+The 341-node resize still delivers 84 frames.
+One of its 64 fixed rows follows a partial edit, so that row visits
+its four children again. The other 63 skip their children.
+
+| Operation | Host calls before → after | Style reads | Plans built | Placement visits |
+| --- | ---: | ---: | ---: | ---: |
+| First limits narrowing | 32 → 24 | 4 → 1 | 3 → 0 | 4 → 4 |
+| First percentages narrowing | 47 → 37 | 6 → 3 | 4 → 0 | 5 → 5 |
+| 341-node resize | 2,296 → 495 | 425 → 42 | 340 → 0 | 341 → 89 |
+| 5,461-node mount | 69,621 → 61,429 | 6,825 → 6,825 | 5,460 → 5,460 | 5,461 → 5,461 |
+
+The measured rule stride is 64 bytes. Limits retains 192 bytes across
+four nodes and percentages retains 256 across five, or 48 and 51.2
+bytes per mounted node respectively. These are rule payloads before
+allocator overhead and spare capacity. Keeping the two independent
+axes as separate cases preserves the 184-byte sizing and 712-byte
+state strides. An optional axis increased them to 192 and 728 bytes.
+
+The live workload run `rules11-cpu6` used diagnostic key
+`e81738f7f22d` and release key `c5d8a13a9326`. All 124 resolved keys
+matched the post-run plan. No competing build was observed. The table
+gives arrange p50 / p99 in microseconds.
+
+| Live operation | Baseline | Retained rules |
+| --- | ---: | ---: |
+| Narrow limits | 8.30 / 12.64 | 6.74 / 10.92 |
+| Widen limits | 8.30 / 11.14 | 6.72 / 8.67 |
+| Narrow percentages | 13.43 / 17.75 | 11.15 / 15.43 |
+| Widen percentages | 13.43 / 15.41 | 11.13 / 13.15 |
+| Narrow wrap | 92.97 / 310.58 | 100.62 / 311.95 |
+
+Native median mount rose from 169.43 to 178.93 µs for limits and
+179.00 to 187.20 µs for percentages. Dividing the entire mount delta
+by the median saving per narrowing gives about seven and four resizes
+respectively, rounded up. Mount has only 20 samples. Narrowing allocation
+requests fell from 12 to 9 and 21 to 15.
+
+An independent repeat (`rules12-cpu6`, diagnostic `18f2f9283e74`,
+release `0a6a00865a9a`) reproduced the narrowing medians at 6.72
+and 11.13 µs. Mount took 164.27 and 179.25 µs, so the preparation
+cost and break-even estimates remain uncertain. Median total native
+inbox time per launch moved from 98.88 ms to 99.95 and 98.71 ms.
+Both differences fall within the practical threshold. The wrap slowdown
+exceeds it in both trials at 100.62 and 100.61 µs. A narrowing still
+builds 128 plans, makes 904 host calls and measures no leaves.
+
+The Linux Swift 6.4.4 standalone run `rules11-cpu6` used compact key
+`c4f739d6b499` and owned key `5fd4b29fd091`. Both post-run plans matched
+the resolved keys. No concurrent Collider build was observed. The table
+gives pooled solve p50 in microseconds from the compact driver and its
+own controls. The prior compact column uses the
+[scratch storage run](#flex-and-grid-scratch-storage) for context.
+
+| Operation | Prior compact | Compact | Taffy unrounded | Taffy 1× | Starlight | Yoga |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Resize 341 nodes | 180.88 | 35.46 | 44.23 | 56.38 | 72.17 | 92.18 |
+| Restore flex limits | 3.03 | 1.73 | 0.52 | 0.67 | 0.82 | 1.22 |
+| Resize nested percentages | 4.28 | 2.58 | 0.74 | 0.92 | 1.13 | 1.62 |
+| Mount 5,461 nodes | 4,073 | 3,748 | 1,198 | 1,413 | 1,339 | 1,813 |
+| Resize spanning grid | 93.51 | 57.90 | 37.26 | 41.64 | — | — |
+| Resize shared tracks | 62.69 | 62.06 | 29.92 | 33.13 | — | — |
+
+Compact cleared all four comparisons on 6 of 36 common operations.
+The wins were both warm tree edits, the last of 256 siblings and the
+341-node, word and shaped resizes. Shaped text replacement became
+unresolved against unrounded Taffy. The 341-node resize used 38 allocation
+requests, down from 357. Its paired interval against unrounded Taffy was
+−9.11 to −8.36 µs with a 2.21 µs threshold. The owned driver won 4 of 36.
+Its 42.08 µs resize remained unresolved against its own unrounded Taffy
+control at 44.19 µs.
+
+Keep the distinction between the two grid traces. The spanning cells
+contain fixed lines that can reuse their assignment. Restricting that
+reuse to children of flexible lines raised the spanning resize from
+456 to 744 host calls. The shared tracks have no such lines.
+Returning just the child's metrics to the parent on a cache hit leaves
+the complete sizing in host storage. The root still receives its plans.
+
+**Cost gate open.** The live driver (`rules11-cpu6`, `ea407e6f0a2e`)
+beat all four controls on the large warm leaf edit and the last sibling,
+and the separate tree on 26 of 42 operations. The 341-node native
+resize fell from 395.36 to 193.12 µs. Direct storage met 9 of 38
+original live budgets. Word resize still met the median but its p99
+rose from 69.96 to 72.36 µs against a 71.04 µs target. Recheck the
+tail alongside the compact wrap edit (24.58 to 26.74 µs) and wrap
+resize (23.48 to 25.04 µs). Keep macOS confirmation outstanding.
+
 ### What the reference engines skip
 
 Review the pinned sources when the engine revisions or provider wrappers

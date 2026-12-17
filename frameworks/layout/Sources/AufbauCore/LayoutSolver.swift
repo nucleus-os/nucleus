@@ -4,13 +4,49 @@ struct Sizing: Sendable {
         // Empty flow alone cannot rule out absolute children.
         case plainLeaf
         case fixedLine
+        case independentRow
+        case independentColumn
+        case flexibleLine([FlexRule])
         case wrapping([LayoutMetrics])
+
+        var independentAxis: LayoutFlow? {
+            switch self {
+            case .independentRow: .row
+            case .independentColumn: .column
+            default: nil
+            }
+        }
+
+        var allowsRefit: Bool {
+            if case .fixedLine = self { return true }
+            return independentAxis != nil
+        }
     }
 
     let key: LayoutProposal
     let metrics: LayoutMetrics
     var children: [ChildPlan] = []
     var reuse: Reuse = .none
+
+    // A resolved proposal has already consumed the percentage bases.
+    // For an unpadded leaf the content and outer proposals are identical.
+    static func leaf(_ measured: LayoutMetrics, key: LayoutProposal) -> Sizing {
+        let metrics = LayoutMetrics(
+            size: key.constrain(measured.size), firstBaseline: measured.firstBaseline,
+            lastBaseline: measured.lastBaseline)
+        return Sizing(key: key, metrics: metrics, reuse: .plainLeaf)
+    }
+
+    static func measureLeaf<Host: LayoutHost>(
+        _ node: Host.Node, _ style: LayoutStyle, _ proposal: LayoutProposal, in host: inout Host
+    ) -> Sizing {
+        let insets = style.insets
+        if insets == LayoutInsets() {
+            return .leaf(host.measure(node, proposal: proposal), key: proposal)
+        }
+        let measured = host.measure(node, proposal: proposal.inset(insets))
+        return Sizing(key: proposal, metrics: style.outer(measured, key: proposal))
+    }
 }
 
 // One frame per unfinished container. Each phase issues child proposals
@@ -25,6 +61,9 @@ final class Container {
     var crossSize = 0.0
     var fixedLine: Bool
     var wrapping: Bool
+    var independent = true
+    var canResize = false
+    private var resized: ResizedLine?
     var columns = Tracks()
     var rows = Tracks()
     var rowBaselines: [Baselines] = []
@@ -33,6 +72,16 @@ final class Container {
     #if LAYOUT_DIAGNOSTICS
     private(set) var recordedBytes = 0
     #endif
+
+    init(_ line: consuming ResizedLine, style: LayoutStyle, key: LayoutProposal) {
+        self.style = style
+        self.key = key
+        inner = key
+        fixedLine = false
+        wrapping = false
+        line.assign(style, key)
+        resized = line
+    }
 
     init<Host: LayoutHost>(
         _ node: Host.Node, _ count: Int, _ style: LayoutStyle, _ key: LayoutProposal,
@@ -47,6 +96,7 @@ final class Container {
             && key.direction == .leftToRight && style.insets == LayoutInsets()
             && inner.width.definite != nil && inner.height.definite != nil
         fixedLine = forward && style.wrap == .noWrap
+        canResize = fixedLine && key.permitsReflow(style.flow)
         wrapping =
             forward && style.wrap == .wrap && style.alignContent == .start
             && key.permitsReflow(style.flow)
@@ -57,9 +107,16 @@ final class Container {
             if child.visibility == .excluded || child.position == .absolute {
                 fixedLine = false
                 wrapping = false
+                canResize = false
                 continue
             }
-            if fixedLine && !style.isFixedItem(child) { fixedLine = false }
+            if fixedLine {
+                if !style.isFixedItem(child) {
+                    fixedLine = false
+                } else if child.dependsOnMainSize(style.flow) {
+                    independent = false
+                }
+            }
             if wrapping && !style.isIndependentItem(child) { wrapping = false }
             // An intrinsic basis replaces the preferred main dimension
             // during both the initial query and any cross-axis stretch.
@@ -80,8 +137,18 @@ final class Container {
                 && preferred.length(base) != nil
             let probe = style.grid == nil && !deferSize
             let proposal = probe ? child.resolve(style.flexOffer(for: child, in: inner)) : inner
-            let cached =
+            var cached =
                 probe ? host.withLayoutState(of: identity) { $0.lookup(proposal)?.metrics } : nil
+            // Resolve initial leaf misses while the identity and style are
+            // in hand. Only unfinished containers need a second visit.
+            if probe, cached == nil, child.grid == nil, host.childCount(of: identity) == 0 {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.record { $0.sizingVisits += 1 }
+                #endif
+                let leaf = Sizing.measureLeaf(identity, child, proposal, in: &host)
+                host.withLayoutState(of: identity) { $0.store(leaf) }
+                cached = leaf.metrics
+            }
             items.append(
                 Item(
                     plan: ChildPlan(
@@ -96,6 +163,9 @@ final class Container {
     }
 
     func next() -> ChildPlan? {
+        if let resized {
+            return cursor < resized.plans.count ? resized.plans[cursor] : nil
+        }
         #if LAYOUT_DIAGNOSTICS
         defer {
             let bytes = bufferBytes
@@ -121,14 +191,30 @@ final class Container {
     }
 
     func accept(_ metrics: LayoutMetrics) {
-        items[cursor].metrics = metrics
-        items[cursor].needsSize = false
+        if resized != nil {
+            resized?.accept(metrics, at: cursor)
+        } else {
+            items[cursor].metrics = metrics
+            items[cursor].needsSize = false
+        }
         cursor += 1
     }
 
+    // In the initial flex scan, next() only returns children whose exact
+    // proposal already missed in the host. Subsequent offers need a lookup.
+    var probeMiss: Bool { phase == 0 && resized == nil && style.grid == nil }
+    var needsStyle: Bool { resized != nil }
     var requestedStyle: LayoutStyle { items[cursor].style }
 
     func finish() -> Sizing {
+        if let resized {
+            let metrics = LayoutMetrics(
+                size: key.constrain(LayoutSize()), firstBaseline: resized.first,
+                lastBaseline: resized.last)
+            return Sizing(
+                key: key, metrics: metrics, children: resized.plans,
+                reuse: .flexibleLine(resized.rules))
+        }
         #if LAYOUT_DIAGNOSTICS
         let bytes = recordedBytes
         let count = items.count
@@ -166,8 +252,7 @@ final class Container {
             plans.append(plan)
         }
         let metrics = LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last)
-        let reuse: Sizing.Reuse =
-            wrapping ? .wrapping(items.map(\.metrics)) : fixedLine ? .fixedLine : .none
+        let reuse = lineReuse()
         return Sizing(
             key: key, metrics: style.outer(metrics, key: key), children: plans, reuse: reuse)
     }
@@ -239,51 +324,75 @@ public enum LayoutSolver {
                 $0.sizingBuffers(stack: bytes)
             }
             #endif
-            var result: Sizing
-            if let hit = host.withLayoutState(of: node, { $0.lookup(proposal) }) {
-                result = hit
+            // A parent only consumes metrics. Return the complete sizing
+            // to the root caller and leave child plans in host storage.
+            var metrics: LayoutMetrics
+            let request: LayoutState.Request
+            if let parent = stack.last {
+                request =
+                    parent.probeMiss
+                    ? .solve : host.withLayoutState(of: node) { $0.request(proposal) }
             } else {
-                let style = stack.last?.requestedStyle ?? rootStyle
+                if let cached = host.withLayoutState(of: node, { $0.resolved(proposal) }) {
+                    return cached
+                }
+                request = .solve
+            }
+            switch request {
+            case .hit(let cached):
+                metrics = cached
+            case .leaf:
+                let result = Sizing.leaf(host.measure(node, proposal: proposal), key: proposal)
+                host.withLayoutState(of: node) { $0.store(result) }
+                metrics = result.metrics
+            case .solve:
+                let result: Sizing
+                let style =
+                    stack.last?.needsStyle == true
+                    ? host.style(of: node) : stack.last?.requestedStyle ?? rootStyle
                 let count = host.childCount(of: node)
-                if count > 0,
-                    let reflow = host.withLayoutState(
-                        of: node,
-                        {
-                            $0.dirty ? nil : $0.sizing?.resized(to: proposal, style: style)
-                        })
-                {
-                    result = reflow
-                } else if count == 0 && style.grid == nil {
-                    let insets = style.insets
-                    let measured = host.measure(node, proposal: proposal.inset(insets))
-                    result = Sizing(
-                        key: proposal, metrics: style.outer(measured, key: proposal),
-                        reuse: insets == LayoutInsets() ? .plainLeaf : .none)
+                if count == 0 && style.grid == nil {
+                    result = .measureLeaf(node, style, proposal, in: &host)
                 } else {
-                    let work = Container(node, count, style, proposal, &host)
-                    if let plan = work.next() {
-                        stack.append(work)
-                        parents.append(node)
-                        node = host.child(at: plan.index, of: node)
-                        proposal = plan.key
-                        continue
+                    let resume = host.withLayoutState(of: node) {
+                        $0.resume(to: proposal, style: style)
                     }
-                    result = work.finish()
+                    if case .complete(let reflow) = resume {
+                        result = reflow
+                    } else {
+                        let work: Container
+                        if case .line(let line) = resume {
+                            work = Container(line, style: style, key: proposal)
+                        } else {
+                            work = Container(node, count, style, proposal, &host)
+                        }
+                        if let plan = work.next() {
+                            stack.append(work)
+                            parents.append(node)
+                            node = host.child(at: plan.index, of: node)
+                            proposal = plan.key
+                            continue
+                        }
+                        result = work.finish()
+                    }
                 }
                 host.withLayoutState(of: node) { $0.store(result) }
+                if stack.isEmpty { return result }
+                metrics = result.metrics
             }
-            while true {
-                guard let parent = stack.last else { return result }
-                parent.accept(result.metrics)
+            while let parent = stack.last {
+                parent.accept(metrics)
                 if let plan = parent.next() {
                     node = host.child(at: plan.index, of: parents[parents.count - 1])
                     proposal = plan.key
                     break
                 }
-                result = parent.finish()
+                let result = parent.finish()
                 let identity = parents.removeLast()
                 host.withLayoutState(of: identity) { $0.store(result) }
                 stack.removeLast()
+                if stack.isEmpty { return result }
+                metrics = result.metrics
             }
         }
     }

@@ -6,18 +6,18 @@ struct FlexFactor: BitwiseCopyable {
     let minimum: Double
     let maximum: Double
     var target: Double
-    var factor: Double
-    let weight: Double
+    var factor = 0.0
+    var weight = 0.0
     var violation = 0.0
 
-    init(
-        basis: Double, target: Double, lower: LayoutDistance, upper: LayoutDistance,
-        base: Double?, growing: Bool, factor: Double
-    ) {
+    init(basis: Double, lower: LayoutDistance, upper: LayoutDistance, base: Double?) {
         self.basis = basis
-        self.target = target
         minimum = lower.length(base) ?? 0
         maximum = upper.length(base) ?? .greatestFiniteMagnitude
+        target = max(minimum, min(maximum, basis))
+    }
+
+    mutating func activate(growing: Bool, factor: Double) {
         // A zero factor marks a frozen item. A zero shrink weight can
         // still participate in the sum of fractional factors.
         self.factor = (growing ? basis > target : basis < target) ? 0 : extent(factor)
@@ -123,14 +123,17 @@ extension LayoutStyle {
     // A wrapping item gets unbounded space along the main axis. Only
     // percentages on that axis can read the changing line length.
     func isIndependentItem(_ child: LayoutStyle) -> Bool {
-        guard isSimpleItem(child) else { return false }
+        isSimpleItem(child) && !child.dependsOnMainSize(flow)
+    }
+
+    func dependsOnMainSize(_ flow: LayoutFlow) -> Bool {
         let lengths =
             flow == .row
-            ? (child.width, child.minWidth, child.maxWidth)
-            : (child.height, child.minHeight, child.maxHeight)
+            ? (width, minWidth, maxWidth)
+            : (height, minHeight, maxHeight)
         switch lengths {
-        case (.percent, _, _), (_, .percent, _), (_, _, .percent): return false
-        default: return true
+        case (.percent, _, _), (_, .percent, _), (_, _, .percent): return true
+        default: return false
         }
     }
 
@@ -175,17 +178,128 @@ struct LineRefit {
     let end: Int
 }
 
-extension Sizing {
-    func resized(to proposal: LayoutProposal, style: LayoutStyle) -> Sizing? {
-        guard case .wrapping(let metrics) = reuse,
-            key.direction == proposal.direction,
-            key.environmentRevision == proposal.environmentRevision,
-            proposal.permitsReflow(style.flow),
-            style.flow == .row ? key.height == proposal.height : key.width == proposal.width
+// The cross-axis offer and child order survive a main-axis resize.
+// Keep just the inputs needed to assign the new main extents.
+struct FlexRule: Sendable {
+    let preferred: LayoutLength
+    let lower: LayoutDistance
+    let upper: LayoutDistance
+    let grow: Double
+    let shrink: Double
+
+    init?(_ child: LayoutStyle, parent: LayoutStyle) {
+        let alignment = child.alignSelf ?? parent.alignItems
+        guard child.position == .relative, child.margin == LayoutInsets(),
+            child.offsets == LayoutOffsets(), child.aspectRatio == nil,
+            alignment == .start || alignment == .stretch
         else { return nil }
-        return Sizing.reflow(style, proposal, children, metrics)
+        let row = parent.flow == .row
+        let dimension = row ? child.width : child.height
+        preferred = child.basis == .auto ? dimension : child.basis
+        switch preferred {
+        case .points, .percent: break
+        default: return nil
+        }
+        grow = child.grow
+        shrink = child.shrink
+        // An inflexible item with a separate basis can receive a probe
+        // different from its final assignment.
+        guard grow > 0 || shrink > 0 || child.basis == .auto else { return nil }
+        lower = row ? child.minWidth : child.minHeight
+        upper = row ? child.maxWidth : child.maxHeight
+    }
+}
+
+struct ResizedLine {
+    let rules: [FlexRule]
+    var plans: [ChildPlan]
+    var first: Double?
+    var last: Double?
+
+    mutating func assign(_ style: LayoutStyle, _ key: LayoutProposal) {
+        let row = style.flow == .row
+        let main = (row ? key.width : key.height).definite!
+        let gap = row ? style.horizontalGap : style.verticalGap
+        let target = main - coordinate(Double(rules.count - 1) * gap)
+        withTemporaryAllocation(of: FlexFactor.self, capacity: rules.count) { line in
+            #if LAYOUT_DIAGNOSTICS
+            let bytes = rules.count * MemoryLayout<FlexFactor>.stride
+            LayoutDiagnostics.record { $0.temporaryBuffer(bytes) }
+            #endif
+            var used = 0.0
+            for rule in rules {
+                let item = FlexFactor(
+                    basis: rule.preferred.length(main)!, lower: rule.lower, upper: rule.upper,
+                    base: main)
+                used = sum(used, item.target)
+                line.append(item)
+            }
+            let growing = used < target
+            for i in rules.indices {
+                line[i].activate(
+                    growing: growing, factor: growing ? rules[i].grow : rules[i].shrink)
+            }
+            FlexFactor.resolve(&line, target: target)
+            var cursor = 0.0
+            for i in rules.indices {
+                let rule = rules[i]
+                let extent = line[i].target
+                let assigned = rule.grow > 0 || rule.shrink > 0
+                let axis = LayoutAxis(definite: assigned ? extent : nil, percentageBase: main)
+                    .resolving(rule.preferred, min: rule.lower, max: rule.upper)
+                if row {
+                    plans[i].key.width = axis
+                    plans[i].x = cursor
+                } else {
+                    plans[i].key.height = axis
+                    plans[i].y = cursor
+                }
+                cursor = coordinate(cursor + extent + gap)
+            }
+        }
     }
 
+    mutating func accept(_ metrics: LayoutMetrics, at index: Int) {
+        let y = plans[index].y
+        if first == nil, let value = metrics.firstBaseline { first = coordinate(y + value) }
+        if let value = metrics.lastBaseline { last = coordinate(y + value) }
+    }
+}
+
+extension LayoutState {
+    enum Resume {
+        case complete(Sizing)
+        case line(ResizedLine)
+    }
+
+    func canResize(to proposal: LayoutProposal, along flow: LayoutFlow) -> Bool {
+        guard !dirty, let key = sizing?.key,
+            key.direction == proposal.direction,
+            key.environmentRevision == proposal.environmentRevision,
+            proposal.permitsReflow(flow)
+        else { return false }
+        return flow == .row ? key.height == proposal.height : key.width == proposal.width
+    }
+
+    mutating func resume(to proposal: LayoutProposal, style: LayoutStyle) -> Resume? {
+        guard canResize(to: proposal, along: style.flow) else { return nil }
+        // Both axes stay definite. This solve will replace the primary
+        // entry, so take its buffer before updating the child proposals.
+        switch sizing?.reuse {
+        case .wrapping(let metrics):
+            let plans = sizing!.children
+            sizing!.children = []
+            return .complete(Sizing.reflow(style, proposal, plans, metrics))
+        case .flexibleLine(let rules):
+            let plans = sizing!.children
+            sizing!.children = []
+            return .line(ResizedLine(rules: rules, plans: plans))
+        default: return nil
+        }
+    }
+}
+
+extension Sizing {
     // Recompute breaks, origins and both baselines from independent
     // contributions. Keep the break test and cursor additions in the same
     // order as formLines and placeLines for fractional gaps.
@@ -237,6 +351,9 @@ extension Sizing {
         children[index].key = proposal
         children[index].visibility = child.visibility
         children[index].overflow = child.overflow
+        if child.dependsOnMainSize(parent.flow) {
+            reuse = .fixedLine
+        }
         if stable { return LineRefit(sizing: self, end: index + 1) }
         for i in (index + 1)..<children.count {
             let previous = children[i - 1]
@@ -253,6 +370,25 @@ extension Sizing {
 }
 
 extension Container {
+    func lineReuse() -> Sizing.Reuse {
+        if wrapping { return .wrapping(items.map(\.metrics)) }
+        let fallback: Sizing.Reuse = fixedLine ? .fixedLine : .none
+        guard canResize else { return fallback }
+        if fixedLine && independent {
+            return style.flow == .row ? .independentRow : .independentColumn
+        }
+        var rules = [FlexRule]()
+        for i in items.indices {
+            let item = items[i]
+            guard item.plan.index == i, item.plan.singleProposal,
+                let rule = FlexRule(item.style, parent: style)
+            else { return fallback }
+            if i == 0 { rules.reserveCapacity(items.count) }
+            rules.append(rule)
+        }
+        return .flexibleLine(rules)
+    }
+
     private var horizontal: Bool { style.flow == .row }
     private var mainGap: Double { horizontal ? style.horizontalGap : style.verticalGap }
     private var crossGap: Double { horizontal ? style.verticalGap : style.horizontalGap }
@@ -360,13 +496,14 @@ extension Container {
             #endif
             for i in range {
                 let child = items[i].style
-                line.append(
+                var item =
                     FlexFactor(
-                        basis: items[i].basis, target: items[i].target,
+                        basis: items[i].basis,
                         lower: row ? child.minWidth : child.minHeight,
                         upper: row ? child.maxWidth : child.maxHeight,
-                        base: base, growing: growing,
-                        factor: growing ? child.grow : child.shrink))
+                        base: base)
+                item.activate(growing: growing, factor: growing ? child.grow : child.shrink)
+                line.append(item)
             }
             FlexFactor.resolve(&line, target: target)
             for i in line.indices { items[range.lowerBound + i].target = line[i].target }

@@ -66,6 +66,7 @@ private struct Placement {
     var index = 0
     var flowIndex = 0
     var overflow = LayoutInsets()
+    var hasTrailingOverflow = false
 
     var block: LayoutFrame {
         if let inherited = key.inherited { return inherited }
@@ -80,6 +81,7 @@ private struct Placement {
         if child.visibility == .excluded { return }
         let frame = child.frame
         let extra = propagation == .visible ? child.overflow : LayoutInsets()
+        if extra.right > 0 || extra.bottom > 0 { hasTrailingOverflow = true }
         let size = sizing.metrics.size
         overflow = LayoutInsets(
             top: max(overflow.top, coordinate(extra.top - frame.y)),
@@ -147,7 +149,7 @@ extension LayoutSolver {
                 let measured: Sizing
                 let start: Int
                 var end: Int?
-                if case .fixedLine = prior.reuse, previous.overflow == LayoutInsets(),
+                if prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
                     let line = refitLine(
                         node, index, key.proposal, previous, parentStyle, in: &host)
                 {
@@ -279,7 +281,14 @@ extension LayoutSolver {
                 // The root of a partial placement keeps its old ordinal.
                 let ordinal = top > 0 ? stack[top - 1].index - 1 : nil
                 let updated = host.withLayoutState(of: node) {
-                    $0.publish(result, key: parent.key, ordinal: ordinal)
+                    let changed = $0.publish(result, key: parent.key, ordinal: ordinal)
+                    $0.publishedLine = false
+                    if parent.sizing.reuse.independentAxis != nil,
+                        !parent.hasTrailingOverflow, top > 0 || (start == 0 && end == nil)
+                    {
+                        $0.publishedLine = true
+                    }
+                    return changed
                 }
                 if updated { changed.append(node) }
                 if top > 0 { stack[top - 1].include(result, propagation: parent.propagation) }
@@ -411,14 +420,41 @@ extension LayoutState {
         guard key.visibility != .excluded, let cached = lookup(key.proposal) else {
             return .descend(nil)
         }
-        guard case .plainLeaf = cached.reuse else { return .descend(cached) }
+        let overflow: LayoutInsets
+        if case .plainLeaf = cached.reuse {
+            overflow = LayoutInsets()
+        } else if publishedLine, let axis = cached.reuse.independentAxis {
+            // Every child is positioned relative to this line. Its local
+            // frame and the cross-axis overflow survive a main-axis resize.
+            guard let old = placement, let previous = result, let last = cached.children.last,
+                old.visibility == key.visibility,
+                old.proposal.environmentRevision == key.proposal.environmentRevision,
+                old.proposal.direction == key.proposal.direction
+            else { return .descend(cached) }
+            let size = cached.metrics.size
+            if axis == .row {
+                guard old.proposal.height == key.proposal.height else { return .descend(cached) }
+                let right = coordinate(last.x + last.key.width.definite! - size.width)
+                overflow = LayoutInsets(
+                    top: previous.overflow.top, right: right,
+                    bottom: previous.overflow.bottom, left: previous.overflow.left)
+            } else {
+                guard old.proposal.width == key.proposal.width else { return .descend(cached) }
+                let bottom = coordinate(last.y + last.key.height.definite! - size.height)
+                overflow = LayoutInsets(
+                    top: previous.overflow.top, right: previous.overflow.right,
+                    bottom: bottom, left: previous.overflow.left)
+            }
+        } else {
+            return .descend(cached)
+        }
         let metrics = cached.metrics
-        let leaf = LayoutResult(
+        let box = LayoutResult(
             visibility: key.visibility,
             frame: LayoutFrame(x: x, y: y, size: metrics.size),
-            contentInsets: LayoutInsets(), overflow: LayoutInsets(),
+            contentInsets: LayoutInsets(), overflow: overflow,
             firstBaseline: metrics.firstBaseline, lastBaseline: metrics.lastBaseline)
-        return .placed(leaf, changed: publish(leaf, key: key, ordinal: ordinal))
+        return .placed(box, changed: publish(box, key: key, ordinal: ordinal))
     }
 
     fileprivate mutating func publish(_ result: LayoutResult, key: PlacementKey, ordinal: Int?)

@@ -469,6 +469,164 @@ func reflowMatchesFreshWrapAcrossResizesAndEdits(flow: LayoutFlow) {
     check()
 }
 
+@Test(arguments: [LayoutFlow.row, .column])
+func definiteFlexResizesMatchFreshProposalsAndChanges(flow: LayoutFlow) {
+    var host = Host([[1, 2, 3], [4, 5], [], [], [], []])
+    let row = flow == .row
+    for parent in [0, 1] {
+        host.styles[parent].flow = flow
+        host.styles[parent].alignItems = .stretch
+        host.styles[parent].gap = 0.25
+    }
+    for i in 1...5 {
+        host.styles[i].grow = Double(i) / 8
+        host.styles[i].shrink = 0.75
+        let preferred: LayoutLength = i == 2 ? .points(90) : .percent(Double(i) / 9)
+        if row { host.styles[i].width = preferred } else { host.styles[i].height = preferred }
+    }
+    if row {
+        host.styles[2].minWidth = .percent(0.2)
+        host.styles[1].maxWidth = .points(32)
+    } else {
+        host.styles[2].minHeight = .percent(0.2)
+        host.styles[1].maxHeight = .points(32)
+    }
+    var offer = LayoutProposal(width: LayoutAxis(definite: 40), height: LayoutAxis(definite: 40))
+    func check(_ extent: Double, query: Bool = false) {
+        if row {
+            offer.width = LayoutAxis(definite: extent)
+        } else {
+            offer.height = LayoutAxis(definite: extent)
+        }
+        let previous = host.states.map(\.result)
+        host.visits.styleReads = 0
+        host.visits.proposals = [:]
+        var fresh = Host(host.children)
+        fresh.styles = host.styles
+        fresh.sizes = host.sizes
+        LayoutSolver.layout(0, proposal: offer, in: &fresh)
+        let expected = fresh.states.map(\.result)
+        if query {
+            let metrics = LayoutSolver.measure(0, proposal: offer, in: &host)
+            #expect(metrics.firstBaseline == expected[0]?.firstBaseline)
+            #expect(metrics.lastBaseline == expected[0]?.lastBaseline)
+            #expect(host.states.map(\.result) == previous)
+        }
+        let changed = LayoutSolver.layout(0, proposal: offer, in: &host)
+        #expect(host.states.map(\.result) == expected)
+        #expect(changed.sorted() == previous.indices.filter { previous[$0] != expected[$0] })
+        for (id, proposals) in host.visits.proposals {
+            #expect(proposals == fresh.visits.proposals[id])
+        }
+    }
+    check(144)
+    for extent in [99.75, 126.5, 48, 0, 301, 74] {
+        check(extent)
+        #expect(host.visits.styleReads <= 3)
+    }
+    check(139, query: true)
+    host.sizes[2] = LayoutSize(width: 80, height: 19)
+    LayoutSolver.invalidate(2, .intrinsic, in: &host)
+    check(117)
+    host.styles[1].basis = .points(28)
+    LayoutSolver.invalidate(1, .style, in: &host)
+    check(106)
+    check(132)
+    host.children[0].swapAt(0, 1)
+    LayoutSolver.invalidate(0, .children, in: &host)
+    check(151)
+    host.states[3].evict()
+    check(143)
+    offer.environmentRevision += 1
+    check(115)
+    offer.direction = .rightToLeft
+    check(141)
+}
+
+@Test func fixedRowResizeSkipsChildrenUntilAnEditIntroducesAPercentage() {
+    var host = Host([[1, 2], [], []])
+    host.styles[0].flow = .row
+    host.styles[1].width = .points(20)
+    host.styles[2].width = .points(30)
+    var offer = LayoutProposal(width: LayoutAxis(definite: 70), height: LayoutAxis(definite: 50))
+    LayoutSolver.layout(0, proposal: offer, in: &host)
+    var copy = host
+    host.visits.styleReads = 0
+    host.visits.proposals = [:]
+    offer.width = LayoutAxis(definite: 60)
+    #expect(LayoutSolver.layout(0, proposal: offer, in: &host) == [0])
+    #expect(host.visits.styleReads == 1)
+    #expect(host.visits.proposals.isEmpty)
+    host.styles[1].minWidth = .percent(0.5)
+    LayoutSolver.invalidate(1, .style, in: &host)
+    LayoutSolver.layout(0, proposal: offer, in: &host)
+    for width in [74.0, 80, 44] {
+        offer.width = LayoutAxis(definite: width)
+        LayoutSolver.layout(0, proposal: offer, in: &host)
+        #expect(host.states[2].result?.frame.x == width / 2)
+    }
+    LayoutSolver.layout(0, proposal: offer, in: &copy)
+    #expect(copy.states[2].result?.frame.x == 20)
+    #expect(copy.states[0].result?.overflow.right == 6)
+}
+
+@Test func fixedRowResizeReusesPublishedChildrenAndPreservesDescendantOverflow() {
+    var host = Host([[1], [2, 3], [], [], []])
+    for parent in [0, 1] { host.styles[parent].flow = .row }
+    host.styles[1].grow = 1
+    host.styles[1].basis = .points(0)
+    host.styles[1].height = .points(20)
+    host.styles[1].gap = 2
+    host.styles[2].width = .points(16)
+    host.styles[3].width = .points(24)
+    host.styles[3].height = .points(26)
+    func offer(_ width: Double) -> LayoutProposal {
+        LayoutProposal(width: LayoutAxis(definite: width), height: LayoutAxis(definite: 20))
+    }
+    LayoutSolver.layout(0, proposal: offer(60), in: &host)
+    let published = host.states.map(\.result)
+    #expect(LayoutSolver.measure(0, proposal: offer(30), in: &host).size.width == 30)
+    #expect(host.states.map(\.result) == published)
+    host.visits.childReads = 0
+    #expect(LayoutSolver.layout(0, proposal: offer(30), in: &host).sorted() == [0, 1])
+    #expect(host.visits.childReads == 1)
+    #expect(host.states[1].result?.overflow == LayoutInsets(right: 12, bottom: 6))
+    LayoutSolver.layout(0, proposal: offer(60), in: &host)
+    #expect(host.states[1].result?.overflow == LayoutInsets(bottom: 6))
+
+    // A grandchild extends beyond the last sibling even though it still
+    // fits inside the row at the originally published width.
+    host.children[2] = [4]
+    host.styles[4].width = .points(54)
+    LayoutSolver.invalidate(2, .children, in: &host)
+    LayoutSolver.layout(0, proposal: offer(60), in: &host)
+    LayoutSolver.layout(0, proposal: offer(48), in: &host)
+    #expect(host.states[1].result?.overflow.right == 6)
+    host.styles[0].visibility = .hidden
+    LayoutSolver.invalidate(0, .style, in: &host)
+    LayoutSolver.layout(0, proposal: offer(35), in: &host)
+    #expect(host.states.allSatisfy { $0.result?.visibility == .hidden })
+}
+
+@Test func fixedColumnResizeRecoversClampedBaselines() {
+    var host = Host([[1], [2, 3], [], []])
+    for parent in [0, 1] { host.styles[parent].flow = .column }
+    host.styles[1].grow = 1
+    host.styles[1].basis = .points(0)
+    host.styles[1].width = .points(20)
+    host.styles[2].height = .points(16)
+    host.styles[3].height = .points(24)
+    host.styles[3].width = .points(26)
+    for height in [5.0, 60, 28, 40] {
+        let offer = LayoutProposal(
+            width: LayoutAxis(definite: 20), height: LayoutAxis(definite: height))
+        LayoutSolver.layout(0, proposal: offer, in: &host)
+        #expect(host.states[1].result?.firstBaseline == min(height, 8))
+        #expect(host.states[1].result?.lastBaseline == min(height, 38))
+        #expect(host.states[1].result?.overflow == LayoutInsets(right: 6, bottom: 40 - height))
+    }
+}
+
 @Test func isolatedChangeStopsAtStableContributionButPropagatesOverflow() {
     var host = Host([[1, 2], [3, 4], [], [], []])
     for index in host.styles.indices {

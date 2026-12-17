@@ -54,6 +54,9 @@ public struct LayoutState: Sendable {
     // parent's plan, so an ordinal cannot name a different attachment.
     var ordinal: Int?
     var pendingChild: Int?
+    // A complete placement established that the last in-flow child
+    // determines the trailing edge. A size query alone cannot establish it.
+    var publishedLine = false
 
     #if LAYOUT_DIAGNOSTICS
     // The box payload and its child buffers, excluding allocator headers.
@@ -63,6 +66,9 @@ public struct LayoutState: Sendable {
             MemoryLayout<Sizing>.stride + value.children.capacity * MemoryLayout<ChildPlan>.stride
         if case .wrapping(let metrics) = value.reuse {
             bytes += metrics.capacity * MemoryLayout<LayoutMetrics>.stride
+        }
+        if case .flexibleLine(let rules) = value.reuse {
+            bytes += rules.capacity * MemoryLayout<FlexRule>.stride
         }
         return bytes
     }
@@ -83,6 +89,7 @@ public struct LayoutState: Sendable {
             return false
         }
         dirty = true
+        publishedLine = false
         if let child, let sizing, let placement, placement.proposal == sizing.key,
             placement.visibility != .excluded, sizing.children.indices.contains(child),
             sizing.children[child].index == child, sizing.children[child].singleProposal
@@ -98,6 +105,41 @@ public struct LayoutState: Sendable {
         }
         child = ordinal
         return true
+    }
+
+    enum Request {
+        case hit(LayoutMetrics)
+        case leaf
+        case solve
+    }
+
+    mutating func request(_ key: LayoutProposal) -> Request {
+        if let cached = resolved(key) { return .hit(cached.metrics) }
+        // The dimensions changed, but a clean leaf still has no children,
+        // grid or insets. Its host can measure the resolved proposal directly.
+        if !dirty, case .plainLeaf = sizing?.reuse { return .leaf }
+        return .solve
+    }
+
+    mutating func resolved(_ key: LayoutProposal) -> Sizing? {
+        if let cached = lookup(key) { return cached }
+        // The fixed line already contains the complete assignment. Update
+        // its outer size in this access without reading any more host data.
+        // A column's clamped baselines need the original contributions.
+        if let axis = sizing?.reuse.independentAxis, canResize(to: key, along: axis),
+            let prior = sizing,
+            axis == .row
+                || (prior.metrics.firstBaseline == nil && prior.metrics.lastBaseline == nil)
+        {
+            let metrics = LayoutMetrics(
+                size: key.constrain(LayoutSize()), firstBaseline: prior.metrics.firstBaseline,
+                lastBaseline: prior.metrics.lastBaseline)
+            let entry = Sizing(
+                key: key, metrics: metrics, children: prior.children, reuse: prior.reuse)
+            store(entry)
+            return entry
+        }
+        return nil
     }
 
     func lookup(_ key: LayoutProposal) -> Sizing? {
@@ -161,5 +203,6 @@ public struct LayoutState: Sendable {
         contribution = nil
         alternate = nil
         placement = nil
+        publishedLine = false
     }
 }

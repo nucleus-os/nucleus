@@ -2,6 +2,9 @@
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
 Phase 4 has passed the native behavior checks. Its cost gate remains open.
+Run optimization trials on Linux x86_64. Resume macOS qualification once
+Aufbau leads the Linux comparisons. Keep the final budgets for both hosts
+and record each host's results independently.
 Complete Phase 4 against the
 [frozen controls](native-layout-qualification.md#swift-solver-targets) in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
@@ -397,26 +400,29 @@ buffer and ordered accumulation during freezing roughly halved the
 from 626 to 8 µs on Linux and 757 to 10 µs on macOS. Neither change
 affects the number of host calls or retained plans.
 
-1. Start with the three-item flex limits and nested percentages in the
-   [fixture set](../../../collider/internal/layoutbench/fixture.go). On
-   the first solve, collect child ordinals, unresolved percentages, flex
-   factors, bounds and measurement dependencies. On resize, recompute
-   only values that depend on the new offer. Reuse the same arithmetic
-   for cold and warm layout. Preserve clamping, freeze order, baselines
-   and exact proposal matching. Avoid constructing full item records
-   for children whose sizing inputs are unchanged.
-2. Invalidate a changed style's rules and rebuild membership on insert,
-   detach, reorder or reparent. Keep intrinsic and environment changes
-   separate from membership. Never retain host identities in a plan.
-   Compare every result and change set with a fresh solve over unseen
-   widths, reversals, threshold crossings and mixed edits. A cache of
-   the last two viewport sizes cannot establish reuse of the rules.
-3. Compare matched release builds with and without retained rules using
-   the same host and toolchain. Charge preparation to the first operation
-   that needs it. Require a clear gain on both resize cases on both hosts,
-   with no reproducible regression in mount, first edit, clean pass, bar
-   edits or teardown. Report added bytes per mounted node and the number
-   of resizes needed to repay preparation. Reject the design if the
+1. The first implementation covers the three-item flex limits and nested
+   percentages in the [fixture set](../../../collider/internal/layoutbench/fixture.go).
+   Forward, definite lines keep the unresolved basis, bounds and factors
+   in child order. Resizing reuses the freeze algorithm and the existing
+   placement buffer. An independent fixed line needs no extra rule array.
+   A complete placement can also establish that its trailing edge comes
+   from the last child. Recheck descendants when that proof expires.
+2. The [solver tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+   compare fresh and retained results, measured proposals and change sets
+   across sizes, edits, reorders, queries and environment changes. Keep
+   identities out of the rules. The first implementation conservatively
+   rebuilds rules after invalidation. Separate intrinsic changes from
+   style and membership changes before widening reuse to mixed edits.
+3. The [Linux flex comparison](native-layout-qualification.md#retained-flex-rules-on-linux)
+   improved both targeted resizes. The compact solver now wins the
+   341-node resize against all four controls. The live inbox total is
+   within the practical threshold. Live wrap narrowing and compact
+   wrap edits still take longer. Isolate the repeated child lookups
+   and line formation costs before widening eligibility. Repeat the
+   comparison with matched release builds. Charge preparation to mount
+   and track the number of resizes that repay it. Require a clear gain on
+   both targeted cases with no reproducible regression in mount, first
+   edit, clean pass, bar edits or teardown. Reject the design if the
    total cost rises on the mixed trace.
 4. If that passes, extend retained rules to wrapped lines. Check the
    [reference engines' sizing strategies](native-layout-qualification.md#what-the-reference-engines-skip)
@@ -434,7 +440,10 @@ affects the number of host calls or retained plans.
    unchanged wrapping lines. Check overflow and baseline propagation
    against full placement before skipping any output.
 
-Preserve the original targets.
+Preserve the original targets. Count a common-operation win only when
+the entire paired interval clears the thresholds against both Taffy
+modes, Starlight and Yoga. Track grid separately against Taffy. Confirm
+the Linux gains on macOS before closing the cost gate.
 Repeat the paired measurements, the 15 geometry and change traces, the
 19 live workloads, the coupled and independent edit checks and the
 native, SDK and browser checks.
