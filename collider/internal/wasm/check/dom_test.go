@@ -13,6 +13,8 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
@@ -43,7 +45,8 @@ func TestDOMBindings(t *testing.T) {
 	must(cmd.Run())
 	tree := dir + "/kit"
 	must(archive.Extract(dir+"/kit.tar", tree))
-	sdk, err := wasm.OpenSDK(ctx, &task.Env{Workspace: root}, dir, "WebAPIKit")
+	env := &task.Env{Workspace: root, Environment: environmenttest.Trees(t, slices.Concat(linuxroot.Cross.Trees(), linuxroot.BrowserRun.Trees())...)}
+	sdk, err := wasm.OpenSDK(ctx, env, dir, "WebAPIKit")
 	must(err)
 	defer sdk.Release()
 	run := func(command process.Command) {
@@ -53,18 +56,17 @@ func TestDOMBindings(t *testing.T) {
 			t.Fatalf("%v: %.4000s", err, log.String())
 		}
 	}
-	unpack := func(path string, paths ...string) {
-		run(process.Command{Path: "/usr/bin/tar", Args: append([]string{"-xzf", path}, paths...), Dir: dir, Isolated: true})
-	}
+	unpack := func(path string, paths ...string) { run(sdk.Unpack(path, paths...)) }
 	unpack(sdk.Archive)
 	const revision = "2832a10fdfd8b4990591d2b72d35cfacf7c647f3"
 	api, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/WebAPIKit/tar.gz/"+revision, "8e30e5a18a1e5fd3ba2721dd1b401aa12e5310f80370859df11d89333f27bef3")
 	must(err)
 	defer api.Release()
-	unpack(api.Path, "--strip-components=1", "WebAPIKit-"+revision+"/Sources")
 	kit, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/JavaScriptKit/tar.gz/"+bindings.KitRevision, bindings.KitDigest)
 	must(err)
 	defer kit.Release()
+	sdk.Tools.Read(api.Path, kit.Path)
+	unpack(api.Path, "--strip-components=1", "WebAPIKit-"+revision+"/Sources")
 	const prefix = "JavaScriptKit-" + bindings.KitRevision + "/Sources/"
 	unpack(kit.Path, "--strip-components=1", prefix+"JavaScriptBigIntSupport", prefix+"_CJavaScriptBigIntSupport")
 	includes := []string{"-I", tree, "-I", tree + "/_CJavaScriptKit", "-I", tree + "/_CJavaScriptEventLoop", "-I", dir, "-I", dir + "/Sources/_CJavaScriptBigIntSupport/include"}
@@ -81,7 +83,7 @@ func TestDOMBindings(t *testing.T) {
 		run(sdk.Swift(slices.Concat(includes, args, flags, objects)...))
 		data := read(dest)
 		t.Log(label, len(data), "bytes", time.Since(start))
-		browser, err := prepareBrowser(ctx, root, t.TempDir(), data, read(dir+"/runtime.mjs"), "platforms/web/qualification/fixtures/dom/probe.js")
+		browser, err := prepareBrowser(ctx, env, t.TempDir(), data, read(dir+"/runtime.mjs"), "platforms/web/qualification/fixtures/dom/probe.js")
 		must(err)
 		var log bytes.Buffer
 		must(capture(browser, &log)(ctx, io.Discard))
@@ -116,8 +118,9 @@ func TestDOMBindings(t *testing.T) {
 	probe("typed", "-D", "TYPED_DOM")
 }
 
-// Run installed Chrome with a temporary profile in the comparison sandbox.
-// Only the private loopback interface can reach the two navigation pages.
+// Run installed Chrome with a temporary profile in a sandbox of the host's
+// own system, which is what an installed Chrome loads. Only the private
+// loopback interface can reach the two navigation pages.
 func TestHistory(t *testing.T) {
 	if os.Getenv("NUCLEUS_HISTORY_CHECK") != "1" {
 		t.Skip("opt-in installed Chrome navigation")
@@ -140,17 +143,26 @@ func TestHistory(t *testing.T) {
 		}
 		return data
 	}
-	browser, err := prepareBrowser(ctx, root, dir, read("app.wasm"), read("runtime.mjs"), appLoader)
-	if err != nil {
+	// The comparison's own browser stays unused: its preparation writes
+	// the page the installed one loads.
+	env := &task.Env{Workspace: root, Environment: environmenttest.Trees(t, linuxroot.BrowserRun.Trees()...)}
+	if _, err := prepareBrowser(ctx, env, dir, read("app.wasm"), read("runtime.mjs"), appLoader); err != nil {
 		t.Fatal(err)
 	}
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser.Args = append(browser.Args[:slices.Index(browser.Args, "--")],
-		"--ro-bind", "/opt/google/chrome", "/chrome", "--ro-bind", node, "/node",
-		"--ro-bind", root+"/platforms/web/qualification/browser/history.mjs", "/history.mjs", "--", "/node", "/history.mjs")
+	browser := process.Command{
+		Path: "/usr/bin/bwrap",
+		Args: []string{"--unshare-all", "--die-with-parent", "--new-session",
+			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+			"--ro-bind", "/etc/fonts", "/etc/fonts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+			"--ro-bind", dir + "/consumer.html", "/consumer.html", "--chdir", "/tmp",
+			"--ro-bind", "/opt/google/chrome", "/chrome", "--ro-bind", node, "/node",
+			"--ro-bind", root + "/platforms/web/qualification/browser/history.mjs", "/history.mjs", "--", "/node", "/history.mjs"},
+		Env: []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}, Dir: dir,
+	}
 	var log bytes.Buffer
 	if err := capture(browser, &log)(ctx, io.Discard); err != nil {
 		t.Fatalf("%v: %s", err, log.Bytes()[max(0, log.Len()-1300):])

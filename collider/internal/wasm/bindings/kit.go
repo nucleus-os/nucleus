@@ -10,7 +10,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
@@ -22,15 +21,15 @@ const KitRevision = "0628da70ac182ec34adfa8731195c9c5a82ef83a"
 const KitDigest = "6a12bc7c165a507037ed29014002d526609c42e94035472e6680822cab4ffd02"
 
 func Task() task.Task {
-	return task.Task{
+	return wasm.Reads(task.Task{
 		Name: wasm.Bindings, Role: role.Linux, Group: "tests", Target: wasm.Target, Configuration: "release",
-		Tools: []string{"swift"}, Outputs: []string{"tree", "runtime"}, Recipe: identity.Module + "/internal/wasm/bindings",
+		Outputs: []string{"tree", "runtime"}, Recipe: identity.Module + "/internal/wasm/bindings",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			p, err := wasm.ReadPins(env.Workspace)
 			return identity.Inputs{Arguments: []string{wasm.Target, p.Snapshot, p.WasmSDK.SHA256, KitRevision, KitDigest}}, err
 		},
 		Run: build,
-	}
+	})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
@@ -48,9 +47,9 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		return nil, err
 	}
 	defer kit.Release()
+	sdk.Tools.Read(kit.Path)
 	unpack := func(name, path string, extra ...string) task.Action {
-		return task.Action{Name: wasm.Bindings + "." + name, Class: task.Acquire,
-			Command: process.Command{Path: "/usr/bin/tar", Args: append([]string{"-xzf", path}, extra...), Dir: dir, Isolated: true}}
+		return task.Action{Name: wasm.Bindings + "." + name, Class: task.Acquire, Command: sdk.Unpack(path, extra...)}
 	}
 	// Sources/JavaScriptKit/Runtime/index.mjs is a symlink to this template.
 	const runtime = "Plugins/PackageToJS/Templates/runtime.mjs"
@@ -73,10 +72,8 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		}
 		includes = append(includes, "-I", inc)
 		obj := filepath.Join(tree, c+".o")
-		cmd := sdk.Swift()
-		cmd.Path = filepath.Join(sdk.Bin, "clang")
-		cmd.Args = []string{"-target", wasm.Target, "--sysroot=" + filepath.Join(sdk.Root, "WASI.sdk"), "-O2",
-			"-I", inc, "-c", filepath.Join(src, c, c+".c"), "-o", obj}
+		cmd := sdk.Run(env.Workspace, wasm.Clang, "-target", wasm.Target, "--sysroot="+filepath.Join(sdk.Root, "WASI.sdk"), "-O2",
+			"-I", inc, "-c", filepath.Join(src, c, c+".c"), "-o", obj)
 		actions = append(actions, task.Action{Name: wasm.Bindings + "." + c, Class: task.Compile, Command: cmd})
 	}
 	for _, name := range modules {

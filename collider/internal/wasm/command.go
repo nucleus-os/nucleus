@@ -11,6 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -66,9 +67,9 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 	if name == "wasm.app" {
 		needs = append(needs, Bindings)
 	}
-	return task.Task{
+	return Reads(task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: Target, Configuration: "release",
-		Tools: []string{"swift"}, Needs: needs, Outputs: outputs,
+		Needs: needs, Outputs: outputs,
 		Recipe: identity.Module + "/internal/wasm",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			p, err := ReadPins(env.Workspace)
@@ -104,7 +105,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				return nil, err
 			}
 			defer sdk.Release()
-			root, chain, compiler := sdk.Root, sdk.Bin, sdk.Swift
+			root, compiler := sdk.Root, sdk.Swift
 			// Only Nucleus imports portable math as WasmLibc. SDK bindings
 			// must still be able to import the target overlay by its real name.
 			swift := func(args ...string) process.Command {
@@ -136,8 +137,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 			}
 			execute := func(class string, args []string) error {
 				return env.Execute(ctx, []task.Action{
-					{Name: name + ".sdk", Class: task.Acquire, Command: process.Command{
-						Path: "/usr/bin/tar", Args: []string{"-xzf", sdk.Archive}, Dir: dir, Isolated: true}},
+					{Name: name + ".sdk", Class: task.Acquire, Command: sdk.Unpack(sdk.Archive)},
 					{Name: name + "." + class, Class: class, After: []string{name + ".sdk"}, Command: swift(args...)},
 				})
 			}
@@ -181,8 +181,8 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				if err := os.WriteFile(header, data, 0600); err != nil {
 					return nil, err
 				}
-				cmd := process.Command{Path: filepath.Join(chain, "clang"), Dir: env.Workspace, Isolated: true,
-					Args: []string{"-target", Target, "-ffreestanding", "-O2", "-I", filepath.Join(path, "include"), "-c", filepath.Join(path, module+".c"), "-o", object}}
+				cmd := sdk.Run(env.Workspace, Clang,
+					"-target", Target, "-ffreestanding", "-O2", "-I", filepath.Join(path, "include"), "-c", filepath.Join(path, module+".c"), "-o", object)
 				return map[string]string{"module": header, "object": object}, env.Execute(ctx, []task.Action{{Name: name + ".compile", Class: task.Compile, Command: cmd}})
 			}
 			binary := filepath.Join(dir, module+".swiftmodule")
@@ -195,37 +195,70 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 			}
 			return map[string]string{"module": binary, "object": object}, execute(task.Compile, args)
 		},
-	}
+	})
 }
 
 const Bindings = "wasm.javascriptkit"
 
+// Clang is the Swift toolchain's Clang in an SDK's root.
+const Clang = linuxroot.SwiftBin + "/clang"
+
+// Reads gives a task that compiles with the SDK its environment: the Swift
+// toolchain the SDK was published with, over the runtime alone. The SDK
+// supplies the target's headers and libraries.
+func Reads(t task.Task) task.Task { return linuxroot.Cross.Reads(t) }
+
+// SDK is the pinned Swift SDK for WebAssembly, unpacked under a task's
+// directory, and the root the task's commands run in.
 type SDK struct {
-	Root, Bin, Archive string
-	Release            func()
-	Swift              func(...string) process.Command
+	// Root is where the target's SDK and resources unpack to, and Archive
+	// the pinned bundle Unpack extracts.
+	Root, Archive string
+	Release       func()
+	// Tools is the root of every command: the checkout and the bundle
+	// read-only, the task's directory writable. A recipe adds what else
+	// its commands read.
+	Tools *process.Root
+	Swift func(...string) process.Command
+
+	directory string
 }
 
+// Run is a command of the SDK's root in directory. Its home is the task's
+// directory, so the task's compiles share one module cache.
+func (sdk *SDK) Run(directory, path string, args ...string) process.Command {
+	return process.Command{Path: path, Args: args, Dir: directory, Isolated: true, Root: sdk.Tools,
+		Env: []string{"PATH=" + linuxroot.SwiftBin + ":/usr/bin", "HOME=" + sdk.directory}}
+}
+
+// Unpack extracts a gzipped archive the root shows into the task's
+// directory.
+func (sdk *SDK) Unpack(archive string, members ...string) process.Command {
+	return sdk.Run(sdk.directory, "/usr/bin/tar", append([]string{"-xzf", archive}, members...)...)
+}
+
+// OpenSDK acquires the pinned SDK and builds the root that compiles with
+// it in dir. The Swift toolchain's tree is the release the SDK names: one
+// file pins both.
 func OpenSDK(ctx context.Context, env *task.Env, dir, packageName string) (*SDK, error) {
 	p, err := ReadPins(env.Workspace)
 	if err != nil {
 		return nil, err
 	}
-	chain, err := role.FindLinuxToolchain(ctx)
+	tools, err := linuxroot.Cross.Root(ctx, env)
 	if err != nil {
 		return nil, err
-	}
-	if chain.Release != p.Snapshot {
-		return nil, fmt.Errorf("Wasm SDK requires %s, found %s", p.Snapshot, chain.Release)
 	}
 	archive, err := acquire.Fetch(ctx, p.WasmSDK.URL, p.WasmSDK.SHA256)
 	if err != nil {
 		return nil, fmt.Errorf("acquire Swift Wasm SDK: %w", err)
 	}
+	tools.Read(env.Workspace, archive.Path).Write(dir)
 
 	bundle := p.Snapshot + "_wasm"
 	root := filepath.Join(dir, bundle+".artifactbundle", bundle, Target)
-	compiler := func(args ...string) process.Command {
+	sdk := &SDK{Root: root, Archive: archive.Path, Release: archive.Release, Tools: tools, directory: dir}
+	sdk.Swift = func(args ...string) process.Command {
 		// Each build starts clean. The incremental LLVM hash embeds
 		// transient paths in the linked command's data section.
 		flags := []string{"-target", Target, "-swift-version", "6", "-O", "-static-stdlib",
@@ -235,9 +268,7 @@ func OpenSDK(ctx context.Context, env *task.Env, dir, packageName string) (*SDK,
 		if packageName != "" {
 			flags = append(flags, "-package-name", packageName)
 		}
-		return process.Command{Path: filepath.Join(chain.Bin, "swiftc"), Args: append(flags, args...),
-			Dir: env.Workspace, Env: []string{"PATH=" + chain.Bin + ":/usr/bin:/bin", "HOME=" + dir}, Isolated: true}
+		return sdk.Run(env.Workspace, linuxroot.SwiftBin+"/swiftc", append(flags, args...)...)
 	}
-
-	return &SDK{root, chain.Bin, archive.Path, archive.Release, compiler}, nil
+	return sdk, nil
 }

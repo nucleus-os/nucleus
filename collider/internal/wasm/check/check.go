@@ -14,10 +14,12 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wasm"
 )
 
 // Comparison runs a single consumer against native frameworks and in Chromium.
@@ -41,9 +43,11 @@ func (c Comparison) Task() task.Task {
 		slots[p.Module], slots[p.Library] = p.ImportSlot, "tree"
 		needs = append(needs, p.Module, p.Library)
 	}
-	return task.Task{
+	// The native reference compiles and runs in the compile root, and the
+	// browser in a root of its own trees.
+	return linuxroot.Compile.Reads(linuxroot.BrowserRun.Reads(task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: c.Target, Configuration: c.Configuration,
-		Needs: needs, Tools: []string{"swift", "libc6-dev"},
+		Needs:  needs,
 		Recipe: identity.Module + "/internal/wasm/check", Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			if len(env.Test.Filters)+len(env.Test.Skips) > 0 || env.Test.Repetitions > 1 || env.Test.Trace != "" || env.Test.Seed != 0 {
@@ -74,15 +78,15 @@ func (c Comparison) Task() task.Task {
 			return identity.Inputs{Sources: sources, Arguments: args, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			chain, err := role.FindLinuxToolchain(ctx)
+			pins, err := wasm.ReadPins(env.Workspace)
 			if err != nil {
 				return nil, err
 			}
-			wasm, err := env.Fetch(ctx, binary, "wasm")
+			module, err := env.Fetch(ctx, binary, "wasm")
 			if err != nil {
 				return nil, err
 			}
-			data, err := os.ReadFile(wasm)
+			data, err := os.ReadFile(module)
 			if err != nil {
 				return nil, err
 			}
@@ -101,10 +105,15 @@ func (c Comparison) Task() task.Task {
 					return nil, err
 				}
 			}
-			browser, err := prepareBrowser(ctx, env.Workspace, dir, data, runtime, appLoader)
+			browser, err := prepareBrowser(ctx, env, dir, data, runtime, appLoader)
 			if err != nil {
 				return nil, err
 			}
+			tools, err := linuxroot.Compile.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			tools.Read(env.Workspace).Write(dir)
 			var libs []string
 			args := []string{"-swift-version", "6", "-O"}
 			for _, p := range c.Native {
@@ -126,10 +135,10 @@ func (c Comparison) Task() task.Task {
 			}
 			native := filepath.Join(dir, "native")
 			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: env.Workspace, Isolated: true,
-					Env: []string{"HOME=" + dir, "PATH=" + chain.Bin + ":/usr/bin:/bin", "LD_LIBRARY_PATH=" + strings.Join(libs, ":")}}
+				return process.Command{Path: path, Args: args, Dir: env.Workspace, Isolated: true, Root: tools,
+					Env: []string{"HOME=" + dir, "PATH=" + linuxroot.SwiftBin + ":/usr/bin", "LD_LIBRARY_PATH=" + strings.Join(libs, ":")}}
 			}
-			compile := command(filepath.Join(chain.Bin, "swiftc"), append(args, c.Source, "-o", native)...)
+			compile := command(linuxroot.SwiftBin+"/swiftc", append(args, c.Source, "-o", native)...)
 			if c.Package != "" {
 				compile.Args = append(compile.Args, "-package-name", c.Package)
 			}
@@ -155,14 +164,14 @@ func (c Comparison) Task() task.Task {
 			record, err := json.MarshalIndent(struct {
 				Target, Runtime, Swift, Output string
 				contract
-			}{c.Target, "Chromium " + chromium, chain.Release, string(outputBytes), abi}, "", "  ")
+			}{c.Target, "Chromium " + chromium, pins.Snapshot, string(outputBytes), abi}, "", "  ")
 			if err != nil {
 				return nil, err
 			}
 			output := filepath.Join(dir, "record.json")
 			return map[string]string{"record": output}, os.WriteFile(output, record, 0644)
 		},
-	}
+	}))
 }
 
 func capture(cmd process.Command, output *bytes.Buffer) func(context.Context, io.Writer) error {

@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 const (
@@ -21,8 +23,13 @@ const (
 	bridgeLoader  = "platforms/web/qualification/browser/bridge.js"
 )
 
-func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte, driver string) (process.Command, error) {
+func prepareBrowser(ctx context.Context, env *task.Env, dir string, wasm, bindings []byte, driver string) (process.Command, error) {
 	const source = "https://storage.googleapis.com/chrome-for-testing-public/" + chromium + "/linux64/chrome-headless-shell-linux64.zip"
+	root := env.Workspace
+	sandbox, err := linuxroot.BrowserRun.Root(ctx, env)
+	if err != nil {
+		return process.Command{}, err
+	}
 	download, err := acquire.Fetch(ctx, source, browserDigest)
 	if err != nil {
 		return process.Command{}, err
@@ -64,17 +71,17 @@ func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte
 	}
 	// Chromium cannot create nested user namespaces on the Linux role.
 	// Run only the pinned shell and generated page inside a fresh offline
-	// sandbox with no checkout, host profile, desktop or writable host mount.
+	// root of the browser's own trees, with no checkout, host profile,
+	// desktop or writable host mount.
 	return process.Command{
-		Path: "/usr/bin/bwrap",
-		Args: []string{"--unshare-all", "--die-with-parent", "--new-session",
-			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-			"--ro-bind", "/etc/fonts", "/etc/fonts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-			"--ro-bind", filepath.Join(dir, "chrome-headless-shell-linux64"), "/browser",
-			"--ro-bind", page, "/consumer.html", "--chdir", "/tmp", "--",
-			"/browser/chrome-headless-shell", "--no-sandbox", "--dump-dom", "--virtual-time-budget=" + budget, "--disable-gpu",
+		Path: "/browser/chrome-headless-shell",
+		Args: []string{"--no-sandbox", "--dump-dom", "--virtual-time-budget=" + budget, "--disable-gpu",
 			"--user-data-dir=/tmp/profile", "file:///consumer.html"},
-		Env: []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}, Dir: dir,
+		Env: []string{"HOME=/tmp", "PATH=/usr/bin", "LANG=C.UTF-8"}, Dir: "/tmp", Isolated: true,
+		Root: sandbox.With(
+			process.Bind{Source: filepath.Join(dir, "chrome-headless-shell-linux64"), Target: "/browser"},
+			process.Bind{Source: page, Target: "/consumer.html"},
+		),
 	}, nil
 }
 
