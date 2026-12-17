@@ -282,9 +282,52 @@ with those 85 inputs, 223 other checks and the package output
 `sha256:4cb953d2def0b5229b3b09d9e5994deedb8cd3776313f4e5147c93ccdbaccbe4`.
 `sdk.package.linux` and `sdk.release` were held with the suspension's
 reason. `collider ci qualified` from a workstation printed the macOS
-record at that revision and found none for the other two. The Linux
-package's turn with the macOS role absent waits for the two Linux tests
-that fail on main.
+record at that revision and found none for the other two. With the entry
+removed, [run 50021760252](https://github.com/nucleus-os/nucleus/actions/runs/50021760252)
+at `43f5d55a` selected all 1,652 tasks and scheduled the four outstanding
+misses. It qualified the macOS package again for the new revision, from
+the same 85 recorded inputs under that attempt's own gates, while the
+failed Linux tests left `sdk.package.linux` and `sdk.release` unqualified.
+The Linux package's turn with the macOS role absent waits for the two
+Linux tests that fail on main.
+
+#### Platform publication
+
+Each qualified package is [published alone](../distribution/swift-sdk-distribution.md#publication-contract)
+by its platform's own [chain of jobs](ci-architecture.md#jobs). Exercise a
+change to those jobs, the publisher or the records on protected main, and
+read each row from the run and from the public repository:
+
+| Event | Required result |
+| --- | --- |
+| A Mac job fails and Linux passes | `package-linux`, `publish-linux` and `consumer-linux` succeed while the run fails on the Mac job. No macOS tag appears. |
+| `linux-x86_64` is suspended | The macOS chain qualifies, publishes and consumes. `sdk.package.linux` and `sdk.release` are held. |
+| `plan`, `hygiene` or the Linux Collider check fails | Neither package job runs and nothing is published. |
+| The run is rerun, or a later revision assembles the same package | The publisher reports the tag already published. The tag, its commit and the publication record are unchanged. The later revision has its own qualification. |
+| `main` advances before the publisher starts | The publisher publishes nothing and the consumer is skipped. |
+| The publisher stops before pushing the tag | No tag exists, and the next publication completes it. |
+| The public consumer fails | The publication is recorded without a consumption, and `collider ci publication` fails naming it. |
+
+From `collider/`, set `NUCLEUS_SDK_REVISION` to the public commit and
+`NUCLEUS_SDK_TARGET` to its target and run
+`collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedPlatformSDK$' ./internal/fixture`.
+On the platform's role it requires a clean resolution, a lockfile that
+holds the revision and no version, a build and running clients. On any
+other host it requires the package to fail naming the platform it
+supports. Read `collider ci publication RELEASE REVISION` for the
+qualification, the public tag and commit, and each consumer's result.
+Resolve a client that declares `from:` afterwards: it must still select
+the newest `0.N.0`, and `git ls-remote --tags` must show the platform tags
+beside the versions.
+
+`TestPlatformPublication` in `collider/internal/release` drives the
+publisher against a local repository: a digest that does not match the
+archive, an interrupted push and its retry, a repeated publication, five
+simultaneous publishers, a tag that already holds another tree, and a
+version published beside the platform tags. The tests in
+`collider/internal/product` hold that a publication and a consumption are
+read only for their own release, package and consumer and only under
+protected main's proof.
 
 #### First binary release
 
@@ -547,9 +590,9 @@ named a module map that an earlier compile had read in another task's
 directory, and it was gone when the later compile opened it. The
 directories now last until the command's execution ends.
 
-Hosted CI repeats the comparison on every protected push: its
-[`reproduce` job](ci-architecture.md#jobs) rebuilds what the run built of
-the release from a second checkout in another directory of a fresh
+Hosted CI repeats the comparison on every protected push: each role's
+[reproduction job](ci-architecture.md#jobs) rebuilds what the run built of
+the releases from a second checkout in another directory of a fresh
 runner. At `7831bee6`, which built the whole release, the Mac job reproduced
 all 88 of its tasks and their 210 output digests under the declared
 Xcode 27.2, from the Skia build through the slice, the documentation
@@ -1997,7 +2040,7 @@ edit changes no key, so each run is as warm as the store.
 | Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk-bundle` is skipped. |
 | A product no available role produces | The plan lists each dependent task as blocked with the path to the producer, and the independent jobs finish. |
 | A check fails under a suspension | The run fails, and the outcome names the job beside the suspension. |
-| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and `reproduce` names what the release reads without a reproduction record, even when `build` is skipped. |
+| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and the plan's `reproduce` names what the releases read without a reproduction record, even when no product job runs. |
 
 Read each attempt's `hosted-outcome` artifact: the suspensions, the
 selected, suspended and blocked counts, the held releases, each job's
@@ -2010,11 +2053,12 @@ none: the suspended role has no job, a held release has no fetch job, and
 with none each role's fetch job records the same key, manifest and output
 digest for `sdk.release` and executes nothing.
 
-A reproduction record follows one product. After a protected `reproduce`
+A reproduction record follows one product. After a protected reproduction
 job passes, `collider ci jobs` at the same revision names nothing to
-reproduce. Changing an input of a released task names that task and its
-consumers again, and a product published by a run that stopped before
-`reproduce` is named by the next plan.
+reproduce on that role, and `collider ci due ROLE` names nothing due.
+Changing an input of a released task names that task and its consumers
+again, and a product published by a run that stopped before reproducing it
+is named by the next plan.
 
 The matrix ran on protected main after `5a112801`, one entry at a time,
 with a pull request for the failing check:

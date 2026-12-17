@@ -166,6 +166,15 @@ and distinguish an interrupted run from a complete one.
 
 ## Phase 4 — Publish platform packages independently
 
+In progress. The [jobs](ci-architecture.md#jobs), the
+[qualification and publication records](ci-architecture.md#release-qualification)
+and the [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+own what has landed: each role's chain of jobs, the role's own
+reproduction, a package job that waits only for what its release lacks,
+the publisher's platform tags, the public consumer and the signed
+publication and consumption. The [platform publication](collider-build-qualification.md#platform-publication)
+record holds the matrix and the fixtures. The gate's hosted rows remain.
+
 Give each target its own verification, reproduction and publication jobs.
 A healthy target can finish while an unrelated job is running, suspended
 or failed. Remove the whole-matrix barrier. Keep unrelated failures visible

@@ -241,12 +241,7 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 		if !ok {
 			return nil, fmt.Errorf("%s: no available hosted runner runs it", t.Name)
 		}
-		name := prefix + owner.Role
-		// A release and its tests share one macOS toolchain. Keep them
-		// on one runner so neither waits in a second capacity queue.
-		if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
-			name += "-" + owner.Group
-		}
+		name := jobName(prefix, owner)
 		job, ok := jobs[name]
 		if !ok {
 			job = &Job{
@@ -262,6 +257,17 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 		out = append(out, *jobs[name])
 	}
 	return out, nil
+}
+
+// jobName names the job that runs owner's role and group, after prefix.
+func jobName(prefix string, owner task.Task) string {
+	name := prefix + owner.Role
+	// A release and its tests share one macOS toolchain. Keep them
+	// on one runner so neither waits in a second capacity queue.
+	if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
+		name += "-" + owner.Group
+	}
+	return name
 }
 
 // shipped are the tasks the selected releases read, each with the release
@@ -346,11 +352,90 @@ func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job,
 		}
 		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Role == owner })
 		if at < 0 {
-			at, jobs = len(jobs), append(jobs, Job{Name: "reproduce-" + owner, Role: owner, Runner: runner})
+			at, jobs = len(jobs), append(jobs, Job{Name: ReproduceJob(owner), Role: owner, Runner: runner})
 		}
 		jobs[at].Tasks = strings.TrimSpace(jobs[at].Tasks + " " + t.Name)
 	}
 	return jobs, nil
+}
+
+// ReproduceJob names the job that repeats what a role's releases read.
+func ReproduceJob(host string) string { return "reproduce-" + host }
+
+// Awaited names the jobs of a push whose end may still supply what a release
+// lacks: the job that runs a required task without a product, and the job
+// that repeats its role's inputs for an input without a reproduction. A
+// release waits for exactly these, so a job that holds nothing it requires
+// delays it by nothing. stored gives the evidence the store holds for a task.
+func (s *Selection) Awaited(release Release, stored func(task string) (Evidence, bool)) []string {
+	if release.Held != "" {
+		return nil
+	}
+	var names []string
+	await := func(name string) {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for _, name := range release.Checks {
+		evidence, found := stored(name)
+		produced := found && evidence.Key != "" && evidence.Product != ""
+		if !produced {
+			await(s.Job(name))
+		}
+		if host := s.Host(name); host != "" && slices.Contains(release.Inputs, name) && !(produced && evidence.Reproduction != "") {
+			await(ReproduceJob(host))
+		}
+	}
+	return names
+}
+
+// Due names what a role repeats once its own jobs have ended: each input
+// of a release the run may publish that the role runs, whose reproduction
+// the store does not record. A release is due on a role only when every
+// task it requires that the role runs has its product, so a job of the role
+// that failed leaves the release unrepeated there, and what another role
+// runs holds nothing back. waiting says, for each release that is not due,
+// the first such task without a product.
+func (s *Selection) Due(releases []Release, host string, proven map[string]bool) (tasks, waiting []string) {
+	due := map[string]bool{}
+	for _, release := range releases {
+		if release.Held != "" {
+			continue
+		}
+		lacking := slices.IndexFunc(release.Checks, func(name string) bool {
+			return s.Host(name) == host && s.planned[name] != plan.StateHit
+		})
+		if lacking >= 0 {
+			waiting = append(waiting, fmt.Sprintf("%s: %s has no product under the key this revision derives", release.Name, release.Checks[lacking]))
+			continue
+		}
+		for _, name := range release.Inputs {
+			if s.Host(name) == host && !proven[name] {
+				due[name] = true
+			}
+		}
+	}
+	for _, t := range s.catalog {
+		if due[t.Name] {
+			tasks = append(tasks, t.Name)
+		}
+	}
+	return tasks, waiting
+}
+
+// Host is the role that runs a task under the availability policy: its own,
+// or for a portable task the role of the job that builds it. No role runs a
+// task whose role is suspended.
+func (s *Selection) Host(name string) string { return s.home(s.tasks[name]).Role }
+
+// Job names the job of a push that runs a task, as Divide names it.
+func (s *Selection) Job(name string) string {
+	owner := s.home(s.tasks[name])
+	if owner.Role == "" {
+		return ""
+	}
+	return jobName("", owner)
 }
 
 // home is the task whose role and group t runs with: t itself, or for a
@@ -370,7 +455,7 @@ func (s *Selection) home(t task.Task) task.Task {
 			return found
 		}
 	}
-	candidates := append([]string{role.Linux}, sortedRoles()...)
+	candidates := append([]string{role.Linux}, Roles()...)
 	for _, candidate := range candidates {
 		if _, paused := s.paused[candidate]; !paused {
 			return task.Task{Role: candidate}
@@ -406,7 +491,7 @@ type Host struct {
 // report there, and the published SDK's consumer.
 func (s *Selection) Available() []Host {
 	hosts := []Host{}
-	for _, name := range sortedRoles() {
+	for _, name := range Roles() {
 		if _, paused := s.paused[name]; !paused {
 			hosts = append(hosts, Host{Role: name, Runner: Runners[name]})
 		}
@@ -427,7 +512,7 @@ type Probe struct {
 // Probes are the suspended roles, in name order.
 func (s *Selection) Probes() []Probe {
 	probes := []Probe{}
-	for _, name := range sortedRoles() {
+	for _, name := range Roles() {
 		if entry, paused := s.paused[name]; paused {
 			probes = append(probes, Probe{Host: Host{Role: name, Runner: Runners[name]}, Owner: entry.Owner, Reason: entry.Reason, Resume: entry.Resume})
 		}
@@ -580,8 +665,8 @@ func (s *Selection) Fetches(releases []Release) []Fetch {
 	return fetches
 }
 
-// sortedRoles are the hosted roles in name order.
-func sortedRoles() []string {
+// Roles are the hosted roles in name order.
+func Roles() []string {
 	roles := make([]string, 0, len(Runners))
 	for name := range Runners {
 		roles = append(roles, name)

@@ -189,3 +189,105 @@ func TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails(t *testing.T) 
 		}
 	}
 }
+
+// Once a role's jobs have ended it repeats its share of what each release
+// reads, for the releases whose tasks on that role all have products. A Mac
+// job that failed holds back nothing on the Linux role, and the Mac still
+// repeats the one input the Linux package reads from it.
+func TestARoleRepeatsItsShareOfEachReleaseItsOwnJobsCompleted(t *testing.T) {
+	graph, names := packaged()
+	due := func(host string, proven map[string]bool, hits ...string) ([]string, []string) {
+		t.Helper()
+		_, selection := standing(t, graph, stored(graph, hits...), Availability{Hosts: catalog.Hosts})
+		releases, err := selection.Releases(names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return selection.Due(releases, host, proven)
+	}
+	linuxShare := []string{"tool", "library.linux", "slice.linux", "package.linux"}
+	macShare := []string{"generate", "library.macos", "slice.macos", "release", "package.macos"}
+
+	// Everything is stored and nothing is recorded: each role repeats what
+	// it runs of every release, once.
+	if tasks, waiting := due(role.Linux, nil, "*"); !slices.Equal(tasks, linuxShare) || len(waiting) != 0 {
+		t.Fatalf("the Linux role repeats %v and waits on %v", tasks, waiting)
+	}
+	if tasks, waiting := due(role.MacOS, nil, "*"); !slices.Equal(tasks, macShare) || len(waiting) != 0 {
+		t.Fatalf("the Mac role repeats %v and waits on %v", tasks, waiting)
+	}
+	// A recorded product is not repeated.
+	if tasks, _ := due(role.Linux, map[string]bool{"tool": true, "slice.linux": true}, "*"); !slices.Equal(tasks, []string{"library.linux", "package.linux"}) {
+		t.Fatalf("the Linux role repeats %v beside two recorded inputs", tasks)
+	}
+
+	// The Mac's product job failed. The Linux role repeats all it runs, and
+	// the Mac repeats only what the Linux package reads from it.
+	withoutMac := []string{"generate", "generated-check", "tool", "library.linux", "tests.linux", "slice.linux", "host.android", "project.android", "package.linux"}
+	if tasks, waiting := due(role.Linux, nil, withoutMac...); !slices.Equal(tasks, linuxShare) || len(waiting) != 0 {
+		t.Fatalf("beside a failed Mac job the Linux role repeats %v and waits on %v", tasks, waiting)
+	}
+	tasks, waiting := due(role.MacOS, nil, withoutMac...)
+	if !slices.Equal(tasks, []string{"generate"}) || !slices.Equal(waiting, []string{
+		"package.macos: library.macos has no product under the key this revision derives",
+		"release: library.macos has no product under the key this revision derives",
+	}) {
+		t.Fatalf("after its failed job the Mac role repeats %v and waits on %v", tasks, waiting)
+	}
+
+	// A failed Linux test leaves the Linux role nothing to repeat. Android,
+	// which no release requires, has no product here either and changes
+	// nothing. The Mac waits for no other role: it repeats its whole share,
+	// of the release for both targets too.
+	untested := []string{"generate", "generated-check", "tool", "library.linux", "slice.linux", "library.macos", "tests.macos", "slice.macos", "release", "package.linux", "package.macos"}
+	if tasks, waiting := due(role.Linux, nil, untested...); len(tasks) != 0 || len(waiting) != 2 {
+		t.Fatalf("after a failed Linux test the Linux role repeats %v and waits on %v", tasks, waiting)
+	}
+	if tasks, waiting := due(role.MacOS, nil, untested...); !slices.Equal(tasks, macShare) || len(waiting) != 0 {
+		t.Fatalf("beside a failed Linux test the Mac role repeats %v and waits on %v", tasks, waiting)
+	}
+}
+
+// A release waits for exactly the jobs that may still supply what it lacks:
+// the job that runs a required task without a product, and the job that
+// repeats an unrecorded input on its role.
+func TestAReleaseAwaitsOnlyTheJobsThatHoldWhatItLacks(t *testing.T) {
+	graph, names := packaged()
+	_, selection := standing(t, graph, stored(graph, "*"), Availability{Hosts: catalog.Hosts})
+	releases, err := selection.Releases(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux, mac := releases[0], releases[1]
+	if awaited := selection.Awaited(linux, evidenceExcept()); len(awaited) != 0 {
+		t.Fatalf("a release with all its evidence awaits %v", awaited)
+	}
+	// A test still running holds the package; the Mac's jobs do not.
+	if awaited := selection.Awaited(linux, evidenceExcept("tests.linux")); !slices.Equal(awaited, []string{"linux-x86_64-tests"}) {
+		t.Fatalf("the Linux package without its test awaits %v", awaited)
+	}
+	if awaited := selection.Awaited(mac, evidenceExcept("tests.linux")); len(awaited) != 0 {
+		t.Fatalf("the Mac package awaits %v for a Linux test", awaited)
+	}
+	// An input without a product awaits the job that builds it and the one
+	// that repeats it.
+	if awaited := selection.Awaited(mac, evidenceExcept("library.macos")); !slices.Equal(awaited, []string{"macos-arm64", "reproduce-macos-arm64"}) {
+		t.Fatalf("the Mac package without its library awaits %v", awaited)
+	}
+	// The Linux package reads one input the Mac repeats.
+	unrepeated := func(name string) (Evidence, bool) {
+		evidence, found := evidenceExcept()(name)
+		if name == "generate" {
+			evidence.Reproduction = ""
+		}
+		return evidence, found
+	}
+	if awaited := selection.Awaited(linux, unrepeated); !slices.Equal(awaited, []string{"reproduce-macos-arm64"}) {
+		t.Fatalf("the Linux package awaits %v for the Mac's unrecorded input", awaited)
+	}
+	held := linux
+	held.Held = "a reason"
+	if awaited := selection.Awaited(held, evidenceExcept("tests.linux")); awaited != nil {
+		t.Fatalf("a held release awaits %v", awaited)
+	}
+}

@@ -93,6 +93,10 @@ func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
 		"probes":   `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
 		"releases": `["notes"]`,
 		"fetches":  `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
+		// Each role's jobs are a matrix of their own, empty for a role
+		// with none.
+		"jobs-linux-x86_64": `[{"name":"linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04","tasks":"library","shared":"","requestsPerMinute":1800}]`,
+		"jobs-macos-arm64":  `[]`,
 	} {
 		if outputs[name] != want {
 			t.Errorf("%s=%s, want %s", name, outputs[name], want)
@@ -158,7 +162,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nfetches=[]\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "shares={}\nreproduce=[]\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nfetches=[]\njobs-linux-x86_64=[]\njobs-macos-arm64=[]\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

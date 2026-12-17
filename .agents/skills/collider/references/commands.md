@@ -84,14 +84,40 @@ Product and SDK plumbing for hosted CI
 
 Subcommands:
 
+- `consumed`: Record that an external application used a platform package on a role
+- `due`: Name what a role reproduces once its own jobs have ended
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
 - `outcome`: Record what a hosted run attempt planned and how its jobs ended
+- `publication`: Print a release's qualification, publication and consumption at a revision
+- `published`: Check a platform package's public reference and record its publication
 - `qualified`: Print a release's verified qualification at a revision
 - `qualify`: Judge each release against the store and the attempt's jobs
 - `verify`: Verify a product's protected-main provenance
+
+## `collider ci consumed`
+
+After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at this job's revision and require it to name COMMIT. With --record, protected main records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes.
+
+Usage: `collider ci consumed RELEASE COMMIT ROLE [flags]`
+
+Flags:
+
+- `--record`: Record the consumption in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci due`
+
+Plan every hosted task again and print what a role repeats now for the releases the run may publish: each input the role runs whose reproduction the protected store does not record. A release is due on a role once every task it requires that the role runs has a product under the key this revision derives. A job of the role that failed leaves its releases unrepeated there, and what another role runs holds nothing back, so a role's reproduction waits for no other role. Print each release that is not due with the first task it lacks.
+
+Usage: `collider ci due ROLE [flags]`
+
+Flags:
+
+- `--github-output`: Also write the tasks, separated by spaces, as this step's tasks output
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci fetch`
 
@@ -146,6 +172,27 @@ Flags:
 
 - `--plan` `<string>`: The plan collider ci jobs printed for this run
 
+## `collider ci publication`
+
+Read from the product store, verifying each proof, the qualification of a release at a revision, the publication of the package the qualification names, with the public reference and the commit an application pins, and the record of an external application on each role that hosts one of its targets. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or whose public consumer did not pass, is not complete.
+
+Usage: `collider ci publication RELEASE REVISION [flags]`
+
+Flags:
+
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci published`
+
+Read the qualification of a platform's release at this job's revision, derive the public reference its package digest names, platform/TARGET/DIGEST, and require the public SDK repository to resolve that reference to COMMIT. With --record, protected main records the publication in the product store: the reference and the commit, bound to the package digest and the qualification. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails.
+
+Usage: `collider ci published RELEASE COMMIT [flags]`
+
+Flags:
+
+- `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
 ## `collider ci qualified`
 
 Read from the product store the record that protected main qualified a release at a revision, verify its proof, and print the record's digest with its evidence: the gates of the attempt that qualified it, and the key, product, outputs and reproduction of what it requires. Fail when the store holds no such record. An unsigned record, one whose proof is not protected main's, and one that names another release or revision are none.
@@ -158,13 +205,16 @@ Flags:
 
 ## `collider ci qualify`
 
-Plan every hosted task again, once the attempt's checks have ended, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Each release is judged alone, so a platform's package qualifies while another platform's check is failed, cancelled or suspended. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --record, protected main records each qualification in the product store by release and revision, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
+Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Each release is judged alone, so a platform's package qualifies while another platform's check is running, failed, cancelled or suspended. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --release, judge only the named releases, as a platform's own jobs do once they have ended; with --await-jobs, first wait while a job of the attempt that may still supply what such a release lacks has not ended, and for no other job. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and, when it judges every release, the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
 
 Usage: `collider ci qualify [flags]`
 
 Flags:
 
-- `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--await-jobs` `<duration>`: How long to wait for the attempt's jobs that may still supply what a judged release lacks (default `0s`)
+- `--github-output`: Also write the qualified releases, separated by spaces, as this step's qualified output, and for a single --release that qualified its record and the digest of its package
+- `--record`: Record each qualification, and when judging every release the attempt's closed inventory, in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--release` `<stringArray>`: Judge only this release; repeat for several (default: every release, with the attempt's closed inventory)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci verify`

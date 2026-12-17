@@ -31,53 +31,38 @@ jobs:
     uses: ./.github/workflows/linux-role.yml
 
   # Each available role tests Collider and compares its runner with the role.
-  # The job names are the ones a later run looks for when it asks which push
-  # last ran every role's checks, so a run that left a role out is none.
-  collider:
-    needs: [plan, linux-role]
-    if: ${{ !cancelled() && (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped') }}
-    name: collider (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.checks || '[{"role":"linux-x86_64","runner":"ubuntu-26.04"},{"role":"macos-arm64","runner":"xcode-27"}]') }}
-    runs-on: ${{ matrix.runner }}
+  # The job and step names are the ones a later run looks for when it asks
+  # which push last ran every role's checks, so a run that left a role out is
+  # none. Each role's work is a chain of jobs of its own, here and below, so
+  # what follows one role's job waits for no other role's: a role that fails,
+  # queues or is suspended delays no other platform's package.
+  collider-linux:
+    needs: linux-role
+    if: ${{ !cancelled() && needs.linux-role.result == 'success' }}
+    name: collider (ubuntu-26.04)
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/linux-role
-        if: runner.os == 'Linux'
-      - uses: ./.github/actions/select-xcode
-        if: runner.os == 'macOS'
-      # The check job keeps its own cache: its race-instrumented test builds
-      # would otherwise lose the shared key to the faster chain jobs. The key
-      # follows the module's dependencies only: Go's build cache reuses what
-      # is unchanged within it, and one entry per dependency set keeps the
-      # repository's cache from filling with Collider revisions.
-      - name: Restore the Go toolchain, modules, and build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.cache/nucleus/collider/toolchains
-            ~/Library/Caches/Nucleus/Collider/toolchains
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-          restore-keys: |
-            go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Test Collider and its launcher
-        run: |
-          # The catalog reads the checkout through Git, Tracy's public
-          # directory included, and compiler tests invoke external tools.
-          # Reuse builds, always run the tests.
-          git submodule update --init -- third-party/tracy
-          tools/collider --go-tool test -race -count=1 ./...
-          # Setup reports this runner against its role from a subdirectory.
-          (cd collider/cmd && ../../tools/collider setup)
+        uses: ./.github/actions/collider-check
+
+  collider-macos:
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || contains(needs.plan.outputs.checks, '"macos-arm64"')) }}
+    name: collider (xcode-27)
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test Collider and its launcher
+        uses: ./.github/actions/collider-check
 
   # The whole tree's hygiene, as the pre-push hook checks a push's changes.
   # The pinned Swift's swift-format formats as every developer's does.
@@ -114,6 +99,8 @@ jobs:
   # releases the run may publish. Protected main records the plan in the
   # product store as the attempt's opened inventory before any job starts,
   # so what an interrupted attempt published is found by the keys it planned.
+  # It says once whether the run is protected main's: only such a run
+  # publishes, records and releases, and each job that does asks the plan.
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -127,7 +114,9 @@ jobs:
     env:
       PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     outputs:
-      jobs: ${{ steps.plan.outputs.jobs }}
+      protected: ${{ env.PROTECTED }}
+      jobs-linux-x86_64: ${{ steps.plan.outputs.jobs-linux-x86_64 }}
+      jobs-macos-arm64: ${{ steps.plan.outputs.jobs-macos-arm64 }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       reproduce: ${{ steps.plan.outputs.reproduce }}
@@ -138,26 +127,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Restore the Go toolchain, modules, and build cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          # The products action saves this entry; a restore matches only the
-          # exact path list it was saved with.
-          path: |
-            ~/.cache/nucleus/collider/toolchains
-            ~/Library/Caches/Nucleus/Collider/toolchains
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-
-      - name: Check out planning inputs
-        run: |
-          # Keys read Tracy's public headers and the Android host's local
-          # swift-java packages.
-          git submodule update --init -- third-party/tracy \
-            third-party/swift-java third-party/swift-java-jni-core
+      - uses: ./.github/actions/planning
       - name: Plan the run's jobs
         id: plan
         env:
@@ -184,18 +154,20 @@ jobs:
   # awaits every other task's product. Protected main publishes each product
   # with its proof as it finishes, and records a failure in the product
   # store; any other run publishes nothing, and shares what it builds and
-  # what fails with its other jobs as this run's artifacts. With the Linux
-  # role suspended no job here is a Linux job, and its preparation is skipped.
-  build:
+  # what fails with its other jobs as this run's artifacts. Each role's jobs
+  # are a matrix of their own, named as the plan names them, so what follows
+  # one role's jobs starts when they end. A role the plan gives no job, a
+  # suspended one among them, has an empty matrix and is skipped.
+  build-linux:
     needs: [plan, linux-role]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs != '[]' &&
-      (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped')
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-linux-x86_64 != '[]' &&
+      needs.linux-role.result == 'success'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs-linux-x86_64) }}
     # A pull request from a fork receives a read-only token whatever this
     # requests; only protected main's mode publishes.
     permissions:
@@ -208,7 +180,6 @@ jobs:
     env:
       COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
       COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
-      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -231,38 +202,70 @@ jobs:
         uses: ./.github/actions/products
         with:
           name: ${{ matrix.name }}
-          mode: ${{ env.PROTECTED == 'true' && 'publish' || 'share' }}
+          mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
-          token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+          token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
+
+  build-macos:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs-macos-arm64 != '[]' }}
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs-macos-arm64) }}
+    # A pull request from a fork receives a read-only token whatever this
+    # requests; only protected main's mode publishes.
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    env:
+      COLLIDER_SHARED_TASKS: ${{ matrix.shared }}
+      COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          name: ${{ matrix.name }}
+          mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
   # Before protected main releases anything, a fresh runner of each role
   # repeats what the release reads, from a checkout in another directory, and
   # requires every output to match the product the store holds. Each match is
   # recorded in the store, signed with this job's identity. The plan names
-  # what this run built and what it reused without such a record, so a run
-  # that published a product and stopped before repeating it leaves the
-  # repetition to the next, even one that builds nothing.
-  reproduce:
-    needs: [plan, linux-role, build]
+  # the roles with something to repeat: what this run builds and what it
+  # reuses without such a record, so a run that published a product and
+  # stopped before repeating it leaves the repetition to the next, even one
+  # that builds nothing. Once the role's own jobs have ended, however they
+  # ended, the job asks what is due: its share of each release whose tasks
+  # on this role all have their products. A failed job of the role leaves
+  # its releases unrepeated here, and another role's jobs hold nothing back.
+  reproduce-linux:
+    needs: [plan, linux-role, build-linux]
     if: >-
-      !cancelled() && github.event_name == 'push' &&
-      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
-      needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
-      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]')) &&
-      needs.plan.outputs.reproduce != '[]'
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.reproduce) }}
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
+      needs.linux-role.result == 'success' &&
+      contains(needs.plan.outputs.reproduce, '"reproduce-linux-x86_64"')
+    name: reproduce-linux-x86_64
     # The record is written to the product store and signed.
     permissions:
       contents: read
       packages: write
       id-token: write
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
     steps:
       # The actions and the role's scripts run from the workspace.
@@ -277,12 +280,20 @@ jobs:
           ref: ${{ github.sha }}
           path: reproduction
           persist-credentials: false
-      - name: Rebuild and compare this job's tasks
+      - uses: ./.github/actions/planning
+        with:
+          directory: reproduction
+      - name: Name what this role's jobs left to repeat
+        id: due
+        working-directory: reproduction
+        run: tools/collider ci due linux-x86_64 --github-output > "$RUNNER_TEMP/due.json"
+      - name: Rebuild and compare this role's share
+        if: steps.due.outputs.tasks != ''
         uses: ./.github/actions/products
         with:
-          name: ${{ matrix.name }}
+          name: reproduce-linux-x86_64
           mode: reproduce
-          tasks: ${{ matrix.tasks }}
+          tasks: ${{ steps.due.outputs.tasks }}
           directory: reproduction
           await: 5m
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -290,25 +301,351 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: ${{ matrix.name }}
-          path: ${{ runner.temp }}/results.json
+          name: reproduce-linux-x86_64
+          path: |
+            ${{ runner.temp }}/due.json
+            ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 14
 
-  # Once the attempt's checks have ended, protected main judges each release
-  # alone against the closed list of what it requires: its gates in this
-  # attempt, a product under this revision's key for every required task, and
-  # a reproduction record for every input. A release that meets them all is
-  # recorded in the product store as qualified at this revision, whatever
-  # became of another platform's checks, and the attempt's closed inventory
-  # is recorded beside it. The job records and does not judge the run.
-  qualify:
-    needs: [plan, linux-role, collider, hygiene, build, reproduce]
+  reproduce-macos:
+    needs: [plan, build-macos]
     if: >-
-      !cancelled() && github.event_name == 'push' &&
-      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
-      needs.plan.result == 'success'
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
+      contains(needs.plan.outputs.reproduce, '"reproduce-macos-arm64"')
+    name: reproduce-macos-arm64
+    # The record is written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      # The actions and the role's scripts run from the workspace.
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check out the revision where no job built it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: reproduction
+          persist-credentials: false
+      - uses: ./.github/actions/planning
+        with:
+          directory: reproduction
+      - name: Name what this role's jobs left to repeat
+        id: due
+        working-directory: reproduction
+        run: tools/collider ci due macos-arm64 --github-output > "$RUNNER_TEMP/due.json"
+      - name: Rebuild and compare this role's share
+        if: steps.due.outputs.tasks != ''
+        uses: ./.github/actions/products
+        with:
+          name: reproduce-macos-arm64
+          mode: reproduce
+          tasks: ${{ steps.due.outputs.tasks }}
+          directory: reproduction
+          await: 5m
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the reproduction results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: reproduce-macos-arm64
+          path: |
+            ${{ runner.temp }}/due.json
+            ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A platform's package is qualified, published and consumed by a chain of
+  # its own, which follows that platform's gates and its role's jobs and no
+  # other's. The first job judges the platform's release alone against the
+  # closed list of what it requires, waits only for another role's job that
+  # may still supply what the release lacks, and records the qualification
+  # in the product store. It hands the publisher the package the store holds
+  # under the digest that record names. The chain is skipped once one of
+  # its own gates or jobs has failed, and another platform's failure leaves
+  # it running.
+  package-linux:
+    needs: [plan, hygiene, collider-linux, build-linux, reproduce-linux]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
+      contains(needs.plan.outputs.releases, '"sdk.package.linux"') &&
+      needs.hygiene.result == 'success' && needs.collider-linux.result == 'success' &&
+      (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') &&
+      (needs.reproduce-linux.result == 'success' || needs.reproduce-linux.result == 'skipped')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 200
+    # The qualification is written to the product store and signed.
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      package: ${{ steps.package.outputs.package }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Qualify the Linux package and fetch it for the publisher
+        id: package
+        uses: ./.github/actions/package
+        with:
+          release: sdk.package.linux
+          target: linux-x86_64
+          keys: ${{ needs.plan.outputs.keys }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  package-macos:
+    needs: [plan, hygiene, collider-linux, collider-macos, build-macos, reproduce-macos]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
+      contains(needs.plan.outputs.releases, '"sdk.package.macos"') &&
+      needs.hygiene.result == 'success' && needs.collider-linux.result == 'success' &&
+      needs.collider-macos.result == 'success' &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') &&
+      (needs.reproduce-macos.result == 'success' || needs.reproduce-macos.result == 'skipped')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 200
+    # The qualification is written to the product store and signed.
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      package: ${{ steps.package.outputs.package }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Qualify the macOS package and fetch it for the publisher
+        id: package
+        uses: ./.github/actions/package
+        with:
+          release: sdk.package.macos
+          target: macos-arm64
+          keys: ${{ needs.plan.outputs.keys }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Only the publisher writes to the SDK repository. It holds that
+  # repository's token and no store credentials, runs no build, and receives
+  # the package as the qualification named it. It exposes the package under
+  # a tag its digest names, after every asset resolves through its public
+  # URL: the tag never moves, so the same bytes are published once, by
+  # whichever revision first qualifies them. A run that is no longer the
+  # tip of main publishes nothing. Publishers of one target take turns.
+  publish-linux:
+    needs: package-linux
+    if: ${{ !cancelled() && needs.package-linux.result == 'success' && needs.package-linux.outputs.package != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: nucleus-sdk
+    concurrency:
+      group: nucleus-sdk-platform-linux-x86_64
+      cancel-in-progress: false
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: platform-sdk-linux-x86_64
+          path: ${{ runner.temp }}
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: publisher
+        if: steps.tip.outputs.sha == github.sha
+        with:
+          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: nucleus-sdk
+      - id: publish
+        if: steps.tip.outputs.sha == github.sha
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          PACKAGE: ${{ needs.package-linux.outputs.package }}
+        run: |
+          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/package.tar" --revision "$GITHUB_SHA" \
+            --platform linux-x86_64 --package-digest "$PACKAGE"
+
+  publish-macos:
+    needs: package-macos
+    if: ${{ !cancelled() && needs.package-macos.result == 'success' && needs.package-macos.outputs.package != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: nucleus-sdk
+    concurrency:
+      group: nucleus-sdk-platform-macos-arm64
+      cancel-in-progress: false
+    outputs:
+      commit: ${{ steps.publish.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: platform-sdk-macos-arm64
+          path: ${{ runner.temp }}
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: publisher
+        if: steps.tip.outputs.sha == github.sha
+        with:
+          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: nucleus-sdk
+      - id: publish
+        if: steps.tip.outputs.sha == github.sha
+        env:
+          GH_TOKEN: ${{ steps.publisher.outputs.token }}
+          PACKAGE: ${{ needs.package-macos.outputs.package }}
+        run: |
+          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/package.tar" --revision "$GITHUB_SHA" \
+            --platform macos-arm64 --package-digest "$PACKAGE"
+
+  # A fresh application on the platform's own role then pins the public
+  # commit by revision, as a single-platform application does: it resolves
+  # the pin, holds it in its lockfile, builds and runs. The job first reads
+  # the public tag back and records the publication in the product store,
+  # bound to the package digest and the qualification, and records the
+  # consumer's result beside it once it passes. A package whose consumer
+  # failed has a publication and no such result.
+  consumer-linux:
+    needs: publish-linux
+    if: ${{ !cancelled() && needs.publish-linux.result == 'success' && needs.publish-linux.outputs.commit != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    # The records are written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      COMMIT: ${{ needs.publish-linux.outputs.commit }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+      - name: Record the publication the public tag shows
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci published sdk.package.linux "$COMMIT" --record > "$RUNNER_TEMP/publication.json"
+      - name: Pin the public commit and exercise external clients
+        env:
+          NUCLEUS_SDK_REVISION: ${{ env.COMMIT }}
+          NUCLEUS_SDK_TARGET: linux-x86_64
+        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedPlatformSDK$' ./internal/fixture
+      - name: Record the consumer's result
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci consumed sdk.package.linux "$COMMIT" linux-x86_64 --record > "$RUNNER_TEMP/publication.json"
+      - name: Keep the publication's records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-publication-linux-x86_64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  consumer-macos:
+    needs: publish-macos
+    if: ${{ !cancelled() && needs.publish-macos.result == 'success' && needs.publish-macos.outputs.commit != '' }}
+    runs-on: xcode-27
+    timeout-minutes: 40
+    # The records are written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      COMMIT: ${{ needs.publish-macos.outputs.commit }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/select-xcode
+      - name: Record the publication the public tag shows
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci published sdk.package.macos "$COMMIT" --record > "$RUNNER_TEMP/publication.json"
+      - name: Pin the public commit and exercise external clients
+        env:
+          NUCLEUS_SDK_REVISION: ${{ env.COMMIT }}
+          NUCLEUS_SDK_TARGET: macos-arm64
+        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedPlatformSDK$' ./internal/fixture
+      - name: Record the consumer's result
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci consumed sdk.package.macos "$COMMIT" macos-arm64 --record > "$RUNNER_TEMP/publication.json"
+      - name: Keep the publication's records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-publication-macos-arm64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Once every other job of the attempt has ended, protected main judges
+  # each release alone against the closed list of what it requires: its
+  # gates in this attempt, a product under this revision's key for every
+  # required task, and a reproduction record for every input. A release that
+  # meets them all is recorded in the product store as qualified at this
+  # revision, whatever became of another platform's checks; a package its own
+  # chain already recorded keeps that record. The attempt's closed inventory
+  # is recorded beside them. The job records and does not judge the run.
+  qualify:
+    needs:
+      - plan
+      - linux-role
+      - hygiene
+      - collider-linux
+      - collider-macos
+      - build-linux
+      - build-macos
+      - reproduce-linux
+      - reproduce-macos
+      - package-linux
+      - package-macos
+      - publish-linux
+      - publish-macos
+      - consumer-linux
+      - consumer-macos
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     # The records are written to the product store and signed.
@@ -317,38 +654,22 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      qualified: ${{ steps.qualify.outputs.qualified }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Restore the Go toolchain, modules, and build cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          # The products action saves this entry; a restore matches only the
-          # exact path list it was saved with.
-          path: |
-            ~/.cache/nucleus/collider/toolchains
-            ~/Library/Caches/Nucleus/Collider/toolchains
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-
-      - name: Check out planning inputs
-        run: |
-          # Keys read Tracy's public headers and the Android host's local
-          # swift-java packages.
-          git submodule update --init -- third-party/tracy \
-            third-party/swift-java third-party/swift-java-jni-core
+      - uses: ./.github/actions/planning
       - name: Qualify each release and record the attempt's inventory
+        id: qualify
         env:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci qualify --record > "$RUNNER_TEMP/qualification.json"
+        run: tools/collider ci qualify --record --github-output > "$RUNNER_TEMP/qualification.json"
       - name: Keep the attempt's verdicts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -357,21 +678,13 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The combined SDK needs every check of both native targets. The plan
-  # holds it while the availability policy leaves any of them out, and a
-  # skipped check or reproduction is accepted only when the plan gave it
-  # nothing to do.
+  # The combined SDK needs every check of both native targets: it is bundled
+  # only when this attempt qualified sdk.release, which the plan holds while
+  # the availability policy leaves any of those checks out, and which lacks
+  # evidence while any of them failed, was cancelled or was not repeated.
   sdk-bundle:
-    needs: [plan, linux-role, collider, hygiene, build, reproduce]
-    if: >-
-      !cancelled() && github.event_name == 'push' &&
-      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
-      needs.plan.result == 'success' && contains(needs.plan.outputs.releases, '"sdk.release"') &&
-      needs.linux-role.result == 'success' &&
-      needs.collider.result == 'success' && needs.hygiene.result == 'success' &&
-      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]')) &&
-      (needs.reproduce.result == 'success' || (needs.reproduce.result == 'skipped' && needs.plan.outputs.reproduce == '[]'))
+    needs: [plan, qualify]
+    if: ${{ !cancelled() && needs.qualify.result == 'success' && contains(needs.qualify.outputs.qualified, 'sdk.release') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -435,7 +748,7 @@ jobs:
         run: python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/sdk" --revision "$GITHUB_SHA"
 
   sdk-consumer:
-    needs: [plan, publish-sdk, linux-role]
+    needs: [plan, publish-sdk]
     if: "!cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != ''"
     name: sdk-consumer (${{ matrix.runner }})
     strategy:
@@ -463,7 +776,26 @@ jobs:
   # keeps both, and says whether the attempt verified everything hosted CI
   # runs. It records and does not judge: a failed job fails the run itself.
   outcome:
-    needs: [plan, linux-role, collider, hygiene, build, reproduce, qualify, sdk-bundle, publish-sdk, sdk-consumer]
+    needs:
+      - plan
+      - linux-role
+      - hygiene
+      - collider-linux
+      - collider-macos
+      - build-linux
+      - build-macos
+      - reproduce-linux
+      - reproduce-macos
+      - package-linux
+      - package-macos
+      - publish-linux
+      - publish-macos
+      - consumer-linux
+      - consumer-macos
+      - qualify
+      - sdk-bundle
+      - publish-sdk
+      - sdk-consumer
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

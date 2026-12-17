@@ -1,0 +1,41 @@
+name: Test Collider on this role
+description: >-
+  Prepare the runner as its role declares, run Collider's tests with the race
+  detector, and compare the runner with the role. A job runs this as one
+  step, named "Test Collider and its launcher": a later run asks, by the
+  job's and that step's name, which push last ran every role's checks in
+  full.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/linux-role
+      if: runner.os == 'Linux'
+    - uses: ./.github/actions/select-xcode
+      if: runner.os == 'macOS'
+    # The check job keeps its own cache: its race-instrumented test builds
+    # would otherwise lose the shared key to the faster chain jobs. The key
+    # follows the module's dependencies only: Go's build cache reuses what
+    # is unchanged within it, and one entry per dependency set keeps the
+    # repository's cache from filling with Collider revisions.
+    - name: Restore the Go toolchain, modules, and build cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: |
+          ~/.cache/nucleus/collider/toolchains
+          ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+        restore-keys: |
+          go-check-${{ runner.os }}-${{ runner.arch }}-
+    - name: Run the tests and compare the runner
+      shell: bash
+      run: |
+        # The catalog reads the checkout through Git, Tracy's public
+        # directory included, and compiler tests invoke external tools.
+        # Reuse builds, always run the tests.
+        git submodule update --init -- third-party/tracy
+        tools/collider --go-tool test -race -count=1 ./...
+        # Setup reports this runner against its role from a subdirectory.
+        (cd collider/cmd && ../../tools/collider setup)

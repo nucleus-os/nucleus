@@ -25,9 +25,10 @@ on the command line.
 
 - The published package is generated from one protected-main monorepo revision
   and is never edited by hand. Source changes are made only in the monorepo.
-- It lives in its own repository, `nucleus-os/nucleus-sdk`. Each release is one
-  commit and one semantic-version tag, annotated with the monorepo revision it
-  was generated from.
+- It lives in its own repository, `nucleus-os/nucleus-sdk`. Each version is one
+  commit on `main` and one semantic-version tag, annotated with the monorepo
+  revision it was generated from. One platform's package is a commit beside
+  `main` under a tag its digest names, which an application pins by revision.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
 - Since 0.8.0 macOS consumes verified XCFrameworks and Linux
@@ -91,12 +92,43 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 ## Publication contract
 
 Collider builds a complete package for each platform beside the release for
-both, `sdk.package.linux` and `sdk.package.macos`, and protected main
-[qualifies each alone](../collider/ci-architecture.md#release-qualification).
-Nothing publishes a platform package yet: the rules below stand. The
+both, `sdk.package.linux` and `sdk.package.macos`. Protected main
+[qualifies each alone](../collider/ci-architecture.md#release-qualification)
+and publishes each as soon as it qualifies, whatever became of the other
+platform. The version for both follows the rules after these. The
 [platform availability and SDK publication plan](../collider/platform-availability-and-sdk-publication-plan.md)
-describes the proposed single-platform package pins and the checks for
-promoting them into one cross-platform version.
+describes promoting the published packages into that version.
+
+- A platform's package is published in `nucleus-os/nucleus-sdk` under the
+  annotated tag `platform/<target>/<package digest>`, where the digest is
+  the SHA-256 of the package Collider exported and its qualification names.
+  The tag's message names the target, the digest and the monorepo revision.
+  The tag is no version: SwiftPM version resolution, `main`, the versioned
+  documentation and the samples never see it.
+- The tag points at a commit that holds the package tree alone. Its parent
+  is the tip of `main`, which it never joins, so the commit leaves the
+  package's workflow file as it found it. An application for that one
+  platform pins the commit with `.package(url:, revision:)`. The package
+  identity, products and imports are those of every version, and the
+  manifest fails on any other platform with the one it supports. A pin
+  never updates: the application returns to `from: "0.N.0"` once a version
+  carries the change. The package's README says so.
+- The same bytes are published once. The digest names the tag, so a retry,
+  a rerun and a later revision that assembles an identical package find the
+  tag, verify that it holds the same tree and its assets still resolve, and
+  publish nothing. A tag never moves: one that holds another tree fails the
+  publication.
+- Each asset is downloaded through its public URL and checked before the
+  tag is pushed. A publication interrupted before the tag leaves nothing a
+  consumer can resolve, and the next one completes it.
+- Publishers of one target take turns. The two targets share no tag and no
+  asset, so neither waits for the other.
+- A fresh external application on the platform's own role pins the public
+  commit, checks that its lockfile holds that revision and no version,
+  builds and runs. Protected main records the publication and then the
+  consumer's result in the product store, bound to the package digest and
+  the qualification. `collider ci publication RELEASE REVISION` reads all
+  three and fails while any is missing.
 
 - The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
   `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`

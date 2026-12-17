@@ -339,11 +339,12 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 }
 
 // writeOutputs writes the plan as a step's outputs, each a matrix or a list
-// a workflow reads: the jobs, their registry shares, the reproduction and
-// sweep jobs, the roles whose own checks run, the suspended roles to probe,
-// the releases the run may publish, and the keys. The products action
-// receives keys in one environment variable. The full JSON exceeds Linux's
-// per-string limit, so compress it for transit.
+// a workflow reads: each role's jobs, every job's registry share, the roles
+// with something to reproduce, the sweep jobs, the roles whose own checks
+// run, the suspended roles to probe, the releases the run may publish, and
+// the keys. The products action receives keys in one environment variable.
+// The full JSON exceeds Linux's per-string limit, so compress it for
+// transit.
 func writeOutputs(output io.Writer, decided hostedPlan) error {
 	var text strings.Builder
 	shares := map[string]int{}
@@ -360,13 +361,26 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 	if fetches == nil {
 		fetches = []cijobs.Fetch{}
 	}
-	for _, entry := range []struct {
+	type entry struct {
 		name  string
 		value any
-	}{
-		{"jobs", listed(decided.Jobs)}, {"shares", shares}, {"reproduce", listed(decided.Reproduce)}, {"sweep", listed(decided.Sweep)},
+	}
+	entries := []entry{
+		{"shares", shares}, {"reproduce", listed(decided.Reproduce)}, {"sweep", listed(decided.Sweep)},
 		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()}, {"fetches", fetches},
-	} {
+	}
+	// Each role's jobs are a matrix of their own, so what follows one role's
+	// jobs waits for no other role's. A role without jobs has an empty one.
+	for _, host := range cijobs.Roles() {
+		own := []cijobs.Job{}
+		for _, job := range decided.Jobs {
+			if job.Role == host {
+				own = append(own, job)
+			}
+		}
+		entries = append(entries, entry{"jobs-" + host, own})
+	}
+	for _, entry := range entries {
 		text.WriteString(entry.name + "=")
 		if err := json.NewEncoder(&text).Encode(entry.value); err != nil {
 			return err
