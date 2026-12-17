@@ -35,6 +35,12 @@ const (
 	Test = "environment.test"
 	// Java holds the JDK that compiles the Android project and runs Gradle.
 	Java = "environment.java"
+	// Node holds the JavaScript runtime that Emscripten's tools and the
+	// Wasm checks run under.
+	Node = "environment.node"
+	// Browser holds the shared libraries and fonts the pinned headless
+	// browser loads. The browser is its check's own pinned archive.
+	Browser = "environment.browser"
 )
 
 // JavaHome is where the Java tree's packages install the JDK.

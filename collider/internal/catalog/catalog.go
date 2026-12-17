@@ -144,6 +144,8 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		environment.Task(linuxroot.Tools, "tools"),
 		environment.Task(linuxroot.Test, "test"),
 		environment.Task(linuxroot.Java, "java"),
+		environment.Task(linuxroot.Node, "node"),
+		environment.Task(linuxroot.Browser, "browser"),
 		environment.Archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
 		environment.Archives(linuxroot.NDK, "toolchains/llvm/prebuilt/linux-x86_64/bin/clang", "androidNDK"),
 		environment.Archives(linuxroot.AndroidSDK, "platforms", "androidPlatform", "androidBuildTools"),
