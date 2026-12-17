@@ -389,6 +389,7 @@ jobs:
       id-token: write
     outputs:
       package: ${{ steps.package.outputs.package }}
+      complete: ${{ steps.package.outputs.complete }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -423,6 +424,7 @@ jobs:
       id-token: write
     outputs:
       package: ${{ steps.package.outputs.package }}
+      complete: ${{ steps.package.outputs.complete }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -443,11 +445,15 @@ jobs:
   # the package as the qualification named it. It exposes the package under
   # a tag its digest names, after every asset resolves through its public
   # URL: the tag never moves, so the same bytes are published once, by
-  # whichever revision first qualifies them. A run that is no longer the
-  # tip of main publishes nothing. Publishers of one target take turns.
+  # whichever revision first qualifies them, and a package the store already
+  # records as public and consumed starts no publisher. A run that is no
+  # longer the tip of main publishes nothing. Publishers of one target take
+  # turns.
   publish-linux:
     needs: package-linux
-    if: ${{ !cancelled() && needs.package-linux.result == 'success' && needs.package-linux.outputs.package != '' }}
+    if: >-
+      !cancelled() && needs.package-linux.result == 'success' &&
+      needs.package-linux.outputs.package != '' && needs.package-linux.outputs.complete != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: nucleus-sdk
@@ -457,27 +463,32 @@ jobs:
     outputs:
       commit: ${{ steps.publish.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           sparse-checkout: tools/publish-nucleus-sdk.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Receive the qualified package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: platform-sdk-linux-x86_64
           path: ${{ runner.temp }}
-      - id: tip
+      - name: Read the tip of main
+        id: tip
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      - name: Take the SDK repository's credential
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         if: steps.tip.outputs.sha == github.sha
         with:
           client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
           private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
           repositories: nucleus-sdk
-      - id: publish
+      - name: Publish the package under the tag its digest names
+        id: publish
         if: steps.tip.outputs.sha == github.sha
         env:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}
@@ -488,7 +499,9 @@ jobs:
 
   publish-macos:
     needs: package-macos
-    if: ${{ !cancelled() && needs.package-macos.result == 'success' && needs.package-macos.outputs.package != '' }}
+    if: >-
+      !cancelled() && needs.package-macos.result == 'success' &&
+      needs.package-macos.outputs.package != '' && needs.package-macos.outputs.complete != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: nucleus-sdk
@@ -498,27 +511,32 @@ jobs:
     outputs:
       commit: ${{ steps.publish.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           sparse-checkout: tools/publish-nucleus-sdk.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Receive the qualified package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: platform-sdk-macos-arm64
           path: ${{ runner.temp }}
-      - id: tip
+      - name: Read the tip of main
+        id: tip
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      - name: Take the SDK repository's credential
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         if: steps.tip.outputs.sha == github.sha
         with:
           client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
           private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
           repositories: nucleus-sdk
-      - id: publish
+      - name: Publish the package under the tag its digest names
+        id: publish
         if: steps.tip.outputs.sha == github.sha
         env:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}

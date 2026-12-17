@@ -301,9 +301,10 @@ read each row from the run and from the public repository:
 | Event | Required result |
 | --- | --- |
 | A Mac job fails and Linux passes | `package-linux`, `publish-linux` and `consumer-linux` succeed while the run fails on the Mac job. No macOS tag appears. |
-| `linux-x86_64` is suspended | The macOS chain qualifies, publishes and consumes. `sdk.package.linux` and `sdk.release` are held. |
+| `linux-x86_64` is suspended | The macOS chain qualifies its package and publishes it unless it is already public. `sdk.package.linux` and `sdk.release` are held. |
 | `plan`, `hygiene` or the Linux Collider check fails | Neither package job runs and nothing is published. |
-| The run is rerun, or a later revision assembles the same package | The publisher reports the tag already published. The tag, its commit and the publication record are unchanged. The later revision has its own qualification. |
+| A later revision assembles the same package | The package job qualifies the release at the later revision and finds the package public and consumed. The publisher and the consumer are skipped. The tag, its commit and both records are unchanged. |
+| The same package is published again without a record of its consumer | The publisher reports the tag already published, and the consumer runs and records its result. |
 | `main` advances before the publisher starts | The publisher publishes nothing and the consumer is skipped. |
 | The publisher stops before pushing the tag | No tag exists, and the next publication completes it. |
 | The public consumer fails | The publication is recorded without a consumption, and `collider ci publication` fails naming it. |
@@ -328,6 +329,27 @@ version published beside the platform tags. The tests in
 `collider/internal/product` hold that a publication and a consumption are
 read only for their own release, package and consumer and only under
 protected main's proof.
+
+[Run 50025349142](https://github.com/nucleus-os/nucleus/actions/runs/50025349142)
+at `2788ac0e` published the first platform package while the run failed on
+two Linux tests. The Linux role's reproduction named nothing due and its
+package, publisher and consumer were skipped. The macOS role repeated its
+7 due tasks, and `package-macos` recorded qualification
+`sha256:bcd394222112cbee720c007f1275a6884e5a4ee49b16e9876ee2e9be2d25984d`
+for package `sha256:87f267b0a2db91d7864cd56b3460325fa70b191fa8f6323646c7d160f025d200`.
+The publisher verified 39 assets through their public URLs and pushed
+`platform/macos-arm64/87f267b0…` at SDK commit
+`25b663365d04074008e2a28d9c6ba4a988d52452`, a child of the SDK's `main`
+at `0.28.0`, which stayed where it was and started no sample run.
+`consumer-macos` pinned that commit, built and ran, and recorded
+publication `sha256:848d0fb6c4294bb5ca616aafeb21b8b83b5fa665295188869b9fb237d0c11eb1`
+and consumption `sha256:11c44ff39fd346655ef657f3b29979775d6bc11eb4eeb2a22119779ac1441a68`.
+`collider ci publication sdk.package.macos` at that revision printed all
+three with nothing missing. On the Linux workstation the same pin failed
+with `This Nucleus SDK supports macOS`, and a fresh client declaring
+`from: "0.1.0"` still resolved `0.28.0`. The rows that publish Linux, hold
+a suspended target, reuse a recorded package and reject a shared gate
+remain to be read from hosted runs.
 
 #### First binary release
 

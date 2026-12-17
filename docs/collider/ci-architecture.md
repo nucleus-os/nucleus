@@ -199,12 +199,16 @@ both roles would make everything after it wait for both.
   for another role's job that may still supply what the release
   [lacks](#release-qualification), records the qualification, fetches the
   package from the store and requires the digest the qualification names.
-  It is skipped once one of its own gates or jobs has failed.
+  It is skipped once one of its own gates or jobs has failed. A package the
+  store already records as public and consumed is the same bytes an earlier
+  revision published: the job qualifies the release at this revision and
+  starts no publisher.
 - `publish-linux` and `publish-macos` expose a qualified package in the SDK
   repository under the [tag its digest names](../distribution/swift-sdk-distribution.md#publication-contract).
   Only these jobs and `publish-sdk` hold that repository's credential. They
   hold no store credential, run no build, and publish nothing once the run
-  is no longer the tip of main.
+  is no longer the tip of main. A publication that stopped before its
+  consumer recorded a result lacks a record, so the next run completes it.
 - `consumer-linux` and `consumer-macos` read the public tag back, record
   the publication, pin the public commit in a fresh external application on
   the platform's own role, and record the result once it builds and runs.

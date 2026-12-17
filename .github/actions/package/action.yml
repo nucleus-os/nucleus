@@ -6,7 +6,8 @@ description: >-
   job's identity. A release that qualifies has its package fetched from the
   store under the key this revision derives and checked against the digest
   the qualification names: those bytes are handed to the publisher, which
-  holds no store credentials and runs no build.
+  holds no store credentials and runs no build. A package the store already
+  records as public and consumed is not fetched again.
 inputs:
   release:
     description: The platform's release, sdk.package.linux or sdk.package.macos
@@ -30,6 +31,9 @@ outputs:
   record:
     description: The digest of the release's qualification at this revision
     value: ${{ steps.qualify.outputs.record }}
+  complete:
+    description: true when the store already records the package as public and consumed, so no publisher is needed
+    value: ${{ steps.standing.outputs.complete }}
 runs:
   using: composite
   steps:
@@ -53,12 +57,26 @@ runs:
         path: ${{ runner.temp }}/qualification.json
         if-no-files-found: error
         retention-days: 90
+    # The same bytes are published once. A package the store already records
+    # as public and as used by an external application on its role needs no
+    # publisher at a later revision. An interrupted publication lacks one of
+    # those records, so it goes through the publisher again.
+    - name: Ask whether the package is already public and consumed
+      id: standing
+      if: steps.qualify.outputs.package != ''
+      shell: bash
+      env:
+        RELEASE: ${{ inputs.release }}
+      run: |
+        if tools/collider ci publication "$RELEASE" "$GITHUB_SHA" > "$RUNNER_TEMP/standing.json"; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        fi
     # Collider resolves the package on this runner's role, so the runner is
     # prepared as that role even though nothing is built.
     - uses: ./.github/actions/linux-role
-      if: steps.qualify.outputs.package != ''
+      if: steps.qualify.outputs.package != '' && steps.standing.outputs.complete != 'true'
     - name: Retrieve only the attested package the qualification names
-      if: steps.qualify.outputs.package != ''
+      if: steps.qualify.outputs.package != '' && steps.standing.outputs.complete != 'true'
       shell: bash
       env:
         RELEASE: ${{ inputs.release }}
@@ -74,7 +92,7 @@ runs:
           exit 1
         fi
     - name: Hand the package to the publisher
-      if: steps.qualify.outputs.package != ''
+      if: steps.qualify.outputs.package != '' && steps.standing.outputs.complete != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: platform-sdk-${{ inputs.target }}
