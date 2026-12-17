@@ -61,7 +61,7 @@ var Environment = linuxroot.AndroidSwift
 // the root, where the NDK is at one path: an installation is the same on
 // every host. The build holds the lease while it compiles against the SDK.
 func (sdk swiftSDK) install(ctx context.Context, env *task.Env, root *process.Root) (cache.Lease, error) {
-	ndk, err := env.Digest(linuxroot.NDK, "tree")
+	ndk, err := env.Declared(linuxroot.NDK)
 	if err != nil {
 		return cache.Lease{}, err
 	}
