@@ -585,8 +585,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             retiringPreviousAt: previousRetirementSerial)
     }
 
-    package func submitClientUploads() -> Bool {
-        clientTransfers?.submit() ?? true
+    package func submitClientUploads(measure: (@MainActor (UInt64?) -> Void)?) -> Bool {
+        clientTransfers?.submit(measure: measure) ?? true
     }
 
     package func retireClientImage(

@@ -1,6 +1,8 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Continue with Phase 1. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Status: active. Phase 1 is in progress. The [frame inspector](render-benchmarking.md#frame-inspector)
+connects native responses and 4K presentation to the current synchronous renderer.
+Finish the matched workload and hardware controls before changing ownership. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7

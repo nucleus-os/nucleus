@@ -18,6 +18,7 @@ import NucleusGraphics
 import NucleusWindowing
 import WaylandProtocolTypes
 import WaylandServer
+import Tracy
 import WaylandServerDispatch
 
 @MainActor
@@ -680,6 +681,15 @@ import WaylandServerDispatch
             compositor?.bufferUses.begin(
                 $0, callbacks: pending.releaseCallbacks, releasePoint: capturedAux.syncRelease)
         }
+        if Trace.enabled {
+            let zone = Trace.beginZone("desktop.surface_commit")
+            Trace.plot("frame.surface", UInt64(objectId))
+            Trace.plot("frame.commit", commitID)
+            Trace.plot("frame.use", use?.serial ?? 0)
+            Trace.plot("frame.group", use?.groupID ?? 0)
+            Trace.plot("frame.acquire", UInt64(capturedAux.syncAcquire == nil ? 0 : 1))
+            zone.end()
+        }
         var latch = pending.capture(
             bufferUse: use,
             commitID: commitID,
@@ -813,6 +823,13 @@ import WaylandServerDispatch
         bufferTransform = latch.bufferTransform
         if case .set(let s) = latch.opaque { opaqueRegion = s }
         if case .set(let s) = latch.input { inputRegion = s }
+        if Trace.enabled {
+            let zone = Trace.beginZone("desktop.apply")
+            Trace.plot("frame.surface", UInt64(objectId))
+            Trace.plot("frame.commit", latch.commitID)
+            Trace.plot("frame.attachment", committedBufferGeneration)
+            zone.end()
+        }
         presentation.install(
             commitID: latch.commitID,
             frameCallbacks: latch.frameCallbacks,

@@ -549,6 +549,7 @@ package final class VirtualOutputBackend: OutputBackend {
         output.presentedCursor = (x, y)
         output.presentedImage = output.desiredImage
         attached[outputID] = output
+        presentationSink?.outputCursorSubmitted(outputID: outputID)
         cursorCommits.append(
             CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))
         return true

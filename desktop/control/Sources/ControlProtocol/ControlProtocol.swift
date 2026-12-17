@@ -195,6 +195,9 @@ package struct ControlOutputMode: Codable, Equatable, Sendable {
 }
 
 package struct ControlOutput: Codable, Equatable, Sendable {
+    package var path: ControlDisplayPath?
+    package var requestedHdr = false
+    package var requestedVrr: Bool?
     package var id: OutputID
     package var name: String
     /// The output's size in the desktop's logical coordinates.

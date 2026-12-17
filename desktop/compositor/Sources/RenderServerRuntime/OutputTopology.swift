@@ -102,6 +102,13 @@ package final class OutputTopology {
     }
 
     /// Every connected output's current state, enabled or not.
+    func requestedFeatures(_ id: DisplayID) -> (hdr: Bool, vrr: Bool?) {
+        guard let output = records[id]?.hardware else { return (false, nil) }
+        let configured = configuredOutputs.entry(
+            connector: output.name, make: output.make, model: output.model, serial: output.serial)
+        return (configured?.hdr == true, (protocolOverrides[id] ?? configured)?.adaptiveSync)
+    }
+
     package var states: [OutputState] {
         records.values.map(\.state).sorted { $0.id < $1.id }
     }

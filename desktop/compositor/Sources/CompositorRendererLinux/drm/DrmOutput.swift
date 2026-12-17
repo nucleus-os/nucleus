@@ -508,6 +508,9 @@ final class DrmOutput {
         }
     }
 
+    /// Stage of the last atomic attempt. A VRR retry can replace it.
+    private(set) var lastAttempt = "authorization"
+
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         requiresTest: Bool = false, inFenceFd: Int32 = -1,
@@ -548,16 +551,20 @@ final class DrmOutput {
     ) -> Int32 {
         var proposal = proposed
         for attempt in 0...1 {
+            lastAttempt = "authorization"
             guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
             let variable = proposal.state.vrrEnabled
             let flags = commitFlags(
                 requestedVrr: variable, pageFlipEvent: false, modeset: proposal.modeset)
             var result: Int32 = 0
             if proposal.requiresTest || flags != 0 || attempt > 0 {
+                lastAttempt = "test"
                 result = issue(proposal.request(testing: true), flags, true)
             }
             if result == 0 {
+                lastAttempt = "authorization"
                 guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
+                lastAttempt = "commit"
                 result = issue(
                     proposal.request(testing: false),
                     commitFlags(

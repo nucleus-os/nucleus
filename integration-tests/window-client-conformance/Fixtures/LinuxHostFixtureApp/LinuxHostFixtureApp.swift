@@ -16,12 +16,47 @@ import Nucleus
 struct LinuxHostFixtureApp: App {
     var body: some Scene {
         WindowGroup("Linux host fixture") {
-            FixtureRootView(name: "first")
+            if CommandLine.arguments.contains("--frame-response") {
+                FrameResponseView()
+            } else {
+                FixtureRootView(name: "first")
+            }
         }
         if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_SECOND_WINDOW"] != nil {
             WindowGroup("Linux host fixture second") {
                 FixtureRootView(name: "second")
             }
+        }
+    }
+}
+
+/// Virtual-session probe. Only one input is outstanding. The second
+/// handler delays publication and the third publishes a new SkSL effect.
+@MainActor
+private final class FrameResponseView: View {
+    private var sequence = 0
+
+    override func handleEvent(_ event: Event) -> EventHandling {
+        guard event.type == .pointerDown else { return super.handleEvent(event) }
+        let start = DispatchTime.now().uptimeNanoseconds
+        sequence += 1
+        if sequence == 2 { Thread.sleep(forTimeInterval: 0.5) }
+        setNeedsDisplay()
+        let end = DispatchTime.now().uptimeNanoseconds
+        FileHandle.standardOutput.write(Data("response \(sequence) \(start) \(end)\n".utf8))
+        return .handled
+    }
+
+    override func draw(in context: GraphicsContext) {
+        let color =
+            sequence.isMultiple(of: 2) ? Color(0.12, 0.21, 0.42, 1) : Color(0.42, 0.21, 0.12, 1)
+        if sequence == 3 {
+            let shader = Shader(
+                sksl: "uniform float4 tint; half4 main(float2 p) { return half4(tint); }",
+                arguments: [.color(color)])
+            context.fill(bounds, with: .shader(shader, bounds: bounds))
+        } else {
+            context.fill(bounds, with: .color(color))
         }
     }
 }

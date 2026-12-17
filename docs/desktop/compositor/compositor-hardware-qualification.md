@@ -40,6 +40,24 @@ until the high-water mark stabilizes and report the actual repetition count.
 
 ## Presentation failure cases
 
+For each case save `nucleus msg outputs` before, during and after
+the transition. Compare its generation, last displayed primary and
+cursor assignment, requested and active features, device nodes,
+transfer, plane conversion, recent reasons and accepted and presented
+counts against the [frame inspector](../../graphics/render-benchmarking.md#frame-inspector).
+Use the exact trace for a popup shorter than the observation interval.
+A failed proposal must leave the displayed image intact. Treat link
+max bpc as an applied limit. Verify actual wire depth independently.
+
+The December 17 virtual KMS controls establish composed presentation
+and buffer retirement. Keep the following physical evidence open.
+Use hardware with qualified client scanout for promotion under a volume
+change, subtitle and floating video. Measure the first drag after idle,
+a same-device and forced split pair, active link depth and idle power.
+Preserve the NVIDIA client scanout restriction. A virtual flip, a
+synthetic direct result and a single render node cannot establish
+those physical outcomes.
+
 Run these deterministic cases against the
 [presentation contract](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Replay them when an owner, executor, import cache or display path changes.

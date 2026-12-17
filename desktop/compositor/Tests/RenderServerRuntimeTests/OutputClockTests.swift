@@ -4,6 +4,7 @@ import CompositorServerTypes
 import CompositorWaylandRuntime
 import ControlProtocol
 import RenderModel
+@testable import RenderServerRuntime
 import RenderServerTestSupport
 import Testing
 
@@ -84,6 +85,64 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
 
 @MainActor
 @Suite struct OutputClockTests {
+    @Test func discardedAndStaleFlipsCannotChangeTheDisplayedPrimary() throws {
+        let clocks = try Clocks([.init(id: 1, pixelWidth: 800, pixelHeight: 600)])
+        let observations = clocks.fixture.desktop.observation
+        observations.subscription = ControlWatch(framesPerSecond: 0)
+        _ = observations.takeEvents()
+        let initial = try #require(observations.path(for: 1))
+        func submit(_ id: UInt64, direct: Bool) {
+            let submission = OutputSubmission(
+                outputID: 1, outputGeneration: initial.generation, submissionID: id,
+                contributions: direct ? [.direct(clientSurfaceID: 7, width: 800, height: 600)] : [],
+                compiledPipelines: 0)
+            observations.noteSubmitted(submission, hdr: false)
+        }
+        func show(_ id: UInt64) {
+            observations.notePresented(
+                OutputPresentation(
+                    outputID: 1, outputGeneration: initial.generation,
+                    submissionID: id, presentationNs: Clocks.start + id, sequence: id,
+                    variableRefresh: false, hardwareFlip: true, readyNs: nil), timing: nil)
+        }
+        submit(10, direct: true)
+        observations.noteDiscarded(outputID: 1, submissionID: 10)
+        submit(11, direct: true)
+        show(10)
+        #expect(observations.path(for: 1)?.displayed == initial.displayed)
+        show(11)
+        #expect(observations.path(for: 1)?.displayed?.direct == true)
+        #expect(observations.takeEvents().filter { $0.kind == .outputPathChanged }.count == 1)
+        submit(12, direct: false)
+        show(12)
+        submit(13, direct: true)
+        show(13)
+        let path = try #require(observations.path(for: 1))
+        #expect(path.acceptedDirect == initial.acceptedDirect + 3)
+        #expect(path.presentedDirect == initial.presentedDirect + 2)
+        #expect(path.presented == initial.presented + 3)
+        #expect(observations.takeEvents().allSatisfy { $0.kind != .outputPathChanged })
+    }
+
+    @Test func acceptedSceneDoesNotReplaceTheDisplayedPathBeforeFlip() throws {
+        let clocks = try Clocks([.init(id: 1, pixelWidth: 800, pixelHeight: 600)])
+        let desktop = clocks.fixture.desktop
+        let observation = desktop.observation
+        let before = try #require(observation.path(for: 1))
+        try clocks.damage(1)
+        clocks.backend.advance(toNanoseconds: try #require(desktop.nextTickNs()))
+        #expect(desktop.renderDueOutputs()[1]?.outcome == .submitted)
+        let pending = try #require(observation.path(for: 1))
+        #expect(pending.accepted == before.accepted + 1)
+        #expect(pending.presented == before.presented)
+        #expect(pending.displayed == before.displayed)
+        _ = try clocks.flip(1)
+        let after = try #require(observation.path(for: 1))
+        #expect(after.presented == before.presented + 1)
+        #expect(after.accepted == pending.accepted)
+        #expect(after.recent == ["virtual"])
+    }
+
     @Test func callbackDemandAloneDoesNotSubmitAndDamageStillFlips() throws {
         let clocks = try Clocks([.init(id: 1, pixelWidth: 800, pixelHeight: 600)])
         let display = try clocks.display(1)
@@ -309,11 +368,20 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         ])
         let observation = clocks.fixture.desktop.observation
         observation.subscription = ControlWatch(framesPerSecond: 1)
+        let path = try #require(observation.path(for: 1))
+        let accepted = clocks.backend.cursorCommits.count
         let before = observation.controlFrames.first?.presentedFrames ?? 0
         clocks.movePointer(toX: 400, y: 300)
         let flipNs = try #require(clocks.backend.nextFlipNs())
         clocks.backend.advance(toNanoseconds: flipNs)
         let frames = try #require(observation.controlFrames.first)
+        let cursor = try #require(observation.path(for: 1))
+        #expect(cursor.presented == path.presented)
+        // A second motion can be committed as the first flip completes.
+        #expect(
+            cursor.cursorAccepted - path.cursorAccepted
+                == UInt64(clocks.backend.cursorCommits.count - accepted))
+        #expect(cursor.cursorPresented == path.cursorPresented + 1)
         #expect(frames.presentedFrames == before + 1)
         #expect(frames.latest?.presentationNanoseconds == flipNs)
         #expect(frames.latest?.composition == nil)

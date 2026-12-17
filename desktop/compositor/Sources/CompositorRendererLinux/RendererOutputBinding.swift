@@ -184,6 +184,7 @@ final class DiagnosticSyncFile {
     var cursor = CursorPresentation()
     var cursorPlan = CursorPlan.hidden
     var recording: CompositeFrame?
+    var decision = ScanoutDecision()
     var promotionRejected = false
     var waitingForSlot = false
     var pendingRenderSync: DrmRenderSync?

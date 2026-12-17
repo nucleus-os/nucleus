@@ -12,6 +12,7 @@ package struct PlannedOutputFrame {
     private(set) var frame: FrameDriver.PlannedFrame
     let frameSerial: UInt64
     let treeSnapshotNs: UInt64
+    var prepared = ContinuousClock.now
 
     /// The colors the frame draws, which its target must hold.
     package var contentRange: ContentRange { frame.contentRange }
@@ -104,6 +105,17 @@ extension RenderCore {
         copies: [PendingFrameCopy<GPU.FrameTarget>], cursor: CursorComposition = .init()
     ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
         let renderStarted = telemetryClock.now
+        if Trace.enabled {
+            Trace.plot("swift.renderer.record.serial", planned.frameSerial)
+            Trace.plot("swift.renderer.record.output_id", planned.outputID)
+            Trace.plot(
+                "swift.renderer.record.prepared_age_ns",
+                elapsedNanoseconds(planned.prepared, renderStarted))
+            Trace.plot(
+                "swift.renderer.record.conversion", UInt64(planned.convertsThroughFinalPass ? 1 : 0)
+            )
+            Trace.plot("swift.renderer.record.copies", UInt64(copies.count))
+        }
         lastFrameRenderStarted = renderStarted
         lastFrameContributions.removeAll(keepingCapacity: true)
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)

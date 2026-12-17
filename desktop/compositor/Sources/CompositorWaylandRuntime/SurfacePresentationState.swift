@@ -1,3 +1,4 @@
+import Tracy
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -142,6 +143,9 @@ struct SubmittedFrameKey: Hashable {
             !commit.submissions.contains(where: { $0.outputID == commit.primary })
         else { return }
         if commit.secondary != nil || commit.submissions.isEmpty {
+            if Trace.enabled && commit.secondary == nil {
+                Trace.plot("frame.superseded_feedback", id)
+            }
             settle(id, commit.secondary)
         }
     }

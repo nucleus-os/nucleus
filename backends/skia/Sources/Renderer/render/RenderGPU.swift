@@ -133,7 +133,9 @@ package protocol ClientUploadQueue: AnyObject {
     /// lease until its transfer completes. Returns false when nothing was
     /// submitted; the staged uploads are then dropped and every client
     /// surface displays what it did.
-    func submitClientUploads() -> Bool
+    /// While tracing, report the transfer interval only after the existing
+    /// retirement fence signals. Nil means timestamps were unavailable.
+    func submitClientUploads(measure: (@MainActor (UInt64?) -> Void)?) -> Bool
 }
 
 @MainActor

@@ -245,6 +245,8 @@ package enum RenderImageResidency: Sendable, Equatable {
                 if exceedsBudget {
                     break drain
                 }
+                let adoption = Trace.beginZone("renderer.image_adoption")
+                defer { adoption.end() }
                 if let resident = unsafe uploadOperation(decoded.image),
                     unsafe resident.isValid()
                 {

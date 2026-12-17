@@ -23,9 +23,10 @@ package final class DesktopObservation: DesktopModelObserver {
         var directScanout = false
         var presentedFrames: UInt64 = 0
         var compiledPipelines: UInt64 = 0
-        /// Whether each submission still awaiting its flip scanned a client
-        /// buffer out directly.
-        var submittedDirectScanout: [UInt64: Bool] = [:]
+        var path: ControlDisplayPath?
+        var pending: (id: UInt64, plane: ControlPlane)?
+        var notified: ControlPlane?
+        var previous: ControlPlane?
     }
 
     private let server: NucleusCompositorServer
@@ -100,6 +101,16 @@ package final class DesktopObservation: DesktopModelObserver {
     /// The events ready to send, which the caller now owns.
     package func takeEvents() -> [ControlEvent] {
         noteOutputs()
+        // Queries see each flip. Watchers see the settled path after two
+        // matching images, or immediately if no further frame is due.
+        for display in server.layout.displays {
+            guard let record = records[display.id], let plane = record.path?.displayed,
+                record.notified != plane, record.previous == plane || display.clock.isIdle
+            else { continue }
+            records[display.id]?.notified = plane
+            ready.append(
+                ControlEvent(kind: .outputPathChanged, output: OutputID(rawValue: display.id)))
+        }
         if !awaiting.isEmpty, server.layout.displays.allSatisfy({ $0.clock.isIdle }) {
             ready += awaiting
             awaiting.removeAll()
@@ -192,17 +203,59 @@ package final class DesktopObservation: DesktopModelObserver {
 
     // MARK: Presentations
 
-    func noteSubmitted(
-        outputID: UInt64, submissionID: UInt64, directScanout: Bool, compiledPipelines: UInt64
-    ) {
-        records[outputID, default: OutputRecord()].submittedDirectScanout[submissionID] =
-            directScanout
-        records[outputID, default: OutputRecord()].compiledPipelines &+= compiledPipelines
+    func path(for id: DisplayID) -> ControlDisplayPath? { records[id]?.path }
+
+    func noteRejection(outputID: DisplayID, attempt: OutputAttempt) {
+        guard let generation = attempt.generation else { return }
+        if records[outputID]?.path?.generation != generation {
+            records[outputID] = OutputRecord(path: ControlDisplayPath(generation: generation))
+        }
+        let decision = attempt.decision?.reason ?? "virtual"
+        records[outputID]?.path?.record("\(decision):\(attempt.outcome)")
+    }
+
+    func noteCursorSubmitted(outputID: DisplayID) {
+        records[outputID]?.path?.cursorAccepted &+= 1
+    }
+
+    func noteSubmitted(_ submission: OutputSubmission, hdr: Bool) {
+        let id = submission.outputID
+        let generation = submission.outputGeneration
+        if records[id]?.path?.generation != generation {
+            records[id] = OutputRecord(path: ControlDisplayPath(generation: generation))
+        }
+        var plane = ControlPlane()
+        plane.direct = submission.directScanout
+        plane.hdr = hdr
+        plane.renderNode = submission.renderNode
+        plane.displayNode = submission.displayNode
+        if let decision = submission.decision {
+            plane.reason = decision.reason
+            plane.cursorPlane = decision.cursorPlane
+            plane.planeConversion = decision.planeConversion
+            plane.linkLimit = decision.linkLimit
+            plane.transfer = plane.direct ? "client" : (decision.copy ? "prime-copy" : "shared")
+        }
+        records[id]?.pending = (submission.submissionID, plane)
+        records[id]?.path?.accepted &+= 1
+        if plane.direct { records[id]?.path?.acceptedDirect &+= 1 }
+        records[id]?.path?.record(plane.reason)
+        records[id]?.compiledPipelines &+= submission.compiledPipelines
     }
 
     func notePresented(_ presentation: OutputPresentation, timing: FrameTiming?) {
         let id = presentation.outputID
-        var record = records[id] ?? OutputRecord()
+        guard var record = records[id],
+            record.path?.generation == presentation.outputGeneration,
+            let pending = record.pending, pending.id == presentation.submissionID
+        else { return }
+        record.pending = nil
+        var plane = pending.plane
+        plane.variableRefresh = presentation.variableRefresh
+        record.previous = record.path?.displayed
+        record.path?.displayed = plane
+        record.path?.presented &+= 1
+        if plane.direct { record.path?.presentedDirect &+= 1 }
         var shown = ControlPresentation(
             output: OutputID(rawValue: id), sequence: presentation.sequence,
             presentationNanoseconds: presentation.presentationNs)
@@ -218,11 +271,7 @@ package final class DesktopObservation: DesktopModelObserver {
         }
         record.latest = shown
         record.variableRefresh = presentation.variableRefresh
-        record.directScanout =
-            record.submittedDirectScanout.removeValue(forKey: presentation.submissionID) ?? false
-        record.submittedDirectScanout = record.submittedDirectScanout.filter {
-            $0.key > presentation.submissionID
-        }
+        record.directScanout = plane.direct
         record.presentedFrames &+= 1
         records[id] = record
         guard subscription != nil else {
@@ -256,6 +305,7 @@ package final class DesktopObservation: DesktopModelObserver {
             presentationNanoseconds: presentationNs)
         var record = records[outputID] ?? OutputRecord()
         record.latest = shown
+        record.path?.cursorPresented &+= 1
         record.presentedFrames &+= 1
         records[outputID] = record
         guard subscription != nil else { return }
@@ -278,7 +328,9 @@ package final class DesktopObservation: DesktopModelObserver {
     }
 
     func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
-        records[outputID]?.submittedDirectScanout[submissionID] = nil
+        guard records[outputID]?.pending?.id == submissionID else { return }
+        records[outputID]?.pending = nil
+        records[outputID]?.path?.record("discarded")
     }
 
     /// Windows on `outputID` whose motion started or settled with the

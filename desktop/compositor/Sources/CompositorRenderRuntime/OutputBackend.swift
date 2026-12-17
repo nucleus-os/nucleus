@@ -12,6 +12,7 @@ package struct OutputAttempt: Sendable, Equatable {
     package var revision: UInt64?
     package var outcome: OutputRenderOutcome
     package var promotionRejected = false
+    package var decision: ScanoutDecision?
 }
 
 /// One frame a backend accepted for an output.
@@ -21,6 +22,10 @@ package struct OutputSubmission: Sendable, Equatable {
     package var submissionID: UInt64
     /// One entry per view of a surface in the accepted image.
     package var contributions: [FrameContribution]
+    package var decision: ScanoutDecision?
+    package var frameSerial: UInt64?
+    package var renderNode: String?
+    package var displayNode: String?
     package var directScanout: Bool { contributions.first?.path == .direct }
     /// GPU pipelines compiled while composing the frame: each one a compile
     /// the frame waited on.
@@ -82,6 +87,7 @@ package protocol OutputPresentationSink: AnyObject {
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
     /// A commit of the cursor plane alone flipped at `presentationNs`, as
     /// the output's presentation `sequence`.
+    func outputCursorSubmitted(outputID: UInt64)
     func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
 }
 

@@ -186,6 +186,23 @@ private func describe(_ output: ControlOutput) -> String {
     }
     if let error = output.modeError { line += "\n\tmode error: \(error)" }
     if output.adaptiveSyncCapable { line += "\n\tadaptive sync: capable" }
+    let vrr = output.requestedVrr.map { String($0) } ?? "auto"
+    line += "\n\trequested HDR \(output.requestedHdr) VRR \(vrr)"
+    if let path = output.path {
+        line +=
+            "\n\tgeneration \(path.generation) accepted \(path.accepted) (direct \(path.acceptedDirect))"
+        line += " presented \(path.presented) (direct \(path.presentedDirect))"
+        line += " cursor accepted \(path.cursorAccepted) presented \(path.cursorPresented)"
+        if let plane = path.displayed {
+            line += "\n\tprimary \(plane.direct ? "direct" : "composed") \(plane.reason)"
+            line += " cursor plane \(plane.cursorPlane) plane conversion \(plane.planeConversion)"
+            line += "\n\tHDR \(plane.hdr) VRR \(plane.variableRefresh)"
+            if let limit = plane.linkLimit { line += " link max \(limit) bpc" }
+            line +=
+                "\n\t\(plane.renderNode ?? "virtual") → \(plane.displayNode ?? "virtual") \(plane.transfer)"
+        }
+        line += "\n\trecent " + path.recent.joined(separator: " → ")
+    }
     if !output.color.isEmpty { line += "\n\tcolor: \(output.color)" }
     if let error = output.colorProfileError { line += "\n\tcolor profile error: \(error)" }
     if let error = output.hdrError { line += "\n\tHDR error: \(error)" }

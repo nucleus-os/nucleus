@@ -1,0 +1,257 @@
+-- Load once in Trace Processor. All identities are local to the compositor process.
+-- Pair counters with their enclosing slice, never the nearest submission.
+CREATE PERFETTO TABLE nucleus_points AS
+SELECT c.ts, extract_arg(t.dimension_arg_set_id, 'upid') AS upid, t.name,
+       cast(c.value AS integer) AS value
+FROM counter c JOIN counter_track t ON c.track_id = t.id
+WHERE t.name GLOB 'frame.*' OR t.name GLOB 'swift.renderer.*'
+   OR t.name GLOB 'swift.producer.*';
+
+CREATE PERFETTO TABLE nucleus_spans AS
+SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
+FROM slice s JOIN thread_track tt ON tt.id = s.track_id
+JOIN thread th ON th.utid = tt.utid
+WHERE s.dur >= 0 AND (s.name GLOB 'desktop.*' OR s.name GLOB 'renderer.*');
+
+CREATE PERFETTO TABLE nucleus_events AS
+WITH stream AS (
+  SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
+  WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
+                 'desktop.surface_commit','desktop.apply')
+  UNION ALL
+  SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
+), marked AS (
+  SELECT *, max(id) OVER (PARTITION BY upid ORDER BY ts, id IS NULL) AS event
+  FROM stream
+)
+SELECT m.upid, s.id, s.ts, s.name,
+       max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
+       max(CASE WHEN m.name='frame.generation' THEN m.value END) AS generation,
+       max(CASE WHEN m.name='frame.submission' THEN m.value END) AS submission,
+       max(CASE WHEN m.name='frame.serial' THEN m.value END) AS serial,
+       max(CASE WHEN m.name='frame.revision' THEN m.value END) AS revision,
+       max(CASE WHEN m.name='frame.surface' THEN m.value END) AS surface,
+       max(CASE WHEN m.name='frame.commit' THEN m.value END) AS commit_id,
+       max(CASE WHEN m.name='frame.attachment' THEN m.value END) AS attachment,
+       max(CASE WHEN m.name='frame.content' THEN m.value END) AS content,
+       max(CASE WHEN m.name='frame.group' THEN m.value END) AS group_id,
+       max(CASE WHEN m.name='frame.use' THEN m.value END) AS use,
+       max(CASE WHEN m.name='frame.acquire' THEN m.value END) AS acquire,
+       max(CASE WHEN m.name='frame.direct' THEN m.value END) AS direct,
+       max(CASE WHEN m.name='frame.prime' THEN m.value END) AS prime,
+       max(CASE WHEN m.name='frame.pipelines' THEN m.value END) AS pipelines,
+       max(CASE WHEN m.name='frame.views' THEN m.value END) AS views,
+       max(CASE WHEN m.name='frame.backdrop' THEN m.value END) AS backdrop,
+       max(CASE WHEN m.name='frame.target' THEN m.value END) AS target,
+       max(CASE WHEN m.name='frame.scheduled' THEN m.value END) AS scheduled,
+       max(CASE WHEN m.name='frame.request' THEN m.value END) AS request,
+       max(CASE WHEN m.name='frame.latch' THEN m.value END) AS latch,
+       max(CASE WHEN m.name='frame.scene' THEN m.value END) AS scene,
+       max(CASE WHEN m.name='frame.submit' THEN m.value END) AS submit,
+       max(CASE WHEN m.name='frame.ready' THEN m.value END) AS ready,
+       max(CASE WHEN m.name='frame.present' THEN m.value END) AS present,
+       max(CASE WHEN m.name='frame.in_flight' THEN m.value END) AS in_flight
+FROM marked m JOIN slice s ON s.id = m.event
+WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
+GROUP BY s.id;
+
+-- A missing end is unresolved, including teardown and truncated recordings.
+CREATE PERFETTO INDEX event_lookup ON nucleus_events(upid,surface,commit_id,name);
+CREATE PERFETTO TABLE nucleus_frames AS
+WITH ends AS (
+  SELECT upid, output, generation, submission, count(*) AS matches,
+         max(name) AS outcome, max(present) AS presented, max(ready) AS ready_at
+  FROM nucleus_events WHERE name IN ('desktop.flip','desktop.discard')
+  GROUP BY upid, output, generation, submission
+)
+SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
+       CASE WHEN matches=1 THEN presented END AS flip_ns,
+       CASE WHEN matches=1 THEN ready_at END AS ready_ns,
+       CASE WHEN matches=1 THEN presented-a.submit END AS submit_to_flip_ns,
+       CASE WHEN matches=1 THEN a.target-ready_at END AS ready_margin_ns,
+       a.target-a.submit AS submit_margin_ns, a.latch-a.scheduled AS wake_delay_ns,
+       a.scene-a.latch AS latch_ns, a.submit-a.scene AS scene_to_submit_ns
+FROM nucleus_events a LEFT JOIN ends USING (upid,output,generation,submission)
+WHERE a.name='desktop.accept';
+
+CREATE PERFETTO TABLE nucleus_views AS
+WITH released_groups AS (
+  SELECT upid, value AS group_id, min(ts) AS released FROM nucleus_points
+  WHERE name='frame.release_group' AND value>0 GROUP BY upid,value HAVING count(*)=1
+), releases AS (
+  SELECT upid, value AS use, min(ts) AS released FROM nucleus_points
+  WHERE name='frame.release_use' AND value>0 GROUP BY upid,value HAVING count(*)=1
+)
+SELECT f.upid, f.output, f.generation, f.submission, f.revision, f.terminal, f.flip_ns,
+       v.surface, v.commit_id, v.content, v.views, v.backdrop, c.use, c.acquire, c.group_id, b.released AS buffer_release_ns,
+       c.ts AS commit_ns, a.ts AS applied_ns, a.attachment, r.released AS release_ns,
+       f.latch-c.ts AS commit_to_latch_ns, f.flip_ns-c.ts AS commit_to_flip_ns
+FROM nucleus_events v JOIN nucleus_frames f USING (upid,output,generation,submission)
+LEFT JOIN nucleus_events c ON c.upid=v.upid AND c.surface=v.surface
+  AND c.commit_id=v.commit_id AND c.name='desktop.surface_commit'
+LEFT JOIN nucleus_events a ON a.upid=v.upid AND a.surface=v.surface
+  AND a.commit_id=v.commit_id AND a.name='desktop.apply'
+LEFT JOIN released_groups b ON b.upid=c.upid AND b.group_id=c.group_id
+LEFT JOIN releases r ON r.upid=c.upid AND r.use=c.use
+WHERE v.name='desktop.sample';
+
+-- Output requests are serial on one actor today. Limit producer accounting
+-- to that request, even when the next attempt is unchanged or fails.
+CREATE PERFETTO TABLE nucleus_request_points AS
+WITH stream AS (
+  SELECT ts, upid, id, name, NULL AS value FROM nucleus_spans WHERE name='renderer.output_request'
+  UNION ALL SELECT ts, upid, NULL, name, value FROM nucleus_points
+), marked AS (
+  SELECT *, max(id) OVER (PARTITION BY upid ORDER BY ts,id IS NULL) AS req FROM stream
+)
+SELECT s.id AS request_id, m.upid, s.ts, s.dur, m.name, m.value
+FROM marked m JOIN slice s ON s.id=m.req
+WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
+
+CREATE PERFETTO TABLE nucleus_stages AS
+WITH requests AS (
+  SELECT request_id, upid, ts, dur AS dispatch_ns,
+       max(CASE WHEN name='frame.submission' THEN value END) AS submission,
+       max(CASE WHEN name='frame.generation' THEN value END) AS generation,
+       max(CASE WHEN name IN ('frame.output','swift.renderer.request.output_id') THEN value END) AS output,
+       max(CASE WHEN name GLOB 'frame.reason.*' THEN substr(name,14) END) AS reason,
+       max(CASE WHEN name GLOB 'frame.attempt.*' THEN substr(name,15) END) AS attempt,
+       max(CASE WHEN name='swift.renderer.request.remaining' THEN value END) AS remaining,
+       max(CASE WHEN name='swift.renderer.record.prepared_age_ns' THEN value END) AS prepared_age_ns,
+       max(CASE WHEN name='swift.renderer.record.conversion' THEN value END) AS conversion,
+       max(CASE WHEN name='swift.renderer.record.copies' THEN value END) AS copies,
+       max(CASE WHEN name='swift.renderer.frame.tree_snapshot_ns' THEN value END) AS tree_snapshot_ns,
+       max(CASE WHEN name='swift.renderer.frame.plan_ns' THEN value END) AS plan_ns,
+       max(CASE WHEN name='swift.renderer.frame.resolve_ns' THEN value END) AS resolve_ns,
+       max(CASE WHEN name='swift.renderer.frame.accumulator_ns' THEN value END) AS accumulator_ns,
+       max(CASE WHEN name='swift.renderer.frame.damage_ns' THEN value END) AS damage_ns,
+       max(CASE WHEN name='swift.renderer.frame.composite_ns' THEN value END) AS composite_ns,
+       max(CASE WHEN name='swift.renderer.frame.blit_ns' THEN value END) AS blit_ns,
+       max(CASE WHEN name='swift.renderer.frame.frame_snap_ns' THEN value END) AS frame_snap_ns,
+       max(CASE WHEN name='swift.renderer.frame.submit_ns' THEN value END) AS submit_ns,
+       max(CASE WHEN name='swift.renderer.frame.damage_rects' THEN value END) AS damage_rects,
+       max(CASE WHEN name='swift.renderer.frame.damage_pixels' THEN value END) AS damage_pixels,
+       max(CASE WHEN name='swift.renderer.frame.operations' THEN value END) AS operations,
+       max(CASE WHEN name='swift.renderer.frame.fence_export_ns' THEN value END) AS fence_export_ns,
+       max(CASE WHEN name='swift.renderer.frame.atomic_commit_ns' THEN value END) AS atomic_commit_ns,
+       sum(CASE WHEN name='swift.producer.paint.hit_ns' THEN value ELSE 0 END) AS paint_hit_ns,
+       sum(CASE WHEN name='swift.producer.paint.miss_ns' THEN value ELSE 0 END) AS paint_miss_ns,
+       sum(CASE WHEN name='swift.producer.shadow.hit_ns' THEN value ELSE 0 END) AS shadow_hit_ns,
+       sum(CASE WHEN name='swift.producer.shadow.miss_ns' THEN value ELSE 0 END) AS shadow_miss_ns
+  FROM nucleus_request_points GROUP BY request_id
+)
+SELECT r.*, f.direct, f.terminal, f.flip_ns, f.ready_margin_ns, f.submit_to_flip_ns
+FROM requests r LEFT JOIN nucleus_frames f USING (upid,output,generation,submission);
+
+-- Use the monotonic input and last verified flip to bound the search.
+-- Pass zero for an unknown visual. Multiple changed commits are ambiguous.
+CREATE PERFETTO FUNCTION nucleus_response(input_ns LONG, through_ns LONG, visual LONG)
+RETURNS TABLE (outcome STRING, surface LONG, commit_id LONG, commit_ns LONG, applied_ns LONG,
+               submission LONG, flip_ns LONG, release_ns LONG, ready_margin_ns LONG)
+AS
+WITH candidates AS (
+  SELECT upid,output,generation,surface,commit_id,commit_ns,applied_ns,release_ns,
+         min(flip_ns) AS first_flip
+  FROM nucleus_views
+  WHERE commit_ns >= $input_ns AND flip_ns BETWEEN $input_ns AND $through_ns
+    AND ($visual=0 OR surface=$visual)
+  GROUP BY upid,output,generation,surface,commit_id
+), unique_match AS (
+  SELECT * FROM candidates WHERE (SELECT count(*) FROM candidates)=1
+)
+SELECT CASE WHEN f.submission IS NULL THEN 'unresolved' ELSE 'presented' END AS outcome,
+       c.surface,c.commit_id,c.commit_ns,c.applied_ns,f.submission,c.first_flip AS flip_ns,
+       c.release_ns,f.ready_margin_ns
+FROM (SELECT 1) LEFT JOIN unique_match c ON true
+LEFT JOIN nucleus_frames f ON f.upid=c.upid AND f.output=c.output
+   AND f.generation=c.generation AND f.flip_ns=c.first_flip;
+
+-- Per-output nearest-rank tails. Filter by a measured interval first for
+-- matched comparisons. Never pool across sessions or hardware.
+CREATE PERFETTO VIEW nucleus_stage_distributions AS
+WITH ranked AS (
+  SELECT upid,output,generation,name,value,
+         row_number() OVER (PARTITION BY upid,output,generation,name ORDER BY value) AS n,
+         count(*) OVER (PARTITION BY upid,output,generation,name) AS total
+  FROM nucleus_stages JOIN nucleus_request_points USING (request_id,upid)
+  WHERE terminal='desktop.flip' AND direct=0 AND name GLOB 'swift.renderer.frame.*_ns'
+)
+SELECT upid,output,generation,name,count(*) AS samples,
+       min(CASE WHEN 100*n>=50*total THEN value END) AS p50,
+       min(CASE WHEN 100*n>=95*total THEN value END) AS p95,
+       min(CASE WHEN 100*n>=99*total THEN value END) AS p99,
+       max(value) AS worst
+FROM ranked GROUP BY upid,output,generation,name;
+
+-- GPU duration is only valid for a composition with a matching flip.
+-- The fence residual includes queueing and other waits. It is not GPU work.
+CREATE PERFETTO TABLE nucleus_gpu AS
+WITH reports AS (
+  SELECT *,sum(name='swift.renderer.pageflip.output_id')
+    OVER (PARTITION BY upid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
+  FROM nucleus_points WHERE name GLOB 'swift.renderer.pageflip.*'
+    OR name IN ('swift.renderer.frame.gpu_execution_ns',
+       'swift.renderer.frame.gpu_queue_residual_ns',
+       'swift.renderer.frame.client_acquire_ready_after_submit_ns',
+       'swift.renderer.frame.submit_to_render_complete_ns')
+), grouped AS (
+  SELECT upid,
+    max(CASE WHEN name='swift.renderer.pageflip.output_id' THEN value END) AS output,
+    max(CASE WHEN name='swift.renderer.pageflip.frame_serial' THEN value END) AS serial,
+    max(CASE WHEN name='swift.renderer.pageflip.timestamp_ns' THEN value END) AS flip_ns,
+    max(CASE WHEN name='swift.renderer.frame.gpu_execution_ns' THEN value END) AS gpu_ns,
+    max(CASE WHEN name='swift.renderer.frame.gpu_queue_residual_ns' THEN value END) AS residual_ns,
+    max(CASE WHEN name='swift.renderer.frame.client_acquire_ready_after_submit_ns' THEN value END) AS acquire_after_submit_ns,
+    max(CASE WHEN name='swift.renderer.frame.submit_to_render_complete_ns' THEN value END) AS fence_after_submit_ns
+  FROM reports GROUP BY upid,report HAVING count(*)=count(DISTINCT name)
+)
+SELECT g.*,f.submission,f.generation,f.ready_margin_ns FROM grouped g
+JOIN nucleus_frames f USING (upid,output,serial,flip_ns) WHERE direct=0 AND serial>0;
+
+-- A client upload may retire after a later frame begins. The tracing
+-- callback reports the sequence of the first image in the submission.
+CREATE PERFETTO TABLE nucleus_transfers AS
+WITH facts AS (
+  SELECT *,sum(name='swift.renderer.transfer.completed')
+       OVER (PARTITION BY upid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
+  FROM nucleus_points WHERE name IN
+    ('swift.renderer.transfer.completed','swift.renderer.transfer.gpu_ns')
+), retired AS (
+  SELECT upid, min(ts) AS retired_ns,
+    max(CASE WHEN name='swift.renderer.transfer.completed' THEN value END) AS batch,
+    max(CASE WHEN name='swift.renderer.transfer.gpu_ns' THEN value END) AS transfer_ns
+  FROM facts GROUP BY upid,report HAVING count(*)=count(DISTINCT name)
+), issued AS (
+  SELECT upid, request_id,
+    max(CASE WHEN name='swift.renderer.transfer.batch' THEN value END) AS batch,
+    max(CASE WHEN name='swift.renderer.transfer.bytes' THEN value END) AS bytes
+  FROM nucleus_request_points WHERE name GLOB 'swift.renderer.transfer.*'
+  GROUP BY upid,request_id HAVING count(CASE WHEN name='swift.renderer.transfer.batch' THEN 1 END)=1
+), unique_batches AS (
+  SELECT * FROM issued GROUP BY upid,batch HAVING count(*)=1
+)
+SELECT i.*,r.retired_ns,r.transfer_ns,s.output,s.generation,s.submission,s.flip_ns
+FROM unique_batches i LEFT JOIN retired r USING (upid,batch)
+JOIN nucleus_stages s USING (upid,request_id);
+
+-- Work before or during a rendering turn can overlap the frame. Keep
+-- these component times apart instead of summing inclusive durations.
+CREATE PERFETTO VIEW nucleus_request_spans AS
+SELECT r.upid,r.output,r.generation,r.submission,r.request_id,s.ts,s.dur,s.name
+FROM nucleus_stages r JOIN nucleus_spans s
+  ON s.upid=r.upid AND s.ts>=r.ts AND s.ts+s.dur<=r.ts+r.dispatch_ns
+WHERE s.name IN ('renderer.evaluate_animations','renderer.client_upload_batch',
+   'renderer.runtime_effect_compile','renderer.image_adoption','renderer.snapshot_capture');
+
+-- Exclusive wall-time attribution on the dispatch thread. Require coverage
+-- before interpreting the totals. A sleep alone cannot identify a lock.
+CREATE PERFETTO VIEW nucleus_dispatch_windows AS
+SELECT ts,dur,utid,id AS request_id FROM nucleus_spans WHERE name='renderer.output_request';
+CREATE VIRTUAL TABLE nucleus_schedule USING SPAN_JOIN(
+  nucleus_dispatch_windows PARTITIONED utid, thread_state PARTITIONED utid);
+CREATE PERFETTO TABLE nucleus_dispatch_cost AS
+SELECT request_id, sum(dur) AS covered_ns,
+       sum(CASE WHEN state='Running' THEN dur ELSE 0 END) AS running_ns,
+       sum(CASE WHEN state IN ('R','R+') THEN dur ELSE 0 END) AS runnable_ns,
+       sum(CASE WHEN state NOT IN ('Running','R','R+') THEN dur ELSE 0 END) AS blocked_ns
+FROM nucleus_schedule GROUP BY request_id;

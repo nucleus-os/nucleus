@@ -6,6 +6,7 @@ package import CompositorWindowManager
 package import CompositorWindowScene
 package import NucleusConfig
 import RenderHost
+import Tracy
 package import RenderModel
 
 /// The desktop the compositor shows, over one output backend.
@@ -192,7 +193,9 @@ package final class Desktop<Backend: OutputBackend> {
             wayland.latchCaptureCursor(outputID: display.id)
         }
         prepare(backend)
+        let dispatch = Trace.beginZone("desktop.render_dispatch")
         let attempts = backend.renderOutputs(presentations)
+        dispatch.end()
         composingLock = nil
         wayland.renderPassEnded()
         // FIFO waits for a latching deadline. Passing that deadline says
@@ -218,6 +221,7 @@ package final class Desktop<Backend: OutputBackend> {
                 display.clock.blocked(generation: generation)
                 continue
             case .rejected, .failed:
+                observation.noteRejection(outputID: display.id, attempt: attempt)
                 display.clock.retry(nowNs: backend.time.nowNs)
                 continue
             }
@@ -256,18 +260,38 @@ extension Desktop: OutputPresentationSink {
 
     package func outputSubmitted(_ submission: OutputSubmission) {
         guard let display = server.layout.display(id: submission.outputID) else { return }
+        let submittedNs = backend.time.nowNs
         submittedFrames[submission.outputID] = (
             submission.outputGeneration, submission.submissionID
         )
+        if Trace.enabled {
+            let zone = Trace.beginZone("desktop.accept")
+            Trace.plot("frame.output", submission.outputID)
+            Trace.plot("frame.generation", submission.outputGeneration)
+            Trace.plot("frame.submission", submission.submissionID)
+            Trace.plot("frame.serial", submission.frameSerial ?? 0)
+            Trace.plot("frame.revision", store.revision)
+            Trace.plot("frame.in_flight", UInt64(submittedFrames.count))
+            Trace.plot("frame.direct", UInt64(submission.directScanout ? 1 : 0))
+            Trace.plot("frame.prime", UInt64(submission.decision?.copy == true ? 1 : 0))
+            Trace.plot("frame.pipelines", submission.compiledPipelines)
+            Trace.plot("frame.views", UInt64(submission.contributions.count))
+            if let timing = display.clock.composing {
+                Trace.plot("frame.target", timing.targetNs)
+                Trace.plot("frame.scheduled", timing.scheduledNs)
+                Trace.plot("frame.latch", timing.latchNs)
+                if let scene = timing.sceneNs { Trace.plot("frame.scene", scene) }
+                if let requested = timing.requestedNs { Trace.plot("frame.request", requested) }
+            }
+            Trace.plot("frame.submit", submittedNs)
+            zone.end()
+        }
         let clientDriven = display.clock.composingClientUpdate
         _ = display.clock.submitted(
-            nowNs: backend.time.nowNs, compiledPipelines: submission.compiledPipelines)
+            nowNs: submittedNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
         if !submission.directScanout { onComposition?(display.clock.refreshNs) }
-        observation.noteSubmitted(
-            outputID: submission.outputID, submissionID: submission.submissionID,
-            directScanout: submission.directScanout,
-            compiledPipelines: submission.compiledPipelines)
+        observation.noteSubmitted(submission, hdr: display.state.color.hdr != nil)
         wayland.noteSubmitted(
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
@@ -307,6 +331,15 @@ extension Desktop: OutputPresentationSink {
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
             variableRefresh: presentation.variableRefresh, hardwareFlip: presentation.hardwareFlip)
+        if Trace.enabled {
+            let zone = Trace.beginZone("desktop.flip")
+            Trace.plot("frame.output", outputID)
+            Trace.plot("frame.generation", presentation.outputGeneration)
+            Trace.plot("frame.submission", presentation.submissionID)
+            Trace.plot("frame.present", presentation.presentationNs)
+            if let ready = presentation.readyNs { Trace.plot("frame.ready", ready) }
+            zone.end()
+        }
         observation.notePresented(presentation, timing: display?.clock.lastPresented)
         onPresentation?()
     }
@@ -323,11 +356,22 @@ extension Desktop: OutputPresentationSink {
             display.clock.discarded(nowNs: backend.time.nowNs)
             commitPendingCursor(display)
         }
+        if Trace.enabled {
+            let zone = Trace.beginZone("desktop.discard")
+            Trace.plot("frame.output", outputID)
+            Trace.plot("frame.generation", outputGeneration)
+            Trace.plot("frame.submission", submissionID)
+            zone.end()
+        }
         observation.noteDiscarded(outputID: outputID, submissionID: submissionID)
         wayland.discardSubmitted(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID)
+    }
+
+    package func outputCursorSubmitted(outputID: UInt64) {
+        observation.noteCursorSubmitted(outputID: outputID)
     }
 
     package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64) {

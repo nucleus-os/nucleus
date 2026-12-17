@@ -8,6 +8,7 @@ func renderModelBenchmarks() -> [BenchmarkWorkload] {
         rawImageRegistrationWorkload(width: 48, height: 48),
         rawImageRegistrationWorkload(width: 3_840, height: 2_160),
         retainedTreeWorkload(layerCount: 10_000),
+        sparseTransactionValidationWorkload(layerCount: 1_000),
         sparseTransactionValidationWorkload(layerCount: 10_000),
         animationCompletionWorkload(animationCount: 1_000),
         damageRegionWorkload(rectangleCount: 256),
@@ -111,12 +112,11 @@ private func sparseTransactionValidationWorkload(
             var update = Transaction(contextId: context)
             update.propertyUpdates = [property]
             var diagnostics = TransactionApplier.ApplyDiagnostics()
-            guard
-                case .success = TransactionApplier.apply(
-                    update,
-                    to: &tree,
-                    diagnostics: &diagnostics)
-            else {
+            var phases = BenchmarkPhaseRecorder()
+            let changed = phases.measure("one_leaf") {
+                TransactionApplier.apply(update, to: &tree, diagnostics: &diagnostics)
+            }
+            guard case .success = changed else {
                 throw BenchmarkFailure.semantic(
                     "one-node retained-tree update was rejected")
             }
@@ -133,12 +133,10 @@ private func sparseTransactionValidationWorkload(
             ]
             var reparentDiagnostics =
                 TransactionApplier.ApplyDiagnostics()
-            guard
-                case .success = TransactionApplier.apply(
-                    reparent,
-                    to: &tree,
-                    diagnostics: &reparentDiagnostics)
-            else {
+            let moved = phases.measure("reparent") {
+                TransactionApplier.apply(reparent, to: &tree, diagnostics: &reparentDiagnostics)
+            }
+            guard case .success = moved else {
                 throw BenchmarkFailure.semantic(
                     "one-node retained-tree reparent was rejected")
             }
@@ -173,7 +171,8 @@ private func sparseTransactionValidationWorkload(
                     "reparent_apply_dictionary_probes":
                         reparentDiagnostics.applyDictionaryProbes,
                 ],
-                semanticChecksum: checksum)
+                semanticChecksum: checksum,
+                phaseNanoseconds: phases.phaseNanoseconds)
         })
 }
 

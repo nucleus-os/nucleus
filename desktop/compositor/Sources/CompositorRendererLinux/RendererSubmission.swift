@@ -11,6 +11,15 @@ import Tracy
 internal import Vulkan
 internal import VulkanC
 
+/// Facts about one primary-plane attempt. Never retain the candidate.
+package struct ScanoutDecision: Sendable, Equatable {
+    package var reason = "no-candidate"
+    package var copy = false
+    package var planeConversion = false
+    package var cursorPlane = false
+    package var linkLimit: Int?
+}
+
 @MainActor
 extension DRMScanoutPresenter {
     /// A flip alone does not retire a Graphite submission or its PRIME copy.
@@ -41,6 +50,10 @@ extension DRMScanoutPresenter {
             UInt64(framesAwaitingGpuCompletion.count))
     }
 
+    package func decision(for outputID: UInt64) -> ScanoutDecision? {
+        bindings[outputID]?.decision
+    }
+
     package func renderOutput(
         _ id: UInt64
     ) -> (
@@ -48,6 +61,10 @@ extension DRMScanoutPresenter {
         telemetry: RenderFrameTelemetry?
     ) {
         guard let binding = bindings[id] else { return (nil, .failed(.unavailable), false, nil) }
+        binding.decision = ScanoutDecision()
+        if binding.drm.props.connMaxBpc != 0 {
+            binding.decision.linkLimit = binding.drm.props.linkBitsPerComponent
+        }
         binding.promotionRejected = false
         defer { binding.cursorPlan = .hidden }
         var outcome = OutputRenderOutcome.failed(.unavailable)
@@ -446,6 +463,9 @@ extension DRMScanoutPresenter {
         }
         noteWritebackCommitted(outputID, accepted: result == 0)
         if result == 0 {
+            binding.decision.copy = slot.crossDevice != nil
+            binding.decision.planeConversion = planeColor != nil
+            binding.decision.cursorPlane = cursor.reservation != nil
             binding.cursor.accept(binding.cursorPlan)
             let acceptedNs = rendererMonotonicNowNs()
             let presentationSubmissionID =
@@ -484,11 +504,18 @@ extension DRMScanoutPresenter {
         else { return nil }
         // Freeze the output pass before either promotion or recording.
         binding.cursorPlan = binding.cursor.plan { binding.cursorPlane?.prepare($0) }
-        guard binding.cursorPlan.image == nil,
-            case .eligible(let clientSurfaceID, let planeColor)? =
-                evaluateScanout(outputID),
+        guard binding.cursorPlan.image == nil else {
+            binding.decision.reason = "software-cursor"
+            return nil
+        }
+        guard let eligibility = evaluateScanout(outputID) else { return nil }
+        guard case .eligible(let clientSurfaceID, let planeColor) = eligibility,
             clientSurfaceID != 0
-        else { return nil }
+        else {
+            binding.decision.reason = eligibility.reason
+            return nil
+        }
+        binding.decision.reason = "framebuffer-unavailable"
         let framebufferID = clientScanoutFramebuffer(clientSurfaceID: clientSurfaceID)
         guard framebufferID != 0,
             let clientBuffer =
@@ -512,10 +539,14 @@ extension DRMScanoutPresenter {
                 && clientScanoutBuffers[clientSurfaceID] === clientBuffer
         }
         guard result == 0 else {
+            binding.decision.reason = "promotion-\(binding.drm.lastAttempt)-rejected"
             binding.promotionRejected = true
             // Composition carries the same capture and its own acquire.
             return nil
         }
+        binding.decision.reason = "direct"
+        binding.decision.planeConversion = planeColor != nil
+        binding.decision.cursorPlane = binding.cursorPlan.plane.reservation != nil
         noteWritebackCommitted(outputID, accepted: true)
         binding.cursor.accept(binding.cursorPlan)
 

@@ -118,6 +118,42 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     }
 }
 
+/// A submitted primary plane. The displayed value changes only at flip.
+package struct ControlPlane: Codable, Equatable, Sendable {
+    package var direct = false
+    package var reason = "virtual"
+    package var transfer = "virtual"
+    package var cursorPlane = false
+    package var planeConversion = false
+    package var linkLimit: Int?
+    package var renderNode: String?
+    package var displayNode: String?
+    package var hdr = false
+    package var variableRefresh = false
+    package init() {}
+}
+
+/// Per-binding counters exclude cursor-only updates from scene totals.
+package struct ControlDisplayPath: Codable, Equatable, Sendable {
+    package var generation: UInt64
+    package var accepted: UInt64 = 0
+    package var acceptedDirect: UInt64 = 0
+    package var presented: UInt64 = 0
+    package var presentedDirect: UInt64 = 0
+    package var cursorAccepted: UInt64 = 0
+    package var cursorPresented: UInt64 = 0
+    package var displayed: ControlPlane?
+    package var recent: [String] = []
+
+    package init(generation: UInt64) { self.generation = generation }
+
+    package mutating func record(_ reason: String) {
+        guard recent.last != reason else { return }
+        if recent.count >= 8 { recent.removeFirst() }
+        recent.append(reason)
+    }
+}
+
 /// One presentation on one output.
 package struct ControlPresentation: Codable, Equatable, Sendable {
     package var output: OutputID
@@ -185,6 +221,7 @@ package struct ControlEvent: Codable, Equatable, Sendable {
         case motionStarted = "motion-started"
         case motionSettled = "motion-settled"
         case outputAdded = "output-added"
+        case outputPathChanged = "output-path-changed"
         case outputRemoved = "output-removed"
         case framePresented = "frame-presented"
     }

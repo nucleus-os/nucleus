@@ -12,6 +12,7 @@ internal import NucleusGraphics
 internal import FramePlanning
 internal import RenderModel
 import SkiaGraphiteBridge
+import Tracy
 
 /// Per-frame counters of producer GPU work (a representative subset of the
 /// counting fields).
@@ -167,12 +168,25 @@ final class TextureProducer {
         damage: PlanRect? = nil,
         draw: (nucleus.skia.Canvas) -> Void
     ) -> UInt64? {
+        let start = Trace.enabled ? ContinuousClock.now : nil
+        var hit = false
+        defer {
+            if let start {
+                let ns = elapsedNanoseconds(start, .now)
+                switch (kind, hit) {
+                case (.paint, true): Trace.plot("swift.producer.paint.hit_ns", ns)
+                case (.paint, false): Trace.plot("swift.producer.paint.miss_ns", ns)
+                case (.shadow, true): Trace.plot("swift.producer.shadow.hit_ns", ns)
+                case (.shadow, false): Trace.plot("swift.producer.shadow.miss_ns", ns)
+                }
+            }
+        }
         let key = ProducerCacheKey(
             layerId: layerId, revision: revision,
             imageDependencies: imageDependencies,
             width: width, height: height, kind: kind, range: range)
         if let existing = handlesByKey[key] {
-            // Cache hit: nothing to repaint.
+            hit = true
             return existing
         }
         guard !failedKeys.contains(key) else { return nil }

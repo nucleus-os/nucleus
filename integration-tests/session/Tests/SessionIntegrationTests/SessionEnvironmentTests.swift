@@ -12,6 +12,62 @@ extension SessionTests {
     @MainActor
     @Suite(.kmsTier)
     struct SessionEnvironmentTests {
+        @Test(arguments: [false, true])
+        func nativeFrameResponse(installedShell: Bool) async throws {
+            let products = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent()
+            let shell =
+                installedShell ? nil : products.appendingPathComponent("SessionFixture").path
+            let config = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: config, shell: shell) { session in
+                let app = try session.launch(
+                    products.appendingPathComponent("LinuxHostFixtureApp").path,
+                    arguments: ["--frame-response"])
+                let window = try await session.awaitWindow {
+                    $0.processId == app.processID && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                let x = Int(window.frame.x + window.frame.width / 2)
+                let y = Int(window.frame.y + window.frame.height / 2)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(dx: Int32(x), dy: Int32(y))
+                try await session.awaitQuiet(output)
+                print("Response target \(window.frame) at \(x),\(y)")
+                for sequence in 1...23 {
+                    // Hold the displayed attachment without replacing it. The previous
+                    // frame has already presented, so this cannot delay its response.
+                    if sequence == 5 { try await Task.sleep(for: .milliseconds(500)) }
+                    let injected = DispatchTime.now().uptimeNanoseconds
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    let prefix = "response \(sequence) "
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    while !app.log.contains(prefix), ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    let line = try #require(
+                        app.log.split(separator: "\n").first { $0.hasPrefix(prefix) })
+                    let times = line.split(separator: " ").compactMap { UInt64($0) }
+                    try #require(times.count == 3 && times[1] >= injected && times[2] >= times[1])
+                    if sequence == 2 { #expect(times[2] - times[1] >= 500_000_000) }
+                    try await session.awaitQuiet(output, quiet: 0.1)
+                    let shown = try #require(
+                        try session.frames().first { $0.output == output }?.latest)
+                    try #require(shown.presentationNanoseconds >= times[2])
+                    let image = try session.capture(output, source: .composited)
+                    try #require(x >= 0 && y >= 0 && x < image.width && y < image.height)
+                    let color = image.color(x: x, y: y)
+                    try #require(
+                        sequence.isMultiple(of: 2)
+                            ? color.blue > color.red : color.red > color.blue, "\(color)")
+                    print(
+                        "Native response shell=\(installedShell) seq=\(sequence) input=\(injected) handler=\(times[1]) handlerEnd=\(times[2]) latest=\(shown.presentationNanoseconds) pixel=\(color)"
+                    )
+                }
+            }
+        }
+
         /// The fixture acknowledges its configuration and readiness but draws
         /// no surfaces. An ordinary client still gets a working desktop.
         @Test func aSelectedShellReplacesTheNativeUI() async throws {

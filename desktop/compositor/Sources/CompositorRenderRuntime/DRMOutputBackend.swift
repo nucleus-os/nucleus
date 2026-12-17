@@ -31,6 +31,8 @@ package final class DRMOutputBackend: OutputBackend {
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
     /// When each output's commit in flight was accepted.
+    private var renderNode: String?
+    private var displayNode: String?
     private var acceptedNs: [UInt64: UInt64] = [:]
 
     package init(server: NucleusCompositorServer) {
@@ -75,6 +77,8 @@ package final class DRMOutputBackend: OutputBackend {
         }
         telemetryCorrelator = PresentationTelemetryCorrelator()
         device.dmabufMainDevice = dmabufMainDevice
+        self.renderNode = renderNode
+        self.displayNode = displayNode
         presenter = runtime
         server.renderService = device
         installPresentationReports(runtime)
@@ -192,15 +196,29 @@ package final class DRMOutputBackend: OutputBackend {
         }
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
             var attempts: [UInt64: OutputAttempt] = [:]
-            for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
+            for (index, pair) in presentations.sorted(by: { $0.value < $1.value }).enumerated() {
+                let (outputID, presentNs) = pair
+                let dispatch = Trace.beginZone("renderer.output_request")
+                defer { dispatch.end() }
+                Trace.plot("swift.renderer.request.output_id", outputID)
+                Trace.plot(
+                    "swift.renderer.request.remaining", UInt64(presentations.count - index - 1))
                 _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
                     runtime.renderer.store.evaluateAnimations(atPresentationNs: presentNs)
                 }
                 let revision = runtime.renderer.store.revision
                 let result = runtime.renderOutput(outputID)
+                let decision = runtime.decision(for: outputID)
+                if Trace.enabled {
+                    // Closed sets of renderer outcomes and eligibility reasons.
+                    // Neither label contains client-provided strings.
+                    Trace.plot("frame.attempt.\(result.outcome)", UInt64(1))
+                    if let decision { Trace.plot("frame.reason.\(decision.reason)", UInt64(1)) }
+                }
                 attempts[outputID] = OutputAttempt(
                     generation: result.generation, targetNs: presentNs, revision: revision,
-                    outcome: result.outcome, promotionRejected: result.promotionRejected)
+                    outcome: result.outcome, promotionRejected: result.promotionRejected,
+                    decision: decision)
                 if let frame = result.telemetry, let accepted = telemetryCorrelator.noteFrame(frame)
                 {
                     publishAcceptedFrame(
@@ -388,13 +406,17 @@ package final class DRMOutputBackend: OutputBackend {
             self.acceptedNs[outputID] = acceptedNs
             // Direct scanout submits a client buffer with no composite
             // frame, so it carries frame serial zero.
-            self.presentationSink?.outputSubmitted(
-                OutputSubmission(
-                    outputID: outputID, outputGeneration: outputGeneration,
-                    submissionID: submissionID,
-                    contributions: contributions,
-                    compiledPipelines: frameSerial == 0
-                        ? 0 : self.presenter?.renderer.lastFrameCompiledPipelines ?? 0))
+            var submission = OutputSubmission(
+                outputID: outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID,
+                contributions: contributions,
+                compiledPipelines: frameSerial == 0
+                    ? 0 : self.presenter?.renderer.lastFrameCompiledPipelines ?? 0)
+            submission.decision = self.presenter?.decision(for: outputID)
+            if frameSerial != 0 { submission.frameSerial = frameSerial }
+            submission.renderNode = self.renderNode
+            submission.displayNode = self.displayNode
+            self.presentationSink?.outputSubmitted(submission)
         }
         runtime.onOutputPresented = {
             [weak self]
@@ -459,7 +481,9 @@ package final class DRMOutputBackend: OutputBackend {
 
     package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
         guard let presenter else { return false }
-        return presenter.commitCursor(outputID: outputID)
+        guard presenter.commitCursor(outputID: outputID) else { return false }
+        presentationSink?.outputCursorSubmitted(outputID: outputID)
+        return true
     }
 }
 

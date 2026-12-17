@@ -579,6 +579,7 @@ private final class RecordingSink: OutputPresentationSink {
     ) {
         discarded.append(submissionID)
     }
+    func outputCursorSubmitted(outputID: UInt64) {}
     func outputCursorPresented(outputID _: UInt64, presentationNs _: UInt64, sequence _: UInt64) {}
 }
 

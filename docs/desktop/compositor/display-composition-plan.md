@@ -1,7 +1,9 @@
 # Display composition
 
-Status: active. Start with [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
-Phase 1. Complete Phases 2 and 3 here at the end of render Phase 3.
+Status: active. Measuring the current display paths in [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+Phase 1. Output queries distinguish accepted and displayed paths.
+Finish the [hardware controls](compositor-hardware-qualification.md#presentation-failure-cases).
+Complete Phases 2 and 3 here at the end of render Phase 3.
 Use the execution graph built in render Phase 4. Complete Phases 4–6
 here in render Phase 6 and Phase 7 in desktop concurrency Phases 6 and 7.
 The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)

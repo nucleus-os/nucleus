@@ -11,6 +11,7 @@ internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
 import WaylandServer
+import Tracy
 import WaylandProtocolTypes
 import WaylandServerDispatch
 
@@ -233,6 +234,18 @@ final class WlCompositor {
                 let surface = surface(renderClientSurfaceID: renderID),
                 let commitID = surface.presentation.noteSampled(key)
             else { continue }
+            if Trace.enabled {
+                let zone = Trace.beginZone("desktop.sample")
+                Trace.plot("frame.output", outputID)
+                Trace.plot("frame.generation", outputGeneration)
+                Trace.plot("frame.submission", submissionID)
+                Trace.plot("frame.surface", UInt64(surface.objectId))
+                Trace.plot("frame.commit", commitID)
+                Trace.plot("frame.content", surface.renderContentGeneration)
+                Trace.plot("frame.views", UInt64(views.count))
+                Trace.plot("frame.backdrop", UInt64(views.contains { $0.backdropInput } ? 1 : 0))
+                zone.end()
+            }
             sampled.append(
                 PresentedSurfaceCommit(
                     surfaceID: surface.id, commitID: commitID,

@@ -147,9 +147,10 @@ import NucleusGraphics
                 let refused = unsafe transfers.stage(
                     rowsOnly, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0)
                 #expect(unsafe refused == nil)
-                #expect(transfers.submit())
+                #expect(transfers.submit(measure: nil))
             }
 
+            var timings: [UInt64?] = []
             weak var firstLease: Lease?
             do {
                 let lease = Lease()
@@ -162,7 +163,10 @@ import NucleusGraphics
                         complete, forClientSurface: 1, recorder: recorder,
                         retiringPreviousAt: 0),
                     "the complete image was not staged")
-                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                try requireTrue(
+                    transfers.submit(measure: { timings.append($0) }),
+                    "the transfer was not submitted")
+                #expect(timings.isEmpty)
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
                 #expect(
@@ -172,6 +176,8 @@ import NucleusGraphics
             // transfer finished, and seeing that returns its lease.
             transfers.poll()
             #expect(firstLease == nil)
+            transfers.poll()
+            #expect(timings.count == 1)
 
             // Listed rows change; every other row keeps the image it held.
             do {
@@ -182,7 +188,7 @@ import NucleusGraphics
                     unsafe transfers.stage(
                         rows, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0),
                     "the rows were not staged")
-                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                try requireTrue(transfers.submit(measure: nil), "the transfer was not submitted")
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
                 #expect(
@@ -214,7 +220,7 @@ import NucleusGraphics
                         retiringPreviousAt: serial),
                     "the resized image was not staged")
                 #expect(unsafe image.width() == Int32(small))
-                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                try requireTrue(transfers.submit(measure: nil), "the transfer was not submitted")
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
                 #expect(

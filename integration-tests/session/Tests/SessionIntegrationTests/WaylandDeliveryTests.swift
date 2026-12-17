@@ -6,6 +6,22 @@ import SessionTestSupport
 import Testing
 import WaylandTestSupport
 
+/// Process lifetime totals sampled outside the timed loop. Include startup,
+/// exclude the shell and helper processes, and keep GPU allocations separate.
+@MainActor
+private func reportCompositorUsage(_ session: TestSession) throws {
+    let pid = try #require(session.processID(of: "NucleusCompositor"))
+    let status = try String(contentsOfFile: "/proc/\(pid)/status", encoding: .utf8)
+    let peak = try #require(status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") })
+    var clock = clockid_t()
+    var time = timespec()
+    let found = unsafe clock_getcpuclockid(pid, &clock)
+    try #require(found == 0)
+    let read = unsafe clock_gettime(clock, &time)
+    try #require(read == 0)
+    print("Compositor cpu_ns=\(time.tv_sec * 1_000_000_000 + time.tv_nsec) \(peak)")
+}
+
 private func monotonicNS() -> UInt64 {
     var t = timespec()
     precondition(unsafe clock_gettime(CLOCK_MONOTONIC, &t) == 0)
@@ -20,6 +36,9 @@ private final class DeliveryClient {
     private var inbox: [WireMessage] = []
     private var image: OwnedTestFD?
     private var capture: OwnedTestFD?
+    private let imageId: UInt32
+    private var feedbackId: UInt32 { imageId + 1 }
+    private var copyId: UInt32 { imageId + 2 }
     private var frameNumber = 0
     /// The frame that last repainted the whole image, and the rows the
     /// newest frame repainted when it repainted fewer.
@@ -35,7 +54,10 @@ private final class DeliveryClient {
     private var bytes: Int { stride * height }
     static let title = "Wayland delivery"
 
-    init(_ session: TestSession, width: Int, height: Int, verifyPixels: Bool) throws {
+    init(_ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false)
+        throws
+    {
+        imageId = alpha ? 17 : 15
         self.verifyPixels = verifyPixels && TestSession.tier == .kms
         self.width = width
         self.height = height
@@ -68,12 +90,26 @@ private final class DeliveryClient {
         setup.message(object: 11, opcode: 1) { $0.newId(12) }
         setup.message(object: 12, opcode: 2) { $0.string(Self.title) }
         setup.message(object: 7, opcode: 1) { $0.newId(13) }
+        if alpha {
+            let manager = try #require(globals.first { $0.interface == "wp_alpha_modifier_v1" })
+            setup.message(object: 2, opcode: 0) {
+                $0.uint(manager.name)
+                $0.string(manager.interface)
+                $0.uint(manager.version)
+                $0.newId(14)
+            }
+            setup.message(object: 14, opcode: 1) {
+                $0.newId(15)
+                $0.object(10)
+            }
+        }
         setup.message(object: 10, opcode: 6) { _ in }
         try send(setup)
         let clock = try event(6, 0)
         try #require(clock.u32(0) == UInt32(CLOCK_MONOTONIC))
         _ = try event(11, 0)
-        image = try makeBuffer(pool: 14, width: width, height: height, stride: stride, format: 1)
+        image = try makeBuffer(
+            pool: imageId - 1, width: width, height: height, stride: stride, format: 1)
         _ = try present()
     }
 
@@ -113,13 +149,13 @@ private final class DeliveryClient {
                     response.message(object: 5, opcode: 3) { $0.uint(message.u32(0)) }
                 case (11, 0):
                     response.message(object: 11, opcode: 4) { $0.uint(message.u32(0)) }
-                case (16, 2), (17, 3):
+                case (feedbackId, 2), (copyId, 3):
                     throw TestSessionFailure(
                         "discarded presentation or failed capture on \(message.objectId)")
                 default: break
                 }
                 if !response.bytes.isEmpty { try send(response) }
-                if [1, 2, 6, 11, 13, 15, 16, 17].contains(message.objectId) {
+                if [1, 2, 6, 11, 13, imageId, feedbackId, copyId].contains(message.objectId) {
                     inbox.append(message)
                 }
             }
@@ -183,7 +219,7 @@ private final class DeliveryClient {
         band = rows
         var commit = WireBuilder()
         commit.message(object: 10, opcode: 1) {
-            $0.object(15)
+            $0.object(imageId)
             $0.int(0)
             $0.int(0)
         }
@@ -195,17 +231,17 @@ private final class DeliveryClient {
         }
         commit.message(object: 6, opcode: 1) {
             $0.object(10)
-            $0.newId(16)
+            $0.newId(feedbackId)
         }
         commit.message(object: 10, opcode: 6) { _ in }
         let start = monotonicNS()
         try send(commit)
-        let feedback = try event(16, 1)
+        let feedback = try event(feedbackId, 1)
         lastFeedbackReceipt = monotonicNS()
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
         let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
-        _ = try event(15, 0)
-        try deleted(16)
+        _ = try event(imageId, 0)
+        try deleted(feedbackId)
         inbox.removeAll()
         try #require(presented >= start)
         lastPresentation = presented
@@ -223,10 +259,12 @@ private final class DeliveryClient {
         return elapsed
     }
 
-    func capture(_ frame: ControlRect, fullOutput: Bool) throws -> UInt64 {
+    private func prepareCapture(_ frame: ControlRect, fullOutput: Bool) throws
+        -> (width: Int, height: Int, stride: Int, start: UInt64)
+    {
         var request = WireBuilder()
         request.message(object: 8, opcode: fullOutput ? 0 : 1) {
-            $0.newId(17)
+            $0.newId(copyId)
             $0.int(0)
             $0.object(9)
             if !fullOutput {
@@ -238,7 +276,7 @@ private final class DeliveryClient {
         }
         let start = monotonicNS()
         try send(request)
-        let layout = try event(17, 0)
+        let layout = try event(copyId, 0)
         let format = layout.u32(0)
         let width = Int(layout.u32(4))
         let height = Int(layout.u32(8))
@@ -247,15 +285,20 @@ private final class DeliveryClient {
         try #require(width == (fullOutput ? self.width : 64))
         try #require(height == (fullOutput ? self.height : 64))
         try #require(stride >= width * 4)
-        _ = try event(17, 6)
+        _ = try event(copyId, 6)
         if capture == nil {
             capture = try makeBuffer(
-                pool: 18, width: width, height: height, stride: stride, format: format)
+                pool: copyId + 1, width: width, height: height, stride: stride, format: format)
         }
+        return (width, height, stride, start)
+    }
+
+    func capture(_ frame: ControlRect, fullOutput: Bool) throws -> UInt64 {
+        let (width, height, stride, start) = try prepareCapture(frame, fullOutput: fullOutput)
         var copy = WireBuilder()
-        copy.message(object: 17, opcode: 0) { $0.object(19) }
+        copy.message(object: copyId, opcode: 0) { $0.object(copyId + 2) }
         try send(copy)
-        _ = try event(17, 2)
+        _ = try event(copyId, 2)
         let elapsed = monotonicNS() - start
         let memory = try #require(capture)
         /// Whether the captured pixel in `row` holds the color an even frame paints.
@@ -287,14 +330,68 @@ private final class DeliveryClient {
         } else {
             try #require(try even(row: height / 2) == frameNumber.isMultiple(of: 2))
         }
-        var release = WireBuilder()
-        release.message(object: 17, opcode: 1) { _ in }
-        release.message(object: 1, opcode: 0) { $0.newId(20) }
-        try send(release)
-        try deleted(17)
-        try deleted(20)
-        inbox.removeAll()
+        try destroyCapture()
         return elapsed
+    }
+
+    private func destroyCapture() throws {
+        var release = WireBuilder()
+        release.message(object: copyId, opcode: 1) { _ in }
+        release.message(object: 1, opcode: 0) { $0.newId(copyId + 3) }
+        try send(release)
+        try deleted(copyId)
+        try deleted(copyId + 3)
+        inbox.removeAll()
+    }
+
+    /// The pixels stay constant. Only opacity, reuse and capture vary.
+    func opacityFrame(_ frame: ControlRect, fresh: Bool, captureFrame: Bool, high: Bool)
+        async throws -> UInt32?
+    {
+        let layout = captureFrame ? try prepareCapture(frame, fullOutput: true) : nil
+        var batch = WireBuilder()
+        batch.message(object: 15, opcode: 1) { $0.uint(high ? 0xf0000000 : 0xb0000000) }
+        if fresh {
+            batch.message(object: 10, opcode: 1) {
+                $0.object(imageId)
+                $0.int(0)
+                $0.int(0)
+            }
+        }
+        batch.message(object: 10, opcode: 2) {
+            $0.int(0)
+            $0.int(0)
+            $0.int(Int32(width))
+            $0.int(Int32(height))
+        }
+        batch.message(object: 6, opcode: 1) {
+            $0.object(10)
+            $0.newId(feedbackId)
+        }
+        batch.message(object: 10, opcode: 6) { _ in }
+        // A new attachment can still be waiting for its SHM copy.
+        // Wait for changed content so a capture-only turn cannot win.
+        if captureFrame { batch.message(object: copyId, opcode: 2) { $0.object(copyId + 2) } }
+        let now = monotonicNS()
+        let due = lastPresentation + 35_000_000
+        if now < due { try await Task.sleep(for: .nanoseconds(Int64(due - now))) }
+        try send(batch)
+        let feedback = try event(feedbackId, 1)
+        let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
+        lastPresentation = sec * 1_000_000_000 + UInt64(feedback.u32(8))
+        if fresh { _ = try event(imageId, 0) }
+        try deleted(feedbackId)
+        guard let layout else { return nil }
+        let ready = try event(copyId, 2)
+        let seconds = UInt64(ready.u32(0)) << 32 | UInt64(ready.u32(4))
+        try #require(seconds * 1_000_000_000 + UInt64(ready.u32(8)) == lastPresentation)
+        let memory = try #require(capture)
+        var pixel: UInt32 = 0
+        let offset = layout.height / 2 * layout.stride + layout.width / 2 * 4
+        let count = unsafe pread(memory.rawValue, &pixel, 4, off_t(offset))
+        try #require(count == 4)
+        try destroyCapture()
+        return pixel & 0xffffff
     }
 }
 
@@ -715,6 +812,7 @@ extension SessionTests {
                     }
                 }
                 if let recorder {
+                    try reportCompositorUsage(session)
                     let last = try #require(presentations.last)
                     _ = try await recorder.awaitEvent {
                         $0.kind == .framePresented && $0.output == output
@@ -772,6 +870,46 @@ extension SessionTests {
     /// does not change the latency reference. Match by output and timestamp.
     @MainActor @Suite(.kmsTier)
     struct WaylandFrameTimingTests {
+        @Test func residentAndFresh4K() async throws {
+            let configuration = """
+                {"config_version": 1, "outputs": [{"name": "@CONNECTOR-1@",
+                 "scale": 1, "mode": {"width": 3840, "height": 2160, "refresh": 60, "custom": true}}]}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let client = try DeliveryClient(
+                    session, width: 3840, height: 2160, verifyPixels: false, alpha: true)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                try await session.awaitQuiet(output)
+                let orders = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]]
+                var references: [Bool: UInt32] = [:]
+                for block in 0...12 {
+                    for mode in orders[block % 4] {
+                        var stamps: [UInt64] = []
+                        for index in 0..<8 {
+                            let high = index.isMultiple(of: 2)
+                            if let pixel = try await client.opacityFrame(
+                                window.frame, fresh: mode % 2 == 1,
+                                captureFrame: mode >= 2, high: high)
+                            {
+                                if let expected = references[high] {
+                                    try #require(pixel == expected)
+                                }
+                                references[high] = pixel
+                            }
+                            stamps.append(client.lastPresentation)
+                        }
+                        print("Opacity block=\(block) case=\(mode) flip_ns=\(stamps)")
+                    }
+                }
+                #expect(references.count == 2 && references[true] != references[false])
+                try reportCompositorUsage(session)
+                print("Opacity RGB \(references)")
+            }
+        }
+
         @Test func fullImageComposition() async throws {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840,

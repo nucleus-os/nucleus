@@ -278,7 +278,7 @@ extension CompositorRuntime {
     private func connectedControlOutputs() -> [ControlOutput] {
         desktop.outputs.states.map { state in
             let rect = state.logicalRect
-            return ControlOutput(
+            var result = ControlOutput(
                 id: OutputID(rawValue: state.id),
                 name: state.name,
                 width: UInt32(max(0, Int(rect.width.rounded()))),
@@ -296,6 +296,11 @@ extension CompositorRuntime {
                 modes: state.modes.map(ControlOutputMode.init),
                 modeError: desktop.outputs.modeFailure(of: state.id)?.description,
                 adaptiveSyncCapable: state.adaptiveSyncCapable)
+            let requested = desktop.outputs.requestedFeatures(state.id)
+            result.requestedHdr = requested.hdr
+            result.requestedVrr = requested.vrr
+            if state.enabled { result.path = desktop.observation.path(for: state.id) }
+            return result
         }
     }
 

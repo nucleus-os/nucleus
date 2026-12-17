@@ -1,5 +1,6 @@
 internal import CompositorServer
 import WaylandServer
+import Tracy
 import WaylandServerDispatch
 
 extension WaylandBorrowedObject where Interface == WlBufferServer {
@@ -23,9 +24,11 @@ final class SurfaceBufferUses {
     private final class Group {
         let reference: WaylandResourceReference<WlBufferServer>
         var count = 0
+        var firstUse: UInt64 = 0
         init(_ reference: WaylandResourceReference<WlBufferServer>) { self.reference = reference }
     }
 
+    private var serial: UInt64 = 0
     private var groups: [Key: Group] = [:]
 
     func begin(
@@ -44,12 +47,20 @@ final class SurfaceBufferUses {
             groups[key] = group
         }
         group.count += 1
-        return SurfaceBufferUse(callbacks: callbacks, releasePoint: releasePoint) { [weak self] in
+        serial &+= 1
+        if group.count == 1 { group.firstUse = serial }
+        return SurfaceBufferUse(
+            serial: serial, groupID: group.firstUse, callbacks: callbacks,
+            releasePoint: releasePoint
+        ) { [weak self] in
             group.count -= 1
             guard group.count == 0 else { return }
             // A deleted object may already have a successor at the same ID.
             if self?.groups[key] === group { self?.groups[key] = nil }
-            if group.reference.isLive { group.reference.handle.sendRelease() }
+            if group.reference.isLive {
+                group.reference.handle.sendRelease()
+                if Trace.enabled { Trace.plot("frame.release_group", group.firstUse) }
+            }
         }
     }
 }
@@ -57,6 +68,8 @@ final class SurfaceBufferUses {
 /// A commit owns its callbacks even after destruction of the buffer.
 @MainActor
 final class SurfaceBufferUse {
+    let serial: UInt64
+    let groupID: UInt64
     private(set) var read: WaylandShmRead?
     private var callbacks: [WaylandResourceReference<WlCallbackServer>]
     private var release: (() -> Void)?
@@ -64,9 +77,12 @@ final class SurfaceBufferUse {
     var isReleased: Bool { release == nil }
 
     fileprivate init(
+        serial: UInt64 = 0, groupID: UInt64 = 0,
         callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: RenderSyncPoint?,
         release: @escaping () -> Void
     ) {
+        self.serial = serial
+        self.groupID = groupID
         self.callbacks = callbacks
         self.releasePoint = releasePoint
         self.release = release
@@ -94,6 +110,7 @@ final class SurfaceBufferUse {
     private func releaseClient() {
         guard let release else { return }
         self.release = nil
+        if Trace.enabled { Trace.plot("frame.release_use", serial) }
         if let releasePoint { releasePoint.timeline.signal(point: releasePoint.point) }
         release()
         for callback in callbacks where callback.isLive {

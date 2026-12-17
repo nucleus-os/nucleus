@@ -102,6 +102,8 @@ extension RenderCore {
     /// the surfaces show their new content from here on.
     func submitPendingClientUploads(only clientSurfaceID: UInt64? = nil) {
         guard !pendingClientUploads.isEmpty, let driver = frameDriver else { return }
+        let stage = Trace.beginZone("renderer.client_upload_batch")
+        defer { stage.end() }
         // Only registerClientUpload can populate this queue.
         guard let transfers = gpu as? any ClientUploadQueue & GraphiteImageExchange else {
             preconditionFailure("Pending uploads require a transfer queue")
@@ -136,7 +138,23 @@ extension RenderCore {
                 StagedClientUpload(clientSurfaceID: id, pending: pending, image: image))
         }
         guard !staged.isEmpty else { return }
-        guard transfers.submitClientUploads() else {
+        var measure: (@MainActor (UInt64?) -> Void)?
+        if Trace.enabled {
+            // The first image's sequence identifies this batch even when
+            // several images share a single submission.
+            let batch = clientUploadStats.uploaded &+ 1
+            Trace.plot("swift.renderer.transfer.batch", batch)
+            Trace.plot(
+                "swift.renderer.transfer.bytes",
+                staged.reduce(UInt64(0)) { $0 &+ $1.pending.upload.transferBytes })
+            measure = { elapsed in
+                let zone = Trace.beginZone("renderer.transfer_complete")
+                Trace.plot("swift.renderer.transfer.completed", batch)
+                if let elapsed { Trace.plot("swift.renderer.transfer.gpu_ns", elapsed) }
+                zone.end()
+            }
+        }
+        guard transfers.submitClientUploads(measure: measure) else {
             // Nothing reached the queue. The uploads wait for the next frame.
             for entry in staged {
                 pendingClientUploads[entry.clientSurfaceID] = entry.pending

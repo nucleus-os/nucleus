@@ -128,11 +128,24 @@ import Testing
     @Test func refreshRateSurvivesAsMillihertz() throws {
         // 59.94 Hz is 59940 mHz; rounding to integer hertz would lose it, and
         // the whole reason the field is millihertz is to keep it.
-        let output = ControlOutput(
+        var output = ControlOutput(
             id: OutputID(rawValue: 2),
             name: "HDMI-A-1", width: 1920, height: 1080,
             refreshMillihertz: 59_940, scale: 1, x: 0, y: 0, enabled: true,
             mode: ControlOutputMode(width: 1920, height: 1080, refreshMillihertz: 59_940))
+        var path = ControlDisplayPath(generation: 7)
+        for i in 1...12 {
+            path.record("decision-\(i)")
+            path.record("decision-\(i)")
+        }
+        #expect(path.recent == (5...12).map { "decision-\($0)" })
+        path.displayed = ControlPlane()
+        path.displayed?.direct = true
+        path.acceptedDirect = 2
+        path.presentedDirect = 1
+        output.requestedVrr = false
+        output.requestedHdr = true
+        output.path = path
         guard
             case .outputs(let decoded) = try roundTrip(
                 .outputs(
@@ -143,6 +156,7 @@ import Testing
             Issue.record("expected outputs")
             return
         }
+        #expect(decoded.outputs.first == output)
         #expect(decoded.outputs.first?.refreshMillihertz == 59_940)
         #expect(decoded.appliedConfigurationGeneration == 5)
     }

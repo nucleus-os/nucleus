@@ -58,6 +58,16 @@ import Testing
         }
         #expect(result == -EINVAL)
         #expect(calls == 2)
+        #expect(output.lastAttempt == "commit")
+        let failedTest = output.submit(
+            proposed, retaining: Frame(), cursor: nil, authorized: { true }
+        ) {
+            _, _, testing in
+            #expect(testing)
+            return -EINVAL
+        }
+        #expect(failedTest == -EINVAL)
+        #expect(output.lastAttempt == "test")
         #expect(front != nil)
         #expect(!output.notePageFlipComplete())
         var authorized = true
@@ -70,6 +80,7 @@ import Testing
             return 0
         }
         #expect(stale == -EBUSY)
+        #expect(output.lastAttempt == "authorization")
         #expect(front != nil)
         #expect(!output.pageFlipPending)
     }

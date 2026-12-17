@@ -83,6 +83,102 @@ workload inputs, reference pixels and rejected strategies with reopening
 conditions. Repeat matched runs with no shell, an independent shell and
 the installed shell where applicable.
 
+### Frame inspector
+
+Record release sessions with system tracing configured. Use the render
+node for the display GPU. Choose one workload per trace. Keep each
+Collider run's logs beside the matching trace and preserve the plan,
+toolchain and driver. Load [the inspector](../../tools/frame-inspector.sql)
+once per Perfetto Trace Processor session.
+
+```sh
+collider test session-kms.linux-x86_64 --trace --filter nativeFrameResponse
+collider test session-kms.linux-x86_64 --trace --filter fullImageComposition
+collider test session-kms.linux-x86_64 --trace --repeat 3 --filter residentAndFresh4K
+trace_processor server unix --name frames --daemonize "$trace"
+trace_processor query --remote frames -f tools/frame-inspector.sql
+trace_processor query --remote frames 'SELECT * FROM nucleus_stage_distributions'
+trace_processor query --remote frames "SELECT * FROM nucleus_response($input,$latest,$surface)"
+trace_processor server kill frames
+```
+
+Use monotonic nanoseconds from the native response log. Supply zero
+for an unknown surface. Inspect the actual visual and checked pixel
+before accepting a match. More than one changed commit in the interval
+is unresolved. The latest quiet frame can include unrelated shell work.
+For example, in the initial installed-shell trace on December 17,
+input 212341860463597 through 212341967609000 was ambiguous. Surface
+38 identified commit 13 on submission 42 at 212341867616000, a 7.152 ms
+response. Using the last flip would have reported 107.145 ms.
+
+- Join `nucleus_frames`, `nucleus_views`, `nucleus_stages`, `nucleus_gpu`
+  and `nucleus_transfers` by process (`upid`), output, generation and
+  submission. Keep the one-to-many views separate when counting frames.
+  A commit without a new attachment need not have a use. The use ends
+  before the last concurrent use sends `wl_buffer.release`. A destroyed
+  resource need never receive that event. Acquire presence does not
+  establish when the fence signaled.
+- Inspect request attempts even without an accepted frame. The remaining
+  count measures runnable outputs in the current serial dispatch.
+  Prepared age starts with a built plan. Join `nucleus_dispatch_cost`
+  on `request_id` only with full scheduler coverage. Separate blocked
+  and runnable time. Use sampled stacks to identify a particular wait.
+  Inspect `nucleus_request_spans` and producer counters without adding
+  nested intervals. This attribution relies on serialized requests and
+  must change when ownership moves.
+- Check dropped events, unmatched submissions, discarded frames and
+  signed margins before computing tails. A direct flip carries no
+  composition sample. A missing timestamp remains unknown. A logical
+  copy or conversion records intent. Measure traffic independently.
+  Trace storage is bounded by the system trace buffers. Preserve only
+  numeric identities and closed renderer labels in frame markers.
+
+On December 17, 2026, Swift 6.4.4 on a shared RTX 4090 desktop with
+virtual KMS and driver 620.73.04 produced the following controls.
+These traces establish attribution on this host. They do not establish
+physical scanout, isolated power or a regression budget.
+
+**Native response.** In trace 072942 UTC, the native app alternated red
+and blue under the silent Swift fixture and the installed shell. Each
+had 23 correct center samples and 23 unique first responses. All 107
+accepted frames flipped. No trace data loss was reported. Perf skipped
+18 samples. Values below are milliseconds, fixture then installed.
+
+| Input | Observation |
+| --- | --- |
+| 2, slow handler | Handler 500.123 / 500.084. Handler end to commit 0.813 / 0.801. Commit to flip 7.717 / 12.341. |
+| 3, first effect | Handler end to commit 18.170 / 9.382. CPU effect compilation occupied only 0.036 / 0.034. The remaining first-use cost needs separate attribution. |
+| 4, delayed replacement | Input to flip 13.976 / 14.622. Final buffer release followed that flip by 669.454 / 668.335. The next buffer released after 153.278 / 153.656. |
+| 4–23, warm response | Nearest-rank p50 / p95 / worst 11.685 / 19.343 / 20.085 and 8.761 / 14.622 / 16.061. At this count p99 equals worst. |
+
+The controlled hold postpones the replacement after presentation.
+It measures retained use independently of the UI stall. It does not
+simulate an unsignaled acquire fence or a pool exhausted by the GPU.
+
+**Foreground control.** In trace 072142 UTC all 500 full-image 4K
+inputs matched flips with no target misses. Ten adjacent pairs of 25
+inputs each on the same build give a first check on within-run noise.
+Perf skipped 11 samples with no reported trace loss. Times are ms.
+
+| Stage | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| Injection to handler | 0.168 | 0.230 | 0.303 | 0.729 |
+| Handler to compositor scene | 20.180 | 20.680 | 20.939 | 21.652 |
+| Scene to submission | 0.680 | 0.869 | 1.309 | 2.520 |
+| Submission to flip | 4.984 | 6.527 | 6.561 | 6.578 |
+| Complete response | 26.231 | 26.402 | 26.458 | 28.792 |
+| Output dispatch | 0.739 | 0.955 | 1.364 | 2.598 |
+| Graphite GPU | 0.340 | 0.369 | 0.381 | 0.394 |
+
+The largest paired p95 increase was 0.70% for response, 4.08% for
+Graphite and 206% for dispatch. Short blocks amplify individual stalls.
+Reject these as frozen allowances. Collect independent longer pairs
+including untraced controls before moving ownership. Preserve the
+[desktop protocol](#desktop-responsiveness) for sample counts, outliers
+and memory. The app's handler end bounds publication from below.
+Neither this timestamp nor the compositor scene identifies client
+snapshot creation.
+
 ## Display work
 
 ### Window motion cadence
@@ -1472,7 +1568,51 @@ and 156 of 159 respectively. Neither run compiled pipelines.
 
 ### Resident images, fresh uploads and capture at 4K
 
-On `5c50c3f2` a temporary variant of the [delivery client](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
+Use `residentAndFresh4K` from the [inspector procedure](#frame-inspector).
+Retain the seed, discard block zero and join each remaining timestamp in
+the opacity log to a unique flip. Rotate A–D in each of 12 measured
+blocks per session. A capture must wait for new damage. An immediate
+copy once returned the earlier image while fresh SHM was pending.
+The two center references on December 17 were RGB 2e2f2f and 28292b.
+Require exact agreement between resident and fresh presentations for
+each opacity on this configuration.
+
+In trace 072508 UTC on the shared RTX 4090 and virtual 60 Hz output,
+each row had 288 matched presentations across three sessions. All met
+their ready targets, all requested conversion and none compiled a
+pipeline. Perf skipped 39 samples with no reported loss. Times are ms.
+Report the nearest-rank distribution for latch to ready and medians
+for the other stages.
+
+| Case | Latch to submission | Submission to ready | Transfer GPU | Graphite GPU | Latch to ready p50 / p95 / p99 / worst |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A. Resident | 0.590 | 1.795 | absent | 0.496 | 2.402 / 2.903 / 3.616 / 3.644 |
+| B. Fresh | 0.690 | 3.075 | 1.503 | 0.496 | 3.797 / 4.478 / 4.891 / 5.002 |
+| C. Resident with capture | 0.617 | 1.900 | absent | 0.597 | 2.544 / 3.063 / 3.731 / 3.868 |
+| D. Fresh with capture | 0.719 | 3.165 | 1.512 | 0.597 | 3.899 / 4.534 / 4.852 / 5.871 |
+
+Each fresh attachment submitted 33,177,600 bytes. Read both Vulkan
+transfer timestamps after the existing fence without waiting. They
+bracket transfer-stage work including dependencies. Transfer can start
+before the KMS commit. Do not add its duration to the ready interval.
+The extra cost follows upload while the measured draw interval stays
+flat at fixed capture state. A prior replay at 071905 UTC had one
+late captured fresh frame, ready 79 µs after target. Preserve that
+miss when comparing repeats.
+
+Trace 073437 UTC added attempt reasons, scheduler coverage and resource
+accounting. All 1,152 measured dispatches had complete thread-state
+coverage. Median running times for A–D were 0.540, 0.671, 0.643 and
+0.783 ms. Maximum runnable delay was 14.041 µs and maximum blocked
+time 171 µs. Across the three sessions the compositor used 3.001,
+2.914 and 2.948 CPU seconds through the final sample including startup.
+Its process high-water marks were 618832, 618504 and 618284 KiB.
+These exclude other processes and do not measure device memory.
+All 1,353 accepted requests including setup flipped and five were
+unchanged. All reported no candidate. Perf skipped 47 samples and
+lost 129 records. Exclude that run from sampled stack attribution.
+
+**Historical control.** On `5c50c3f2` a temporary variant of the [delivery client](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
 held one populated 3840 × 2160 XRGB buffer constant. Alternate the
 surface alpha multiplier between `0xf0000000` and `0xb0000000` and
 damage the full surface every commit. Either leave the texture resident
