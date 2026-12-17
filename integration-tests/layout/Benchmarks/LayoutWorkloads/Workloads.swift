@@ -114,6 +114,7 @@ private enum Workloads {
         samples.reserveCapacity(trace.edits.count)
         #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
         var work = ""
+        var events = ""
         #endif
         context.construct {
             var views: [View] = []
@@ -166,7 +167,7 @@ private enum Workloads {
                 checkpoint?(trace.measurements)
                 guard verify else { continue }
                 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
-                ViewRun.append(stats, views: views, to: &work)
+                ViewRun.append(stats, views: views, to: &work, events: &events)
                 // Keep the independent reconstruction out of the observed step.
                 _ = ViewLayoutDiagnostics.begin()
                 #endif
@@ -238,6 +239,9 @@ private enum Workloads {
         }
         #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
         try work.write(toFile: args[2] + ".work", atomically: false, encoding: .utf8)
+        #endif
+        #if LAYOUT_DIAGNOSTICS
+        try events.write(toFile: args[2] + ".events", atomically: false, encoding: .utf8)
         #endif
         if !verify && checkpoint == nil {
             output = samples.map { "\($0.0) \($0.1) \($0.2) 0\n" }.joined()

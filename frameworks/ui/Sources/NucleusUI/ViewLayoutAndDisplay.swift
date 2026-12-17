@@ -89,7 +89,7 @@ extension View {
                 #if LAYOUT_PHASES
                 ViewLayoutDiagnostics.current.hooks += start.duration(to: .now)
                 #elseif LAYOUT_DIAGNOSTICS
-                ViewLayoutDiagnostics.current.hookCalls += 1
+                ViewLayoutDiagnostics.current.layout(view)
                 #endif
             }
             if view.subtreeLayoutNeedsUpdate {

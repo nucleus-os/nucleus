@@ -17,9 +17,27 @@ package final class ViewLayoutDiagnostics {
     var delivery = Duration.zero
     var hooks = Duration.zero
     var hookCalls = 0
+    package enum Callback {
+        case measure(ObjectIdentifier, LayoutProposal)
+        case arrange(ObjectIdentifier)
+        case layout(ObjectIdentifier)
+    }
+    package private(set) var callbacks: [Callback] = []
+
+    func measure(_ view: View, _ proposal: LayoutProposal) {
+        measurements += 1
+        measured.insert(ObjectIdentifier(view))
+        callbacks.append(.measure(ObjectIdentifier(view), proposal))
+    }
+
+    func layout(_ view: View) {
+        hookCalls += 1
+        callbacks.append(.layout(ObjectIdentifier(view)))
+    }
 
     func arrange(_ view: View) {
         precondition(delivered.insert(ObjectIdentifier(view)).inserted)
+        callbacks.append(.arrange(ObjectIdentifier(view)))
     }
 
     package static func begin() -> ViewLayoutDiagnostics {

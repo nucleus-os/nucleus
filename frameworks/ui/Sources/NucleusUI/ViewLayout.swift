@@ -71,8 +71,7 @@ private struct ViewLayoutHost: @MainActor LayoutHost {
 
     func measure(_ node: View, proposal: LayoutProposal) -> LayoutMetrics {
         #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.measurements += 1
-        ViewLayoutDiagnostics.current.measured.insert(ObjectIdentifier(node))
+        ViewLayoutDiagnostics.current.measure(node, proposal)
         #endif
         let constraints = LayoutConstraints(proposal)
         let size = constraints.constrain(node.measure(constraints))

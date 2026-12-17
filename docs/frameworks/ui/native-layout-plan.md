@@ -282,10 +282,11 @@ and separate bounded offers stopped repeated subtree measurements.
 reduced the largest scans. Retained rules now reuse definite flex lines
 across new main sizes.
 
-The [latest Linux comparison](native-layout-qualification.md#retained-flex-rules-on-linux)
-shows a compact solver win on 341-node resize while live NucleusUI
-leads on only two of 36 common operations. Direct storage met 9 of 38
-live targets. Wrap narrowing regressed. Complete the [redesign](aufbau-redesign-plan.md)
+The [Linux comparison](native-layout-qualification.md#retained-flex-rules-on-linux)
+shows a compact solver win on 341-node resize. The [redesign baseline](native-layout-qualification.md#linux-baseline-before-integration)
+recorded one and two live wins on 36 common operations across two runs.
+Direct storage met 7 and 10 of 38 live targets. Wrap narrowing remained
+slower. Continue with [redesign Phase 2](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
 to address work across the entire view update, from invalidation through
 publication. Keep compiler experiments separate from representation and
 algorithm changes.

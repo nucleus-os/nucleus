@@ -21,11 +21,49 @@ package enum ViewRun {
 
     #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
     package static func append(
-        _ stats: ViewLayoutDiagnostics, views: [View], to output: inout String
+        _ stats: ViewLayoutDiagnostics, views: [View], to output: inout String,
+        events: inout String
     ) {
         let fields = stats.counters(views)
         if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
         output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
+        #if LAYOUT_DIAGNOSTICS
+        // Stable fixture indices, never addresses. Capture the actual callbacks
+        // before constructing a fresh hierarchy in a separate diagnostics scope.
+        events += "step\n"
+        let ids = Dictionary(
+            uniqueKeysWithValues: views.indices.map {
+                (ObjectIdentifier(views[$0]), $0)
+            })
+        for callback in stats.callbacks {
+            switch callback {
+            case .measure(let id, let p):
+                events += "measure \(ids[id]!) \(axis(p.width)) \(axis(p.height)) "
+                events += "\(p.direction) \(p.environmentRevision)\n"
+            case .arrange(let id): events += "arrange \(ids[id]!)\n"
+            case .layout(let id): events += "layout \(ids[id]!)\n"
+            }
+        }
+        for (index, view) in views.enumerated()
+        where index == 0 || stats.delivered.contains(ObjectIdentifier(view)) {
+            let r = view.layoutResult!
+            let f = view.frame
+            events += "result \(index) \(r.visibility) \(f.origin.x) \(f.origin.y) "
+            events += "\(f.size.width) \(f.size.height) "
+            for edges in [r.contentInsets, r.overflow] {
+                events += "\(edges.top) \(edges.right) \(edges.bottom) \(edges.left) "
+            }
+            events += "\(number(r.firstBaseline)) \(number(r.lastBaseline))\n"
+        }
+        #endif
+    }
+
+    private static func number(_ value: Double?) -> String {
+        value.map { String($0) } ?? "-"
+    }
+
+    private static func axis(_ value: LayoutAxis) -> String {
+        "\(value.minimum) \(value.available) \(number(value.definite)) \(number(value.percentageBase))"
     }
     #endif
 
@@ -68,6 +106,22 @@ package enum ViewRun {
         }
     }
 
+    // Reconstruct only from fixture data. No retained style, child order,
+    // measurement cache or frame is an input to the expected result.
+    private static func reconstruct(
+        _ trace: Trace, width: Double, front: Bool, count: Int
+    ) -> [Item] {
+        let items = (0..<count).map { Item(trace, $0, false) }
+        for index in items.indices.dropFirst() {
+            items[trace.specs[index].parent].addArrangedSubview(items[index])
+        }
+        let root = items[0]
+        if front { root.insertSubview(items.last!, at: 0) }
+        root.frame = Rect(x: 0, y: 0, width: width, height: trace.sizes[0].height)
+        root.layoutIfNeeded()
+        return items
+    }
+
     package static func run<Storage: ViewStorage>(_ storage: Storage.Type) throws {
         let args = CommandLine.arguments
         let verify = args[3] == "verify"
@@ -78,11 +132,13 @@ package enum ViewRun {
         var changes = ""
         #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
         var work = ""
+        var events = ""
         #endif
         try context.construct {
             var views: [View] = []
             var tree: Storage?
-            var previous: [Rect?] = []
+            var previous: [LayoutResult?] = []
+            var front = false
             weak var mountedRoot: View?
             var samples: [(UInt64, UInt64, UInt64)] = []
             samples.reserveCapacity(trace.edits.count)
@@ -155,23 +211,40 @@ package enum ViewRun {
                 samples.append((ready - start, mutated - ready, done - mutated))
                 checkpoint?(trace.measurements)
                 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
-                append(stats, views: views, to: &work)
+                append(stats, views: views, to: &work, events: &events)
+                _ = ViewLayoutDiagnostics.begin()
                 #endif
                 if verify {
                     if edit.action == 1 {
                         mountedRoot = views[0]
                         previous = Array(repeating: nil, count: views.count)
+                        front = false
                     }
                     if edit.action == 2 { precondition(mountedRoot == nil) }
+                    if edit.action >= 3 { front = edit.action == 3 }
                     let count = views.count - (edit.action == 4 ? 1 : 0)
+                    if edit.action == 4 {
+                        let removed = views.last! as! Item
+                        precondition(removed.superview == nil && !removed.delivered)
+                    }
+                    let expected =
+                        count == 0
+                        ? [] : reconstruct(trace, width: edit.viewport, front: front, count: count)
                     var changed: [String] = []
                     output += "\(count)\n"
                     for index in 0..<count {
                         let item = views[index] as! Item
                         let f = item.frame
-                        if previous[index] != f { changed.append(String(index)) }
-                        if index != 0 { precondition(item.delivered == (previous[index] != f)) }
-                        previous[index] = f
+                        let result = expected[index].layoutResult!
+                        precondition(f == expected[index].frame, "Stale frame at view \(index)")
+                        if Storage.direct {
+                            precondition(
+                                item.layoutResult == result, "Stale result at view \(index)")
+                        }
+                        let differs = previous[index] != result
+                        if differs { changed.append(String(index)) }
+                        precondition(item.delivered == (index != 0 && differs))
+                        previous[index] = result
                         item.delivered = false
                         output += "\(f.origin.x) \(f.origin.y) \(f.size.width) \(f.size.height)\n"
                     }
@@ -188,6 +261,7 @@ package enum ViewRun {
         try work.write(toFile: args[2] + ".work", atomically: false, encoding: .utf8)
         #endif
         #if LAYOUT_DIAGNOSTICS
+        try events.write(toFile: args[2] + ".events", atomically: false, encoding: .utf8)
         if args.count > 4 {
             var types = "type,size,stride,alignment\n"
             for (type, size, stride, alignment) in LayoutDiagnostics.typeSizes {

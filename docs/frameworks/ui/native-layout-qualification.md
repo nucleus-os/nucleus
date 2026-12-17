@@ -7,7 +7,9 @@ frames to live views. Use each host's own results to budget Swift layout.
 ## Integrated redesign checks
 
 Use the live NucleusUI path to judge the [Aufbau redesign](aufbau-redesign-plan.md).
-The [Linux baseline](#retained-flex-rules-on-linux) met 9 of 38 live
+The [pre-redesign trials](#linux-baseline-before-integration) establish
+the comparison for moving the solver. The earlier
+[retained rules run](#retained-flex-rules-on-linux) met 9 of 38 live
 budgets. Compact won 6 of 36 and the owned tree won 4. Keep those solver
 scores as historical diagnostics. The separate tree comparison (26 of
 42 live wins) isolates a different question. Retiring that control
@@ -71,6 +73,70 @@ diagnostic from these counts and show their timings separately.
 | Grid | Taffy 1× | 2 | 4 | 0 |
 | Grid | Both modes | 0 | 5 | 1 |
 
+### Linux baseline before integration
+
+The Phase 1 measurements use Swift 6.4.4 release builds and the original
+reference pins on Linux x86_64, logical CPU 6 of the Core i9-13900KF.
+Desktop applications stayed open. Discarded the first compact attempt
+when another worktree started compiling. The process monitor saw no
+competing build during the five accepted measurements. Each used 20
+trials. All resolved keys matched the subsequent warm plans.
+
+| Measurement | Run label | Key | Evidence |
+| --- | --- | --- | --- |
+| Compact and owned | `inside02-cpu6` | `5bc0ca4e730a` and `ae8b3eb83974` | [Paired solver results](../../../integration-tests/layout/Reference/aufbau-inside02-linux-x86_64.csv) |
+| Live and separate | `inside02-cpu6` | `6973b2ad165d` | [All pairs](../../../integration-tests/layout/Reference/retained-inside02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inside02-linux-x86_64.csv) |
+| Live and separate repeat | `inside03-cpu6` | `f1211121cb4f` | [All pairs](../../../integration-tests/layout/Reference/retained-inside03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inside03-linux-x86_64.csv) |
+| Default view workloads | `inside02-cpu6` | `c76b417657a4` | 19 workloads, diagnostic key `a760d77b0bc6` |
+
+The following counts use the `native` interval through frame delivery.
+Each cell gives wins / losses / unresolved. The compact and owned solvers
+won six and four of 36 common comparisons respectively, counting the
+`native` removal interval alongside `solve` for the other operations.
+
+| Live comparison | First | Repeat |
+| --- | ---: | ---: |
+| Common against unrounded Taffy | 2 / 32 / 2 | 4 / 32 / 0 |
+| Common against Taffy 1× | 9 / 27 / 0 | 9 / 27 / 0 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 1 / 34 / 1 | 2 / 34 / 0 |
+| Grid against unrounded Taffy | 0 / 5 / 1 | 0 / 5 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 5 / 1 | 0 / 5 / 1 |
+
+Last of 256 led in both runs at 14.84 µs p50. The warm 5,461-view edit
+took 7.69 and 7.68 µs against unrounded Taffy's 9.86 and 9.87 µs.
+Its first interval remained inside the 9.61 µs noise allowance. The
+repeat cleared the 1.61 µs allowance. Keep both outcomes. Direct storage
+beat the separate tree on 26 and 27 of 42 operations.
+
+Both p50 and p99 met 7 and 10 of the 38 frozen live budgets respectively.
+Word resize p99 was 76.44 and 68.55 µs against 71.04 µs. The 341-view
+resize stayed near 193 µs, while cold mount took 38.87 and 38.10 ms.
+Narrowing the default wrapped row took 99.79 µs p50 against the
+[earlier 92.97 µs](#retained-flex-rules-on-linux). Its 904 host calls
+still built 128 plans without measuring a leaf. The mixed inbox median
+was 99.92 ms per launch. Treat these as starting measurements for the
+module change. The optimization and macOS confirmation gates remain open.
+
+The live report reads the raw samples and summaries from the view lane.
+As a separate check, reconstruct the native distributions with only
+`Retained`, the two Taffy modes, Starlight and Yoga. Drop warmups, group
+cold launches by 15, derive adjacent-trial noise and bootstrap the matched
+trial differences with the [original seeds](#standalone-swift-comparison).
+Apply the frozen noise allowance to the matching reference and metric.
+For each run 576,440 native samples reproduced all 248 competitor rows
+including percentiles, intervals, thresholds and classifications. The
+storage comparison uses the other 67 rows.
+
+The 776 UI tests, both solver suites, standalone consumer, shell product
+tests, Linux SDK consumer and release checks passed. Chromium matched
+native results for both layout clients and the application. All 148
+consumer task keys agreed with the final plan. Changing the report
+reused the measurements. Both report exports matched the saved CSVs
+byte for byte.
+
 ### Replay and attribution
 
 Before retiring any driver, run the [standalone](#standalone-swift-comparison),
@@ -78,6 +144,27 @@ Before retiring any driver, run the [standalone](#standalone-swift-comparison),
 Preserve raw samples, results, compiler flags, seeds and run keys. Check
 the replacement report against the same samples. Migrate these procedures
 and the links to their inputs when the module graph changes.
+
+The [view-only replay](../../../collider/internal/layoutbench/diagnostics.go)
+uses the ordinary, counter and phase-clock builds of the two live view
+drivers. It needs neither the owned tree nor the compact driver. In
+`replay`, each fixture starts with the serialized input, followed by
+checked results and a `step` marker for each group of callbacks. The
+counter build records measurement offers, arrangement and layout hooks
+in call order using stable fixture indices. A result row for the root
+and each delivered child includes the
+actual frame, visibility, insets, overflow and baselines. Keep these
+diagnostics outside the release timing loop.
+
+All 904 steps matched the pre-redesign non-timing counters, including
+16,780 measurements, 26,763 deliveries and 21,433 layout hooks. The
+independent `record`, `layout.views` and `layout.verify` outputs all gave
+the [original digest](#phase-4-measurements). The shaped call record
+was unchanged. The [live tests](../../../frameworks/ui/Tests/UITests/LayoutReplayTests.swift)
+exercise the same three seeds as the owned tests, a deep chain and
+batched invalidations before reparenting between dirty roots. The
+negative cases omit invalidation, drop a delivery and replay a previous
+attachment's delivery at the same geometry.
 
 - Require all 15 geometry traces and the 153-line change record. Keep
   Chromium and the [geometry oracle](#geometry) independent of Swift.
@@ -545,7 +632,9 @@ measurement keys against the corresponding run records.
 ```sh
 collider build layout.views.$host --output "layout.views.$host:record=.nucleus/views-$host.txt"
 cmp .nucleus/changes-$host.txt .nucleus/views-$host.txt
-collider build layout.retained.$host --output "layout.retained.$host:comparisons=.nucleus/retained-$host.csv"
+collider build layout.retained.$host \
+  --output "layout.retained.$host:comparisons=.nucleus/retained-$host.csv" \
+  --output "layout.retained.$host:scorecard=.nucleus/scorecard-$host.csv"
 collider plan layout.report.$host layout.retained.$host --results .nucleus/$host-layout-plan.json
 ```
 
@@ -1028,6 +1117,8 @@ out=.nucleus/$lane-$NUCLEUS_LAYOUT_RUN
 collider build "$lane" --results "$out-run.json" \
   --output "${check}:work=$out-work.csv" \
   --output "${check}:types=$out-types.csv" \
+  --output "${check}:replay=$out-replay.txt" \
+  --output "${check}:record=$out-changes.txt" \
   --output "${lane}:summary=$out-summary.json" \
   --output "${lane}:samples=$out-samples.csv" \
   --output "${lane}:memory=$out-memory.csv"

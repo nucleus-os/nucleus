@@ -47,7 +47,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 	}
 	diagnose := task.Task{
 		Name: check, Role: build.Role, Configuration: "layout-diagnostics", Group: "benchmark", Measures: true,
-		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(), Outputs: []string{"work", "types"},
+		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(), Outputs: []string{"work", "types", "replay", "record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			inputs := identity.Inputs{Consumed: map[string]string{}, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
@@ -57,23 +57,28 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			if err != nil {
 				return nil, err
 			}
-			var report bytes.Buffer
-			var header string
+			var evidence viewEvidence
 			types := filepath.Join(dir, "types.csv")
 			for group, fixtures := range [][]fixture{workloads(), viewWorkloads()} {
 				for _, f := range fixtures {
 					module := modules[group]
 					replay := slices.Clone(drivers[module])
-					if header == "" {
+					if evidence.header == "" {
 						replay[1].options = []string{types}
 					}
-					if err := replayWork(dir, f, module == swift, replay, run, &report, &header); err != nil {
+					if err := evidence.replayWork(dir, f, module == swift, replay, run); err != nil {
 						return nil, fmt.Errorf("%s: %w", f.name, err)
 					}
 				}
 			}
-			path := filepath.Join(dir, "work.csv")
-			return map[string]string{"work": path, "types": types}, os.WriteFile(path, report.Bytes(), 0644)
+			files := map[string]string{"types": types}
+			for name, data := range map[string]*bytes.Buffer{"work": &evidence.work, "replay": &evidence.trace, "record": &evidence.changes} {
+				files[name] = filepath.Join(dir, name)
+				if err := os.WriteFile(files[name], data.Bytes(), 0644); err != nil {
+					return nil, err
+				}
+			}
+			return files, nil
 		},
 	}
 	name := "benchmark.layout-workloads." + build.Role
@@ -112,7 +117,14 @@ func WorkloadTasks(build framework.Build) []task.Task {
 	return append(tasks, diagnose, bench)
 }
 
-func replayWork(dir string, f fixture, common bool, drivers []runner, run execute, report *bytes.Buffer, header *string) error {
+// All inputs and observations here come from the native view drivers. The
+// record uses the same fixture order and identities as the storage controls.
+type viewEvidence struct {
+	work, trace, changes bytes.Buffer
+	header               string
+}
+
+func (v *viewEvidence) replayWork(dir string, f fixture, common bool, drivers []runner, run execute) error {
 	edits := f.trace(0, 2)
 	input := filepath.Join(dir, "input")
 	var data bytes.Buffer
@@ -122,6 +134,8 @@ func replayWork(dir string, f fixture, common bool, drivers []runner, run execut
 	if err := os.WriteFile(input, data.Bytes(), 0644); err != nil {
 		return err
 	}
+	fmt.Fprintln(&v.trace, "fixture", f.name)
+	v.trace.Write(data.Bytes())
 	var expected []byte
 	rows := make([]string, len(edits)+1)
 	for index, driver := range drivers {
@@ -141,14 +155,33 @@ func replayWork(dir string, f fixture, common bool, drivers []runner, run execut
 			if err != nil {
 				return err
 			}
+			if index == 0 {
+				if bytes.Count(changes, []byte("\n")) != len(edits) {
+					return fmt.Errorf("incomplete changed sets")
+				}
+				fmt.Fprintln(&v.changes, f.name)
+				v.changes.Write(changes)
+			}
 			body = append(body, changes...)
 		}
 		if index == 0 {
 			expected = body
+			fmt.Fprintln(&v.trace, "results")
+			v.trace.Write(body)
 			continue
 		}
 		if len(body) == 0 || !bytes.Equal(expected, body) {
 			return fmt.Errorf("diagnostic and release deliveries differ")
+		}
+		if driver.name == "layout-diagnostics" {
+			events, err := os.ReadFile(output + ".events")
+			if err != nil {
+				return err
+			}
+			if bytes.Count(events, []byte("step\n")) != len(edits) {
+				return fmt.Errorf("incomplete callback trace")
+			}
+			v.trace.Write(events)
 		}
 		work, err := os.ReadFile(output + ".work")
 		if err != nil {
@@ -165,7 +198,7 @@ func replayWork(dir string, f fixture, common bool, drivers []runner, run execut
 			rows[i] += line
 		}
 	}
-	return recordWork(report, header, f, edits, rows)
+	return recordWork(&v.work, &v.header, f, edits, rows)
 }
 
 func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, lines []string) error {

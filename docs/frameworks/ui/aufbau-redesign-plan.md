@@ -1,6 +1,7 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phase 1 is next. This plan completes the cost work in
+Status: active. Phase 1 passed on Linux. Phase 2 is next.
+This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
 the live Linux comparisons clear the [performance gate](native-layout-qualification.md#integrated-redesign-checks).
@@ -37,26 +38,19 @@ fails its gate, simplify it or drop it before continuing.
 
 ## Phase 1 — Preserve the evidence
 
-Capture a fresh matched Linux baseline while all drivers still exist.
-Save the fixture inputs, expected results, changes, release samples,
-build records and counters for compact, owned, separate-tree and live
-paths. Keep the original budgets and reference executables. Prove the
-live report can be reproduced from its own samples and the reference
-samples without either standalone product.
+**Gate passed on Linux.** The [frozen comparison](native-layout-qualification.md#linux-baseline-before-integration)
+preserves all four drivers, their reference trials and two live scorecards.
+Both live reports reproduced from native samples alone. Views rebuilt
+from the fixture inputs matched the independent frame oracle and
+the 153-line change record. The 904 steps retained their original work
+counts and the shaped replay matched byte for byte.
 
-Make the live replay self-sufficient. Keep the independent frame oracle
-for shared fixtures. Compare every step with a fresh reconstruction
-from the edited inputs. Derive expected changes from consecutive full
-results, including baselines, insets and overflow. Record actual frames,
-measurement proposals and callback order. Preserve the shaped replay
-and the seeded edit sequences.
-Add a default-style batch with two edits under one parent, two branches
-and a move across roots while both have pending work.
-
-**Gate.** Reproduce the existing geometry and delivery records. Demonstrate
-that stale measurements, a missed change and a stale attachment fail the
-replay. Report the existing wrap regression and word-resize tail alongside
-the first complete live scorecard. Freeze these inputs before moving code.
+The [UI replay](../../../frameworks/ui/Tests/UITests/LayoutReplayTests.swift)
+covers 480 seeded edits, 8,193 views in a chain, sibling and branch
+batches and a move between two dirty roots. It rejected stale measurement,
+missed delivery and callbacks from a previous attachment. Carry these
+checks into Phase 2. Keep both live runs visible when judging the
+word-resize tail and the warm leaf comparison.
 
 ## Phase 2 — Make the view the only client
 
