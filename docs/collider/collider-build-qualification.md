@@ -293,8 +293,15 @@ With those tests passing,
 at `ace10d72` named all 88 Linux inputs due and repeated 87 alike. The
 stored `skia.prebuilt.linux-x86_64` [did not follow its key](#linux-compiler-reproduction),
 so `qualify` named that one missing reproduction for `sdk.package.linux`
-and for `sdk.release` and nothing else. The Linux package's turn with the
-macOS role absent waits for a Skia prebuilt that reproduces.
+and for `sdk.release` and nothing else.
+[Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+at `f9013694` rebuilt Skia with the declared compiler. A
+[lost observed update](#open) failed `UITests` in its first attempt. The
+second reproduced the 16 Linux inputs that had no record, the Skia prebuilt
+first among them, and `package-linux` recorded `sdk.package.linux` as
+`sha256:cfe6879e8c599ed406d02d1d26151c613156e3faf81049c2cd7c957b65fd106f`
+for package `sha256:78488a45bd9ecc40112a6500d2955283cf4538c693b46ee5954cf1e81f467300`.
+The Linux package's turn with the macOS role absent remains.
 
 #### Platform publication
 
@@ -361,7 +368,22 @@ recorded qualification
 for that revision, found the package public and consumed, and
 `publish-macos` and `consumer-macos` were skipped. The tag, its commit and
 both records stayed as they were. The Linux chain stopped at its
-reproduction, so no Linux tag appeared. The rows that publish Linux, hold a
+reproduction, so no Linux tag appeared.
+
+[Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+at `f9013694` published the first Linux package. `publish-linux` pushed
+`platform/linux-x86_64/78488a45…` at SDK commit
+`c8eb3e08b89ddbbc041c7ee743ef83b9d896faf2`, and `consumer-linux` pinned it,
+built and ran, recording publication
+`sha256:69e0d2e6e7f8caf258c6d3177edb3ff29fb6c7edb25e2927a74249945b502793`
+and consumption
+`sha256:2590d1558d392707d792bcdcde6c58f3841ac5211ff7b0d78ff12c0cd0301aee`.
+The macOS chain qualified the same package bytes a third time, as
+`sha256:1fdfb67fc6b74c3b88749be4079448b119967921616a88f6d4396ecdf7d1cc5d`,
+after Skia was rebuilt under a new key and the package's recipe changed,
+and again started no publisher. The first attempt showed the failed-job row
+from the other side: with `linux-x86_64-tests` failed, the macOS chain
+finished and the Linux chain published nothing. The rows that hold a
 suspended target and reject a shared gate remain to be read from hosted
 runs.
 
@@ -413,6 +435,28 @@ its tag, which the next one completes under the same version.
 `TestAPromotionCoversExactlyItsVersion` in `collider/internal/product`
 holds that a promotion is read only for its own version and only under
 protected main's proof.
+
+[Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+at `f9013694` promoted the first version from published packages, in its
+second attempt. `qualify` recorded `sdk.release` as
+`sha256:9ad865dc5526ae772cbc9751a94d60f5486b14529c873b1946f24a371c9c949c`
+for release `sha256:0ff5b30f845ede08806b646e5a08011cd53f52b442b94a3bddadc6b220975723`.
+`sdk-bundle` read both packages qualified, public and consumed at the
+revision, and the release itself lacking only its publication and its two
+consumers. `sdk-candidate` passed on both roles and `publish-sdk` pushed
+`0.29.0` at SDK commit `037399e191ae3e2127a8b34f489ce27ed56ad150`, whose
+tag names the revision and the release digest. `sdk-publication` recorded
+publication `sha256:3c5b30bd0dc9d76bceb5453f1a459362e0358d566f715551b6c725b40634cf79`
+and promotion `sha256:cd690ab9f043cca5bb6a6975e54570ccf77fb381231039347b0fbf7cc56c9698`,
+which names `platform/linux-x86_64/78488a45…` and
+`platform/macos-arm64/87f267b0…` with their commits and publications.
+`sdk-consumer` recorded both roles, and the SDK repository's
+[sample run](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50049913093)
+for `0.29.0` passed. `collider ci publication sdk.release` at the revision
+then printed nothing missing, and `collider ci versions` listed 29
+versions: `0.29.0` with its promotion and the 28 before it without one.
+The rows that hold a version through a suspension, promote once on
+recovery and repeat a finished run remain to be read from hosted runs.
 
 #### First binary release
 
@@ -572,10 +616,13 @@ its own ahead of the system's, so it compiled every C source while Ubuntu's
 release before 6.4.4, and Skia's key names the Ubuntu package alone, so
 the change of Swift release moved the bytes and not the key. Skia's
 commands now search `/usr/bin` and `/bin` alone on every role, as the other
-recipes that build with the system's compiler do. To attribute such a
-difference, extract the same member from both copies under the run's
-`differences/` directory, compare the objects byte for byte and read
-`readelf -p .comment` from each.
+recipes that build with the system's compiler do. Rebuilt on a workstation,
+all 3,054 objects of the Linux tree name the one Ubuntu compiler, and
+[run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+reproduced the hosted rebuild. The macOS tree kept its bytes under the new
+key. To attribute such a difference, extract the same member from both
+copies under the run's `differences/` directory, compare the objects byte
+for byte and read `readelf -p .comment` from each.
 
 The Linux half of the release relocates as a whole. A clone at another
 path, with a cache holding only acquired sources, executed all 83 tasks
@@ -2472,8 +2519,19 @@ at `ace10d72` was the first whose closed inventory has no gap. It opened on
 a product, and closed with a product for each of the 1,652 hosted tasks:
 1,652 manifests, 2,297 layers and 5,954,934,582 bytes. It added 6
 manifests, 8 layers and 16,700,116 bytes. It still read `partial`, naming
-`reproduce-linux-x86_64` unsuccessful. A complete attempt stays unread
-until the Linux reproduction passes.
+`reproduce-linux-x86_64` unsuccessful.
+
+The second attempt of
+[run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+at `f9013694` was the first to read `complete`. Its closed inventory
+`sha256:9ba67009f585f2f3296a7010d75194f62187ac8f053ecfa5104fcdc79a39a66e`
+names a product for each of the 1,652 hosted tasks, the qualifications of
+all three releases and no unsuccessful job: 1,652 manifests, 2,297 layers
+and 5,954,953,117 bytes, counted once by digest. That is the measure of
+what one revision's hosted tasks hold before
+[hermetic Linux builds](hermetic-linux-builds-plan.md) change the Linux
+keys. A rerun plans nothing again, so the attempt has a closed inventory
+and no opened one.
 
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
@@ -2511,8 +2569,8 @@ space justifies [collection](product-store-collection-plan.md).
   [SDK plan](platform-availability-and-sdk-publication-plan.md).
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep now records its inventory. A partial, a
-  running and an interrupted attempt are read. Read a complete one, then
-  take both storage measurements. Keep [collection](product-store-collection-plan.md)
+  running, an interrupted and a complete attempt are read. Read a swept
+  one, then take both storage measurements. Keep [collection](product-store-collection-plan.md)
   deferred pending evidence.
 - **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
   execution comparisons in both reports and sweep summaries.
@@ -2524,4 +2582,8 @@ space justifies [collection](product-store-collection-plan.md).
   that ran, and whether an update is still scheduled or the token
   cancelled. Read that line from the next failure before any fix. It
   tells a callback that never fired from a scheduled update that never
-  ran.
+  ran. [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+  lost one in another test of the suite,
+  `sharedModelKeepsContextMutationAndTeardownIsolated`, which waited five
+  seconds three times and reported `Expected updates (2, 2), got (1, 1)`.
+  That test's latch prints no token progress.

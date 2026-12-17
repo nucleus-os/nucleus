@@ -404,10 +404,10 @@ Public builds require only platform sources and independent fixtures.
 ### Developer workflows
 
 1. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md)
-   from the hosted gates of Phases 4 and 5. Publish the Linux package once
-   its Skia prebuilt reproduces, then promote the first version from both
-   published packages. Close the paired release fetch, qualify the Linux
-   package with the macOS role absent and read a complete inventory.
+   from the hosted gates of Phases 4 and 5. Both platform packages are
+   published and `0.29.0` is promoted from them. Hold that version through
+   a macOS suspension while the Linux package advances, promote once on
+   recovery, and close the paired release fetch.
 2. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
    compare actual executions across attempts in reports and sweeps.
 3. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)

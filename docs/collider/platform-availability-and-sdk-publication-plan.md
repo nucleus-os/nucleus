@@ -1,10 +1,11 @@
 # Hosted platform availability and independent SDK publication
 
 Status: active. Phase 1 is complete. Phase 2 has passed its hosted matrix
-and keeps one record open. Phase 3 has landed and qualified the macOS
-package alone, and keeps the records open that need the Linux package to
-qualify. Phase 4 has landed and published the macOS package alone, and
-keeps the rows open that publish Linux. Phase 5 is in progress, in the
+and keeps one record open. Phase 3 has landed, qualified each package and
+read a complete inventory, and keeps two records open. Phase 4 has landed
+and published both platform packages, and keeps two gate rows open. Phase 5
+has landed and promoted `0.29.0` from both published packages. Its gate's
+suspension, recovery and retry remain, in the
 [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
@@ -126,11 +127,12 @@ record holds the three edit comparisons, the exported Linux package and the
 protected run that qualified `sdk.package.macos` with the Linux target
 suspended: four gates, 85 reproduced inputs, 223 other checks, and the
 other two releases held. The [inventory](collider-build-qualification.md#product-store-inventory)
-record holds a partial, a running and an interrupted attempt and an
-unrecorded one. The `collider/internal/product` and `collider/internal/cijobs`
-tests hold the rejections. Three records stay open while two Linux tests
-fail on main: the Linux package qualifying with the macOS role absent, a
-complete inventory, and each package's fetch on its own role.
+record holds a partial, a running, an interrupted and a complete attempt
+and an unrecorded one. The `collider/internal/product` and `collider/internal/cijobs`
+tests hold the rejections. The Linux package qualified once its Skia
+prebuilt [reproduced](collider-build-qualification.md#linux-compiler-reproduction).
+Two records stay open: the Linux package qualifying with the macOS role
+absent, and each package's fetch on its own role.
 
 Declare Linux and macOS deliverables alongside the unified release in
 `catalog.Releases`. Give each a closed list of shared gates, target checks
@@ -178,10 +180,11 @@ publication and consumption. The [platform publication](collider-build-qualifica
 record holds the matrix and the fixtures. The macOS package published alone
 while the run failed on Linux tests, its pin resolved, built and ran in a
 fresh application, the unsupported target was diagnosed, version resolution
-kept `0.28.0`, and the next revision reused the publication by its record.
-The rows that publish Linux, hold a suspended target and reject a shared
-gate remain: the Linux package waits for a
-[Skia prebuilt that reproduces](collider-build-qualification.md#linux-compiler-reproduction).
+kept `0.28.0`, and later revisions reused the publication by its record.
+The Linux package published once its Skia prebuilt
+[reproduced](collider-build-qualification.md#linux-compiler-reproduction),
+and its pin resolved, built and ran. The rows that hold a suspended target
+and reject a shared gate remain.
 
 Give each target its own verification, reproduction and publication jobs.
 A healthy target can finish while an unrelated job is running, suspended
@@ -215,7 +218,7 @@ A failed public consumer blocks promotion until verified recovery.
 
 ## Phase 5 — Promote one cross-platform version
 
-In progress. The [jobs](ci-architecture.md#jobs), the
+Landed, with gate rows open. The [jobs](ci-architecture.md#jobs), the
 [promotion record](ci-architecture.md#release-qualification) and the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 own what has landed: `sdk.release` assembled from the two package archives
@@ -223,8 +226,13 @@ and the documentation alone, a version promoted only from packages each
 qualified, public and consumed at the same revision, the candidate's
 consumers on both roles, one version per release, and the promotion record
 with `collider ci versions`. The [unified promotion](collider-build-qualification.md#unified-promotion)
-record holds the matrix and the fixtures. The gate's hosted rows and the
-storage baseline remain.
+record holds the matrix and the fixtures. `0.29.0` was promoted from both
+published packages, with its candidate and public consumers on both roles
+and its promotion recorded, and the
+[inventory](collider-build-qualification.md#product-store-inventory) record
+holds the storage baseline of that complete attempt. The earlier 28
+versions have no promotion and `collider ci versions` shows each. The
+gate's suspension, recovery and retry remain.
 
 Declare Linux x86_64 and macOS arm64 as the required native set independently
 of CI availability. Require both published packages and their consumer
