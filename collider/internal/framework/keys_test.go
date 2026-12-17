@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/environment"
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
@@ -82,6 +84,14 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.write(role.ToolchainInputs, string(inputs))
+	// The Linux environment's declaration and pins are its trees' identity.
+	for _, name := range []string{environment.DeclarationFile, environment.LockFile} {
+		data, err := os.ReadFile(filepath.Join(collider, "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(name, string(data))
+	}
 	f.write(role.PkgConfig+"/sys.pc", "Name: sys\n")
 	f.write("tools/lsan-suppressions.txt", "")
 	f.write("docs/readme.md", "A product.\n")
@@ -151,13 +161,25 @@ func (f *fixture) tasks() []task.Task {
 		return Build{Graph: graph, Configuration: configuration, Role: role.Linux}
 	}
 	macOS := Build{Graph: graph, Configuration: f.release, Role: role.MacOS}
-	return testlane.Tasks(graph, []testlane.Lane{
+	return append(environmentTasks(), testlane.Tasks(graph, []testlane.Lane{
 		{Name: "test.CoreTests.linux", Build: linux(f.release), Suites: []string{"CoreTests"}},
 		{Name: "test.OtherTests.linux", Build: linux(f.release), Suites: []string{"OtherTests"}},
 		{Name: "sanitize.core.linux", Build: linux(Address), Suites: []string{"CoreTests"}},
 		{Name: "test.CoreTests.macos", Build: macOS, Suites: []string{"CoreTests"}},
 		{Name: "test.OtherTests.macos", Build: macOS, Suites: []string{"OtherTests"}},
-	})
+	})...)
+}
+
+// environmentTasks are the trees a Linux build's root is made of, as the
+// catalog declares them.
+func environmentTasks() []task.Task {
+	return []task.Task{
+		environment.Task(linuxroot.Runtime, "runtime"),
+		environment.Task(linuxroot.Compiler, "compiler"),
+		environment.Task(linuxroot.Native, "native"),
+		environment.Task(linuxroot.Tools, "tools"),
+		environment.Swift(linuxroot.Swift),
+	}
 }
 
 // keys derives every key under a model of what the compiler would write.

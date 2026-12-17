@@ -40,7 +40,7 @@ func (build Build) EditorSources(workspace string, module Module) ([]string, err
 // share one argument list, which names every source of the module; each C
 // or C++ source gets the module's clang flags and its own path.
 func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Module, directory string) (swift []string, clang map[string][]string, err error) {
-	chain, err := newToolchain(ctx, build.Role, env.Workspace)
+	chain, err := hostToolchain(ctx, build.Role, env.Workspace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -105,7 +105,7 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 // SourceKit-LSP registers it: Xcode's .xctoolchain, which holds usr/bin, on
 // macOS; on Linux, the bin directory SourceKit-LSP itself runs from.
 func (build Build) Toolchain(ctx context.Context, workspace string) (string, error) {
-	chain, err := newToolchain(ctx, build.Role, workspace)
+	chain, err := hostToolchain(ctx, build.Role, workspace)
 	if err != nil {
 		return "", err
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/packageinput"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -179,6 +180,18 @@ func (lane Lane) execution() execution {
 	return e
 }
 
+// isolated reports whether the lane's runs need nothing of the host: no GPU
+// node, display, seat, session or measurement. Such a lane runs in a root of
+// the test environment's trees and keys on them, so its result holds on
+// every host. Any other lane exercises the host it runs on.
+func (lane Lane) isolated(described execution) bool {
+	if lane.Build.Role != role.Linux || lane.Runtime != "" || lane.RenderNode || lane.VirtualDisplay > 0 ||
+		lane.Measure || lane.OwnSeat || lane.Hardware != "" || lane.Libraries != "" {
+		return false
+	}
+	return !slices.ContainsFunc(described.Runs, func(run run) bool { return run.StartsSessions })
+}
+
 // Task runs the lane's runners or executables. Its key reads their trees
 // and the libraries they load, so it reruns exactly when something they
 // link or load changed.
@@ -186,7 +199,12 @@ func (lane Lane) Task() task.Task {
 	build := lane.Build
 	described := lane.execution()
 	libraries := described.Libraries
+	isolated := lane.isolated(described)
+	tools := append(build.RequiredTools(), lane.Tools...)
 	var needs []string
+	if isolated {
+		needs, tools = linuxroot.TestRun.Tasks(), nil
+	}
 	for _, root := range lane.Roots() {
 		needs = append(needs, build.ProductTask(root))
 	}
@@ -216,10 +234,15 @@ func (lane Lane) Task() task.Task {
 		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware, Configuration: build.Configuration.Name,
 		Measures: lane.Measure,
 		Holds:    holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
-		Tools: append(build.RequiredTools(), lane.Tools...),
+		Tools: tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
+			if isolated {
+				if err := linuxroot.TestRun.Consume(env, consumed); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
 			for _, root := range lane.Roots() {
 				if err := framework.Consume(env, consumed, "tree", build.ProductTask(root)); err != nil {
 					return identity.Inputs{}, err
@@ -262,7 +285,13 @@ func (lane Lane) Task() task.Task {
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			chain, err := build.RunEnvironment(ctx, env.Workspace)
+			var chain framework.RunEnvironment
+			var err error
+			if isolated {
+				chain, err = build.TestEnvironment(ctx, env, directory)
+			} else {
+				chain, err = build.RunEnvironment(ctx, env.Workspace)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -362,7 +391,8 @@ func (lane Lane) Task() task.Task {
 				// display there, and expects the name back when it ends. A
 				// measurement runs as its references were taken.
 				environment := variables
-				private := chain.Isolated && lane.Runtime == "" && !lane.Measure
+				// A root has a /tmp of its own already.
+				private := chain.Isolated && chain.Root == nil && lane.Runtime == "" && !lane.Measure
 				if run.StartsSessions && private {
 					// The host's user manager starts applications outside
 					// the test's mount namespace. Share only the fixture
@@ -379,7 +409,7 @@ func (lane Lane) Task() task.Task {
 				}
 				command := process.Command{
 					Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-					Env: environment, Isolated: chain.Isolated, DeviceEvents: lane.Runtime != "",
+					Env: environment, Isolated: chain.Isolated, Root: chain.Root, DeviceEvents: lane.Runtime != "",
 					Delegated: run.StartsSessions, Succeeds: succeeds,
 				}
 				if private {
@@ -462,10 +492,11 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 		// log; sanitized lanes keep their sanitizer's own report. The
 		// backtracer is named, not looked up, so a toolchain without it
 		// fails here instead of crashing silently.
-		backtracer := filepath.Join(filepath.Dir(filepath.Dir(chain.Swiftc)), "libexec", "swift", "linux", "swift-backtrace-static")
-		if _, err := os.Stat(backtracer); err != nil {
+		const tool = "libexec/swift/linux/swift-backtrace-static"
+		if _, err := os.Stat(filepath.Join(chain.Toolchain, "usr", tool)); err != nil {
 			return nil, fmt.Errorf("%s: the toolchain has no backtracer: %w", lane.Name, err)
 		}
+		backtracer := filepath.Join(filepath.Dir(filepath.Dir(chain.Swiftc)), tool)
 		variables = append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed,swift-backtrace="+backtracer)
 	}
 	if seed := env.Test.Seed; seed != 0 {
@@ -479,7 +510,9 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 			variables = append(variables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
 		}
 	}
-	if build.Role == role.Linux {
+	// A root holds no device of the host: its Vulkan loader finds the test
+	// tree's software driver and nothing to be confined to.
+	if build.Role == role.Linux && chain.Root == nil {
 		chosen, found, err := testGPU("/sys/class/drm", os.Getenv(testGPUVariable))
 		if err != nil {
 			return nil, err

@@ -228,14 +228,14 @@ func (build Build) compile(module Module) task.Task {
 	outputs := map[Kind][]string{
 		Library: {"interface", "module", "objects"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
 	}[module.Kind]
-	return build.checked(module, c, task.Task{
+	return build.checked(module, c, build.built(task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: outputs, Tools: build.RequiredTools(),
+		Needs: c.needs(), Recipe: recipe, Outputs: outputs,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
 		Run: c.run,
-	})
+	}))
 }
 
 // objects compiles an executable's or a test suite's sources into the
@@ -244,19 +244,19 @@ func (build Build) compile(module Module) task.Task {
 // what the compiler loads, the link on the objects and the libraries.
 func (build Build) objects(module Module) task.Task {
 	c := build.compilation(module)
-	return build.checked(module, c, task.Task{
+	return build.checked(module, c, build.built(task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"}, Tools: build.RequiredTools(),
+		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
 		Run: c.run,
-	})
+	}))
 }
 
 // run compiles the module as described.
 func (c compilation) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, c.Role, env.Workspace)
+	chain, err := newToolchain(ctx, env, c.Role, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func search(ctx context.Context, env *task.Env, slots map[string]string, directo
 func systemFlags(ctx context.Context, chain toolchain, names []string, query string) ([]string, error) {
 	var flags []string
 	for _, name := range names {
-		found, err := chain.pkgConfig(ctx, name, query)
+		found, err := chain.pkgConfig(name, query)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +331,7 @@ func systemFlags(ctx context.Context, chain toolchain, names []string, query str
 // is the same for every execution of the task in a checkout. The prefix
 // maps take the checkout's own location out of what remains.
 func (chain toolchain) compileCommand(compiler, workspace string) process.Command {
-	return process.Command{Path: compiler, Dir: workspace, Env: chain.variables, Isolated: chain.isolated}
+	return chain.command(compiler, workspace)
 }
 
 // fromCheckout names a path of the checkout as a compile run there reads
@@ -487,7 +487,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	}
 	command := chain.compileCommand(chain.swiftc, env.Workspace)
 	binary := filepath.Join(directory, "module", c.Module+".swiftmodule")
-	shared, release, err := moduleCache(ctx, chain)
+	shared, release, err := moduleCache(ctx, env, chain)
 	if err != nil {
 		return nil, err
 	}

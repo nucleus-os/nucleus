@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -286,6 +287,30 @@ func (build Build) system(dependencies []string) []string {
 		}
 	}
 	return names
+}
+
+// built gives a build task what its commands see of the system. A macOS
+// task's key names Xcode, which the host holds. A Linux task needs the
+// environment's trees and keys on their digests: its commands run in a root
+// made of them and read nothing else of the host.
+func (build Build) built(t task.Task) task.Task {
+	if build.Role == role.MacOS {
+		t.Tools = []string{"xcode"}
+		return t
+	}
+	t.Needs = append(linuxroot.Compile.Tasks(), t.Needs...)
+	inputs := t.Inputs
+	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		resolved, err := inputs(ctx, env)
+		if err != nil {
+			return resolved, err
+		}
+		if resolved.Consumed == nil {
+			resolved.Consumed = map[string]string{}
+		}
+		return resolved, linuxroot.Compile.Consume(env, resolved.Consumed)
+	}
+	return t
 }
 
 // RequiredTools identifies the tools that build and run this configuration.

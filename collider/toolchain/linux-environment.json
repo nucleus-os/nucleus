@@ -15,12 +15,22 @@
         "grep",
         "gzip",
         "libc6",
+        "libcurl4t64",
+        "libedit2",
+        "libncurses6",
+        "libpython3.14",
+        "libsqlite3-0",
         "libstdc++6",
+        "libtinfo6",
+        "libuuid1",
+        "libxml2-16",
+        "libzstd1",
         "mawk",
         "patch",
         "sed",
         "tar",
-        "xz-utils"
+        "xz-utils",
+        "zlib1g"
       ],
       "links": {
         "usr/bin/awk": "mawk"
@@ -32,11 +42,14 @@
         "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nbuild:x:1000:1000:build:/home/build:/bin/sh\n"
       }
     },
-    "native": {
+    "compiler": {
       "over": ["runtime"],
+      "packages": ["binutils", "libc6-dev", "libgcc-15-dev", "libstdc++-15-dev"]
+    },
+    "native": {
+      "over": ["runtime", "compiler"],
       "packages": [
         "libaudit-dev",
-        "libc6-dev",
         "libdisplay-info-dev",
         "libdrm-dev",
         "libexpat1-dev",
@@ -48,7 +61,6 @@
         "liblcms2-dev",
         "libpam0g-dev",
         "libseat-dev",
-        "libstdc++-15-dev",
         "libsystemd-dev",
         "libudev-dev",
         "libvulkan-dev",
@@ -64,12 +76,12 @@
       ]
     },
     "llvm": {
-      "over": ["runtime"],
+      "over": ["runtime", "compiler"],
       "packages": ["clang-21", "lld-21", "llvm-21"]
     },
     "tools": {
       "over": ["runtime"],
-      "packages": ["cmake", "git", "meson", "ninja-build", "pkgconf"]
+      "packages": ["cmake", "git", "meson", "ninja-build", "pkgconf", "python3"]
     },
     "test": {
       "over": ["runtime"],

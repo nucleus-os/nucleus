@@ -86,9 +86,9 @@ func (build Build) link(unit string) task.Task {
 	if l.Skia != "" {
 		needs = append(needs, l.Skia)
 	}
-	return task.Task{
+	return build.built(task.Task{
 		Name: l.linkTask(unit), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.RequiredTools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			for _, member := range l.Members {
@@ -114,7 +114,7 @@ func (build Build) link(unit string) task.Task {
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: l.run,
-	}
+	})
 }
 
 // extractObjects extracts a compile's objects under directory and returns
@@ -153,7 +153,7 @@ func objectOrder(path string) string {
 }
 
 func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, l.Role, env.Workspace)
+	chain, err := newToolchain(ctx, env, l.Role, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	name := l.linkTask(l.Unit)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: name + ".link", Class: task.Link,
-		Command: process.Command{Path: compiler, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated},
+		Command: chain.command(compiler, directory, args...),
 	}}); err != nil {
 		return nil, err
 	}
@@ -372,9 +372,9 @@ func (build Build) product(module Module) task.Task {
 	for _, executable := range p.Executables {
 		needs = append(needs, p.productTask(executable))
 	}
-	return task.Task{
+	return build.built(task.Task{
 		Name: p.productTask(p.Module), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.RequiredTools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			if err := Consume(env, consumed, "objects", p.objectsTask(p.Module)); err != nil {
@@ -398,11 +398,11 @@ func (build Build) product(module Module) task.Task {
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: p.run,
-	}
+	})
 }
 
 func (p program) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-	chain, err := newToolchain(ctx, p.Role, env.Workspace)
+	chain, err := newToolchain(ctx, env, p.Role, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +476,7 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, debugMap(chain.platform, directory)...)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: p.productTask(p.Module) + ".link", Class: task.Link,
-		Command: process.Command{Path: compiler, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated},
+		Command: chain.command(compiler, directory, args...),
 	}}); err != nil {
 		return nil, err
 	}
@@ -522,7 +522,7 @@ func (c compilation) compileProgram(ctx context.Context, env *task.Env, chain to
 func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, chain toolchain, files []string, directory, objects string, paths []string) error {
 	name := programModule(c.Module)
 	args := append([]string{"-c", "-module-name", name}, chain.swiftTarget...)
-	shared, release, err := moduleCache(ctx, chain)
+	shared, release, err := moduleCache(ctx, env, chain)
 	if err != nil {
 		return err
 	}

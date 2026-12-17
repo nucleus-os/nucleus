@@ -26,7 +26,7 @@ func TestCompilerImportEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, err := newToolchain(t.Context(), owner, root)
+	chain, err := hostToolchain(t.Context(), owner, root)
 	if err != nil {
 		t.Fatal(err)
 	}

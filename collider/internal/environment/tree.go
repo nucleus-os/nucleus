@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // Tree declares one tree of the environment: the packages it is assembled
@@ -107,9 +106,12 @@ func Resolve(index *Index, trees map[string]Tree) (map[string][]Pin, error) {
 			if !ok {
 				return nil, fmt.Errorf("tree %s is over %s, which is not declared", name, lower)
 			}
-			if len(declared.Over) > 0 {
-				return nil, fmt.Errorf("tree %s is over %s, which is itself over %s: name every tree beneath it",
-					name, lower, strings.Join(declared.Over, ", "))
+			// A tree names every tree beneath it, so what is mounted
+			// with it is read from its own declaration.
+			for _, further := range declared.Over {
+				if !slices.Contains(tree.Over, further) {
+					return nil, fmt.Errorf("tree %s is over %s, which is over %s: name every tree beneath it", name, lower, further)
+				}
 			}
 			beneath = append(beneath, declared.Packages...)
 		}

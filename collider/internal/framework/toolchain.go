@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // toolchain is the role's compilers and the flags every compile and link
@@ -33,10 +36,58 @@ type toolchain struct {
 	runtime string
 	// isolated runs the role's commands in the sandbox.
 	isolated bool
+	// root is the filesystem the role's commands run in on Linux, made of
+	// the environment's trees.
+	root     *process.Root
 	platform Platform
 }
 
-func newToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
+// newToolchain is the role's toolchain for a task's run. On Linux it is the
+// Swift toolchain tree at its one path inside a root of the environment's
+// trees, where the checkout is read-only and each of writable, a directory
+// the run writes, is not.
+func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...string) (toolchain, error) {
+	if owner == role.MacOS {
+		return hostToolchain(ctx, owner, env.Workspace)
+	}
+	root, err := linuxroot.Compile.Root(ctx, env)
+	if err != nil {
+		return toolchain{}, err
+	}
+	root.Read(env.Workspace).Write(writable...)
+	usr := linuxroot.SwiftRoot + "/usr"
+	swiftc := linuxroot.SwiftBin + "/swiftc"
+	runtime := usr + "/lib/swift/linux"
+	return toolchain{
+		swiftc: swiftc, clang: linuxroot.SwiftBin + "/clang",
+		// The compositor's system libraries resolve through the checkout's
+		// pkg-config aggregates.
+		variables: []string{
+			"HOME=" + process.Home,
+			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",
+			"PKG_CONFIG_PATH=" + filepath.Join(env.Workspace, role.PkgConfig),
+		},
+		swiftTarget:      []string{"-Xcc", "-fno-omit-frame-pointer"},
+		clangTarget:      []string{"-fno-omit-frame-pointer"},
+		include:          usr + "/include",
+		testing:          []string{"-plugin-path", plugins(swiftc)},
+		runtime:          runtime,
+		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
+		isolated:         true,
+		root:             root,
+		platform:         Linux,
+	}, nil
+}
+
+// command is a command of the role in directory: on Linux, inside the
+// toolchain's root.
+func (chain toolchain) command(path, directory string, args ...string) process.Command {
+	return process.Command{Path: path, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated, Root: chain.root}
+}
+
+// hostToolchain is the toolchain installed on this host, which an editor's
+// language server and Xcode's builds read where it is.
+func hostToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
 	swift, variables, err := Toolchain(ctx, owner, workspace)
 	if err != nil {
 		return toolchain{}, err
@@ -107,9 +158,8 @@ func plugins(swiftc string) string {
 }
 
 // pkgConfig reads a system library's compiler or linker flags on Linux.
-func (chain toolchain) pkgConfig(ctx context.Context, module, query string) ([]string, error) {
-	command := exec.CommandContext(ctx, "pkg-config", query, module)
-	command.Env = chain.variables
+func (chain toolchain) pkgConfig(module, query string) ([]string, error) {
+	command := chain.command("/usr/bin/pkg-config", "", query, module).Exec()
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()
@@ -206,15 +256,42 @@ type RunEnvironment struct {
 	Swiftc, Runtime             string
 	Variables, RuntimeVariables []string
 	Isolated                    bool
+	// Root is the filesystem the program runs in, when it runs apart from
+	// the host's, and Toolchain the host directory that holds the
+	// toolchain's usr either way.
+	Root      *process.Root
+	Toolchain string
+}
+
+// TestEnvironment launches a built program that needs nothing of the host
+// inside a root of the test environment's trees, where the checkout is
+// read-only and each of writable is not.
+func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable ...string) (RunEnvironment, error) {
+	root, err := linuxroot.TestRun.Root(ctx, env)
+	if err != nil {
+		return RunEnvironment{}, err
+	}
+	root.Read(env.Workspace).Write(writable...)
+	toolchain, err := env.Environment(ctx, linuxroot.Swift)
+	if err != nil {
+		return RunEnvironment{}, err
+	}
+	runtime := linuxroot.SwiftRoot + "/usr/lib/swift/linux"
+	return RunEnvironment{
+		Swiftc: linuxroot.SwiftBin + "/swiftc", Runtime: runtime, Isolated: true, Root: root, Toolchain: toolchain,
+		Variables:        []string{"HOME=" + process.Home, "PATH=" + linuxroot.SwiftBin + ":/usr/bin"},
+		RuntimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
+	}, nil
 }
 
 func (build Build) RunEnvironment(ctx context.Context, workspace string) (RunEnvironment, error) {
-	chain, err := newToolchain(ctx, build.Role, workspace)
+	chain, err := hostToolchain(ctx, build.Role, workspace)
 	if err != nil {
 		return RunEnvironment{}, err
 	}
 	return RunEnvironment{
 		Swiftc: chain.swiftc, Runtime: chain.runtime, Isolated: chain.isolated,
 		Variables: chain.variables, RuntimeVariables: chain.runtimeVariables,
+		Toolchain: filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))),
 	}, nil
 }

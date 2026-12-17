@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -35,6 +36,9 @@ type Platform struct {
 	Tools []string
 	// Isolated commands run in a network namespace. Linux hosts provide one.
 	Isolated bool
+	// Environment is the trees the build's commands run in, in place of
+	// the host's files and without a network. The task keys on them.
+	Environment *linuxroot.Environment
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -68,7 +72,7 @@ var Linux = Platform{
 	GN:       LinuxGN,
 	Ninja:    LinuxNinja,
 	// The compiler, the archiver, and the system headers Skia includes.
-	Tools: []string{"clang-21", "libc6-dev", "libfontconfig1-dev", "libstdc++-15-dev", "llvm-21"},
+	Environment: &linuxroot.System,
 	Arguments: func(directories Directories) []string {
 		mapping := prefixMap(directories)
 		return append([]string{
@@ -82,7 +86,6 @@ var Linux = Platform{
 			"skia_use_vulkan=true", "skia_use_freetype=true",
 		}, sharedGNArguments...)
 	},
-	Isolated: true,
 }
 
 // MacOS renders through Metal and takes fonts and glyphs from CoreText. The
@@ -223,9 +226,14 @@ const recipe = identity.Module + "/internal/skia"
 // Prebuilt builds platform's Skia libraries and headers from the pinned
 // gitlink. Its key reads only the gitlink, so a hit needs no Skia checkout.
 func Prebuilt(platform Platform) task.Task {
+	var needs []string
+	if platform.Environment != nil {
+		needs = platform.Environment.Tasks()
+	}
 	return task.Task{
 		Name:    "skia.prebuilt." + platform.Name,
 		Role:    platform.Role,
+		Needs:   needs,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
 		Tools:   platform.Tools,
@@ -237,10 +245,17 @@ func Prebuilt(platform Platform) task.Task {
 			if _, err := commit(sources); err != nil {
 				return identity.Inputs{}, err
 			}
+			consumed := map[string]string{}
+			if platform.Environment != nil {
+				if err := platform.Environment.Consume(env, consumed); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
 			return identity.Inputs{
 				Arguments: platform.KeyArguments(),
 				Sources:   sources,
 				Tools:     map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256},
+				Consumed:  consumed,
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -274,8 +289,18 @@ func Prebuilt(platform Platform) task.Task {
 				return nil, err
 			}
 			variables := environment(directory)
+			// The staged sources, the pinned GN and Ninja and the build
+			// directory all lie in the task's own directory, so the root
+			// shows that and nothing of the checkout.
+			var root *process.Root
+			if platform.Environment != nil {
+				if root, err = platform.Environment.Root(ctx, env); err != nil {
+					return nil, err
+				}
+				root.Write(directory)
+			}
 			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: platform.Isolated}
+				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: platform.Isolated || root != nil, Root: root}
 			}
 			name := "skia.prebuilt." + platform.Name
 			err = env.Execute(ctx, []task.Action{

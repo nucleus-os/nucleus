@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
@@ -51,10 +52,15 @@ func TestLinkOnlyDependencyDoesNotSupplyInterfaces(t *testing.T) {
 		if got := build.CompileDependencies(face); !slices.Equal(got, []string{"Base"}) {
 			t.Errorf("%s import closure contains %v", owner, got)
 		}
-		if got := build.compile(face).Needs; !slices.Equal(got, []string{build.CompileTask("Base")}) {
+		// A Linux task also needs its environment's trees.
+		var environment []string
+		if owner == role.Linux {
+			environment = linuxroot.Compile.Tasks()
+		}
+		if got := build.compile(face).Needs; !slices.Equal(got, append(slices.Clone(environment), build.CompileTask("Base"))) {
 			t.Errorf("%s compile needs %v", owner, got)
 		}
-		if got := build.public(face).Needs; !slices.Equal(got, []string{build.CompileTask("Base"), build.CompileTask("Face")}) {
+		if got := build.public(face).Needs; !slices.Equal(got, append(slices.Clone(environment), build.CompileTask("Base"), build.CompileTask("Face"))) {
 			t.Errorf("%s interface check needs %v", owner, got)
 		}
 		if got := build.linkage("Face").Units; !slices.Equal(got, []string{"Base", "Provider", "Adapter"}) {

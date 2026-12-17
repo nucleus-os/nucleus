@@ -20,6 +20,9 @@ type Command struct {
 	Isolated bool
 	// Mounts apply in order inside a private mount namespace.
 	Mounts []Mount
+	// Root runs an isolated command in a filesystem of its own, layered
+	// from environment trees, in place of the host's.
+	Root *Root
 	// DeviceEvents keeps an isolated command in the host's namespaces,
 	// where it hears the kernel's and udev's device events, and off the
 	// network through a seccomp filter on socket families instead of a
@@ -50,6 +53,21 @@ func (command Command) Exec() *exec.Cmd {
 	switch {
 	case command.Isolated && command.DeviceEvents:
 		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
+	case command.Isolated && command.Root != nil:
+		flags := command.Root.flags()
+		for _, mount := range command.Mounts {
+			if mount.Source == "" {
+				flags = append(flags, "--tmpfs", mount.Target)
+			} else {
+				flags = append(flags, "--bind", mount.Source, mount.Target)
+			}
+		}
+		// Bubblewrap falls back to another directory when the one it was
+		// started in is not in the root; naming it makes that an error.
+		if command.Dir != "" {
+			flags = append(flags, "--chdir", command.Dir)
+		}
+		cmd = exec.Command("bwrap", append(append(flags, "--", command.Path), command.Args...)...)
 	case command.Isolated:
 		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args, command.Mounts)...)
 	}

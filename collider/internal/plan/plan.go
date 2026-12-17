@@ -252,6 +252,9 @@ type planner struct {
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
 	treeUse  treeLease
+	// environments holds the account's extraction of each environment
+	// tree the command read, by digest.
+	environments map[string]*environmentTree
 	// recipes holds each recipe's sources, read once.
 	recipes map[string]*recipeRead
 	session *execution.Session
@@ -303,6 +306,11 @@ func (session Session) Close() error {
 	p.mu.Lock()
 	for _, held := range p.cached {
 		held.Release()
+	}
+	for _, tree := range p.environments {
+		if tree.err == nil && tree.path != "" {
+			tree.lease.Release()
+		}
 	}
 	p.mu.Unlock()
 	err := os.RemoveAll(p.kept)
@@ -791,17 +799,18 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 	options.Log = report.Notes()
 	p := &planner{
 		Options: options, host: host, baseline: baseline, kept: kept, report: report,
-		tasks:    make(map[string]task.Task),
-		named:    make(map[string]bool),
-		results:  make(map[string]*Result),
-		remote:   make(map[string]product.VerifiedProduct),
-		cached:   make(map[string]product.HeldResult),
-		handed:   make(map[string]product.HandedResult),
-		local:    make(map[string]map[string]string),
-		fetching: make(map[string]*sync.Mutex),
-		trees:    make(map[string]*sync.Mutex),
-		recipes:  make(map[string]*recipeRead),
-		poll:     20 * time.Second,
+		tasks:        make(map[string]task.Task),
+		named:        make(map[string]bool),
+		results:      make(map[string]*Result),
+		remote:       make(map[string]product.VerifiedProduct),
+		cached:       make(map[string]product.HeldResult),
+		handed:       make(map[string]product.HandedResult),
+		local:        make(map[string]map[string]string),
+		fetching:     make(map[string]*sync.Mutex),
+		trees:        make(map[string]*sync.Mutex),
+		environments: make(map[string]*environmentTree),
+		recipes:      make(map[string]*recipeRead),
+		poll:         20 * time.Second,
 	}
 	if options.Run != nil {
 		p.handoff = product.NewHandoff(filepath.Join(kept, "handoff"))
@@ -848,6 +857,9 @@ func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 		},
 		Tree: func(ctx context.Context, producer string) (string, error) {
 			return p.treeFor(ctx, consumer, producer)
+		},
+		Environment: func(ctx context.Context, producer string) (string, error) {
+			return p.environmentFor(ctx, consumer, producer)
 		},
 		Execute: func(ctx context.Context, actions []task.Action) error {
 			return p.execute(ctx, consumer, actions)

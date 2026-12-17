@@ -27,7 +27,7 @@ import (
 const Budget int64 = 32 << 30
 
 // Sections are the cache's content stores.
-var Sections = []string{"downloads", "git", "module-cache", "products", "results", "swift-android-sdk"}
+var Sections = []string{"downloads", "environments", "git", "module-cache", "products", "results", "swift-android-sdk"}
 
 // lockSuffix names an entry's lock file. The file lasts as long as the entry,
 // its staging or a holder does: whoever holds it alone and finds neither

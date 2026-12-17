@@ -56,14 +56,14 @@ func (s signer) sign(t *testing.T, text string) []byte {
 	return signed.Bytes()
 }
 
-// archive serves a fixture archive from memory.
-type archive struct {
+// served serves a fixture archive from memory.
+type served struct {
 	t      *testing.T
 	signed map[string][]byte
 	files  map[string][]byte
 }
 
-func (a archive) Signed(_ context.Context, url string) ([]byte, error) {
+func (a served) Signed(_ context.Context, url string) ([]byte, error) {
 	data, ok := a.signed[url]
 	if !ok {
 		return nil, fmt.Errorf("no %s", url)
@@ -71,7 +71,7 @@ func (a archive) Signed(_ context.Context, url string) ([]byte, error) {
 	return data, nil
 }
 
-func (a archive) Pinned(_ context.Context, url, sum string) (string, func(), error) {
+func (a served) Pinned(_ context.Context, url, sum string) (string, func(), error) {
 	data, ok := a.files[url]
 	if !ok {
 		return "", nil, fmt.Errorf("no %s", url)
@@ -113,11 +113,11 @@ func TestResolvePinsPackagesUnderTheArchiveSignature(t *testing.T) {
 	key := newSigner(t)
 	packages := gzipped(t, release)
 	signed := key.sign(t, suiteIndex(packages))
-	served := archive{t: t,
+	fixture := served{t: t,
 		signed: map[string][]byte{"https://archive.example.invalid/dated/dists/stable/InRelease": signed},
 		files:  map[string][]byte{"https://archive.example.invalid/dated/dists/stable/main/binary-amd64/Packages.gz": packages},
 	}
-	lock, err := declaration.Resolve(context.Background(), key.keyring, served)
+	lock, err := declaration.Resolve(context.Background(), key.keyring, fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +163,8 @@ func TestResolveRefusesAnIndexTheKeyringDidNotSign(t *testing.T) {
 	key, stranger := newSigner(t), newSigner(t)
 	packages := gzipped(t, release)
 	url := "https://archive.example.invalid/dated/dists/stable/"
-	serve := func(signed, list []byte) archive {
-		return archive{t: t, signed: map[string][]byte{url + "InRelease": signed}, files: map[string][]byte{url + "main/binary-amd64/Packages.gz": list}}
+	serve := func(signed, list []byte) served {
+		return served{t: t, signed: map[string][]byte{url + "InRelease": signed}, files: map[string][]byte{url + "main/binary-amd64/Packages.gz": list}}
 	}
 
 	if _, err := declaration.Resolve(context.Background(), key.keyring, serve(stranger.sign(t, suiteIndex(packages)), packages)); err == nil {

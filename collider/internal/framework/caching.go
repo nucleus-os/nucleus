@@ -9,6 +9,9 @@ import (
 	"os/exec"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // ModuleCacheSection is the account cache section holding each toolchain's
@@ -20,22 +23,38 @@ import (
 // headers and interfaces it was built from.
 const ModuleCacheSection = "module-cache"
 
+// moduleCachePath is where a Linux root mounts its module cache.
+const moduleCachePath = "/var/cache/swift-modules"
+
 // moduleCache leases chain's module cache, which stays until release, and
-// returns its path.
-func moduleCache(ctx context.Context, chain toolchain) (string, func(), error) {
-	command := exec.CommandContext(ctx, chain.swiftc, "--version")
-	command.Env = chain.variables
-	version, err := command.Output()
-	if err != nil {
-		return "", nil, fmt.Errorf("%s --version: %w", chain.swiftc, err)
+// returns its path as chain's commands name it. On Linux the cache belongs
+// to the environment's trees, which hold the compiler and every header a
+// cached module was built from, and chain's root mounts it at one path.
+func moduleCache(ctx context.Context, env *task.Env, chain toolchain) (string, func(), error) {
+	identity := sha256.New()
+	if chain.root == nil {
+		command := exec.CommandContext(ctx, chain.swiftc, "--version")
+		command.Env = chain.variables
+		version, err := command.Output()
+		if err != nil {
+			return "", nil, fmt.Errorf("%s --version: %w", chain.swiftc, err)
+		}
+		// Modules belong to the compiler that built them.
+		identity.Write(append([]byte(chain.swiftc+"\x00"), version...))
+	} else {
+		for _, producer := range linuxroot.Compile.Tasks() {
+			digest, err := env.Digest(producer, "tree")
+			if err != nil {
+				return "", nil, err
+			}
+			identity.Write([]byte(digest + "\x00"))
+		}
 	}
 	store, err := cache.Open(ModuleCacheSection)
 	if err != nil {
 		return "", nil, err
 	}
-	// Modules belong to the compiler that built them.
-	digest := sha256.Sum256(append([]byte(chain.swiftc+"\x00"), version...))
-	lease, err := store.Use(ctx, "swift-"+hex.EncodeToString(digest[:8]), func(entry string) bool {
+	lease, err := store.Use(ctx, "swift-"+hex.EncodeToString(identity.Sum(nil)[:8]), func(entry string) bool {
 		info, err := os.Stat(entry)
 		return err == nil && info.IsDir()
 	}, func(staging string) error {
@@ -44,5 +63,9 @@ func moduleCache(ctx context.Context, chain toolchain) (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return lease.Path, lease.Release, nil
+	if chain.root == nil {
+		return lease.Path, lease.Release, nil
+	}
+	chain.root.Binds = append(chain.root.Binds, process.Bind{Source: lease.Path, Target: moduleCachePath, Writable: true})
+	return moduleCachePath, lease.Release, nil
 }

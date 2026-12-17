@@ -11,7 +11,6 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -53,9 +52,9 @@ func (build Build) public(module Module) task.Task {
 	for _, name := range names {
 		needs = append(needs, e.compileTask(name))
 	}
-	return task.Task{
+	return build.built(task.Task{
 		Name: e.publicTask(e.Module), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: recipe, Outputs: []string{"record"}, Tools: build.RequiredTools(),
+		Needs: needs, Recipe: recipe, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			if err := Consume(env, consumed, "interface", needs...); err != nil {
@@ -90,7 +89,7 @@ func (build Build) public(module Module) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			chain, err := newToolchain(ctx, e.Role, env.Workspace)
+			chain, err := newToolchain(ctx, env, e.Role, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -100,7 +99,7 @@ func (build Build) public(module Module) task.Task {
 			}
 			args := append(slices.Clone(chain.swiftTarget), "-typecheck", "-swift-version", "6", "-I", interfaces, "-module-cache-path", filepath.Join(directory, "cache"))
 			args = append(args, cxxInterop...)
-			cmd := process.Command{Path: chain.swiftc, Args: append(args, source), Env: chain.variables, Dir: directory, Isolated: chain.isolated}
+			cmd := chain.command(chain.swiftc, directory, append(args, source)...)
 			if err := env.Execute(ctx, []task.Action{{Name: e.publicTask(e.Module) + ".load", Command: cmd}}); err != nil {
 				return nil, err
 			}
@@ -113,7 +112,7 @@ func (build Build) public(module Module) task.Task {
 			output := filepath.Join(directory, "record.json")
 			return map[string]string{"record": output}, os.WriteFile(output, record, 0644)
 		},
-	}
+	})
 }
 
 // check fails a public framework whose public interface imports an

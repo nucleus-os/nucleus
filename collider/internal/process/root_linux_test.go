@@ -1,4 +1,4 @@
-package environment
+package process
 
 import (
 	"os"
@@ -7,19 +7,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// run starts a shell script in the sandbox and returns what it printed.
-func run(t *testing.T, sandbox Sandbox, script string) (string, error) {
-	t.Helper()
-	arguments, err := sandbox.Command("/bin/sh", "-c", script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command("bwrap", arguments...)
-	command.Env = []string{"PATH=/usr/bin"}
-	output, err := command.CombinedOutput()
-	return strings.TrimSpace(string(output)), err
-}
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -32,8 +19,8 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 // The host stands in for the lowest tree: its usr and etc supply the shell
-// and the tools the scripts run. Everything else of it must stay out.
-func TestSandboxShowsItsTreesAndBindsAndNothingElseOfTheHost(t *testing.T) {
+// and the tools the script runs. Everything else of it must stay out.
+func TestRootShowsItsTreesAndBindsAndNothingElseOfTheHost(t *testing.T) {
 	if _, err := exec.LookPath("bwrap"); err != nil {
 		t.Skip("bubblewrap is not installed")
 	}
@@ -52,16 +39,7 @@ func TestSandboxShowsItsTreesAndBindsAndNothingElseOfTheHost(t *testing.T) {
 	writeFile(t, filepath.Join(sources, "input.txt"), "input")
 	writeFile(t, filepath.Join(hidden, "secret.h"), "host only")
 
-	sandbox := Sandbox{
-		Trees: []string{"/", lower, upper},
-		Binds: []Bind{
-			{Source: sources, Target: "/checkout"},
-			{Source: work, Target: "/checkout/work", Writable: true},
-		},
-		Scratch:   []string{"/scratch"},
-		Directory: "/checkout",
-	}
-	output, err := run(t, sandbox, strings.Join([]string{
+	script := strings.Join([]string{
 		"cat /usr/include/fixture/lower.h; echo",
 		"cat /usr/include/fixture/shared.h; echo",
 		"cat /etc/fixture.conf; echo",
@@ -70,38 +48,35 @@ func TestSandboxShowsItsTreesAndBindsAndNothingElseOfTheHost(t *testing.T) {
 		"echo result > work/output && echo scratch > /scratch/file && echo home > $HOME/file && echo temporary > /tmp/file && echo wrote",
 		// The network interfaces the kernel shows: the loopback alone.
 		"while read -r name rest; do case $name in *:) echo ${name%:};; esac; done < /proc/net/dev",
-		"test -e " + hidden + "/secret.h && echo host file visible",
-		"test -e " + filepath.Dir(hidden) + " && echo host directory visible",
+		"test -e " + hidden + " && echo host directory visible",
 		"test -e /sys/class && echo host devices visible",
 		"(echo changed > /usr/include/fixture/lower.h) 2>/dev/null && echo tree writable",
 		"(echo changed > input.txt) 2>/dev/null && echo source writable",
 		"true",
-	}, "\n"))
+	}, "\n")
+	// A bind keeps its host path, so the command starts where the host
+	// started it.
+	command := Command{
+		Path: "/bin/sh", Args: []string{"-c", script}, Dir: sources, Isolated: true,
+		Env:    []string{"PATH=/usr/bin", "HOME=" + Home},
+		Mounts: []Mount{{Target: "/scratch"}},
+		Root: &Root{
+			Trees: []string{"/", lower, upper},
+			Binds: []Bind{{Source: sources, Target: sources}, {Source: work, Target: work, Writable: true}},
+		},
+	}
+	output, err := command.Exec().CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}
-	want := "lower\nupper\nconfigured\ninput\n1000\n1000\n/checkout\nwrote\nlo"
-	if output != want {
-		t.Fatalf("the sandbox printed\n%s\nwant\n%s", output, want)
+	want := "lower\nupper\nconfigured\ninput\n1000\n1000\n" + sources + "\nwrote\nlo"
+	if got := strings.TrimSpace(string(output)); got != want {
+		t.Fatalf("the root printed\n%s\nwant\n%s", got, want)
 	}
 	if content, err := os.ReadFile(filepath.Join(work, "output")); err != nil || string(content) != "result\n" {
 		t.Fatalf("the writable bind holds %q, %v", content, err)
 	}
 	if content, _ := os.ReadFile(filepath.Join(lower, "usr/include/fixture/lower.h")); string(content) != "lower" {
 		t.Fatalf("the tree's file now reads %q", content)
-	}
-}
-
-func TestSandboxNamesAMissingTreeOrBind(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "absent")
-	if _, err := (Sandbox{Trees: []string{missing}}).Command("true"); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Fatalf("a missing tree must be named, got %v", err)
-	}
-	if _, err := (Sandbox{}).Command("true"); err == nil {
-		t.Fatal("a sandbox without a tree must be refused")
-	}
-	_, err := (Sandbox{Trees: []string{"/"}, Binds: []Bind{{Source: missing, Target: "/input"}}}).Command("true")
-	if err == nil || !strings.Contains(err.Error(), missing) {
-		t.Fatalf("a missing bind must be named, got %v", err)
 	}
 }
