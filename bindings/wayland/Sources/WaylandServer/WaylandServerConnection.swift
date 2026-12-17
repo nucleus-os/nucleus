@@ -19,6 +19,21 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     }
 
     private weak var scheduler: WaylandScheduler?
+    private var filePending = false
+
+    func startFile(_ source: any WaylandScheduler.Source, ordered: Bool) -> Bool {
+        guard end == nil, !filePending, let scheduler,
+            descriptors.credit(upTo: 1) > 0, scheduler.add(source) != nil
+        else { return false }
+        descriptors.acquired(1)
+        filePending = ordered
+        return true
+    }
+
+    func finishFile() {
+        filePending = false
+        wake()
+    }
     private var token: UInt64?
     private var socket: WaylandOwnedFileDescriptor?
     let accounts: WaylandAccounts
@@ -246,7 +261,8 @@ final class WaylandServerConnection: WaylandScheduler.Source {
 
     private func receive(turn: inout WaylandScheduler.Turn) {
         var mayRead = turn.readBytes > 0
-        while end == nil && !turn.expired && (turn.requests > 0 || !batches.isEmpty) {
+        while end == nil && !filePending && !turn.expired && (turn.requests > 0 || !batches.isEmpty)
+        {
             turn.operations -= 1
             if let batch = batches.first {
                 delivering = true
@@ -339,11 +355,13 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     }
 
     func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
-        -> WaylandScheduler.Wait
+        throws -> WaylandScheduler.Wait
     {
         active = true
         defer { active = false }
         if writable { wantsWrite = false }
+        // While paused only hangup/error can produce a read notification.
+        if filePending && readable { fail(.peer) }
         if end == nil && !wantsWrite { flush(turn: &turn) }
         if end == nil && (readable || input.hasWork || !batches.isEmpty) { receive(turn: &turn) }
         if end == nil && !wantsWrite { flush(turn: &turn) }
@@ -357,6 +375,12 @@ final class WaylandServerConnection: WaylandScheduler.Source {
                 accounts.release(.rights, before - output.rightCount)
             }
             return .closed
+        }
+        if filePending {
+            if !wantsWrite, output.byteCount > 0, let token {
+                try scheduler?.schedule(token)
+            }
+            return .storage
         }
         if !batches.isEmpty || input.hasWork || (!wantsWrite && output.byteCount > 0) {
             return .runnable

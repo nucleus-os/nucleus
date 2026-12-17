@@ -405,6 +405,20 @@ struct ColorManagementTests {
         }
     }
 
+    @Test func preparingAnICCProfileDropsTheSourceBytes() throws {
+        let source = SurfaceColorSpace.icc(Self.displayProfile())
+        let prepared = try #require(source.preparedForRendering())
+        guard case .calibratedRGB(let calibration) = prepared else {
+            Issue.record("expected a compact RGB transform")
+            return
+        }
+        #expect(calibration.count == 16)
+        #expect(abs(calibration[0] - 2.2) < 0.001)
+        #expect(prepared.isConvertible)
+        #expect(prepared.preparedForRendering() == prepared)
+        #expect(!SurfaceColorSpace.calibratedRGB([]).isConvertible)
+    }
+
     @Test func iccCreatorsValidateTheirFile() throws {
         let runtime = try runtime()
         let profile = Self.displayProfile()

@@ -86,7 +86,9 @@ extension CompositorRenderer: CompositorRenderService {
         releaseSurfaceTexture(clientSurfaceID: UInt64(id))
     }
 
-    package func canConvert(_ space: SurfaceColorSpace) -> Bool { space.isConvertible }
+    package var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? {
+        { $0.preparedForRendering() }
+    }
 
     package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
         guard id != 0 else { return true }

@@ -8,6 +8,7 @@ import NucleusGraphics
 // whose linear one is every description's reference white.
 
 import Glibc
+internal import Tracy
 import CompositorServer
 import LinuxPrimitives
 import WaylandProtocolTypes
@@ -242,10 +243,10 @@ func supportedTransferFunctions(version: Int32) -> [WpColorManagerV1TransferFunc
 
 @MainActor
 final class WpColorManager {
-    typealias ConversionCheck = @MainActor (SurfaceColorSpace) -> Bool
-    private let canConvert: ConversionCheck
+    typealias PrepareSpace = @Sendable (SurfaceColorSpace) -> SurfaceColorSpace?
+    private let prepareSpace: () -> PrepareSpace
 
-    init(canConvert: @escaping ConversionCheck) { self.canConvert = canConvert }
+    init(prepareSpace: @escaping () -> PrepareSpace) { self.prepareSpace = prepareSpace }
 
     /// Advertise what the compositor supports to a freshly bound manager.
     func advertise(to handle: WaylandResourceHandle<WpColorManagerV1Server>) {
@@ -317,7 +318,7 @@ extension WpColorManager: WpColorManagerV1Requests {
         _ request: WaylandRequest<WpColorManagerV1Server>,
         obj: WlNewId<WpImageDescriptionCreatorIccV1Server>
     ) {
-        obj.create(owner: { _ in WpImageDescriptionCreatorIcc(canConvert: self.canConvert) })
+        obj.create(owner: { _ in WpImageDescriptionCreatorIcc(prepareSpace: self.prepareSpace()) })
     }
 
     func createParametricCreator(
@@ -326,7 +327,7 @@ extension WpColorManager: WpColorManagerV1Requests {
     ) {
         let version = request.version
         obj.create(owner: { _ in
-            WpImageDescriptionCreatorParams(version: version, canConvert: self.canConvert)
+            WpImageDescriptionCreatorParams(version: version, prepareSpace: self.prepareSpace())
         })
     }
 
@@ -491,21 +492,22 @@ final class ImageDescriptionInfo {
 
 @MainActor
 final class WpImageDescriptionCreatorIcc {
-    private let canConvert: WpColorManager.ConversionCheck
+    private let prepareSpace: WpColorManager.PrepareSpace
 
-    init(canConvert: @escaping WpColorManager.ConversionCheck) { self.canConvert = canConvert }
+    init(prepareSpace: @escaping WpColorManager.PrepareSpace) { self.prepareSpace = prepareSpace }
 
     /// The largest profile the protocol allows.
     static let maximumSize = 32 * 1024 * 1024
 
-    private var file: (descriptor: Int32, offset: UInt32, length: UInt32)?
-
-    isolated deinit {
-        if let file { _ = close(file.descriptor) }
+    private enum Outcome: Sendable {
+        case badFd, outOfFile, failed, unsupported, ready(SurfaceColorSpace)
     }
+    private var result: Outcome?
 
     /// The profile's bytes, or why they cannot describe a buffer.
-    private func validate(_ profile: [UInt8]) -> SurfaceColorSpace? {
+    private nonisolated static func validate(
+        _ profile: [UInt8], prepareSpace: WpColorManager.PrepareSpace
+    ) -> SurfaceColorSpace? {
         // ICC.1 header: major version at 8, class at 12, data color space at 16.
         guard profile.count >= 128, profile[8] == 2 || profile[8] == 4 else { return nil }
         let deviceClass = Array(profile[12..<16])
@@ -514,7 +516,7 @@ final class WpImageDescriptionCreatorIcc {
             colorSpace == Array("RGB ".utf8)
         else { return nil }
         let space = SurfaceColorSpace.icc(profile)
-        return canConvert(space) ? space : nil
+        return prepareSpace(space)
     }
 }
 
@@ -523,71 +525,95 @@ extension WpImageDescriptionCreatorIcc: WpImageDescriptionCreatorIccV1Requests {
         _ request: WaylandRequest<WpImageDescriptionCreatorIccV1Server>,
         icc_profile: consuming WaylandOwnedFileDescriptor, offset: UInt32, length: UInt32
     ) {
-        let descriptor = icc_profile.take()
-        guard file == nil else {
-            _ = close(descriptor)
+        guard result == nil else {
             request.postError(.alreadySet, message: "the ICC file is already set")
             return
         }
-        let access = fcntl(descriptor, F_GETFL) & O_ACCMODE
-        var status = stat()
-        guard access == O_RDONLY || access == O_RDWR, lseek(descriptor, 0, SEEK_CUR) >= 0,
-            unsafe fstat(descriptor, &status) == 0
-        else {
-            _ = close(descriptor)
-            request.postError(.badFd, message: "the ICC file is not seekable and readable")
-            return
-        }
         guard length > 0, Int(length) <= Self.maximumSize else {
-            _ = close(descriptor)
             request.postError(.badSize, message: "ICC profile of \(length) bytes")
             return
         }
+        guard
+            request.readFile(
+                icc_profile, reserving: Int(length),
+                work: { [prepareSpace] in Self.read($0, offset, length, prepareSpace) },
+                finish: { [weak self] handle, outcome, _ in
+                    switch outcome {
+                    case .badFd:
+                        handle.postError(
+                            code: WpImageDescriptionCreatorIccV1Error.badFd.rawValue,
+                            message: "the ICC file is not seekable and readable")
+                    case .outOfFile:
+                        handle.postError(
+                            code: WpImageDescriptionCreatorIccV1Error.outOfFile.rawValue,
+                            message: "offset + length exceeds the file's size")
+                    default:
+                        self?.result = outcome
+                    }
+                })
+        else { request.postNoMemory(); return }
+    }
+
+    private nonisolated static func read(
+        _ descriptor: Int32, _ offset: UInt32, _ length: UInt32,
+        _ prepareSpace: WpColorManager.PrepareSpace
+    ) -> Outcome {
+        let access = fcntl(descriptor, F_GETFL) & O_ACCMODE
+        var status = stat()
+        guard access == O_RDONLY || access == O_RDWR, lseek(descriptor, 0, SEEK_CUR) >= 0,
+            unsafe fstat(descriptor, &status) == 0,
+            status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
+        else { return .badFd }
         guard UInt64(offset) + UInt64(length) <= UInt64(max(0, status.st_size)) else {
-            _ = close(descriptor)
-            request.postError(.outOfFile, message: "offset + length exceeds the file's size")
-            return
+            return .outOfFile
         }
-        file = (descriptor, offset, length)
+        // pread initializes the returned prefix only. Discard a short
+        // extent before parsing, without first zero-filling up to 32 MiB.
+        let profile = Trace.zone("ICC read") {
+            unsafe [UInt8](unsafeUninitializedCapacity: Int(length)) { buffer, initialized in
+                initialized = 0
+                while initialized < Int(length) {
+                    let count = unsafe pread(
+                        descriptor, buffer.baseAddress!.advanced(by: initialized),
+                        min(Int(length) - initialized, 256 << 10), off_t(offset) + initialized)
+                    if count > 0 {
+                        initialized += count
+                    } else if count == 0 || errno != EINTR {
+                        return
+                    }
+                }
+            }
+        }
+        guard profile.count == Int(length) else { return .failed }
+        return Trace.zone("ICC validation") {
+            guard let space = validate(profile, prepareSpace: prepareSpace) else {
+                return .unsupported
+            }
+            return .ready(space)
+        }
     }
 
     func create(
         _ request: WaylandRequest<WpImageDescriptionCreatorIccV1Server>,
         image_description: WlNewId<WpImageDescriptionV1Server>
     ) {
-        guard let file else {
+        guard let outcome = result else {
             request.postError(.incompleteSet, message: "no ICC file is set")
             return
         }
-        var profile = [UInt8](repeating: 0, count: Int(file.length))
-        var read = 0
-        while read < profile.count {
-            let result = profile.withUnsafeMutableBytes { buffer in
-                unsafe pread(
-                    file.descriptor, buffer.baseAddress!.advanced(by: read), buffer.count - read,
-                    off_t(file.offset) + off_t(read))
-            }
-            if result > 0 {
-                read += result
-            } else if result < 0, errno == EINTR {
-                continue
-            } else {
-                break
-            }
-        }
-        if read < profile.count {
-            WpImageDescription.create(
-                image_description, failure: (.operatingSystem, "reading the ICC file failed"))
-        } else if let space = validate(profile) {
-            WpImageDescription.create(
-                image_description, record: ImageDescriptionRecord(space: space, information: nil))
-        } else {
+        switch outcome {
+        case .ready(let space):
             WpImageDescription.create(
                 image_description,
-                failure: (
-                    .unsupported,
-                    "not a version 2 or 4 RGB display or color space profile the compositor converts from"
-                ))
+                record: ImageDescriptionRecord(space: space, information: nil))
+        case .unsupported:
+            WpImageDescription.create(
+                image_description,
+                failure: (.unsupported, "unsupported RGB display or color space profile"))
+        default:
+            WpImageDescription.create(
+                image_description,
+                failure: (.operatingSystem, "reading the ICC file failed"))
         }
     }
 }
@@ -605,10 +631,10 @@ final class WpImageDescriptionCreatorParams {
     private var maxCLL: UInt32?
     private var maxFALL: UInt32?
 
-    private let canConvert: WpColorManager.ConversionCheck
+    private let prepareSpace: WpColorManager.PrepareSpace
 
-    init(version: Int32, canConvert: @escaping WpColorManager.ConversionCheck) {
-        self.canConvert = canConvert
+    init(version: Int32, prepareSpace: @escaping WpColorManager.PrepareSpace) {
+        self.prepareSpace = prepareSpace
         self.version = version
     }
 
@@ -768,7 +794,7 @@ extension WpImageDescriptionCreatorParams: WpImageDescriptionCreatorParamsV1Requ
             targetLuminance: masteringLuminance ?? (luminances.minimum, luminances.maximum),
             maxCLL: maxCLL, maxFALL: maxFALL)
         let space = description.space
-        if !canConvert(space) {
+        if prepareSpace(space) == nil {
             WpImageDescription.create(
                 image_description,
                 failure: (.unsupported, "the primaries or transfer function do not convert"))

@@ -544,6 +544,30 @@ ColorSpace makeColorSpace(
     });
 }
 
+bool ColorSpace::copyCalibration(std::span<float> values [[clang::noescape]]) const noexcept {
+    return interopOr(false, [&] {
+        skcms_Matrix3x3 matrix;
+        if (values.size() != 16 || !isValid() || !impl_->space->toXYZD50(&matrix)) return false;
+        skcms_TransferFunction fn;
+        impl_->space->transferFn(&fn);
+        const float coefficients[] = {fn.g, fn.a, fn.b, fn.c, fn.d, fn.e, fn.f};
+        for (int i = 0; i < 7; ++i) values[i] = coefficients[i];
+        for (int i = 0; i < 9; ++i) values[i + 7] = matrix.vals[i / 3][i % 3];
+        return true;
+    });
+}
+
+ColorSpace makeCalibratedRGB(std::span<const float> values [[clang::noescape]]) noexcept {
+    return interopOr(ColorSpace(), [&] {
+        if (values.size() != 16) return ColorSpace();
+        const skcms_TransferFunction fn = {
+            values[0], values[1], values[2], values[3], values[4], values[5], values[6]};
+        skcms_Matrix3x3 matrix;
+        for (int i = 0; i < 9; ++i) matrix.vals[i / 3][i % 3] = values[i + 7];
+        return wrapColorSpace(SkColorSpace::MakeRGB(fn, matrix));
+    });
+}
+
 ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noescape]]) noexcept {
     return interopOr(ColorSpace(), [&] {
         skcms_ICCProfile parsed;

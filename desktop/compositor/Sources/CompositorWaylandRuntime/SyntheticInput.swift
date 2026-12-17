@@ -1,3 +1,4 @@
+internal import CompositorInput
 import CompositorServerTypes
 import WaylandProtocolTypes
 import WaylandServer
@@ -60,14 +61,29 @@ import WaylandServerDispatch
         // XKB_V1 is the only format defined by the protocol. Installing it into
         // the compositor's one seat state also republishes it to every keyboard
         // client, preserving one interpretation of subsequent key codes.
-        hasKeymap =
-            format == 1
-            && manager.input?.installVirtualKeymap(
-                descriptor: fd.rawValue,
-                size: size) == true
-        if !hasKeymap {
+        hasKeymap = false
+        guard format == 1, size > 0, size <= PreparedKeymap.maximumSize, let input = manager.input
+        else {
             request.postError(.noKeymap, message: "a non-empty XKB_V1 keymap is required")
+            return
         }
+        guard
+            request.readFile(
+                fd, reserving: Int(size) + PreparedKeymap.maximumSize,
+                work: { PreparedKeymap.read(descriptor: $0, size: size) },
+                finish: { [weak self, weak input] handle, map, storage in
+                    guard let self, !self.retired, let input, self.manager.input === input else {
+                        return
+                    }
+                    guard let map, input.installVirtualKeymap(map, storage: storage) else {
+                        handle.postError(
+                            code: ZwpVirtualKeyboardV1Error.noKeymap.rawValue,
+                            message: "invalid XKB_V1 keymap")
+                        return
+                    }
+                    self.hasKeymap = true
+                })
+        else { request.postNoMemory(); return }
     }
 
     func key(

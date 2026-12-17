@@ -57,10 +57,11 @@ struct WaylandCounter: Sendable {
 
     func watch(
         _ fd: Int32, token: UInt64, modifying: Bool = false, write: Bool = false,
-        hangupOnly: Bool = false
+        hangupOnly: Bool = false, paused: Bool = false
     ) -> Bool {
         var event = unsafe epoll_event()
-        unsafe event.events = hangupOnly ? 0 : EPOLLIN.rawValue | (write ? EPOLLOUT.rawValue : 0)
+        let input = paused ? EPOLLRDHUP.rawValue : EPOLLIN.rawValue
+        unsafe event.events = hangupOnly ? 0 : input | (write ? EPOLLOUT.rawValue : 0)
         unsafe event.data.u64 = token
         let operation = modifying ? EPOLL_CTL_MOD : EPOLL_CTL_ADD
         return unsafe epoll_ctl(descriptor, operation, fd, &event) == 0
@@ -92,7 +93,9 @@ struct WaylandCounter: Sendable {
                 try counter.drain(wake.rawValue)
                 continue
             }
-            let failed = unsafe event.events & (EPOLLERR.rawValue | EPOLLHUP.rawValue) != 0
+            let failed =
+                unsafe event.events
+                & (EPOLLERR.rawValue | EPOLLHUP.rawValue | EPOLLRDHUP.rawValue) != 0
             unsafe result.append(
                 Ready(
                     token: token,

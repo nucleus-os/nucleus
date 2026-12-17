@@ -6,6 +6,7 @@ package final class WaylandAccounts {
         case connections, input, output, terminalBytes, rights, listeners, registries,
             advertisements
         case callbacks, pools, snapshots, snapshotSlots, operations
+        case fileJobs, fileBytes
         case batches, configures, fragments, feedback, commits, transfers, payloadBytes
 
         var limits: (client: Int, display: Int) {
@@ -25,6 +26,10 @@ package final class WaylandAccounts {
             case .snapshots: (256 << 20, 1 << 30)
             case .snapshotSlots: (64, 512)
             case .operations: (8, 64)
+            // Two outstanding gamma writes or one ordered read per client.
+            // Allow two full profiles to coexist during replacement.
+            case .fileJobs: (2, 4)
+            case .fileBytes: (64 << 20, 256 << 20)
             case .batches: (256, 4096)
             case .configures: (1024, 16384)
             case .fragments: (16384, 262144)

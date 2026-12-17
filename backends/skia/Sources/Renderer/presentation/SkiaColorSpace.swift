@@ -1,7 +1,21 @@
-internal import NucleusGraphics
+package import NucleusGraphics
 import SkiaGraphiteBridge
 
 extension SurfaceColorSpace {
+    /// Resolve client ICC bytes once on the parsing worker. Only the small
+    /// numeric transform survives in a surface or render snapshot.
+    package func preparedForRendering() -> SurfaceColorSpace? {
+        guard let color = skiaColorSpace() else { return nil }
+        guard case .icc = self else { return self }
+        var values = [Float](repeating: 0, count: 16)
+        var destination = values.mutableSpan
+        guard color.copyCalibration(&destination), values.allSatisfy({ $0.isFinite }) else {
+            return nil
+        }
+        let result = SurfaceColorSpace.calibratedRGB(values)
+        return result.isConvertible ? result : nil
+    }
+
     /// Whether the renderer can convert from this space.
     package var isConvertible: Bool { skiaColorSpace() != nil }
 
@@ -17,6 +31,8 @@ extension SurfaceColorSpace {
             ].map(Float.init)
             let (kind, parameters) = transfer.skiaParameters
             space = nucleus.skia.makeColorSpace(kind, parameters.span, xy.span)
+        case .calibratedRGB(let values):
+            space = nucleus.skia.makeCalibratedRGB(values.span)
         case .icc(let bytes):
             space = nucleus.skia.makeColorSpaceFromICC(bytes.span)
         }

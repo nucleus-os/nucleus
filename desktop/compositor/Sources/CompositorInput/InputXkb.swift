@@ -2,10 +2,6 @@
 // plus the sealed keymap memfd shared with Wayland clients. Swift owns keyboard
 // compilation and state directly (Rule 7).
 //
-// The compositor runs single-threaded on the main actor; this type is only touched
-// from there. It holds raw xkb pointers and an owned fd, so it is a reference type
-// with explicit teardown rather than a value.
-
 import Glibc
 import CompositorInputC
 package import LinuxPrimitives
@@ -71,6 +67,82 @@ private func withOptionalCString<R>(
     return try value.withCString(body)
 }
 
+/// Worker construction has exclusive access. The only consumer claims the
+/// complete context once on the actor. No native pointer escapes this file.
+@safe package final class PreparedKeymap: @unchecked Sendable {
+    package static let maximumSize = 16 << 20
+    private let context: OpaquePointer
+    fileprivate let keymap: OpaquePointer
+    fileprivate let state: OpaquePointer
+    fileprivate let file: LinuxSealedFile
+    @MainActor fileprivate var claimed = false
+
+    fileprivate init?(context: OpaquePointer, keymap: OpaquePointer) {
+        guard let text = unsafe xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1)
+        else { return nil }
+        defer { unsafe free(text) }
+        let count = unsafe strlen(text) + 1
+        guard count <= Self.maximumSize else { return nil }
+        let bytes = unsafe Array(UnsafeRawBufferPointer(start: text, count: count))
+        guard let file = try? LinuxSealedFile(name: "nucleus-keymap", bytes: bytes),
+            let state = unsafe xkb_state_new(keymap)
+        else { return nil }
+        unsafe self.context = context
+        unsafe self.keymap = keymap
+        unsafe self.state = state
+        self.file = file
+    }
+
+    deinit {
+        unsafe xkb_state_unref(state)
+        unsafe xkb_keymap_unref(keymap)
+        unsafe xkb_context_unref(context)
+    }
+
+    package static func read(descriptor: Int32, size: UInt32) -> PreparedKeymap? {
+        var status = stat()
+        guard size > 0, size <= maximumSize,
+            unsafe fstat(descriptor, &status) == 0,
+            status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+            status.st_size >= Int(size)
+        else { return nil }
+        var bytes = [UInt8](repeating: 0, count: Int(size))
+        var offset = 0
+        while offset < bytes.count {
+            let count = bytes.withUnsafeMutableBytes { buffer in
+                unsafe pread(
+                    descriptor,
+                    buffer.baseAddress?.advanced(by: offset),
+                    buffer.count - offset,
+                    off_t(offset))
+            }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { return nil }
+            offset += count
+        }
+        guard bytes.last == 0, !bytes.dropLast().contains(0),
+            let context = unsafe xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES)
+        else { return nil }
+        // Never let keymap input redirect parsing to host files.
+        unsafe xkb_context_set_log_level(context, XKB_LOG_LEVEL_CRITICAL)
+        let compiled = bytes.withUnsafeBytes { buffer in
+            unsafe xkb_keymap_new_from_string(
+                context, buffer.baseAddress?.assumingMemoryBound(to: CChar.self),
+                XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS)
+        }
+        guard let compiled = unsafe compiled else {
+            unsafe xkb_context_unref(context)
+            return nil
+        }
+        guard let map = unsafe PreparedKeymap(context: context, keymap: compiled) else {
+            unsafe xkb_keymap_unref(compiled)
+            unsafe xkb_context_unref(context)
+            return nil
+        }
+        return map
+    }
+}
+
 @MainActor
 @safe package final class XkbKeyboard {
     /// XKB keycodes are evdev keycodes plus 8. Named rather than spelled `+ 8`
@@ -78,12 +150,9 @@ private func withOptionalCString<R>(
     /// character rather than an error.
     package static let evdevKeycodeOffset: UInt32 = 8
 
-    private let context: OpaquePointer
-    private var keymap: OpaquePointer
-    private var state: OpaquePointer
-
-    /// Sealed keymap shared with clients via wl_keyboard.keymap; owned here.
-    private var keymapFile: LinuxSealedFile?
+    private var map: PreparedKeymap
+    private var keymap: OpaquePointer { unsafe map.keymap }
+    private var state: OpaquePointer { unsafe map.state }
 
     /// Bitset of currently-pressed evdev keycodes < 128, for physical-modifier
     /// detection independent of the xkb logical state.
@@ -122,96 +191,26 @@ private func withOptionalCString<R>(
             unsafe xkb_context_unref(ctx)
             return nil
         }
-        guard let st = unsafe xkb_state_new(km) else {
+        guard let map = unsafe PreparedKeymap(context: ctx, keymap: km) else {
             unsafe xkb_keymap_unref(km)
             unsafe xkb_context_unref(ctx)
             return nil
         }
-        unsafe self.context = ctx
-        unsafe self.keymap = km
-        unsafe self.state = st
-        buildKeymapMemfd()
+        map.claimed = true
+        self.map = map
     }
 
-    isolated deinit {
-        unsafe xkb_state_unref(state)
-        unsafe xkb_keymap_unref(keymap)
-        unsafe xkb_context_unref(context)
-    }
-
-    /// Compile the keymap to its text form and publish it through a sealed memfd
-    /// (the wl_keyboard.keymap contract). Best-effort: a missing string leaves the
-    /// fd at -1 and clients simply do not receive a keymap.
-    private func buildKeymapMemfd() {
-        guard
-            let cstr = unsafe xkb_keymap_get_as_string(
-                keymap, XKB_KEYMAP_FORMAT_TEXT_V1)
-        else { return }
-        defer { unsafe free(cstr) }
-        let byteCount = unsafe strlen(cstr) + 1
-        let bytes = unsafe Array(
-            UnsafeRawBufferPointer(start: cstr, count: byteCount))
-        keymapFile = try? LinuxSealedFile(
-            name: "nucleus-keymap",
-            bytes: bytes)
-    }
-
-    package var keymapSize: UInt32 {
-        guard let size = keymapFile?.size,
-            let result = UInt32(exactly: size)
-        else { return 0 }
-        return result
-    }
+    package var keymapSize: UInt32 { UInt32(map.file.size) }
 
     package func duplicateKeymapDescriptor() -> LinuxOwnedFileDescriptor? {
-        keymapFile?.duplicateDescriptor()
+        map.file.duplicateDescriptor()
     }
 
-    /// Adopt the XKB_V1 map supplied by a trusted virtual keyboard. A Wayland
-    /// client receives this exact map from the seat after installation, so key
-    /// codes and modifier masks cannot diverge across the injection boundary.
-    package func installKeymap(descriptor: Int32, size: UInt32) -> Bool {
-        let maximumKeymapSize = 16 * 1024 * 1024
-        guard descriptor >= 0, size > 0, size <= maximumKeymapSize else { return false }
-        var bytes = [UInt8](repeating: 0, count: Int(size))
-        var offset = 0
-        while offset < bytes.count {
-            let count = bytes.withUnsafeMutableBytes { buffer in
-                unsafe pread(
-                    descriptor,
-                    buffer.baseAddress?.advanced(by: offset),
-                    buffer.count - offset,
-                    off_t(offset))
-            }
-            if count < 0 && errno == EINTR { continue }
-            guard count > 0 else { return false }
-            offset += count
-        }
-        guard bytes.last == 0 else { return false }
-        let newKeymap = bytes.withUnsafeBytes { buffer in
-            unsafe xkb_keymap_new_from_string(
-                context,
-                buffer.baseAddress?.assumingMemoryBound(to: CChar.self),
-                XKB_KEYMAP_FORMAT_TEXT_V1,
-                XKB_KEYMAP_COMPILE_NO_FLAGS)
-        }
-        guard let newKeymap = unsafe newKeymap,
-            let newState = unsafe xkb_state_new(newKeymap)
-        else {
-            if let newKeymap = unsafe newKeymap {
-                unsafe xkb_keymap_unref(newKeymap)
-            }
-            return false
-        }
-        let oldState = unsafe state
-        let oldKeymap = unsafe keymap
-        unsafe state = newState
-        unsafe keymap = newKeymap
+    package func installKeymap(_ replacement: PreparedKeymap) -> Bool {
+        guard !replacement.claimed else { return false }
+        replacement.claimed = true
+        map = replacement
         pressedKeysLow = 0
-        keymapFile = nil
-        buildKeymapMemfd()
-        unsafe xkb_state_unref(oldState)
-        unsafe xkb_keymap_unref(oldKeymap)
         return true
     }
 

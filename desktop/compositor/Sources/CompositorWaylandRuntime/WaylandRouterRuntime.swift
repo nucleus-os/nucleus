@@ -112,7 +112,7 @@ package final class WaylandRouterRuntime {
         let fractionalScale = WpFractionalScaleManager()
         let alphaModifier = WpAlphaModifierManager()
         let colorManager = WpColorManager { [weak server] in
-            server?.renderService?.canConvert($0) == true
+            server?.renderService?.prepareColorSpace ?? { _ in nil }
         }
         let colorRepresentation = WpColorRepresentationManager()
         let idle = IdleManager()

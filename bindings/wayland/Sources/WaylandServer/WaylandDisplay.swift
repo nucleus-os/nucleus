@@ -51,7 +51,9 @@ import Glibc
     }
 
     package var eventLoopFd: Int32 { scheduler.descriptor }
-    package var hasPendingStorage: Bool { accounts.used[.operations] > 0 }
+    package var hasPendingStorage: Bool {
+        accounts.used[.operations] > 0 || accounts.used[.fileJobs] > 0
+    }
     package var hasRunnableWork: Bool { scheduler.hasRunnableWork }
     package func nextSerial() -> UInt32 { serial() }
 

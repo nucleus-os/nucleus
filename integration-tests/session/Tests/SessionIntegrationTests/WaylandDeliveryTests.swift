@@ -348,7 +348,7 @@ private final class DeliveryPressure {
         try #require(writer.send(burst))
     }
 
-    private func throughDelete(_ id: UInt32, on client: WaylandSocketPeer) throws -> [WireMessage] {
+    static func throughDelete(_ id: UInt32, on client: WaylandSocketPeer) throws -> [WireMessage] {
         var events: [WireMessage] = []
         for _ in 0..<128 {
             try client.waitReadable(milliseconds: 1000)
@@ -367,10 +367,10 @@ private final class DeliveryPressure {
     }
 
     func finish() throws {
-        let replies = try throughDelete(1025, on: writer)
+        let replies = try Self.throughDelete(1025, on: writer)
         try #require(replies.count == 2048)
         let client = try #require(delayed)
-        let registry = try throughDelete(3, on: client)
+        let registry = try Self.throughDelete(3, on: client)
         let shm = try #require(
             registry.filter { $0.objectId == 2 }.compactMap { $0.registryGlobal() }.first {
                 $0.interface == "wl_shm"
@@ -389,7 +389,7 @@ private final class DeliveryPressure {
         end.message(object: 4, opcode: 1) { _ in }
         end.message(object: 1, opcode: 0) { $0.newId(5) }
         try #require(client.send(end))
-        let results = try throughDelete(5, on: client)
+        let results = try Self.throughDelete(5, on: client)
         try #require(results.contains { $0.objectId == 1 && $0.opcode == 1 && $0.u32(0) == 4 })
         delayed = nil
     }
@@ -428,6 +428,71 @@ extension SessionTests {
         @Test(arguments: [false, true])
         func inputPresentationAndCapture(loaded: Bool) async throws {
             try await Self.measure(loaded: loaded, width: 640, height: 360, fullOutput: false)
+        }
+
+        /// A sparse, maximum-size file forces the full read before the invalid
+        /// header is rejected. Reuse IDs only after the peer's sync completes.
+        @Test func aProfileReaderCannotHoldForegroundDelivery() async throws {
+            try await TestSession.run { session in
+                let client = try DeliveryClient(
+                    session, width: 640, height: 360, verifyPixels: true)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
+                var registry = WireBuilder()
+                registry.message(object: 1, opcode: 1) { $0.newId(2) }
+                registry.message(object: 1, opcode: 0) { $0.newId(3) }
+                try #require(peer.send(registry))
+                let globals = try DeliveryPressure.throughDelete(3, on: peer)
+                let manager = try #require(
+                    globals.filter { $0.objectId == 2 }.compactMap { $0.registryGlobal() }.first {
+                        $0.interface == "wp_color_manager_v1"
+                    })
+                var bind = WireBuilder()
+                bind.message(object: 2, opcode: 0) {
+                    $0.uint(manager.name)
+                    $0.string(manager.interface)
+                    $0.uint(1)
+                    $0.newId(3)
+                }
+                try #require(peer.send(bind))
+                let fd = unsafe nucleus_ipc_memfd("profile")
+                try #require(fd >= 0)
+                let file = OwnedTestFD(fd)
+                let size: UInt32 = 32 << 20
+                try #require(ftruncate(fd, off_t(size)) == 0)
+                var batch = WireBuilder()
+                batch.message(object: 3, opcode: 4) { $0.newId(4) }
+                batch.message(object: 4, opcode: 1) {
+                    $0.uint(0)
+                    $0.uint(size)
+                }
+                batch.message(object: 4, opcode: 0) { $0.newId(5) }
+                batch.message(object: 5, opcode: 0) { _ in }
+                batch.message(object: 1, opcode: 0) { $0.newId(6) }
+                let output = try #require(window.output)
+                for pair in 0..<10 {
+                    for loaded in [pair.isMultiple(of: 2), !pair.isMultiple(of: 2)] {
+                        let before = try #require(
+                            try session.frames().first { $0.output == output })
+                        var inputs = [UInt64]()
+                        for _ in 0..<25 {
+                            if loaded { try peer.send(batch, fds: file) }
+                            inputs.append(try client.input(session))
+                            _ = try client.present()
+                            _ = try client.capture(window.frame, fullOutput: false)
+                            if loaded {
+                                let events = try DeliveryPressure.throughDelete(6, on: peer)
+                                try #require(events.contains { $0.objectId == 5 && $0.opcode == 0 })
+                            }
+                        }
+                        let after = try #require(try session.frames().first { $0.output == output })
+                        let missed = after.missedDeadlines - before.missedDeadlines
+                        print("Profile pair=\(pair) loaded=\(loaded) missed=\(missed) ns=\(inputs)")
+                    }
+                }
+            }
         }
 
         @Test(arguments: [800, 3840])

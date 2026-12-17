@@ -107,7 +107,9 @@ final class RenderServiceSpy: CompositorRenderService {
     /// Each surface's color space, as the router last set it.
     var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
 
-    func canConvert(_ space: SurfaceColorSpace) -> Bool { space.isConvertible }
+    var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? {
+        { $0.preparedForRendering() }
+    }
 
     func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
         surfaceColorSpaces[id] = .some(space)

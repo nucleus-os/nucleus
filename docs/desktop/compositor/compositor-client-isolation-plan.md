@@ -1,6 +1,6 @@
 # Compositor client isolation
 
-Status: active. Phase 1 is next. Extend the [desktop baseline](../desktop-handoff-qualification.md)
+Status: active. Phase 1 measurement and Phase 2 file isolation are in progress. Extend the [desktop baseline](../desktop-handoff-qualification.md)
 from the first two [desktop concurrency](../desktop-concurrency-plan.md)
 phases. Desktop concurrency Phase 3 follows this plan.
 
@@ -45,7 +45,20 @@ Derive per-client and display limits for bytes, descriptors, outstanding
 work and queued results before changing execution. Preserve the measurements
 with the tests and explain any path excluded from the migration.
 
+The [maximum profile replay](../../graphics/render-benchmarking.md#wayland-session-delivery)
+identified a foreground delay inside a single service turn. The
+[handoff review](../desktop-handoff-qualification.md#callback-ownership-and-failure-checks)
+records the file, X reply and worker boundaries. Preserve the actor
+baseline for comparison. Controlled X stalls and combined pressure remain
+open.
+
 ## Phase 2 — Bound file work from admission through delivery
+
+[Client file jobs](../wayland/swift-wayland-architecture.md#limits-and-scheduling)
+now cover profiles, virtual maps and ramps. The scheduler tests withhold
+a pipe read, saturate admission, advance a second client, disconnect the
+sender and check final credit. Recheck aggregate saturation, native parser
+scratch and revocation while an operation is running before closing this gate.
 
 Move the reads and validation in [ColorManagement.swift](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ColorManagement.swift)
 and [InputXkb.swift](../../../desktop/compositor/Sources/CompositorInput/InputXkb.swift)

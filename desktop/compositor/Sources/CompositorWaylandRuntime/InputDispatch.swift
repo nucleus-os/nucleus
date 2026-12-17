@@ -1,4 +1,5 @@
 internal import CompositorInput
+internal import WaylandServer
 // InputDispatch — the compositor's central input-routing orchestration,
 // incorporating the EventShortcutTap session tap. It is the spine that turns a
 // normalized WireEventRecord into focus
@@ -142,9 +143,12 @@ final class InputDispatch {
         return true
     }
 
+    private var mapStorage: WaylandCharge?
+
     /// Install a virtual keyboard's keymap and publish it.
-    func installVirtualKeymap(descriptor: Int32, size: UInt32) -> Bool {
-        guard xkb.installKeymap(descriptor: descriptor, size: size) else { return false }
+    func installVirtualKeymap(_ map: PreparedKeymap, storage: WaylandCharge) -> Bool {
+        guard xkb.installKeymap(map) else { return false }
+        mapStorage = storage
         publishKeymap()
         return true
     }

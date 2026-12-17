@@ -12,6 +12,7 @@ extension WaylandResourceOwnershipTests {
         var received: [UInt32] = []
         var reply = false
         var stop = false
+        var file: ((WaylandInbound<WlDisplayServer>) -> Void)?
 
         func invoke(
             _ connection: WaylandServerConnection, _ key: WaylandObjectIdentity,
@@ -22,6 +23,11 @@ extension WaylandResourceOwnershipTests {
                 return
             }
             received.append(sequence)
+            if let file {
+                self.file = nil
+                file(WaylandInbound(connection, key, request))
+                return
+            }
             if let configures {
                 let issued = configures.issue(serial: sequence, make: { sequence }) { value in
                     connection.send(
@@ -108,6 +114,101 @@ extension WaylandResourceOwnershipTests {
         limits.turn = .seconds(1)
         limits.round = .seconds(2)
         return try #require(WaylandScheduler(limits: limits))
+    }
+
+    @Test func stalledFilePausesOnlyItsOwnerAndRetainsCreditThroughDelivery() async throws {
+        let scheduler = try scheduler()
+        let display = WaylandAccounts(limits: [.fileJobs: 1, .fileBytes: 8])
+        let slow = try Client(scheduler, display: display)
+        let fast = try Client(scheduler, display: display)
+        var pipeFDs: [Int32] = [-1, -1]
+        try #require(unsafe pipe(&pipeFDs) == 0)
+        defer { _ = close(pipeFDs[1]) }
+        var retained: WaylandCharge?
+        slow.handler.file = { frame in
+            let accepted = frame.request().readFile(
+                WaylandOwnedFileDescriptor(pipeFDs[0]), reserving: 8,
+                work: { fd in
+                    var byte: UInt8 = 0
+                    return unsafe read(fd, &byte, 1) == 1 ? byte : 0
+                },
+                finish: { _, byte, charge in
+                    #expect(byte == 42)
+                    #expect(display.used[.fileJobs] == 1)
+                    retained = charge
+                })
+            #expect(accepted)
+        }
+        try slow.send(messages(2))
+        try scheduler.dispatch()
+        #expect(slow.handler.received == [0])
+        #expect(display.used[.fileJobs] == 1)
+        #expect(display.used[.rights] == 1)
+        #expect(display.used[.fileBytes] == 8)
+        fast.handler.file = { frame in
+            let accepted = frame.request().readFile(
+                WaylandOwnedFileDescriptor(dup(pipeFDs[0])), reserving: 1,
+                work: { _ in true }, finish: { _, _, _ in Issue.record("over capacity") })
+            #expect(!accepted)
+        }
+        try slow.send(messages(1))
+        try fast.send(messages(2))
+        try scheduler.dispatch()
+        #expect(fast.handler.received == [0, 1])
+        #expect(slow.handler.received == [0])
+        #expect(!ready(scheduler.descriptor))
+        var byte: UInt8 = 42
+        try #require(unsafe write(pipeFDs[1], &byte, 1) == 1)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (slow.handler.received.count < 3 || display.used[.fileJobs] > 0)
+            && ContinuousClock.now < deadline
+        {
+            try scheduler.dispatch()
+            await Task.yield()
+        }
+        #expect(slow.handler.received == [0, 1, 0])
+        #expect(display.used[.fileJobs] == 0)
+        #expect(display.used[.rights] == 0)
+        #expect(retained != nil)
+        #expect(display.used[.fileBytes] == 8)
+        retained = nil
+        #expect(display.used[.fileBytes] == 0)
+    }
+
+    @Test func disconnectInvalidatesDeliveryWithoutRecyclingWorkerCredit() async throws {
+        let scheduler = try scheduler()
+        let display = WaylandAccounts()
+        let client = try Client(scheduler, display: display)
+        var pipeFDs: [Int32] = [-1, -1]
+        try #require(unsafe pipe(&pipeFDs) == 0)
+        defer { _ = close(pipeFDs[1]) }
+        client.handler.file = { frame in
+            let accepted = frame.request().readFile(
+                WaylandOwnedFileDescriptor(pipeFDs[0]), reserving: 4,
+                work: { fd in
+                    var byte: UInt8 = 0
+                    return unsafe read(fd, &byte, 1)
+                }, finish: { _, _, _ in Issue.record("disconnected delivery") })
+            #expect(accepted)
+        }
+        try client.send(messages(2))
+        try scheduler.dispatch()
+        try #require(shutdown(client.peer.rawValue, Int32(SHUT_RDWR)) == 0)
+        try scheduler.dispatch()
+        #expect(client.connection.end == .peer)
+        #expect(display.used[.fileJobs] == 1)
+        #expect(display.used[.fileBytes] == 4)
+        var byte: UInt8 = 1
+        try #require(unsafe write(pipeFDs[1], &byte, 1) == 1)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while display.used[.fileJobs] > 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            await Task.yield()
+        }
+        #expect(client.handler.received == [0])
+        #expect(display.used[.fileJobs] == 0)
+        #expect(display.used[.fileBytes] == 0)
+        #expect(display.used[.rights] == 0)
     }
 
     @Test func publishingDuringServiceArmsOneLaterTurnAndRemovalRevokesTheToken() throws {

@@ -988,7 +988,46 @@ and other benchmarks idle.
 collider test 'session-kms.*' --filter WaylandDeliveryTests --repeat 3
 ```
 
-Each session runs three warmup cycles, then ten pairs of 25 cycles per side.
+For client file isolation run `collider test session-kms.linux-x86_64 --trace --filter aProfileReaderCannotHoldForegroundDelivery`.
+A second connection sends a sparse 32 MiB ICC file before each loaded
+key strike. Read the full extent, reject the invalid header and check
+the image-description failure before reuse. Verify every foreground
+presentation and capture. Alternate which side starts each of ten pairs.
+Pool 250 key-press intervals per side and use nearest-rank percentiles.
+
+| Linux vkms run | Idle median / p99 (ms) | Loaded median / p99 (ms) | Missed idle / loaded | Longest Wayland turn (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Actor read, `20261217T045202.237Z` | 0.128 / 0.241 | 11.869 / 14.282 | 0 / 1 | 14.330 |
+| Worker, `20261217T045916.120Z` | 0.151 / 0.332 | 0.207 / 0.396 | 0 / 0 | 2.044 |
+
+Both exploratory runs overlapped independent build activity. Neither
+trace reported data loss. Peak ready delay rose from 2.13 to 10.05 ms.
+The worker trace peaked at one job and 33,554,432 reserved bytes.
+These measure input delivery during a read, not end-to-end frame time,
+parser CPU cost or proof of fairness under combined load. Repeat idle
+before applying the desktop allowances.
+
+Three repeats without a competing build (`20261217T051000.598Z`) gave
+idle/loaded p99 0.277/0.418 ms and zero/two missed deadlines. The longest
+worker slice occupied a CPU for 150 ms. Filling the array directly with
+256 KiB reads removed the zero-fill pass. Three more repeats
+(`20261217T051152.910Z`, task `bcca6ea524ff`) gave idle/loaded median
+0.126/0.171 ms, p99 0.228/0.324 ms and zero/one misses. Peak service was
+1.194 ms and peak ready delay 3.438 ms. Over 750 jobs, median read,
+invalid-header validation and total worker duration were 7.815 ms, 0.988 µs
+and 8.855 ms. The longest worker still took 96.152 ms. Both traces
+reported zero data loss. The deadline gate remains open. Query with
+
+```sql
+SELECT t.name, count(*), max(c.value)
+FROM counter c JOIN counter_track t ON t.id = c.track_id
+WHERE t.name GLOB 'Wayland display peak *'
+   OR t.name IN ('Wayland service (ns)', 'Wayland ready delay (ns)')
+GROUP BY t.name;
+SELECT name, value FROM stats WHERE severity = 'data_loss' AND value > 0;
+```
+
+The original delivery session runs three warmup cycles, then ten pairs of 25 cycles per side.
 The original workload measures an evdev key strike to receipt of the corresponding
 `wl_keyboard.key` press, a populated 640 × 360 XRGB8888 memfd commit to the
 monotonic timestamp in its presentation feedback, and a 64 × 64 output-region

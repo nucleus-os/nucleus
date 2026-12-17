@@ -8,9 +8,7 @@
 // the previous one (which receives `failed`); destroying the active control
 // restores the output's default gamma.
 
-import Dispatch
 import Glibc
-internal import NucleusSynchronization
 import WaylandServer
 import WaylandServerDispatch
 
@@ -20,43 +18,8 @@ private struct GammaRamp: Sendable {
     var blue: [UInt16]
 }
 
-/// Bounded blocking-I/O isolation for client-owned gamma-ramp files. A hostile
-/// filesystem can strand one worker, but cannot strand the compositor actor or
-/// create an unbounded number of blocked workers.
 private enum GammaRampReader {
-    private static let maximumReads = 4
-    private static let readsInFlight = Lock(0)
-    private static let queue = DispatchQueue(
-        label: "org.nucleus.gamma-ramp-reader",
-        qos: .userInitiated,
-        attributes: .concurrent)
-
-    static func submit(
-        fileDescriptor: Int32,
-        size: Int,
-        completion: @escaping @MainActor @Sendable (GammaRamp?) -> Void
-    ) -> Bool {
-        let admitted = readsInFlight.withLock { count in
-            guard count < maximumReads else { return false }
-            count += 1
-            return true
-        }
-        guard admitted else {
-            _ = close(fileDescriptor)
-            return false
-        }
-        queue.async {
-            let ramp = read(fileDescriptor: fileDescriptor, size: size)
-            _ = close(fileDescriptor)
-            readsInFlight.withLock { $0 -= 1 }
-            Task { @MainActor in
-                completion(ramp)
-            }
-        }
-        return true
-    }
-
-    private static func read(
+    static func read(
         fileDescriptor: Int32,
         size: Int
     ) -> GammaRamp? {
@@ -203,10 +166,8 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
     private weak var output: WlOutput?
     private let size: UInt32
     fileprivate let resource: WaylandResourceHandle<ZwlrGammaControlV1Server>
-    private var currentRamp:
-        (
-            red: [UInt16], green: [UInt16], blue: [UInt16]
-        )?
+    private var currentRamp: GammaRamp?
+    private var storage: WaylandCharge?
     private var readInFlight = false
     private var failed = false
 
@@ -225,6 +186,8 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
     fileprivate func preempt() {
         guard !failed else { return }
         failed = true
+        currentRamp = nil
+        storage = nil
         resource.sendFailed()
     }
 
@@ -242,11 +205,13 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
     private func fail() {
         guard !failed else { return }
         failed = true
+        currentRamp = nil
+        storage = nil
         manager?.controlFailed(self, output: output)
         resource.sendFailed()
     }
 
-    private func finishedReading(_ ramp: GammaRamp?) {
+    private func finishedReading(_ ramp: GammaRamp?, storage: WaylandCharge) {
         readInFlight = false
         guard !failed else { return }
         guard let ramp,
@@ -255,7 +220,8 @@ extension ZwlrGammaControlManager: ZwlrGammaControlManagerV1Requests {
             fail()
             return
         }
-        currentRamp = (ramp.red, ramp.green, ramp.blue)
+        currentRamp = ramp
+        self.storage = storage
         manager?.apply(
             output: output,
             red: ramp.red,
@@ -270,19 +236,18 @@ extension ZwlrGammaControl: ZwlrGammaControlV1Requests {
         _ request: WaylandRequest<ZwlrGammaControlV1Server>,
         fd: consuming WaylandOwnedFileDescriptor
     ) {
-        let rawFD = fd.take()
         guard !failed, !readInFlight else {
-            _ = close(rawFD)
             fail()
             return
         }
         readInFlight = true
-        guard
-            GammaRampReader.submit(
-                fileDescriptor: rawFD,
-                size: Int(size),
-                completion: { [weak self] ramp in
-                    self?.finishedReading(ramp)
+        let count = Int(size)
+        guard count > 0,
+            request.readFile(
+                fd, reserving: count * 12, ordered: false,
+                work: { GammaRampReader.read(fileDescriptor: $0, size: count) },
+                finish: { [weak self] _, ramp, storage in
+                    self?.finishedReading(ramp, storage: storage)
                 })
         else {
             readInFlight = false

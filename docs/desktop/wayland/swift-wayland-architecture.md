@@ -286,6 +286,29 @@ display's count when it is accepted.
 | Declared pool bytes | 16 GiB | 64 GiB |
 | Snapshot bytes, including pending transfers | 256 MiB | 1 GiB |
 | SHM operations from admission through completion delivery | 8 | 64 |
+| Client file jobs through result disposal | 2 | 4 |
+| Client file payload reservations | 64 MiB | 256 MiB |
+
+[Client files](../../../bindings/wayland/Sources/WaylandServer/WaylandFileJob.swift)
+use a concurrent blocking queue separate from the SHM threads. Four jobs
+preserve the former gamma concurrency. Two per connection leave two
+available to other clients. Each owns one received right, a timerfd and
+one result slot. The payload allowance permits a 32 MiB replacement while
+the previous map remains installed. A profile reserves its declared
+length up to 32 MiB. A keymap reserves its input plus the 16 MiB maximum
+for sealed output. A gamma operation reserves twelve bytes per sample
+position for raw and split channels. These are payload bounds. Native
+parser scratch and compiled XKB state require separate measurement.
+
+Only the submitting connection pauses request dispatch for a profile or
+map. Keep hangup and output interest while paused. Publish the result
+before arming the timer for immediate service. Each job consumes a separate
+scheduler turn. Five seconds without delivery invalidates the operation
+and ends a still-live sender. A blocked worker retains credit through
+close even after timeout or display teardown. Resolve the original object
+identity before applying a result. Gamma stays unordered so preemption can
+run, with one read per controller and a fresh output ownership check.
+Keep adopted ramp and keymap credit until replacement or destruction.
 
 The 24 KiB reply burst needs the 32 KiB queue. The snapshot budget holds
 two concurrent 7680 × 4320 images. A pool's declared size is the client's

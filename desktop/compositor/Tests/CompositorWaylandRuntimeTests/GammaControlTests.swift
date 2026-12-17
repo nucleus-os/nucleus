@@ -97,12 +97,10 @@ struct GammaControlTests {
         request.message(object: controlID, opcode: 0) { _ in }
         try client.send(request, fds: ownedDescriptor)
 
-        client.pump()
+        // The first reactor turn can only submit. A later turn owns delivery.
+        client.pump(1)
         #expect(delegate.applied == nil)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while delegate.applied == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        client.pump()
         let applied = try #require(delegate.applied)
         #expect(applied.0 == channel)
         #expect(applied.1 == channel)

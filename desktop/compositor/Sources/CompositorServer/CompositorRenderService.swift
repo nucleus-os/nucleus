@@ -331,7 +331,7 @@ package protocol CompositorRenderService: AnyObject {
         _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
     ) -> UInt32
     func releaseClientSurface(_ id: UInt32)
-    func canConvert(_ space: SurfaceColorSpace) -> Bool
+    var prepareColorSpace: @Sendable (SurfaceColorSpace) -> SurfaceColorSpace? { get }
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil
     /// reads them as sRGB. Returns false, reading them as sRGB, when the
     /// renderer cannot convert from `space`.

@@ -53,14 +53,17 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   substitute storage, invalid geometry and the normal writable mapping.
 - [ColorManagement](../../desktop/compositor/Sources/CompositorWaylandRuntime/ColorManagement.swift)
   checks a readable seekable profile range up to 32 MiB. [InputXkb](../../desktop/compositor/Sources/CompositorInput/InputXkb.swift)
-  accepts at most 16 MiB for a virtual keymap. Both require complete reads
-  into private bytes before native parsing. Recheck stalled and changing
-  files in client isolation. [GammaRampReader](../../desktop/compositor/Sources/CompositorWaylandRuntime/Gamma.swift)
-  accepts four concurrent reads, checks the regular file against three
-  channels of 16-bit samples and closes the descriptor before delivery.
-  This limit ends before actor delivery. Include undelivered results in
-  client isolation. Run ColorManagementTests, WaylandInputProtocolTests
-  and GammaControlTests on changes.
+  accepts at most 16 MiB for a virtual keymap. Workers read private
+  bytes, prepare the RGB matrix and transfer curve or compile a private
+  XKB context, state and sealed map. A map transfers once to the actor.
+  [GammaRampReader](../../desktop/compositor/Sources/CompositorWaylandRuntime/Gamma.swift)
+  checks a regular file against three channels of 16-bit samples.
+  All three use the [file reservations](wayland/swift-wayland-architecture.md#limits-and-scheduling)
+  through delivery. Run ColorManagementTests, VirtualKeymapTests,
+  GammaControlTests and the stalled and disconnected file cases in
+  WaylandResourceOwnershipTests. Replay the
+  [profile workload](../graphics/render-benchmarking.md#wayland-session-delivery)
+  after changing scheduling or storage.
 - [PipelineWarmup](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
   transfers one worker retain on successful creation. It records through
   a private recorder, joins before disposal and shares the native context.

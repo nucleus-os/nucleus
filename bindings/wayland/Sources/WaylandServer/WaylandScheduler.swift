@@ -56,6 +56,7 @@ final class WaylandScheduler {
         var readable = false
         var writable = false
         var watchingWrite = false
+        var paused = false
 
         @MainActor init(_ source: any Source) {
             self.source = source
@@ -254,15 +255,18 @@ final class WaylandScheduler {
             accepts = turn.accepts
             if entries[token] === entry {
                 let write = entry.source.wantsWrite
+                let paused = wait == .storage
                 if wait == .closed {
                     remove(token)
-                } else if write != entry.watchingWrite
+                } else if (write != entry.watchingWrite || paused != entry.paused)
                     && !poller.watch(
-                        entry.descriptor, token: token, modifying: true, write: write)
+                        entry.descriptor, token: token, modifying: true, write: write,
+                        paused: paused)
                 {
                     remove(token)
                 } else {
                     entry.watchingWrite = write
+                    entry.paused = paused
                     if wait == .runnable { enqueue(token, entry) }
                 }
             }

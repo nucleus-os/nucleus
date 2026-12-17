@@ -8,6 +8,9 @@ package enum SurfaceColorSpace: Sendable, Hashable {
     case parametric(primaries: DisplayPrimaries, transfer: SurfaceTransfer)
     /// A three-channel RGB ICC profile, its bytes as the client gave them.
     case icc([UInt8])
+    /// A prepared RGB profile. Seven transfer coefficients in g,a,b,c,d,e,f
+    /// order followed by nine row-major RGB to D50 XYZ matrix entries.
+    case calibratedRGB([Float])
 
     /// The working space: what an untagged surface is.
     package static let sRGB = SurfaceColorSpace.parametric(

@@ -252,6 +252,8 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
 public:
     struct Impl;
     NUCLEUS_SKIA_OWNED_VALUE(ColorSpace)
+    /// Seven transfer coefficients followed by the row-major XYZ D50 matrix.
+    bool copyCalibration(std::span<float> values [[clang::noescape]]) const noexcept;
     ColorSpace() noexcept;
     explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -281,6 +283,8 @@ enum class TransferKind : uint8_t {
 ColorSpace makeColorSpace(
     TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
     std::span<const float> primaries [[clang::noescape]]) noexcept;
+
+ColorSpace makeCalibratedRGB(std::span<const float> values [[clang::noescape]]) noexcept;
 
 /// The color space of an ICC profile Skia can convert from: version 2 or 4,
 /// three-channel RGB, of the Display or ColorSpace class. Invalid for any
