@@ -190,10 +190,10 @@ and qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
-After the native delivery baseline below, follow Phases 3–5 of the
-[platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
-to qualify and publish each platform independently, then promote one
-SwiftPM version from the same source revision.
+The [developer workflow sequence](#developer-workflows) places Phases 3–5
+of the [platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
+after scheduling and recovery. Qualify and publish each platform independently,
+then promote one SwiftPM version from the same source revision.
 
 1. The [framework ABI policy](frameworks/native-framework-architecture.md#abi-and-performance-policy)
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).
@@ -400,24 +400,32 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-Start with Phases 1 and 2 of the
-[platform availability and SDK publication plan](collider/platform-availability-and-sdk-publication-plan.md)
-for hosted scheduling and recovery. This work is independent of hardware
-qualification and the deferred selection of checks by changed input.
+1. Qualify the shared account cache under contention in Phase 1 of
+   [hermetic Linux builds](collider/hermetic-linux-builds-plan.md). Run the
+   permanent process test on both roles and the two-worktree trial on Linux.
+2. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md).
+   Restore coverage after a suspension, verify fresh release fetches on
+   both roles, record retention roots and measure product-store growth.
+   Publish individual SDKs before promoting a unified version.
+3. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
+   compare actual executions across attempts in reports and sweeps.
+4. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
+   at Phase 2. Qualify pinned inputs before replacing the hosted and local
+   build environment. Repeat the storage measurements after the change.
 
-1. Close the [open Collider checks](collider/collider-build-qualification.md#open):
-   a fresh Linux host set up by `collider setup`, a shared account cache
-   under contention, and collection of the product store by reachability.
-2. Complete [hardware qualification records](collider/hosted-ci-plan.md) for
+Keep the [other open checks](collider/collider-build-qualification.md#open)
+and the following work independent of the build environment migration.
+
+1. Complete [hardware qualification records](collider/hosted-ci-plan.md) for
    the tested product digests.
-3. Complete [contributor CI](collider/contributor-ci-plan.md): every pull request runs
+2. Complete [contributor CI](collider/contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs. Keep full role checks and hygiene.
    [Selective execution](collider/contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
    remains deferred independently of the architecture sequence.
-4. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
+3. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-5. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
+4. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 
@@ -440,6 +448,12 @@ qualification and the deferred selection of checks by changed input.
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
 7. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
+
+## Deferred infrastructure plans
+
+- Resume [product-store collection](collider/product-store-collection-plan.md)
+  only if measured growth and reclaimable bytes justify it after the Linux
+  migration. Recording retention roots and measuring usage stay active.
 
 ## Deferred product plans
 

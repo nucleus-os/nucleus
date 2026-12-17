@@ -1,6 +1,8 @@
 # Hosted platform availability and independent SDK publication
 
-Status: active. Phase 1 is next.
+Status: active. Start Phase 1 after the
+[account cache trial](collider-build-qualification.md#shared-account-cache-contention)
+in the [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
 
@@ -68,8 +70,19 @@ and applicable checks in the protected store. A partial run can publish a
 product before reproduction runs. Have `cijobs.Reproduce` schedule missing
 proofs on fresh runners even when every build task hits the cache.
 
-**Gate.** Exercise this matrix on both events. Check the scheduled selection
-and an empty product matrix separately.
+Give each available role a clean, fetch-only job in the
+[reproduction sweep](../../.github/workflows/reproduce.yml). Use the
+[fresh release fetch procedure](collider-build-qualification.md#fresh-release-fetch)
+for `sdk.release`. Report suspended roles and unavailable candidates
+separately. A missing expected release or invalid proof fails retrieval.
+Keep the protected Linux bundle check on every eligible push.
+
+**Gate.** Exercise this matrix on protected pushes and pull requests.
+Check the scheduled selection and an empty product matrix separately.
+Record successful hosted retrieval of the same release on both roles
+with empty product caches. During a suspension, keep the absent role's
+evidence open and continue qualifying available targets. Require the
+paired result before unified promotion.
 
 | Policy or event | Required result |
 | --- | --- |
@@ -107,11 +120,19 @@ for identical inputs across deliverables. Keep revision-specific checks
 and run outcomes separate. A missing or cancelled required check blocks
 the deliverables that depend on it.
 
+Extend the sweep to fetch each eligible platform package on its own role
+even when the unified candidate is blocked. Start the
+[retention inventory and size measurements](collider-build-qualification.md#product-store-inventory)
+for every protected run and successful sweep. Include reused products,
+partial coverage and interrupted publication. Store the records outside
+product identity. A record of retained bytes grants no release authority.
+
 **Gate.** Run the [native consumer checks](collider-build-qualification.md#native-sdk-delivery)
 per target with the other role absent. Compare a shared API edit, a Linux-only
 implementation edit and a package README edit. Verify expected rebuilds and
 reuse. Reject a changed digest, missing proof, failed required check and
-pull-request evidence.
+pull-request evidence. Recover a complete inventory for an all-hit run
+and distinguish an interrupted run from a complete one.
 
 ## Phase 4 — Publish platform packages independently
 
@@ -130,6 +151,11 @@ choice for direct consumers and how to switch back to a version requirement.
 Preserve imports and package identity. Keep the default branch, semantic
 versions, versioned documentation and sample discovery on the unified path.
 Preserve the SDK repository's existing workflow files and publisher permissions.
+
+Protect the package's full dependency closure before exposing its reference.
+Bind the published pin to the retained manifest digests, qualifications and
+consumer results, including evidence added after publication. Reconcile
+an interrupted publication against the public reference on retry.
 
 **Gate.** Publish Linux with a failed Mac job and macOS with a suspended
 Linux target. Reject publication on a shared gate failure. Resolve each
@@ -156,11 +182,19 @@ advancing the single `0.N.0` version. Preserve unchanged-tree suppression,
 the [published consumer and binary checks](collider-build-qualification.md#native-sdk-delivery),
 versioned Pages and independent public sample runs.
 
+Record the unified version as a durable retention root alongside both
+platform pins. Include the assembly, documentation and their dependencies.
+Reconcile earlier published releases and supported rollback cohorts. Keep
+unresolved historical gaps visible. Record a storage baseline before
+[hermetic Linux builds](hermetic-linux-builds-plan.md) change the Linux keys.
+Leave deletion to the [collection plan](product-store-collection-plan.md).
+
 **Gate.** Hold the last unified version through a macOS suspension, publish
 an updated Linux package, then recover macOS against the latest revision.
 Prove exactly one promotion with matching inputs, including on retry.
 Reject a stale slice, changed public download or missing documentation.
-Verify both version pins and platform pins remain usable.
+Verify both version pins and platform pins remain usable. Follow the
+recorded roots to the exact shared and per-target inputs of both versions.
 
 Keep [Android qualification](../platforms/android/android-swift-java-qualification.md)
 and the [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)

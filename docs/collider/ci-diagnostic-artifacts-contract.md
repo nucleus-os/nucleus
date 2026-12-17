@@ -103,6 +103,9 @@ closes the trace with the run's state.
 
 ### Reports
 
+The [lane diagnostics plan](collider-lane-diagnostics-plan.md) defines
+the proposed comparison of failures and later passes across attempts.
+
 Pass an explicit GitHub Actions run URL to read one hosted attempt.
 Append `/attempts/N` to select an earlier attempt. Otherwise Collider
 pins the latest attempt before fetching jobs. For example, run

@@ -68,6 +68,10 @@ update to a system header rekeys nothing. A declaration with a revision,
 as each compiler has, matches that revision alone. Publication and
 reproduction refuse a host that differs from its role.
 
+The [hermetic Linux build plan](hermetic-linux-builds-plan.md) qualifies
+an alternative to the host package survey using verified system and tool
+inputs mounted by Collider.
+
 ### Mac release frameworks on a newer Xcode
 
 A local release build checks for the declared, attested framework first.
@@ -529,9 +533,10 @@ including the hits a run reused from earlier runs. Follow each root to its
 products, layers, qualification results and attestation referrers.
 Protect publications in flight. A missing or incomplete root inventory
 stops deletion. The scheduled collector reports what it would delete
-before its first destructive run. The
-[isolated registry check](collider-build-qualification.md#open) precedes
-enabling it.
+before its first destructive run. Record the
+[inventory](collider-build-qualification.md#product-store-inventory)
+before deciding whether to proceed with the
+[isolated registry check and collection](product-store-collection-plan.md).
 
 ## Local storage
 

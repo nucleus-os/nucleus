@@ -1999,6 +1999,74 @@ host. Three race repetitions of all nine packages and of
 Linux checkout and account held 34,354,872,320 and 34,348,158,976
 bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
 
+### Shared account cache contention
+
+Extend the [cache tests](../../collider/internal/cache/cache_test.go) and
+[acquisition fixtures](../../collider/internal/acquire/acquire_test.go)
+with one permanent integration test. Start independent Collider processes
+with a shared, empty `COLLIDER_CACHE` and separate working directories.
+Serve pinned bytes from a local fixture. Synchronize readers, the installer
+and the pruner with explicit signals and bound every wait.
+
+1. Hold multiple readers on the same digest. Require one installation
+   while it stays leased. Keep a second, idle entry as a reclamation control.
+2. Run `collider cache prune --budget 0` repeatedly. Verify the leased
+   bytes on each read and reclaim the idle entry.
+3. Stall another download after the installer has written partial data.
+   Kill only that installer, release a waiting reader and check the
+   recovered payload against its digest. No reader may see partial bytes.
+4. Release all readers and prune again. Check for leaked staging files
+   and unreclaimed entries. Bound retries and report any stuck process.
+
+Run the test in the uncached Collider race suite on both roles. Separately,
+build a common selection from two Linux worktrees at the same revision
+against one isolated trial cache. Repeat the overlap, owner interruption
+and reclamation checks. Keep the normal account cache untouched. Compare
+the plan, resolved keys, output digests, run records and allocated blocks
+from `collider cache usage` before, during and after the last lease.
+Record functional evidence separately from [timing trials](#measuring-a-build).
+
+### Fresh release fetch
+
+Start a fresh hosted Linux runner and a fresh hosted Mac with the declared
+tools, empty product caches and only the checkout and submodules needed
+for planning. Use the same candidate revision and expected key map on both.
+Follow the [bundle job](../../.github/workflows/ci.yml) and request
+`collider build --fetch-only --expect-keys KEYS --output sdk.release:release=FILE sdk.release`
+with the map and destination substituted. Compare the downloaded file's
+SHA-256 with the verified release output and across roles. Resolving
+metadata alone leaves the payload untested.
+
+Require zero executed tasks and record the role, planned and resolved
+keys, verified manifest digest, transfer and output digest. Repeat for
+each platform's package on its own role as it becomes available. Exercise
+a missing expected product, mismatched key, invalid proof and damaged
+download in fixtures. Each must fail without a local rebuild. Keep these
+checks distinct from fresh compilation and published consumer tests.
+
+### Product store inventory
+
+Use the [product store retention rules](collider-architecture.md#product-store).
+For each protected run and attempt record the revision, planned coverage
+and an immutable list of resolved keys and verified manifest digests,
+including hits. Preserve dependency edges and references to layers,
+qualifications, reproduction evidence and proofs. Mark gaps explicitly
+and protect work in flight. Reconcile incomplete attempts against
+publications. Keep durable records beyond the lifetime of Actions logs.
+
+Trace a shared hit from two releases, a platform-only publication, a
+rollback cohort and the latest passing sweep. Exercise an interrupted
+publisher and a missing record. Neither may permit deletion. Protect
+historical references until their dependencies have been reconstructed.
+
+Measure registry use with read-only access. Record observation dates,
+manifest count, unique stored bytes by digest, new bytes per interval and
+bytes reachable only from expired roots. Count shared blobs once. Report
+unaccounted bytes and unavailable measurements separately. Compare several
+observations before and after Linux environment migration, separating
+one-time replacement from ongoing growth. Record whether the recoverable
+space justifies [collection](product-store-collection-plan.md).
+
 ## Open
 
 - **External inputs and other hosts.** The pinned libwayland fixture's
@@ -2013,25 +2081,20 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
   matched dispatch trials show a saving with planning included.
 - **A fresh Linux host.** Run `collider setup --install` on a newly
   installed Ubuntu 26.04 host and confirm that its misses resolve under
-  the declared keys. Hosted runners take their environment from the
-  [Linux role workflow](ci-architecture.md#build-roles) and run setup only
-  to report.
-- **A fresh Mac resolving the release.** Every protected run's bundle job
-  resolves `sdk.release` in fetch-only mode on a fresh Linux runner that
-  checks out three small submodules and no native source. Repeat it on a
-  Mac with the declared Xcode.
-- **The account cache under contention.** Tests hold one install across
-  sixteen users, pruning around a leased entry and an owner killed during
-  an install. Build in two worktrees of one account while one prunes or
-  exceeds the budget, kill an owner, and confirm that its unused entries
-  become reclaimable.
-- **Product-store collection.** Nothing deletes from the
-  [store](collider-architecture.md#product-store). Before a collector
-  does, exercise it on an isolated registry that holds an old release, a
-  rollback cohort, a shared dependency, an unreferenced product and an
-  interrupted upload. Fetch what it retained again and verify the
-  attestations and qualifications. Compare the production dry run with
-  the retained release inventory before enabling deletion.
+  the declared keys. Compare with the [hosted role](ci-architecture.md#build-roles)
+  before the migration. Repeat on the pinned environment in Phase 5 of
+  [hermetic Linux builds](hermetic-linux-builds-plan.md).
+- **[Fresh release fetch](#fresh-release-fetch).** The protected Linux
+  bundle job already downloads `sdk.release`. Record the paired sweep
+  and the independent packages under the [SDK plan](platform-availability-and-sdk-publication-plan.md).
+- **[Shared account cache contention](#shared-account-cache-contention).**
+  Individual lease and killed-owner tests pass. Record the combined process
+  test on both roles and the two-worktree trial on Linux.
+- **[Product store inventory](#product-store-inventory).** Capture the
+  retention roots and both storage measurements. Keep
+  [collection](product-store-collection-plan.md) deferred pending evidence.
+- **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
+  execution comparisons in both reports and sweep summaries.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
   in `UITests` lost an observed update twice on hosted Linux: the test
   yielded on the main actor and the write never reached the view. Each
