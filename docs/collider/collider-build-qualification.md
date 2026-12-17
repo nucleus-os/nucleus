@@ -2086,6 +2086,22 @@ packages still differed. Both SDK consumers and release checks passed
 without changing public descriptors. Linux reused both Skia prebuilts
 and verified the Android project with the matching Swift SDK.
 
+The hosted `xcode-27` images were still rolling Xcode 27.3 out on
+2026-12-17. Image `20261216.0451` installs build `27C47`, image
+`20261123.0387` stops at 27.2 build `27B52`, and a job lands on either. In
+[run 50012917907](https://github.com/nucleus-os/nucleus/actions/runs/50012917907)
+the macOS Collider check could not select 27.3. The macOS role declares
+`macos-26` and Xcode 27.2 build `27B52` again, as it did before the
+update, and both images install that Xcode. The
+[selection step](../../.github/actions/select-xcode/action.yml) records the
+declaration to restore. Planned against the store, the restored
+declaration left all 1,349 Linux, Android, Wasm and portable keys
+unchanged. The Mac job held the 82 tasks whose sources had changed since
+the role last declared it and reused the stored Skia prebuilt, Skia
+framework, CEF and Vulkan generation. Keeping `macos-27` beside Xcode 27.2
+would have derived keys no run had built and held all 303 Mac tasks.
+Repeat the comparison above when the role declares Xcode 27.3 again.
+
 ## Reliability controls
 
 Run the pinned Go suite with the race detector and repeat the failure
