@@ -265,9 +265,9 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			tasks = append(tasks, report, release.Check(slice, report))
 		}
 		tasks = append(tasks,
-			release.Release(linuxPackage, []release.Slice{linuxSlice}, ""),
-			release.Release(macOSPackage, []release.Slice{macOSSlice}, ""),
-			release.Release(sdkRelease, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
+			release.Package(linuxPackage, linuxSlice),
+			release.Package(macOSPackage, macOSSlice),
+			release.Unified(sdkRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
@@ -376,6 +376,11 @@ const (
 // waits on nothing of another platform. A run reproduces what a release
 // reads before it publishes any.
 var Releases = []string{linuxPackage, macOSPackage, sdkRelease}
+
+// VersionedRelease is the release a version of the public SDK repository
+// exposes: the one that joins every native target's package. A platform's
+// package is exposed alone, under a reference its digest names.
+const VersionedRelease = sdkRelease
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

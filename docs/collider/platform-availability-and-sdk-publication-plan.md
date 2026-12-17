@@ -2,8 +2,9 @@
 
 Status: active. Phase 1 is complete. Phase 2 has passed its hosted matrix
 and keeps one record open. Phase 3 has landed and qualified the macOS
-package alone, and keeps the records open that need main's Linux tests to
-pass. Phase 4 is in progress, in the
+package alone, and keeps the records open that need the Linux package to
+qualify. Phase 4 has landed and published the macOS package alone, and
+keeps the rows open that publish Linux. Phase 5 is in progress, in the
 [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
@@ -14,12 +15,13 @@ Each platform can publish a usable SDK as soon as its own requirements pass.
 One SwiftPM version still covers every required native target at the same
 protected source revision.
 
-Today [CI](ci-architecture.md#jobs) gates one `sdk.release` on both roles.
 The [Xcode 27.3 rollout](https://github.com/nucleus-os/nucleus/actions/runs/49983491374)
-illustrates the failure. A hosted Mac without the pinned Xcode blocks Linux
-SDK publication even when the Linux slice and its tests succeed. Keep the
-[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
-in force until the corresponding gates below pass.
+showed the failure this plan removes. [CI](ci-architecture.md#jobs) gated
+one `sdk.release` on both roles, so a hosted Mac without the pinned Xcode
+blocked Linux SDK publication even when the Linux slice and its tests
+succeeded. The [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+now owns each platform's package and the version promoted from them. The
+gates below close what the hosted runs have yet to show.
 
 ## Phase 1 — Separate target support, execution and availability
 
@@ -166,14 +168,20 @@ and distinguish an interrupted run from a complete one.
 
 ## Phase 4 — Publish platform packages independently
 
-In progress. The [jobs](ci-architecture.md#jobs), the
+Landed, with gate rows open. The [jobs](ci-architecture.md#jobs), the
 [qualification and publication records](ci-architecture.md#release-qualification)
 and the [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 own what has landed: each role's chain of jobs, the role's own
 reproduction, a package job that waits only for what its release lacks,
 the publisher's platform tags, the public consumer and the signed
 publication and consumption. The [platform publication](collider-build-qualification.md#platform-publication)
-record holds the matrix and the fixtures. The gate's hosted rows remain.
+record holds the matrix and the fixtures. The macOS package published alone
+while the run failed on Linux tests, its pin resolved, built and ran in a
+fresh application, the unsupported target was diagnosed, version resolution
+kept `0.28.0`, and the next revision reused the publication by its record.
+The rows that publish Linux, hold a suspended target and reject a shared
+gate remain: the Linux package waits for a
+[Skia prebuilt that reproduces](collider-build-qualification.md#linux-compiler-reproduction).
 
 Give each target its own verification, reproduction and publication jobs.
 A healthy target can finish while an unrelated job is running, suspended
@@ -206,6 +214,17 @@ retries. Reuse identical content and never move a published reference.
 A failed public consumer blocks promotion until verified recovery.
 
 ## Phase 5 — Promote one cross-platform version
+
+In progress. The [jobs](ci-architecture.md#jobs), the
+[promotion record](ci-architecture.md#release-qualification) and the
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+own what has landed: `sdk.release` assembled from the two package archives
+and the documentation alone, a version promoted only from packages each
+qualified, public and consumed at the same revision, the candidate's
+consumers on both roles, one version per release, and the promotion record
+with `collider ci versions`. The [unified promotion](collider-build-qualification.md#unified-promotion)
+record holds the matrix and the fixtures. The gate's hosted rows and the
+storage baseline remain.
 
 Declare Linux x86_64 and macOS arm64 as the required native set independently
 of CI availability. Require both published packages and their consumer

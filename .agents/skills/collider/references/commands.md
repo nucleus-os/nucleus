@@ -84,7 +84,7 @@ Product and SDK plumbing for hosted CI
 
 Subcommands:
 
-- `consumed`: Record that an external application used a platform package on a role
+- `consumed`: Record that an external application used a release's public package on a role
 - `due`: Name what a role reproduces once its own jobs have ended
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
@@ -92,14 +92,15 @@ Subcommands:
 - `jobs`: Divide the hosted tasks with work among a run's jobs
 - `outcome`: Record what a hosted run attempt planned and how its jobs ended
 - `publication`: Print a release's qualification, publication and consumption at a revision
-- `published`: Check a platform package's public reference and record its publication
+- `published`: Check a release's public reference and record its publication
 - `qualified`: Print a release's verified qualification at a revision
 - `qualify`: Judge each release against the store and the attempt's jobs
 - `verify`: Verify a product's protected-main provenance
+- `versions`: List the public SDK versions and the promotion recorded behind each
 
 ## `collider ci consumed`
 
-After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at this job's revision and require it to name COMMIT. With --record, protected main records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes.
+After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at this job's revision and require it to name COMMIT. With --record, protected main records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes. A platform's package is consumed on the role that hosts its target, and the release for every platform on each of their roles.
 
 Usage: `collider ci consumed RELEASE COMMIT ROLE [flags]`
 
@@ -174,17 +175,18 @@ Flags:
 
 ## `collider ci publication`
 
-Read from the product store, verifying each proof, the qualification of a release at a revision, the publication of the package the qualification names, with the public reference and the commit an application pins, and the record of an external application on each role that hosts one of its targets. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or whose public consumer did not pass, is not complete.
+Read from the product store, verifying each proof, the qualification of a release at a revision, the publication of the package the qualification names, with the public reference and the commit an application pins, and the record of an external application on each role that hosts one of its targets. For the release that joins every platform under one version, read the same for each platform package it joins, at the same revision, and say whether it is ready to be published: every such package is qualified as the bytes it joins, is public and was consumed. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or whose public consumer did not pass, is not complete. With --github-output a release that lacks records is no failure: the step's outputs say what a publisher has left to do.
 
 Usage: `collider ci publication RELEASE REVISION [flags]`
 
 Flags:
 
+- `--github-output`: Also write the package digest and whether the release is ready and complete as this step's package, ready and complete outputs, and succeed while records are missing
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci published`
 
-Read the qualification of a platform's release at this job's revision, derive the public reference its package digest names, platform/TARGET/DIGEST, and require the public SDK repository to resolve that reference to COMMIT. With --record, protected main records the publication in the product store: the reference and the commit, bound to the package digest and the qualification. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails.
+Read the qualification of a release at this job's revision, derive the public reference that exposes its package, and require the public SDK repository to resolve that reference to COMMIT. A platform's package is exposed as platform/TARGET/DIGEST. The release for every platform is exposed as the version --version names, and only once each platform package it joins is qualified at this revision as the bytes it joins, is public and has run in an external application on its own role. With --record, protected main records the publication in the product store: the reference and the commit, bound to the package digest, the qualification and, for a version, the platform packages it joins. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. A version is also recorded under its own name, so the store can be asked what stands behind any public version.
 
 Usage: `collider ci published RELEASE COMMIT [flags]`
 
@@ -192,6 +194,7 @@ Flags:
 
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+- `--version` `<string>`: The version 0.N.0 that exposes the release for every platform
 
 ## `collider ci qualified`
 
@@ -222,6 +225,16 @@ Flags:
 Verify a product's protected-main provenance
 
 Usage: `collider ci verify REPOSITORY REFERENCE [flags]`
+
+Flags:
+
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci versions`
+
+List every version the public SDK repository publishes, oldest first, with the commit it names, and read from the product store, verifying each proof, the promotion recorded for it: the release it exposes, the revision and qualification it was published under, and the platform packages it joins, each with its own public reference. A version published before promotions were recorded is listed without one, so what the store cannot account for stays visible. Fail when a promotion names another commit than the public version: a version never moves.
+
+Usage: `collider ci versions [flags]`
 
 Flags:
 

@@ -130,7 +130,16 @@ func TestPublishedPlatformSDK(t *testing.T) {
 		t.Fatalf("swift package resolve: %v", err)
 	}
 	checkSDKRevision(t, dir, revision)
-	if _, err := swift("build", "--disable-automatic-resolution"); err != nil {
+	buildAndRunClients(t, command)
+}
+
+// buildAndRunClients builds the resolved consumer as its lockfile pins it
+// and runs this host's headless clients.
+func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) {
+	t.Helper()
+	build := command("build", "--disable-automatic-resolution")
+	build.Stdout, build.Stderr = os.Stdout, os.Stderr
+	if err := build.Run(); err != nil {
 		t.Fatalf("swift build: %v", err)
 	}
 	located := command("build", "--show-bin-path", "--disable-automatic-resolution")

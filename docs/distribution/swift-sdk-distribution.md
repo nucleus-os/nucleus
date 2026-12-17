@@ -91,13 +91,12 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 
 ## Publication contract
 
-Collider builds a complete package for each platform beside the release for
-both, `sdk.package.linux` and `sdk.package.macos`. Protected main
+Collider builds a complete package for each platform, `sdk.package.linux`
+and `sdk.package.macos`. Protected main
 [qualifies each alone](../collider/ci-architecture.md#release-qualification)
 and publishes each as soon as it qualifies, whatever became of the other
-platform. The version for both follows the rules after these. The
-[platform availability and SDK publication plan](../collider/platform-availability-and-sdk-publication-plan.md)
-describes promoting the published packages into that version.
+platform. One version covers every platform. It is promoted from those
+published packages and from nothing else, under the rules after these.
 
 - A platform's package is published in `nucleus-os/nucleus-sdk` under the
   annotated tag `platform/<target>/<package digest>`, where the digest is
@@ -130,28 +129,62 @@ describes promoting the published packages into that version.
   the qualification. `collider ci publication RELEASE REVISION` reads all
   three and fails while any is missing.
 
-- The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
-  `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`
-  is one more than the highest published. Until 1.0 every release may break
-  source compatibility. A tree identical to the latest version's publishes
-  nothing.
+- The version's package is `sdk.release`: the platforms' packages joined
+  under one manifest, with the documentation. Collider assembles it from
+  the two package archives alone. Each platform's manifest section, tree
+  and binaries are the ones its package holds, a download a package's
+  record does not name fails the assembly, and so does a missing
+  documentation site.
+- A version is promoted only at a revision where each platform's package is
+  qualified as the bytes the release joins, is public under its platform
+  tag and ran in an external application on its own role. A suspended,
+  failed or unpublished platform leaves the last version in place, and an
+  earlier revision's evidence never fills the gap.
+- Before the version advances, a fresh external application on Ubuntu and
+  on macOS resolves the candidate package, with the public binaries its
+  manifest names, builds and runs. A candidate that fails on either
+  publishes nothing.
+- The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
+  and an annotated tag `0.N.0`, where `N` is one more than the highest
+  published. The tag's message names the monorepo revision and the release
+  digest. Until 1.0 every release may break source compatibility.
+- One release is one version. A tree identical to the latest version's
+  publishes nothing: that version is the release's, and a retry, a rerun
+  and a publication interrupted after its tag are reconciled with it. A
+  release the store already records as promoted and consumed starts no
+  publisher.
 - Publish binary assets once per checksum. Generated remote targets use
-  the verified asset URL and checksum. Local paths stay in snapshots.
-- The version tag is pushed last, after the asset is downloaded through its
-  public URL and its checksum matches, so no tag names an unreachable binary.
+  the verified asset URL and checksum. Local paths stay in snapshots. The
+  version shares each asset with the platform package that published it
+  first.
+- The version tag is pushed last, after each asset is downloaded through
+  its public URL and its checksum matches, so no tag names an unreachable
+  binary.
 - Only a verified push at main's tip publishes. Rerun the push workflow
   to retry a failed publication. The publish job reads the tip after
   taking the serialized publication slot. Publication runs in a job separate
   from verification, so the verifying job never holds the credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
   from a private key available only through the main-only `nucleus-sdk`
-  environment. The job receives the verified bundle as a run artifact rather
-  than building it. It does not depend on the Linux package release authority,
-  version reservation, or signing identities, so the engine never waits on
-  Linux product delivery.
+  environment. The job receives the release as a run artifact, checked
+  against the digest its qualification names, rather than building it. It
+  does not depend on the Linux package release authority, version
+  reservation, or signing identities, so the engine never waits on Linux
+  product delivery.
+- Protected main reads the version back and records its promotion in the
+  product store: the version and its commit, the release digest and its
+  qualification, and each platform package the version joins with that
+  package's own tag, commit and publication. The record is named by the
+  version and written once. `collider ci versions` lists every public
+  version beside its promotion and fails when the two name different
+  commits.
 - Each version exercises the external consumer on Ubuntu and in one
-  macOS job using the product build's declared Xcode. Nucleus CI
-  requires no sample revision, checkout or credentials.
+  macOS job using the product build's declared Xcode, and protected main
+  records each role's result. Nucleus CI requires no sample revision,
+  checkout or credentials.
+- A version pin and a platform pin are both permanent. A platform tag
+  never moves and a version never moves, so an application that pins
+  either resolves the same commit whatever is promoted later.
 - Each version tag starts the public samples. The package carries a
   [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
   `sdk/package/.github/workflows/samples.yml`, which calls the samples

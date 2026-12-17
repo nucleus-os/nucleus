@@ -288,8 +288,13 @@ at `43f5d55a` selected all 1,652 tasks and scheduled the four outstanding
 misses. It qualified the macOS package again for the new revision, from
 the same 85 recorded inputs under that attempt's own gates, while the
 failed Linux tests left `sdk.package.linux` and `sdk.release` unqualified.
-The Linux package's turn with the macOS role absent waits for the two
-Linux tests that fail on main.
+With those tests passing,
+[run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
+at `ace10d72` named all 88 Linux inputs due and repeated 87 alike. The
+stored `skia.prebuilt.linux-x86_64` [did not follow its key](#linux-compiler-reproduction),
+so `qualify` named that one missing reproduction for `sdk.package.linux`
+and for `sdk.release` and nothing else. The Linux package's turn with the
+macOS role absent waits for a Skia prebuilt that reproduces.
 
 #### Platform publication
 
@@ -347,9 +352,67 @@ and consumption `sha256:11c44ff39fd346655ef657f3b29979775d6bc11eb4eeb2a22119779a
 `collider ci publication sdk.package.macos` at that revision printed all
 three with nothing missing. On the Linux workstation the same pin failed
 with `This Nucleus SDK supports macOS`, and a fresh client declaring
-`from: "0.1.0"` still resolved `0.28.0`. The rows that publish Linux, hold
-a suspended target, reuse a recorded package and reject a shared gate
-remain to be read from hosted runs.
+`from: "0.1.0"` still resolved `0.28.0`.
+
+[Run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
+at `ace10d72` then assembled the same macOS package. `package-macos`
+recorded qualification
+`sha256:79c67cffeb09055ac65a451d4f2cbd30a510fca4c8cd84d51108f175f3cff73d`
+for that revision, found the package public and consumed, and
+`publish-macos` and `consumer-macos` were skipped. The tag, its commit and
+both records stayed as they were. The Linux chain stopped at its
+reproduction, so no Linux tag appeared. The rows that publish Linux, hold a
+suspended target and reject a shared gate remain to be read from hosted
+runs.
+
+#### Unified promotion
+
+`sdk.release` joins the two platform packages and the documentation, and
+one version exposes it under the
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract).
+Exercise a change to the assembly, the delivery records, the publisher or
+the [unified jobs](ci-architecture.md#jobs) on protected main, and read
+each row from the run, from `collider ci publication sdk.release REVISION`
+and from `collider ci versions`:
+
+| Event | Required result |
+| --- | --- |
+| Both packages are public and consumed at the revision and the release is new | `sdk-candidate` passes on both roles, `publish-sdk` pushes exactly one `0.N.0`, `sdk-publication` records the publication and the promotion, and `sdk-consumer` records both roles. |
+| A later revision assembles the same release | `sdk-bundle` finds it public and consumed. No candidate, publisher or consumer runs and no version appears. |
+| A native target is suspended | `sdk.release` is held and `sdk-bundle` is skipped. The last version stays while the other platform publishes its package. |
+| The suspension is removed | The first complete run promotes one version, which joins the package each platform publishes at that revision. |
+| A package is qualified and its publisher or consumer did not finish | `sdk-bundle` reports the release unready, names the missing record and publishes nothing. |
+| The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
+| The run is repeated after the version's tag was pushed | The publisher names the same version, and the missing records are completed under it. |
+
+Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
+From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
+`collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture`
+on each role: a fresh application resolves the package through a SwiftPM
+mirror of the public URL, downloads the binaries its manifest names, builds
+and runs. Follow a version from `collider ci versions` to its promotion,
+then `collider ci qualified sdk.release REVISION` for the release's inputs
+and `collider ci publication RELEASE REVISION` for each package the
+promotion names. A version without a promotion was published before the
+records existed.
+
+`TestAVersionIsExactlyThePackagesEachPlatformPublishes` in
+`collider/internal/release` assembles a release from two packages and
+requires the manifest sections, trees and assets to be theirs. It refuses a
+shared file the packages disagree on, a platform declared twice, a download
+the package's record does not name, an entry the record does not list, a
+manifest for several platforms and a release without documentation.
+`TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision` in
+`collider/internal/cijobs` holds the readiness rule: a package unqualified
+at the revision, qualified as other bytes, unpublished or unconsumed leaves
+the release unready and named. `TestPublication` in
+`collider/internal/release` drives the publisher's version mode against a
+local repository: an archive that is not its digest, a retry, a damaged
+asset, a release without documentation and a publication interrupted after
+its tag, which the next one completes under the same version.
+`TestAPromotionCoversExactlyItsVersion` in `collider/internal/product`
+holds that a promotion is read only for its own version and only under
+protected main's proof.
 
 #### First binary release
 
@@ -496,6 +559,23 @@ the times, the full Linux selection executed 1,300 tasks whose 2,607
 output digests equal those of the build before it, apart from the three
 benchmark measurements, and all 107 lanes passed. The Mac compile
 outputs were [equally unchanged](#mac-link-relocation).
+
+A hosted reproduction also catches a tool the key does not name. In
+[run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
+the Linux role repeated the 88 tasks its package reads and 87 matched.
+`skia.prebuilt.linux-x86_64` differed in 12 of its 21 libraries, each by
+the 37 bytes of a compiler revision in the `.comment` section of its C
+objects. Skia's build named its compilers `clang-21` and `clang++-21` and
+searched the caller's path. The Swift toolchain carries a `clang-21` of
+its own ahead of the system's, so it compiled every C source while Ubuntu's
+`clang++-21` compiled the C++. The stored product came from the Swift
+release before 6.4.4, and Skia's key names the Ubuntu package alone, so
+the change of Swift release moved the bytes and not the key. Skia's
+commands now search `/usr/bin` and `/bin` alone on every role, as the other
+recipes that build with the system's compiler do. To attribute such a
+difference, extract the same member from both copies under the run's
+`differences/` directory, compare the objects byte for byte and read
+`readelf -p .comment` from each.
 
 The Linux half of the release relocates as a whole. A clone at another
 path, with a cache holding only acquired sources, executed all 83 tasks
@@ -2385,8 +2465,15 @@ manifests, 2,260 layers and 5,572,400,956 bytes and closed `partial` with
 1,648 manifests, 2,293 layers and 5,783,316,126 bytes, naming the
 suspension, the macOS package's qualification and no unsuccessful job. It
 added 29 manifests, 33 layers and 210,915,170 bytes. Four tasks had no
-product: the two failing Linux tests, `sdk.docs` and `sdk.release`. A
-complete attempt stays unread until those tests pass.
+product: the two failing Linux tests, `sdk.docs` and `sdk.release`.
+[Run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
+at `ace10d72` was the first whose closed inventory has no gap. It opened on
+1,646 manifests, 2,289 layers and 5,938,234,466 bytes with 6 tasks without
+a product, and closed with a product for each of the 1,652 hosted tasks:
+1,652 manifests, 2,297 layers and 5,954,934,582 bytes. It added 6
+manifests, 8 layers and 16,700,116 bytes. It still read `partial`, naming
+`reproduce-linux-x86_64` unsuccessful. A complete attempt stays unread
+until the Linux reproduction passes.
 
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted

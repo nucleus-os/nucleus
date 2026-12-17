@@ -219,10 +219,32 @@ both roles would make everything after it wait for both.
   records the attempt's closed inventory. Its verdicts are the
   `hosted-qualification` artifact and the job's summary. It records and
   does not judge the run.
-- `sdk-bundle` retrieves the release for both targets once `qualify` has
-  qualified `sdk.release` in this attempt, which needs every check of both.
-  The plan [holds](#hosted-availability) the release while the policy
-  leaves any of them out.
+- `sdk-bundle` decides whether the
+  [one version](../distribution/swift-sdk-distribution.md#publication-contract)
+  for every native target advances. Once `qualify` has qualified
+  `sdk.release` in this attempt, which needs every check of both targets,
+  the job asks `collider ci publication sdk.release` what the store holds
+  for the release and for each platform package it joins. The version
+  advances only when each such package is qualified at this revision as the
+  bytes the release joins, is public and ran in an external application on
+  its own role. The job then retrieves the release under this revision's
+  key and requires the digest its qualification names. A release the store
+  already records as public and consumed is the same bytes an earlier
+  revision promoted and starts no publisher. The plan
+  [holds](#hosted-availability) the release while the policy leaves any of
+  its checks out.
+- `sdk-candidate` resolves the release in a fresh external application on
+  each role before the version advances. The release's package stands in
+  for the public repository through a SwiftPM mirror, and every binary comes
+  from the public download its manifest names, which the platform's own
+  package already published. A failure on either role publishes no version.
+- `publish-sdk` advances the version from the archive the qualification
+  names, once the run is still the tip of main. A tree the latest version
+  already exposes publishes none and is reconciled with that version.
+- `sdk-publication` reads the public version back and records its
+  publication and its [promotion](#release-qualification) in the store.
+- `sdk-consumer` resolves the public version in a fresh external
+  application on each role and records each role's result.
 - `outcome` records the attempt once every other job has ended: what the
   plan left out and how each job ended, as the `hosted-outcome` artifact
   and the job's summary. It records and does not judge.
@@ -317,9 +339,11 @@ every job follows it:
 - **Releases.** The plan holds a release while the run leaves out anything
   the release [requires](#release-qualification), and nothing else holds
   it: a platform's package stands, and is published, while another
-  platform is suspended. `sdk-bundle` runs only once the attempt has
-  qualified `sdk.release`, so the combined SDK waits whenever either native
-  target lacks a check.
+  platform is suspended. The version for every native target advances only
+  from an attempt that qualified `sdk.release` and from packages each
+  qualified, public and consumed at the same revision. While either native
+  target lacks a check the last version stays in place, and the first run
+  after recovery promotes what both platforms then publish.
 - **Failures.** A suspension is no failure and a failure is no suspension.
   An enabled check that fails fails the run whatever else is suspended.
 - **Recovery.** Removing an entry restores normal scheduling at the next
@@ -352,6 +376,16 @@ package for both with the documentation site. A platform package holds its
 target's slice, a manifest that names only that platform, the usage
 instructions and the SDK skill, and passes that target's
 `sdk.release-check` and staged `sdk.consumer`.
+
+`sdk.release` reads those two packages and the documentation, and nothing
+else of the SDK. It joins each package's manifest section into one manifest,
+takes the union of their trees and keeps every binary as the package holds
+it. The assembly fails when a package's manifest names a download its
+record does not, when an asset differs from its recorded checksum, when two
+packages disagree on a shared file or declare the same platform, or when
+the documentation is absent. The version therefore carries exactly the
+bytes each platform publishes alone, and its qualification names each
+package's digest among its inputs.
 
 `collider ci jobs` gives each release the closed list of what it requires,
 which follows from its targets:
@@ -426,10 +460,31 @@ both.
   consumption until one passes.
 
 `collider ci publication RELEASE REVISION` reads the qualification, the
-publication and each consumption, and fails while one is missing. The
-release for both targets is still bundled and published as
+publication and each consumption, and fails while one is missing.
+
+The release for both targets is promoted to
 [one version](../distribution/swift-sdk-distribution.md#publication-contract)
-once `sdk.release` itself qualifies.
+under the same records. For `sdk.release` the command also reads each
+package the release joins, at the same revision, and reports the release
+ready only when each is qualified as the digest the release's qualification
+names for it, is published and is consumed on its own role. Evidence from
+an earlier revision never stands in: a package that was not qualified at
+this revision, or was qualified as other bytes, leaves the version where it
+is and the report says which record is missing.
+
+- The version's **publication** names the version, the commit it resolves
+  to, the release digest, the qualification, and each platform package the
+  version joins with that package's digest, its own tag and commit and the
+  record of its publication.
+- The **promotion** is a signed record named by the version alone. It holds
+  the same facts, and exists once: a version found at another commit than
+  its promotion names fails. It is the root a version is followed from, to
+  the release, the source revision, each platform's package, their
+  qualifications and every product and reproduction those name.
+
+`collider ci versions` lists every public version with its commit and the
+promotion recorded behind it, and fails when a promotion names another
+commit. Versions published before promotions were recorded have none.
 
 The store also records what each attempt kept. An inventory lists every
 hosted task with its key, the manifest and layers the store held for it and
@@ -555,14 +610,18 @@ sweep, the suspended roles, and each release as a candidate or as held with
 its reason, apart from the tasks the store holds no product for.
 
 After a protected push passes all verification jobs and its reproduction,
-including a plan that reuses all products, the bundle job retrieves
-`sdk.release` in fetch-only mode against the plan's keys. A separate serialized job in
-the `nucleus-sdk` environment checks the main tip before minting an App
+including a plan that reuses all products, and both platform packages are
+public and consumed, the bundle job retrieves `sdk.release` in fetch-only
+mode against the plan's keys and checks it against the digest its
+qualification names. Fresh Linux and macOS jobs resolve that candidate
+before anything is published. A separate serialized job in the
+`nucleus-sdk` environment then checks the main tip before minting an App
 token limited to the SDK repository. Only the publisher receives that
-token. It verifies each public download before tagging. Fresh Linux
-and macOS jobs then resolve the published tag and run the focused
-external consumers. The tag starts the public samples in the SDK
-repository, through the workflow the package carries.
+token. It verifies each public download before tagging. Protected main
+records the promotion, and fresh Linux and macOS jobs resolve the published
+tag, run the focused external consumers and record their results. The tag
+starts the public samples in the SDK repository, through the workflow the
+package carries.
 Their builds never delay this workflow or require publisher credentials.
 The [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 owns retry and version semantics. Pull requests have no publication path.

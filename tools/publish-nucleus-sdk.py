@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Publish one protected-main SDK release bundle to nucleus-os/nucleus-sdk.
+"""Publish one protected-main SDK release archive to nucleus-os/nucleus-sdk.
 
-The bundle is what `collider build sdk.release` exports:
+The archive is what `collider build sdk.release` exports, and it must be the
+bytes `--digest sha256:HEX` names, which is the digest the release's
+qualification records:
 
     package/                              the generated SwiftPM package tree
     *.xcframework.zip                     public and private macOS frameworks
@@ -13,11 +15,15 @@ The bundle is what `collider build sdk.release` exports:
 Publication is idempotent and ordered so a consumer never sees a version that
 cannot resolve:
 
-1. A tree identical to the latest version's publishes nothing.
+1. A tree identical to the latest version's publishes no version: that
+   version is the release's.
 2. The tree is committed on `main` and pushed.
-3. Each asset gets a checksum-addressed release, reused across SDK versions.
+3. Each asset gets a checksum-addressed release, reused across SDK versions
+   and shared with the platform packages, which publish the same assets
+   first.
 4. Each asset is downloaded through its public URL and its checksum compared.
-5. Only then is the annotated version tag `0.N.0` pushed.
+5. Only then is the annotated version tag `0.N.0` pushed. Its message names
+   the source revision and the release digest.
 6. The version's documentation joins the `gh-pages` branch, which GitHub
    Pages serves: the newest DOCS_KEPT versions' sites, a root page
    redirecting to the newest, and `.nojekyll`, as one commit with no
@@ -25,8 +31,13 @@ cannot resolve:
    identical to the latest version's re-checks its documentation, so a
    publication whose pages push failed is repaired by the next run.
 
-With `--platform TARGET --package-digest sha256:HEX` the bundle is instead the
-archive `collider build sdk.package.<os>` exports for one target, and it is
+Either way the step's outputs name the version that exposes the release and
+the commit it resolves to, so what follows can exercise and record it: a
+release whose tree an earlier publication already exposed is reconciled
+with that version.
+
+With `--platform TARGET` the archive is instead what
+`collider build sdk.package.<os>` exports for one target, and it is
 published as that target's own package, apart from every version:
 
 1. The archive must be the bytes the digest names.
@@ -67,7 +78,7 @@ from pathlib import Path
 
 VERSION_TAG = re.compile(r"^0\.(\d+)\.0$")
 PLATFORM_TARGETS = ("linux-x86_64", "macos-arm64")
-PACKAGE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
+ARCHIVE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
 DOCS_KEPT = 5
 COMMITTER = {
@@ -304,20 +315,25 @@ def load_record(bundle):
     return record
 
 
+def named_archive(options):
+    """Requires the archive to be the bytes `--digest` names, and returns the digest's hex."""
+    named = ARCHIVE_DIGEST.fullmatch(options.digest or "")
+    if not named:
+        raise SystemExit("--digest must be sha256: and 64 hexadecimal digits")
+    if not options.bundle.is_file():
+        raise SystemExit("a release is published from the archive Collider exported")
+    with options.bundle.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != named.group(1):
+            raise SystemExit(f"{options.bundle} is not the archive {options.digest}")
+    return named.group(1)
+
+
 def publish_platform(options, token):
     """Publishes one target's package as `platform/TARGET/HEX`, never moving it."""
     target = options.platform
     if target not in PLATFORM_TARGETS:
         raise SystemExit(f"no platform package is published for {target}")
-    named = PACKAGE_DIGEST.fullmatch(options.package_digest or "")
-    if not named:
-        raise SystemExit("--package-digest must be sha256: and 64 hexadecimal digits")
-    if not options.bundle.is_file():
-        raise SystemExit("a platform package is published from the archive Collider exported")
-    with options.bundle.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != named.group(1):
-            raise SystemExit(f"{options.bundle} is not the package {options.package_digest}")
-    tag = f"platform/{target}/{named.group(1)}"
+    tag = f"platform/{target}/{named_archive(options)}"
     source = f"nucleus-os/nucleus@{options.revision}"
     with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
         bundle = Path(unpacked)
@@ -342,7 +358,7 @@ def publish_platform(options, token):
         if tag in tags:
             commit, state = published(), "already published"
         else:
-            message = f"Nucleus SDK for {target}\n\nTarget: {target}\nPackage: {options.package_digest}\nSource: {source}"
+            message = f"Nucleus SDK for {target}\n\nTarget: {target}\nPackage: {options.digest}\nSource: {source}"
             main = repository.git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin/main", capture=True)
             commit = repository.git("commit-tree", tree, *(("-p", main) if main else ()), "-m", message, capture=True)
             repository.git("tag", "--annotate", tag, commit, "-m", message)
@@ -366,12 +382,65 @@ def publish_platform(options, token):
                     f"Pin it with `.package(url: \"https://github.com/{record['repository']}\", revision: \"{commit}\")`.\n")
 
 
+def publish_version(options, token):
+    """Publishes the release for every platform as the next version `0.N.0`."""
+    named_archive(options)
+    source = f"nucleus-os/nucleus@{options.revision}"
+    with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
+        bundle = Path(unpacked) / "release"
+        bundle.mkdir()
+        unpack(options.bundle, bundle, "r:")
+        record = load_record(bundle)
+        remote = options.remote or f"https://github.com/{record['repository']}.git"
+        docs_archive = bundle / "docs.tar.gz"
+        if not docs_archive.is_file():
+            raise SystemExit("the release carries no documentation")
+        docs = Path(unpacked) / "site"
+        docs.mkdir()
+        unpack(docs_archive, docs, "r:gz")
+        if not (docs / "documentation").is_dir():
+            raise SystemExit("the release's documentation holds no site")
+        repository = Repository(Path(work), remote, token)
+        tags = repository.fetch()
+        repository.replace_tree(bundle / "package")
+        latest = latest_version(tags)
+        if latest and repository.tree_equals(latest):
+            # The latest version already exposes this tree: an earlier
+            # publication of the same package, complete or interrupted
+            # after its tag. It is this release's version.
+            version, state = latest, "unchanged since"
+            commit = repository.git("rev-parse", f"{latest}^{{commit}}", capture=True)
+            if not options.skip_releases:
+                ensure_assets(record, bundle, commit, token)
+        else:
+            version, state = next_version(tags), "published"
+            message = f"Nucleus SDK {version}\n\nGenerated from {source}."
+            repository.git("commit", "--quiet", "--allow-empty", "-m", message)
+            commit = repository.git("rev-parse", "HEAD", capture=True)
+            repository.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
+            if not options.skip_releases:
+                ensure_assets(record, bundle, commit, token)
+            repository.git("tag", "--annotate", version, "-m", f"{message}\nRelease: {options.digest}")
+            repository.git("push", "--quiet", "origin", f"refs/tags/{version}")
+        print(f"{state} {version} at {commit} from {source}")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a") as handle:
+                handle.write(f"version={version}\ncommit={commit}\n")
+        publish_docs(record, docs, version, remote, token)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a") as handle:
+                if state == "published":
+                    handle.write(f"Published Nucleus SDK `{version}` from `{options.revision}`.\n")
+                else:
+                    handle.write(f"Nucleus SDK `{version}` already exposes the package of `{options.revision}`.\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("bundle", type=Path, help="unpacked sdk.release output, or with --platform a package archive")
-    parser.add_argument("--revision", required=True, help="the monorepo revision the bundle came from")
+    parser.add_argument("bundle", type=Path, help="the archive Collider exported: sdk.release, or with --platform a platform's package")
+    parser.add_argument("--revision", required=True, help="the monorepo revision the archive came from")
+    parser.add_argument("--digest", required=True, help="the digest the archive must have, as its qualification records it")
     parser.add_argument("--platform", default=None, help="publish this target's package and no version")
-    parser.add_argument("--package-digest", default=None, help="with --platform, the digest the package archive must have")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
     options = parser.parse_args()
@@ -383,49 +452,10 @@ def main():
     token = "" if options.skip_releases else os.environ.get("GH_TOKEN", "")
     if not options.skip_releases and not token:
         raise SystemExit("GH_TOKEN is required")
-    if options.platform or options.package_digest:
+    if options.platform:
         publish_platform(options, token)
-        return
-    record = load_record(options.bundle)
-    package = options.bundle / "package"
-    docs_archive = options.bundle / "docs.tar.gz"
-    remote = options.remote or f"https://github.com/{record['repository']}.git"
-
-    with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
-        docs = Path(unpacked) / "site"
-        docs.mkdir()
-        unpack(docs_archive, docs, "r:gz")
-        if not (docs / "documentation").is_dir():
-            raise SystemExit(f"{docs_archive} holds no documentation site")
-        repository = Repository(Path(work), remote, token)
-        tags = repository.fetch()
-        repository.replace_tree(package)
-        latest = latest_version(tags)
-        if latest and repository.tree_equals(latest):
-            print(f"unchanged since {latest}; nothing to publish")
-            publish_docs(record, docs, latest, remote, token)
-            # A retry after a Pages failure must still run the consumers.
-            if int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1 and (output := os.environ.get("GITHUB_OUTPUT")):
-                with open(output, "a") as handle:
-                    handle.write(f"version={latest}\n")
-            return
-        version = next_version(tags)
-        source = f"nucleus-os/nucleus@{options.revision}"
-        repository.git("commit", "--quiet", "--allow-empty", "-m", f"Nucleus SDK {version}\n\nGenerated from {source}.")
-        commit = repository.git("rev-parse", "HEAD", capture=True)
-        repository.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
-        if not options.skip_releases:
-            ensure_assets(record, options.bundle, commit, token)
-        repository.git("tag", "--annotate", version, "-m", f"Nucleus SDK {version}\n\nGenerated from {source}.")
-        repository.git("push", "--quiet", "origin", f"refs/tags/{version}")
-        print(f"published {version} at {commit} from {source}")
-        if output := os.environ.get("GITHUB_OUTPUT"):
-            with open(output, "a") as handle:
-                handle.write(f"version={version}\n")
-        publish_docs(record, docs, version, remote, token)
-        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(summary, "a") as handle:
-                handle.write(f"Published Nucleus SDK `{version}` from `{options.revision}`.\n")
+    else:
+        publish_version(options, token)
 
 
 if __name__ == "__main__":

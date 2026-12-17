@@ -302,22 +302,9 @@ func qualifiedOutputs(verdicts []cijobs.Verdict, single bool) map[string]string 
 	}
 	values := map[string]string{"qualified": strings.Join(names, " ")}
 	if single && len(names) == 1 {
-		values["record"], values["package"] = verdicts[0].Record, packageDigest(*verdicts[0].Qualification)
+		values["record"], values["package"] = verdicts[0].Record, verdicts[0].Qualification.Package()
 	}
 	return values
-}
-
-// packageDigest is the digest of what a qualified release publishes: its
-// own task's one output.
-func packageDigest(qualification cijobs.Qualification) string {
-	for _, input := range qualification.Inputs {
-		if input.Task == qualification.Release && len(input.Outputs) == 1 {
-			for _, output := range input.Outputs {
-				return output
-			}
-		}
-	}
-	return ""
 }
 
 // qualifiedCommand reads a release's qualification at a revision.

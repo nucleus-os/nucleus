@@ -495,7 +495,7 @@ jobs:
           PACKAGE: ${{ needs.package-linux.outputs.package }}
         run: |
           python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/package.tar" --revision "$GITHUB_SHA" \
-            --platform linux-x86_64 --package-digest "$PACKAGE"
+            --platform linux-x86_64 --digest "$PACKAGE"
 
   publish-macos:
     needs: package-macos
@@ -543,7 +543,7 @@ jobs:
           PACKAGE: ${{ needs.package-macos.outputs.package }}
         run: |
           python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/package.tar" --revision "$GITHUB_SHA" \
-            --platform macos-arm64 --package-digest "$PACKAGE"
+            --platform macos-arm64 --digest "$PACKAGE"
 
   # A fresh application on the platform's own role then pins the public
   # commit by revision, as a single-platform application does: it resolves
@@ -696,39 +696,112 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The combined SDK needs every check of both native targets: it is bundled
-  # only when this attempt qualified sdk.release, which the plan holds while
-  # the availability policy leaves any of those checks out, and which lacks
-  # evidence while any of them failed, was cancelled or was not repeated.
+  # One version covers every native target. It is promoted from the packages
+  # the platforms published and from nothing else: sdk.release joins those
+  # packages and the documentation, and this job asks the store whether, at
+  # this revision, each package it joins is qualified as the very bytes it
+  # joins, is public, and ran in an external application on its own role.
+  # A suspended, failed or unpublished platform leaves the last version in
+  # place. A release the store already records as public and consumed is
+  # the same bytes an earlier revision promoted, and starts no publisher.
+  # Otherwise the release is fetched under the key this revision derives
+  # and must be the digest its qualification names.
   sdk-bundle:
     needs: [plan, qualify]
     if: ${{ !cancelled() && needs.qualify.result == 'success' && contains(needs.qualify.outputs.qualified, 'sdk.release') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    outputs:
+      release: ${{ steps.delivery.outputs.package }}
+      promote: ${{ steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/planning
+      - name: Ask what the store holds for the release and the packages it joins
+        id: delivery
+        run: tools/collider ci publication sdk.release "$GITHUB_SHA" --github-output > "$RUNNER_TEMP/delivery.json"
+      - name: Keep the release's delivery
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/delivery.json
+          if-no-files-found: error
+          retention-days: 90
+      # Collider resolves the release on this runner's role, so the runner
+      # is prepared as that role even though nothing is built.
       - uses: ./.github/actions/linux-role
-      - name: Retrieve only the attested release from this plan
+        if: steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true'
+      - name: Retrieve only the attested release the qualification names
+        if: steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true'
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
+          RELEASE: ${{ steps.delivery.outputs.package }}
         run: |
-          git submodule update --init -- third-party/tracy \
-            third-party/swift-java third-party/swift-java-jni-core
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           tools/collider build --fetch-only --expect-keys "$RUNNER_TEMP/keys.json" \
             --output "sdk.release:release=$RUNNER_TEMP/release.tar" sdk.release
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          fetched="sha256:$(sha256sum "$RUNNER_TEMP/release.tar" | cut -d' ' -f1)"
+          if [[ "$fetched" != "$RELEASE" ]]; then
+            echo "::error::the store returned $fetched for sdk.release, and its qualification names $RELEASE"
+            exit 1
+          fi
+      - name: Hand the release to the candidate's consumers and the publisher
+        if: steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: verified-sdk
           path: ${{ runner.temp }}/release.tar
           if-no-files-found: error
           retention-days: 3
 
+  # Before the version advances, a fresh application on each role resolves
+  # the candidate: the release's package as the repository the public URL
+  # mirrors to, and each binary from the download its manifest names, which
+  # the platform's own package already published. A merged package that
+  # fails on either host never becomes a version.
+  sdk-candidate:
+    needs: [plan, sdk-bundle]
+    if: ${{ !cancelled() && needs.sdk-bundle.result == 'success' && needs.sdk-bundle.outputs.promote == 'true' }}
+    name: sdk-candidate (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.checks) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/linux-role
+        if: runner.os == 'Linux'
+      - name: Select the declared Xcode
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/select-xcode
+      - name: Receive the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-sdk
+          path: ${{ runner.temp }}
+      - name: Resolve the candidate and exercise external clients
+        env:
+          NUCLEUS_SDK_CANDIDATE: ${{ runner.temp }}/release.tar
+        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture
+
+  # Only the publisher writes to the SDK repository. It receives the release
+  # as the qualification named it and advances the single version: a tree
+  # the latest version already exposes publishes none, and its version is
+  # this release's. A run that is no longer the tip of main publishes
+  # nothing.
   publish-sdk:
-    needs: sdk-bundle
-    if: "!cancelled() && needs.sdk-bundle.result == 'success'"
+    needs: [sdk-bundle, sdk-candidate]
+    if: ${{ !cancelled() && needs.sdk-candidate.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: nucleus-sdk
@@ -737,47 +810,105 @@ jobs:
       cancel-in-progress: false
     outputs:
       version: ${{ steps.publish.outputs.version }}
+      commit: ${{ steps.publish.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           sparse-checkout: tools/publish-nucleus-sdk.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Receive the qualified release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verified-sdk
           path: ${{ runner.temp }}
-      - run: mkdir "$RUNNER_TEMP/sdk" && tar -xf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP/sdk"
-      - id: tip
+      - name: Read the tip of main
+        id: tip
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      - name: Take the SDK repository's credential
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         if: steps.tip.outputs.sha == github.sha
         with:
           client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
           private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
           repositories: nucleus-sdk
-      - id: publish
+      - name: Publish the release as the next version
+        id: publish
         if: steps.tip.outputs.sha == github.sha
         env:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}
-        run: python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/sdk" --revision "$GITHUB_SHA"
+          RELEASE: ${{ needs.sdk-bundle.outputs.release }}
+        run: |
+          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/release.tar" --revision "$GITHUB_SHA" \
+            --digest "$RELEASE"
 
+  # Protected main reads the public version back and records the promotion
+  # in the product store: the version and its commit, bound to the release's
+  # digest, its qualification and the platform packages it joins, each with
+  # its own public reference. The record is the version's root: everything
+  # the version was made from is reached from it.
+  sdk-publication:
+    needs: publish-sdk
+    if: ${{ !cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # The records are written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/planning
+      - name: Record the promotion the public version shows
+        env:
+          VERSION: ${{ needs.publish-sdk.outputs.version }}
+          COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tools/collider ci published sdk.release "$COMMIT" --version "$VERSION" --record \
+            > "$RUNNER_TEMP/publication.json"
+      - name: Keep the promotion's records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-publication-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # A fresh application on each role then resolves the public version as
+  # any application does, and protected main records each role's result
+  # beside the promotion once it passes.
   sdk-consumer:
-    needs: [plan, publish-sdk]
-    if: "!cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != ''"
+    needs: [plan, publish-sdk, sdk-publication]
+    if: ${{ !cancelled() && needs.sdk-publication.result == 'success' }}
     name: sdk-consumer (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.checks) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
+    # The record is written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/linux-role
         if: runner.os == 'Linux'
@@ -788,6 +919,13 @@ jobs:
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
         run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture
+      - name: Record the consumer's result
+        env:
+          COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+          ROLE: ${{ matrix.role }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci consumed sdk.release "$COMMIT" "$ROLE" --record > "$RUNNER_TEMP/consumption.json"
 
   # The attempt's record: what its plan left out and how each job ended. A
   # suspension is no failure and a failure is no suspension, so the record
@@ -812,7 +950,9 @@ jobs:
       - consumer-macos
       - qualify
       - sdk-bundle
+      - sdk-candidate
       - publish-sdk
+      - sdk-publication
       - sdk-consumer
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
