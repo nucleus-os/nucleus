@@ -1850,7 +1850,15 @@ The second trial replaces the dictionary with weak reusable slots.
 Iteration snapshots the current registrations. The last unregister
 releases the array. Until then capacity tracks peak registrations in
 that context. All 834 tests passed including replacement during
-notification. All four replays matched. Isolated timing remains open.
+notification. All four replays matched. The isolated 8A run reduced
+cold construction to 17.87 ms and removal to 3.28 ms. First arrangement
+took 13.13 ms. Cold mount at 31.20 ms still exceeded 9D. Heap growth
+was 17,270,480 bytes and peak RSS 42,188,800 bytes. Views met 18
+budgets with two common wins, 34 losses and 5.36× median. Grid
+retained one win, four losses and one unresolved comparison.
+The cost of first accessibility mutation remains unmeasured.
+
+- `viewcost05-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost05-linux-x86_64.csv).
 
 - `viewcost01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost01-linux-x86_64.csv).
 - `viewcost02-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost02-linux-x86_64.csv).
@@ -1877,6 +1885,27 @@ Clean spans led, four grid operations lost and clean tracks remained
 unresolved.
 
 - `hier01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-hier01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-hier01-linux-x86_64.csv).
+
+### Root retirement on Linux
+
+After the root disappears, invalidate each retired slot, discard
+queued work, release scratch and count remaining attachments by page.
+Keep a page until its last survivor moves or dies. A survivor keeps
+its published result and gets a fresh store on independent use. A
+pending delivery from a retiring store cannot publish. Live partial
+removal still compacts records and trims capacity. All 835 UI tests
+passed, including [repeated release](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+and the four replays matched.
+
+Against 8B, removal fell from 103.73 to 93.72 µs on feed, 176.52
+to 162.29 µs on 341 views and 2.97 to 2.91 ms on 5,461 views.
+Cold mount rose from 28.87 to 30.22 ms, including 16.88 ms
+construction and 13.04 ms first arrangement. Recheck in Phase 10.
+The inbox took 71.78 ms. Views met 18 budgets. Against retained
+frames, two common comparisons led and 34 lost at 5.34× median.
+One grid comparison led, four lost and one remained unresolved.
+
+- `release01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-release01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-release01-linux-x86_64.csv).
 
 ## Run the controls
 

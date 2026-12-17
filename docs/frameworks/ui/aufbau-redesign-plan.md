@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 8B has Linux results. Continue with Phase 8C.
+Phase 8C has Linux results. Continue with Phase 10.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -359,7 +359,7 @@ dependencies and the memory retained after a width sweep.
 ### 8A — Reduce ordinary view storage
 
 **Linux results.** [View storage on Linux](native-layout-qualification.md#view-storage-on-linux)
-moves accessibility storage to first mutation. Registry timing remains open.
+moves accessibility storage to first mutation. Weak slots improved removal.
 
 Measure [view construction](native-layout-qualification.md#construction-and-delivery-checks)
 separately from layout attachment. Profile eager allocations and move
@@ -387,6 +387,9 @@ recycle directions and repeated mount cycles. Charge deferred work to
 the first operation that uses it.
 
 ### 8C — Release root storage together
+
+**Linux results.** [Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux)
+releases orphaned pages without moving survivors. Removal improved on all three trees.
 
 Release the store as a unit when its last consumer goes away. Retire
 individual attachments when a detached subtree, moved view or pending

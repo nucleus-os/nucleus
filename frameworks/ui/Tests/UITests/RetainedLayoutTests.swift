@@ -251,6 +251,28 @@ import UITestSupport
         #expect(leaf.layoutResult != nil && deliveredFrame(delivery) == nil)
     }
 
+    @Test func rootRetirementDropsPagesAndRejectsPendingFrames() throws {
+        for _ in 0..<3 {
+            var owner: View? = View(flow: .row)
+            for _ in 0..<256 { owner!.addArrangedSubview(Probe()) }
+            let survivor = owner!.subviews[143]
+            owner!.arrange(in: Rect(x: 0, y: 0, width: 4096, height: 32))
+            let store = try #require(owner!.layoutAttachment?.store)
+            let before = store.capacityBytes
+            let pending = LayoutDelivery(survivor)
+            let result = survivor.layoutResult
+            #expect(deliveredFrame(pending) != nil)
+            survivor.invalidateIntrinsicContentSize()
+            owner = nil
+            #expect(store.count == 1 && store.capacityBytes < before / 2)
+            #expect(survivor.layoutResult == result)
+            #expect(deliveredFrame(pending) == nil)
+            survivor.addArrangedSubview(Probe())
+            #expect(survivor.measure(.unconstrained) == Size(width: 16, height: 12))
+            #expect(store.count == 0 && store.capacityBytes == 0)
+        }
+    }
+
     @Test func releasingTheLastRootOwnerDuringMeasurementLeavesAUsableSubtree() {
         var owner: View? = View(flow: .column)
         let branch = View(flow: .row)

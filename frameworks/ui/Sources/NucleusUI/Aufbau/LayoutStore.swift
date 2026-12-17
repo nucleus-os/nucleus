@@ -56,6 +56,7 @@ private struct LayoutQueue: ~Copyable {
 @MainActor
 final class LayoutStore {
     weak var root: View?
+    private(set) var retiring = false
     var hasQueries = false
 
     // A traversal takes its buffers out of the store before any callbacks.
@@ -97,6 +98,7 @@ final class LayoutStore {
     private struct Records: ~Copyable {
         private static let width = 64
         private var pages = UniqueArray<[Record]>()
+        private var remaining = UniqueArray<UInt8>()
         // Live slots contain dense indices. Vacancies link to the next free
         // slot using its complement, with slots.count as the end sentinel.
         var slots = UniqueArray<Int>()
@@ -137,6 +139,28 @@ final class LayoutStore {
             count += 1
         }
 
+        // Once the root is gone, no slot in this store can be reused.
+        // Leave live records in place for survivors and release each page
+        // together when its last attachment retires.
+        mutating func retire(_ token: LayoutToken) {
+            if remaining.isEmpty {
+                remaining.reserveCapacity(pages.count)
+                for index in pages.indices { remaining.append(UInt8(pages[index].count)) }
+            }
+            let index = slots[token.slot]
+            assert(self[index].token == token)
+            slots[token.slot] = -1
+            count -= 1
+            let page = index / Self.width
+            remaining[page] -= 1
+            if remaining[page] == 0 { pages[page] = [] }
+            if count == 0 {
+                slots = UniqueArray()
+                pages = UniqueArray()
+                remaining = UniqueArray()
+            }
+        }
+
         mutating func removeLast() -> Record {
             count -= 1
             let last = pages.count - 1
@@ -153,7 +177,7 @@ final class LayoutStore {
         }
 
         var capacityBytes: Int {
-            var bytes = pages.capacity * MemoryLayout<[Record]>.stride
+            var bytes = pages.capacity * MemoryLayout<[Record]>.stride + remaining.capacity
             for page in pages {
                 bytes += page.capacity * MemoryLayout<Record>.stride
                 for record in page {
@@ -174,7 +198,7 @@ final class LayoutStore {
     func enqueue(_ token: LayoutToken, _ change: LayoutChange) {
         // Until the first query or layout there are no derived values
         // to invalidate. Initial assignment already visits the whole root.
-        guard hasQueries else { return }
+        guard hasQueries, !retiring else { return }
         let index = records.slots[token.slot]
         assert(records[index].token == token)
         let pending = records[index].queued
@@ -272,6 +296,19 @@ final class LayoutStore {
     }
 
     func remove(_ token: LayoutToken) {
+        if retiring || root == nil {
+            if !retiring {
+                retiring = true
+                queue = LayoutQueue()
+                pendingPath = UniqueArray()
+                sizingScratch = SizingScratch()
+                placementScratch = PlacementScratch()
+                planScratch = LayoutPass()
+                deliveryScratch = LayoutChanges()
+            }
+            records.retire(token)
+            return
+        }
         let index = records.slots[token.slot]
         precondition(records[index].token == token)
         let pending = records[index].queued
@@ -320,7 +357,7 @@ final class LayoutStore {
 
     // Read only the committed rectangle. No page borrow crosses arrange(in:).
     func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
-        records.committedFrame(token)
+        retiring ? nil : records.committedFrame(token)
     }
 
     func rules(_ token: LayoutToken) -> LayoutRules {
@@ -399,7 +436,11 @@ extension View {
     /// A manual view needs no solver storage until it acquires members
     /// or is explicitly queried by the solver.
     func ensureLayoutAttachment() -> LayoutAttachment {
-        if let layoutAttachment { return layoutAttachment }
+        if let layoutAttachment {
+            if !layoutAttachment.store.retiring { return layoutAttachment }
+            _ = layoutRoot
+            return self.layoutAttachment!
+        }
         LayoutStore(root: self).insert(self)
         return layoutAttachment!
     }

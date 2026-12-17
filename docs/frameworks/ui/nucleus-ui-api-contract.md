@@ -160,6 +160,9 @@ The connected layout root stores measurement caches and logical
 results. Reordering preserves identity. Moving to another root retires
 the old attachment and preserves the last published geometry for
 comparison. A detached subtree can measure independently.
+When a root dies, outstanding deliveries expire. The retiring store
+preserves each surviving member's last result until it moves to a new
+store or dies. Its pages release as their final members leave.
 `View(flow:)` configures flex and `View(grid:)` configures grid. A view's
 style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines

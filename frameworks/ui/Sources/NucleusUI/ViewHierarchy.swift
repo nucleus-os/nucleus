@@ -20,6 +20,9 @@ extension View {
         if child.parentView === self && child.childSlot != .ordinary { return }
         addSubview(child)
         guard child.parentView === self else { return }
+        // Reattach the existing members before the new child joins
+        // their slot. A retiring store cannot accept new records.
+        if slot.participates, layoutAttachment?.store.retiring == true { _ = layoutRoot }
         child.childSlot = slot
         if slot.participates {
             attachLayoutChild(child)

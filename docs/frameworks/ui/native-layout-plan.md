@@ -312,7 +312,8 @@ stop at a matching break. [Grid resize](native-layout-qualification.md#grid-resi
 skips clean contribution probes. [Proposal reuse](native-layout-qualification.md#resolved-bounds-on-linux)
 preserves measurement inputs. [View storage on Linux](native-layout-qualification.md#view-storage-on-linux) records Phase 8A.
 [Hierarchy changes on Linux](native-layout-qualification.md#hierarchy-changes-on-linux) records Phase 8B.
-Next, [release root storage together](aufbau-redesign-plan.md#8c--release-root-storage-together).
+[Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux) records Phase 8C.
+Next, [optimize measured hot paths](aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
 Use both comparisons to improve invalidation and scheduling, then extend
 incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).
