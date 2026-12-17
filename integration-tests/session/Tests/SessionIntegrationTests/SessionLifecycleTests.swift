@@ -58,14 +58,14 @@ extension SessionTests {
                     #expect(pixels.count == Int(capture.stride) * Int(capture.height))
                 }
 
-                var presented: ControlEvent?
-                let ended = try session.client.watch(ControlWatch(framesPerSecond: 30)) { event in
-                    guard event.kind == .framePresented else { return true }
-                    presented = event
-                    return false
-                }
-                #expect(ended == nil)
-                #expect(presented?.presentation != nil)
+                // A quiet desktop owes no new presentation. Subscribe first,
+                // then cause visible work rather than waiting for a clock tick.
+                let recorder = TestEventRecorder(session.client, framesPerSecond: 30)
+                defer { _ = recorder.stop() }
+                try await recorder.awaitWatching()
+                try session.perform(.toggleHotkeyOverlay)
+                let presented = try await recorder.awaitEvent { $0.kind == .framePresented }
+                #expect(presented.presentation != nil)
             }
             Self.expectNothingRemains(connectors: 2, cycle: 0)
         }

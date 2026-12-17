@@ -48,7 +48,6 @@ final class CompositorRuntime {
         case xwaylandTrace = 17
         case waylandLoop = 21
         case exitSignal = 22
-        case renderWake = 23
         case configService = 25
         case controlService = 26
         case shellPolicyAttachment = 27
@@ -119,13 +118,9 @@ final class CompositorRuntime {
             close(exitSignalFD)
             return nil
         }
-        guard let renderWake = CompositorRenderWakeSink() else {
-            close(exitSignalFD)
-            return nil
-        }
         self.reactor = reactor
         self.exitSignalFD = exitSignalFD
-        self.renderWake = renderWake
+        self.renderWake = CompositorRenderWakeSink { reactor.wake() }
         self.configuration = configuration
         self.liveConfiguration = liveConfiguration
         self.configurationEpoch = configurationEpoch
@@ -186,8 +181,8 @@ final class CompositorRuntime {
     }
 
     func stopReactor() async {
-        await reactor.shutdown()
         renderWake.shutdown()
+        await reactor.shutdown()
     }
 
     func sessionResume() -> Bool {
@@ -390,11 +385,6 @@ final class CompositorRuntime {
             fileDescriptor: exitSignalFD,
             mode: .multishot,
             to: &interests)
-        appendInterest(
-            .renderWake,
-            fileDescriptor: renderWake.fileDescriptor,
-            mode: .multishot,
-            to: &interests)
         return interests
     }
 
@@ -485,6 +475,9 @@ final class CompositorRuntime {
             for event in batch.events {
                 dispatch(event)
             }
+            if batch.wasExplicitlyWoken, renderWake.drain() {
+                desktop.frameDemand.requestFrame()
+            }
             let completionCount = UInt64(batch.events.count)
             dispatchZone.value(completionCount)
             dispatchZone.end()
@@ -495,7 +488,7 @@ final class CompositorRuntime {
             if let latency = batch.executorResumeLatencyNanoseconds {
                 Trace.plot("swift.runtime.loop.main_actor_resume_ns", latency)
             }
-            recordIdleWakeupRate()
+            recordIdleWakeupRate(batch)
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
             desktop.wayland.expireXwaylandClipboardTransfers(nowNs: Self.monotonicNowNs())
@@ -544,7 +537,7 @@ final class CompositorRuntime {
         }
     }
 
-    private func recordIdleWakeupRate() {
+    private func recordIdleWakeupRate(_ batch: LinuxReactorBatch) {
         let now = Self.monotonicNowNs()
         let displays =
             desktop.server.layout.displays
@@ -552,6 +545,16 @@ final class CompositorRuntime {
             displays.allSatisfy({ $0.clock.isIdle })
         {
             idleWakeupsInWindow &+= 1
+            if Trace.enabled {
+                // One wake can carry several sources. Report only fixed
+                // source kinds, never descriptor numbers or input payload.
+                Trace.plot("swift.runtime.idle.turn", idleWakeupsInWindow)
+                if batch.didReachDeadline { Trace.plot("swift.runtime.idle.timer", Int64(1)) }
+                if batch.wasExplicitlyWoken { Trace.plot("swift.runtime.idle.control", Int64(1)) }
+                for event in batch.events {
+                    Trace.plot("swift.runtime.idle.source", event.token >> Self.loopKindShift)
+                }
+            }
         }
         let elapsed =
             now &- idleWakeupWindowStartNs
@@ -741,14 +744,6 @@ final class CompositorRuntime {
             if result.isReadable || result.isTerminal {
                 _ = nucleus_compositor_consume_exit_signal(exitSignalFD)
                 exitRequested = true
-            }
-        case .renderWake:
-            if result.isReadable {
-                if renderWake.drain() {
-                    desktop.frameDemand.requestFrame()
-                }
-            } else if result.isTerminal {
-                descriptorFailure(kind: kind, result: event.result)
             }
         }
     }

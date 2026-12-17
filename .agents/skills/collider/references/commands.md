@@ -191,6 +191,7 @@ Flags:
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
+- `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
@@ -284,6 +285,7 @@ Flags:
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
+- `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs

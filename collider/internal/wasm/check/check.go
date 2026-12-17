@@ -46,7 +46,7 @@ func (c Comparison) Task() task.Task {
 		Needs: needs, Tools: []string{"swift", "libc6-dev"},
 		Recipe: identity.Module + "/internal/wasm/check", Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			if len(env.Test.Filters)+len(env.Test.Skips) > 0 || env.Test.Repetitions > 1 || env.Test.Trace != "" {
+			if len(env.Test.Filters)+len(env.Test.Skips) > 0 || env.Test.Repetitions > 1 || env.Test.Trace != "" || env.Test.Seed != 0 {
 				return identity.Inputs{}, fmt.Errorf("%s runs one complete browser consumer comparison", name)
 			}
 			consumed := map[string]string{}

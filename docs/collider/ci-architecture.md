@@ -287,6 +287,15 @@ sanitizer stops at its first report. The address lanes read the leaks the
 checkout accepts from `tools/lsan-suppressions.txt`, a keyed source. Every
 report fails its lane and is fixed at its cause.
 
+The [weekly wire replay](../../.github/workflows/wayland-mutations.yml)
+uses the run ID as a nonzero seed. Replay with
+`collider test WaylandWireTests.linux-x86_64 --seed RUN_ID` at the same
+revision. The selection keys the seed. The consumed test product keys
+the corpus, case count and mutation algorithm. The regular test runs
+2,048 fragment cases and the seeded run exercises 32,768. Both run
+the signature corpus. Preserve the failing run records and reduce each
+failure to a fixed regression. Rerunning a workflow keeps its seed.
+
 Completed sweeps from 28379ca7 through c85f2d20 passed the three
 sanitizer jobs. At c85f2d20 each finished before the Linux test job.
 This observation applies to those workloads and runner assignments.

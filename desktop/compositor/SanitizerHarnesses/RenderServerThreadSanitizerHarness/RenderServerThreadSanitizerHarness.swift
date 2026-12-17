@@ -1,6 +1,5 @@
-import Dispatch
 import Glibc
-import CompositorSignalC
+import LinuxReactor
 import CompositorWaylandRuntime
 import RenderServerRuntime
 import RenderServerTestSupport
@@ -10,69 +9,41 @@ private let nonblockingSocket: Int32 = 0o4000
 @main
 struct NucleusRenderServerThreadSanitizerHarness {
     @MainActor
-    static func main() {
-        stressRenderWakeCloseAndDescriptorReuse()
+    static func main() async throws {
+        try await stressRenderWake()
         stressWaylandClientAndRouterTeardown()
     }
 
-    private static func stressRenderWakeCloseAndDescriptorReuse() {
-        let producerCount = 8
-        let requestsPerProducer = 2_048
-        var exercisedDescriptorReuse = false
-
+    @MainActor
+    private static func stressRenderWake() async throws {
+        let reactor = try LinuxHostReactor(queueDepth: 16)
+        let sink = CompositorRenderWakeSink { reactor.wake() }
         for _ in 0..<64 {
-            guard let sink = CompositorRenderWakeSink() else {
-                fatalError("failed to create compositor render wake sink")
-            }
-            let originalDescriptor = sink.fileDescriptor
-            let group = DispatchGroup()
-            for _ in 0..<producerCount {
-                group.enter()
-                DispatchQueue.global().async {
-                    for _ in 0..<requestsPerProducer {
-                        sink.signalRenderWork()
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<8 {
+                    group.addTask {
+                        for _ in 0..<256 { sink.signalRenderWork() }
                     }
-                    group.leave()
                 }
             }
-            group.enter()
-            DispatchQueue.global().async {
-                sink.shutdown()
-                group.leave()
-            }
-            group.wait()
-            sink.shutdown()
-
-            let preReuse = sink.metrics
-            let expectedRequests = UInt64(
-                producerCount * requestsPerProducer)
-            precondition(preReuse.wakeRequests == expectedRequests)
-            precondition(
-                preReuse.signalsWritten
-                    + preReuse.signalFailures
-                    + preReuse.signalsDroppedAfterClose
-                    == expectedRequests)
-            precondition(preReuse.isClosed)
-
-            let replacement = nucleus_compositor_create_render_wake_fd()
-            precondition(replacement >= 0)
-            exercisedDescriptorReuse =
-                exercisedDescriptorReuse
-                || replacement == originalDescriptor
-            for _ in 0..<256 { sink.signalRenderWork() }
-            precondition(
-                nucleus_compositor_consume_render_wake(replacement) == 0,
-                "a late render wake targeted a recycled descriptor")
-            close(replacement)
-
-            let final = sink.metrics
-            precondition(
-                final.signalsDroppedAfterClose
-                    == preReuse.signalsDroppedAfterClose + 256)
+            let batch = try await reactor.wait(interests: [], timeoutNanoseconds: 1_000_000_000)
+            precondition(batch.wasExplicitlyWoken && sink.drain())
+            precondition(!sink.drain())
         }
-        precondition(
-            exercisedDescriptorReuse,
-            "render-wake stress did not exercise descriptor-number reuse")
+        precondition(reactor.metrics.explicitWakeRequests == 64)
+
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    for _ in 0..<2_048 { sink.signalRenderWork() }
+                }
+            }
+            sink.shutdown()
+            await reactor.shutdown()
+        }
+        let requests = reactor.metrics.explicitWakeRequests
+        sink.signalRenderWork()
+        precondition(!sink.drain() && reactor.metrics.explicitWakeRequests == requests)
     }
 
     @MainActor

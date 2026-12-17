@@ -1,6 +1,9 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
+Phase 1 has a [virtual KMS baseline](desktop-handoff-qualification.md).
+The first Phase 2 wake and service checks run against the current owners.
+Complete the remaining attribution and memory review before client isolation.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with client isolation and rendering. Complete
 [desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
@@ -136,8 +139,9 @@ running, cancelled and completed work in the same bound.
 | Lock, revocation, device loss and shutdown | Keep independently observable control state with generation and acknowledgement. Reserve service even when data queues are full. |
 | Diagnostics | Bound storage, count drops and forbid backpressure on frame or input work. |
 
-Use the existing [render wake](../../desktop/compositor/Sources/RenderServerRuntime/CompositorRenderWakeSink.swift)
-as the first exercised boundary. Publish work before waking. Coalesce
+The [render wake](../../desktop/compositor/Sources/RenderServerRuntime/CompositorRenderWakeSink.swift)
+now shares the reactor's control eventfd. The thread sanitizer harness
+drives the production latch and reactor together. Publish work before waking. Coalesce
 redundant wakes without losing a transition between empty-check and sleep.
 Drain a budget, self-signal remaining runnable work, and wait for actual
 readiness when blocked. Prevent descriptor reuse during notification and

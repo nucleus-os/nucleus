@@ -114,6 +114,7 @@ type Env struct {
 // TestSelection is the filter a test run applies, in the test tool's own
 // syntax.
 type TestSelection struct {
+	Seed    uint64   `json:"seed,omitempty"`
 	Filters []string `json:"filters,omitempty"`
 	Skips   []string `json:"skips,omitempty"`
 	// Repetitions runs each selected test this many times in one process,

@@ -38,6 +38,7 @@ presents and captures while other connections misbehave.
 | Pressure | Required observation | Evidence |
 | --- | --- | --- |
 | A writer flooding 1,024 requests a cycle | The foreground client presents every cycle | `inputPresentationAndCapture(loaded:)` |
+| Missing request arguments and unknown opcode | Close the offender and check keyboard, alternating pixels, presentation and sync on an existing connection | `aRejectedPeerLeavesTheForegroundClientResponsive` |
 | A reader that never drains its socket | The server closes it at its 32 KiB output limit and the next one connects | The same test requires at least one replacement |
 | A pool descriptor sent a cycle ahead of its request | The right is held and consumed in order | The same test |
 | Connections past the display's limit | Each is closed at once, served clients keep their input, and a connection is admitted again after the others leave | `connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed` |

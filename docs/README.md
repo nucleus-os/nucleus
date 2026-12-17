@@ -61,6 +61,7 @@ pending work.
 - [NucleusStorage volume](distribution/nucleus-storage-volume.md)
 - [Swift Wayland architecture](desktop/wayland/swift-wayland-architecture.md)
 - [Wayland server qualification](desktop/wayland/wayland-server-qualification.md)
+- [Desktop handoff qualification](desktop/desktop-handoff-qualification.md)
 
 ## Active execution plans
 
@@ -102,7 +103,7 @@ verification below.
    [Swift Vulkan Phases 1 and 2](graphics/swift-vulkan-bindings-plan.md)
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
-4. Start [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
+4. Continue [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
    bounded handoff rules. Complete the matching phases of
    [desktop memory safety](desktop/desktop-memory-safety-plan.md) with them.

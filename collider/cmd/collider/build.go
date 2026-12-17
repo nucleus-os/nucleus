@@ -198,6 +198,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")
 	}
 	if mode != modeBuild {
+		flags.Uint64Var(&options.Test.Seed, "seed", 0, "Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)")
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
 		flags.IntVar(&options.Test.Repetitions, "repeat", 0, "Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter")

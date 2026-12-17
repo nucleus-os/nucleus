@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import WaylandWire
 
@@ -38,7 +39,14 @@ extension WaylandWireTests {
                 }
             }
         }
-        for _ in 0..<2048 {
+        let supplied = ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEED"]
+        if let supplied {
+            stream.seed = try #require(UInt64(supplied.dropFirst(2), radix: 16))
+            try #require(stream.seed != 0)
+        }
+        let budget = supplied == nil ? 2_048 : 32_768
+        print("Wayland wire mutations seed=\(stream.seed) cases=\(budget)")
+        for _ in 0..<budget {
             let count = Int(stream.next() % 8193)
             var bytes = (0..<count).map { _ in UInt8(truncatingIfNeeded: stream.next()) }
             if count >= 8 && stream.next().isMultiple(of: 2) {

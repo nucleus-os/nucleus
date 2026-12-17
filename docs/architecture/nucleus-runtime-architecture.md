@@ -238,6 +238,16 @@ screencopy and foreign toplevel tracking inside the package. Registration
 errors follow the operations that produce them. The host supplies the
 wake implementation and controls the event loop.
 
+In the compositor, workers publish completions before setting a one-bit
+render request. The first request wakes the Linux host reactor through
+its control eventfd. The reactor locks across each nonblocking counter
+operation and close. It never resumes a continuation under that lock.
+A failed write wakes the suspended waiter independently so the owner
+can report the terminal error. The actor claims render demand before
+servicing it. A budgeted drain requests another turn for ready work
+left behind. Shutdown closes admission before retiring the reactor.
+See [desktop handoffs](../desktop/desktop-handoff-qualification.md).
+
 [PaintPayload](../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift)
 stores one draw's variable-length data in a shared byte array. The
 command's offset and length each fit UInt32. Its byte range must also

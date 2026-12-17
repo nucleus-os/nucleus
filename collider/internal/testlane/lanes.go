@@ -126,6 +126,7 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		}
 	}
 	return task.TestSelection{
+		Seed:        env.Test.Seed,
 		Filters:     filters,
 		Skips:       append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
 		Repetitions: env.Test.Repetitions,
@@ -467,9 +468,13 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 		}
 		variables = append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed,swift-backtrace="+backtracer)
 	}
+	if seed := env.Test.Seed; seed != 0 {
+		variables = append(variables, fmt.Sprintf("NUCLEUS_TEST_SEED=0x%x", seed))
+	} else if sanitizer != "" {
+		variables = append(variables, "NUCLEUS_TEST_SEED=0x4e55434c455553")
+	}
 	if sanitizer != "" {
 		variables = append(variables, sanitizerOptions[sanitizer]...)
-		variables = append(variables, "NUCLEUS_TEST_SEED=0x4e55434c455553")
 		if sanitizer == "address" {
 			variables = append(variables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
 		}

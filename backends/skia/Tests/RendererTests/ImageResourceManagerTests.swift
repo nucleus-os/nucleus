@@ -14,7 +14,15 @@ import Testing
 
 @Suite struct ImageResourceManagerTests {
     private final class TestWakeSink: AsyncRenderWakeSink, Sendable {
-        nonisolated func signalRenderWork() {}
+        private let pending = Lock(false)
+        nonisolated func signalRenderWork() { pending.withLock { $0 = true } }
+
+        func claim() -> Bool {
+            pending.withLock { state in
+                defer { state = false }
+                return state
+            }
+        }
     }
 
     private final class DecodeGate: @unchecked Sendable {
@@ -389,11 +397,12 @@ import Testing
             ])
     }
 
-    @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() {
+    @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() throws {
         let decodeCount = Lock(0)
         let uploadCount = Lock(0)
+        let wake = TestWakeSink()
         let queue = ImageDecodeQueue(
-            wakeSink: TestWakeSink(),
+            wakeSink: wake,
             workerCount: 2,
             decodeOperation: { source in
                 decodeCount.withLock { $0 += 1 }
@@ -408,7 +417,7 @@ import Testing
             })
         defer { manager.shutdown() }
 
-        let sources = (1...10).map {
+        let sources = (1...21).map {
             rawSource(byte: UInt8($0))
         }
         for (index, source) in sources.enumerated() {
@@ -422,11 +431,22 @@ import Testing
             usleep(1_000)
         }
 
-        manager.drainCompletions()
-        #expect(uploadCount.withLock { $0 } <= 4)
-        while uploadCount.withLock({ $0 }) < sources.count {
+        // A static scene has no animation to drive another drain. Require
+        // each additional frame to be requested by the production path.
+        for _ in 0..<sources.count {
+            let before = uploadCount.withLock { $0 }
+            if before == sources.count { break }
+            var requested = wake.claim()
+            for _ in 0..<2_000 where !requested {
+                usleep(1_000)
+                requested = wake.claim()
+            }
+            try #require(requested)
             manager.drainCompletions()
+            #expect(uploadCount.withLock { $0 } - before <= 4)
+            manager.recordingSubmitted()
         }
+        #expect(uploadCount.withLock { $0 } == sources.count)
         let beforeDraw = decodeCount.withLock { $0 }
         let readyImageIsValid =
             unsafe manager.image(

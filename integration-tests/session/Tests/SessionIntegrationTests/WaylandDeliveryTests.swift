@@ -26,6 +26,7 @@ private final class DeliveryClient {
     private var wholeFrameNumber = 0
     private var band: Range<Int>?
     private(set) var lastPresentation: UInt64 = 0
+    private(set) var lastInputStart: UInt64 = 0
     private let width: Int
     private let height: Int
     private var stride: Int { width * 4 }
@@ -210,6 +211,7 @@ private final class DeliveryClient {
 
     func input(_ session: TestSession) throws -> UInt64 {
         let start = monotonicNS()
+        lastInputStart = start
         session.keyboard.strike(30)
         _ = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 1 }
         let elapsed = monotonicNS() - start
@@ -392,6 +394,32 @@ private final class DeliveryPressure {
 extension SessionTests {
     @MainActor @Suite(.kmsTier)
     struct WaylandDeliveryTests {
+        /// Keep this connection across each protocol failure. A restarted
+        /// server cannot answer the same client's sync and presentation.
+        @Test func aRejectedPeerLeavesTheForegroundClientResponsive() async throws {
+            try await TestSession.run { session in
+                let client = try DeliveryClient(session, width: 640, height: 360)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                for opcode: UInt16 in [0, 1, .max] {
+                    let peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
+                    var invalid = WireBuilder()
+                    // Missing new_id on sync and get_registry, then unknown opcode.
+                    invalid.message(object: 1, opcode: opcode) { _ in }
+                    try #require(peer.send(invalid))
+                    let deadline = ContinuousClock.now + .seconds(2)
+                    while !peer.serverClosedConnection() {
+                        try #require(ContinuousClock.now < deadline)
+                        try await Task.sleep(for: .milliseconds(1))
+                    }
+                    _ = try client.input(session)
+                    _ = try client.present()
+                    _ = try client.capture(window.frame, fullOutput: false)
+                }
+            }
+        }
+
         @Test(arguments: [false, true])
         func inputPresentationAndCapture(loaded: Bool) async throws {
             try await Self.measure(loaded: loaded, width: 640, height: 360, fullOutput: false)
@@ -521,6 +549,7 @@ extension SessionTests {
                 for pair in 0..<pairs {
                     for side in 0..<2 {
                         var samples = [[UInt64]]()
+                        var responses: [UInt64] = []
                         for step in 0..<perSide {
                             if phases {
                                 let key = keys ? try client.input(session) : 0
@@ -535,12 +564,19 @@ extension SessionTests {
                             try pressure?.begin()
                             let key = try client.input(session)
                             let present = try client.present(rows: band)
+                            // Only one input is outstanding. Its matching
+                            // feedback and alternating pixels must both pass
+                            // before the next sample can start.
+                            responses.append(client.lastPresentation - client.lastInputStart)
                             let capture = try client.capture(window.frame, fullOutput: fullOutput)
                             try pressure?.finish()
                             samples.append([key, present, capture])
                             if recordTiming { presentations.append(client.lastPresentation) }
                         }
                         print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
+                        if !responses.isEmpty {
+                            print("Wayland response \(label) input-to-presentation ns=\(responses)")
+                        }
                     }
                 }
                 if let recorder {

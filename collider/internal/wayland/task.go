@@ -263,6 +263,9 @@ func GeneratorTests(name string) task.Task {
 				return nil, err
 			}
 			variables := []string{"PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
+			if env.Test.Seed != 0 {
+				variables = append(variables, fmt.Sprintf("NUCLEUS_TEST_SEED=0x%x", env.Test.Seed))
+			}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "wayland-generator")
 			common := []string{"--package-path", Generator, "--scratch-path", scratch}
 			test := append(append([]string{"test"}, common...), "--disable-automatic-resolution")

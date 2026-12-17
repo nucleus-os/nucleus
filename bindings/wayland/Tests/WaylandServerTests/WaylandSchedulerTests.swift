@@ -110,6 +110,66 @@ extension WaylandResourceOwnershipTests {
         return try #require(WaylandScheduler(limits: limits))
     }
 
+    @Test func publishingDuringServiceArmsOneLaterTurnAndRemovalRevokesTheToken() throws {
+        @MainActor final class Source: WaylandScheduler.Source {
+            let descriptor: Int32
+            var wantsWrite: Bool { false }
+            var turns = 0
+            var removals = 0
+            var duringService: () -> Void = {}
+
+            init(_ descriptor: Int32) { self.descriptor = descriptor }
+
+            func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+                -> WaylandScheduler.Wait
+            {
+                turns += 1
+                duringService()
+                return .input
+            }
+
+            func removed() { removals += 1 }
+        }
+
+        let scheduler = try scheduler()
+        var pair: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue), 0, &pair) == 0)
+        let fd = pair[0]
+        defer {
+            close(fd)
+            close(pair[1])
+        }
+        let first = Source(fd)
+        let token = try #require(scheduler.add(first))
+        first.duringService = { [weak scheduler] in
+            do {
+                try scheduler?.schedule(token)
+                try scheduler?.schedule(token)
+                try scheduler?.dispatch()
+            } catch { Issue.record("could not reschedule: \(error)") }
+        }
+        try scheduler.schedule(token)
+        try scheduler.dispatch()
+        #expect(first.turns == 1)
+        try #require(ready(scheduler.descriptor))
+        first.duringService = { [weak scheduler] in
+            scheduler?.remove(token)
+        }
+        try scheduler.dispatch()
+        #expect(first.turns == 2 && first.removals == 1)
+        let next = Source(fd)
+        let replacement = try #require(scheduler.add(next))
+        try scheduler.schedule(token)
+        #expect(!ready(scheduler.descriptor))
+        try scheduler.schedule(replacement)
+        try scheduler.dispatch()
+        #expect(next.turns == 1)
+        #expect(!ready(scheduler.descriptor))
+        scheduler.remove(replacement)
+    }
+
     @Test func bufferedPeersRotateWithoutFurtherKernelInput() throws {
         let scheduler = try scheduler()
         let accounts = WaylandAccounts()

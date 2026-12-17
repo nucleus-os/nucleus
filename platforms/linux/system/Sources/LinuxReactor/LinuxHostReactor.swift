@@ -168,6 +168,8 @@ package enum LinuxHostReactorError: Error, Sendable, Equatable,
 }
 
 enum LinuxReactorFaultPoint: Sendable, Hashable {
+    case controlWrite
+    case controlRead
     case preparePoll
     case prepareCancellation
     case submit
@@ -409,6 +411,8 @@ private func makeCloseHandler(
 /// write through a recycled descriptor number after reactor teardown.
 private final class ReactorControlSignal: Sendable {
     private struct State {
+        var faults: LinuxReactorFaultPlan?
+        var failure: LinuxHostReactorError?
         var isOpen = true
         var isPending = false
         var wakeRequests: UInt64 = 0
@@ -425,35 +429,49 @@ private final class ReactorControlSignal: Sendable {
     }
 
     private let fileDescriptor: Int32
-    private let state = Lock(State())
+    private let state: Lock<State>
 
-    init(fileDescriptor: Int32) {
+    init(fileDescriptor: Int32, faults: LinuxReactorFaultPlan?) {
         self.fileDescriptor = fileDescriptor
+        state = Lock(State(faults: faults))
     }
 
-    func signal() {
+    var failure: LinuxHostReactorError? { state.withLock { $0.failure } }
+
+    // Never resume a waiter under the descriptor lock. Only a failed
+    // write needs the independent continuation wake.
+    func signal() -> Bool {
         state.withLock { state in
             incrementSaturating(&state.wakeRequests)
-            guard state.isOpen else { return }
+            guard state.isOpen, state.failure == nil else { return true }
             if state.isPending {
                 incrementSaturating(&state.coalescedRequests)
-                return
+                return true
             }
             state.isPending = true
             incrementSaturating(&state.writes)
-            let result = nucleus_linux_reactor_signal(fileDescriptor)
+            let result =
+                state.faults?.failureCode(at: .controlWrite)
+                ?? nucleus_linux_reactor_signal(fileDescriptor)
             if result != 0 {
                 state.isPending = false
                 incrementSaturating(&state.writeFailures)
+                state.failure = .system(operation: "writing reactor control eventfd", code: result)
+                return false
             }
+            return true
         }
     }
 
-    func drain() {
+    func drain() -> Int32 {
         state.withLock { state in
-            guard state.isOpen else { return }
-            while nucleus_linux_reactor_drain_counter(fileDescriptor) > 0 {}
+            guard state.isOpen else { return 0 }
+            // A single non-semaphore eventfd read consumes the full count.
+            let result =
+                state.faults?.failureCode(at: .controlRead)
+                ?? nucleus_linux_reactor_drain_counter(fileDescriptor)
             state.isPending = false
+            return result
         }
     }
 
@@ -621,7 +639,7 @@ package final class LinuxHostReactor {
                 waitSignal: waitSignal))
         source.activate()
 
-        self.controlSignal = ReactorControlSignal(fileDescriptor: controlFD)
+        self.controlSignal = ReactorControlSignal(fileDescriptor: controlFD, faults: faultPlan)
         self.controlFileDescriptor = controlFD
         self.completionFileDescriptor = completionFD
         self.timerFileDescriptor = timerFD
@@ -642,7 +660,7 @@ package final class LinuxHostReactor {
     /// Interrupt an outstanding wait. Safe from renderer, JS, and other worker
     /// threads. Eventfd coalesces repeated requests until the actor drains it.
     package nonisolated func wake() {
-        controlSignal.signal()
+        if !controlSignal.signal() { waitSignal.signal() }
     }
 
     package var metrics: LinuxReactorMetrics {
@@ -693,6 +711,10 @@ package final class LinuxHostReactor {
 
         var executorResumeLatencyNanoseconds: UInt64?
         while true {
+            if let error = controlSignal.failure {
+                fail(error)
+                throw error
+            }
             if let failure { throw failure }
             guard !isStopped else { throw .stopped }
             let batch = drainCompletions(
@@ -1036,8 +1058,12 @@ package final class LinuxHostReactor {
                 return
             }
             if token == Self.controlToken {
-                controlSignal.drain()
-                batch.wasExplicitlyWoken = true
+                let read = controlSignal.drain()
+                if read < 0 {
+                    fail(.system(operation: "reading reactor control eventfd", code: read))
+                } else if read > 0 {
+                    batch.wasExplicitlyWoken = true
+                }
             } else if token == Self.timerToken {
                 drainCounterDescriptor(timerFileDescriptor)
                 batch.didReachDeadline = true

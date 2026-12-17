@@ -43,7 +43,9 @@ import WaylandSocketC
 
     func signal() throws(Failure) {
         guard !signalled else { return }
-        guard eventfd_write(wake.rawValue, 1) == 0 || errno == EAGAIN else {
+        while eventfd_write(wake.rawValue, 1) != 0 {
+            if errno == EINTR { continue }
+            if errno == EAGAIN { break }
             throw Failure(code: errno)
         }
         signalled = true
@@ -62,9 +64,14 @@ import WaylandSocketC
             let token = unsafe event.data.u64
             if token == 0 {
                 var value: eventfd_t = 0
-                if unsafe eventfd_read(wake.rawValue, &value) == 0 || errno == EAGAIN {
-                    signalled = false
+                // The kernel initializes one eventfd_t synchronously. A
+                // permanent error must not leave the queue marked awake.
+                while unsafe eventfd_read(wake.rawValue, &value) != 0 {
+                    if errno == EINTR { continue }
+                    if errno == EAGAIN { break }
+                    throw Failure(code: errno)
                 }
+                signalled = false
                 continue
             }
             let failed = unsafe event.events & (EPOLLERR.rawValue | EPOLLHUP.rawValue) != 0

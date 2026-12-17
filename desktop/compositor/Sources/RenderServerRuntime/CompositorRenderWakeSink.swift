@@ -1,85 +1,41 @@
-import Glibc
 internal import NucleusRendering
-import CompositorSignalC
 internal import NucleusSynchronization
 
-/// Thread-safe eventfd wake owned by the compositor reactor.
+/// Workers publish their results before requesting a frame. This latch
+/// carries only demand, never a result or a descriptor. The reactor owns
+/// the notification and serializes its write with descriptor closure.
 package final class CompositorRenderWakeSink: AsyncRenderWakeSink {
-    package struct Metrics: Sendable, Equatable {
-        package var wakeRequests: UInt64
-        package var signalsWritten: UInt64
-        package var signalFailures: UInt64
-        package var signalsDroppedAfterClose: UInt64
-        package var isClosed: Bool
-    }
+    private enum State: Sendable { case idle, pending, closed }
+    private let state = Lock(State.idle)
+    private let wake: @Sendable () -> Void
 
-    private struct State: Sendable {
-        var fileDescriptor: Int32
-        var wakeRequests: UInt64 = 0
-        var signalsWritten: UInt64 = 0
-        var signalFailures: UInt64 = 0
-        var signalsDroppedAfterClose: UInt64 = 0
-    }
-
-    private let state: Lock<State>
-
-    package var fileDescriptor: Int32 {
-        state.withLock { $0.fileDescriptor }
-    }
-
-    package init?() {
-        let fd = nucleus_compositor_create_render_wake_fd()
-        guard fd >= 0 else { return nil }
-        state = Lock(State(fileDescriptor: fd))
-    }
-
-    deinit {
-        shutdown()
+    package init(wake: @escaping @Sendable () -> Void) {
+        self.wake = wake
     }
 
     package nonisolated func signalRenderWork() {
-        state.withLock { state in
-            state.wakeRequests &+= 1
-            guard state.fileDescriptor >= 0 else {
-                state.signalsDroppedAfterClose &+= 1
-                return
-            }
-            // Keep the lock through the syscall. Otherwise shutdown can close
-            // and recycle this descriptor before the write reaches the kernel.
-            if nucleus_compositor_signal_render_wake(
-                state.fileDescriptor) != 0
-            {
-                state.signalsWritten &+= 1
-            } else {
-                state.signalFailures &+= 1
-            }
+        // No nested locks. A delayed notification after a drain or shutdown
+        // is harmless: the consumer always rechecks the latch.
+        let notify = state.withLock { state in
+            guard state == .idle else { return false }
+            state = .pending
+            return true
         }
+        if notify { wake() }
     }
 
+    /// Claim before servicing demand so a concurrent publication can
+    /// request the next turn even while this one is running.
+    @MainActor
     package func drain() -> Bool {
         state.withLock { state in
-            guard state.fileDescriptor >= 0 else { return false }
-            return nucleus_compositor_consume_render_wake(
-                state.fileDescriptor) > 0
+            guard state == .pending else { return false }
+            state = .idle
+            return true
         }
     }
 
     package nonisolated func shutdown() {
-        state.withLock { state in
-            guard state.fileDescriptor >= 0 else { return }
-            close(state.fileDescriptor)
-            state.fileDescriptor = -1
-        }
-    }
-
-    package nonisolated var metrics: Metrics {
-        state.withLock { state in
-            Metrics(
-                wakeRequests: state.wakeRequests,
-                signalsWritten: state.signalsWritten,
-                signalFailures: state.signalFailures,
-                signalsDroppedAfterClose: state.signalsDroppedAfterClose,
-                isClosed: state.fileDescriptor < 0)
-        }
+        state.withLock { $0 = .closed }
     }
 }

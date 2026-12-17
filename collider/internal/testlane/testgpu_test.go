@@ -82,6 +82,16 @@ func TestARepeatedRunAsksTheTestToolToRepeatAndStopAtTheFirstFailure(t *testing.
 	}
 }
 
+func TestSeedDistinguishesReplaysWithTheSameSelection(t *testing.T) {
+	lane := Lane{Selection: task.TestSelection{Filters: []string{"mutations"}}}
+	for _, seed := range []uint64{0, 1, 1<<64 - 1} {
+		got := lane.selection(&task.Env{Test: task.TestSelection{Seed: seed}})
+		if got.Seed != seed || !slices.Equal(got.Filters, lane.Selection.Filters) {
+			t.Fatalf("seed %d selected %+v", seed, got)
+		}
+	}
+}
+
 func TestARepetitionCountEntersTheLanesSelection(t *testing.T) {
 	lane := Lane{Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}}
 	single := lane.selection(&task.Env{})

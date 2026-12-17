@@ -197,9 +197,11 @@ package enum RenderImageResidency: Sendable, Equatable {
     /// dropping a stale success releases its immutable raster image here.
     @discardableResult
     func drainCompletions() -> Set<UInt64> {
-        deferredCompletions.append(
-            contentsOf: decodeQueue.drain(
-                maxCount: Self.maximumCompletionDrainPerFrame))
+        // Deferred uploads already occupy this turn's completion budget.
+        let remaining = Self.maximumCompletionDrainPerFrame - deferredCompletions.count
+        if remaining > 0 {
+            deferredCompletions.append(contentsOf: decodeQueue.drain(maxCount: remaining))
+        }
 
         var changed: Set<UInt64> = []
         var uploads = 0
@@ -208,7 +210,7 @@ package enum RenderImageResidency: Sendable, Equatable {
 
         // Completions are taken in order: the first upload over the frame's
         // budget ends the pass, and it and everything after it wait.
-        drain: for completion in deferredCompletions {
+        drain: for completion in deferredCompletions.prefix(Self.maximumCompletionDrainPerFrame) {
             guard
                 ledger.phase(for: completion.handle)?.generation
                     == completion.generation,
@@ -262,6 +264,7 @@ package enum RenderImageResidency: Sendable, Equatable {
         if consumed > 0 {
             deferredCompletions.removeFirst(consumed)
         }
+        decodeQueue.rearmIfNeeded(deferred: !deferredCompletions.isEmpty)
         return changed
     }
 

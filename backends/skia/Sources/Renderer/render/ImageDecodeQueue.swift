@@ -27,7 +27,7 @@ import Darwin
 
 /// Sendability derives from `DecodedImage`'s immutable-pixel contract; failure
 /// values and generation metadata are ordinary value types.
-package struct ImageDecodeCompletion: @unchecked Sendable {
+package struct ImageDecodeCompletion: Sendable {
     package var handle: UInt64
     package var generation: UInt64
     package var result: Result<DecodedImage, ImageDecodeFailure>
@@ -54,6 +54,8 @@ package final class ImageDecodeQueue {
         var generation: UInt64
     }
 
+    // The condition protects job state and completion publication. Workers
+    // decode and call the wake sink only after releasing that lock.
     private final class WorkerState: @unchecked Sendable {
         private struct Request: Sendable {
             var key: JobKey
@@ -141,6 +143,14 @@ package final class ImageDecodeQueue {
                             generation: completion.generation))
                 }
                 return results
+            }
+        }
+
+        func rearmIfNeeded(deferred: Bool) {
+            // If empty, the next publisher observes an empty queue and
+            // wakes us. Running jobs alone are not runnable frame work.
+            if synchronization.withLock({ running && (deferred || !completed.isEmpty) }) {
+                wakeSink.signalRenderWork()
             }
         }
 
@@ -392,6 +402,10 @@ package final class ImageDecodeQueue {
 
     package func cancel(handle: UInt64) {
         state?.cancel(handle: handle)
+    }
+
+    func rearmIfNeeded(deferred: Bool) {
+        state?.rearmIfNeeded(deferred: deferred)
     }
 
     /// Stop accepting work and return terminal cancellations for every

@@ -6,6 +6,29 @@ import Testing
 @Suite(.serialized)
 struct LinuxReactorFaultModelTests {
     @MainActor
+    @Test(arguments: [true, false])
+    func controlFailureEndsTheWaitAndStaysTerminal(write: Bool) async throws {
+        let expected = LinuxHostReactorError.system(
+            operation: write
+                ? "writing reactor control eventfd" : "reading reactor control eventfd",
+            code: -EIO)
+        let reactor = try LinuxHostReactor(
+            queueDepth: 16, completionBudget: 16,
+            faultPlan: LinuxReactorFaultPlan(
+                failures: [write ? .controlWrite : .controlRead: [1: -EIO]]))
+        // This actor cannot run the publisher until the first wait suspends.
+        let publisher = Task { @MainActor in reactor.wake() }
+        await expectFailure(expected) {
+            try await reactor.wait(interests: [], timeoutNanoseconds: 1_000_000_000)
+        }
+        await publisher.value
+        await expectFailure(expected) {
+            try await reactor.wait(interests: [], timeoutNanoseconds: nil)
+        }
+        await reactor.shutdown()
+    }
+
+    @MainActor
     @Test
     func timerProgrammingFailureIsTypedAndTerminal() async throws {
         let expected = LinuxHostReactorError.system(
