@@ -23,6 +23,7 @@ val nucleusNativeLibrary = providers.gradleProperty("nucleus.nativeLibrary")
 val swiftJavaNativeLibrary = providers.gradleProperty("nucleus.swiftJavaLibrary")
 val nucleusGeneratedJava = providers.gradleProperty("nucleus.generatedJava")
 val nucleusCxxRuntime = providers.gradleProperty("nucleus.cxxRuntime")
+val nucleusAndroidNdk = providers.gradleProperty("nucleus.androidNdk")
 val nucleusMinSdkVersion = libs.versions.minSdk
 val nucleusTargetSdkVersion = libs.versions.targetSdkApi
 
@@ -117,6 +118,8 @@ extensions.configure<com.android.build.api.dsl.LibraryExtension>("android") {
     namespace = "dev.nucleus.android"
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
+    // Collider holds the pinned NDK at a path of its own, not beneath the SDK.
+    nucleusAndroidNdk.orNull?.let { ndkPath = it }
 
     compileSdk {
         version = release(libs.versions.compileSdkApi.get().toInt()) {

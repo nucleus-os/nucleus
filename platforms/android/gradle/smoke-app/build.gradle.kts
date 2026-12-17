@@ -21,6 +21,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     namespace = "dev.nucleus.android.smoke"
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
+    // Collider holds the pinned NDK at a path of its own, not beneath the SDK.
+    providers.gradleProperty("nucleus.androidNdk").orNull?.let { ndkPath = it }
 
     compileSdk {
         version = release(libs.versions.compileSdkApi.get().toInt()) {

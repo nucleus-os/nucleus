@@ -50,6 +50,7 @@ type Mount struct {
 // Exec returns the command ready to start, wrapped in its network isolation.
 func (command Command) Exec() *exec.Cmd {
 	cmd := exec.Command(command.Path, command.Args...)
+	directory := command.Dir
 	switch {
 	case command.Isolated && command.DeviceEvents:
 		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
@@ -62,16 +63,18 @@ func (command Command) Exec() *exec.Cmd {
 				flags = append(flags, "--bind", mount.Source, mount.Target)
 			}
 		}
-		// Bubblewrap falls back to another directory when the one it was
+		// The directory is a path of the root, which the host may not
+		// hold. Bubblewrap falls back to another when the one it was
 		// started in is not in the root; naming it makes that an error.
 		if command.Dir != "" {
 			flags = append(flags, "--chdir", command.Dir)
+			directory = ""
 		}
 		cmd = exec.Command("bwrap", append(append(flags, "--", command.Path), command.Args...)...)
 	case command.Isolated:
 		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args, command.Mounts)...)
 	}
-	cmd.Dir = command.Dir
+	cmd.Dir = directory
 	cmd.Env = slices.Clone(command.Env)
 	if command.Delegated {
 		cmd = delegated(cmd)

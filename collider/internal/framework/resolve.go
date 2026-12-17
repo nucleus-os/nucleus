@@ -298,19 +298,7 @@ func (build Build) built(t task.Task) task.Task {
 		t.Tools = []string{"xcode"}
 		return t
 	}
-	t.Needs = append(linuxroot.Compile.Tasks(), t.Needs...)
-	inputs := t.Inputs
-	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-		resolved, err := inputs(ctx, env)
-		if err != nil {
-			return resolved, err
-		}
-		if resolved.Consumed == nil {
-			resolved.Consumed = map[string]string{}
-		}
-		return resolved, linuxroot.Compile.Consume(env, resolved.Consumed)
-	}
-	return t
+	return linuxroot.Compile.Reads(t)
 }
 
 // RequiredTools identifies the tools that build and run this configuration.

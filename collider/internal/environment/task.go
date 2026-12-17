@@ -3,9 +3,13 @@ package environment
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -72,60 +76,123 @@ func Task(name, tree string) task.Task {
 	}
 }
 
-// Swift unpacks the role's pinned Swift toolchain, upstream's build of it,
-// as a tree of its own: its usr directory, which every root mounts at one
-// path.
-func Swift(name string) task.Task {
-	read := func(workspace string) (url, sum string, err error) {
-		var inputs struct {
-			Toolchain struct {
-				URL    string `json:"url"`
-				SHA256 string `json:"sha256"`
-			} `json:"linuxToolchain"`
-		}
+// upstream is one archive the toolchain inputs pin: upstream's own build,
+// named by address and digest, and where its one directory's contents go
+// in the tree they make. Files are written beside those contents: what
+// upstream's installer generates when it unpacks the archive, such as the
+// description an Android SDK component is found by.
+type upstream struct {
+	URL    string            `json:"url"`
+	SHA256 string            `json:"sha256"`
+	Path   string            `json:"path"`
+	Files  map[string]string `json:"files"`
+}
+
+// Archives unpacks pinned upstream archives as a tree of their own, which
+// a root mounts at one path: the Swift toolchain, the Android NDK, an
+// Android SDK of the pinned platform and build tools, Gradle. Each pin
+// names an entry of the toolchain inputs. The tree is each archive's one
+// directory at the path its entry gives with the entry's files beside its
+// contents, and holds must name a file in it. Its key is the archives'
+// digests, their places and those files, never the archives' addresses.
+func Archives(name, holds string, pins ...string) task.Task {
+	read := func(workspace string) ([]upstream, error) {
 		data, err := os.ReadFile(filepath.Join(workspace, role.ToolchainInputs))
-		if err == nil {
-			err = json.Unmarshal(data, &inputs)
-		}
-		if err == nil && (inputs.Toolchain.URL == "" || len(inputs.Toolchain.SHA256) != 64) {
-			err = fmt.Errorf("it must pin the Linux toolchain by URL and SHA-256")
-		}
 		if err != nil {
-			return "", "", fmt.Errorf("read %s: %w", role.ToolchainInputs, err)
+			return nil, err
 		}
-		return inputs.Toolchain.URL, inputs.Toolchain.SHA256, nil
+		var entries map[string]json.RawMessage
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return nil, fmt.Errorf("read %s: %w", role.ToolchainInputs, err)
+		}
+		var archives []upstream
+		for _, pin := range pins {
+			var entry upstream
+			if raw, ok := entries[pin]; ok {
+				if err := json.Unmarshal(raw, &entry); err != nil {
+					return nil, fmt.Errorf("read %s: %s: %w", role.ToolchainInputs, pin, err)
+				}
+			}
+			if entry.URL == "" || len(entry.SHA256) != 64 || (entry.Path != "" && !filepath.IsLocal(entry.Path)) {
+				return nil, fmt.Errorf("%s must pin %s by URL and SHA-256, at a path inside its tree", role.ToolchainInputs, pin)
+			}
+			for file := range entry.Files {
+				if !filepath.IsLocal(file) {
+					return nil, fmt.Errorf("%s gives %s a file outside its archive's directory: %s", role.ToolchainInputs, pin, file)
+				}
+			}
+			archives = append(archives, entry)
+		}
+		return archives, nil
 	}
 	return task.Task{
 		Name: name, Role: role.Linux, Recipe: recipe, Outputs: []string{"tree"},
 		Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
-			_, sum, err := read(env.Workspace)
-			return identity.Inputs{Arguments: []string{sum}}, err
+			archives, err := read(env.Workspace)
+			arguments := []string{holds}
+			for _, entry := range archives {
+				arguments = append(arguments, entry.SHA256+" "+entry.Path)
+				for _, file := range slices.Sorted(maps.Keys(entry.Files)) {
+					arguments = append(arguments, filepath.Join(entry.Path, file)+"\n"+entry.Files[file])
+				}
+			}
+			return identity.Inputs{Arguments: arguments}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			url, sum, err := read(env.Workspace)
+			archives, err := read(env.Workspace)
 			if err != nil {
 				return nil, err
 			}
-			fetched, err := acquire.Fetch(ctx, url, sum)
-			if err != nil {
-				return nil, fmt.Errorf("acquire the Swift toolchain: %w", err)
+			root := filepath.Join(directory, "root")
+			for index, entry := range archives {
+				fetched, err := acquire.Fetch(ctx, entry.URL, entry.SHA256)
+				if err != nil {
+					return nil, fmt.Errorf("acquire %s: %w", pins[index], err)
+				}
+				unpacked := filepath.Join(directory, fmt.Sprintf("unpacked-%d", index))
+				if strings.HasSuffix(entry.URL, ".zip") {
+					err = unzip(fetched.Path, unpacked)
+				} else {
+					err = archive.Extract(fetched.Path, unpacked)
+				}
+				fetched.Release()
+				if err != nil {
+					return nil, fmt.Errorf("unpack %s: %w", pins[index], err)
+				}
+				// An upstream archive holds one directory named for its release.
+				entries, err := os.ReadDir(unpacked)
+				if err != nil {
+					return nil, err
+				}
+				if len(entries) != 1 || !entries[0].IsDir() {
+					return nil, fmt.Errorf("the %s archive holds %d entries, not its one directory", pins[index], len(entries))
+				}
+				destination := filepath.Join(root, entry.Path)
+				if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+					return nil, err
+				}
+				if err := os.Rename(filepath.Join(unpacked, entries[0].Name()), destination); err != nil {
+					return nil, fmt.Errorf("place %s: %w", pins[index], err)
+				}
+				for _, file := range slices.Sorted(maps.Keys(entry.Files)) {
+					path := filepath.Join(destination, file)
+					if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+						return nil, err
+					}
+					// A file the archive holds is upstream's, and a
+					// declaration never replaces it.
+					generated, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+					if err != nil {
+						return nil, fmt.Errorf("write %s into %s: %w", file, pins[index], err)
+					}
+					_, err = generated.WriteString(entry.Files[file])
+					if err := errors.Join(err, generated.Close()); err != nil {
+						return nil, fmt.Errorf("write %s into %s: %w", file, pins[index], err)
+					}
+				}
 			}
-			defer fetched.Release()
-			unpacked := filepath.Join(directory, "unpacked")
-			if err := archive.Extract(fetched.Path, unpacked); err != nil {
-				return nil, fmt.Errorf("unpack the Swift toolchain: %w", err)
-			}
-			// The archive holds one directory named for the release.
-			entries, err := os.ReadDir(unpacked)
-			if err != nil {
-				return nil, err
-			}
-			if len(entries) != 1 || !entries[0].IsDir() {
-				return nil, fmt.Errorf("the Swift toolchain archive holds %d entries, not its one directory", len(entries))
-			}
-			root := filepath.Join(unpacked, entries[0].Name())
-			if _, err := os.Stat(filepath.Join(root, "usr", "bin", "swiftc")); err != nil {
-				return nil, fmt.Errorf("the Swift toolchain archive holds no usr/bin/swiftc: %w", err)
+			if _, err := os.Stat(filepath.Join(root, holds)); err != nil {
+				return nil, fmt.Errorf("the %s tree holds no %s: %w", name, holds, err)
 			}
 			output := filepath.Join(directory, "tree.tar")
 			return map[string]string{"tree": output}, archive.Write(root, output)

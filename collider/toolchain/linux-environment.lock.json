@@ -182,6 +182,176 @@
         "size": 68294
       }
     ],
+    "java": [
+      {
+        "name": "ca-certificates",
+        "version": "20261130ubuntu0.26.04.1",
+        "path": "pool/main/c/ca-certificates/ca-certificates_20261130ubuntu0.26.04.1_all.deb",
+        "sha256": "58af3bdb701e0f75da14635ac1442629c4f8ec4183e63995a005f9b365186a6a",
+        "size": 130510
+      },
+      {
+        "name": "ca-certificates-java",
+        "version": "20260311ubuntu0.26.04.2",
+        "path": "pool/main/c/ca-certificates-java/ca-certificates-java_20260311ubuntu0.26.04.2_all.deb",
+        "sha256": "5094ce0ab32d99d37810754c06a9f7b0e01c6feaf309d8c4237009e9e8575251",
+        "size": 12078
+      },
+      {
+        "name": "java-common",
+        "version": "0.77",
+        "path": "pool/main/j/java-common/java-common_0.77_all.deb",
+        "sha256": "e66ae63c63acd7c52949a33a2027997d6b8fb1d12e0666b5d14179fb3d9c468f",
+        "size": 6682
+      },
+      {
+        "name": "libaudit-common",
+        "version": "1:4.1.2-1ubuntu0.1",
+        "path": "pool/main/a/audit/libaudit-common_4.1.2-1ubuntu0.1_all.deb",
+        "sha256": "2dc79ab6b5bca3602f93cf1beb0b53e5db7481058b086e6398f47f1b238259cc",
+        "size": 4958
+      },
+      {
+        "name": "libaudit1",
+        "version": "1:4.1.2-1ubuntu0.1",
+        "path": "pool/main/a/audit/libaudit1_4.1.2-1ubuntu0.1_amd64.deb",
+        "sha256": "17901d46cb54e0c1b61b58554facf6186d285666bf0d43f9622f6af08e6c12c3",
+        "size": 55114
+      },
+      {
+        "name": "libblkid1",
+        "version": "2.41.3-3ubuntu2.4",
+        "path": "pool/main/u/util-linux/libblkid1_2.41.3-3ubuntu2.4_amd64.deb",
+        "sha256": "7d84426bbda16a1dcd0f971b33d3f153f216f031cc02ebf65ce6161d9e26974c",
+        "size": 125996
+      },
+      {
+        "name": "libcap-ng0",
+        "version": "0.8.5-4build5",
+        "path": "pool/main/libc/libcap-ng/libcap-ng0_0.8.5-4build5_amd64.deb",
+        "sha256": "ef20434fbf03076d238155e937870cf389884ae81bd8c3569ff6043aef6da398",
+        "size": 14366
+      },
+      {
+        "name": "libjpeg-turbo8",
+        "version": "2.1.5-4ubuntu4",
+        "path": "pool/main/libj/libjpeg-turbo/libjpeg-turbo8_2.1.5-4ubuntu4_amd64.deb",
+        "sha256": "07672ce1f4d187e005ea0cc35d03e515ba056f3d3e7a9a25d3ef386e184da8c5",
+        "size": 152810
+      },
+      {
+        "name": "libjpeg8",
+        "version": "8c-2ubuntu12",
+        "path": "pool/main/libj/libjpeg8-empty/libjpeg8_8c-2ubuntu12_amd64.deb",
+        "sha256": "1403d44d2c2d3eba6a7a8aea97fab0bac2e89e144a3bf600adfdd3ecdc3d9394",
+        "size": 2142
+      },
+      {
+        "name": "liblcms2-2",
+        "version": "2.17-1ubuntu0.2",
+        "path": "pool/main/l/lcms2/liblcms2-2_2.17-1ubuntu0.2_amd64.deb",
+        "sha256": "0fcc048872daa6a242d548b78b76749044800d3be5a883123ca45eb4c8c65e05",
+        "size": 169156
+      },
+      {
+        "name": "libmount1",
+        "version": "2.41.3-3ubuntu2.4",
+        "path": "pool/main/u/util-linux/libmount1_2.41.3-3ubuntu2.4_amd64.deb",
+        "sha256": "5f11b997b46069bc82bf11f9f368f505ae57139d369be071c8edf12b6d561707",
+        "size": 159656
+      },
+      {
+        "name": "libnspr4",
+        "version": "2:4.38.2-1ubuntu1",
+        "path": "pool/main/n/nspr/libnspr4_4.38.2-1ubuntu1_amd64.deb",
+        "sha256": "2f28284b35765aaccad1785ab017425e1ca378c395256331f9c662d04335d43f",
+        "size": 118396
+      },
+      {
+        "name": "libnss3",
+        "version": "2:3.120-1ubuntu2.2",
+        "path": "pool/main/n/nss/libnss3_3.120-1ubuntu2.2_amd64.deb",
+        "sha256": "7c5843f5e49c10c267893ae7f13af6032ed1b96e7c1ae586a5f44435f804dd85",
+        "size": 1513938
+      },
+      {
+        "name": "libpam-modules",
+        "version": "1.7.0-5ubuntu3.2",
+        "path": "pool/main/p/pam/libpam-modules_1.7.0-5ubuntu3.2_amd64.deb",
+        "sha256": "6342cf00e4a6360920f15bd833656f999f44b3ec2356a631e9095ed39ad4fc99",
+        "size": 193252
+      },
+      {
+        "name": "libpam-modules-bin",
+        "version": "1.7.0-5ubuntu3.2",
+        "path": "pool/main/p/pam/libpam-modules-bin_1.7.0-5ubuntu3.2_amd64.deb",
+        "sha256": "d9287504a095a1abc48fd7e245b68ea314263d718e3f8cb446c8f147323eb625",
+        "size": 45650
+      },
+      {
+        "name": "libpam-runtime",
+        "version": "1.7.0-5ubuntu3.2",
+        "path": "pool/main/p/pam/libpam-runtime_1.7.0-5ubuntu3.2_all.deb",
+        "sha256": "f95e8149fd7ae32c887bcd32230fb67bb5c57f6697d65fad3e85f0dd48bc2515",
+        "size": 148988
+      },
+      {
+        "name": "libpam0g",
+        "version": "1.7.0-5ubuntu3.2",
+        "path": "pool/main/p/pam/libpam0g_1.7.0-5ubuntu3.2_amd64.deb",
+        "sha256": "f79cfd956cf20e76dceef2297413a8bab38025a51c99aaf49f3a15365e8c4cc6",
+        "size": 65002
+      },
+      {
+        "name": "libpcsclite1",
+        "version": "2.4.1-1",
+        "path": "pool/main/p/pcsc-lite/libpcsclite1_2.4.1-1_amd64.deb",
+        "sha256": "9287a7219e33c52f2a647bdfbaf4b6156de843b191d69aa60d101baeb5160032",
+        "size": 24558
+      },
+      {
+        "name": "libsmartcols1",
+        "version": "2.41.3-3ubuntu2.4",
+        "path": "pool/main/u/util-linux/libsmartcols1_2.41.3-3ubuntu2.4_amd64.deb",
+        "sha256": "5a7dc990bec3f90c09d457ebbf6d1a4b6737001d8c6bd119830dcda8ad91b98b",
+        "size": 85140
+      },
+      {
+        "name": "libudev1",
+        "version": "259.9-0ubuntu0.1",
+        "path": "pool/main/s/systemd/libudev1_259.9-0ubuntu0.1_amd64.deb",
+        "sha256": "578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca",
+        "size": 150822
+      },
+      {
+        "name": "openjdk-17-jdk-headless",
+        "version": "17.0.21.1+2-1~26.04.1",
+        "path": "pool/universe/o/openjdk-17/openjdk-17-jdk-headless_17.0.21.1+2-1~26.04.1_amd64.deb",
+        "sha256": "82957be798ad709df21754b64263f305db8a256e5ccaa0ad77eabaf86b382c0d",
+        "size": 71918072
+      },
+      {
+        "name": "openjdk-17-jre-headless",
+        "version": "17.0.21.1+2-1~26.04.1",
+        "path": "pool/universe/o/openjdk-17/openjdk-17-jre-headless_17.0.21.1+2-1~26.04.1_amd64.deb",
+        "sha256": "337d683f33263dc8cdeebf9d1cfb14a7234693b63d1d4e6e0ed7e945dc8ed386",
+        "size": 48225950
+      },
+      {
+        "name": "openssl",
+        "version": "3.5.5-1ubuntu3.8",
+        "path": "pool/main/o/openssl/openssl_3.5.5-1ubuntu3.8_amd64.deb",
+        "sha256": "293344e1ab73c11a3851992e0e9fe96526c934fd877417ad6eb7dd90a4490edd",
+        "size": 1242806
+      },
+      {
+        "name": "util-linux",
+        "version": "2.41.3-3ubuntu2.4",
+        "path": "pool/main/u/util-linux/util-linux_2.41.3-3ubuntu2.4_amd64.deb",
+        "sha256": "d03dfe1baa8754ae5609c4ca455a334142eb29edca004641e221fcbae16d3325",
+        "size": 1070276
+      }
+    ],
     "llvm": [
       {
         "name": "clang-21",
@@ -655,6 +825,13 @@
         "size": 32105218
       },
       {
+        "name": "liblzma-dev",
+        "version": "5.8.3-1ubuntu0.1",
+        "path": "pool/main/x/xz-utils/liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb",
+        "sha256": "b00302651654508be52052cd454851f7e1828f9d7ea8bb4cd4f1758084d66e1d",
+        "size": 178788
+      },
+      {
         "name": "libmount-dev",
         "version": "2.41.3-3ubuntu2.4",
         "path": "pool/main/u/util-linux/libmount-dev_2.41.3-3ubuntu2.4_amd64.deb",
@@ -1122,6 +1299,13 @@
         "path": "pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_amd64.deb",
         "sha256": "7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926",
         "size": 159038
+      },
+      {
+        "name": "libxml2-dev",
+        "version": "2.15.2+dfsg-0.1ubuntu0.3",
+        "path": "pool/main/libx/libxml2/libxml2-dev_2.15.2+dfsg-0.1ubuntu0.3_amd64.deb",
+        "sha256": "6c2fbe6cab6baf35cb734d5fb60347a4221be3acf54adce58244f965097fd441",
+        "size": 711622
       },
       {
         "name": "libxshmfence1",

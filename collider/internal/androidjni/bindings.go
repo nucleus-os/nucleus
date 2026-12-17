@@ -7,7 +7,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
@@ -25,9 +24,9 @@ const (
 // the application's build. Only destination modules, generated sources and
 // the Android runtime cross the product boundary.
 func Bindings(source, name, generator string) task.Task {
-	return task.Task{
+	return Environment.Reads(task.Task{
 		Name: name, Needs: []string{generator}, Role: role.Linux, Recipe: recipe,
-		Outputs: []string{"tree"}, Tools: []string{"swift", role.AndroidNDKTool},
+		Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sdk, err := ReadSwiftSDK(env.Workspace)
 			if err != nil {
@@ -44,7 +43,7 @@ func Bindings(source, name, generator string) task.Task {
 			if err := javapackage.CheckLocalPackages(ctx, env.Workspace); err != nil {
 				return nil, err
 			}
-			chain, err := OpenToolchain(ctx, env)
+			chain, err := OpenToolchain(ctx, env, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -66,7 +65,7 @@ func Bindings(source, name, generator string) task.Task {
 			output := filepath.Join(directory, "tree.tar")
 			return map[string]string{"tree": output}, archive.Write(stage, output)
 		},
-	}
+	})
 }
 
 func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source, directory, products, stage string) error {
@@ -91,8 +90,6 @@ func (chain toolchain) extract(ctx context.Context, env *task.Env, name, source,
 		args = append(args, "--depends-on", module+"="+filepath.Join(path, "swift-java.config")+","+path)
 	}
 	return env.Execute(ctx, []task.Action{{
-		Name: name + ".extract", Command: process.Command{
-			Path: filepath.Join(products, "swift-java"), Dir: env.Workspace, Env: chain.Variables, Args: args, Isolated: true,
-		},
+		Name: name + ".extract", Command: chain.Command(filepath.Join(products, "swift-java"), env.Workspace, args...),
 	}})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
@@ -21,9 +22,11 @@ import (
 const pins = "platforms/android/Package.resolved"
 
 func Generator(name string) task.Task {
-	return task.Task{
+	// The tools link Swift's static Foundation, which takes libxml2 from
+	// the system's native libraries.
+	return linuxroot.Compile.Reads(task.Task{
 		Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/swiftjava",
-		Tools: []string{"swift", "libc6-dev", "libstdc++-15-dev"}, Outputs: []string{"tree"},
+		Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files, err := identity.GitSources(ctx, env.Workspace, append([]string{pins}, javapackage.LocalPackages...))
 			return identity.Inputs{Sources: files}, err
@@ -32,11 +35,11 @@ func Generator(name string) task.Task {
 			if err := javapackage.CheckLocalPackages(ctx, env.Workspace); err != nil {
 				return nil, err
 			}
-			linux, err := role.FindLinuxToolchain(ctx)
+			root, err := linuxroot.Compile.Root(ctx, env)
 			if err != nil {
 				return nil, err
 			}
-			products, err := build(ctx, env, name, directory, linux.Swift(), linux.Usr())
+			products, err := build(ctx, env, root, name, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -44,11 +47,12 @@ func Generator(name string) task.Task {
 			if err := os.Mkdir(stage, 0755); err != nil {
 				return nil, err
 			}
-			// GCC startup objects record the host's patch release in .comment.
+			// GCC startup objects record its patch release in .comment.
 			var strip []task.Action
+			stripping := root.With(process.Bind{Source: products, Target: products}, process.Bind{Source: stage, Target: stage, Writable: true})
 			for _, tool := range []string{"swift-java", "SwiftJavaMacros"} {
 				strip = append(strip, task.Action{Name: name + ".strip." + tool, Command: process.Command{
-					Path: filepath.Join(linux.Bin, "llvm-objcopy"), Dir: products, Isolated: true,
+					Path: linuxroot.SwiftBin + "/llvm-objcopy", Dir: products, Isolated: true, Root: stripping,
 					Args: []string{"--remove-section=.comment", tool, filepath.Join(stage, tool)},
 				}})
 			}
@@ -65,7 +69,7 @@ func Generator(name string) task.Task {
 			output := filepath.Join(directory, "tree.tar")
 			return map[string]string{"tree": output}, archive.Write(stage, output)
 		},
-	}
+	})
 }
 
 // The compiler emits the SwiftIfConfig StaticBuildConfiguration sets
@@ -98,8 +102,8 @@ func normalizeConfig(path string) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-func build(ctx context.Context, env *task.Env, name, directory, swift, usr string) (string, error) {
-	variables := []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin"}
+func build(ctx context.Context, env *task.Env, tools *process.Root, name, directory string) (string, error) {
+	variables := []string{"HOME=" + process.Home, "PATH=" + linuxroot.SwiftBin + ":/usr/bin"}
 	const workspacePath = ".nucleus/swiftpm/swift-java-tools"
 	base := filepath.Join(env.Workspace, workspacePath)
 	staged := filepath.Join(base, "swift-java")
@@ -141,35 +145,35 @@ func build(ctx context.Context, env *task.Env, name, directory, swift, usr strin
 		return "", err
 	}
 
-	common := []string{"--package-path", staged, "--scratch-path", scratch}
-	// Swift embeds #filePath literals even with debug paths remapped.
-	// Build from the same private path on each runner. Relative source links
-	// keep SwiftPM resolution on the host and compilation offline.
-	const root = "/mnt/nucleus"
-	build := []string{"build", "--package-path", filepath.Join(root, workspacePath, "swift-java"), "--scratch-path", filepath.Join(root, workspacePath, "build")}
+	// Swift embeds #filePath literals even with debug paths remapped, so
+	// the checkout is at one path in the root on every host, read-only but
+	// for the package's own build. The toolchain is at one path as well,
+	// which leaves no path to map out of the tools.
+	const mount = linuxroot.Checkout
+	common := []string{"--package-path", filepath.Join(mount, workspacePath, "swift-java"), "--scratch-path", filepath.Join(mount, workspacePath, "build")}
+	build := append([]string{"build"}, common...)
 	build = append(build, "--disable-automatic-resolution", "-c", "release")
-	// These executables run only during the build. Avoid optimizing SwiftSyntax
-	// and keep the checkout and toolchain paths out of the transported tools.
-	// Select BFD explicitly because Swift otherwise uses gold when installed.
+	// These executables run only during the build. Avoid optimizing
+	// SwiftSyntax. The root holds one linker; name it all the same.
 	build = append(build, "--static-swift-stdlib", "-debug-info-format", "none", "-Xlinker", "-s", "-Xlinker", "--build-id=none", "-Xswiftc", "-Onone", "-Xswiftc", "-disable-cmo",
 		"-Xswiftc", "-use-ld=bfd",
 		"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen")
-	for _, mapping := range []string{env.Workspace + "=.", usr + "=/swift/usr"} {
-		build = append(build, "-Xswiftc", "-file-prefix-map", "-Xswiftc", mapping, "-Xcc", "-ffile-prefix-map="+mapping)
-	}
 
-	cmd := func(args []string, offline bool) process.Command {
-		c := process.Command{Path: swift, Dir: staged, Env: variables, Args: args, Isolated: offline}
-		if offline {
-			c.Mounts = []process.Mount{{Target: "/mnt"}, {Source: env.Workspace, Target: root}}
-		}
-		return c
+	offline := tools.With(
+		process.Bind{Source: env.Workspace, Target: mount},
+		process.Bind{Source: base, Target: filepath.Join(mount, workspacePath), Writable: true})
+	// SwiftPM fetches the revisions the resolved file pins: an acquisition,
+	// by the tree's own Swift and Git.
+	online := *offline
+	online.Network = true
+	cmd := func(root *process.Root, args []string) process.Command {
+		return process.Command{Path: linuxroot.SwiftBin + "/swift", Dir: filepath.Join(mount, workspacePath, "swift-java"), Env: variables, Args: args, Isolated: true, Root: root}
 	}
 	resolve := append(append([]string{"package"}, common...), "--only-use-versions-from-resolved-file", "resolve")
 	generator := append(build, "--product", "swift-java")
 	if err := env.Execute(ctx, []task.Action{
-		{Name: name + ".resolve", Command: cmd(resolve, false)},
-		{Name: name + ".compile", After: []string{name + ".resolve"}, Class: task.Compile, Exclusive: true, Command: cmd(generator, true)},
+		{Name: name + ".resolve", Class: task.Acquire, Command: cmd(&online, resolve)},
+		{Name: name + ".compile", After: []string{name + ".resolve"}, Class: task.Compile, Exclusive: true, Command: cmd(offline, generator)},
 	}); err != nil {
 		return "", err
 	}

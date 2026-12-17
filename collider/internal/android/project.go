@@ -8,31 +8,58 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // project is the Gradle build that packages the Android host.
 const project = "platforms/android/gradle"
 
+// Verification is the Gradle project's dependency verification metadata:
+// the digest of every artifact its build resolves. Gradle checks each
+// artifact against it, and the Maven tree the build resolves from holds
+// exactly what it pins.
+const Verification = project + "/gradle/verification-metadata.xml"
+
+// repositories is the Gradle initialization script that resolves the
+// project's plugins and dependencies from the Maven tree alone. The project
+// itself names the repositories the tree was acquired from. Gradle verifies
+// a component's module file where one is published and its POM otherwise,
+// so the tree holds one of the two and the repository reads them in that
+// order.
+const repositories = `settingsEvaluated { settings ->
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { declared ->
+        declared.clear()
+        declared.maven {
+            url = uri('` + linuxroot.MavenRoot + `')
+            metadataSources {
+                gradleMetadata()
+                mavenPom()
+            }
+        }
+    }
+}
+`
+
 // Project runs the Gradle project's verifyDebug, which tests the Kotlin
 // wrapper, assembles the library AAR and the signed smoke application, and
 // checks what each carries. Its output is the verified AAR.
 //
-// Gradle resolves the Android Gradle plugin from Maven and its own
-// distribution from the wrapper's pin, so the run reaches the network. It
-// runs on the Java the project pins, from JAVA_HOME, and the Android SDK at
-// ANDROID_HOME; the project's version catalog pins both and the build checks
-// them.
+// Gradle runs offline in a root that holds the pinned Gradle, the JDK, the
+// Android SDK and NDK, and a Maven repository of the artifacts the
+// project's verification metadata pins. The project's version catalog names
+// the same versions and the build checks them. It reads the checkout and
+// writes only the task's own directory.
 func Project(name, host string) task.Task {
-	return task.Task{
+	return linuxroot.AndroidPackage.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Needs:   []string{host},
 		Recipe:  recipe,
 		Outputs: []string{"aar"},
-		Tools:   []string{role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			// Gradle compiles SwiftKitCore Java sources directly from the checkout.
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{project, javapackage.Source})
@@ -46,34 +73,78 @@ func Project(name, host string) task.Task {
 			return identity.Inputs{Sources: sources, Consumed: map[string]string{"host": digest}}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			ndk, _, err := env.Baseline.AndroidNDK()
-			if err != nil {
-				return nil, err
-			}
 			tree, err := env.Tree(ctx, host)
 			if err != nil {
 				return nil, err
 			}
-			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
-			for _, name := range []string{"JAVA_HOME", "ANDROID_HOME", "GRADLE_USER_HOME"} {
-				if value, ok := os.LookupEnv(name); ok {
-					variables = append(variables, name+"="+value)
+			root, err := linuxroot.AndroidPackage.Root(ctx, env)
+			if err != nil {
+				return nil, err
+			}
+			extracted, err := filepath.Rel(env.Workspace, tree)
+			if err != nil || !filepath.IsLocal(extracted) {
+				return nil, fmt.Errorf("the host's tree %s is outside the checkout", tree)
+			}
+			// Gradle writes beside each project it configures, so it builds
+			// a copy of the project's keyed sources in the task's directory:
+			// the checkout stays read-only, whoever owns it, and nothing a
+			// host's own Gradle left in the project reaches the build.
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{project})
+			if err != nil {
+				return nil, err
+			}
+			staged := filepath.Join(directory, "project")
+			for _, file := range sources {
+				relative, err := filepath.Rel(project, file.Path)
+				if err != nil {
+					return nil, err
+				}
+				mode := os.FileMode(0644)
+				if file.Mode == "100755" {
+					mode = 0755
+				}
+				if err := swiftpmstage.CopyFile(filepath.Join(env.Workspace, file.Path), filepath.Join(staged, relative), mode); err != nil {
+					return nil, err
 				}
 			}
-			build := filepath.Join(directory, "gradle")
+			// The checkout, the project and the task's directory mount at
+			// paths of the root's own, so no path Gradle records names
+			// where a checkout is.
+			const work = "/mnt/work"
+			source := filepath.Join(linuxroot.Checkout, project)
+			root = root.With(
+				process.Bind{Source: env.Workspace, Target: linuxroot.Checkout},
+				process.Bind{Source: staged, Target: source, Writable: true},
+				process.Bind{Source: directory, Target: work, Writable: true},
+			)
+			tree = filepath.Join(linuxroot.Checkout, extracted)
+			build := filepath.Join(work, "gradle")
+			home := filepath.Join(work, "home")
+			script := filepath.Join(work, "repositories.init.gradle")
+			if err := os.WriteFile(filepath.Join(directory, filepath.Base(script)), []byte(repositories), 0644); err != nil {
+				return nil, err
+			}
 			libraries := filepath.Join(tree, "lib", "arm64-v8a")
-			root := filepath.Join(env.Workspace, project)
 			if err := env.Execute(ctx, []task.Action{{
 				Name: name + ".verify",
 				Command: process.Command{
-					Path: filepath.Join(root, "gradlew"), Dir: root, Env: variables,
+					Path: linuxroot.GradleRoot + "/bin/gradle", Dir: source, Isolated: true, Root: root,
+					Env: []string{
+						"PATH=" + linuxroot.JavaHome + "/bin:/usr/bin", "HOME=" + process.Home,
+						"JAVA_HOME=" + linuxroot.JavaHome, "ANDROID_HOME=" + linuxroot.AndroidSDKRoot,
+						// Gradle's own state, the Android plugin's and
+						// Kotlin's go to the task's directory with the
+						// outputs, never to the checkout or the account.
+						"GRADLE_USER_HOME=" + filepath.Join(home, "gradle"), "ANDROID_USER_HOME=" + filepath.Join(home, "android"),
+					},
 					Args: []string{
-						"verifyDebug", "--no-daemon",
-						// Gradle keeps its project cache beside its outputs, not
-						// in the checkout.
+						// The project asks for Gradle's task cache, which
+						// would only fill a home that ends with the action.
+						"verifyDebug", "--no-daemon", "--offline", "--no-build-cache", "--init-script", script,
 						"--project-cache-dir", filepath.Join(build, "project-cache"),
+						"-Pkotlin.project.persistent.dir=" + filepath.Join(build, "kotlin"),
 						"-Pnucleus.buildRoot=" + filepath.Join(build, "projects"),
-						"-Pnucleus.androidNdk=" + ndk,
+						"-Pnucleus.androidNdk=" + linuxroot.NDKRoot,
 						"-Pnucleus.nativeLibrary=" + filepath.Join(libraries, "lib"+product+".so"),
 						"-Pnucleus.swiftJavaLibrary=" + filepath.Join(libraries, "libSwiftJava.so"),
 						"-Pnucleus.cxxRuntime=" + filepath.Join(libraries, "libc++_shared.so"),
@@ -83,11 +154,11 @@ func Project(name, host string) task.Task {
 			}}); err != nil {
 				return nil, err
 			}
-			aar := filepath.Join(build, "projects", "nucleus", "outputs", "aar", "nucleus-debug.aar")
+			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-debug.aar")
 			if _, err := os.Stat(aar); err != nil {
 				return nil, fmt.Errorf("verifyDebug left no AAR: %w", err)
 			}
 			return map[string]string{"aar": aar}, nil
 		},
-	}
+	})
 }

@@ -15,7 +15,7 @@ const (
 
 // Root is the filesystem one command runs in: its usr and etc layered from
 // environment trees, the host directories bound into it, and nothing else
-// of the host. It has no network.
+// of the host.
 type Root struct {
 	// Trees are the roots of assembled trees, the lowest first. Where two
 	// hold the same path the later one's entry is seen.
@@ -23,6 +23,21 @@ type Root struct {
 	// Binds are host directories and files the command reads or writes,
 	// in the order they are mounted.
 	Binds []Bind
+	// Network gives the command the host's network, name resolution and
+	// certificate authorities. Acquisition alone sets it: a pinned tool
+	// that fetches what its own pins verify.
+	Network bool
+}
+
+// The host files a root with the network reads: acquisition trusts what
+// the host trusts, as Collider's own downloads do.
+var networkFiles = []string{"/etc/resolv.conf", "/etc/ssl/certs/ca-certificates.crt"}
+
+// With returns a copy of the root that also holds binds, so one leased root
+// serves actions that see different directories.
+func (root Root) With(binds ...Bind) *Root {
+	root.Binds = append(append([]Bind{}, root.Binds...), binds...)
+	return &root
 }
 
 // Bind makes a host path visible at Target.
@@ -59,7 +74,11 @@ var merged = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
 // bubblewrap starts the command: Ubuntu grants unprivileged user namespaces
 // to that program by its path.
 func (root Root) flags() []string {
-	flags := []string{"--unshare-all", "--die-with-parent", "--uid", fmt.Sprint(User), "--gid", fmt.Sprint(User), "--hostname", "nucleus"}
+	flags := []string{"--unshare-all"}
+	if root.Network {
+		flags = append(flags, "--share-net")
+	}
+	flags = append(flags, "--die-with-parent", "--uid", fmt.Sprint(User), "--gid", fmt.Sprint(User), "--hostname", "nucleus")
 	for _, directory := range []string{"usr", "etc"} {
 		var layers []string
 		for _, tree := range root.Trees {
@@ -70,17 +89,35 @@ func (root Root) flags() []string {
 				layers = append(layers, layer)
 			}
 		}
-		switch len(layers) {
-		case 0:
+		// The host's network files are mounted over an etc that can take
+		// them: a temporary layer above the trees' own.
+		writable := root.Network && directory == "etc"
+		switch {
+		case len(layers) == 0:
 			flags = append(flags, "--dir", "/"+directory)
-		case 1:
+		case len(layers) == 1 && !writable:
 			flags = append(flags, "--ro-bind", layers[0], "/"+directory)
 		default:
 			// Bubblewrap puts its first source at the bottom.
 			for _, layer := range layers {
 				flags = append(flags, "--overlay-src", layer)
 			}
-			flags = append(flags, "--ro-overlay", "/"+directory)
+			if writable {
+				flags = append(flags, "--tmp-overlay", "/"+directory)
+			} else {
+				flags = append(flags, "--ro-overlay", "/"+directory)
+			}
+		}
+	}
+	if root.Network {
+		for _, file := range networkFiles {
+			// The resolver's file is a link into a directory the root
+			// does not hold. Bubblewrap names a file the host lacks.
+			source, err := filepath.EvalSymlinks(file)
+			if err != nil {
+				source = file
+			}
+			flags = append(flags, "--ro-bind", source, file)
 		}
 	}
 	for _, directory := range merged {
@@ -93,11 +130,11 @@ func (root Root) flags() []string {
 	}
 	flags = append(flags, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", Home)
 	for _, bind := range root.Binds {
-		flag := "--ro-bind"
 		if bind.Writable {
-			flag = "--bind"
+			flags = append(flags, "--bind", bind.Source, bind.Target)
+		} else {
+			flags = append(flags, "--ro-bind", bind.Source, bind.Target)
 		}
-		flags = append(flags, flag, bind.Source, bind.Target)
 	}
 	return flags
 }

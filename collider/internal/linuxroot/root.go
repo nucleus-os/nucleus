@@ -7,6 +7,7 @@ package linuxroot
 import (
 	"context"
 
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -32,6 +33,26 @@ const (
 	// Test holds what an isolated test starts and loads: the message bus,
 	// the accessibility registry, Xwayland and Mesa's software drivers.
 	Test = "environment.test"
+	// Java holds the JDK that compiles the Android project and runs Gradle.
+	Java = "environment.java"
+)
+
+// JavaHome is where the Java tree's packages install the JDK.
+const JavaHome = "/usr/lib/jvm/java-17-openjdk-amd64"
+
+// The upstream distributions the Android tasks read, each a tree mounted at
+// one path: the NDK, an Android SDK holding the pinned platform and build
+// tools, Gradle, and the Maven repository of the artifacts the Gradle
+// project's verification metadata pins.
+const (
+	NDK            = "environment.android-ndk"
+	NDKRoot        = "/opt/android-ndk"
+	AndroidSDK     = "environment.android-sdk"
+	AndroidSDKRoot = "/opt/android-sdk"
+	Gradle         = "environment.gradle"
+	GradleRoot     = "/opt/gradle"
+	Maven          = "environment.maven"
+	MavenRoot      = "/opt/maven"
 )
 
 // Swift is the task whose tree is the Swift toolchain, and SwiftRoot where
@@ -42,6 +63,12 @@ const (
 	SwiftRoot = "/opt/swift"
 	SwiftBin  = SwiftRoot + "/usr/bin"
 )
+
+// Checkout is where a recipe mounts the checkout for a tool that records
+// the paths it reads and has no way to map them out: the path is then the
+// same on every host. A compiler that maps a prefix reads the checkout at
+// its own path instead.
+const Checkout = "/mnt/nucleus"
 
 // Environment is what a recipe's actions can see of the system: the trees
 // layered as the root's usr and etc, the lowest first, and the trees
@@ -73,6 +100,31 @@ var TestRun = Environment{
 	Mounts: []Mount{{Task: Swift, Target: SwiftRoot}},
 }
 
+// AndroidNative is the environment of an action that compiles for Android
+// with the NDK's own Clang.
+var AndroidNative = Environment{
+	Layers: []string{Runtime, Tools},
+	Mounts: []Mount{{Task: NDK, Target: NDKRoot}},
+}
+
+// AndroidSwift is the environment of an action that compiles Swift for
+// Android: the toolchain, the NDK whose sysroot the Android Swift SDK
+// links, and what the tools it starts for the build machine need.
+var AndroidSwift = Environment{
+	Layers: []string{Runtime, Compiler, Tools},
+	Mounts: []Mount{{Task: Swift, Target: SwiftRoot}, {Task: NDK, Target: NDKRoot}},
+}
+
+// AndroidPackage is the environment of the Gradle build that packages the
+// Android host.
+var AndroidPackage = Environment{
+	Layers: []string{Runtime, Java},
+	Mounts: []Mount{
+		{Task: NDK, Target: NDKRoot}, {Task: AndroidSDK, Target: AndroidSDKRoot},
+		{Task: Gradle, Target: GradleRoot}, {Task: Maven, Target: MavenRoot},
+	},
+}
+
 // Tasks are the producers the environment reads, which a consumer needs and
 // keys on.
 func (environment Environment) Tasks() []string {
@@ -93,6 +145,26 @@ func (environment Environment) Consume(env *task.Env, consumed map[string]string
 		consumed[producer+".tree"] = digest
 	}
 	return nil
+}
+
+// Reads gives a task the environment: the task needs the environment's
+// producers and keys on their trees, and names no tool of the host, which
+// its commands cannot see.
+func (environment Environment) Reads(t task.Task) task.Task {
+	t.Needs = append(environment.Tasks(), t.Needs...)
+	t.Tools = nil
+	inputs := t.Inputs
+	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+		resolved, err := inputs(ctx, env)
+		if err != nil {
+			return resolved, err
+		}
+		if resolved.Consumed == nil {
+			resolved.Consumed = map[string]string{}
+		}
+		return resolved, environment.Consume(env, resolved.Consumed)
+	}
+	return t
 }
 
 // Root leases the environment's trees and returns the root they make. It

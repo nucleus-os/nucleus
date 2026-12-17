@@ -16,7 +16,8 @@ import (
 
 type androidBuild struct {
 	scratch, staged, products, directory, sdk, compiler, bindings string
-	variables                                                     []string
+	// command returns a command in the root the host was built in.
+	command func(path, directory string, args ...string) process.Command
 }
 
 // Swift Build produces one file list per target, including generated
@@ -83,9 +84,7 @@ func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b andro
 			}
 		}
 		args = append(args, "@"+list, "-o", filepath.Join(search, "imports"))
-		actions = append(actions, task.Action{Name: "android.imports." + name, Command: process.Command{
-			Path: b.compiler, Dir: b.staged, Args: args, Env: b.variables, Isolated: true,
-		}})
+		actions = append(actions, task.Action{Name: "android.imports." + name, Command: b.command(b.compiler, b.staged, args...)})
 		expected[name] = nil
 		for _, edge := range m.Imports {
 			if edge.Use == "" && (len(edge.Platforms) == 0 || slices.Contains(edge.Platforms, framework.Android)) {

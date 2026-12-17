@@ -34,11 +34,12 @@ type Platform struct {
 	Arguments func(Directories) []string
 	// Tools are the role declarations the compile reads.
 	Tools []string
-	// Isolated commands run in a network namespace. Linux hosts provide one.
-	Isolated bool
 	// Environment is the trees the build's commands run in, in place of
 	// the host's files and without a network. The task keys on them.
 	Environment *linuxroot.Environment
+	// NDK is where the environment mounts the Android NDK, for a platform
+	// that compiles with it.
+	NDK string
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -133,19 +134,24 @@ var Android = Platform{
 	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
 	GN:       LinuxGN,
 	Ninja:    LinuxNinja,
-	Tools:    []string{role.AndroidNDKTool},
+	// The NDK, and the Python that Skia's build scripts run under.
+	Environment: &linuxroot.AndroidNative,
+	NDK:         linuxroot.NDKRoot,
 	Arguments: func(directories Directories) []string {
 		mapping := prefixMap(directories)
 		return append([]string{
 			`target_os="android"`, `target_cpu="arm64"`,
 			fmt.Sprintf(`ndk="%s"`, directories.NDK), "ndk_api=" + AndroidAPI,
+			// Skia configures a toolchain for the build machine as well,
+			// which compiles nothing here, and otherwise runs whichever
+			// cc that machine has to learn what it is.
+			`cc="clang"`, `cxx="clang++"`,
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
 			`extra_cflags=[` + mapping + `]`,
 			`extra_cflags_cc=[` + mapping + `]`,
 			"skia_use_vulkan=true", "skia_use_freetype=true",
 		}, sharedGNArguments...)
 	},
-	Isolated: true,
 }
 
 // AndroidAPI is the oldest Android API level Nucleus runs on, the Android
@@ -226,14 +232,9 @@ const recipe = identity.Module + "/internal/skia"
 // Prebuilt builds platform's Skia libraries and headers from the pinned
 // gitlink. Its key reads only the gitlink, so a hit needs no Skia checkout.
 func Prebuilt(platform Platform) task.Task {
-	var needs []string
-	if platform.Environment != nil {
-		needs = platform.Environment.Tasks()
-	}
-	return task.Task{
+	prebuilt := task.Task{
 		Name:    "skia.prebuilt." + platform.Name,
 		Role:    platform.Role,
-		Needs:   needs,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
 		Tools:   platform.Tools,
@@ -245,17 +246,10 @@ func Prebuilt(platform Platform) task.Task {
 			if _, err := commit(sources); err != nil {
 				return identity.Inputs{}, err
 			}
-			consumed := map[string]string{}
-			if platform.Environment != nil {
-				if err := platform.Environment.Consume(env, consumed); err != nil {
-					return identity.Inputs{}, err
-				}
-			}
 			return identity.Inputs{
 				Arguments: platform.KeyArguments(),
 				Sources:   sources,
 				Tools:     map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256},
-				Consumed:  consumed,
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -278,12 +272,7 @@ func Prebuilt(platform Platform) task.Task {
 			if err := platform.Ninja.Install(ctx, ninja); err != nil {
 				return nil, fmt.Errorf("acquire Ninja: %w", err)
 			}
-			directories := Directories{Source: source, Build: filepath.Join(directory, "out")}
-			if slices.Contains(platform.Tools, role.AndroidNDKTool) {
-				if directories.NDK, _, err = env.Baseline.AndroidNDK(); err != nil {
-					return nil, err
-				}
-			}
+			directories := Directories{Source: source, Build: filepath.Join(directory, "out"), NDK: platform.NDK}
 			build := directories.Build
 			if err := os.MkdirAll(build, 0755); err != nil {
 				return nil, err
@@ -300,7 +289,7 @@ func Prebuilt(platform Platform) task.Task {
 				root.Write(directory)
 			}
 			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: platform.Isolated || root != nil, Root: root}
+				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: root != nil, Root: root}
 			}
 			name := "skia.prebuilt." + platform.Name
 			err = env.Execute(ctx, []task.Action{
@@ -326,6 +315,10 @@ func Prebuilt(platform Platform) task.Task {
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
 	}
+	if platform.Environment != nil {
+		return platform.Environment.Reads(prebuilt)
+	}
+	return prebuilt
 }
 
 // environment is what a build's commands run with. They find the compilers,

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
@@ -46,13 +44,12 @@ const (
 // SwiftPM builds only the destination source graph. The separately
 // keyed bindings supply generated Swift, Java and the Android runtime.
 func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
-	return task.Task{
+	return androidjni.Environment.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Needs:   []string{prebuilt, bindings},
 		Recipe:  recipe,
 		Outputs: []string{"tree", "imports"},
-		Tools:   []string{"swift", role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sdk, err := androidjni.ReadSwiftSDK(env.Workspace)
 			if err != nil {
@@ -85,12 +82,6 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			chain, err := androidjni.OpenToolchain(ctx, env)
-			if err != nil {
-				return nil, err
-			}
-			defer chain.Installed.Release()
-			swift, variables := chain.Swift, chain.Variables
 			skiaTree, err := env.Tree(ctx, prebuilt)
 			if err != nil {
 				return nil, err
@@ -102,9 +93,20 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err := pkg.stage(bindingTree, staged); err != nil {
 				return nil, err
 			}
+			if err := os.MkdirAll(scratch, 0755); err != nil {
+				return nil, err
+			}
+			// The commands write the package's build and the task's own
+			// directory, and read the rest of the checkout.
+			chain, err := androidjni.OpenToolchain(ctx, env, scratch, staged, directory)
+			if err != nil {
+				return nil, err
+			}
+			defer chain.Installed.Release()
+			swift := chain.Swift
 			common := []string{
 				"--package-path", staged, "--scratch-path", scratch, "-c", "release",
-				"--swift-sdks-path", chain.Installed.Path, "--swift-sdk", triple,
+				"--swift-sdks-path", androidjni.SDKs, "--swift-sdk", triple,
 			}
 			interop := filepath.Join(chain.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib")
@@ -120,21 +122,19 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			if err := env.Execute(ctx, []task.Action{
 				{
 					Name: name + ".build", Exclusive: true,
-					Command: process.Command{Path: swift, Dir: staged, Env: variables, Args: append([]string{"build"}, build...), Isolated: true},
+					Command: chain.Command(swift, staged, append([]string{"build"}, build...)...),
 				},
 			}); err != nil {
 				return nil, err
 			}
-			show := exec.CommandContext(ctx, swift, append([]string{"build", "--show-bin-path"}, common...)...)
-			show.Env = variables
-			binary, err := show.Output()
+			binary, err := chain.Command(swift, staged, append([]string{"build", "--show-bin-path"}, common...)...).Exec().Output()
 			if err != nil {
 				return nil, fmt.Errorf("locate the Android products: %w", err)
 			}
 			products := strings.TrimSpace(string(binary))
 			imports, err := checkImports(ctx, env, graph, androidBuild{
 				scratch: scratch, staged: staged, products: products, directory: directory, bindings: bindingTree,
-				sdk: chain.SDKRoot, variables: variables,
+				sdk: chain.SDKRoot, command: chain.Command,
 				compiler: filepath.Join(filepath.Dir(swift), "swiftc"),
 			})
 			if err != nil {
@@ -150,7 +150,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			}
 			stage := filepath.Join(directory, "stage")
 			abi := filepath.Join(stage, "lib", "arm64-v8a")
-			runtime := filepath.Join(chain.NDK, "toolchains", "llvm", "prebuilt", "linux-x86_64", "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so")
+			runtime := filepath.Join(chain.NDKTree, "toolchains", "llvm", "prebuilt", "linux-x86_64", "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so")
 			for from, to := range map[string]string{
 				library: filepath.Join(abi, "lib"+product+".so"),
 				filepath.Join(bindingTree, "libSwiftJava.so"): filepath.Join(abi, "libSwiftJava.so"),
@@ -166,7 +166,7 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 			output := filepath.Join(directory, "tree.tar")
 			return map[string]string{"tree": output, "imports": imports}, archive.Write(stage, output)
 		},
-	}
+	})
 }
 
 // hostPackage is the generated package the host builds.

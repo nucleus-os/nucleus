@@ -29,16 +29,18 @@
         "patch",
         "sed",
         "tar",
+        "tzdata",
         "xz-utils",
         "zlib1g"
       ],
       "links": {
+        "etc/localtime": "../usr/share/zoneinfo/Etc/UTC",
         "usr/bin/awk": "mawk"
       },
       "files": {
         "etc/group": "root:x:0:\nbuild:x:1000:\n",
-        "etc/hosts": "127.0.0.1 localhost\n",
-        "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
+        "etc/hosts": "127.0.0.1 localhost nucleus\n",
+        "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files dns\n",
         "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nbuild:x:1000:1000:build:/home/build:/bin/sh\n"
       }
     },
@@ -72,6 +74,7 @@
         "libxcb-xfixes0-dev",
         "libxcb1-dev",
         "libxkbcommon-dev",
+        "libxml2-dev",
         "zlib1g-dev"
       ]
     },
@@ -82,6 +85,10 @@
     "tools": {
       "over": ["runtime"],
       "packages": ["cmake", "git", "meson", "ninja-build", "pkgconf", "python3"]
+    },
+    "java": {
+      "over": ["runtime"],
+      "packages": ["openjdk-17-jdk-headless"]
     },
     "test": {
       "over": ["runtime"],

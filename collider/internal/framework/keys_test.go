@@ -181,7 +181,7 @@ func environmentTasks() []task.Task {
 		environment.Task(linuxroot.LLVM, "llvm"),
 		environment.Task(linuxroot.Tools, "tools"),
 		environment.Task(linuxroot.Test, "test"),
-		environment.Swift(linuxroot.Swift),
+		environment.Archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
 	}
 }
 

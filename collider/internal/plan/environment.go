@@ -3,7 +3,6 @@ package plan
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -49,8 +48,10 @@ func (p *planner) environmentFor(ctx context.Context, consumer, producer string)
 			return
 		}
 		tree.lease, tree.err = store.Use(ctx, strings.TrimPrefix(digest, "sha256:"),
+			// The store installs an entry whole or not at all, and a tree
+			// mounted at a path of its own need hold no usr.
 			func(entry string) bool {
-				info, err := os.Stat(filepath.Join(entry, "usr"))
+				info, err := os.Stat(entry)
 				return err == nil && info.IsDir()
 			},
 			func(staging string) error {
