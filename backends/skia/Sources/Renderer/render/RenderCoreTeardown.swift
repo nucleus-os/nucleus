@@ -34,7 +34,7 @@ extension RenderCore {
             copy.onEvent?(.failed)
         }
         captureWorkStalled = false
-        snapshots.releaseAll { _ in }
+        snapshots.releaseAll()
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
         pipelineWarmup = nil
         // What this run compiled, warm-up and frames alike, is there for the

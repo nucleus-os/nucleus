@@ -378,11 +378,6 @@ package struct ImportedClientBuffer {
     }
     package func cancelCapture(_ requestID: UInt64) { core.cancelCapture(requestID) }
 
-    @discardableResult
-    package func registerSnapshot(textureHandle: UInt64, width: Float, height: Float) -> UInt64 {
-        core.registerSnapshot(textureHandle: textureHandle, width: width, height: height)
-    }
-
     package func captureSurfaceSnapshot(clientSurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
         core.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID)
     }

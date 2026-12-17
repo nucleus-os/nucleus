@@ -143,13 +143,14 @@ package final class SnapshotContent: Sendable {
 
     package init(
         handle: UInt64, resourceHostHandle: UInt64,
-        resourceLifetime: LayerResourceLifetime? = nil,
-        retain: Bool = true
+        resourceLifetime: LayerResourceLifetime? = nil
     ) {
         self.handle = handle
         self.resourceHostHandle = resourceHostHandle
         self.resourceLifetime = resourceLifetime
-        if retain && handle != 0 && resourceHostHandle != 0 {
+        // The transition and its layer content can disappear in either order.
+        // Each owns a reference independent of any queued layer mutations.
+        if handle != 0 && resourceHostHandle != 0 {
             resourceLifetime?.lifecycle.snapshotLifecycle.retain(
                 resourceHostHandle: resourceHostHandle, handle: handle)
         }

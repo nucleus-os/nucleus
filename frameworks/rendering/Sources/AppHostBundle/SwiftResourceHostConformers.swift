@@ -172,9 +172,7 @@ final class SwiftPaintContentLifecycle: PaintContentLifecycle {
 
 // MARK: - Snapshots
 
-/// `SnapshotLifecycle` over `SwiftResourceHost.snapshots`. Release drops the
-/// snapshot's backing texture handle (the renderer's registry release is driven
-/// by the renderer-side `releaseSnapshot`; here we only drop the metadata ref).
+/// Layer and renderer references share one retirement in the snapshot service.
 final class SwiftSnapshotLifecycle: SnapshotLifecycle {
     private let resourceHost: SwiftResourceHost
 
@@ -188,7 +186,7 @@ final class SwiftSnapshotLifecycle: SnapshotLifecycle {
     }
     func release(resourceHostHandle: UInt64, handle: UInt64) {
         guard resourceHost.accepts(rawIdentity: resourceHostHandle) else { return }
-        _ = resourceHost.snapshots.release(SnapshotHandle(raw: handle))
+        resourceHost.snapshots.release(SnapshotHandle(raw: handle))
     }
 }
 

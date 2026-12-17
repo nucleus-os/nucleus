@@ -10,6 +10,32 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct RuntimeGraphIsolationTests {
+    @Test(arguments: [true, false])
+    func aTransitionRetiresItsTextureWhicheverOwnerFinishesLast(layerFirst: Bool) {
+        let host = SwiftResourceHost()
+        let bundle = NucleusAppHostBundle(resourceHost: host)
+        let texture = TextureHandle(raw: 71)
+        var retired = [TextureHandle]()
+        let handle = host.snapshots.registerTextureHandle(
+            texture, size: Bounds(w: 640, h: 480), provenance: .renderTexture
+        ) { retired.append($0) }
+        var content: SnapshotContent? = SnapshotContent(
+            handle: handle.raw, resourceHostHandle: host.identity.rawValue,
+            resourceLifetime: bundle.layersHost.resourceLifetime)
+        withExtendedLifetime(content) {
+            #expect(host.snapshots.resolve(handle)?.refcount == 2)
+            if !layerFirst { host.snapshots.release(handle) }
+            #expect(retired.isEmpty)
+        }
+        content = nil
+        if layerFirst {
+            #expect(retired.isEmpty)
+            host.snapshots.release(handle)
+        }
+        #expect(host.snapshots.liveCount == 0)
+        #expect(retired == [texture])
+    }
+
     @MainActor
     private final class Counter {
         var value = 0

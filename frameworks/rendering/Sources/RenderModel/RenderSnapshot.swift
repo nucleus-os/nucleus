@@ -43,12 +43,25 @@ package struct SnapshotEntry: Equatable, Sendable {
     }
 }
 
-/// Owns immutable snapshot handles and their refcounts. Mirrors
-/// `SnapshotService`. A reference type — the service is shared, mutable
-/// registry state.
+/// The last reference can belong to either a layer or the renderer.
+/// Keep the retirement with the registration, never with its caller.
 package final class SnapshotService: Sendable {
+    @MainActor private final class Retirement {
+        let texture: TextureHandle
+        let retire: @MainActor @Sendable (TextureHandle) -> Void
+
+        nonisolated init(
+            texture: TextureHandle, retire: @escaping @MainActor @Sendable (TextureHandle) -> Void
+        ) {
+            self.texture = texture
+            self.retire = retire
+        }
+
+        isolated deinit { retire(texture) }
+    }
+
     private struct State {
-        var entries: [SnapshotHandle: SnapshotEntry] = [:]
+        var entries: [SnapshotHandle: (entry: SnapshotEntry, retirement: Retirement)] = [:]
         var nextHandle: UInt64 = 1
         var backdropCaptureBlocks: UInt64 = 0
     }
@@ -75,65 +88,45 @@ package final class SnapshotService: Sendable {
     /// `resolve`.
     package func resolve(_ handle: SnapshotHandle) -> SnapshotEntry? {
         if handle.isNone { return nil }
-        return state.withLock { $0.entries[handle] }
+        return state.withLock { $0.entries[handle]?.entry }
     }
 
-    /// Add one ref to a live handle. No-op for `none`/unknown. Mirrors `retain`.
     package func retain(_ handle: SnapshotHandle) {
-        if handle.isNone { return }
-        state.withLock {
-            guard $0.entries[handle] != nil else { return }
-            $0.entries[handle]!.refcount &+= 1
-        }
+        state.withLock { $0.entries[handle]?.entry.refcount += 1 }
     }
 
-    /// Drop one ref. On the final ref, removes the entry and returns its texture
-    /// handle for the resource owner to release; otherwise `nil`. Mirrors
-    /// `release`.
-    package func release(_ handle: SnapshotHandle) -> TextureHandle? {
-        if handle.isNone { return nil }
-        return state.withLock {
-            guard let entry = $0.entries[handle] else { return nil }
-            if entry.refcount > 1 {
-                $0.entries[handle]!.refcount -= 1
+    /// Detach under the lock. Retirement can synchronously reenter this service.
+    package func release(_ handle: SnapshotHandle) {
+        let removed = state.withLock { state -> Retirement? in
+            guard let count = state.entries[handle]?.entry.refcount else { return nil }
+            if count > 1 {
+                state.entries[handle]?.entry.refcount -= 1
                 return nil
             }
-            $0.entries[handle] = nil
-            return entry.texture
+            return state.entries.removeValue(forKey: handle)?.retirement
         }
+        withExtendedLifetime(removed) {}
     }
 
-    /// Release every entry's texture through `releaser` and clear the registry.
-    /// Mirrors `releaseAll`.
-    package func releaseAll(_ releaser: (TextureHandle) -> Void) {
-        let textures = state.withLock {
-            let textures = $0.entries.values.map(\.texture)
-            $0.entries.removeAll(keepingCapacity: true)
-            return textures
+    package func releaseAll() {
+        let removed = state.withLock {
+            let entries = $0.entries
+            $0.entries = [:]
+            return entries
         }
-        for texture in textures { releaser(texture) }
+        withExtendedLifetime(removed) {}
     }
 
-    /// Register a service-owned texture under a fresh handle (unknown
-    /// provenance). Mirrors `registerTextureHandle`.
-    package func registerTextureHandle(_ texture: TextureHandle, size: Bounds) -> SnapshotHandle {
-        registerTextureHandle(texture, size: size, provenance: .unknown)
-    }
-
-    /// Register a service-owned texture under a fresh handle with provenance.
-    /// The handle counter wraps `u64` and skips `0`. Mirrors
-    /// `registerTextureHandleWithProvenance`.
     package func registerTextureHandle(
-        _ texture: TextureHandle, size: Bounds, provenance: SnapshotProvenance
+        _ texture: TextureHandle, size: Bounds, provenance: SnapshotProvenance = .unknown,
+        retire: @escaping @MainActor @Sendable (TextureHandle) -> Void
     ) -> SnapshotHandle {
-        state.withLock {
-            let id = $0.nextHandle
-            $0.nextHandle &+= 1
-            if $0.nextHandle == 0 { $0.nextHandle = 1 }
-            let handle = SnapshotHandle(raw: id)
-            $0.entries[handle] = SnapshotEntry(
-                texture: texture, size: size, provenance: provenance,
-                refcount: 1)
+        let retirement = Retirement(texture: texture, retire: retire)
+        return state.withLock { state in
+            let handle = SnapshotHandle(raw: state.nextHandle)
+            state.nextHandle += 1
+            let entry = SnapshotEntry(texture: texture, size: size, provenance: provenance)
+            state.entries[handle] = (entry, retirement)
             return handle
         }
     }

@@ -15,7 +15,7 @@ extension RenderCore {
         directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil
-        snapshots.releaseAll { _ in }
+        snapshots.releaseAll()
         for releaseID in gpu.releaseAllClientResources() {
             onSurfaceReleaseSync?(releaseID)
         }

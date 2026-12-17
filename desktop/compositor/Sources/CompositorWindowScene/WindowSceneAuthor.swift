@@ -883,8 +883,7 @@ package final class WindowSceneAuthor {
                             SnapshotContent(
                                 handle: snapshotHandle,
                                 resourceHostHandle: context.commitSink.resourceHostHandle,
-                                resourceLifetime: context.runtimeHost.resourceLifetime,
-                                retain: false))
+                                resourceLifetime: context.runtimeHost.resourceLifetime))
                     ))
                 created = [container.id, snapshot.id]
                 try transaction.insert(container, into: content, at: 1)

@@ -80,7 +80,18 @@ extension RenderCore {
                 RenderModel.TextureHandle(raw: textureHandle),
                 size: Bounds(w: Float(width), h: Float(height)),
                 provenance: .renderTexture
-            ).raw
+            ) { [weak self, weak driver] texture in
+                // An off-actor final release can arrive after device replacement.
+                // Handles are local to the driver that registered this image.
+                guard let self, let driver, self.frameDriver === driver else { return }
+                _ = driver.registry.release(.renderer(texture.raw))
+                self.snapshotTelemetry.retirements &+= 1
+                Trace.plot(
+                    "swift.nucleus.renderer.snapshot_retirements",
+                    self.snapshotTelemetry.retirements)
+                Trace.plot(
+                    "swift.nucleus.renderer.live_snapshots", UInt64(self.snapshots.liveCount))
+            }.raw
             Trace.plot(
                 "swift.nucleus.renderer.live_snapshots",
                 UInt64(snapshots.liveCount))
@@ -100,33 +111,8 @@ extension RenderCore {
     /// tests.
     package var liveSnapshotCount: Int { snapshots.liveCount }
 
-    /// Register a captured/imported registry texture as a refcounted snapshot,
-    /// returning the snapshot handle a layer's `.snapshot` content references.
-    @discardableResult
-    package func registerSnapshot(textureHandle: UInt64, width: Float, height: Float) -> UInt64 {
-        let handle = snapshots.registerTextureHandle(
-            RenderModel.TextureHandle(raw: textureHandle),
-            size: Bounds(w: width, h: height)
-        ).raw
-        Trace.plot(
-            "swift.nucleus.renderer.live_snapshots",
-            UInt64(snapshots.liveCount))
-        return handle
-    }
-
-    /// Drop one ref on a snapshot; on the final ref, evict its backing registry
-    /// texture too.
     package func releaseSnapshot(_ snapshotHandle: UInt64) {
-        if let texture = snapshots.release(SnapshotHandle(raw: snapshotHandle)) {
-            _ = frameDriver?.registry.release(.renderer(texture.raw))
-            snapshotTelemetry.retirements &+= 1
-            Trace.plot(
-                "swift.nucleus.renderer.snapshot_retirements",
-                snapshotTelemetry.retirements)
-        }
-        Trace.plot(
-            "swift.nucleus.renderer.live_snapshots",
-            UInt64(snapshots.liveCount))
+        snapshots.release(SnapshotHandle(raw: snapshotHandle))
     }
 }
 
