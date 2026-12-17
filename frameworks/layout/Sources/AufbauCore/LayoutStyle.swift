@@ -61,6 +61,18 @@ public struct LayoutOffsets: Equatable, Sendable {
     }
 }
 
+/// How each flex line apportions the available main-axis extent.
+public enum LayoutFlexSizing: Sendable {
+    /// Distribute surplus and deficit using the individual flex factors.
+    case flexible
+    /// Assign equal shares before applying item limits.
+    case equal
+    /// Allocate space in proportion to the preferred sizes.
+    case proportional
+    /// Preserve preferred sizes by contracting gaps before shrinking items.
+    case equalSpacing
+}
+
 /// Flex line formation.
 public enum LayoutWrap: Sendable {
     /// Keep one line even when the children overflow.

@@ -120,10 +120,10 @@ the source pin, generated bindings and layout controls. Native layout
 Phase 2 verified `AufbauCore` and `Aufbau` as independent products of
 one package. Native layout Phase 3 implemented flex, grid and positioning
 and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
-In native layout Phase 4, address the solver costs and move NucleusUI,
-the shell and SDK consumers to styled views.
-Run [native integration Phase 1](nitro-ui-native-integration-plan.md)
-as part of that migration.
+Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
+styled views. [Native integration Phase 1](nitro-ui-native-integration-plan.md)
+passed its ownership checks. Close the [retained cost gap](../ui/native-layout-qualification.md#phase-4-measurements)
+before starting the runtime.
 
 **Gate.** Pass the native layout and ownership checks on macOS and Linux,
 the shell panel comparisons on Linux and the portable Swift browser

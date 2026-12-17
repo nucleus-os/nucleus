@@ -43,7 +43,7 @@ and [Yoga](https://github.com/react/yoga/tree/0fd2a96ea46dd2898eeeb37583ccb5bc6c
 gitlinks. Each control runs in a separate process. Applications and SDK
 products link none of them.
 
-Both lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
+All three timing lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
 It acquires the release, checks the lockfile, runs the upstream Clang
 header generator under Bun and compiles the generated TypeScript with
 the release's host `shermes`. All five files must match the release.
@@ -95,11 +95,11 @@ under an 8,192-point root. Widening the last leaf from one point to two
 leaves every sibling in place.
 
 The pinned NitroLayout providers expose flexbox. Taffy supports both
-grid fixtures in both rounding modes. Swift `GridView` supports `tracks`
-and lacks spans. Swift `FlexView` lacks percentage bases. Omit only those
-unsupported cases for 69 combinations in the original UI comparison.
-Each standalone Swift driver covers all 15 fixtures, giving 71 supported
-combinations per comparison on each host.
+grid fixtures in both rounding modes. The original UI comparison had
+69 combinations because `GridView` lacked spans and `FlexView` lacked
+percentage bases. All four Swift drivers now cover all 15 fixtures,
+giving 71 combinations in each standalone lane and 86 in the live view
+lane on each host.
 
 The [shared text callback](../../../integration-tests/layout/shaping/shape.cpp)
 loads only for `shaped`. Use [Roboto Regular](https://github.com/google/skia/blob/8545bf8ac90e133321053bad6cce3f8c33788984/resources/fonts/Roboto-Regular.ttf)
@@ -157,7 +157,8 @@ constraints to the solver. A phase with no edits still pays for the clock.
 | [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | `solve` includes edits and `NLSolve` at 1× | `apply` calls `NLApplyLayout` and writes callback results to retained frames |
 | [AufbauCore](../../../integration-tests/layout/Benchmarks/AufbauCoreBenchmarks/Compact.swift) | `solve` includes edits, invalidation and logical layout over compact arrays | `apply` copies changed results into retained storage |
 | [Aufbau](../../../integration-tests/layout/Benchmarks/AufbauTreeBenchmarks/Owned.swift) | `solve` includes owned tree edits and logical layout | `apply` maps changed handles to fixture identities and copies their results |
-| [FlexView and GridView](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` | Live Swift view assignment is part of `arrange` |
+| [Retained](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` on native views | Live view assignment is part of `arrange` |
+| [Separate](../../../integration-tests/layout/Benchmarks/SeparateTreeBenchmarks/SeparateTree.swift) | `arrange` also charges synchronization with an owned tree and mapping its changes back to views | Includes frame assignment and the same final layout flush |
 
 The [runner](../../../collider/internal/layoutbench/benchmark.go) rotates
 and reverses order across 20 trials per configuration and fixture.
@@ -233,7 +234,7 @@ only Swift targets. Neither storage path requires a Nucleus framework.
 | `AufbauCore` | `AufbauCore` | Supply storage and measurements using only the public host API. |
 | `Aufbau` | `Aufbau`, `AufbauCore` | Use the owned tree and shared types through one import. |
 | `AufbauCore` and `Aufbau` | One of each layout module | Supply a core style and type the returned metrics explicitly. |
-| `Nucleus` after integration | `AufbauCore` | Lay out retained views without the owned tree library. |
+| `Nucleus` | `AufbauCore` | Lay out retained views without the owned tree library. |
 | `NucleusNitroUI` after integration | `AufbauCore` | Run Swift and React roots through the same retained host. |
 | `Nucleus` and `Aufbau` together | One of each layout module | Use the same core style value with an owned tree and a retained view. Check type identity and a single linked solver. |
 
@@ -407,6 +408,26 @@ contiguous arithmetic loop accounts for a measured share of the update.
 
 ## Retained integration
 
+Run the [view replay](../../../integration-tests/layout/Benchmarks/ViewBenchmarkSupport/ViewRun.swift)
+before timing. Compare its change record byte for byte with the standalone
+record for the same host. Run the [control command](#run-the-controls)
+with the same fresh label as the standalone lanes. Use that label to
+derive both reports from the cached raw measurements. Verify the three
+measurement keys against the corresponding run records.
+
+```sh
+collider build layout.views.$host --output "layout.views.$host:record=.nucleus/views-$host.txt"
+cmp .nucleus/changes-$host.txt .nucleus/views-$host.txt
+collider build layout.retained.$host --output "layout.retained.$host:comparisons=.nucleus/retained-$host.csv"
+collider plan layout.report.$host layout.retained.$host --results .nucleus/$host-layout-plan.json
+```
+
+Compare the `native` interval only. Mount includes construction and
+removal includes release. Use the paired confidence intervals for the
+two storage paths. Compare the original live-view targets by host,
+fixture and operation separately. Those historical observations have
+no matched trial with the new implementation.
+
 After measuring the standalone paths, compare the same NucleusUI workload
 with two storage arrangements. Build each as a separate executable so
 the direct integration cannot acquire the owned tree through the control.
@@ -446,6 +467,134 @@ Use the [paired comparison rules](native-layout-plan.md#comparative-layout-bench
 for latency and memory. Attribute a gain to retained storage only when
 the direct path beats the separate tree control on matched work. Report
 neutral results and regressions even when the standalone solver is fast.
+
+### Phase 4 measurements
+
+All four Swift paths passed the common oracle on 15 fixtures. The
+standalone and live change records on both hosts had SHA-256
+`28776662a326ca910d53ec74cbb8a92b44ecdfc140b9c64566921194ebc59a65`.
+The [view tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+also count actual deliveries and measurements on the independent tree.
+The first and warmed edits each place only the changed leaf. The
+instrumented core host read 514 children and 260 styles for either end
+of a row of 256, down from 768 and 515. Only one leaf measured. The
+first edit changed 256 frames and the last changed one. The shared
+track resize still read 384 children and measured 64 cells.
+
+Both hosts used release builds at the original source pins, with desktop
+applications open. Linux used Swift 6.4.3 on logical CPU 6 of the Core
+i9-13900KF. macOS used Xcode 27.3 on the M2 Ultra with default scheduling.
+Discard observations that overlap another build. The final runs had no
+observed competing builds. All three executed keys on each host matched
+the subsequent cached plan. Both report digests matched the saved CSVs.
+
+| Host and label | Compact key | Owned key | Live key | Reports |
+| --- | --- | --- | --- | --- |
+| Linux `p4-core6-c` | `3026d89286d2` | `86934dfde8f1` | `b6d0bb7e3ddb` | [Standalone](../../../integration-tests/layout/Reference/aufbau-phase4-linux-x86_64.csv), [live](../../../integration-tests/layout/Reference/retained-linux-x86_64.csv) |
+| macOS `p4-studio-a` | `a54f91963605` | `1a8de79a92e7` | `440bca435656` | [Standalone](../../../integration-tests/layout/Reference/aufbau-phase4-macos-arm64.csv), [live](../../../integration-tests/layout/Reference/retained-macos-arm64.csv) |
+
+Each standalone report contains 880 comparisons. Each live report contains
+315. Counts below give **slower / unresolved / faster**, excluding one-shot
+diagnostics. Standalone uses `solve` and `native` for removal. Live uses
+`native` throughout. Only Separate and Retained assign the same live views.
+
+| Host | Candidate | Separate | Unrounded Taffy | Rounded Taffy | Starlight | Yoga |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux | Compact | — | 39 / 2 / 1 | 30 / 2 / 10 | 30 / 0 / 6 | 32 / 0 / 4 |
+| Linux | Owned | — | 42 / 0 / 0 | 33 / 0 / 9 | 33 / 1 / 2 | 34 / 0 / 2 |
+| Linux | Retained | 1 / 5 / 36 | 40 / 0 / 2 | 33 / 0 / 9 | 34 / 0 / 2 | 34 / 0 / 2 |
+| macOS | Compact | — | 41 / 1 / 0 | 32 / 1 / 9 | 31 / 0 / 5 | 31 / 1 / 4 |
+| macOS | Owned | — | 42 / 0 / 0 | 33 / 0 / 9 | 32 / 1 / 3 | 34 / 0 / 2 |
+| macOS | Retained | 2 / 4 / 36 | 38 / 2 / 2 | 33 / 0 / 9 | 34 / 0 / 2 | 34 / 0 / 2 |
+
+Compact warm leaf solves fell from 19.40 / 27.29 µs in Phase 3 to
+4.46 / 6.29 µs (Linux / macOS). Owned solves fell from 29.87 / 40.92 µs
+to 8.43 / 11.38 µs. Unrounded Taffy took 4.33 / 4.58 µs in the compact
+lane. Including delivery, compact took 4.58 / 6.46 µs against Taffy's
+9.87 / 13.71 µs. The compact driver requested 30 / 31 allocations for
+the warm edit and 17 / 18 for the last of 256 siblings.
+
+Live p50 in microseconds, **Linux / macOS**. The original column gives
+the frozen Swift UI measurements. Compare p99 in the linked reports
+with the [targets](#swift-solver-targets).
+
+| Operation | Retained | Separate | Original |
+| --- | ---: | ---: | ---: |
+| One feed row | 42.11 / 51.88 | 48.56 / 60.21 | 85.33 / 133.29 |
+| All feed rows | 418.09 / 508.29 | 490.98 / 622.42 | 332.74 / 456.92 |
+| 341 resize | 420.66 / 508.17 | 449.36 / 540.62 | 623.63 / 918.58 |
+| 5,461 first leaf | 32.49 / 25.42 | 34.15 / 31.04 | 7.41 / 8.25 |
+| 5,461 warm leaf | 11.14 / 13.83 | 13.04 / 16.58 | 5.90 / 7.46 |
+| 5,461 clean | 0.19 / 0.25 | 0.26 / 0.38 | 1.09 / 1.33 |
+| Bar insertion | 33.12 / 40.12 | 31.02 / 36.83 | 21.00 / 34.42 |
+| Last of 256 | 156.13 / 188.21 | 147.49 / 173.62 | 101.30 / 161.88 |
+| Grid resize | 245.34 / 326.96 | 257.31 / 331.17 | 109.52 / 132.79 |
+| Shaped reflow | 98.82 / 126.50 | 119.29 / 161.00 | 107.89 / 136.96 |
+
+On warm leaf edits the paired median difference favored direct
+storage by 1.916 µs on Linux (95% interval 1.831–1.949) and 2.708 µs on
+macOS (2.667–2.751). Heap figures below use the last edit and the following
+removal. Both drivers released the root. Residual bytes include runtime
+and allocator state.
+
+| Driver | Allocation requests | Mounted heap (MiB) | After removal (bytes) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 32 / 33 | 18.55 / 18.72 | 162,480 / 167,536 | 41.87 / 28.61 |
+| Separate | 66 / 67 | 28.54 / 28.60 | 165,440 / 184,112 | 51.43 / 46.91 |
+
+**Cost gate open.** Direct storage met both historical p50 and p99 on
+7 of 38 comparable operations per host. Warm leaf p99 was 12.79 / 17.88 µs
+against 6.15 / 7.75 µs. Isolate the remaining 9.34 / 11.75 µs median
+layout interval from the 1.79 / 2.08 µs mutation interval. Investigate
+bar insertion on both hosts and the final sibling on macOS first. Both
+lost to Separate during layout despite cheaper mutations. Linux's
+last-sibling result was unresolved. Profile shared track sizing and
+placement separately. Even the compact grid resize still used 417 / 608
+allocation requests without intrinsic calls.
+
+The Linux release UI library imports the generic core measure, layout
+and invalidate functions. The core library occupies 821,008 / 336,896
+bytes and the UI library 10,432,512 / 5,190,432 bytes on disk. The
+direct driver links the core alone. Separate also links the owned tree.
+
+### Linux solver profile
+
+Collect user-space call stacks on a separate run label. Use the
+performance core's event on this hybrid host. Keep profiler output out
+of the latency reports.
+
+```sh
+NUCLEUS_LAYOUT_RUN=p4-core6-profile perf record --clockid mono \
+  --all-user --user-callchains -e cpu_core/cycles/u -c 1400000 \
+  --call-graph fp -o .nucleus/p4-core6-profile.perf.data -- \
+  taskset --cpu-list 6 collider build benchmark.layout.linux-x86_64 \
+  --results .nucleus/p4-core6-profile-run.json
+```
+
+Run `20261217T011823.656Z-3086135167` used the same binary and fixture
+digests as the Linux live run. Match each driver's exec records from
+`perf script --show-task-events --no-inline` in order to its 610 Collider
+actions. Check that one monotonic clock offset places every launch
+inside the corresponding action. Use only measurement launches and
+stacks containing `AufbauCore.LayoutSolver.layout`. Count each sample
+once by its innermost symbol. The reference column includes Swift retain,
+release, weak loads and reference count slow paths.
+
+| Direct view fixture | Solver samples | Reference management | `memmove` |
+| --- | ---: | ---: | ---: |
+| Feed | 1,162 | 28.4% | 15.4% |
+| Bar | 960 | 30.1% | 17.3% |
+| Shared tracks | 6,916 | 30.0% | 13.1% |
+| 256 siblings | 6,352 | 29.5% | 19.2% |
+| Wrapping | 6,606 | 30.4% | 18.0% |
+
+The bar had 107 reference-management samples below child access. Shared
+tracks had 574. Sizing appeared in 5,123 shared-track solver samples.
+Profile child ownership and the copies made by cache reads first.
+The stacks cover all operations in each fixture, including warmup. They
+cannot attribute costs to a particular insertion or predict the speedup
+from eliminating a copy. Keep the public boundary unchanged until a
+matched experiment isolates those effects.
 
 ## Initial measurements
 

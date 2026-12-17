@@ -3,7 +3,7 @@
 /// Solve from detached roots and report edits before the next query.
 public protocol LayoutHost {
     /// Stable identity within the host.
-    associatedtype Node: Hashable
+    associatedtype Node
 
     /// Returns the current parent, or nil for a root.
     func parent(of node: Node) -> Node?
@@ -38,14 +38,38 @@ public struct LayoutState: Sendable {
     var contribution: Sizing?
     var placement: PlacementKey?
     var dirty = true
+    // Only ordinals survive a pass. A membership edit always clears the
+    // parent's plan, so an ordinal cannot name a different attachment.
+    var ordinal: Int?
+    var pendingChild: Int?
+
+    mutating func invalidate(child: Int?) -> Bool {
+        if dirty {
+            if pendingChild != nil { evict() }
+            return false
+        }
+        dirty = true
+        if let child, let sizing, let placement, placement.proposal == sizing.key,
+            placement.visibility != .excluded, sizing.children.indices.contains(child),
+            sizing.children[child].index == child, sizing.children[child].singleProposal
+        {
+            pendingChild = child
+            contribution = nil
+        } else {
+            evict()
+        }
+        return true
+    }
 
     func lookup(_ key: LayoutProposal) -> Sizing? {
+        if dirty { return nil }
         if sizing?.key == key { return sizing }
         if contribution?.key == key { return contribution }
         return nil
     }
 
     mutating func store(_ entry: Sizing) {
+        if pendingChild != nil { evict() }
         // Retain an intrinsic contribution across final line/track
         // assignments, but only the most recent bounded resize proposal.
         let key = entry.key
@@ -62,6 +86,7 @@ public struct LayoutState: Sendable {
 
     /// Drops reusable work while preserving the last result for comparison.
     public mutating func evict() {
+        pendingChild = nil
         sizing = nil
         contribution = nil
         placement = nil

@@ -42,21 +42,21 @@ extension View {
     /// Share of a container's surplus main-axis space this view absorbs.
     @discardableResult
     public func grow(_ factor: Double) -> Self {
-        growFactor = factor
+        layoutStyle.grow = factor
         return self
     }
 
     /// Share of a container's main-axis overflow this view gives back.
     @discardableResult
     public func shrink(_ factor: Double) -> Self {
-        shrinkFactor = factor
+        layoutStyle.shrink = factor
         return self
     }
 
     /// Main-axis starting size, overriding the measured one.
     @discardableResult
     public func basis(_ value: Double?) -> Self {
-        layoutBasis = value
+        layoutStyle.basis = value.map(LayoutLength.points) ?? .auto
         return self
     }
 
@@ -189,42 +189,18 @@ extension Button {
     }
 }
 
-extension StackView {
+extension View {
+    /// Configures this view's layout style in one update.
     @discardableResult
-    public func axis(_ axis: StackView.Axis) -> Self {
-        self.axis = axis
+    public func layoutStyle(_ update: (inout LayoutStyle) -> Void) -> Self {
+        update(&layoutStyle)
         return self
     }
 
-    @discardableResult
-    public func spacing(_ spacing: Double) -> Self {
-        self.spacing = spacing
-        return self
-    }
-
-    @discardableResult
-    public func alignment(_ alignment: StackView.Alignment) -> Self {
-        self.alignment = alignment
-        return self
-    }
-
-    @discardableResult
-    public func distribution(_ distribution: StackView.Distribution) -> Self {
-        self.distribution = distribution
-        return self
-    }
-
-    @discardableResult
-    public func layoutMargins(_ insets: EdgeInsets) -> Self {
-        layoutMargins = insets
-        return self
-    }
-
-    /// Uniform margins, the common case.
+    /// Applies equal content padding on all four edges.
     @discardableResult
     public func padding(_ amount: Double) -> Self {
-        layoutMargins = EdgeInsets(
-            top: amount, left: amount, bottom: amount, right: amount)
+        layoutStyle.padding = LayoutInsets(top: amount, right: amount, bottom: amount, left: amount)
         return self
     }
 }

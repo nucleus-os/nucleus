@@ -69,8 +69,7 @@ public final class Separator: View, ~Sendable {
         case .automatic:
             // A rule divides a stack's items, so it lies across the axis they
             // are arranged along.
-            guard let stack = parentView as? StackView else { return true }
-            return stack.axis == .vertical
+            return parentView?.layoutStyle.flow != .row
         }
     }
 

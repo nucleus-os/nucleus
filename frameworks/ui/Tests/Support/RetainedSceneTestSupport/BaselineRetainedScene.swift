@@ -95,9 +95,9 @@ public enum BaselineRetainedSceneFactory {
             material.frame = Rect(x: 280, y: 56, width: 180, height: 76)
             root.addSubview(material)
 
-            let stack = StackView(
-                axis: .horizontal,
-                spacing: 10,
+            let stack = View(
+                flow: .row,
+                gap: 10,
                 alignment: .center)
             stack.frame = Rect(x: 20, y: 148, width: 440, height: 32)
             let button = Button(title: "Apply")
@@ -113,9 +113,9 @@ public enum BaselineRetainedSceneFactory {
             stack.addArrangedSubview(slider)
             root.addSubview(stack)
 
-            let flex = FlexView()
+            let flex = View(flow: .row, alignment: .start, wrap: .wrap)
             flex.frame = Rect(x: 20, y: 194, width: 440, height: 42)
-            flex.columnGap = 8
+            flex.layoutStyle.columnGap = 8
             let segments = SegmentedControl(segments: [
                 SegmentOption(id: "one", title: "One"),
                 SegmentOption(id: "two", title: "Two"),
@@ -128,13 +128,14 @@ public enum BaselineRetainedSceneFactory {
             flex.addArrangedSubview(select)
             root.addSubview(flex)
 
-            let grid = GridView(columns: [
-                .fixed(150),
-                .flexible(minimum: 120),
-            ])
+            let grid = View(
+                grid: LayoutGrid(columns: [
+                    .fixed(150),
+                    .fraction(1),
+                ]))
             grid.frame = Rect(x: 20, y: 250, width: 440, height: 74)
-            grid.rowGap = 6
-            grid.columnGap = 8
+            grid.layoutStyle.rowGap = 6
+            grid.layoutStyle.columnGap = 8
             let textField = TextField(string: "editable")
             let secureField = TextField(
                 string: "secret",

@@ -26,8 +26,17 @@ const targets = "integration-tests/layout/Reference/targets.csv"
 // Report consumes the two independent measurement keys for one host.
 func Report(owner string) task.Task {
 	lanes := []string{"benchmark.aufbau-core." + owner, "benchmark.aufbau." + owner}
+	return comparison(owner, "layout.report.", lanes, []string{"AufbauCore", "Aufbau"})
+}
+
+// Retained pairs the two storage designs within the same view workload.
+func Retained(owner string) task.Task {
+	return comparison(owner, "layout.retained.", []string{"benchmark.layout." + owner}, []string{"Retained"})
+}
+
+func comparison(owner, prefix string, lanes, engines []string) task.Task {
 	return task.Task{
-		Name: "layout.report." + owner, Role: owner, Needs: lanes,
+		Name: prefix + owner, Role: owner, Needs: lanes,
 		Recipe: identity.Module + "/internal/layoutreport", Outputs: []string{"comparisons"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{targets})
@@ -62,7 +71,7 @@ func Report(owner string) task.Task {
 				if err != nil {
 					return nil, err
 				}
-				engine := []string{"AufbauCore", "Aufbau"}[i]
+				engine := engines[i]
 				if err := compare(&report, owner, engine, stats, samples, budgets); err != nil {
 					return nil, fmt.Errorf("%s: %w", lane, err)
 				}
@@ -201,6 +210,9 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 	}
 	seen := map[key]bool{}
 	for _, ref := range results {
+		if engine == "Retained" && ref.Metric != "native" {
+			continue
+		}
 		if ref.Engine == engine || ref.Metric != "native" && ref.Metric != "solve" {
 			continue
 		}
@@ -238,6 +250,9 @@ func compare(out io.Writer, host, engine, summary, samples string, budgets map[k
 			ref.P50ns, ref.P95ns, ref.P99ns, ref.MaxNS, delta, low, high, threshold, classification)
 	}
 	for k := range budgets {
+		if engine == "Retained" && k.metric != "native" {
+			continue
+		}
 		if !seen[k] {
 			return fmt.Errorf("missing target %v", k)
 		}

@@ -1,6 +1,7 @@
 # Aufbau native Swift layout plan
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
+Phase 4 has passed the native behavior checks. Its cost gate remains open.
 Complete Phase 4 against the
 [frozen controls](native-layout-qualification.md#swift-solver-targets) in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
@@ -296,69 +297,46 @@ reads and width-sensitive grid measurements from changed-frame delivery.
 
 ## Phase 4 — Move NucleusUI and its consumers together
 
-Start with the [measured gaps](native-layout-qualification.md#standalone-swift-comparison).
-Reduce repeated child and style reads, state copies and temporary allocations
-on dirty paths. Rerun both standalone comparisons and preserve the original
-targets. Check the cost through frame assignment before replacing the
-existing views.
+The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+implements [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md).
+Every NucleusUI target uses `AufbauCore`. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+keeps identity, style, cache and geometry on the view. Manual children,
+scroll documents and prepared cells keep their own placement. The scheduler
+defers reentrant edits and applies changed frames before display.
+[Labels](../../../frameworks/ui/Sources/NucleusUI/Label.swift) retain the
+natural and last bounded layouts. Fractional geometry stays logical
+through hit testing. The [publication plan](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels)
+owns backing-pixel alignment.
 
-Apply [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md).
-Declare NucleusUI's direct import of `AufbauCore` on every target it serves.
-Implement the public host interface inside NucleusUI. Borrow participating
-children in native order from their attachment slots. Avoid allocating a
-filtered array per container or creating a wrapper per view per pass.
-Store style, cache entries and results with the view. Translate style
-when it changes and convert results to `NucleusGeometry` at arrangement.
-Use the view's existing identity and retain shaped text with its owner.
-Verify the graph and linked artifacts for a `Nucleus` client. Its layout
-dependency ends at `AufbauCore`. The `Aufbau` module and its tree storage
-stay out of that closure. A client selecting `Nucleus` and `Aufbau`
-together must link one copy of `AufbauCore` and share its type identities.
+Styled views replaced `StackView`, `FlexView`, `Spacer`, `GridView` and
+`FlexibleLayoutResolver` in the shell, framework, fixtures and
+[authoring model](ui-authoring-model.md). Both hosts passed the
+[layout lifetime cases](../../architecture/system-architecture-qualification.md#application-lifetime-and-native-layout),
+including interruption and reduced motion, and the
+[staged SDK checks](../../collider/collider-build-qualification.md#native-sdk-delivery)
+after the [source and ABI break](../../architecture/system-architecture-qualification.md#baseline-review).
+Only the combined client linked the owned tree. Standalone consumption
+still requires no UI framework. Linux shell panel tests and the native
+and Chromium [application replay](../../platforms/web/web-platform-qualification.md#browser-application-host)
+passed. Native tests cover scroll anchors, accessibility order, focus,
+hit targets and shared layer edges across resize and scale changes.
 
-A typed style on any view selects flex or grid and describes how that view
-participates in its parent. Keep manual placement as the default for
-existing custom `layout()` implementations, scroll documents and virtualized
-cells. A parent measures a custom container and assigns its frame while
-the container places its own children. Only independently hosted content
-gets another root.
+**Cost gate open.** Both [standalone and retained comparisons](native-layout-qualification.md#phase-4-measurements)
+ran on Linux and macOS. The solver reuses child metrics during the initial
+scan and stops an isolated edit at a stable contribution. Direct storage
+beat the separate tree on 36 of 42 comparisons per host. Only 7 of 38
+operations met both original live-view targets on each host.
 
-Use the same [shaped text](../../../frameworks/ui/Sources/NucleusUI/Label.swift)
-for measurement, baselines and drawing at the final width. Check that
-changing width across a line break invalidates the height and last baseline
-even when the font and string are unchanged. Bound retained text layouts
-across resize as well as the engine's measurement cache.
-
-Integrate with the [layout scheduler](../../../frameworks/ui/Sources/NucleusUI/LayoutScheduler.swift)
-on the main actor. Coalesce invalidations, solve before display and apply
-changed geometry once. Prevent `arrange(in:)` from starting a nested solve
-of the same root. Defer reentrant edits until the pass ends and preserve
-their invalidations. Never publish a partially arranged revision. Keep
-frames and hit testing unrounded. Align shared edges once at
-[publication](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels).
-
-Replace `StackView`, `FlexView`, `Spacer` and `GridView` with styled views.
-Delete `FlexibleLayoutResolver`. Move distribution, spacing, flexible extent,
-separator orientation, builders and modifiers to the new model. Preserve
-removal and reflow through layout animation transactions, including
-interruption, reduced motion and one terminal outcome. Keep
-`VirtualGridView` and list reuse bounded to prepared content.
-
-Migrate all callers, shell surfaces, fixtures and tests with the removal.
-Treat the public removals as a source and ABI break. Update the
-[authoring model](ui-authoring-model.md), UI contract, SDK skill, API
-comments and external client together. Review both roles' descriptors
-under the [baseline procedure](../../architecture/system-architecture-qualification.md#baseline-review).
-
-**Gate.** Before completing the replacement, pass the Phase 1 native
-behavior and cost checks, [layout lifetime cases](../../architecture/system-architecture-qualification.md#application-lifetime-and-native-layout),
-shell panel comparisons and [staged SDK checks](../../collider/collider-build-qualification.md#native-sdk-delivery).
-Run the [retained integration comparison](native-layout-qualification.md#retained-integration)
-on both hosts. Verify standalone use still requires no UI code.
-In the independent tree, limit recomputation to the changed path. In the
-coupled cases, require every affected sibling to match a fresh solve.
-Repeat the [browser application checks](../../platforms/web/web-platform-qualification.md#browser-application-host)
-with the same Swift layouts. Verify focus, hit targets, scroll anchors,
-accessibility order and painted edges through resize and scale changes.
+The [Linux profile](native-layout-qualification.md#linux-solver-profile)
+puts reference management and copying first. Measure the cost of borrowing
+child identities and reading cached metrics without copying full state.
+Protect callback lifetimes, changed sets and the independent public host
+contract. Check bar insertion, large sibling scans, grid track resolution
+and first and warmed leaf edits. Separate time in the solver from manual
+layout hooks. Preserve the original targets. Repeat
+the paired measurements, the 15 geometry and change traces, the coupled
+and independent edit checks and the native, SDK and browser checks.
+Keep Phase 5 blocked until the native budget passes.
 
 ## Phase 5 — Bind NitroUI to the same views
 

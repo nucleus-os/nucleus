@@ -54,16 +54,19 @@ func Tasks(build framework.Build) []task.Task {
 	}
 	core := driver("AufbauCore", "AufbauCoreBenchmarks")
 	owned := driver("Aufbau", "AufbauTreeBenchmarks")
+	direct := driver("Retained", swift)
+	separate := driver("Separate", "SeparateTreeBenchmarks")
 	return append(products,
 		lane(build, "layout.verify", nil, nil, shaping, bindings, core, owned),
-		lane(build, "benchmark.layout", runners, needs, shaping, bindings, driver("FlexView", swift)),
+		lane(build, "layout.views", nil, nil, shaping, bindings, direct, separate),
+		lane(build, "benchmark.layout", runners, needs, shaping, bindings, direct, separate),
 		lane(build, "benchmark.aufbau-core", runners, needs, shaping, bindings, core),
 		lane(build, "benchmark.aufbau", runners, needs, shaping, bindings, owned))
 }
 
 func lane(build framework.Build, prefix string, references []runner, dependencies []string, shaping, bindings task.Task, drivers ...runner) task.Task {
 	name := prefix + "." + build.Role
-	verify := prefix == "layout.verify"
+	verify := len(references) == 0
 	runners := slices.Concat(references, drivers)
 	needs := append(slices.Clone(dependencies), shaping.Name)
 	for _, driver := range drivers {
@@ -261,7 +264,7 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 			parts[k] = ns
 		}
 		build, mutation, layout, apply := parts[0], parts[1], parts[2], parts[3]
-		swiftView := engine == "FlexView" || engine == "GridView"
+		swiftView := engine == "Retained" || engine == "Separate"
 		if (e.label != "mount" && build != 0) || (e.label == "remove" && (mutation != 0 || apply != 0)) || (swiftView && apply != 0) {
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
 		}
@@ -296,25 +299,14 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 }
 
 func participants(f fixture, all []runner) []runner {
-	isGrid := f.nodes[0].kind == grid
-	unsupportedView := slices.ContainsFunc(f.nodes, func(n box) bool { return n.kind == percentage || n.kind == span })
-	if !isGrid && !unsupportedView {
+	if f.nodes[0].kind != grid {
 		return all
 	}
 	// NitroLayout exposes no grid API at the pinned revision.
 	var selected []runner
 	for _, r := range all {
-		switch r.name {
-		case "FlexView":
-			if unsupportedView {
-				continue
-			}
-			r.name = "GridView"
-		case "taffy", "taffy-unrounded", "AufbauCore", "Aufbau":
-		default:
-			if isGrid {
-				continue
-			}
+		if r.name == "starlight" || r.name == "yoga" {
+			continue
 		}
 		selected = append(selected, r)
 	}

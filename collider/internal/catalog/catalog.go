@@ -91,7 +91,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
 			local = append(local, layoutbench.Tasks(framework.Build{Graph: graph, Role: owner, Configuration: test})...)
-			local = append(local, layoutreport.Report(owner))
+			local = append(local, layoutreport.Report(owner), layoutreport.Retained(owner))
 		}
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {

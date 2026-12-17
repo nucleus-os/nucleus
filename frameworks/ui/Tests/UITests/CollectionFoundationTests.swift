@@ -40,6 +40,27 @@ struct NucleusCollectionStressTests {
         return scene
     }
 
+    @Test func gridResizesOnlyThePreparedListAndPreservesItsAnchor() throws {
+        let root = View(grid: LayoutGrid(columns: [.fraction(1)], rows: [.fraction(1)]))
+        let list = makeList(count: 10_000)
+        root.addArrangedSubview(list)
+        let scene = makeScene(root: root)
+        let window = try #require(scene.keyWindow)
+        list.contentOffset.y = 407
+        for (scale, width) in [(1.5, 170.5), (2.0, 304.0), (1.0, 200.0)] {
+            window.setSurfaceAssociation(
+                WindowSurfaceAssociation(
+                    surfaceID: PresentationSurfaceID(rawValue: 1),
+                    transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(scale))
+                ))
+            window.setFrame(Rect(x: 0, y: 0, width: width, height: 100))
+            root.layoutIfNeeded()
+            #expect(list.frame.size.width == width)
+            #expect(list.contentOffset.y == 407 && list.rowIndex(at: .zero) == 20)
+            #expect(list.materializedRowCount <= 7)
+        }
+    }
+
     @Test func listPreservesTheTopItemAndIntraItemOffset() {
         let list = makeList()
         list.contentOffset.y = 407

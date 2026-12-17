@@ -11,14 +11,14 @@ package struct Spec {
         case item, row, column, measured, flexible, grid, cell, limits, percentage, span, shaped
     }
     package let parent: Int
-    let size: LayoutSize
+    package let size: LayoutSize
     let kind: Kind
     package var measured: Bool { kind == .measured || kind == .shaped }
 }
 
 package struct Edit {
     package let action: Int
-    let viewport: Double
+    package let viewport: Double
     package let changes: [(Int, LayoutSize)]
 }
 
@@ -38,13 +38,13 @@ private func symbol(_ name: String) -> UnsafeMutableRawPointer {
 package final class Trace {
     package let specs: [Spec]
     let wrap: Bool
-    let edits: [Edit]
+    package let edits: [Edit]
     private let shape: Shape?
     private let diagnostic: Bool
-    var measurements: Int64 = 0
+    package var measurements: Int64 = 0
     package var sizes: [LayoutSize] = []
 
-    init(_ file: String, diagnostic: Bool) throws {
+    package init(_ file: String, diagnostic: Bool) throws {
         let input = try String(contentsOfFile: file, encoding: .utf8)
         var numbers = input.split(whereSeparator: { $0.isWhitespace }).map { Int($0)! }
             .makeIterator()

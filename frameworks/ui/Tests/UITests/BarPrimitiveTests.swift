@@ -7,8 +7,7 @@ import Testing
 @MainActor
 @Suite(.uiContext) struct SpacerTests {
     @Test func aSpacerAbsorbsSurplusSpace() {
-        let stack = StackView()
-        stack.axis = .horizontal
+        let stack = View(flow: .row)
         stack.frame = Rect(x: 0, y: 0, width: 200, height: 20)
 
         let left = View()
@@ -16,7 +15,7 @@ import Testing
         let right = View()
         right.frame = Rect(x: 0, y: 0, width: 60, height: 20)
         stack.addArrangedSubview(left)
-        stack.addArrangedSubview(Spacer())
+        stack.addArrangedSubview(View().grow(1))
         stack.addArrangedSubview(right)
         stack.layoutIfNeeded()
 
@@ -27,40 +26,42 @@ import Testing
     /// Two spacers split what is left, which is how a bar centres its middle
     /// section.
     @Test func spacersShareTheSurplusEqually() {
-        let stack = StackView()
-        stack.axis = .horizontal
+        let stack = View(flow: .row)
         stack.frame = Rect(x: 0, y: 0, width: 200, height: 20)
 
         let middle = View()
         middle.frame = Rect(x: 0, y: 0, width: 40, height: 20)
-        stack.addArrangedSubview(Spacer())
+        stack.addArrangedSubview(View().grow(1))
         stack.addArrangedSubview(middle)
-        stack.addArrangedSubview(Spacer())
+        stack.addArrangedSubview(View().grow(1))
         stack.layoutIfNeeded()
 
         #expect(middle.frame.origin.x == 80, "centred: 80 of slack on each side")
     }
 
     @Test func aMinimumLengthIsHeldEvenWithoutSurplus() {
-        let spacer = Spacer(minimumLength: 12)
-        #expect(spacer.intrinsicContentSize.width == 12)
-        #expect(spacer.intrinsicContentSize.height == 12)
+        let row = View(flow: .row)
+        let spacer = View().grow(1).layoutStyle { $0.minWidth = .points(12) }
+        row.frame = Rect(x: 0, y: 0, width: 8, height: 12)
+        row.addArrangedSubview(spacer)
+        row.layoutIfNeeded()
+        #expect(spacer.frame.size.width == 12)
     }
 
     @Test func aSpacerHasNoNaturalSize() {
-        #expect(Spacer().intrinsicContentSize == .zero)
+        #expect(View().grow(1).intrinsicContentSize == .zero)
     }
 
     /// Slack is the first thing to give up when a stack is over-full: a spacer
     /// shrinking is invisible, a label shrinking is not.
     @Test func aSpacerGrowsAndShrinks() {
-        let spacer = Spacer()
-        #expect(spacer.growFactor == 1)
-        #expect(spacer.shrinkFactor == 1)
+        let spacer = View().grow(1)
+        #expect(spacer.layoutStyle.grow == 1)
+        #expect(spacer.layoutStyle.shrink == 1)
     }
 
     @Test func aSpacerIsNotAnAccessibilityElement() {
-        #expect(!Spacer().isAccessibilityElement)
+        #expect(!View().grow(1).isAccessibilityElement)
     }
 }
 
@@ -69,9 +70,9 @@ import Testing
 @Suite(.uiContext) struct SeparatorTests {
     /// Returns the stack too: it owns the separator, and letting it fall out of
     /// scope would leave `parentView` nil and the inference with nothing to read.
-    private func separator(in axis: StackView.Axis) -> (StackView, Separator) {
-        let stack = StackView()
-        stack.axis = axis
+    private func separator(in axis: LayoutFlow) -> (View, Separator) {
+        let stack = View(flow: .column)
+        stack.layoutStyle.flow = axis
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 100)
         let separator = Separator()
         stack.addArrangedSubview(separator)
@@ -81,8 +82,8 @@ import Testing
     /// The orientation a caller means every time: a rule divides the items a
     /// stack arranged, so it lies across that axis.
     @Test func orientationIsInferredFromTheEnclosingStack() {
-        let (columnStack, inColumn) = separator(in: .vertical)
-        let (rowStack, inRow) = separator(in: .horizontal)
+        let (columnStack, inColumn) = separator(in: .column)
+        let (rowStack, inRow) = separator(in: .row)
         #expect(inColumn.isHorizontalRule, "a rule in a column is horizontal")
         #expect(!inRow.isHorizontalRule, "a rule in a row is vertical")
         withExtendedLifetime((columnStack, rowStack)) {}
@@ -95,7 +96,7 @@ import Testing
     }
 
     @Test func anExplicitOrientationOverridesInference() {
-        let (stack, separator) = separator(in: .vertical)
+        let (stack, separator) = separator(in: .column)
         separator.orientation = .vertical
         #expect(!separator.isHorizontalRule)
         withExtendedLifetime(stack) {}

@@ -270,8 +270,9 @@ Run `sdk.consumer` and `sdk.release-check` with each native role suffix.
 Both passed after SDK packaging began selecting products from each
 platform's declared roots. The isolated SwiftPM package builds the
 Nucleus application without launching it and runs the NucleusFoundation
-geometry and NucleusGPU clients. Both platforms run the three
-[layout selections](../frameworks/ui/native-layout-qualification.md#public-module-boundaries).
+geometry and NucleusGPU clients. Both platforms run the three standalone
+[layout selections](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
+and the combined Nucleus and Aufbau client.
 Linux also runs a client of NucleusDesktop
 and NucleusSessionProtocol that checks surface input and standalone shell
 startup without a session supervisor. Neither Linux product is exported
@@ -325,6 +326,18 @@ Go tool. It removes a function from a real Swift module, exercises each
 compressed baseline separately and requires a diagnostic naming the
 function. Recording the change must pass. The catalog independence
 fixture covers edits to each role's baseline.
+
+The [retained layout migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
+removed 120 NucleusUI identifiers in both descriptors on each host.
+They belonged to the old containers, grid tracks, spacer and five
+main-axis sizing properties on `View`. The replacement adds 15 view
+identifiers and nine core style and sizing identifiers. Layout hosts
+can use a non-hashable node. Rebuild all clients after this break.
+Both descriptor pairs matched their regenerated exports byte for byte.
+The release checks, compatibility negative controls and staged consumers
+passed. Linux `20261217T010745.388Z-3191575324` had one solver definition
+per executable. macOS `20261217T010750.215Z-1357177576` loaded one core
+framework per client. Only the combined selection included the tree.
 
 The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
 to its parent `RenderDevice`. Rebuild existing device conformances and
@@ -843,8 +856,14 @@ overrides. The title still uses the Phase 4 text run. `TextEditorModel`,
 re-exported by NucleusUI. Unqualified source through `import Nucleus`
 continues to work. Update explicit module qualifications and rebuild clients
 for the new type identities. The progress drawing and scroll detach
-overrides implement existing view hooks. Layout membership accessors and
-pasteboard operations retain their signatures.
+overrides implement existing view hooks. Pasteboard operations retain
+their signatures. The [styled view migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
+breaks source and binary compatibility. Rebuild clients with flex and
+grid styles on `View` and replace flexible spacers with growing views.
+Run the [combined client](../../integration-tests/sdk-consumer/Sources/RetainedLayoutConsumer/main.swift)
+to check shared layout types and fractional results. Inspect the linked
+clients with `nm --defined-only` on Linux and `otool -L` on macOS for
+one core and the owned tree only in the combined client.
 
 The drag provider result, `DragPayload.data` and the `data:` argument of
 `DragPayload.init(contentType:data:)` changed from Foundation `Data` to
@@ -864,7 +883,7 @@ and require a fresh accessibility publication before accepting actions.
 Check that the next diff reports the removed nodes once.
 
 Compare native subview order, layout membership and the hit target
-before and after a reorder. Move a child across stack, grid and flex
+before and after a reorder. Move a child across column, grid and row
 layouts and remove it through the base view. Keep unrelated children
 in place. Reject duplicate and cyclic edits before mutating either
 tree. Move a document through two window roots and check the old

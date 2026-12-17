@@ -75,9 +75,41 @@ extension Container {
     // Freeze only violations in the direction of the net correction. An
     // opposite limit can cease to bind once the remaining space changes.
     private func distribute(_ range: Range<Int>) {
-        var target = mainSize - coordinate(Double(range.count - 1) * mainGap)
+        let mode = style.flexSizing
+        let gaps = mode == .equalSpacing ? 0 : coordinate(Double(range.count - 1) * mainGap)
+        var target = mainSize - gaps
         for i in range { target = coordinate(target - margin(items[i])) }
+        if mode == .equal || mode == .proportional {
+            let total = range.reduce(0.0) { sum($0, items[$1].target) }
+            for i in range {
+                let fraction =
+                    mode == .equal
+                    ? 1 / Double(range.count)
+                    : total == 0 ? 0 : items[i].target / total
+                items[i].target = clamp(max(0, target) * fraction, items[i].style)
+            }
+        } else {
+            resolveFactors(range, target: target)
+        }
+        for i in range {
+            let item = items[i]
+            if !item.deferred && item.target == (horizontal ? item.width : item.height) { continue }
+            var offer = flexOffer(for: item.style)
+            if horizontal {
+                offer.width = LayoutAxis(
+                    definite: item.target, percentageBase: inner.width.definite)
+            } else {
+                offer.height = LayoutAxis(
+                    definite: item.target, percentageBase: inner.height.definite)
+            }
+            items[i].request(item.style.resolve(offer))
+            items[i].needsSize = true
+        }
+    }
+
+    private func resolveFactors(_ range: Range<Int>, target: Double) {
         let growing = range.reduce(0.0) { sum($0, items[$1].target) } < target
+        if growing && style.flexSizing == .equalSpacing { return }
         var initial = target
         var active = 0
         for i in range {
@@ -126,20 +158,6 @@ extension Container {
                     active -= 1
                 }
             }
-        }
-        for i in range {
-            let item = items[i]
-            if !item.deferred && item.target == (horizontal ? item.width : item.height) { continue }
-            var offer = flexOffer(for: item.style)
-            if horizontal {
-                offer.width = LayoutAxis(
-                    definite: item.target, percentageBase: inner.width.definite)
-            } else {
-                offer.height = LayoutAxis(
-                    definite: item.target, percentageBase: inner.height.definite)
-            }
-            items[i].request(item.style.resolve(offer))
-            items[i].needsSize = true
         }
     }
 
@@ -198,11 +216,14 @@ extension Container {
         let reverseCross = (style.wrap == .wrapReverse) != (!horizontal && rtl)
         var cross = start
         for line in lines {
-            var used = coordinate(Double(line.range.count - 1) * mainGap)
+            let equalSpacing = style.flexSizing == .equalSpacing
+            let gap = equalSpacing ? 0 : mainGap
+            var used = coordinate(Double(line.range.count - 1) * gap)
             for i in line.range {
                 used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
             }
-            var (cursor, space) = style.justifyContent.distribute(mainSize - used, line.range.count)
+            let distribution = equalSpacing ? LayoutDistribution.spaceBetween : style.justifyContent
+            var (cursor, space) = distribution.distribute(mainSize - used, line.range.count)
             let origin = reverseCross ? crossSize - cross - line.cross : cross
             for i in line.range {
                 let item = items[i]
@@ -224,7 +245,7 @@ extension Container {
                     items[i].plan.x = coordinate(origin + margin.left + offset)
                     items[i].plan.y = coordinate(main + margin.top)
                 }
-                cursor = coordinate(cursor + outer + mainGap + space)
+                cursor = coordinate(cursor + outer + gap + space)
             }
             cross = coordinate(cross + line.cross + crossGap + spacing)
         }

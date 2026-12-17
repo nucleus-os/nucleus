@@ -54,21 +54,21 @@ private struct Absolute {
     }
 }
 
-private struct Placement<Node> {
-    let node: Node
+private struct Placement {
     let key: PlacementKey
     let sizing: Sizing
     let count: Int
     let x: Double
     let y: Double
-    let style: LayoutStyle
+    let border: LayoutInsets
+    let insets: LayoutInsets
+    let propagation: LayoutOverflow
     var index = 0
     var flowIndex = 0
     var overflow = LayoutInsets()
 
     var block: LayoutFrame {
         if let inherited = key.inherited { return inherited }
-        let border = style.border
         let size = sizing.metrics.size
         return LayoutFrame(
             x: border.left, y: border.top,
@@ -95,7 +95,7 @@ private struct Placement<Node> {
         let metrics = sizing.metrics
         return LayoutResult(
             visibility: key.visibility, frame: LayoutFrame(x: x, y: y, size: metrics.size),
-            contentInsets: key.visibility == .excluded ? LayoutInsets() : style.insets,
+            contentInsets: key.visibility == .excluded ? LayoutInsets() : insets,
             overflow: overflow, firstBaseline: metrics.firstBaseline,
             lastBaseline: metrics.lastBaseline)
     }
@@ -110,80 +110,150 @@ extension LayoutSolver {
     ) -> [Host.Node] {
         let style = host.style(of: root)
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
-        if host[layout: root].placement == rootKey, let previous = host[layout: root].result {
+        let state = host[layout: root]
+        if !state.dirty, state.placement == rootKey, let previous = state.result {
             if previous.frame.x == 0 && previous.frame.y == 0 { return [] }
             host[layout: root].result = previous.at(x: 0, y: 0)
             return [root]
         }
-        let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
+
+        var changed: [Host.Node] = []
+        // A single edited path may stop at a container whose contribution
+        // did not change. Only follow edges that used one proposal for the
+        // entire solve. A second proposal, grid track, membership edit or
+        // intervening measure forces the normal dependency walk.
+        if state.pendingChild != nil, state.placement == rootKey,
+            state.result?.frame.x == 0, state.result?.frame.y == 0
+        {
+            var parents: [Host.Node] = []
+            var node = root
+            var current = state
+            while let index = current.pendingChild {
+                let child = host.child(at: index, of: node)
+                let next = host[layout: child]
+                guard next.pendingChild != nil,
+                    next.placement?.proposal == current.sizing?.children[index].key
+                else { break }
+                parents.append(node)
+                node = child
+                current = next
+            }
+            if !parents.isEmpty, let key = current.placement, let previous = current.result {
+                let measured = size(node, key: key.proposal, in: &host)
+                if measured.metrics == current.sizing?.metrics {
+                    place(
+                        node, key, measured, host.style(of: node),
+                        x: previous.frame.x, y: previous.frame.y, in: &host, changed: &changed)
+                    let stable = host[layout: node].result == previous
+                    for parent in parents {
+                        host[layout: parent].restoreSizing(reusePlacement: stable)
+                    }
+                    if stable { return changed }
+                }
+            }
+        }
         let sizing =
-            style.visibility == .excluded ? zero : size(root, key: rootKey.proposal, in: &host)
+            style.visibility == .excluded
+            ? Sizing(key: .init(), metrics: .init()) : size(root, key: rootKey.proposal, in: &host)
+        place(root, rootKey, sizing, style, x: 0, y: 0, in: &host, changed: &changed)
+        return changed
+    }
+
+    private static func place<Host: LayoutHost>(
+        _ root: Host.Node, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutStyle,
+        x: Double, y: Double, in host: inout Host, changed: inout [Host.Node]
+    ) {
+        let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
+        // Keep generic identities separate so mutating the cursor and
+        // overflow never copies a dynamically sized stack frame.
+        var nodes = [root]
         var stack = [
             Placement(
-                node: root, key: rootKey, sizing: sizing, count: host.childCount(of: root),
-                x: 0, y: 0, style: style)
+                key: rootKey, sizing: sizing, count: host.childCount(of: root),
+                x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow)
         ]
-        var changed: [Host.Node] = []
-        while !stack.isEmpty {
+        while let parent = stack.last {
             let top = stack.count - 1
-            let parent = stack[top]
             if parent.index == parent.count {
+                let node = nodes.removeLast()
                 let result = parent.result
-                if result != host[layout: parent.node].result {
-                    host[layout: parent.node].result = result
-                    changed.append(parent.node)
-                }
-                host[layout: parent.node].placement = parent.key
-                host[layout: parent.node].dirty = false
+                if host[layout: node].publish(result, key: parent.key) { changed.append(node) }
                 stack.removeLast()
-                if top > 0 { stack[top - 1].include(result, propagation: parent.style.overflow) }
+                if top > 0 { stack[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
-            let child = host.child(at: parent.index, of: parent.node)
+            let child = host.child(at: parent.index, of: nodes[top])
             stack[top].index += 1
-            let childStyle = host.style(of: child)
-            var visibility = childStyle.visibility
-            if parent.key.visibility == .excluded {
-                visibility = .excluded
-            } else if parent.key.visibility == .hidden && visibility == .visible {
-                visibility = .hidden
-            }
             var plan: ChildPlan
-            if visibility == .excluded {
-                plan = ChildPlan(index: parent.index, key: zero.key)
-            } else if childStyle.position == .absolute {
-                let absolute = Absolute(
-                    childStyle, block: parent.block, proposal: parent.key.proposal)
-                let measured = size(child, key: absolute.key, in: &host)
-                let (x, y) = absolute.position(measured.metrics.size)
-                plan = ChildPlan(index: parent.index, key: absolute.key, x: x, y: y)
-            } else {
+            var style: LayoutStyle?
+            if parent.flowIndex < parent.sizing.children.count,
+                parent.sizing.children[parent.flowIndex].index == parent.index
+            {
                 plan = parent.sizing.children[parent.flowIndex]
                 stack[top].flowIndex += 1
+            } else {
+                let childStyle = host.style(of: child)
+                style = childStyle
+                plan = ChildPlan(
+                    index: parent.index, key: zero.key, visibility: .excluded,
+                    position: childStyle.position, overflow: childStyle.overflow)
+                if parent.key.visibility != .excluded, childStyle.visibility != .excluded {
+                    let absolute = Absolute(
+                        childStyle, block: parent.block, proposal: parent.key.proposal)
+                    let measured = size(child, key: absolute.key, in: &host)
+                    (plan.x, plan.y) = absolute.position(measured.metrics.size)
+                    plan.key = absolute.key
+                    plan.visibility = childStyle.visibility
+                }
             }
+            var visibility = plan.visibility
+            if parent.key.visibility == .hidden && visibility == .visible { visibility = .hidden }
             var key = PlacementKey(proposal: plan.key, visibility: visibility)
-            if childStyle.position == .static && visibility != .excluded {
+            if plan.position == .static && visibility != .excluded {
                 let block = parent.block
                 key.inherited = LayoutFrame(
                     x: coordinate(block.x - plan.x), y: coordinate(block.y - plan.y),
                     size: block.size)
             }
-            if host[layout: child].placement == key, let previous = host[layout: child].result {
+            let state = host[layout: child]
+            if state.ordinal != parent.index { host[layout: child].ordinal = parent.index }
+            if !state.dirty, state.placement == key, let previous = state.result {
                 let result = previous.at(x: plan.x, y: plan.y)
                 if result != previous {
                     host[layout: child].result = result
                     changed.append(child)
                 }
-                stack[top].include(result, propagation: childStyle.overflow)
+                stack[top].include(result, propagation: plan.overflow)
             } else {
+                let childStyle = style ?? host.style(of: child)
                 let measured =
-                    visibility == .excluded ? zero : size(child, key: plan.key, in: &host)
+                    visibility == .excluded
+                    ? zero
+                    : state.lookup(plan.key) ?? size(child, key: plan.key, in: &host)
+                nodes.append(child)
                 stack.append(
                     Placement(
-                        node: child, key: key, sizing: measured, count: host.childCount(of: child),
-                        x: plan.x, y: plan.y, style: childStyle))
+                        key: key, sizing: measured, count: host.childCount(of: child),
+                        x: plan.x, y: plan.y, border: childStyle.border, insets: childStyle.insets,
+                        propagation: plan.overflow))
             }
         }
-        return changed
+    }
+}
+
+extension LayoutState {
+    fileprivate mutating func restoreSizing(reusePlacement: Bool) {
+        pendingChild = nil
+        dirty = false
+        if !reusePlacement { placement = nil }
+    }
+
+    fileprivate mutating func publish(_ result: LayoutResult, key: PlacementKey) -> Bool {
+        placement = key
+        dirty = false
+        pendingChild = nil
+        guard self.result != result else { return false }
+        self.result = result
+        return true
     }
 }

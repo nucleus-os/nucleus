@@ -93,6 +93,12 @@ that applications, engine users, and third-party developers build against.
     [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
     owns an editable hierarchy and uses this same public contract.
     Both model frameworks are independent of the UI and native bindings.
+    [NucleusUI](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+    re-exports only the core layout module. Each view supplies its own
+    identity, style, state and geometry. Containers borrow the ordered
+    child array directly, indexing mixed slots once per membership edit.
+    The owned tree enters an application only through a separate selection
+    of `Aufbau`.
 - **A shared module cache.** Every compile shares its toolchain's module
   cache in the account cache: the Clang modules and the Swift modules built
   from SDK interfaces that it imports. A framework that recompiles after an

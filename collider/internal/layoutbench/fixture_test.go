@@ -194,18 +194,18 @@ func TestSameBuildNoisePreservesPairs(t *testing.T) {
 }
 
 func TestGridParticipants(t *testing.T) {
-	all := []runner{{name: "taffy"}, {name: "taffy-unrounded"}, {name: "starlight"}, {name: "yoga"}, {name: "FlexView"}}
+	all := []runner{{name: "taffy"}, {name: "taffy-unrounded"}, {name: "starlight"}, {name: "yoga"}, {name: "Retained"}, {name: "Separate"}}
 	grid := participants(tracks(), all)
-	if len(grid) != 3 || grid[0].name != "taffy" || grid[1].name != "taffy-unrounded" || grid[2].name != "GridView" {
+	if len(grid) != 4 || grid[0].name != "taffy" || grid[1].name != "taffy-unrounded" || grid[2].name != "Retained" || grid[3].name != "Separate" {
 		t.Fatalf("unexpected grid drivers %v", grid)
 	}
-	if flex := participants(bar(), all); len(flex) != 5 || flex[4].name != "FlexView" {
+	if flex := participants(bar(), all); len(flex) != 6 || flex[4].name != "Retained" {
 		t.Fatalf("grid changed subsequent flex replay %v", flex)
 	}
-	if got := participants(spans(), all); len(got) != 2 || got[0].name != "taffy" || got[1].name != "taffy-unrounded" {
+	if got := participants(spans(), all); len(got) != 4 || got[0].name != "taffy" || got[1].name != "taffy-unrounded" {
 		t.Fatalf("span support %v", got)
 	}
-	if got := participants(percentages(), all); len(got) != 4 || got[2].name != "starlight" || got[3].name != "yoga" {
+	if got := participants(percentages(), all); len(got) != 6 || got[2].name != "starlight" || got[3].name != "yoga" {
 		t.Fatalf("percentage support %v", got)
 	}
 }

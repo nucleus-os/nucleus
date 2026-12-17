@@ -351,8 +351,8 @@ consumer before verifying published packages.
    [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
    Phase 3 implemented flex, grid and positioning and
    [compared both products](frameworks/ui/native-layout-qualification.md#standalone-swift-comparison)
-   with Taffy, Starlight and Yoga. In Phase 4, address the measured costs
-   and migrate NucleusUI and the shell. Qualify
+   with Taffy, Starlight and Yoga. Phase 4 migrated NucleusUI and the
+   shell to styled views. Finish qualifying the cost of
    [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)
    through `AufbauCore` alone. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

@@ -4,8 +4,13 @@ import Nucleus
 public func makePortableViewHierarchy() -> View {
     let scene = WindowScene(inMemoryWindows: [])
     return scene.uiContext.construct {
-        let root = View()
-        root.addSubview(View())
+        let root = View(flow: .row, gap: 4)
+        root.setArrangedBody {
+            View().layoutStyle { $0.width = .points(12) }
+            View().grow(1)
+        }
+        root.arrange(in: Rect(x: 0, y: 0, width: 64, height: 32))
+        precondition(root.arrangedSubviews.last?.frame.size.width == 48)
         return root
     }
 }

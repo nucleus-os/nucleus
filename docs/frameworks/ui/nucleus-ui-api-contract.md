@@ -150,19 +150,34 @@ supersedes the previous request.
 
 ## Layout, scrolling, and collection identity
 
-Layout is a two-phase main-actor contract. `measure(_:)` returns a size without
-mutating geometry; `arrange(in:)` assigns final frames. `LayoutConstraints`
-canonicalizes minimums, maximums, and invalid proposals. Baseline alignment is
-explicit. `StackView`, `FlexView`, and `GridView` use the same measure/arrange
-contract rather than owning independent geometry pipelines.
+Layout runs on the main actor. `measure(_:)` returns a size without changing
+geometry. `arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
+minimums, maximums and invalid proposals. Each view stores its own
+[`LayoutStyle`, measurement cache and logical result](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
+`View(flow:)` configures flex and `View(grid:)` configures grid. A view's
+style also controls its size and placement in the parent's layout. The
+default view shrink factor is one. A label measures, reports baselines
+and draws with the shaped text for the final width.
 
 A view owns one ordered set of native children. Layout membership is a
-slot on that attachment. Stack, flex and grid layout read the arranged
-slot in native order. Reordering that slot preserves unrelated siblings
+slot on that attachment. `addSubview` and `setBody` leave placement to
+`layout()`. Use `addArrangedSubview` or `setArrangedBody` for automatic
+placement. Flex and grid read arranged and foreign slots in native order.
+Replacing one slot preserves unrelated siblings
 and the identity and focus of retained members. A replacement with a
 duplicate, an ancestor or a child from another context leaves the tree
 unchanged. A scroll document belongs to its clip view. Moving a child
 clears its previous membership, including document and window roots.
+
+Invalidate intrinsic size when a measurement input changes. The scheduler
+solves the connected root before display and delivers changed logical
+frames once. Measurement and arrangement callbacks defer hierarchy and
+style edits until delivery finishes. Hit testing uses fractional bounds.
+Pixel alignment belongs to publication. Setting `isHidden` collapses an
+arranged view. Style visibility `.hidden` reserves space and `.excluded`
+zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll
+owners control offsets. Animated removals serialize exit and reflow,
+cancel on detach and complete each request once, including reduced motion.
 
 `frame` positions a view in its parent; `bounds.origin` scrolls the view's
 contents without rewriting child frames. Scroll views clip to bounds and keep

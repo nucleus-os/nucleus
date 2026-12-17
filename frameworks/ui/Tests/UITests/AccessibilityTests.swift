@@ -98,6 +98,34 @@ import Testing
         return (WindowScene(inMemoryWindows: [window]), window)
     }
 
+    @Test func arrangedOrderAndFocusSurviveResizingAndReordering() throws {
+        let root = View(flow: .row, sizing: .equal)
+        root.isAccessibilityElement = true
+        let field = TextField()
+        let button = Button(title: "Apply")
+        root.setArrangedBody { [field, button] }
+        let (scene, window) = makeScene(root: root)
+        scene.makeKey(window)
+        try #require(window.makeFirstResponder(field))
+        let tree = scene.accessibilityTree
+        root.layoutIfNeeded()
+        tree.publish()
+        #expect(
+            tree.snapshot.nodes[root.accessibilityID]?.childIDs == [
+                field.accessibilityID, button.accessibilityID,
+            ])
+        root.setArrangedBody { [button, field] }
+        window.setFrame(Rect(x: 0, y: 0, width: 251.5, height: 32))
+        root.layoutIfNeeded()
+        let diff = tree.publish()
+        #expect(diff.removed.isEmpty && field.isFocused)
+        #expect(
+            tree.snapshot.nodes[root.accessibilityID]?.childIDs == [
+                button.accessibilityID, field.accessibilityID,
+            ])
+        #expect(tree.snapshot.nodes[field.accessibilityID]?.frameInScene.origin.x == 125.75)
+    }
+
     @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {
         let root = View()
         let button = Button(title: "Install")

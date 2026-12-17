@@ -6,66 +6,6 @@ extension View {
     public var needsLayout: Bool { layoutNeedsUpdate }
     public var needsDisplay: Bool { displayNeedsUpdate }
 
-    public var growFactor: Double {
-        get { storedGrowFactor }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedGrowFactor else { return }
-            storedGrowFactor = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var shrinkFactor: Double {
-        get { storedShrinkFactor }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedShrinkFactor else { return }
-            storedShrinkFactor = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var layoutBasis: Double? {
-        get { storedLayoutBasis }
-        set {
-            let value = newValue.map { $0.isFinite ? max(0, $0) : 0 }
-            guard value != storedLayoutBasis else { return }
-            storedLayoutBasis = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var minimumLayoutExtent: Double {
-        get { storedMinimumLayoutExtent }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedMinimumLayoutExtent else { return }
-            storedMinimumLayoutExtent = value
-            if storedMaximumLayoutExtent < value {
-                storedMaximumLayoutExtent = value
-            }
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var maximumLayoutExtent: Double {
-        get { storedMaximumLayoutExtent }
-        set {
-            let value: Double
-            if newValue == .infinity {
-                value = .infinity
-            } else if newValue.isFinite {
-                value = max(storedMinimumLayoutExtent, max(0, newValue))
-            } else {
-                value = storedMinimumLayoutExtent
-            }
-            guard value != storedMaximumLayoutExtent else { return }
-            storedMaximumLayoutExtent = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
     package func markSubtreeNeedsLayout() {
         var node: View? = self
         while let current = node, !current.subtreeLayoutNeedsUpdate {
@@ -121,8 +61,12 @@ extension View {
             : clipped
     }
 
+    /// Resolves the connected layout once before invoking manual layout hooks.
     public func layoutIfNeeded() {
-        var work: [View] = [self]
+        guard !uiContext.deferringLayoutChanges else { return }
+        let root = layoutRoot
+        guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
+        var work: [View] = [root]
         while let view = work.popLast() {
             guard view.layoutNeedsUpdate || view.subtreeLayoutNeedsUpdate else {
                 continue
@@ -130,14 +74,25 @@ extension View {
             if view.layoutNeedsUpdate {
                 view.layoutNeedsUpdate = false
                 view.intrinsicContentSizeNeedsUpdate = false
+                if view.layoutMemberCount > 0 && !view.childSlot.participates {
+                    view.solveLayout()
+                    // A callback can queue edits that schedule another solve.
+                    if view.layoutNeedsUpdate {
+                        work.append(view)
+                        continue
+                    }
+                }
                 view.layout()
             }
-            view.subtreeLayoutNeedsUpdate = false
-            work.append(contentsOf: view.childViews.reversed())
+            if view.subtreeLayoutNeedsUpdate {
+                view.subtreeLayoutNeedsUpdate = false
+                work.append(contentsOf: view.childViews.reversed())
+            }
         }
     }
 
     public func displayIfNeeded() {
+        guard !uiContext.deferringLayoutChanges else { return }
         var work: [View] = [self]
         while let view = work.popLast() {
             guard view.displayNeedsUpdate || view.subtreeDisplayNeedsUpdate else {

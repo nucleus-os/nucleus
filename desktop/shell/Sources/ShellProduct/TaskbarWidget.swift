@@ -85,11 +85,11 @@ package final class TaskbarWidget: BarWidget {
 
     package private(set) var windows: [ShellWindowSnapshot] = []
 
-    private let row: StackView
+    private let row: View
     private var buttonsByID: [UInt64: TaskbarWindowButton] = [:]
 
     package override init() {
-        row = StackView(axis: .horizontal, spacing: 6, alignment: .center)
+        row = View(flow: .row, gap: 6, alignment: .center)
         super.init()
         showsCapsule = false
         accessibilityRole = .group

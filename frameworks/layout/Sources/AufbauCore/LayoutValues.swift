@@ -251,6 +251,8 @@ public struct LayoutStyle: Equatable, Sendable {
     public var reverse = false
     /// Flex line breaking and stacking direction.
     public var wrap: LayoutWrap = .noWrap
+    /// Policy for allocating a flex line's main-axis extent.
+    public var flexSizing: LayoutFlexSizing = .flexible
     /// Main-axis distribution in flex or column distribution in grid.
     public var justifyContent: LayoutDistribution = .start
     /// Cross-axis distribution of flex lines or grid rows.

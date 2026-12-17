@@ -28,7 +28,8 @@ final class Container {
         inner = key.inset(style.insets)
         items.reserveCapacity(count)
         for index in 0..<count {
-            var child = host.style(of: host.child(at: index, of: node))
+            let identity = host.child(at: index, of: node)
+            var child = host.style(of: identity)
             if child.visibility == .excluded || child.position == .absolute { continue }
             // An intrinsic basis replaces the preferred main dimension
             // during both the initial query and any cross-axis stretch.
@@ -48,10 +49,18 @@ final class Container {
             let deferSize =
                 style.grid == nil && (child.grow > 0 || child.shrink > 0)
                 && preferred.length(base) != nil
+            let cached =
+                style.grid == nil && !deferSize
+                ? host[layout: identity].lookup(proposal)?.metrics : nil
             items.append(
                 Item(
-                    plan: ChildPlan(index: index, key: proposal), style: child,
-                    needsSize: !deferSize, deferred: deferSize))
+                    plan: ChildPlan(
+                        index: index, key: proposal,
+                        singleProposal: style.grid == nil && !deferSize,
+                        visibility: child.visibility, position: child.position,
+                        overflow: child.overflow), style: child,
+                    metrics: cached ?? LayoutMetrics(),
+                    needsSize: !deferSize && cached == nil, deferred: deferSize))
         }
         if let grid = style.grid { prepareGrid(grid) }
     }
@@ -124,9 +133,9 @@ public enum LayoutSolver {
         // Every kind of edit can affect both intrinsic contributions and
         // final placement. Coalesce overlapping paths until measured again.
         var current: Host.Node? = node
-        while let next = current, !host[layout: next].dirty {
-            host[layout: next].evict()
-            host[layout: next].dirty = true
+        var child: Int?
+        while let next = current, host[layout: next].invalidate(child: child) {
+            child = host[layout: next].ordinal
             current = host.parent(of: next)
         }
     }

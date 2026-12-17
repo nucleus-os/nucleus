@@ -62,12 +62,12 @@ import Testing
 
     @Test func flexModifiersSetTheirFactors() {
         let view = View().grow(2).shrink(0).basis(44)
-        #expect(view.growFactor == 2)
-        #expect(view.shrinkFactor == 0)
-        #expect(view.layoutBasis == 44)
+        #expect(view.layoutStyle.grow == 2)
+        #expect(view.layoutStyle.shrink == 0)
+        #expect(view.layoutStyle.basis == .points(44))
 
         view.basis(nil)
-        #expect(view.layoutBasis == nil)
+        #expect(view.layoutStyle.basis == .auto)
     }
 
     // MARK: - The escape hatch
@@ -99,18 +99,18 @@ import Testing
     }
 
     @Test func stackModifiersSetArrangement() {
-        let stack = StackView()
-            .axis(.horizontal)
-            .spacing(6)
-            .alignment(.center)
-            .distribution(.fillEqually)
-            .padding(4)
+        let stack = View(flow: .row).layoutStyle {
+            $0.gap = 6
+            $0.alignItems = .center
+            $0.flexSizing = .equal
+        }
+        .padding(4)
 
-        #expect(stack.axis == .horizontal)
-        #expect(stack.spacing == 6)
-        #expect(stack.alignment == .center)
-        #expect(stack.distribution == .fillEqually)
-        #expect(stack.layoutMargins == EdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
+        #expect(stack.layoutStyle.flow == .row)
+        #expect(stack.layoutStyle.gap == 6)
+        #expect(stack.layoutStyle.alignItems == .center)
+        #expect(stack.layoutStyle.flexSizing == .equal)
+        #expect(stack.layoutStyle.padding == LayoutInsets(top: 4, right: 4, bottom: 4, left: 4))
     }
 
     @Test func textFieldModifiersSetEntryBehaviour() {
@@ -157,9 +157,7 @@ import Testing
             override init() {
                 super.init()
                 setBody {
-                    StackView()
-                        .axis(.horizontal)
-                        .spacing(8)
+                    View(flow: .row, gap: 8)
                         .padding(4)
                         .configure {
                             $0.setArrangedBody {
@@ -178,7 +176,7 @@ import Testing
 
         let stack = bar.subviews[0]
         #expect(stack.subviews.count == 3)
-        #expect(bar.spacer.growFactor == 1)
+        #expect(bar.spacer.layoutStyle.grow == 1)
 
         // Still ordinary objects: updating is a property set, not a rebuild.
         bar.clock.text = "12:34"

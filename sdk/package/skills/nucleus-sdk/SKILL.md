@@ -150,8 +150,18 @@ final class RootView: View {
 }
 ```
 
-- Views are main-actor classes. Override `layout()` to place subviews by `frame`; colours come
-  from `effectivePalette`, which follows the system appearance.
+- Views are main-actor classes. For manual placement use `addSubview` or
+  `setBody` and override `layout()` to assign frames. Colours come from
+  `effectivePalette`, which follows the system appearance.
+- For automatic layout, `import Nucleus` provides the shared AufbauCore
+  types. Create `let row = View(flow: .row, gap: 8, alignment: .center)`
+  and call `row.setArrangedBody { title; View().grow(1); button }`.
+  Use `View(flow: .column)` for vertical stacks and `View(grid:)` with
+  `LayoutGrid` for tracks. Set `layoutStyle` on each member for grow,
+  shrink, basis, size limits and positioning. Views default to shrink 1.
+  Call `invalidateIntrinsicContentSize()` when custom leaf metrics change.
+  Read fractional frames and `layoutResult` after `layoutIfNeeded()`.
+  Only select the separate `Aufbau` product when you also need an owned tree.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events

@@ -13,10 +13,10 @@ package final class BarView: View {
 
     /// Which way the bar runs. A vertical bar stacks its widgets and the
     /// sections run top, middle, bottom.
-    package var axis: StackView.Axis = .horizontal {
+    package var axis: LayoutFlow = .row {
         didSet {
             guard axis != oldValue else { return }
-            for stack in sectionStacks.values { stack.axis = axis }
+            for stack in sectionStacks.values { stack.layoutStyle.flow = axis }
             setNeedsLayout()
         }
     }
@@ -33,7 +33,7 @@ package final class BarView: View {
     package var widgetSpacing: Double = 6 {
         didSet {
             guard widgetSpacing != oldValue else { return }
-            for stack in sectionStacks.values { stack.spacing = widgetSpacing }
+            for stack in sectionStacks.values { stack.layoutStyle.gap = widgetSpacing }
             setNeedsLayout()
         }
     }
@@ -64,7 +64,7 @@ package final class BarView: View {
     /// meant to be a wash of colour under something, so the bar draws it in a
     /// layer of its own that no widget can affect.
     private let underlay = BarUnderlayView()
-    private var sectionStacks: [Section: StackView] = [:]
+    private var sectionStacks: [Section: View] = [:]
     private var widgets: [Section: [BarWidget]] = [:]
 
     package override init() {
@@ -76,8 +76,8 @@ package final class BarView: View {
         backgroundColor = Color(0, 0, 0, 1)
         addSubview(underlay)
         for section in Section.allCases {
-            let stack = StackView(axis: .horizontal, spacing: widgetSpacing, alignment: .center)
-            stack.shrinkFactor = 0
+            let stack = View(flow: .row, gap: widgetSpacing, alignment: .center)
+            stack.layoutStyle.shrink = 0
             sectionStacks[section] = stack
             widgets[section] = []
             addSubview(stack)
@@ -124,7 +124,7 @@ package final class BarView: View {
     // MARK: - Layout
 
     package override var intrinsicContentSize: Size {
-        axis == .horizontal
+        axis == .row
             ? Size(width: 0, height: thickness)
             : Size(width: thickness, height: 0)
     }
@@ -150,7 +150,7 @@ package final class BarView: View {
     /// side produce exactly that — they only centre when the two ends happen to
     /// be the same size.
     private func sectionFrame(_ section: Section, fitting: Size, in size: Size) -> Rect {
-        let horizontal = axis == .horizontal
+        let horizontal = axis == .row
         let available = horizontal ? size.width : size.height
         let length = horizontal ? fitting.width : fitting.height
         let breadth = horizontal ? size.height : size.width
@@ -176,7 +176,7 @@ package final class BarView: View {
     func updateChrome() {
         var runs: [BarUnderlayView.Shape] = []
         let radius =
-            axis == .horizontal
+            axis == .row
             ? bounds.size.height / 2
             : bounds.size.width / 2
 

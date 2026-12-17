@@ -33,7 +33,9 @@ carries the change, and run `swift package update`.
 
 Products:
 
-- `Nucleus`: NucleusUI and the app model.
+- `Nucleus` includes NucleusUI and the app model. Use `View(flow:)` or
+  `View(grid:)` with `setArrangedBody` for automatic layout. Views use
+  `AufbauCore` directly and share its types with standalone trees.
 - `NucleusGPU` provides math, device interfaces, profiling, Metal 4 and Linux
   Vulkan 1.4 direct drawing. Use `RenderDevice` for shared triangle passes.
   The Linux `NucleusShaders` build plugin compiles annotated Slang entry

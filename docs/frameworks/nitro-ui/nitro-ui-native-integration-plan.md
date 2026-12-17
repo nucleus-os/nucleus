@@ -1,6 +1,8 @@
 # NitroUI native integration plan
 
-Status: active. Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
+Status: active. Phase 1 passed the Swift ownership checks. The native
+layout cost gate precedes Phase 2.
+Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
 Phases 1 through 3 respectively. Phase 4 lands with platform Phase 5.
 Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
 
@@ -23,7 +25,11 @@ moved and destroyed entirely from Swift.
 
 In [native layout Phase 4](../ui/native-layout-plan.md), NucleusUI imports
 `AufbauCore` directly and implements its public host interface over
-participating children and per-view layout state. Keep the `Aufbau`
+participating children and per-view layout state. The
+[retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+borrows native order and the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+exercise mixed slots, reentrant edits and destruction during measurement.
+Keep the `Aufbau`
 owned tree out of the NitroUI adapter and NucleusUI.
 
 One main-actor operation validates the parent, index, cycle freedom and root

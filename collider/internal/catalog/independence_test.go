@@ -24,8 +24,9 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 	}
 	tests := []row{
 		{"frameworks/layout/Sources/AufbauCore/LayoutHost.swift",
-			[]string{"layout.package", "test.layout-consumer" + linux, "test.layout-consumer" + mac, "test.AufbauCoreTests" + linux, "test.AufbauTests" + mac, "wasm.layout-core", "wasm.layout", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs"},
-			[]string{"framework.NucleusUI.release" + linux, "framework.Nucleus.release" + mac, "wasm.app", android}, true},
+			[]string{"layout.package", "test.layout-consumer" + linux, "test.layout-consumer" + mac, "test.AufbauCoreTests" + linux, "test.AufbauTests" + mac, "wasm.layout-core", "wasm.layout", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs",
+				"framework.NucleusUI.release" + linux, "framework.Nucleus.release" + mac, "wasm.app"},
+			[]string{android}, true},
 		{"frameworks/layout/Sources/Aufbau/LayoutTree.swift",
 			[]string{"layout.package", "test.AufbauTests" + linux, "test.AufbauTests" + mac, "wasm.layout", "sdk.surface" + linux, "sdk.surface" + mac},
 			[]string{"test.AufbauCoreTests" + linux, "test.AufbauCoreTests" + mac, "wasm.layout-core", "framework.NucleusUI.release" + mac}, true},

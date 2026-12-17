@@ -11,11 +11,21 @@ extension View {
     }
 
     func appendChild(_ child: View, in slot: ChildSlot) {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append { self.appendChild(child, in: slot) }
+            return
+        }
         guard canAdopt(child) else { return }
         if child.parentView === self && child.childSlot == slot { return }
+        if child.parentView === self && child.childSlot != .ordinary { return }
         addSubview(child)
+        guard child.parentView === self else { return }
         child.childSlot = slot
-        setNeedsLayout()
+        if slot.participates {
+            layoutMemberCount += 1
+            child.layoutState.evict()
+        }
+        layoutMembershipChanged()
     }
 
     func removeChild(_ child: View, from slot: ChildSlot) {
@@ -25,26 +35,33 @@ extension View {
 
     /// Validate the whole edit before removing anything. Reorder only the
     /// specified slot, preserving private siblings and retained identities.
-    func replaceChildren(_ desired: [View], in slot: ChildSlot? = nil) {
+    func replaceChildren(_ desired: [View], in slot: ChildSlot) {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append { self.replaceChildren(desired, in: slot) }
+            return
+        }
         var ids = Set<ViewID>()
         for child in desired {
             guard canAdopt(child), ids.insert(child.id).inserted else { return }
-            if let slot, child.parentView === self, child.childSlot != slot { return }
+            if child.parentView === self, child.childSlot != slot { return }
+            if child.parentView != nil, (slot == .foreign) != (child.childSlot == .foreign) {
+                return
+            }
         }
         let removed = childViews.filter { child in
-            (slot == nil || slot == child.childSlot) && !ids.contains(child.id)
+            slot == child.childSlot && !ids.contains(child.id)
         }
         if !removed.isEmpty { removeSubviews(removed) }
         for child in desired where child.parentView !== self {
-            if let slot { appendChild(child, in: slot) } else { addSubview(child) }
+            appendChild(child, in: slot)
         }
         // Detach callbacks may have changed membership during the edit.
-        guard childViews.count(where: { slot == nil || $0.childSlot == slot }) == desired.count,
-            desired.allSatisfy({ $0.parentView === self && (slot == nil || $0.childSlot == slot) })
+        guard childViews.count(where: { $0.childSlot == slot }) == desired.count,
+            desired.allSatisfy({ $0.parentView === self && $0.childSlot == slot })
         else { return }
         var next = 0
         var firstChange: Int?
-        for index in childViews.indices where slot == nil || childViews[index].childSlot == slot {
+        for index in childViews.indices where childViews[index].childSlot == slot {
             defer { next += 1 }
             if childViews[index] === desired[next] { continue }
             childViews[index] = desired[next]
@@ -53,7 +70,7 @@ extension View {
         if let firstChange {
             reindexChildren(startingAt: firstChange)
             recordMutation(.structure)
-            setNeedsLayout()
+            layoutMembershipChanged()
             markSubtreeNeedsDisplay()
         }
     }
@@ -61,6 +78,12 @@ extension View {
     package func detachFromSwiftTree(
         clearOwningViewController: Bool = true
     ) {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append {
+                self.detachFromSwiftTree(clearOwningViewController: clearOwningViewController)
+            }
+            return
+        }
         if parentView != nil || parentWindow != nil {
             notifyRetainedHierarchyWillDetach()
         }
@@ -73,7 +96,8 @@ extension View {
             parentView.childViewsByID[id] = nil
             parentView.childViewIndices[id] = nil
             parentView.reindexChildren(startingAt: index)
-            if childSlot != .ordinary { parentView.setNeedsLayout() }
+            if childSlot.participates { parentView.layoutMemberCount -= 1 }
+            parentView.layoutMembershipChanged()
             childSlot = .ordinary
             parentView.recordMutation(.structure)
             parentView.markSubtreeNeedsLayout()
@@ -94,6 +118,10 @@ extension View {
     }
 
     package func notifyRetainedHierarchyWillDetach() {
+        if let transaction = parentView?.removalTransaction, transaction.exiting === self {
+            transaction.cancel()
+        }
+        removalTransaction?.cancel()
         attachmentGeneration = uiContext.allocateGeneration()
         if isFocused { window?.detachFirstResponder(self) }
         cancelOwnedObservations()

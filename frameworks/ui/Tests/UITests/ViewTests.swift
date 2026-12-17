@@ -330,6 +330,35 @@ import struct Layers.LayerTransaction
         )
     }
 
+    @Test func styledEdgesMeetInThePublishedLayersAfterResizeAndScaleChanges() throws {
+        let context = try Context(id: ContextID(rawValue: 735), commitSink: InMemoryCommitSink())
+        let publisher = WindowLayerPublisher(context: context)
+        let root = View(flow: .row, sizing: .equal)
+        let first = View().background(Color(0, 0, 0, 1))
+        let second = View().background(Color(1, 1, 1, 1))
+        root.setArrangedBody { [first, second] }
+        let window = Window(title: "Edges", frame: Rect(x: 0, y: 0, width: 101, height: 32))
+        window.setContentView(root)
+        window.orderFront()
+        for (scale, width) in [(1.0, 101.0), (1.5, 125.5), (2.0, 101.0)] {
+            window.setSurfaceAssociation(
+                WindowSurfaceAssociation(
+                    surfaceID: PresentationSurfaceID(rawValue: 1),
+                    transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(scale))
+                ))
+            window.setFrame(Rect(x: 0, y: 0, width: width, height: 32))
+            _ = try publisher.publish(windows: [window])
+            let backing = try #require(publisher.placementLayer(for: window)?.sublayers.first)
+            try #require(backing.sublayers.count == 2)
+            let left = backing.sublayers[0].frame
+            let right = backing.sublayers[1].frame
+            #expect(left.origin.x + left.size.width == right.origin.x)
+            #expect(second.frame.origin.x == width / 2)
+            #expect(root.hitTest(Point(x: width / 2 - 0.01, y: 4)) === first)
+            #expect(root.hitTest(Point(x: width / 2 + 0.01, y: 4)) === second)
+        }
+    }
+
     @Test func movingAWindowRetainsItsPlacementAndContentLayers() throws {
         let visualSink = InMemoryCommitSink()
         let visualContext = try Context(

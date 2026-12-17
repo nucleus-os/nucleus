@@ -171,8 +171,8 @@ func fanoutSeparatesTraversalFromChangedDelivery(count: Int) {
         let changed = LayoutSolver.layout(0, in: &host)
         #expect(changed.sorted() == Array(index...count))
         #expect(Array(host.visits.proposals.keys) == [index])
-        #expect(host.visits.childReads <= 3 * count)
-        #expect(host.visits.styleReads <= 2 * count + 4)
+        #expect(host.visits.childReads <= 2 * count + 2)
+        #expect(host.visits.styleReads <= count + 4)
         print(
             "fanout", count, "edit", index, "child reads", host.visits.childReads,
             "style reads", host.visits.styleReads, "changed", changed.count)
@@ -180,6 +180,33 @@ func fanoutSeparatesTraversalFromChangedDelivery(count: Int) {
         #expect(LayoutSolver.layout(0, in: &host).isEmpty)
         #expect(host.visits.childReads == 0)
     }
+}
+
+@Test func isolatedChangeStopsAtStableContributionButPropagatesOverflow() {
+    var host = Host([[1, 2], [3, 4], [], [], []])
+    for index in host.styles.indices {
+        host.styles[index] = LayoutStyle(flow: .row, width: .points(20), height: .points(16))
+    }
+    host.styles[0].width = .points(40)
+    host.styles[3].width = .points(10)
+    host.styles[4].width = .points(5)
+    LayoutSolver.layout(0, in: &host)
+    host.visits.walks = []
+    host.styles[4].width = .points(8)
+    LayoutSolver.invalidate(4, .style, in: &host)
+    #expect(LayoutSolver.layout(0, in: &host) == [4])
+    #expect(!host.visits.walks.contains(0))
+    host.styles[4].width = .points(42)
+    LayoutSolver.invalidate(4, .style, in: &host)
+    #expect(LayoutSolver.layout(0, in: &host).sorted() == [0, 1, 4])
+    #expect(host.states[0].result?.overflow.right == 12)
+    host.styles[3].width = .points(8)
+    LayoutSolver.invalidate(3, .style, in: &host)
+    host.styles[1].width = .points(25)
+    LayoutSolver.invalidate(1, .style, in: &host)
+    LayoutSolver.layout(0, in: &host)
+    #expect(host.states[2].result?.frame.x == 25)
+    #expect(host.states[0].result?.overflow.right == 10)
 }
 
 @Test func sharedTracksReuseContributionsButRemeasureReflowingCells() {

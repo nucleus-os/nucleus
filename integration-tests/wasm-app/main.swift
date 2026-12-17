@@ -14,7 +14,13 @@ private final class Fixture: App {
     init() { Self.current = self }
 
     var body: some Scene {
-        WindowGroup("Portable") { TextField() }
+        WindowGroup("Portable") {
+            let root = View(grid: LayoutGrid(columns: [.fraction(1)], rows: [.fraction(1)]))
+            let row = View(flow: .row)
+            row.addArrangedSubview(TextField().grow(1).basis(0))
+            root.addArrangedSubview(row)
+            return root
+        }
     }
 }
 
@@ -140,7 +146,7 @@ private final class Session {
         precondition(application != nil)
         scene = host.presentedScenes[0].scene
         let window = scene.windows[0]
-        field = window.contentView as! TextField
+        field = window.contentView!.arrangedSubviews[0].arrangedSubviews[0] as! TextField
         window.setFrame(Rect(x: 0, y: 0, width: 180, height: 32))
         window.orderFront()
         scene.transition(to: .active)
@@ -185,6 +191,9 @@ private final class Session {
         precondition(field.stringValue == "é")
         try recordFrame(milliseconds)
         precondition(field.frame.size.width == 224)
+        let root = scene.windows[0].contentView!
+        precondition(root.hitTest(Point(x: 223.75, y: 16)) === field)
+        precondition(root.hitTest(Point(x: 224.25, y: 16)) == nil)
         let tree = scene.accessibilityTree
         tree.publish()
         let id = field.accessibilityID

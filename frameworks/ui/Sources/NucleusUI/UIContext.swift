@@ -93,6 +93,9 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
 /// only while constructing a scene; views retain this semantic context alone.
 @MainActor
 public final class UIContext: ~Sendable {
+    var deferringLayoutChanges = false
+    var arrangingView: View?
+    var layoutEdits: [@MainActor () -> Void] = []
     private let namespace: UInt32
     private var nextViewOrdinal: UInt32 = 1
     private var nextWindowOrdinal: UInt32 = 1

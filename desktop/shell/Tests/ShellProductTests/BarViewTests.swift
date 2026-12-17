@@ -15,7 +15,7 @@ private final class TestWidget: BarWidget {
         super.init()
         showsCapsule = capsule
         frame = Rect(x: 0, y: 0, width: width, height: 20)
-        layoutBasis = width
+        layoutStyle.basis = .points(width)
     }
 
     override var intrinsicContentSize: Size { Size(width: width, height: 20) }
@@ -75,7 +75,7 @@ private final class TestWidget: BarWidget {
     /// bottom — which is why the sections are named along the axis.
     @Test func aVerticalBarStacksItsSections() {
         let bar = BarView()
-        bar.axis = .vertical
+        bar.axis = .column
         bar.frame = Rect(x: 0, y: 0, width: 30, height: 400)
         bar.setWidgets([TestWidget(width: 20)], in: .start)
         bar.setWidgets([TestWidget(width: 20)], in: .end)
