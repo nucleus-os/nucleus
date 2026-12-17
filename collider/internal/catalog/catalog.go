@@ -17,12 +17,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
-	"github.com/nucleus-os/nucleus/collider/internal/environment"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/mavenrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -137,20 +134,6 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		Trace:   graph.Module("TracyBridge").Path,
 	}
 	tasks := []task.Task{
-		environment.Task(linuxroot.Runtime, "runtime"),
-		environment.Task(linuxroot.Compiler, "compiler"),
-		environment.Task(linuxroot.Native, "native"),
-		environment.Task(linuxroot.LLVM, "llvm"),
-		environment.Task(linuxroot.Tools, "tools"),
-		environment.Task(linuxroot.Test, "test"),
-		environment.Task(linuxroot.Java, "java"),
-		environment.Task(linuxroot.Node, "node"),
-		environment.Task(linuxroot.Browser, "browser"),
-		environment.Archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
-		environment.Archives(linuxroot.NDK, "toolchains/llvm/prebuilt/linux-x86_64/bin/clang", "androidNDK"),
-		environment.Archives(linuxroot.AndroidSDK, "platforms", "androidPlatform", "androidBuildTools"),
-		environment.Archives(linuxroot.Gradle, "bin/gradle", "gradle"),
-		mavenrepo.Repository(linuxroot.Maven, android.Verification),
 		slang.Compiler(),
 		linuxPrebuilt,
 		macOSPrebuilt,

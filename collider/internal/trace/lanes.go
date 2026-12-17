@@ -267,7 +267,7 @@ func observe(record Record) map[string]settlement {
 				tests[event.Task] = append(tests[event.Task], action{
 					name: event.Action, outcome: event.Outcome, reported: event.Error, start: event.Start, end: event.At,
 				})
-			case event.Outcome == "failed" && (event.Span == SpanTransfer || event.Span == SpanExtract) && event.For != "":
+			case event.Outcome == "failed" && (event.Span == SpanTransfer || event.Span == SpanExtract || event.Span == SpanAssemble) && event.For != "":
 				infrastructure[event.For] = ExcludedTransfer
 			case event.Outcome == "failed" && slices.Contains(publication, event.Span):
 				infrastructure[event.Task] = ExcludedPublication

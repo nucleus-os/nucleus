@@ -42,8 +42,8 @@ func moduleCache(ctx context.Context, env *task.Env, chain toolchain) (string, f
 		// Modules belong to the compiler that built them.
 		identity.Write(append([]byte(chain.swiftc+"\x00"), version...))
 	} else {
-		for _, producer := range linuxroot.Compile.Tasks() {
-			digest, err := env.Digest(producer, "tree")
+		for _, tree := range linuxroot.Compile.Trees() {
+			digest, err := env.Declared(tree)
 			if err != nil {
 				return "", nil, err
 			}

@@ -3,7 +3,10 @@ package archive
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -118,6 +121,86 @@ func TestExtractGivesEveryEntryATimeTheArchiveChooses(t *testing.T) {
 		if at.Equal(first[entry]) {
 			t.Errorf("%s kept the time %v after the archive changed", entry, at)
 		}
+	}
+}
+
+func TestSealLeavesATreeAsItsArchiveExtracts(t *testing.T) {
+	root := t.TempDir()
+	tree := filepath.Join(root, "tree")
+	for name, mode := range map[string]os.FileMode{"bin/tool": 0700, "share/doc/notes.txt": 0600, "share/data": 0664} {
+		path := filepath.Join(tree, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(name), mode); err != nil {
+			t.Fatal(err)
+		}
+		// WriteFile's mode passes through the process's mask.
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(tree, "empty"), 0555); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../share/data", filepath.Join(tree, "bin", "link")); err != nil {
+		t.Fatal(err)
+	}
+	archive, extracted := filepath.Join(root, "tree.tar"), filepath.Join(root, "extracted")
+	if err := Write(tree, archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := Extract(archive, extracted); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := Seal(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("sha256:%x", sha256.Sum256(archived)); sealed != want {
+		t.Errorf("the sealed tree is %s, and its archive %s", sealed, want)
+	}
+	type entry struct {
+		mode    fs.FileMode
+		at      int64
+		content string
+	}
+	entries := func(root string) map[string]entry {
+		t.Helper()
+		found := map[string]entry{}
+		err := filepath.WalkDir(root, func(path string, walked fs.DirEntry, err error) error {
+			if err != nil || path == root {
+				return err
+			}
+			info, err := walked.Info()
+			if err != nil {
+				return err
+			}
+			held := entry{mode: info.Mode(), at: info.ModTime().UnixNano()}
+			switch {
+			case info.Mode()&fs.ModeSymlink != 0:
+				held.content, err = os.Readlink(path)
+			case info.Mode().IsRegular():
+				var data []byte
+				data, err = os.ReadFile(path)
+				held.content = string(data)
+			}
+			relative, _ := filepath.Rel(root, path)
+			found[relative] = held
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	left, right := entries(tree), entries(extracted)
+	if len(left) != 8 || !maps.Equal(left, right) {
+		t.Errorf("the sealed tree holds\n%v\nand its extracted archive\n%v", left, right)
 	}
 }
 

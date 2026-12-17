@@ -67,6 +67,10 @@ const (
 	SpanTransfer = "transfer"
 	// SpanExtract extracts a producer's tree.
 	SpanExtract = "extract"
+	// SpanAssemble assembles an environment tree the account lacks from the
+	// checkout's pins, acquiring what the account has not kept. Its task is
+	// the tree's name.
+	SpanAssemble = "assemble"
 	// SpanStore digests the outputs and admits them to the account cache.
 	SpanStore = "store"
 	// SpanUpload stages content by digest. SpanCommitWait waits for

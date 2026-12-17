@@ -1,7 +1,7 @@
 // Package linuxroot names the environment trees a Linux action's root is
-// made from and builds that root for a recipe. The assembler that produces
-// the trees is its own recipe: a consumer keys on a tree's bytes, not on
-// how they were put together.
+// made from and builds that root for a recipe. No recipe reaches the
+// assembly of a tree through it: a consumer keys on the digest the
+// checkout declares of a tree's bytes, not on how they were put together.
 package linuxroot
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// The tasks whose trees layer a root's usr and etc.
+// The trees that layer a root's usr and etc.
 const (
 	// Runtime holds the shell, the core utilities, the accounts every root
 	// has, the C and C++ runtime libraries, and the shared libraries the
@@ -61,7 +61,12 @@ const (
 	MavenRoot      = "/opt/maven"
 )
 
-// Swift is the task whose tree is the Swift toolchain, and SwiftRoot where
+// MavenPins is the Gradle project's dependency verification metadata: the
+// digest of every artifact its build resolves. Gradle checks each artifact
+// against it, and the Maven tree holds exactly what it pins.
+const MavenPins = "platforms/android/gradle/gradle/verification-metadata.xml"
+
+// Swift is the tree that is the Swift toolchain, and SwiftRoot where
 // every root mounts it: a compiler writes its own path into what it
 // produces, so the path is the same on every host.
 const (
@@ -84,14 +89,14 @@ type Environment struct {
 	Mounts []Mount
 }
 
-// Mount places a task's tree at a path of the root.
-type Mount struct{ Task, Target string }
+// Mount places a tree at a path of the root.
+type Mount struct{ Tree, Target string }
 
 // Compile is the environment of an action that compiles or links with the
 // Swift toolchain against the system libraries.
 var Compile = Environment{
 	Layers: []string{Runtime, Compiler, Native, Tools},
-	Mounts: []Mount{{Task: Swift, Target: SwiftRoot}},
+	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}},
 }
 
 // System is the environment of an action that compiles with the
@@ -103,14 +108,14 @@ var System = Environment{Layers: []string{Runtime, Compiler, Native, LLVM, Tools
 // Swift runtime it loads, and the services and software drivers it starts.
 var TestRun = Environment{
 	Layers: []string{Runtime, Test},
-	Mounts: []Mount{{Task: Swift, Target: SwiftRoot}},
+	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}},
 }
 
 // AndroidNative is the environment of an action that compiles for Android
 // with the NDK's own Clang.
 var AndroidNative = Environment{
 	Layers: []string{Runtime, Tools},
-	Mounts: []Mount{{Task: NDK, Target: NDKRoot}},
+	Mounts: []Mount{{Tree: NDK, Target: NDKRoot}},
 }
 
 // AndroidSwift is the environment of an action that compiles Swift for
@@ -118,7 +123,7 @@ var AndroidNative = Environment{
 // links, and what the tools it starts for the build machine need.
 var AndroidSwift = Environment{
 	Layers: []string{Runtime, Compiler, Tools},
-	Mounts: []Mount{{Task: Swift, Target: SwiftRoot}, {Task: NDK, Target: NDKRoot}},
+	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}, {Tree: NDK, Target: NDKRoot}},
 }
 
 // AndroidPackage is the environment of the Gradle build that packages the
@@ -126,38 +131,37 @@ var AndroidSwift = Environment{
 var AndroidPackage = Environment{
 	Layers: []string{Runtime, Java},
 	Mounts: []Mount{
-		{Task: NDK, Target: NDKRoot}, {Task: AndroidSDK, Target: AndroidSDKRoot},
-		{Task: Gradle, Target: GradleRoot}, {Task: Maven, Target: MavenRoot},
+		{Tree: NDK, Target: NDKRoot}, {Tree: AndroidSDK, Target: AndroidSDKRoot},
+		{Tree: Gradle, Target: GradleRoot}, {Tree: Maven, Target: MavenRoot},
 	},
 }
 
-// Tasks are the producers the environment reads, which a consumer needs and
-// keys on.
-func (environment Environment) Tasks() []string {
-	tasks := append([]string{}, environment.Layers...)
+// Trees are the trees the environment reads, which a consumer keys on.
+func (environment Environment) Trees() []string {
+	trees := append([]string{}, environment.Layers...)
 	for _, mount := range environment.Mounts {
-		tasks = append(tasks, mount.Task)
+		trees = append(trees, mount.Tree)
 	}
-	return tasks
+	return trees
 }
 
-// Consume records the digest of every tree of the environment in consumed.
+// Consume records the declared digest of every tree of the environment in
+// consumed.
 func (environment Environment) Consume(env *task.Env, consumed map[string]string) error {
-	for _, producer := range environment.Tasks() {
-		digest, err := env.Digest(producer, "tree")
+	for _, tree := range environment.Trees() {
+		digest, err := env.Declared(tree)
 		if err != nil {
 			return err
 		}
-		consumed[producer+".tree"] = digest
+		consumed[tree] = digest
 	}
 	return nil
 }
 
-// Reads gives a task the environment: the task needs the environment's
-// producers and keys on their trees, and names no tool of the host, which
-// its commands cannot see.
+// Reads gives a task the environment: the task keys on the digests the
+// checkout declares of the environment's trees, and names no tool of the
+// host, which its commands cannot see.
 func (environment Environment) Reads(t task.Task) task.Task {
-	t.Needs = append(environment.Tasks(), t.Needs...)
 	t.Tools = nil
 	inputs := t.Inputs
 	t.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -186,7 +190,7 @@ func (environment Environment) Root(ctx context.Context, env *task.Env) (*proces
 		root.Trees = append(root.Trees, tree)
 	}
 	for _, mount := range environment.Mounts {
-		tree, err := env.Environment(ctx, mount.Task)
+		tree, err := env.Environment(ctx, mount.Tree)
 		if err != nil {
 			return nil, err
 		}

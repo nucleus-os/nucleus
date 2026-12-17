@@ -2,9 +2,9 @@ package environment
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
+	"sync"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 )
@@ -18,26 +18,7 @@ const signedLimit = 16 << 20
 type Network struct{}
 
 func (Network) Signed(ctx context.Context, url string) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s: %s", url, response.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, signedLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > signedLimit {
-		return nil, fmt.Errorf("download %s: more than %d bytes", url, signedLimit)
-	}
-	return data, nil
+	return acquire.Read(ctx, url, signedLimit)
 }
 
 func (Network) Pinned(ctx context.Context, url, sha256 string) (string, func(), error) {
@@ -48,10 +29,13 @@ func (Network) Pinned(ctx context.Context, url, sha256 string) (string, func(), 
 	return lease.Path, lease.Release, nil
 }
 
-// Fetch leases the verified archive of every pinned package of a tree from
-// the declared archive and returns each by package name. The caller
-// releases them once the tree is assembled.
+// Fetch leases the verified archive of every pinned package of a tree and
+// returns each by package name. It asks the archive as it is today first,
+// when the declaration names it, and the dated archive for a package the
+// first no longer holds. The caller releases the leases once the tree is
+// assembled.
 func (declaration Declaration) Fetch(ctx context.Context, archive Archive, pins []Pin) (map[string]string, func(), error) {
+	var lock sync.Mutex
 	archives := map[string]string{}
 	var releases []func()
 	release := func() {
@@ -59,14 +43,29 @@ func (declaration Declaration) Fetch(ctx context.Context, archive Archive, pins 
 			release()
 		}
 	}
-	for _, pin := range pins {
-		path, done, err := archive.Pinned(ctx, declaration.Archive+"/"+pin.Path, pin.SHA256)
-		if err != nil {
-			release()
-			return nil, nil, fmt.Errorf("package %s: %w", pin.Name, err)
+	roots := []string{declaration.Archive}
+	if declaration.Current != "" {
+		roots = []string{declaration.Current, declaration.Archive}
+	}
+	err := acquire.Each(ctx, pins, func(ctx context.Context, pin Pin) error {
+		var refused []error
+		for _, root := range roots {
+			path, done, err := archive.Pinned(ctx, root+"/"+pin.Path, pin.SHA256)
+			if err != nil {
+				refused = append(refused, err)
+				continue
+			}
+			lock.Lock()
+			defer lock.Unlock()
+			archives[pin.Name] = path
+			releases = append(releases, done)
+			return nil
 		}
-		archives[pin.Name] = path
-		releases = append(releases, done)
+		return fmt.Errorf("package %s: %w", pin.Name, errors.Join(refused...))
+	})
+	if err != nil {
+		release()
+		return nil, nil, err
 	}
 	return archives, release, nil
 }

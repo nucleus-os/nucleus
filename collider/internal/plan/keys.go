@@ -70,8 +70,9 @@ func Keys(ctx context.Context, workspace string, catalog []task.Task, assume Ass
 			Tree: func(_ context.Context, producer string) (string, error) {
 				return "", unbuilt(producer + "'s tree")
 			},
-			Environment: func(_ context.Context, producer string) (string, error) {
-				return "", unbuilt(producer + "'s tree")
+			Declared: p.declared,
+			Environment: func(_ context.Context, tree string) (string, error) {
+				return "", unbuilt("the tree " + tree)
 			},
 			Execute: func(context.Context, []task.Action) error { return errors.New("a key executes nothing") },
 		}

@@ -162,27 +162,13 @@ func (f *fixture) tasks() []task.Task {
 		return Build{Graph: graph, Configuration: configuration, Role: role.Linux}
 	}
 	macOS := Build{Graph: graph, Configuration: f.release, Role: role.MacOS}
-	return append(environmentTasks(), testlane.Tasks(graph, []testlane.Lane{
+	return testlane.Tasks(graph, []testlane.Lane{
 		{Name: "test.CoreTests.linux", Build: linux(f.release), Suites: []string{"CoreTests"}},
 		{Name: "test.OtherTests.linux", Build: linux(f.release), Suites: []string{"OtherTests"}},
 		{Name: "sanitize.core.linux", Build: linux(Address), Suites: []string{"CoreTests"}},
 		{Name: "test.CoreTests.macos", Build: macOS, Suites: []string{"CoreTests"}},
 		{Name: "test.OtherTests.macos", Build: macOS, Suites: []string{"OtherTests"}},
-	})...)
-}
-
-// environmentTasks are the trees a Linux build's root is made of, as the
-// catalog declares them.
-func environmentTasks() []task.Task {
-	return []task.Task{
-		environment.Task(linuxroot.Runtime, "runtime"),
-		environment.Task(linuxroot.Compiler, "compiler"),
-		environment.Task(linuxroot.Native, "native"),
-		environment.Task(linuxroot.LLVM, "llvm"),
-		environment.Task(linuxroot.Tools, "tools"),
-		environment.Task(linuxroot.Test, "test"),
-		environment.Archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
-	}
+	})
 }
 
 // keys derives every key under a model of what the compiler would write.
@@ -386,24 +372,24 @@ func TestInvalidationMatrix(t *testing.T) {
 		},
 		{
 			// A toolchain reaches the role that builds with it: the Linux
-			// role's is the pinned archive's bytes.
+			// role's is the tree the lock declares.
 			name: "toolchain",
 			change: func(f *fixture) {
-				data, err := os.ReadFile(filepath.Join(f.root, role.ToolchainInputs))
+				data, err := os.ReadFile(filepath.Join(f.root, environment.LockFile))
 				if err != nil {
 					f.t.Fatal(err)
 				}
-				var inputs map[string]any
-				if err := json.Unmarshal(data, &inputs); err != nil {
+				var lock map[string]any
+				if err := json.Unmarshal(data, &lock); err != nil {
 					f.t.Fatal(err)
 				}
-				inputs["linuxToolchain"].(map[string]any)["sha256"] = strings.Repeat("0", 64)
-				if data, err = json.Marshal(inputs); err != nil {
+				lock["assembled"].(map[string]any)[linuxroot.Swift].(map[string]any)["digest"] = "sha256:" + strings.Repeat("0", 64)
+				if data, err = json.Marshal(lock); err != nil {
 					f.t.Fatal(err)
 				}
-				f.write(role.ToolchainInputs, string(data))
+				f.write(environment.LockFile, string(data))
 			},
-			reaches:   []string{linuxroot.Swift, "*linux*"},
+			reaches:   []string{"*linux*"},
 			preserves: []string{"*macos*"},
 		},
 		{

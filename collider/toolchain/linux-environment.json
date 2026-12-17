@@ -1,5 +1,6 @@
 {
   "archive": "https://snapshot.ubuntu.com/ubuntu/20261215T000000Z",
+  "current": "https://archive.ubuntu.com/ubuntu",
   "suites": ["resolute", "resolute-updates", "resolute-security"],
   "components": ["main", "universe"],
   "architecture": "amd64",

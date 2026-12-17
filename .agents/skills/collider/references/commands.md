@@ -247,11 +247,11 @@ Maintain the Linux build environment's pins
 
 Subcommands:
 
-- `pin`: Resolve the declared Linux environment against its archive and write its lock
+- `pin`: Resolve the declared Linux environment, assemble its trees and write its lock
 
 ## `collider environment pin`
 
-Read collider/toolchain/linux-environment.json, fetch the signed index of each suite of the dated archive it names, and accept each only under a signature of collider/toolchain/ubuntu-archive-keyring.asc. Resolve every declared tree's packages and their dependencies from the package lists those indices record, and write each package's version, path and SHA-256 to collider/toolchain/linux-environment.lock.json. A build reads the archive through the lock alone, so review the lock's changes as a dependency update.
+Read collider/toolchain/linux-environment.json, fetch the signed index of each suite of the dated archive it names, and accept each only under a signature of collider/toolchain/ubuntu-archive-keyring.asc. Resolve every declared tree's packages and their dependencies from the package lists those indices record. Then assemble every tree of the environment from its pins, the upstream archives of collider/toolchain/toolchain-inputs.json and the Maven artifacts of platforms/android/gradle/gradle/verification-metadata.xml among them, and write each package's version, path and SHA-256 and each tree's digest to collider/toolchain/linux-environment.lock.json. A task that reads a tree keys on that digest, and a host refuses an assembly that differs from it, so review the lock's changes as a dependency update. Run it on a Linux host after changing any of those pins.
 
 Usage: `collider environment pin`
 

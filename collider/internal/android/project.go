@@ -18,12 +18,6 @@ import (
 // project is the Gradle build that packages the Android host.
 const project = "platforms/android/gradle"
 
-// Verification is the Gradle project's dependency verification metadata:
-// the digest of every artifact its build resolves. Gradle checks each
-// artifact against it, and the Maven tree the build resolves from holds
-// exactly what it pins.
-const Verification = project + "/gradle/verification-metadata.xml"
-
 // repositories is the Gradle initialization script that resolves the
 // project's plugins and dependencies from the Maven tree alone. The project
 // itself names the repositories the tree was acquired from. Gradle verifies

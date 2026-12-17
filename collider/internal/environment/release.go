@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,21 +31,41 @@ const (
 type Declaration struct {
 	// Archive is the root of a dated snapshot of the archive, which serves
 	// the same bytes for as long as it serves any.
-	Archive      string          `json:"archive"`
+	Archive string `json:"archive"`
+	// Current is the root of the same archive as it is today. It holds a
+	// package's file at the same path until a newer version replaces it,
+	// and serves it sooner than the dated service, so a package is asked
+	// for there first: its pin decides whichever serves it.
+	Current      string          `json:"current,omitempty"`
 	Suites       []string        `json:"suites"`
 	Components   []string        `json:"components"`
 	Architecture string          `json:"architecture"`
 	Trees        map[string]Tree `json:"trees"`
 }
 
-// Lock pins every package of every tree by its bytes. It is resolved from
-// the declaration and the archive's signed indices, and a build reads the
+// Lock pins every package of every tree by its bytes, and declares what
+// each tree of the environment assembles to. It is resolved from the
+// declaration and the archive's signed indices, and a build reads the
 // archive through it alone.
 type Lock struct {
 	// Indices holds the SHA-256 of each suite's signed index the lock was
 	// resolved from.
 	Indices map[string]string `json:"indices"`
 	Trees   map[string][]Pin  `json:"trees"`
+	// Assembled declares every tree of the environment by name, the
+	// upstream builds beside the trees of packages.
+	Assembled map[string]Assembled `json:"assembled"`
+}
+
+// Assembled is what the lock declares of one tree.
+type Assembled struct {
+	// Pins is the digest of what the checkout pinned the tree to when the
+	// tree was assembled. A checkout that pins it to anything else has no
+	// declared digest until it is pinned again.
+	Pins string `json:"pins"`
+	// Digest names the tree's bytes: the SHA-256 of its archive. A task
+	// that reads the tree keys on it, and a host keeps the tree under it.
+	Digest string `json:"digest"`
 }
 
 // Load reads the checkout's declaration and its lock, which must pin
@@ -209,19 +228,4 @@ func (lock Lock) Write(workspace string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(workspace, LockFile), data.Bytes(), 0644)
-}
-
-// Digest identifies a tree by what it is assembled from: its declaration
-// and the bytes of its packages.
-func (tree Tree) Digest(pins []Pin) string {
-	hash := sha256.New()
-	description, _ := json.Marshal(struct {
-		Links map[string]string
-		Files map[string]string
-	}{tree.Links, tree.Files})
-	hash.Write(description)
-	for _, pin := range pins {
-		io.WriteString(hash, "\n"+pin.Name+" "+pin.SHA256)
-	}
-	return hex.EncodeToString(hash.Sum(nil))
 }

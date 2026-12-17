@@ -1,6 +1,3 @@
-// Package environment builds the Linux role's build environment from pinned
-// archive packages: it reads a signed archive index, resolves the packages a
-// tree needs, and assembles each tree from their verified bytes.
 package environment
 
 import (

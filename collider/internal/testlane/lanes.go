@@ -203,7 +203,7 @@ func (lane Lane) Task() task.Task {
 	tools := append(build.RequiredTools(), lane.Tools...)
 	var needs []string
 	if isolated {
-		needs, tools = linuxroot.TestRun.Tasks(), nil
+		tools = nil
 	}
 	for _, root := range lane.Roots() {
 		needs = append(needs, build.ProductTask(root))

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
@@ -85,12 +86,76 @@ type transient struct {
 func (t *transient) Error() string { return t.err.Error() }
 func (t *transient) Unwrap() error { return t.err }
 
-// fetch downloads a pinned file, asking again while the origin fails
-// transiently. An absent file and bytes that miss their pin fail at once.
+// atOnce is how many files Each fetches at a time: few enough that an
+// origin does not limit the caller's rate.
+const atOnce = 4
+
+// client keeps a connection to an origin open for each fetch Each makes at
+// once, where the default keeps two and opens the rest again every time.
+var client = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = atOnce
+	return &http.Client{Transport: transport}
+}()
+
+// Each calls fetch for every item, a few at a time. The first failure ends
+// the rest and is returned: an origin that limits the caller's rate is not
+// asked for what remains.
+func Each[T any](ctx context.Context, items []T, fetch func(context.Context, T) error) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var group sync.WaitGroup
+	pending := make(chan T)
+	for range atOnce {
+		group.Go(func() {
+			for item := range pending {
+				if ctx.Err() != nil {
+					continue
+				}
+				if err := fetch(ctx, item); err != nil {
+					cancel(err)
+				}
+			}
+		})
+	}
+	for _, item := range items {
+		pending <- item
+	}
+	close(pending)
+	group.Wait()
+	return context.Cause(ctx)
+}
+
+// Read returns a document no digest pins, such as an index whose signature
+// its caller checks, asking again as Fetch does. It refuses a document of
+// more than limit bytes.
+func Read(ctx context.Context, url string, limit int64) ([]byte, error) {
+	var data []byte
+	err := persist(ctx, func() error {
+		return get(ctx, url, func(body io.Reader) (err error) {
+			data, err = io.ReadAll(io.LimitReader(body, limit+1))
+			return err
+		})
+	})
+	if err == nil && int64(len(data)) > limit {
+		return nil, fmt.Errorf("download %s: more than %d bytes", url, limit)
+	}
+	return data, err
+}
+
+// fetch downloads a pinned file. An absent file and bytes that miss their
+// pin fail at once.
 func fetch(ctx context.Context, url, sum, destination string) error {
+	return persist(ctx, func() error {
+		return get(ctx, url, func(body io.Reader) error { return writeVerified(body, sum, destination) })
+	})
+}
+
+// persist asks again while the origin fails transiently.
+func persist(ctx context.Context, once func() error) error {
 	pause := firstPause
 	for attempt := 1; ; attempt++ {
-		err := fetchOnce(ctx, url, sum, destination)
+		err := once()
 		var failure *transient
 		if err == nil || !errors.As(err, &failure) {
 			return err
@@ -113,13 +178,14 @@ func fetch(ctx context.Context, url, sum, destination string) error {
 	}
 }
 
-func fetchOnce(ctx context.Context, url, sum, destination string) error {
+// get asks for url once and gives receive the bytes it serves.
+func get(ctx context.Context, url string, receive func(io.Reader) error) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
 	request.Header.Set("User-Agent", agent)
-	response, err := http.DefaultClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
 			return err
@@ -136,7 +202,7 @@ func fetchOnce(ctx context.Context, url, sum, destination string) error {
 		return fmt.Errorf("download %s: %s", url, response.Status)
 	}
 	body := &received{reader: response.Body}
-	err = writeVerified(body, sum, destination)
+	err = receive(body)
 	if body.err != nil && ctx.Err() == nil {
 		return &transient{err: fmt.Errorf("download %s: %w", url, body.err)}
 	}

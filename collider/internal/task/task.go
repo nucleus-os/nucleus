@@ -114,11 +114,15 @@ type Env struct {
 	// that stays the same for its digest, so incremental builds that read it
 	// stay valid across runs.
 	Tree func(ctx context.Context, producer string) (string, error)
-	// Environment returns a resolved producer's "tree" output extracted once
-	// for the account and held until the command ends. An action mounts it
-	// at a path of the action's own choosing, so where the host keeps it
-	// reaches no output.
-	Environment func(ctx context.Context, producer string) (string, error)
+	// Declared returns the digest the checkout declares of an environment
+	// tree. Every host derives it alike, and none needs the tree for it.
+	Declared func(tree string) (string, error)
+	// Environment returns the account's copy of an environment tree, which
+	// this host assembles from the checkout's pins when the account holds
+	// none, held until the command ends. An action mounts it at a path of
+	// the action's own choosing, so where the host keeps it reaches no
+	// output.
+	Environment func(ctx context.Context, tree string) (string, error)
 	// Execute runs actions as one recorded run.
 	Execute func(ctx context.Context, actions []Action) error
 	// Test narrows what test tasks run. Only test tasks read it, so it

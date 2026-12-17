@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -116,6 +117,44 @@ func TestDownloadAsksAgainOnlyWhileTheOriginFailsTransiently(t *testing.T) {
 	// several origins moves on to the next.
 	if err := Download(ctx, server.URL+"/absent", sum("absent payload"), destination); err == nil || asked("/absent") != 1 {
 		t.Fatalf("an absent file: %v after %d requests", err, asked("/absent"))
+	}
+	// A document no digest pins is asked for the same way, and is bounded
+	// instead, since nothing says how long it should be.
+	if data, err := Read(ctx, server.URL+"/recovers", 14); err != nil || string(data) != "pinned payload" {
+		t.Fatalf("read %q: %v", data, err)
+	}
+	if _, err := Read(ctx, server.URL+"/recovers", 13); err == nil || !strings.Contains(err.Error(), "more than 13 bytes") {
+		t.Fatalf("a document past its bound: %v", err)
+	}
+}
+
+func TestEachFetchesEveryItemAndEndsAtTheFirstFailure(t *testing.T) {
+	var lock sync.Mutex
+	var fetched []int
+	items := make([]int, 100)
+	for index := range items {
+		items[index] = index
+	}
+	record := func(_ context.Context, item int) error {
+		lock.Lock()
+		defer lock.Unlock()
+		fetched = append(fetched, item)
+		return nil
+	}
+	if err := Each(context.Background(), items, record); err != nil || len(fetched) != len(items) {
+		t.Fatalf("fetched %d of %d items: %v", len(fetched), len(items), err)
+	}
+	fetched = nil
+	refused := errors.New("the origin limits the rate")
+	err := Each(context.Background(), items, func(ctx context.Context, item int) error {
+		if item == 10 {
+			return refused
+		}
+		return record(ctx, item)
+	})
+	// The fetches under way when one fails may finish, and no more start.
+	if !errors.Is(err, refused) || len(fetched) > 10+atOnce {
+		t.Fatalf("after a failure at the eleventh item, fetched %d: %v", len(fetched), err)
 	}
 }
 

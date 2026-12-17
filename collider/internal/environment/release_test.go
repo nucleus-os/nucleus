@@ -186,20 +186,63 @@ func TestResolveRefusesAnIndexTheKeyringDidNotSign(t *testing.T) {
 	}
 }
 
-func TestTreeDigestFollowsItsPackagesAndDeclaration(t *testing.T) {
-	pins := []Pin{{Name: "app", SHA256: "aa"}, {Name: "shell", SHA256: "bb"}}
+func TestATreeOfPackagesIsPinnedToItsPackagesAndDeclaration(t *testing.T) {
+	origin := packages("environment.tools", "tools")
+	pinned := func(tree Tree, pins ...Pin) string {
+		t.Helper()
+		checkout := &Checkout{Declaration: Declaration{Trees: map[string]Tree{"tools": tree}}, Lock: Lock{Trees: map[string][]Pin{"tools": pins}}}
+		digest, err := checkout.pins(origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	app, shell := Pin{Name: "app", SHA256: "aa"}, Pin{Name: "shell", SHA256: "bb"}
 	tree := Tree{Links: map[string]string{"usr/bin/awk": "mawk"}}
-	digest := tree.Digest(pins)
-	if digest != tree.Digest(pins) {
-		t.Fatal("a tree's digest must follow its inputs alone")
+	digest := pinned(tree, app, shell)
+	if digest != pinned(tree, app, shell) {
+		t.Fatal("a tree's pins must follow its inputs alone")
 	}
-	if digest == tree.Digest([]Pin{{Name: "app", SHA256: "aa"}, {Name: "shell", SHA256: "cc"}}) {
-		t.Fatal("a changed package must change the digest")
+	// The trees beneath it and the packages it names only chose the pins.
+	if digest != pinned(Tree{Links: tree.Links, Over: []string{"runtime"}, Packages: []string{"app"}}, app, shell) {
+		t.Fatal("what chose the packages must not change the pins")
 	}
-	if digest == (Tree{Links: map[string]string{"usr/bin/awk": "gawk"}}).Digest(pins) {
-		t.Fatal("a changed link must change the digest")
+	if digest == pinned(tree, app, Pin{Name: "shell", SHA256: "cc"}) {
+		t.Fatal("a changed package must change the pins")
 	}
-	if digest == (Tree{Links: tree.Links, Files: map[string]string{"etc/hosts": ""}}).Digest(pins) {
-		t.Fatal("an added file must change the digest")
+	if digest == pinned(Tree{Links: map[string]string{"usr/bin/awk": "gawk"}}, app, shell) {
+		t.Fatal("a changed link must change the pins")
+	}
+	if digest == pinned(Tree{Links: tree.Links, Files: map[string]string{"etc/hosts": ""}}, app, shell) {
+		t.Fatal("an added file must change the pins")
+	}
+}
+
+func TestFetchAsksTheArchiveAsItIsTodayBeforeTheDatedOne(t *testing.T) {
+	kept, replaced := []byte("a package today's archive still holds"), []byte("a package a newer version replaced")
+	pin := func(name string, data []byte) Pin {
+		digest := sha256.Sum256(data)
+		return Pin{Name: name, Path: "pool/main/" + name + ".deb", SHA256: hex.EncodeToString(digest[:])}
+	}
+	fixture := served{t: t, files: map[string][]byte{
+		"https://archive.example.invalid/current/pool/main/kept.deb": kept,
+		// Today's archive holds other bytes at the replaced package's path.
+		"https://archive.example.invalid/current/pool/main/replaced.deb": []byte("the newer version"),
+		"https://archive.example.invalid/dated/pool/main/replaced.deb":   replaced,
+	}}
+	both := Declaration{Archive: "https://archive.example.invalid/dated", Current: "https://archive.example.invalid/current"}
+	archives, release, err := both.Fetch(context.Background(), fixture, []Pin{pin("kept", kept), pin("replaced", replaced)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for name, want := range map[string][]byte{"kept": kept, "replaced": replaced} {
+		if data, err := os.ReadFile(archives[name]); err != nil || !bytes.Equal(data, want) {
+			t.Fatalf("%s was fetched as %q: %v", name, data, err)
+		}
+	}
+	// A package neither holds fails, naming it.
+	if _, _, err := both.Fetch(context.Background(), fixture, []Pin{pin("absent", []byte("absent"))}); err == nil || !strings.Contains(err.Error(), "package absent") {
+		t.Fatalf("a package no archive holds: %v", err)
 	}
 }

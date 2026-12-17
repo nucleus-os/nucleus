@@ -12,9 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // pinArchives writes a checkout's toolchain inputs with one entry for each
@@ -64,26 +62,18 @@ func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	declared := Archives("environment.sdk", "platforms", "platform", "tools")
+	origin := archives("environment.sdk", "platforms", "platform", "tools")
 	run := func(files map[string]string) (string, []string, error) {
-		workspace := pinArchives(t, server.URL, map[string]upstream{
+		checkout := &Checkout{Workspace: pinArchives(t, server.URL, map[string]upstream{
 			"platform": {Path: "platforms/android-9", Files: files},
 			"tools":    {Path: "build-tools/9.0.0"},
-		}, served)
-		env := &task.Env{Workspace: workspace}
-		inputs, err := declared.Inputs(ctx, env)
+		}, served)}
+		pins, err := origin.Pins(checkout)
 		if err != nil {
 			t.Fatal(err)
-		}
-		outputs, err := declared.Run(ctx, env, t.TempDir())
-		if err != nil {
-			return "", inputs.Arguments, err
 		}
 		tree := filepath.Join(t.TempDir(), "tree")
-		if err := archive.Extract(outputs["tree"], tree); err != nil {
-			t.Fatal(err)
-		}
-		return tree, inputs.Arguments, nil
+		return tree, pins, origin.Assemble(ctx, checkout, tree)
 	}
 
 	tree, described, err := run(map[string]string{"package.xml": "<described/>"})
@@ -106,9 +96,9 @@ func TestArchivesPlaceEachArchiveWithItsDeclaredFiles(t *testing.T) {
 		t.Fatalf("the tool lost its executable bit: %v", err)
 	}
 
-	// The tree's key follows what a declared file says.
+	// The tree's pins follow what a declared file says.
 	if _, other, err := run(map[string]string{"package.xml": "<described differently/>"}); err != nil || slices.Equal(described, other) {
-		t.Fatalf("a changed declared file kept the key's arguments: %v", err)
+		t.Fatalf("a changed declared file kept the tree's pins: %v", err)
 	}
 	// A declaration never replaces a file the archive holds.
 	if _, _, err := run(map[string]string{"source.properties": "replaced"}); err == nil {

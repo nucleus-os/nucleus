@@ -9,6 +9,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,35 @@ func Write(root, output string) error {
 	if err != nil {
 		return err
 	}
-	writer := tar.NewWriter(file)
+	return errors.Join(write(root, file, nil), file.Close())
+}
+
+// Seal makes a tree in place what Extract leaves of its archive and returns
+// that archive's SHA-256 digest: every directory and file takes the mode
+// the archive records and every entry the time the digest chooses. A host
+// that assembles a tree keeps it under that digest and never writes the
+// archive.
+func Seal(root string) (string, error) {
+	digest := sha256.New()
+	err := write(root, digest, func(path string, held fs.FileMode, recorded int64) error {
+		if held.Perm() == fs.FileMode(recorded) {
+			return nil
+		}
+		return os.Chmod(path, fs.FileMode(recorded))
+	})
+	// Extract makes the directory it restores into.
+	if err := errors.Join(err, os.Chmod(root, 0755)); err != nil {
+		return "", err
+	}
+	sum := digest.Sum(nil)
+	return "sha256:" + hex.EncodeToString(sum), stamp(root, modified(sum))
+}
+
+// write streams root's archive to output. recorded, when given, receives
+// each directory and file with the mode it holds and the mode the archive
+// records for it.
+func write(root string, output io.Writer, recorded func(path string, held fs.FileMode, mode int64) error) error {
+	writer := tar.NewWriter(output)
 	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || path == root {
 			return err
@@ -61,6 +90,11 @@ func Write(root, output string) error {
 		if err := writer.WriteHeader(header); err != nil {
 			return err
 		}
+		if header.Typeflag != tar.TypeSymlink && recorded != nil {
+			if err := recorded(path, info.Mode(), header.Mode); err != nil {
+				return err
+			}
+		}
 		if header.Typeflag != tar.TypeReg {
 			return nil
 		}
@@ -71,7 +105,7 @@ func Write(root, output string) error {
 		_, err = io.Copy(writer, input)
 		return errors.Join(err, input.Close())
 	})
-	return errors.Join(walkErr, writer.Close(), file.Close())
+	return errors.Join(walkErr, writer.Close())
 }
 
 // Extract restores a tar, or a gzip- or bzip2-compressed tar, into a new

@@ -252,8 +252,9 @@ type planner struct {
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
 	treeUse  treeLease
-	// environments holds the account's extraction of each environment
-	// tree the command read, by digest.
+	// pinned is the checkout's environment, and environments the account's
+	// copy of each of its trees the command read, by name.
+	pinned       pinnedEnvironment
 	environments map[string]*environmentTree
 	// recipes holds each recipe's sources, read once.
 	recipes map[string]*recipeRead
@@ -858,8 +859,9 @@ func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 		Tree: func(ctx context.Context, producer string) (string, error) {
 			return p.treeFor(ctx, consumer, producer)
 		},
-		Environment: func(ctx context.Context, producer string) (string, error) {
-			return p.environmentFor(ctx, consumer, producer)
+		Declared: p.declared,
+		Environment: func(ctx context.Context, tree string) (string, error) {
+			return p.environmentFor(ctx, consumer, tree)
 		},
 		Execute: func(ctx context.Context, actions []task.Action) error {
 			return p.execute(ctx, consumer, actions)

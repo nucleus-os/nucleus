@@ -3544,5 +3544,63 @@
         "size": 2579044
       }
     ]
+  },
+  "assembled": {
+    "environment.android-ndk": {
+      "pins": "57e5f5f3cd03fdd1f88ad8dcff13435645b4f8cc3b2f4990dac1a37ac2962f03",
+      "digest": "sha256:bbebf93664a93568b060d65c71d73a85c9add209b00fa5c6819604aa6875c8a9"
+    },
+    "environment.android-sdk": {
+      "pins": "c35274868f5c8c0bff4cc6a4947fe312dc2cc005eece894791c1f690c9124c31",
+      "digest": "sha256:4020d5c3e8923cf11b3e11876b11cf47a8ae54e31240ba3645da481c594e28e1"
+    },
+    "environment.browser": {
+      "pins": "cd56f49ea3ecc7d3bfa380d344c61085096dd89b7679e7c3cbabcc49666ed0db",
+      "digest": "sha256:4266e690c061adefedf568ae0aa0db218458adc5264800da041ef0e371b1b0da"
+    },
+    "environment.compiler": {
+      "pins": "f0b7bb329350016e768d293c9a61fe72262adc9ecf132cd002bfc4b8dd4b982e",
+      "digest": "sha256:e4bd693c2008c62c2074930f33bbaee462f91daed990d72c109d129244a3b5df"
+    },
+    "environment.gradle": {
+      "pins": "72cdf0fc540a8d3e4d9bc4a1335fb400214eb9190c46add703fd8e0f766356d0",
+      "digest": "sha256:655b85b83680095232cbac2911d8b09f58c7476e8e6c27241e99044833c76b20"
+    },
+    "environment.java": {
+      "pins": "5a2ebfcd0827b8e386657497b515342cc48d7b2105a8f6d5f3175596f555f9f8",
+      "digest": "sha256:d3e1769a97cc796009e990cb4666a66a8f9400cfa8ef514db10aae1ae9660397"
+    },
+    "environment.llvm": {
+      "pins": "13e87ad7b9abdaa1d831e294562df3ba81751264018bd9fe6091a1f6e0d18fef",
+      "digest": "sha256:1dae60bc7f0b7183160dbc6f05cb3c7cd77b768a006531aaf8ed26aeba979aa9"
+    },
+    "environment.maven": {
+      "pins": "b1759e3e66ddd3b67c88e41776f0b83e68c1fde9e2222fea6a67c871deeb41d2",
+      "digest": "sha256:21c93c2766d01339b4aa50edcc419d253f947ab221365631ca9f3220f50f14f4"
+    },
+    "environment.native": {
+      "pins": "966494672c81b3182eb83045225b2fa280aecda2773c28bede3ce821ed7e110d",
+      "digest": "sha256:7d9e1acc5ec3dd8ba4d967a62c2754d83f0764c07a28d02e236df5ea545fa838"
+    },
+    "environment.node": {
+      "pins": "97781a34588bf1afb887f4d15eea100adae89f57f04c11c7cdd6a55d7f5c24a2",
+      "digest": "sha256:9b4ccb7515152cc59b36b75b598b148708cd94a95f355380ebdac78ccdf5eea1"
+    },
+    "environment.runtime": {
+      "pins": "6e7ad8bf7dfc291e7a67091fc62e29788d44b8213a543374360f7664109f8f6e",
+      "digest": "sha256:c39959d7fb098d35927cccc8e707fcbe9eaa949f7b78abee3d26090094922fe2"
+    },
+    "environment.swift": {
+      "pins": "500bff695d8785218dc76f652c7e4b332b40f938d2419d3727befb5504c06dd9",
+      "digest": "sha256:2e26cc54cce458e808c866c9de52754b8c71504d16eb9f997bd70597db4a3f69"
+    },
+    "environment.test": {
+      "pins": "5dd04c4e25ebe2678d53ecfa97bf14b5f03dafaaacb38efda9cab601f98f1b6c",
+      "digest": "sha256:823726631f3e3bd6e34b72897c972998e5069dbfdc8c8b6f485a79dbef62eb54"
+    },
+    "environment.tools": {
+      "pins": "925d6c885732dd3f00ba6afaf5fd3c90517201ad50cbd85733ad261f684efa3b",
+      "digest": "sha256:e1f4b16bd8fd40e4697fbc0b42e4ee4f9c97bd373c850a22a80155f52de0d3fc"
+    }
   }
 }
