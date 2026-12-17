@@ -90,15 +90,15 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
-			local = append(local, layoutbench.Tasks(framework.Build{Graph: graph, Role: owner, Configuration: test})...)
+			build := framework.Build{Graph: graph, Role: owner, Configuration: test}
+			if owner == role.Linux {
+				build.Tools = LinuxTools
+			}
+			local = append(local, layoutbench.Tasks(build)...)
 			if slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
-				build := framework.Build{Graph: graph, Role: owner, Configuration: test}
-				if owner == role.Linux {
-					build.Tools = LinuxTools
-				}
 				local = append(local, layoutbench.WorkloadTasks(build)...)
 			}
-			local = append(local, layoutreport.Retained(owner))
+			local = append(local, layoutreport.Retained(owner), layoutreport.Solver(owner))
 		}
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {

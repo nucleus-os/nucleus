@@ -217,6 +217,9 @@ extension View {
         let start = ContinuousClock.now
         #endif
         let changed = LayoutSolver.layout(self, proposal: proposal)
+        #if LAYOUT_SOLVE
+        LayoutSolveTiming.placed()
+        #endif
         #if LAYOUT_PHASES
         let solved = ContinuousClock.now
         #elseif LAYOUT_DIAGNOSTICS
@@ -236,6 +239,9 @@ extension View {
             )
         }
         uiContext.arrangingView = nil
+        #if LAYOUT_SOLVE
+        LayoutSolveTiming.applied()
+        #endif
         #if LAYOUT_PHASES
         ViewLayoutDiagnostics.current.delivery += solved.duration(to: .now)
         ViewLayoutDiagnostics.current.solver += start.duration(to: solved)

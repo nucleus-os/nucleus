@@ -299,8 +299,11 @@ and [bottom-up updates](native-layout-qualification.md#changed-contributions-on-
 reduced work on independent edits. Both runs still led on two of
 36 common operations.
 
-Next, [attribute costs inside NucleusUI](aufbau-redesign-plan.md#6c--attribute-costs-on-the-live-path).
-Use those measurements to improve delivery, scheduling and view lifetime
+The [split comparison](native-layout-qualification.md#solver-and-delivery-costs-on-linux)
+found that frame assignment took longer than solving on 17 of 28 common
+operations requiring layout. On 24, layout alone already exceeded the
+fastest control's solve. Next, [publish committed geometry](aufbau-redesign-plan.md#7a--publish-committed-geometry).
+Use both comparisons to improve delivery, scheduling and view lifetime
 before extending incremental solving. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).
 Keep compiler experiments separate from representation and algorithm changes.

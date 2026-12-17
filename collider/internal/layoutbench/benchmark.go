@@ -22,6 +22,13 @@ import (
 )
 
 const swift = "LayoutBenchmarks"
+const solver = "RetainedSolve"
+
+func solveBuild(build framework.Build) framework.Build {
+	build.Configuration.Name = "layout-solve"
+	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SOLVE")
+	return build
+}
 
 type runner struct {
 	name, producer, path string
@@ -49,16 +56,29 @@ func Tasks(build framework.Build) []task.Task {
 	if build.Role == role.Linux {
 		products = append(products, browserTask())
 	}
-	runners = append(runners, runner{"Retained", build.ProductTask(swift), "bin/" + swift, nil})
-	needs = append(needs, shaping.Name, build.ProductTask(swift))
-	for _, unit := range build.RuntimeLibraries([]string{swift}) {
-		needs = append(needs, build.LinkTask(unit))
+	// Run the placement clock in a separate release executable. Both lanes
+	// rotate their own reference trials, sharing only the input products.
+	split := solveBuild(build)
+	products = append(products, split.Tasks([]string{swift})...)
+	for _, spec := range []struct {
+		lane, engine string
+		build        framework.Build
+	}{
+		{"benchmark.layout.", "Retained", build},
+		{"benchmark.layout-solve.", solver, split},
+	} {
+		product := spec.build.ProductTask(swift)
+		selected := append(slices.Clone(runners), runner{spec.engine, product, "bin/" + swift, nil})
+		inputs := append(slices.Clone(needs), shaping.Name, product)
+		for _, unit := range spec.build.RuntimeLibraries([]string{swift}) {
+			inputs = append(inputs, spec.build.LinkTask(unit))
+		}
+		products = append(products, lane(spec.lane+build.Role, spec.build, selected, inputs, shaping, bindings))
 	}
-	return append(products, lane(build, runners, needs, shaping, bindings))
+	return products
 }
 
-func lane(build framework.Build, runners []runner, needs []string, shaping, bindings task.Task) task.Task {
-	name := "benchmark.layout." + build.Role
+func lane(name string, build framework.Build, runners []runner, needs []string, shaping, bindings task.Task) task.Task {
 	linux := build.Role == role.Linux
 	tools := build.RequiredTools()
 	prerequisites := append(slices.Clone(needs), bindings.Name)
@@ -71,7 +91,7 @@ func lane(build framework.Build, runners []runner, needs []string, shaping, bind
 		}
 	}
 	return task.Task{
-		Name: name, Role: build.Role, Configuration: "release", Group: "benchmark", Measures: true,
+		Name: name, Role: build.Role, Configuration: build.Configuration.Name, Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: prerequisites, Tools: tools,
 		Outputs: []string{"summary", "samples", "memory"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -228,21 +248,36 @@ type timings map[series][][]int64
 func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, order int, engine string, edits []edit, body []byte) error {
 	group := launch / launchesPerTrial(f.name)
 	fields := strings.Fields(string(body))
-	if len(fields) != len(edits)*4 {
-		return fmt.Errorf("%d durations for %d edits, expected four per edit", len(fields), len(edits))
+	width := 4
+	if engine == solver {
+		width += 2 // Post-delivery work and number of placements in this flush.
+	}
+	if len(fields) != len(edits)*width {
+		return fmt.Errorf("%d fields for %d edits, expected %d per edit", len(fields), len(edits), width)
 	}
 	for j, e := range edits {
-		var parts [4]int64
-		for k := range parts {
-			value := fields[j*len(parts)+k]
-			// Four phase durations must sum without overflowing int64.
-			ns, err := strconv.ParseInt(value, 10, 62)
+		row := fields[j*width : (j+1)*width]
+		var parts [6]int64
+		for k, value := range row {
+			// All durations must sum without overflowing int64.
+			ns, err := strconv.ParseInt(value, 10, 61)
 			if err != nil || ns < 0 {
 				return fmt.Errorf("invalid sample %q", value)
 			}
 			parts[k] = ns
 		}
 		build, mutation, layout, apply := parts[0], parts[1], parts[2], parts[3]
+		if engine == solver {
+			apply += parts[4]
+			expected := int64(1)
+			if e.label == "clean" || e.label == "remove" {
+				expected = 0
+			}
+			// A second solve would charge delivery to the solve interval.
+			if parts[5] != expected || (expected == 0 && apply != 0) {
+				return fmt.Errorf("step %d (%s): cannot rank %d placements with %d ns delivery", j, e.label, parts[5], apply)
+			}
+		}
 		swiftView := engine == "Retained"
 		if (e.label != "mount" && build != 0) || (e.label == "remove" && (mutation != 0 || apply != 0)) || (swiftView && apply != 0) {
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
@@ -258,7 +293,9 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 			}
 			times[key][group] = append(times[key][group], ns)
 		}
-		add("native", build+mutation+layout+apply)
+		if engine != solver {
+			add("native", build+mutation+layout+apply)
+		}
 		if e.label == "remove" {
 			continue
 		}
@@ -274,6 +311,10 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 		} else {
 			add("solve", mutation+layout)
 			add("apply", apply)
+			if engine == solver {
+				add("delivery", parts[3])
+				add("afterDelivery", parts[4])
+			}
 		}
 	}
 	return nil

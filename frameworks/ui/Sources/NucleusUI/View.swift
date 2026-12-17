@@ -382,6 +382,9 @@ open class View: Responder, Accessible, ~Sendable {
             guard newValue != storedFrame else { return }
             let sizeChanged = newValue.size != storedFrame.size
             storedFrame = newValue
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.frameWrites += 1
+            #endif
             if sizeChanged && uiContext.arrangingView !== self {
                 explicitSize = newValue.size
                 if childSlot.participates { invalidateLayout(.assignment) }
@@ -617,6 +620,9 @@ open class View: Responder, Accessible, ~Sendable {
         var branch = self
         var ancestor = parentView
         while let current = ancestor {
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.ancestorMarks += 1
+            #endif
             current.subtreeDirtyGenerations[domain] = generation
             current.dirtyChildViewIDs.insert(branch.id)
             branch = current

@@ -1,3 +1,37 @@
+#if LAYOUT_SOLVE
+internal import Dispatch
+
+// Only the split benchmark samples this boundary. Take the timestamp
+// before touching the counters, using the same clock as ViewRun.
+@MainActor
+package enum LayoutSolveTiming {
+    private static var end: UInt64?
+    private static var delivered: UInt64?
+    private static var passes = 0
+
+    package static func reset() {
+        end = nil
+        delivered = nil
+        passes = 0
+    }
+
+    static func placed() {
+        end = DispatchTime.now().uptimeNanoseconds
+        passes += 1
+    }
+
+    static func applied() {
+        delivered = DispatchTime.now().uptimeNanoseconds
+    }
+
+    package static func result(finished: UInt64) -> (end: UInt64, delivered: UInt64, passes: Int) {
+        // A clean scheduler return has no placement or delivery.
+        precondition((end == nil) == (delivered == nil))
+        return (end ?? finished, delivered ?? finished, passes)
+    }
+}
+#endif
+
 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
 
 @MainActor
@@ -16,6 +50,10 @@ package final class ViewLayoutDiagnostics {
     var delivery = Duration.zero
     var hooks = Duration.zero
     var hookCalls = 0
+    var schedulerVisits = 0
+    var frameWrites = 0
+    var ancestorMarks = 0
+    var frameRequests = 0
     package enum Callback {
         case measure(ObjectIdentifier, String)
         case arrange(ObjectIdentifier)
@@ -72,6 +110,8 @@ package final class ViewLayoutDiagnostics {
             ("stateAccesses", stateAccesses),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),
             ("changed", changed), ("delivered", delivered.count), ("hookCalls", hookCalls),
+            ("schedulerVisits", schedulerVisits), ("frameWrites", frameWrites),
+            ("ancestorMarks", ancestorMarks), ("frameRequests", frameRequests),
             (
                 "alternateBytes",
                 views.reduce(0) { sum, view in

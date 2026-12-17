@@ -39,13 +39,13 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 }
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
-	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,rootDistributions,styleReads,ruleReads"
+	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,rootDistributions,schedulerVisits,frameWrites,ancestorMarks,frameRequests,hookCalls,styleReads,ruleReads"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,0,0"
+	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +57,14 @@ func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
 	} {
 		if err := parse(bad...); err == nil {
 			t.Errorf("accepted bad observations %v", bad)
+		}
+	}
+}
+
+func TestCleanSchedulerSkipsTheHierarchy(t *testing.T) {
+	for _, field := range []string{"schedulerVisits", "frameWrites", "hookCalls"} {
+		if checkWork(fixture{}, edit{label: "clean"}, map[string]int{field: 1}) == nil {
+			t.Errorf("accepted clean call with %s", field)
 		}
 	}
 }

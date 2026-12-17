@@ -430,6 +430,9 @@ extension UIContext {
     /// Ask the host for a frame, once until the frame runs. Work arriving
     /// while a frame runs is that frame's own and asks for nothing.
     package func requestFrame() {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameRequests += 1
+        #endif
         guard !frameRequestPending, !isRunningFrame else { return }
         frameRequestPending = true
         frameRequestHandler?()

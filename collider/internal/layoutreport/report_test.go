@@ -1,6 +1,7 @@
 package layoutreport
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -60,15 +61,70 @@ func TestRetainedRankingNeedsOnlyViewAndReferenceSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	scores := make(scorecard)
-	if err := compare(io.Discard, "host", summary, raw, nil, scores); err != nil {
+	if err := live.compare(io.Discard, "host", summary, raw, nil, scores); err != nil {
 		t.Fatal(err)
 	}
 	row := scores[operation{"tree", "leaf"}]
 	if got, err := row.verdict(false); err != nil || got != "faster" {
 		t.Fatalf("unexpected result %s: %v", got, err)
 	}
-	if _, err := scores.csv("host", nil); err == nil {
+	if _, err := scores.csv("host", nil, live); err == nil {
 		t.Fatal("accepted a partial scorecard")
+	}
+}
+
+func TestSolverRankingIgnoresLiveBudgetsAndRemoval(t *testing.T) {
+	scores := make(scorecard)
+	limits := map[operation]limit{}
+	for _, fixture := range []string{"cold", "tree341", "feed32"} {
+		limits[operation{fixture, "remove"}] = limit{1, 2}
+	}
+	for i := range 39 {
+		name := fmt.Sprint(i)
+		fixture := "siblings"
+		refs := []string{"taffy", "taffy-unrounded"}
+		if i < 33 {
+			refs = append(refs, "starlight", "yoga")
+		} else {
+			fixture = "tracks"
+		}
+		candidate := distribution{Fixture: fixture, Operation: name, Engine: logical.engine, Metric: "solve", Count: 40, P50ns: 30, P99ns: 70}
+		stats := map[key]distribution{}
+		for metric, ns := range map[string]int64{"mutation": 10, "layout": 20, "delivery": 99, "afterDelivery": 5} {
+			stats[key{fixture, name, metric, logical.engine}] = distribution{Count: 40, P50ns: ns, P99ns: ns}
+		}
+		for j, ref := range refs {
+			if err := scores.add(candidate, distribution{Engine: ref, P50ns: int64(50 - j)}, "faster", stats); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	body, err := scores.csv("host", limits, logical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(string(body))).ReadAll()
+	if err != nil || len(rows) != 43 || len(rows[0]) != 22 {
+		t.Fatalf("incomplete solver report: %v, %d rows", err, len(rows))
+	}
+	for _, row := range rows[1:] {
+		if row[2] == "remove" {
+			if row[10] != "inapplicable" || row[4] != "" {
+				t.Fatalf("ranked removal: %v", row)
+			}
+			continue
+		}
+		want := "yoga"
+		if row[3] == "grid" {
+			want = "taffy-unrounded"
+		}
+		if row[4] != "30" || row[10] != "faster" || row[11] != want || row[18] != "99" {
+			t.Fatalf("lost interval or fastest control: %v", row)
+		}
+	}
+	delete(scores, operation{"tracks", "38"})
+	if _, err := scores.csv("host", limits, logical); err == nil {
+		t.Fatal("accepted a missing grid solve")
 	}
 }
 

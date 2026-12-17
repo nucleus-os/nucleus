@@ -92,6 +92,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		for _, candidate := range tasks {
 			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
 				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-solve.") || strings.HasPrefix(candidate.Name, "layout.solve.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") {
 				names = append(names, candidate.Name)
 			}
@@ -101,7 +102,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	for _, tasks := range [][]task.Task{
 		Tasks(framework.Release),
 		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
-		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux}),
+		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux, "layout.solve." + role.Linux}),
 	} {
 		if got := selected(tasks); len(got) != 0 {
 			t.Errorf("unrequested layout toolchains: %v", got)
@@ -137,6 +138,23 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		report := "layout.retained." + owner
 		if got := selected(Local(framework.Release, []string{report})); !slices.Equal(got, append(slices.Clone(want), report)) {
 			t.Errorf("%s must reuse the live view lane alone, selected %v", report, got)
+		}
+		solve := "benchmark.layout-solve." + owner
+		report = "layout.solve." + owner
+		want[len(want)-1] = solve
+		tasks = Local(framework.Release, []string{report})
+		if got := selected(tasks); !slices.Equal(got, append(want, report)) {
+			t.Errorf("%s must use independently matched controls, selected %v", report, got)
+		}
+		for _, candidate := range tasks {
+			if candidate.Name != solve {
+				continue
+			}
+			for _, input := range candidate.Needs {
+				if strings.HasPrefix(input, "framework.") && !strings.HasSuffix(input, ".layout-solve."+owner) {
+					t.Errorf("split measurement mixed configurations: %s", input)
+				}
+			}
 		}
 	}
 }

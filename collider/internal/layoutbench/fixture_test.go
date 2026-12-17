@@ -126,6 +126,45 @@ func TestSamplesSeparatePhasesAndWarmup(t *testing.T) {
 	}
 }
 
+func TestSplitCountsEagerWorkAndStopsBeforeDelivery(t *testing.T) {
+	edits := []edit{{label: "mount"}, {label: "clean"}, {label: "leaf"}, {label: "remove"}}
+	parse := func(data string) (timings, error) {
+		var raw bytes.Buffer
+		times := timings{}
+		err := times.record(&raw, "host", fixture{name: "tree"}, 0, 0, solver, edits, []byte(data))
+		return times, err
+	}
+	data := "400 10 40 50 7 1  0 2 8 0 0 0  0 3 12 100 11 1  0 0 90 0 0 0"
+	times, err := parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[series]int64{
+		{"mount", "construct"}: 400, {"mount", "solve"}: 50, {"clean", "solve"}: 10,
+		{"leaf", "solve"}: 15, {"leaf", "apply"}: 111,
+		{"leaf", "delivery"}: 100, {"leaf", "afterDelivery"}: 11,
+	} {
+		if len(times[k]) != 1 || !slices.Equal(times[k][0], []int64{want}) {
+			t.Errorf("wrong interval %v: %v", k, times[k])
+		}
+	}
+	for k := range times {
+		if k.metric == "native" || k.operation == "remove" {
+			t.Errorf("polluted scorecard: %v", k)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(data, "11 1 ", "11 2 ", 1),
+		strings.Replace(data, "11 1 ", "11 0 ", 1),
+		strings.Replace(data, "8 0 0 0", "8 5 0 0", 1),
+		strings.Replace(data, "8 0 0 0", "8 0 0 1", 1),
+	} {
+		if _, err := parse(bad); err == nil {
+			t.Errorf("accepted invalid split %q", bad)
+		}
+	}
+}
+
 func TestPerLaunchMedians(t *testing.T) {
 	got := summarize("feed", "engine", series{"mount", "native"}, [][]int64{{1, 1, 1}, {2, 100, 101}, {3, 5, 6}})
 	if got.P50ns != 3 || got.MedianOfMediansNS != 5 {

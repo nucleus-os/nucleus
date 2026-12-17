@@ -34,6 +34,10 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			variant.Configuration.Name = config
 			define := strings.ToUpper(strings.ReplaceAll(config, "-", "_"))
 			variant.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D"+define)
+			if config == "layout-diagnostics" {
+				// Replay callback order with the same split as the solve lane.
+				variant.Configuration.Swift = append(variant.Configuration.Swift, "-DLAYOUT_SOLVE")
+			}
 			tasks = append(tasks, variant.Tasks(modules)...)
 		}
 		for _, unit := range variant.RuntimeLibraries(modules) {
@@ -45,6 +49,12 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			drivers[module] = append(drivers[module], runner{config, product, "bin/" + module, nil})
 		}
 	}
+	split := solveBuild(build)
+	for _, unit := range split.RuntimeLibraries([]string{swift}) {
+		needs = append(needs, split.LinkTask(unit))
+	}
+	needs = append(needs, split.ProductTask(swift))
+	drivers[swift] = append(drivers[swift], runner{solver, split.ProductTask(swift), "bin/" + swift, nil})
 	diagnose := task.Task{
 		Name: check, Role: build.Role, Configuration: "layout-diagnostics", Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(), Outputs: []string{"work", "types", "replay", "record"},
@@ -173,6 +183,9 @@ func (v *viewEvidence) replayWork(dir string, f fixture, common bool, drivers []
 		if len(body) == 0 || !bytes.Equal(expected, body) {
 			return fmt.Errorf("diagnostic and release deliveries differ")
 		}
+		if driver.name == solver {
+			continue
+		}
 		if driver.name == "layout-diagnostics" {
 			events, err := os.ReadFile(output + ".events")
 			if err != nil {
@@ -210,7 +223,8 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 		columns := strings.Split(*header, ",")
 		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
 			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs", "rootDistributions",
-			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs"} {
+			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs",
+			"schedulerVisits", "frameWrites", "ancestorMarks", "frameRequests", "hookCalls"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
 			}
@@ -245,6 +259,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 func checkWork(f fixture, e edit, v map[string]int) error {
 	calls := v["countReads"] + v["childReads"] + v["styleReads"] + v["ruleReads"] + v["stateAccesses"] + v["measurements"]
 	if v["hostCalls"] != calls || v["measurements"] < v["remeasurements"] || v["changed"] < v["delivered"] ||
+		v["hookCalls"] > v["schedulerVisits"] ||
 		v["solverNs"] < v["sizingNs"]+v["placementNs"]+v["drainNs"] || v["displacements"] > v["stores"] ||
 		v["queuedEdits"] > v["enqueueAttempts"] || v["dirtyBranches"] > v["invalidationVisits"] {
 		return fmt.Errorf("inconsistent counters %v", v)
@@ -307,8 +322,8 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			return fmt.Errorf("sibling edit measured %d leaves", v["measurements"])
 		}
 	case "clean":
-		if calls != 0 {
-			return fmt.Errorf("clean tree entered the solver")
+		if calls != 0 || v["schedulerVisits"] != 0 || v["frameWrites"] != 0 {
+			return fmt.Errorf("clean tree entered layout %v", v)
 		}
 	case "root-check":
 		if v["styleReads"] != 0 || v["ruleReads"] != 0 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {

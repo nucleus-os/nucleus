@@ -1,8 +1,8 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 5, 6A and 6B passed on Linux.
-Next, [Phase 6C](#6c--attribute-costs-on-the-live-path) separates solving
-from delivering results to views.
+Status: active. Phases 1 through 6 passed on Linux.
+Next, [Phase 7A](#7a--publish-committed-geometry) improves publication
+of changed geometry.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -191,19 +191,17 @@ kept two common wins each and met 16 and 12 of 38 budgets.
 
 ### 6C — Attribute costs on the live path
 
-Establish the [solver comparison](native-layout-qualification.md#solver-comparison-inside-nucleusui)
-on the production root store. Keep the existing live comparison intact.
-Use separate diagnostics to account for hierarchy edits, scheduling,
-measurement, placement, delivery, manual hooks and teardown. Keep Aufbau
-internal and use the same layout implementation in every measurement.
-
-**Gate.** Reproduce the two 6B live reports from saved samples. Run the
-new comparison twice on Linux. For every loss or unresolved result,
-identify the measured cost, the work responsible and the next check.
-Isolate unexplained time before choosing an optimization. Include the
-first-of-256 p99 increase, clean roots and both existing wins. Verify
-the [replay](native-layout-qualification.md#replay-and-attribution)
-and keep the live timing loop free of extra probes.
+**Gate passed on Linux.** The [solver comparison](native-layout-qualification.md#solver-comparison-inside-nucleusui)
+times the internal root through placement in a separate release build.
+Both saved 6B reports reproduced exactly and the 921-step replay matched.
+In [two runs](native-layout-qualification.md#solver-and-delivery-costs-on-linux)
+Aufbau led all controls on two and three of 33 common solves. Both
+unmodified live runs led on two of 36 operations. Shaped resize lost
+its lead during publication. The last sibling kept its lead despite
+257 scheduler visits for two hooks. The [first sibling tail](native-layout-qualification.md#first-sibling-tail)
+clustered by launch and its cause remains open. Use the
+[operation checks](native-layout-qualification.md#where-each-operation-spends-time)
+for the remaining losses and unresolved comparisons.
 
 ## Phase 7 — Deliver changes in view order
 
@@ -223,7 +221,11 @@ Keep pixel alignment in the
 [publication layer](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels).
 
 **Gate.** Show fewer copies or allocations and lower delivery cost on
-moving siblings and resize. Check identities, order, buffer capacity,
+moving siblings and resize. Compare the [split intervals](native-layout-qualification.md#solver-and-delivery-costs-on-linux)
+through placement, frame assignment and the rest of the flush. Charge
+buffer preparation to placement and verify the full live operation.
+Use shaped resize to check whether a solver lead survives publication.
+Check identities, order, buffer capacity,
 callback-visible frames and retired attachments with the
 [delivery replay](native-layout-qualification.md#construction-and-delivery-checks).
 
@@ -238,7 +240,9 @@ for the next pass.
 
 **Gate.** Reduce repeated ancestor visits and time through delivery on
 first-of-256, wrapping, 341-view resize and text reflow. Recheck the
-6B tail against the original budget. Measure root frame mutation on
+6B [tail](native-layout-qualification.md#first-sibling-tail) against
+the original budget. Keep launch and step identity when inspecting
+slow edits. Measure root frame mutation on
 limits and percentage resizes. Verify damage, animation, focus,
 accessibility, hit testing and scroll anchors with shaped text in the
 application and shell.
@@ -253,6 +257,7 @@ membership after callbacks. Settle reentrant work before display.
 
 **Gate.** Trace scheduler visits separately from solver visits. Show
 that editing the last sibling skips clean siblings at increasing fanout.
+Preserve both hooks while reducing the 257 visits at fanout 256.
 Keep clean calls free of solver work. Compare first and last edits,
 bar reorder, recycling and full resize through the final callback.
 

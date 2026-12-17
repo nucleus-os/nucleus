@@ -747,8 +747,12 @@ tests whether or not a program's bytes changed.
 The [layout comparison](../frameworks/ui/native-layout-qualification.md)
 uses a local release task selected by exact name. It reads the Swift
 validation executable and its runtime libraries alongside three standalone
-reference executables. Only the local tasks require Cargo, Rust and the
-provider builds. A new observation changes the measurement key alone.
+reference executables. The live and [solver comparisons](../frameworks/ui/native-layout-qualification.md#solver-comparison-inside-nucleusui)
+run independent matched trials. Only the split Swift driver and its
+libraries take placement timestamps during timing. Each report consumes
+its own summary and samples. Only the local tasks require Cargo, Rust
+and the provider builds. A new observation changes the measurement key
+without rebuilding its inputs.
 
 The catalog assembles test suites, benchmarks and sanitizer workloads
 as lanes. The execution recipe in `internal/testlane` imports the build

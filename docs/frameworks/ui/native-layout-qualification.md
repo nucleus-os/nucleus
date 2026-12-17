@@ -149,7 +149,9 @@ and run keys. Check report changes against the same samples.
 
 The [view-only replay](../../../collider/internal/layoutbench/diagnostics.go)
 uses the ordinary, counter and phase-clock builds of the two live view
-drivers. It needs neither the owned tree nor the compact driver. In
+drivers. On the shared fixtures it also checks the split release driver
+against ordinary delivery. The counter build includes the same split
+when recording callbacks. In
 `replay`, each fixture starts with the serialized input, followed by
 checked results and a `step` marker for each group of callbacks. The
 counter build records measurement offers, arrangement and layout hooks
@@ -194,6 +196,33 @@ and [timing boundaries](#timing-boundaries). Collect the new series in
 a separate release run with its own measurement key and matched controls.
 Keep clocks, counters and allocation probes out of the production solver.
 
+Use a fresh label and the [control conditions](#run-the-controls).
+Select these local tasks by exact name. The report consumes the
+measurement's raw samples and summary. A change to analysis alone
+must reuse that measurement.
+
+```sh
+host=linux-x86_64
+lane=benchmark.layout-solve.$host
+report=layout.solve.$host
+export NUCLEUS_LAYOUT_RUN=$(date -u +%Y%m%dT%H%M%SZ)-cpu6
+out=.nucleus/$lane-$NUCLEUS_LAYOUT_RUN
+collider plan "$report" --results "$out-plan.json"
+taskset --cpu-list 6 collider build "$report" --results "$out-run.json" \
+  --output "$lane:summary=$out-summary.json" --output "$lane:samples=$out-samples.csv" \
+  --output "$lane:memory=$out-memory.csv" --output "$report:comparisons=$out-pairs.csv" \
+  --output "$report:scorecard=$out-scorecard.csv"
+collider plan "$report" --results "$out-post.json"
+```
+
+The `layout-solve` configuration adds only `-DLAYOUT_SOLVE` to release
+Swift flags. `RetainedSolve` records the end of logical placement before
+enumerating changed views and the end of frame assignment before draining
+deferred edits. Both stamps use the driver's monotonic clock. The
+[reader](../../../collider/internal/layoutbench/benchmark.go) rejects
+extra passes, missing placement on dirty operations and any delivery on
+clean calls or removal. The ordinary release driver has neither stamp.
+
 | Interval | Start | End |
 | --- | --- | --- |
 | Live `native` | Construction or first mutation | Final delivery and hooks, or completion of removal |
@@ -208,6 +237,17 @@ Report removals only under `native`. Retain all 42 ranked rows and label
 the three removals inapplicable to solving. Identify any operation
 requiring another solve during delivery and keep it out of single-pass
 timing claims. Keep its full live result.
+
+Read each row of the [solver card](../../../collider/internal/layoutreport/scorecard.go)
+as follows. The first p50 and p99 cover `solve`, the sum of `mutation` and
+`layout` on each sample. `layout` includes the scheduler through logical
+placement. `delivery` spans the changed-view loop. `afterDelivery` covers
+the rest of the flush, including releasing temporary results, scanning
+scheduled branches and running hooks. Their per-sample sum is `apply`.
+On a clean early return the full scheduler check falls in `layout`.
+The fastest control is selected by p50. The combined verdict uses
+every paired interval. Use the independent `native` ranking for the full
+operation, including construction or removal.
 
 Compare with each supported reference's `solve` using the
 [paired method](#standalone-swift-comparison). Identify rounding modes
@@ -1188,6 +1228,181 @@ individual `inputs02` steps identify where to investigate delivery.
 | Wrap resize, step 4 | 0 | 241 | 35.33 | 104.26 |
 | Shaped resize, step 2 | 0 | 93 | 14.40 | 40.43 |
 
+### Solver and delivery costs on Linux
+
+Phase 6C measures the existing implementation. It leaves the live
+operation, fixture edits, reference pins and 38 budgets unchanged.
+Reprocessing the saved `inputs02` and `inputs05` samples and summaries
+with the shared estimator reproduced both [6B reports](#live-comparison-after-merging-contributions)
+byte for byte, including all 248 pairs and both scorecards.
+
+The [replay](#replay-and-attribution) matched the 6B transcript on all
+921 steps, including 16,979 measurements, 27,318 deliveries and 21,957
+layout hooks. The new counters recorded 27,827 scheduler visits, 28,017
+frame writes, 150,355 ancestor updates across mutation domains and 85,950
+frame requests before coalescing. The 15 Chromium traces, 153-line change
+record, shaping replay and type strides matched. The diagnostic build
+records callbacks with the split enabled. Both release drivers also
+matched the checked frames and changed identities.
+
+The Linux consumer run reused 217 of the 300 previous keys and added
+35 tasks. The warm plan matched all 335 keys. The UI interface and SDK
+surface stayed identical. The SDK release check and consumer passed,
+as did Collider's Go suite and all 824 UI tests. An earlier run timed
+out awaiting the second observation in
+`writesCoalesceAndPublishOneRetainedMutation`. The same test key passed
+on retry without edits. The cause remains open.
+
+#### Independent release comparisons
+
+Swift 6.4.4 release, Linux x86_64, CPU 6. Each run used 20 matched
+trials per fixture. Discard the interrupted `cost03` live attempt
+because another build started. No accepted run overlapped an observed
+build. The six shared inputs, including the rebuilt reference binaries,
+matched by key and digest. All 43 keys per comparison matched the warm
+plans. The exported reports matched the measured outputs byte for byte.
+
+| Series | Label | Measurement key | Evidence |
+| --- | --- | --- | --- |
+| Solve | `cost03-cpu6` | `b9e60e3fa8c8` | [Pairs](../../../integration-tests/layout/Reference/solve-cost03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-cost03-linux-x86_64.csv) |
+| Solve repeat | `cost04-cpu6` | `7c7d44848676` | [Pairs](../../../integration-tests/layout/Reference/solve-cost04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-cost04-linux-x86_64.csv) |
+| Live | `cost04-cpu6` | `b259dedda1e7` | [Pairs](../../../integration-tests/layout/Reference/retained-cost04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-cost04-linux-x86_64.csv) |
+| Live repeat | `cost05-cpu6` | `da786ceb8f9d` | [Pairs](../../../integration-tests/layout/Reference/retained-cost05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-cost05-linux-x86_64.csv) |
+
+Cells give wins / losses / unresolved. Solve covers 33 common rows
+including five clean returns. Live adds three removals and includes
+construction and delivery to real views. Controls apply to retained
+frame storage. Only Taffy supports the six grid operations at these pins.
+
+| Comparison | Solve | Solve repeat | Live | Live repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Common against unrounded Taffy | 2 / 30 / 1 | 3 / 29 / 1 | 5 / 29 / 2 | 5 / 29 / 2 |
+| Common against Taffy 1× | 12 / 19 / 2 | 12 / 19 / 2 | 9 / 26 / 1 | 9 / 26 / 1 |
+| Common against Starlight | 13 / 20 / 0 | 13 / 20 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 13 / 20 / 0 | 13 / 20 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 2 / 30 / 1 | 3 / 29 / 1 | 2 / 33 / 1 | 2 / 33 / 1 |
+| Grid against unrounded Taffy | 0 / 6 / 0 | 0 / 6 / 0 | 0 / 4 / 2 | 0 / 4 / 2 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 6 / 0 | 0 / 6 / 0 | 0 / 4 / 2 | 0 / 4 / 2 |
+| Median common p50 ratio to fastest | 3.04× | 3.03× | 6.31× | 6.29× |
+| Live budgets met out of 38 | — | — | 15 | 19 |
+
+Both solve runs led on shaped resize and last of 256. The warm leaf
+also led on repeat. In the first run the unrounded Taffy allowance
+of 3.08 µs exceeded the paired lead of 1.23 µs. On repeat the 341-view
+leaf was unresolved against that engine at a 274 ns allowance.
+Each pairs file records all allowances and intervals. The two live
+wins were the warm leaf and last of 256. The cold first leaf and both
+clean grid calls remained unresolved live. Fourteen budgets passed in
+both runs. The [performance gate](#linux-scorecard) remains open.
+
+| Operation in µs | Solve p50 | Repeat | Live p50 | Repeat | Live p99 | Repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 4,170.08 | 4,012.48 | 32,932.77 | 32,844.84 | 36,297.09 | 34,686.25 |
+| First leaf | 15.66 | 13.58 | 19.18 | 18.49 | 38.53 | 36.41 |
+| Warm leaf | 3.15 | 3.14 | 6.66 | 6.64 | 10.10 | 6.91 |
+| First of 256 | 32.24 | 32.15 | 153.22 | 153.37 | 217.80 | 218.67 |
+| Last of 256 | 2.17 | 2.17 | 14.50 | 14.51 | 20.37 | 20.67 |
+| Bar reorder | 25.78 | 25.73 | 48.57 | 48.57 | 52.78 | 52.28 |
+| Bar detach | 26.27 | 26.19 | 48.60 | 48.63 | 54.20 | 52.24 |
+| Bar insert | 19.32 | 19.24 | 21.92 | 21.96 | 24.76 | 24.62 |
+| All feed rows | 154.16 | 153.75 | 299.51 | 298.14 | 346.50 | 332.55 |
+| Resize, 341 views | 49.32 | 49.18 | 185.86 | 185.11 | 265.80 | 205.66 |
+| Wrap narrowing | 34.36 | 34.13 | 137.82 | 136.69 | 193.29 | 150.60 |
+| Word resize | 13.99 | 13.97 | 53.47 | 53.40 | 62.56 | 56.68 |
+| Shaped resize | 14.00 | 13.95 | 53.82 | 53.76 | 57.40 | 69.39 |
+| Shared tracks resize | 65.79 | 65.75 | 157.82 | 157.45 | 172.63 | 171.65 |
+| Cold removal | — | — | 3,603.25 | 3,567.20 | 4,688.36 | 4,384.13 |
+
+In both runs, frame assignment took longer than the entire solve on
+17 of the 28 common operations that entered layout. Shaped resize
+beat Starlight's 19.09 and 19.08 µs through placement, then spent
+39.94 and 39.90 µs assigning frames. Starlight finished its live
+operation in 19.43 and 19.42 µs. Conversely, on 24 of 28 operations
+the `layout` p50 alone exceeded the fastest reference's `solve` p50
+even before counting mutation. Delivery improvements alone cannot
+close those gaps. These stage comparisons are descriptive.
+
+Live construction took 18.35 ms on the cold tree in both runs. The
+retained 5,461-view mount used 39,845 allocation requests and a heap
+delta of 18,582,352 bytes. Peak RSS at that step was 43.18 and 43.20 MB.
+Warm leaf and last sibling used three requests each. First sibling and
+341-view resize used eleven each.
+
+All 19 additional workloads ran under `cost03-cpu6` (`f1e31b3e0374`).
+The warm plan matched all 146 keys. Median total inbox time was 74.84 ms
+per launch against 74.90 and 75.23 in 6B. Mixed edits took 238.35 µs
+and 56 requests. The wrap trace took 16.55 ms. Mount cost decreased
+on each continuous resize against `inputs02`, leaving no preparation
+cost to repay. The 1,024-track resize took 23.32 µs.
+
+#### Where each operation spends time
+
+Use the first split run's p50s in µs and the first replay step for
+each operation. The scorecards give the individual stages on both runs.
+Counts describe work. A visit count alone cannot identify the cost of
+an individual instruction. Keep [delivery](aufbau-redesign-plan.md#phase-7--deliver-changes-in-view-order),
+[view lifetime](aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs)
+and [solver reuse](aufbau-redesign-plan.md#phase-9--extend-incremental-solving)
+as separate experiments.
+
+The separate phase replay (`a0afaa4ec9c8`) distinguishes work within
+each stage. For example, bar insertion took 9.65 µs sizing and 7.96
+placing. Wrap resize spent 2.64 sizing and 30.83 placing. Shared
+tracks resize spent 44.40 sizing and 21.61 placing. On the last sibling
+the two manual hooks together took 0.05 µs. Check scheduler traversal
+and temporary storage release separately before assigning the full
+post-delivery cost to either.
+
+| Ranked operations | Measured work | Next check |
+| --- | --- | --- |
+| Clean bar, tree, wrap, words, shaped, tracks and spans | 0.14–0.16 through the unchanged viewport assignment and scheduler return. Zero solver calls, scheduler visits or frame writes. | In 7C time the root check separately from setting the same frame and the clock floor. |
+| Mount cold tree, feed and 341 views | Solving visits every node. Delivery alone takes 10,127, 280 and 551 respectively. Construction precedes both. | In 7A track changed-buffer growth. In 8A and 8B separate ordinary view allocation from attachment and distribution. |
+| Remove those three trees | No solver entry or delivery. The live interval covers releasing views and retained state. | In 8C measure root storage release and subtree survivors independently. |
+| First cold leaf, warm leaf and 341-view leaf | Each measures one leaf and visits two placements. First solve takes 15.66 against 3.15 warm and 3.49 in the smaller tree. Scheduling visits 25, 25 and 17 views for two hooks each. | In 7C skip clean branches. In 8A trace first-use allocations before attributing the cold gap. |
+| First and last of four | 2.42 and 2.03 through placement, against 0.72 and 0.71 for unrounded Taffy. Each measures one leaf. Four and one frames follow. | In 7A check small-buffer costs. Profile fixed overhead per edit in Phase 10. |
+| First and last of 256 | 257 and two placement visits, then 256 and one deliveries. Both spend about 11 more after delivery, visiting 257 views for two hooks. | In 7A and 7B measure frame delivery and invalidation. Use the last edit to isolate scheduler fanout in 7C. |
+| Bar detach, reorder and insert | Detach and reorder spend 7–8 in mutation alone and deliver 47–48 frames. Insert spends 17.71 in layout despite one delivery. All redistribute the bar. | In 8B isolate relinking and invalidation. In 9A count independent assignments reused after reordering. |
+| Recycle front and back | About 4.2 in mutation, 10.2 in layout and 11.2 in delivery. Both place 25 and move 24 views. | In 7B batch shared ancestor updates. In 8B measure one move through the final callback. |
+| One feed row and all rows | One row measures once and delivers 18. All rows take 39.52 in mutation, measure 32 leaves, place 193 and deliver 96. | In 7B count shared ancestor paths. In 9A separate dependent rows from translated rows. |
+| Limits grow, shrink and restore, percentage resize | Setting the viewport costs about 0.99, exceeding each fastest solve. All four remeasure three leaves and write four or five frames. | In 7B isolate root size invalidation. In 9D check which offers genuinely changed. |
+| Resize 341 views | No leaf measurements. Layout takes 48.28 for 86 sizing and 89 placement visits. Delivery takes 129.40 for 84 views. The step marks 228 ancestors. | In 7A and 7B track publication and ancestor updates separately. In 9D vary one constraint. |
+| Wrap edit and resize | One or zero measurements, 257 placement visits, 256 or 241 deliveries. Frame assignment takes 110.74 or 103.33. | In 7B batch frame invalidation. In 9B measure lines revisited through convergence. |
+| Words and shaped text, resize and text edits | Resizing measures no leaves and delivers 92–93 frames in about 40. Editing measures one leaf and delivers 96 in about 42. Both visit 97 placements. | In 7A compare translation with individual publication. In 9B check retained breaks against actual shaping. |
+| Tracks and spans, intrinsic edits and resize | Layout costs 55–71. Each edit revisits 129 or 97 sizing nodes. Spans resize measures no leaves and still places 65 views. | In 7B isolate delivery of 32–96 frames. In 9C retain cell placement and follow only dependent tracks. |
+
+#### First sibling tail
+
+Inspect the 5,120 first-of-256 edits per run by launch and step, excluding
+warmup. In 6A, 14 and 19 edits exceeded the 174,895 ns live p99 budget.
+In 6B, 341 and 78 did. Launches 0, 16 and 17 accounted for 279 of 341
+in the first run and launch 16 for 59 of 78 in the repeat. Even in the
+slowest 52 edits, mutation took at most 1.16 µs. The old samples combine
+placement, delivery and the rest of the flush. They cannot identify
+which of these stages caused the increase.
+
+Both live repeats also missed the budget. Launch 15 accounted for 90
+of 107 misses in `cost04` and launch 2 for 129 of 141 in `cost05`.
+Group each pair of first-sibling edits with the following pair of
+last-sibling edits. When either first edit exceeded budget, the
+following last edits had medians of 20.20 and 20.42 µs against
+14.50 µs otherwise. The slowdown also affected edits moving one view.
+
+For each split sample sum `solve` and `apply` from the same step.
+The resulting p99s of 164.69 and 165.36 µs did not reproduce the
+6B clusters. Group the slowest 52 whole edits in each run and read
+their stages directly. Frame assignment occupied 70.6% and 70.7% of
+their total elapsed time. Its median in those groups was 124.45 and
+123.59 µs against 110.70 and 110.38 across all edits. Solve medians
+in the same groups were 36.00 and 32.45 µs against 32.24 and 32.15.
+
+Individual stalls occurred on both sides of the boundary. In `cost03`
+launch 11 step 33, solving took 32.11 µs and assigning frames took
+217.61. In `cost04` launch 7 step 58, solving took 125.78 and assigning
+frames took 111.89. Keep the tail open. At the next cluster capture
+on-CPU time and scheduling interruptions alongside the split timestamps.
+Use the uninstrumented live series for the budget.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -1228,7 +1443,7 @@ and [Yoga](https://github.com/react/yoga/tree/0fd2a96ea46dd2898eeeb37583ccb5bc6c
 gitlinks. Each control runs in a separate process. Applications and SDK
 products link none of them.
 
-All three timing lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
+Both cross-engine timing lanes require the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
 It acquires the release, checks the lockfile, runs the upstream Clang
 header generator under Bun and compiles the generated TypeScript with
 the release's host `shermes`. All five files must match the release.
@@ -1341,6 +1556,7 @@ constraints to the solver. A phase with no edits still pays for the clock.
 | [Taffy](../../../integration-tests/layout/taffy/src/main.rs) | `solve` includes edits and `compute_layout_with_measure`, with 1× rounding and in a separate run without rounding | `apply` reads every frame into retained storage |
 | [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | `solve` includes edits and `NLSolve` at 1× | `apply` calls `NLApplyLayout` and writes callback results to retained frames |
 | [Retained](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` on native views | Live view assignment is part of `arrange` |
+| [RetainedSolve](#solver-comparison-inside-nucleusui) | `solve` covers edits through logical placement on native views | `apply` covers delivery and the rest of the flush. Only the independent live run ranks `native`. |
 
 The [runner](../../../collider/internal/layoutbench/benchmark.go) rotates
 and reverses order across 20 trials per configuration and fixture.
@@ -2054,6 +2270,13 @@ entries consumed and reset. Detach retires its entry before the drain.
 the merge point. `dirtyBranches` counts only newly marked records.
 These direct store accesses are separate from `hostCalls`. Before 6A
 the invalidation walk entered views through state and parent accessors.
+
+`schedulerVisits` counts every view popped by `layoutIfNeeded()`, including
+clean siblings skipped immediately. `hookCalls` counts actual `layout()`
+calls. `frameWrites` counts assignments that change the stored frame,
+including the viewport. `ancestorMarks` counts ancestors visited by
+`recordMutation` across all domains. `frameRequests` counts calls before
+coalescing. Several requests can result in one host notification.
 
 `styleReads` counts authored inputs compiled on attachment and edits.
 `ruleReads` counts solver reads of the compiled record. Before the

@@ -68,6 +68,9 @@ extension View {
         guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
         var work: [View] = [root]
         while let view = work.popLast() {
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.schedulerVisits += 1
+            #endif
             guard view.layoutNeedsUpdate || view.subtreeLayoutNeedsUpdate else {
                 continue
             }

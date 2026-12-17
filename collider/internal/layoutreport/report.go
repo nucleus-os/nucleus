@@ -25,9 +25,25 @@ const targets = "integration-tests/layout/Reference/targets.csv"
 
 // Retained compares live views with each supported reference.
 func Retained(owner string) task.Task {
-	lane := "benchmark.layout." + owner
+	return report(owner, "layout.retained.", "benchmark.layout.", live)
+}
+
+// Solver excludes delivery on both sides and has independent paired trials.
+func Solver(owner string) task.Task {
+	return report(owner, "layout.solve.", "benchmark.layout-solve.", logical)
+}
+
+type comparison struct{ engine, metric string }
+
+var (
+	live    = comparison{"Retained", "native"}
+	logical = comparison{"RetainedSolve", "solve"}
+)
+
+func report(owner, name, measurement string, series comparison) task.Task {
+	lane := measurement + owner
 	return task.Task{
-		Name: "layout.retained." + owner, Role: owner, Needs: []string{lane},
+		Name: name + owner, Role: owner, Needs: []string{lane},
 		Recipe: identity.Module + "/internal/layoutreport", Outputs: []string{"comparisons", "scorecard"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{targets})
@@ -60,12 +76,12 @@ func Retained(owner string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			if err := compare(&report, owner, stats, samples, budgets, scores); err != nil {
+			if err := series.compare(&report, owner, stats, samples, budgets, scores); err != nil {
 				return nil, fmt.Errorf("%s: %w", lane, err)
 			}
 			paths := map[string]string{"comparisons": filepath.Join(dir, "comparisons.csv")}
 			path := filepath.Join(dir, "scorecard.csv")
-			body, err := scores.csv(owner, limits)
+			body, err := scores.csv(owner, limits, series)
 			if err != nil {
 				return nil, err
 			}
@@ -153,8 +169,8 @@ func interval(candidate, reference []int64) (delta, low, high int64) {
 	return median(differences), estimates[124], estimates[4874]
 }
 
-func compare(out io.Writer, host, summary, samples string, budgets map[key]float64, scores scorecard) error {
-	const engine = "Retained"
+func (c comparison) compare(out io.Writer, host, summary, samples string, budgets map[key]float64, scores scorecard) error {
+	engine := c.engine
 	data, err := os.ReadFile(summary)
 	if err != nil {
 		return err
@@ -165,9 +181,7 @@ func compare(out io.Writer, host, summary, samples string, budgets map[key]float
 	}
 	stats := map[key]distribution{}
 	for _, r := range results {
-		if r.Metric == "native" {
-			stats[key{r.Fixture, r.Operation, r.Metric, r.Engine}] = r
-		}
+		stats[key{r.Fixture, r.Operation, r.Metric, r.Engine}] = r
 	}
 	file, err := os.Open(samples)
 	if err != nil {
@@ -189,7 +203,7 @@ func compare(out io.Writer, host, summary, samples string, budgets map[key]float
 		if err != nil {
 			return err
 		}
-		if row[7] == "true" || row[8] != "native" {
+		if row[7] == "true" || row[8] != c.metric {
 			continue
 		}
 		k := key{row[1], row[6], row[8], row[4]}
@@ -220,7 +234,7 @@ func compare(out io.Writer, host, summary, samples string, budgets map[key]float
 	}
 	seen := map[key]bool{}
 	for _, ref := range results {
-		if ref.Engine == engine || ref.Metric != "native" {
+		if ref.Engine == engine || ref.Metric != c.metric {
 			continue
 		}
 		reference := key{ref.Fixture, ref.Operation, ref.Metric, ref.Engine}
@@ -252,7 +266,7 @@ func compare(out io.Writer, host, summary, samples string, budgets map[key]float
 		case high < -threshold:
 			classification = "faster"
 		}
-		if err := scores.add(r, ref.Engine, classification); err != nil {
+		if err := scores.add(r, ref, classification, stats); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "%s,%s,%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s\n",
@@ -260,7 +274,7 @@ func compare(out io.Writer, host, summary, samples string, budgets map[key]float
 			ref.P50ns, ref.P95ns, ref.P99ns, ref.MaxNS, delta, low, high, threshold, classification)
 	}
 	for k := range budgets {
-		if k.metric != "native" {
+		if k.metric != c.metric {
 			continue
 		}
 		if !seen[k] {

@@ -366,9 +366,10 @@ consumer before verifying published packages.
    Phase 5 [separated measurement from placement](frameworks/ui/native-layout-qualification.md#separate-measurement-and-placement-on-linux).
    Phase 6A [coalesced edits at the root](frameworks/ui/native-layout-qualification.md#root-edit-queue-on-linux).
    Phase 6B [stopped at unchanged parent inputs](frameworks/ui/native-layout-qualification.md#changed-contributions-on-linux).
-   Next, [Phase 6C](frameworks/ui/aufbau-redesign-plan.md#6c--attribute-costs-on-the-live-path)
-   measures solving separately from view updates.
-   Phase 7 [publishes geometry and schedules affected views](frameworks/ui/aufbau-redesign-plan.md#phase-7--deliver-changes-in-view-order).
+   Phase 6C [measured solving separately from view updates](frameworks/ui/native-layout-qualification.md#solver-and-delivery-costs-on-linux).
+   Next, [Phase 7A](frameworks/ui/aufbau-redesign-plan.md#7a--publish-committed-geometry)
+   publishes committed geometry. Phases 7B and 7C batch invalidation
+   and schedule affected views.
    Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 9 [extends reuse](frameworks/ui/aufbau-redesign-plan.md#phase-9--extend-incremental-solving)
    across flex lines, wrapping, grid tracks and proposal changes.

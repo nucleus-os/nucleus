@@ -138,12 +138,19 @@ package enum ViewRun {
             var previous: [LayoutResult?] = []
             var front = false
             weak var mountedRoot: View?
+            #if LAYOUT_SOLVE
+            var samples: [(UInt64, UInt64, UInt64, UInt64, UInt64, Int)] = []
+            #else
             var samples: [(UInt64, UInt64, UInt64)] = []
+            #endif
             samples.reserveCapacity(trace.edits.count)
             checkpoint?(-1)
             for edit in trace.edits {
                 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
                 let stats = ViewLayoutDiagnostics.begin()
+                #endif
+                #if LAYOUT_SOLVE
+                LayoutSolveTiming.reset()
                 #endif
                 trace.measurements = 0
                 let start = DispatchTime.now().uptimeNanoseconds
@@ -193,7 +200,16 @@ package enum ViewRun {
                     root.layoutIfNeeded()
                 }
                 let done = DispatchTime.now().uptimeNanoseconds
+                #if LAYOUT_SOLVE
+                let split = LayoutSolveTiming.result(finished: done)
+                samples.append(
+                    (
+                        ready - start, mutated - ready, split.end - mutated,
+                        split.delivered - split.end, done - split.delivered, split.passes
+                    ))
+                #else
                 samples.append((ready - start, mutated - ready, done - mutated))
+                #endif
                 checkpoint?(trace.measurements)
                 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
                 append(stats, views: views, to: &work, events: &events)
@@ -237,7 +253,13 @@ package enum ViewRun {
             precondition(views.isEmpty)
             checkpoint?(-2)
             if !verify && checkpoint == nil {
+                #if LAYOUT_SOLVE
+                output = samples.map {
+                    "\($0.0) \($0.1) \($0.2) \($0.3) \($0.4) \($0.5)\n"
+                }.joined()
+                #else
                 output = samples.map { "\($0.0) \($0.1) \($0.2) 0\n" }.joined()
+                #endif
             }
         }
         #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
