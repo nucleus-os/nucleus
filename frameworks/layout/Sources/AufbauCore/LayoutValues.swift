@@ -79,6 +79,8 @@ public struct LayoutFrame: Equatable, Sendable {
 
 /// Geometry published by a placement pass.
 public struct LayoutResult: Equatable, Sendable {
+    /// Participation and visibility of this box after ancestor exclusion.
+    public let visibility: LayoutVisibility
     /// Parent-local box. A root starts at the origin.
     public let frame: LayoutFrame
     /// Insets from the frame to the content area.
@@ -92,7 +94,8 @@ public struct LayoutResult: Equatable, Sendable {
 
     func at(x: Double, y: Double) -> LayoutResult {
         LayoutResult(
-            frame: LayoutFrame(x: x, y: y, size: frame.size), contentInsets: contentInsets,
+            visibility: visibility, frame: LayoutFrame(x: x, y: y, size: frame.size),
+            contentInsets: contentInsets,
             overflow: overflow, firstBaseline: firstBaseline, lastBaseline: lastBaseline)
     }
 }
@@ -194,6 +197,10 @@ public enum LayoutLength: Equatable, Sendable {
     /// A fraction of a definite reference length. One represents 100%.
     /// Without a reference this resolves like an automatic length.
     case percent(Double)
+    /// Request the minimum intrinsic contribution.
+    case minContent
+    /// Request the preferred unwrapped contribution.
+    case maxContent
 }
 
 /// An ordered sequence of children on one axis.
@@ -216,6 +223,60 @@ public struct LayoutStyle: Equatable, Sendable {
     public var padding: LayoutInsets
     /// Distance between consecutive children. Invalid distances resolve to zero.
     public var gap: Double
+    /// Space between rows, overriding the common gap.
+    public var rowGap: Double?
+    /// Space between columns, overriding the common gap.
+    public var columnGap: Double?
+    /// Lower bound on outer width.
+    public var minWidth: LayoutDistance = .auto
+    /// Upper bound on outer width.
+    public var maxWidth: LayoutDistance = .auto
+    /// Lower bound on outer height.
+    public var minHeight: LayoutDistance = .auto
+    /// Upper bound on outer height.
+    public var maxHeight: LayoutDistance = .auto
+    /// Preferred outer width divided by height when one dimension is automatic.
+    public var aspectRatio: Double?
+    /// Space reserved outside the box.
+    public var margin = LayoutInsets()
+    /// Border thickness inside the outer dimensions and outside padding.
+    public var border = LayoutInsets()
+    /// Main-axis contribution before distributing free space.
+    public var basis: LayoutLength = .auto
+    /// Weight for distributing positive free space.
+    public var grow: Double = 0
+    /// Weight for shrinking, scaled by the item's basis.
+    public var shrink: Double = 0
+    /// Reverse the main axis without changing sibling identities.
+    public var reverse = false
+    /// Flex line breaking and stacking direction.
+    public var wrap: LayoutWrap = .noWrap
+    /// Main-axis distribution in flex or column distribution in grid.
+    public var justifyContent: LayoutDistribution = .start
+    /// Cross-axis distribution of flex lines or grid rows.
+    public var alignContent: LayoutDistribution = .start
+    /// Default cross-axis alignment of children.
+    public var alignItems: LayoutAlignment = .start
+    /// Override the parent's cross-axis alignment for this item.
+    public var alignSelf: LayoutAlignment?
+    /// Default inline alignment inside grid areas.
+    public var justifyItems: LayoutAlignment = .stretch
+    /// Override grid inline alignment for this item.
+    public var justifySelf: LayoutAlignment?
+    /// A grid definition selects grid layout. A nil definition selects flex.
+    public var grid: LayoutGrid?
+    /// Placement in the parent's grid columns.
+    public var gridColumn = LayoutPlacement()
+    /// Placement in the parent's grid rows.
+    public var gridRow = LayoutPlacement()
+    /// Participation in flow and selection of the containing block.
+    public var position: LayoutPosition = .relative
+    /// Physical offsets for positioned boxes.
+    public var offsets = LayoutOffsets()
+    /// Whether to reserve space and expose visible results.
+    public var visibility: LayoutVisibility = .visible
+    /// How descendant overflow contributes to ancestors.
+    public var overflow: LayoutOverflow = .visible
 
     /// Creates a content-sized column by default.
     public init(

@@ -1,0 +1,283 @@
+private struct Track {
+    var size = 0.0
+    var maximum = Double.greatestFiniteMagnitude
+    var fraction = 0.0
+    var stretch = false
+    var offset = 0.0
+
+    init(_ rule: LayoutTrack, definite: Double?) {
+        switch rule {
+        case .fixed(let value):
+            size = extent(value)
+            maximum = size
+        case .percent(let fraction):
+            if let definite {
+                size = coordinate(definite * extent(fraction))
+                maximum = size
+            }
+        case .fraction(let weight):
+            fraction = extent(weight)
+            if definite != nil { maximum = 0 }
+        case .bounded(let minimum, let limit):
+            size = extent(minimum)
+            maximum = max(size, extent(limit))
+        case .auto: stretch = true
+        case .minContent, .maxContent: break
+        }
+    }
+}
+
+struct Tracks {
+    private var tracks: [Track] = []
+    var size = 0.0
+    var gap = 0.0
+
+    init() {}
+
+    init(
+        _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double
+    ) {
+        tracks = (0..<count).map {
+            Track($0 < explicit.count ? explicit[$0] : implicit, definite: axis.definite)
+        }
+        self.gap = gap
+    }
+
+    func origin(_ index: Int) -> Double { tracks[index].offset }
+
+    func length(_ start: Int, _ span: Int) -> Double {
+        let gaps = coordinate(Double(span - 1) * gap)
+        return (start..<(start + span)).reduce(gaps) { sum($0, tracks[$1].size) }
+    }
+
+    // Distribute an unsatisfied spanning contribution only over tracks
+    // that can still grow. A bounded track can freeze before its peers.
+    mutating func contribute(_ value: Double, start: Int, span: Int) {
+        let range = start..<(start + span)
+        var remaining = value - length(start, span)
+        while remaining > 0 {
+            let count = range.count { tracks[$0].size < tracks[$0].maximum }
+            if count == 0 { break }
+            let amount = remaining / Double(count)
+            var capped = false
+            for index in range where tracks[index].size < tracks[index].maximum {
+                let added = min(amount, tracks[index].maximum - tracks[index].size)
+                tracks[index].size = sum(tracks[index].size, added)
+                remaining -= added
+                capped = capped || added < amount
+            }
+            if !capped { break }
+        }
+    }
+
+    mutating func finish(axis: LayoutAxis, distribution: LayoutDistribution) {
+        if tracks.isEmpty {
+            size = axis.constrain(0)
+            return
+        }
+        // Under indefinite space, choose the smallest common fraction
+        // satisfying every intrinsic contribution.
+        if axis.definite == nil {
+            var unit = 0.0
+            for track in tracks where track.fraction > 0 {
+                unit = max(unit, coordinate(track.size / track.fraction))
+            }
+            for i in tracks.indices where tracks[i].fraction > 0 {
+                tracks[i].size = coordinate(unit * tracks[i].fraction)
+            }
+        }
+        let used = length(0, tracks.count)
+        size = axis.constrain(used)
+        let free = max(0, size - used)
+        let weights = tracks.reduce(0.0) { sum($0, $1.fraction) }
+        if weights > 0 {
+            for i in tracks.indices where tracks[i].fraction > 0 {
+                tracks[i].size = sum(tracks[i].size, free * (tracks[i].fraction / max(1, weights)))
+            }
+        } else if distribution == .stretch {
+            let share = free / Double(max(1, tracks.count { $0.stretch }))
+            for i in tracks.indices where tracks[i].stretch {
+                tracks[i].size = sum(tracks[i].size, share)
+            }
+        }
+        let extra = size - length(0, tracks.count)
+        let (start, spacing) = distribution.distribute(extra, tracks.count)
+        gap = sum(gap, spacing)
+        var cursor = start
+        for i in tracks.indices {
+            tracks[i].offset = cursor
+            cursor = coordinate(cursor + tracks[i].size + gap)
+        }
+    }
+}
+
+// Occupancy is bounded by the track limit on both axes. A sparse set
+// avoids allocating the full matrix for ordinary small grids.
+private struct Cells {
+    var occupied: Set<Int> = []
+    var row = 0
+    var column = 0
+    var columns: Int
+    var rows: Int
+    let limit = LayoutGrid.limit
+
+    mutating func reserve(_ item: inout Item) {
+        let x = item.style.gridColumn
+        let y = item.style.gridRow
+        let lastRow = limit - y.span
+        let lastColumn = (y.start == nil ? columns : limit) - x.span
+        var r = y.start ?? min(row, lastRow)
+        var c = x.start ?? (y.start == nil ? column : 0)
+        if let fixed = x.start, y.start == nil, fixed < column { r = min(r + 1, lastRow) }
+        if x.start == nil || y.start == nil {
+            while true {
+                if c > lastColumn {
+                    if r >= lastRow || y.start != nil { c = lastColumn; break }
+                    r += 1
+                    c = 0
+                }
+                var collision: Int?
+                for j in r..<(r + y.span) {
+                    if let k = (c..<(c + x.span)).first(where: { occupied.contains(j * limit + $0) }
+                    ) {
+                        collision = k
+                        break
+                    }
+                }
+                guard let collision else { break }
+                if x.start != nil {
+                    if r == lastRow { break }
+                    r += 1
+                } else {
+                    c = collision + 1
+                }
+            }
+        }
+        item.column = c
+        item.row = r
+        for j in r..<(r + y.span) {
+            for k in c..<(c + x.span) { occupied.insert(j * limit + k) }
+        }
+        columns = max(columns, c + x.span)
+        rows = max(rows, r + y.span)
+        if y.start == nil {
+            row = r
+            column = c + x.span
+        }
+    }
+}
+
+extension Container {
+    func prepareGrid(_ grid: LayoutGrid) {
+        var cells = Cells(columns: grid.columns.count, rows: grid.rows.count)
+        for item in items {
+            let x = item.style.gridColumn
+            cells.columns = max(cells.columns, (x.start ?? 0) + x.span)
+        }
+        // Reserve fully explicit areas before items locked to a row, then
+        // place remaining items in source order using the sparse cursor.
+        for pass in 0...2 {
+            for i in items.indices {
+                let child = items[i].style
+                let priority =
+                    child.gridRow.start == nil ? 2 : child.gridColumn.start == nil ? 1 : 0
+                if pass == priority { cells.reserve(&items[i]) }
+            }
+        }
+        columns = Tracks(
+            grid.columns, implicit: grid.autoColumn, count: cells.columns,
+            axis: inner.width, gap: style.horizontalGap)
+        rows = Tracks(
+            grid.rows, implicit: grid.autoRow, count: cells.rows,
+            axis: inner.height, gap: style.verticalGap)
+        rowBaselines = Array(repeating: Baselines(), count: cells.rows)
+        for i in items.indices {
+            let item = items[i]
+            let rule =
+                item.column < grid.columns.count ? grid.columns[item.column] : grid.autoColumn
+            var offer = inner
+            offer.width = LayoutAxis(available: rule == .minContent ? .minContent : .maxContent)
+            offer.height = LayoutAxis()
+            items[i].request(item.style.resolve(offer))
+        }
+    }
+
+    func sizeColumns() {
+        for i in items.indices.sorted(by: {
+            items[$0].style.gridColumn.span < items[$1].style.gridColumn.span
+        }) {
+            let item = items[i]
+            columns.contribute(
+                item.outerWidth, start: item.column, span: item.style.gridColumn.span)
+        }
+        columns.finish(axis: inner.width, distribution: style.justifyContent)
+        for i in items.indices {
+            let item = items[i]
+            let area = columns.length(item.column, item.style.gridColumn.span)
+            let available = max(0, area - item.style.margin.horizontal)
+            let stretch =
+                (item.style.justifySelf ?? style.justifyItems) == .stretch
+                && item.style.width == .auto
+            var offer = inner
+            offer.width = LayoutAxis(
+                available: item.style.width == .auto ? .limited(available) : .unbounded,
+                definite: stretch ? available : nil, percentageBase: area)
+            let grid = style.grid!
+            let rule = item.row < grid.rows.count ? grid.rows[item.row] : grid.autoRow
+            offer.height = LayoutAxis(available: rule == .minContent ? .minContent : .maxContent)
+            items[i].request(item.style.resolve(offer))
+        }
+    }
+
+    func sizeRows() {
+        for i in items.indices.sorted(by: {
+            items[$0].style.gridRow.span < items[$1].style.gridRow.span
+        }) {
+            let item = items[i]
+            let span = item.style.gridRow.span
+            if span == 1 {
+                rowBaselines[item.row].include(
+                    item, alignment: item.style.alignSelf ?? style.alignItems)
+            }
+            let height =
+                span == 1 ? max(item.outerHeight, rowBaselines[item.row].height) : item.outerHeight
+            rows.contribute(height, start: item.row, span: span)
+        }
+        rows.finish(axis: inner.height, distribution: style.alignContent)
+        for i in items.indices {
+            let item = items[i]
+            let area = rows.length(item.row, item.style.gridRow.span)
+            let stretch =
+                (item.style.alignSelf ?? style.alignItems) == .stretch && item.style.height == .auto
+            // Resolve percentage limits only after intrinsic contributions
+            // have fixed the row area, including for non-stretched items.
+            if !stretch {
+                switch (item.style.height, item.style.minHeight, item.style.maxHeight) {
+                case (.percent, _, _), (_, .percent, _), (_, _, .percent): break
+                default: continue
+                }
+            }
+            var offer = item.plan.key
+            offer.height = LayoutAxis(
+                definite: stretch ? area - item.style.margin.vertical : nil, percentageBase: area)
+            items[i].request(item.style.resolve(offer))
+        }
+    }
+
+    func placeGrid() -> LayoutSize {
+        for i in items.indices {
+            let item = items[i]
+            let w = columns.length(item.column, item.style.gridColumn.span)
+            let h = rows.length(item.row, item.style.gridRow.span)
+            let justify = item.style.justifySelf ?? style.justifyItems
+            let align = item.style.alignSelf ?? style.alignItems
+            let inline = columns.origin(item.column) + justify.offset(w - item.outerWidth)
+            let x =
+                inner.direction == .leftToRight ? inline : columns.size - inline - item.outerWidth
+            items[i].plan.x = coordinate(x + item.style.margin.left)
+            let dy = rowBaselines[item.row].offset(item, alignment: align, height: h)
+            items[i].plan.y = coordinate(rows.origin(item.row) + dy)
+        }
+        return LayoutSize(width: columns.size, height: rows.size)
+    }
+}

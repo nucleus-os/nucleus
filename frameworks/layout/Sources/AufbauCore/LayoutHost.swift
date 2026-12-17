@@ -35,8 +35,27 @@ public struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
     public internal(set) var result: LayoutResult?
     var sizing: Sizing?
-    var placement: LayoutProposal?
+    var contribution: Sizing?
+    var placement: PlacementKey?
     var dirty = true
+
+    func lookup(_ key: LayoutProposal) -> Sizing? {
+        if sizing?.key == key { return sizing }
+        if contribution?.key == key { return contribution }
+        return nil
+    }
+
+    mutating func store(_ entry: Sizing) {
+        // Retain an intrinsic contribution across final line/track
+        // assignments, but only the most recent bounded resize proposal.
+        let key = entry.key
+        if key.width.limit == nil && key.height.limit == nil {
+            contribution = entry
+        } else {
+            sizing = entry
+        }
+        dirty = false
+    }
 
     /// Creates state for a new node.
     public init() {}
@@ -44,6 +63,7 @@ public struct LayoutState: Sendable {
     /// Drops reusable work while preserving the last result for comparison.
     public mutating func evict() {
         sizing = nil
+        contribution = nil
         placement = nil
     }
 }

@@ -1,151 +1,115 @@
-private extension LayoutAxis {
-    func resolving(_ length: LayoutLength) -> LayoutAxis {
-        let target: Double?
-        switch length {
-        case .auto: target = nil
-        case .points(let value): target = extent(value)
-        case .percent(let fraction):
-            target = percentageBase.map { min(.greatestFiniteMagnitude, extent(fraction) * $0) }
-        }
-        // Consume the base here. A change to an unused base cannot reflow text.
-        return LayoutAxis(
-            minimum: minimum, available: available, definite: target.map(constrain) ?? definite)
-    }
-
-    func inset(_ amount: Double) -> LayoutAxis {
-        var space = available
-        if case .limited(let upper) = space { space = .limited(upper - amount) }
-        return LayoutAxis(
-            minimum: minimum - amount, available: space, definite: definite.map { $0 - amount })
-    }
-
-    func child(main: Bool) -> LayoutAxis {
-        let space: LayoutSpace
-        switch available {
-        case .minContent, .maxContent: space = available
-        default: space = main ? .unbounded : definite.map(LayoutSpace.limited) ?? available
-        }
-        return LayoutAxis(available: space, percentageBase: definite)
-    }
-}
-
-/// A single resolved key keeps resize history bounded. Local changes discard
-/// the entry, so its lifetime also identifies the current subtree revision.
 struct Sizing: Sendable {
     let key: LayoutProposal
     let metrics: LayoutMetrics
+    var children: [ChildPlan] = []
 }
 
-private struct Box {
+// One frame per unfinished container. Each phase issues child proposals
+// before advancing to the next phase, never recursively entering the solver.
+final class Container {
     let style: LayoutStyle
     let key: LayoutProposal
+    let inner: LayoutProposal
+    var items: [Item] = []
+    var lines: [FlexLine] = []
+    var mainSize = 0.0
+    var crossSize = 0.0
+    var columns = Tracks()
+    var rows = Tracks()
+    var rowBaselines: [Baselines] = []
+    private var phase = 0
+    private var cursor = 0
 
-    init(_ style: LayoutStyle, _ proposal: LayoutProposal) {
+    init<Host: LayoutHost>(
+        _ node: Host.Node, _ count: Int, _ style: LayoutStyle, _ key: LayoutProposal, _ host: Host
+    ) {
         self.style = style
-        var resolved = proposal
-        resolved.width = proposal.width.resolving(style.width)
-        resolved.height = proposal.height.resolving(style.height)
-        key = resolved
+        self.key = key
+        inner = key.inset(style.insets)
+        items.reserveCapacity(count)
+        for index in 0..<count {
+            var child = host.style(of: host.child(at: index, of: node))
+            if child.visibility == .excluded || child.position == .absolute { continue }
+            // An intrinsic basis replaces the preferred main dimension
+            // during both the initial query and any cross-axis stretch.
+            if style.grid == nil, child.basis.intrinsic != nil {
+                if style.flow == .row {
+                    child.width = child.basis
+                } else {
+                    child.height = child.basis
+                }
+            }
+            let proposal = style.grid == nil ? child.resolve(flexOffer(for: child)) : inner
+            // A definite flex basis can form a line without probing the
+            // subtree at a width that distribution will immediately replace.
+            let base = style.flow == .row ? inner.width.definite : inner.height.definite
+            let dimension = style.flow == .row ? child.width : child.height
+            let preferred = child.basis == .auto ? dimension : child.basis
+            let deferSize =
+                style.grid == nil && (child.grow > 0 || child.shrink > 0)
+                && preferred.length(base) != nil
+            items.append(
+                Item(
+                    plan: ChildPlan(index: index, key: proposal), style: child,
+                    needsSize: !deferSize, deferred: deferSize))
+        }
+        if let grid = style.grid { prepareGrid(grid) }
     }
 
-    var content: LayoutProposal {
-        var inner = key
-        inner.width = key.width.inset(style.padding.horizontal)
-        inner.height = key.height.inset(style.padding.vertical)
-        return inner
+    func next() -> ChildPlan? {
+        while true {
+            while cursor < items.count {
+                if items[cursor].needsSize { return items[cursor].plan }
+                cursor += 1
+            }
+            if phase == 2 { return nil }
+            if style.grid == nil {
+                if phase == 0 { formLines() } else { sizeLines() }
+            } else {
+                if phase == 0 { sizeColumns() } else { sizeRows() }
+            }
+            phase += 1
+            cursor = 0
+        }
     }
 
-    var children: LayoutProposal {
-        var offer = content
-        offer.width = offer.width.child(main: style.flow == .row)
-        offer.height = offer.height.child(main: style.flow == .column)
-        return offer
+    func accept(_ metrics: LayoutMetrics) {
+        items[cursor].metrics = metrics
+        items[cursor].needsSize = false
+        cursor += 1
     }
 
-    func resolve(_ inner: LayoutMetrics) -> LayoutMetrics {
-        let padding = style.padding
-        let width = key.width.constrain(sum(inner.size.width, padding.horizontal))
-        let height = key.height.constrain(sum(inner.size.height, padding.vertical))
-        return LayoutMetrics(
-            size: LayoutSize(width: width, height: height),
-            firstBaseline: inner.firstBaseline.map { sum(padding.top, $0) },
-            lastBaseline: inner.lastBaseline.map { sum(padding.top, $0) })
-    }
-}
-
-private struct Measurement<Node> {
-    let node: Node
-    let box: Box
-    let count: Int
-    var index = 0
-    var width = 0.0
-    var height = 0.0
-    var first: Double?
-    var last: Double?
-
-    mutating func append(_ child: LayoutMetrics) {
-        let row = box.style.flow == .row
-        let gap = index == 0 ? 0 : extent(box.style.gap)
-        let y = row ? 0 : sum(height, gap)
-        if first == nil, let value = child.firstBaseline { first = sum(y, value) }
-        if let value = child.lastBaseline { last = sum(y, value) }
-        width = row ? sum(sum(width, gap), child.size.width) : max(width, child.size.width)
-        height = row ? max(height, child.size.height) : sum(y, child.size.height)
-        index += 1
-    }
-
-    var metrics: LayoutMetrics {
-        LayoutMetrics(
-            size: LayoutSize(width: width, height: height), firstBaseline: first, lastBaseline: last
-        )
-    }
-}
-
-private struct Placement<Node> {
-    let node: Node
-    let box: Box
-    let metrics: LayoutMetrics
-    let count: Int
-    var x = 0.0
-    var y = 0.0
-    var index = 0
-    var cursor = 0.0
-    var overflow = LayoutInsets()
-
-    mutating func position(_ child: LayoutSize) -> (Double, Double) {
-        let row = box.style.flow == .row
-        let padding = box.style.padding
-        if index != 0 { cursor = sum(cursor, extent(box.style.gap)) }
-        let inline = row ? cursor : 0
-        let x =
-            box.key.direction == .leftToRight
-            ? sum(padding.left, inline)
-            : metrics.size.width - sum(sum(padding.right, inline), child.width)
-        let y = sum(padding.top, row ? 0 : cursor)
-        cursor = sum(cursor, row ? child.width : child.height)
-        index += 1
-        return (x, y)
-    }
-
-    mutating func include(_ child: LayoutResult) {
-        let frame = child.frame
-        let extra = child.overflow
-        overflow = LayoutInsets(
-            top: max(overflow.top, extra.top - frame.y),
-            right: max(
-                overflow.right,
-                sum(sum(frame.x, frame.size.width), extra.right) - metrics.size.width),
-            bottom: max(
-                overflow.bottom,
-                sum(sum(frame.y, frame.size.height), extra.bottom) - metrics.size.height),
-            left: max(overflow.left, sum(extra.left, -frame.x)))
-    }
-
-    var result: LayoutResult {
-        LayoutResult(
-            frame: LayoutFrame(x: x, y: y, size: metrics.size), contentInsets: box.style.padding,
-            overflow: overflow, firstBaseline: metrics.firstBaseline,
-            lastBaseline: metrics.lastBaseline)
+    func finish() -> Sizing {
+        let size = style.grid == nil ? placeLines() : placeGrid()
+        var first: Double?
+        var last: Double?
+        let edges = style.insets
+        var plans: [ChildPlan] = []
+        plans.reserveCapacity(items.count)
+        for item in items {
+            var plan = item.plan
+            if first == nil, let baseline = item.metrics.firstBaseline {
+                first = coordinate(plan.y + baseline)
+            }
+            if let baseline = item.metrics.lastBaseline { last = coordinate(plan.y + baseline) }
+            plan.x = coordinate(plan.x + edges.left)
+            plan.y = coordinate(plan.y + edges.top)
+            if item.style.position == .relative {
+                let offsets = item.style.offsets
+                let left = offsets.left.offset(size.width)
+                let right = offsets.right.offset(size.width)
+                let dx =
+                    inner.direction == .rightToLeft
+                    ? -(right ?? -(left ?? 0)) : left ?? -(right ?? 0)
+                let dy =
+                    offsets.top.offset(size.height) ?? -(offsets.bottom.offset(size.height) ?? 0)
+                plan.x = coordinate(plan.x + dx)
+                plan.y = coordinate(plan.y + dy)
+            }
+            plans.append(plan)
+        }
+        let metrics = LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last)
+        return Sizing(key: key, metrics: style.outer(metrics, key: key), children: plans)
     }
 }
 
@@ -157,6 +121,8 @@ public enum LayoutSolver {
     public static func invalidate<Host: LayoutHost>(
         _ node: Host.Node, _ change: LayoutChange, in host: inout Host
     ) {
+        // Every kind of edit can affect both intrinsic contributions and
+        // final placement. Coalesce overlapping paths until measured again.
         var current: Host.Node? = node
         while let next = current, !host[layout: next].dirty {
             host[layout: next].evict()
@@ -169,96 +135,51 @@ public enum LayoutSolver {
     public static func measure<Host: LayoutHost>(
         _ root: Host.Node, proposal: LayoutProposal = .init(), in host: inout Host
     ) -> LayoutMetrics {
-        let box = Box(host.style(of: root), proposal)
-        return size(root, box: box, in: &host)
+        let style = host.style(of: root)
+        if style.visibility == .excluded { return LayoutMetrics() }
+        return size(root, key: style.resolve(proposal), in: &host).metrics
     }
 
-    private static func size<Host: LayoutHost>(
-        _ root: Host.Node, box: Box, in host: inout Host
-    ) -> LayoutMetrics {
-        if let hit = host[layout: root].sizing, hit.key == box.key { return hit.metrics }
-        var stack = [Measurement(node: root, box: box, count: host.childCount(of: root))]
+    static func size<Host: LayoutHost>(
+        _ root: Host.Node, key: LayoutProposal, in host: inout Host
+    ) -> Sizing {
+        var stack: [(node: Host.Node, work: Container)] = []
+        var node = root
+        var proposal = key
         while true {
-            let top = stack.count - 1
-            let entry = stack[top]
-            if entry.index < entry.count {
-                let child = host.child(at: entry.index, of: entry.node)
-                let childBox = Box(host.style(of: child), entry.box.children)
-                if let hit = host[layout: child].sizing, hit.key == childBox.key {
-                    stack[top].append(hit.metrics)
+            var result: Sizing
+            if let hit = host[layout: node].lookup(proposal) {
+                result = hit
+            } else {
+                let style = host.style(of: node)
+                let count = host.childCount(of: node)
+                if count == 0 && style.grid == nil {
+                    let measured = host.measure(node, proposal: proposal.inset(style.insets))
+                    result = Sizing(key: proposal, metrics: style.outer(measured, key: proposal))
                 } else {
-                    stack.append(
-                        Measurement(node: child, box: childBox, count: host.childCount(of: child)))
-                }
-                continue
-            }
-            let inner =
-                entry.count == 0
-                ? host.measure(entry.node, proposal: entry.box.content) : entry.metrics
-            let metrics = entry.box.resolve(inner)
-            host[layout: entry.node].sizing = Sizing(key: entry.box.key, metrics: metrics)
-            host[layout: entry.node].dirty = false
-            stack.removeLast()
-            if stack.isEmpty { return metrics }
-            stack[top - 1].append(metrics)
-        }
-    }
-
-    /// Publishes parent-local results and returns each changed identity once.
-    /// First placement reports the entire tree. A clean pass skips all children.
-    @discardableResult
-    public static func layout<Host: LayoutHost>(
-        _ root: Host.Node, proposal: LayoutProposal = .init(), in host: inout Host
-    ) -> [Host.Node] {
-        let box = Box(host.style(of: root), proposal)
-        if host[layout: root].placement == box.key, let previous = host[layout: root].result {
-            if previous.frame.x == 0 && previous.frame.y == 0 { return [] }
-            // A detached subtree can become a root with unchanged sizing inputs.
-            host[layout: root].result = previous.at(x: 0, y: 0)
-            return [root]
-        }
-        let metrics = size(root, box: box, in: &host)
-        var stack = [
-            Placement(node: root, box: box, metrics: metrics, count: host.childCount(of: root))
-        ]
-        var changed: [Host.Node] = []
-        while !stack.isEmpty {
-            let top = stack.count - 1
-            let entry = stack[top]
-            if entry.index < entry.count {
-                let child = host.child(at: entry.index, of: entry.node)
-                let childBox = Box(host.style(of: child), entry.box.children)
-                if host[layout: child].placement == childBox.key,
-                    let previous = host[layout: child].result
-                {
-                    // A translation moves only the subtree root in parent-local coordinates.
-                    let (x, y) = stack[top].position(previous.frame.size)
-                    let result = previous.at(x: x, y: y)
-                    if result != previous {
-                        host[layout: child].result = result
-                        changed.append(child)
+                    let work = Container(node, count, style, proposal, host)
+                    if let plan = work.next() {
+                        stack.append((node, work))
+                        node = host.child(at: plan.index, of: node)
+                        proposal = plan.key
+                        continue
                     }
-                    stack[top].include(result)
-                } else {
-                    // A different sizing query may have displaced this child's entry.
-                    let measured = size(child, box: childBox, in: &host)
-                    let (x, y) = stack[top].position(measured.size)
-                    stack.append(
-                        Placement(
-                            node: child, box: childBox, metrics: measured,
-                            count: host.childCount(of: child), x: x, y: y))
+                    result = work.finish()
                 }
-                continue
+                host[layout: node].store(result)
             }
-            let result = entry.result
-            if result != host[layout: entry.node].result {
-                host[layout: entry.node].result = result
-                changed.append(entry.node)
+            while true {
+                guard let parent = stack.last else { return result }
+                parent.work.accept(result.metrics)
+                if let plan = parent.work.next() {
+                    node = host.child(at: plan.index, of: parent.node)
+                    proposal = plan.key
+                    break
+                }
+                result = parent.work.finish()
+                host[layout: parent.node].store(result)
+                stack.removeLast()
             }
-            host[layout: entry.node].placement = entry.box.key
-            stack.removeLast()
-            if top > 0 { stack[top - 1].include(result) }
         }
-        return changed
     }
 }

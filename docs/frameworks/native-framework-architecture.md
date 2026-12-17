@@ -78,7 +78,18 @@ that applications, engine users, and third-party developers build against.
     Borrow the host synchronously. Keep sizing queries separate from
     published placement. Report style, measurement and child changes
     before a solve, including both parent paths of a move. A changed
-    result includes the local frame, insets, overflow and baselines.
+    result includes visibility, the local frame, insets, overflow and baselines.
+    [Flex](../../frameworks/layout/Sources/AufbauCore/Flex.swift) resolves
+    each line before cross-axis alignment. [Grid](../../frameworks/layout/Sources/AufbauCore/Grid.swift)
+    resolves columns before measuring rows and bounds each axis to 1,024
+    tracks. A percentage requires a definite base. Treat unresolved sizes
+    as automatic and unresolved tracks as content-sized during intrinsic
+    measurement. Never iterate a child contribution against its own result.
+    [Placement](../../frameworks/layout/Sources/AufbauCore/Placement.swift)
+    positions absolute children outside flow against the nearest positioned
+    ancestor's padding box or the root's. Static ancestors translate that
+    box into local coordinates. Hidden children reserve space and excluded
+    subtrees receive zero frames. Hosts own clipping and scroll offsets.
     [Aufbau](../../frameworks/layout/Sources/Aufbau/LayoutTree.swift)
     owns an editable hierarchy and uses this same public contract.
     Both model frameworks are independent of the UI and native bindings.

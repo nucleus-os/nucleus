@@ -118,9 +118,10 @@ The [upstream compatibility selection](nitro-ui-upstream-compatibility-plan.md)
 and [native layout Phase 1](../ui/native-layout-plan.md) established
 the source pin, generated bindings and layout controls. Native layout
 Phase 2 verified `AufbauCore` and `Aufbau` as independent products of
-one package. Complete layout algorithms and benchmarks in native layout
-Phase 3, then use Phase 4 to move NucleusUI,
-the shell and the SDK consumers to styled views.
+one package. Native layout Phase 3 implemented flex, grid and positioning
+and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
+In native layout Phase 4, address the solver costs and move NucleusUI,
+the shell and SDK consumers to styled views.
 Run [native integration Phase 1](nitro-ui-native-integration-plan.md)
 as part of that migration.
 

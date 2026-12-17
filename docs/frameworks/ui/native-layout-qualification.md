@@ -97,7 +97,9 @@ leaves every sibling in place.
 The pinned NitroLayout providers expose flexbox. Taffy supports both
 grid fixtures in both rounding modes. Swift `GridView` supports `tracks`
 and lacks spans. Swift `FlexView` lacks percentage bases. Omit only those
-unsupported cases for 69 combinations across 15 fixtures per host.
+unsupported cases for 69 combinations in the original UI comparison.
+Each standalone Swift driver covers all 15 fixtures, giving 71 supported
+combinations per comparison on each host.
 
 The [shared text callback](../../../integration-tests/layout/shaping/shape.cpp)
 loads only for `shaped`. Use [Roboto Regular](https://github.com/google/skia/blob/8545bf8ac90e133321053bad6cce3f8c33788984/resources/fonts/Roboto-Regular.ttf)
@@ -145,14 +147,16 @@ frame delivery. For removal it covers releasing the entire tree and frame
 storage. Input decoding, verification and file output stay outside it.
 Record `construct` separately on mount. Split the next interval into
 `mutation` through the last input change and `layout` through the layout
-call. Keep their sum for comparisons so eager invalidation counts. Swift
-sets its root frame during mutation. The other drivers pass viewport
+call. Keep their sum for comparisons so eager invalidation counts. The UI
+driver sets its root frame during mutation. The other drivers pass viewport
 constraints to the solver. A phase with no edits still pays for the clock.
 
 | Driver | Layout | Delivery |
 | --- | --- | --- |
 | [Taffy](../../../integration-tests/layout/taffy/src/main.rs) | `solve` includes edits and `compute_layout_with_measure`, with 1× rounding and in a separate run without rounding | `apply` reads every frame into retained storage |
 | [Starlight and Yoga](../../../integration-tests/layout/providers/main.cpp) | `solve` includes edits and `NLSolve` at 1× | `apply` calls `NLApplyLayout` and writes callback results to retained frames |
+| [AufbauCore](../../../integration-tests/layout/Benchmarks/AufbauCoreBenchmarks/Compact.swift) | `solve` includes edits, invalidation and logical layout over compact arrays | `apply` copies changed results into retained storage |
+| [Aufbau](../../../integration-tests/layout/Benchmarks/AufbauTreeBenchmarks/Owned.swift) | `solve` includes owned tree edits and logical layout | `apply` maps changed handles to fixture identities and copies their results |
 | [FlexView and GridView](../../../integration-tests/layout/Benchmarks/LayoutBenchmarks/LayoutBenchmarks.swift) | `arrange` includes edits, measurement and `layoutIfNeeded()` | Live Swift view assignment is part of `arrange` |
 
 The [runner](../../../collider/internal/layoutbench/benchmark.go) rotates
@@ -242,14 +246,15 @@ inputs, proposals, translation and partial eviction. The
 cover detached, empty and 8,193-node trees, stale handles, cycles, moves
 and reorderings. Compare post-edit geometry and exact changed identities
 against a fresh solve, including insets, baselines and descendant overflow
-when a frame stays fixed. Keep one sizing entry and one placement entry per node.
+when a frame stays fixed. Keep one unbounded contribution, the latest
+bounded sizing entry and an independent placement key per node.
 
-Run separate benchmarks in Phase 3 for a compact fixture host importing only
-`AufbauCore` and an owned tree importing only `Aufbau`. Keep identical
-proposals, measurements and mutations. Report construction, solve,
-changed-result iteration and teardown for each. Check geometry and changed
-sets before comparing timings. Keep both executables independent of UI.
-Differences here include storage policy and access costs.
+Run the [algorithm cases](../../../frameworks/layout/Tests/AufbauTests/AlgorithmsTests.swift)
+for fractional sizes, limits, positioning, visibility, overflow, reversed
+flow and multiline baselines. The [incremental replay](../../../frameworks/layout/Tests/AufbauTests/IncrementalTests.swift)
+rebuilds a separate tree after each of 160 steps for each seed (7, 37 and
+541). Compare the complete result and the exact set of changes, including
+after moves, style resets, eviction and intervening sizing queries.
 
 ### Measurement reuse
 
@@ -274,6 +279,131 @@ The paragraph changed from 16 to 32 logical points high and back.
 | Restore Office | 224 | 1 | 1 | 0 | 0 |
 | Widen | 320 | 0 | 0 | 1 | 1 |
 | Clean | 320 | 0 | 0 | 0 | 0 |
+
+## Standalone Swift comparison
+
+Use the [control conditions](#run-the-controls) on each host. Check the
+two storage paths together before measuring them separately. The
+[Swift driver](../../../integration-tests/layout/Benchmarks/AufbauBenchmarkSupport/Trace.swift)
+rejects duplicate, unchanged and missing deliveries. The
+[storage replay](../../../collider/internal/layoutbench/storage.go) checks
+frames against the common geometry oracle and compares the sorted changed
+identities after every operation. Compare the resulting record across hosts.
+
+Use `host=macos-arm64` on the Mac. On the hybrid Linux host run the timed
+builds with `taskset --cpu-list 6`. Keep one fresh label through the two
+sequential measurements and the report.
+
+```sh
+host=linux-x86_64
+collider build layout.verify.$host --output "layout.verify.$host:record=.nucleus/changes-$host.txt"
+export NUCLEUS_LAYOUT_RUN=$(date -u +%Y%m%dT%H%M%SZ)
+for lane in benchmark.aufbau-core.$host benchmark.aufbau.$host
+do
+  out=.nucleus/$lane-$NUCLEUS_LAYOUT_RUN
+  collider build "$lane" --results "$out-run.json" \
+    --output "${lane}:summary=$out-summary.json" \
+    --output "${lane}:samples=$out-samples.csv" \
+    --output "${lane}:memory=$out-memory.csv"
+done
+collider build layout.report.$host --output "layout.report.$host:comparisons=.nucleus/aufbau-$host.csv"
+```
+
+Check the resolved keys and run records. The compact lane depends on
+`AufbauCore` alone for layout. The owned lane uses both modules. Neither
+links NucleusUI. Each lane runs its own references, so compare each Swift
+driver to its own controls. The [report](../../../collider/internal/layoutreport/report.go)
+reads the summaries and samples after measurement. Reuse their keys when
+changing the analysis.
+
+Report pooled counts, p50, p95, p99 and maximum for both `solve` and
+`native`. Within each lane subtract the reference trial median from the
+corresponding Swift trial median. Report the median difference and the
+2.5th and 97.5th percentiles of 5,000 bootstrap medians (PCG seeds 17 and
+96). Resample the 20 matched trials. Keep repeated edits within a trial
+together, including the groups of 15 launches for `cold`.
+
+Classify a difference only if the whole interval clears the largest of
+5%, both same-build allowances and the [frozen allowance](#swift-solver-targets)
+where available. Apply that fraction to the reference median of medians
+and include the absolute allowance when a ratio is undefined. Otherwise
+report an unresolved comparison. Mark a single sample per trial diagnostic.
+
+### Phase 3 results
+
+Both hosts matched all 15 traces. The changed records had the same SHA-256
+digest, `28776662a326ca910d53ec74cbb8a92b44ecdfc140b9c64566921194ebc59a65`.
+Each lane produced 3,052,340 timing samples including warmup and 30,643
+memory observations. Both desktops ran normal applications with no
+competing build observed. The tables link to all 880 comparisons per host.
+
+| Host and report | Conditions | Run label | Compact / owned key prefixes |
+| --- | --- | --- | --- |
+| [Linux](../../../integration-tests/layout/Reference/aufbau-linux-x86_64.csv) | Core i9-13900KF, CPU 6, Swift 6.4.3, Clang 21, Rust 1.94.0 | `p3-core6-final-1` | `4b7fe2874e5a` / `9be438a9f3cf` |
+| [macOS](../../../integration-tests/layout/Reference/aufbau-macos-arm64.csv) | M2 Ultra, default scheduler, Xcode 27.3, Rust 1.100.1 | `p3-studio-final-1` | `82025736bfc3` / `d6f6875b8c2e` |
+
+Both Swift drivers missed the logical solver targets. Counts below are
+**slower / unresolved / faster** for `solve` and for `native` on removal.
+Omit 25 diagnostic operations for Taffy and 21 for each flex-only provider.
+The two unresolved Linux results against unrounded Taffy were shaped text
+resize and cold removal.
+
+| Host | Swift driver | Taffy unrounded | Taffy 1× | Starlight 1× | Yoga 1× |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Linux | Compact | 40 / 2 / 0 | 30 / 3 / 9 | 30 / 0 / 6 | 32 / 0 / 4 |
+| Linux | Owned | 42 / 0 / 0 | 33 / 0 / 9 | 34 / 0 / 2 | 34 / 0 / 2 |
+| macOS | Compact | 42 / 0 / 0 | 33 / 0 / 9 | 31 / 0 / 5 | 31 / 1 / 4 |
+| macOS | Owned | 42 / 0 / 0 | 33 / 1 / 8 | 31 / 2 / 3 | 34 / 0 / 2 |
+
+Selected pooled `solve` p50 times in microseconds, **Linux / macOS**.
+The unrounded Taffy column uses the compact lane's reference.
+
+| Operation | Compact | Owned | Taffy unrounded |
+| --- | ---: | ---: | ---: |
+| One feed row | 23.49 / 34.62 | 38.05 / 51.33 | 4.71 / 4.71 |
+| 5,461 cold mount | 6,034.38 / 8,330.04 | 11,095.13 / 15,612.96 | 1,243.93 / 1,238.33 |
+| 5,461 warm leaf | 19.40 / 27.29 | 29.87 / 40.92 | 4.32 / 4.58 |
+| 5,461 clean | 0.22 / 0.21 | 0.36 / 0.50 | 0.07 / 0.08 |
+| Last of 4 | 4.12 / 5.92 | 6.83 / 9.75 | 0.71 / 0.62 |
+| First of 256 | 128.62 / 189.54 | 210.32 / 298.83 | 17.72 / 20.75 |
+| Last of 256 | 120.68 / 175.08 | 170.05 / 227.08 | 17.75 / 20.71 |
+| Shared track | 124.51 / 177.00 | 219.50 / 316.08 | 31.19 / 29.83 |
+| Grid resize | 110.37 / 156.42 | 184.31 / 260.67 | 30.02 / 28.71 |
+| Shaped reflow | 51.12 / 74.08 | 81.72 / 112.88 | 50.02 / 51.04 |
+
+On the clean 5,461-node tree, including delivery changed the comparison.
+The compact driver took 0.23 / 0.25 µs and the unrounded Taffy driver
+took 5.42 / 9.25 µs because it read every frame. On a warm leaf edit
+the compact driver still took 19.52 / 27.42 µs through delivery against
+9.80 / 13.71 µs for Taffy. A clean pass cannot predict the cost of a dirty path.
+
+Memory on the final warm leaf edit and following removal, **Linux / macOS**.
+
+| Driver | Allocation requests on edit | Mounted heap (MiB) | After removal (bytes) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Compact | 93 / 117 | 7.70 / 7.71 | 19,312 / 16,752 | 25.93 / 13.17 |
+| Owned | 165 / 189 | 11.26 / 11.22 | 22,000 / 18,928 | 32.13 / 24.91 |
+
+Use the [instrumented host](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+to separate traversal from measurement and delivery.
+
+- Changing either end of a 256-item row required 768 child reads, 515
+  style reads and one leaf measurement. The first edit changed 256 frames
+  and the last changed one. A clean repeat read no children. The compact
+  benchmark recorded 538 / 793 allocation requests for a first edit and
+  275 / 531 for a last edit.
+- Resizing a width-sensitive 32-row grid took 384 child reads. The 64
+  fractional cells measured once each. The root and 95 cells changed.
+  In the timed `tracks` case those cells are empty. The compact driver
+  made zero intrinsic calls on resize and still allocated 545 / 736 times.
+- Both drivers measured one label on a text change and none on shaped
+  reflow. Investigate line formation and placement separately from shaping.
+
+Inspect host access, state copies and scratch allocations first. Optimized
+Linux placement and line formation both contain memory copies. Attribute
+their cost with a profile before changing the public boundary. Revisit
+[vectorization](native-layout-plan.md#cpu-and-gpu-experiments) when a
+contiguous arithmetic loop accounts for a measured share of the update.
 
 ## Retained integration
 

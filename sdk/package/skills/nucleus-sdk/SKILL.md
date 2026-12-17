@@ -16,11 +16,17 @@ handles in callbacks and stored properties.
   windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
   `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning
   context's `TextSystem` when laying out text.
-- Select `Aufbau` for a standalone row or column tree. With just
+- Select `Aufbau` for a standalone flex or grid tree. With just
   `import Aufbau`, create nodes with `LayoutTree.create(style:measure:)`,
   insert children in order and call `try tree.layout(root)`. Read each
   changed node with `try tree.result(of:)`. Frames are parent-local.
   Call `try tree.invalidateMeasurement(of:)` when callback inputs change.
+  Set `LayoutStyle.flow`, `wrap`, `grow`, `shrink` and `basis` for flex.
+  Set `style.grid = LayoutGrid(columns: [.maxContent, .fraction(1)])`
+  for grid. Place children with zero-based `gridColumn` and `gridRow`.
+  Percentages use fractions. The nearest positioned ancestor or root
+  supplies an absolute box's reference edges. Hidden nodes reserve space,
+  excluded subtrees have zero frames, and the host clips or scrolls.
 - Select `AufbauCore` alone to borrow an existing hierarchy. Conform to
   `LayoutHost`, store a `LayoutState` per node and call `LayoutSolver.invalidate`
   on edits, including both parents of a move. Measure synchronously under

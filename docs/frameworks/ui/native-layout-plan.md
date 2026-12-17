@@ -1,7 +1,7 @@
 # Aufbau native Swift layout plan
 
-Status: active. Phases 1 and 2 are complete at NitroUI 0.6.1. Phase 3 is next.
-Complete Phases 3 and 4 against the
+Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
+Complete Phase 4 against the
 [frozen controls](native-layout-qualification.md#swift-solver-targets) in
 [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
@@ -284,17 +284,23 @@ Charge upload, submission, synchronization and any CPU readback required
 by layout, hit testing and accessibility. Evaluate the full update against
 the CPU path before proposing an integration.
 
-**Gate.** Run the Phase 1 cases for each supported feature, including
-mixed flex and grid, nested percentages, overflow, hidden children,
-fractional tracks and multiline baselines. Compare seeded sequences of
-insertions, removals, moves and style resets against fresh solves. Preserve
-the smallest failing case. Require finite geometry and deterministic order.
-Run the [native benchmarks](#comparative-layout-benchmarks) through both
-public products against Taffy, Starlight and Yoga on both hosts before
-migrating NucleusUI. Require identical Swift geometry and changed sets.
-Report each comparison, isolate repeatable gaps and add regression fixtures.
+**Gate passed.** Both storage paths matched all 15 geometry traces and
+reported identical changes on Linux and macOS. Mixed flex and grid,
+percentage dependencies, fractional tracks, positioning, visibility,
+overflow and multiline baselines passed the focused checks. Across 480
+seeded edits the incremental results and changed sets matched fresh solves.
+The [standalone comparison](native-layout-qualification.md#standalone-swift-comparison)
+covers Taffy, Starlight and Yoga on both hosts. Both Swift paths missed
+the unrounded Taffy targets. Regression cases isolate repeated sibling
+reads and width-sensitive grid measurements from changed-frame delivery.
 
 ## Phase 4 — Move NucleusUI and its consumers together
+
+Start with the [measured gaps](native-layout-qualification.md#standalone-swift-comparison).
+Reduce repeated child and style reads, state copies and temporary allocations
+on dirty paths. Rerun both standalone comparisons and preserve the original
+targets. Check the cost through frame assignment before replacing the
+existing views.
 
 Apply [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md).
 Declare NucleusUI's direct import of `AufbauCore` on every target it serves.

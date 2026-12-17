@@ -3,6 +3,8 @@ import Testing
 
 private final class Visits {
     var walks: [Int] = []
+    var childReads = 0
+    var styleReads = 0
     var proposals: [Int: [LayoutProposal]] = [:]
 }
 
@@ -25,8 +27,14 @@ private struct Host: LayoutHost {
         visits.walks.append(node)
         return children[node].count
     }
-    func child(at index: Int, of node: Int) -> Int { children[node][index] }
-    func style(of node: Int) -> LayoutStyle { styles[node] }
+    func child(at index: Int, of node: Int) -> Int {
+        visits.childReads += 1
+        return children[node][index]
+    }
+    func style(of node: Int) -> LayoutStyle {
+        visits.styleReads += 1
+        return styles[node]
+    }
     mutating func measure(_ node: Int, proposal: LayoutProposal) -> LayoutMetrics {
         visits.proposals[node, default: []].append(proposal)
         let width = proposal.width.constrain(sizes[node].width)
@@ -144,6 +152,65 @@ private struct Host: LayoutHost {
     proposal.direction = .rightToLeft
     check()
     check()
+}
+
+@Test(arguments: [4, 32, 256])
+func fanoutSeparatesTraversalFromChangedDelivery(count: Int) {
+    var host = Host([Array(1...count)] + Array(repeating: [], count: count))
+    host.styles[0] = LayoutStyle(flow: .row, width: .points(8192), height: .points(16))
+    for index in 1...count {
+        host.styles[index] = LayoutStyle(width: .points(16), height: .points(16))
+    }
+    LayoutSolver.layout(0, in: &host)
+    for index in [1, count] {
+        host.visits.childReads = 0
+        host.visits.styleReads = 0
+        host.visits.proposals = [:]
+        host.styles[index].width = .points(24)
+        LayoutSolver.invalidate(index, .style, in: &host)
+        let changed = LayoutSolver.layout(0, in: &host)
+        #expect(changed.sorted() == Array(index...count))
+        #expect(Array(host.visits.proposals.keys) == [index])
+        #expect(host.visits.childReads <= 3 * count)
+        #expect(host.visits.styleReads <= 2 * count + 4)
+        print(
+            "fanout", count, "edit", index, "child reads", host.visits.childReads,
+            "style reads", host.visits.styleReads, "changed", changed.count)
+        host.visits.childReads = 0
+        #expect(LayoutSolver.layout(0, in: &host).isEmpty)
+        #expect(host.visits.childReads == 0)
+    }
+}
+
+@Test func sharedTracksReuseContributionsButRemeasureReflowingCells() {
+    let count = 32
+    var host = Host([Array(1...(count * 3))] + Array(repeating: [], count: count * 3))
+    host.styles[0].grid = LayoutGrid(columns: [.maxContent, .fraction(1), .fraction(1)])
+    host.styles[0].columnGap = 8
+    host.styles[0].height = .points(512)
+    for index in 1...(count * 3) {
+        host.sizes[index] = LayoutSize(width: index % 3 == 1 ? 88 : 180, height: 16)
+    }
+    let initial = LayoutProposal(width: LayoutAxis(definite: 400))
+    LayoutSolver.layout(0, proposal: initial, in: &host)
+    host.visits.proposals = [:]
+    host.visits.childReads = 0
+    let wide = LayoutProposal(width: LayoutAxis(definite: 480))
+    let changed = LayoutSolver.layout(0, proposal: wide, in: &host)
+    // The first cell stays at the origin. Later rows move upward as
+    // the two fractional cells in each row now fit on a single line.
+    #expect(changed.sorted() == [0] + Array(2...(count * 3)))
+    #expect(host.states[2].result?.frame.size.height == 16)
+    #expect(host.visits.proposals.count == 2 * count)
+    #expect(host.visits.proposals.values.allSatisfy { $0.count == 1 })
+    #expect(host.visits.childReads <= 4 * count * 3)
+    print(
+        "shared tracks child reads", host.visits.childReads, "measurements",
+        host.visits.proposals.count, "changed", changed.count)
+    host.visits.proposals = [:]
+    host.visits.childReads = 0
+    #expect(LayoutSolver.layout(0, proposal: wide, in: &host).isEmpty)
+    #expect(host.visits.childReads == 0 && host.visits.proposals.isEmpty)
 }
 
 @Test func invalidAndExtremeInputsProduceFiniteGeometry() {

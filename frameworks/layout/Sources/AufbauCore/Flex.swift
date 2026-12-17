@@ -1,0 +1,235 @@
+struct FlexLine {
+    let range: Range<Int>
+    var cross = 0.0
+    var baselines = Baselines()
+}
+
+extension Container {
+    private var horizontal: Bool { style.flow == .row }
+    private var mainGap: Double { horizontal ? style.horizontalGap : style.verticalGap }
+    private var crossGap: Double { horizontal ? style.verticalGap : style.horizontalGap }
+
+    func flexOffer(for child: LayoutStyle) -> LayoutProposal {
+        var offer = inner
+        offer.width = inner.width.child(
+            main: horizontal, margin: child.margin.horizontal,
+            fixed: child.width.intrinsic != nil || child.width.length(inner.width.definite) != nil)
+        offer.height = inner.height.child(
+            main: !horizontal, margin: child.margin.vertical,
+            fixed: child.height.intrinsic != nil
+                || child.height.length(inner.height.definite) != nil)
+        let main = horizontal ? inner.width : inner.height
+        let basis = child.basis.length(main.definite)
+        if basis != nil || child.basis.intrinsic != nil {
+            let axis = LayoutAxis(
+                available: child.basis.intrinsic ?? .unbounded,
+                definite: basis, percentageBase: main.definite)
+            if horizontal { offer.width = axis } else { offer.height = axis }
+        }
+        return offer
+    }
+
+    private func margin(_ item: Item) -> Double {
+        horizontal ? item.style.margin.horizontal : item.style.margin.vertical
+    }
+
+    private func clamp(_ value: Double, _ child: LayoutStyle) -> Double {
+        let base = horizontal ? inner.width.definite : inner.height.definite
+        let minimum = (horizontal ? child.minWidth : child.minHeight).length(base) ?? 0
+        let maximum =
+            (horizontal ? child.maxWidth : child.maxHeight).length(base) ?? .greatestFiniteMagnitude
+        return max(minimum, min(maximum, value))
+    }
+
+    func formLines() {
+        let main = horizontal ? inner.width : inner.height
+        let limit = main.available == .minContent ? 0 : main.limit ?? Double.greatestFiniteMagnitude
+        var start = 0
+        var longest = 0.0
+        var used = 0.0
+        for i in items.indices {
+            let child = items[i].style
+            let basisIsAuto =
+                child.basis == .auto
+                || (child.basis.intrinsic == nil && child.basis.length(main.definite) == nil)
+            let preferred = basisIsAuto ? (horizontal ? child.width : child.height) : child.basis
+            let basis =
+                preferred.length(main.definite) ?? (horizontal ? items[i].width : items[i].height)
+            let size = clamp(basis, child)
+            items[i].basis = basis
+            items[i].target = size
+            let outer = sum(size, margin(items[i]))
+            if style.wrap != .noWrap && i > start && sum(sum(used, mainGap), outer) > limit {
+                lines.append(FlexLine(range: start..<i))
+                longest = max(longest, used)
+                start = i
+                used = 0
+            }
+            used = sum(sum(used, i == start ? 0 : mainGap), outer)
+        }
+        if start < items.count { lines.append(FlexLine(range: start..<items.count)) }
+        mainSize = main.constrain(max(used, longest))
+        for line in lines { distribute(line.range) }
+    }
+
+    // Freeze only violations in the direction of the net correction. An
+    // opposite limit can cease to bind once the remaining space changes.
+    private func distribute(_ range: Range<Int>) {
+        var target = mainSize - coordinate(Double(range.count - 1) * mainGap)
+        for i in range { target = coordinate(target - margin(items[i])) }
+        let growing = range.reduce(0.0) { sum($0, items[$1].target) } < target
+        var initial = target
+        var active = 0
+        for i in range {
+            let item = items[i]
+            let weight = growing ? extent(item.style.grow) : extent(item.style.shrink)
+            let frozen =
+                weight == 0 || (growing ? item.basis > item.target : item.basis < item.target)
+            items[i].frozen = frozen
+            initial = coordinate(initial - (frozen ? item.target : item.basis))
+            if !frozen { active += 1 }
+        }
+        while active > 0 {
+            var remaining = target
+            var total = 0.0
+            var factors = 0.0
+            for i in range {
+                let item = items[i]
+                remaining = coordinate(remaining - (item.frozen ? item.target : item.basis))
+                if !item.frozen {
+                    let factor = extent(growing ? item.style.grow : item.style.shrink)
+                    factors = sum(factors, factor)
+                    total = sum(total, growing ? factor : coordinate(factor * item.basis))
+                }
+            }
+            if factors < 1 && abs(initial * factors) < abs(remaining) {
+                remaining = initial * factors
+            }
+            var correction = 0.0
+            for i in range where !items[i].frozen {
+                let item = items[i]
+                let weight =
+                    growing
+                    ? extent(item.style.grow) : coordinate(extent(item.style.shrink) * item.basis)
+                let share = total > 0 ? remaining * (weight / total) : 0
+                let raw = coordinate(item.basis + share)
+                let resolved = clamp(raw, item.style)
+                items[i].target = resolved
+                items[i].violation = resolved - raw
+                correction = coordinate(correction + (resolved - raw))
+            }
+            for i in range where !items[i].frozen {
+                if correction == 0
+                    || (correction > 0 ? items[i].violation > 0 : items[i].violation < 0)
+                {
+                    items[i].frozen = true
+                    active -= 1
+                }
+            }
+        }
+        for i in range {
+            let item = items[i]
+            if !item.deferred && item.target == (horizontal ? item.width : item.height) { continue }
+            var offer = flexOffer(for: item.style)
+            if horizontal {
+                offer.width = LayoutAxis(
+                    definite: item.target, percentageBase: inner.width.definite)
+            } else {
+                offer.height = LayoutAxis(
+                    definite: item.target, percentageBase: inner.height.definite)
+            }
+            items[i].request(item.style.resolve(offer))
+            items[i].needsSize = true
+        }
+    }
+
+    func sizeLines() {
+        var total = 0.0
+        for l in lines.indices {
+            var line = lines[l]
+            for i in line.range {
+                let item = items[i]
+                line.cross = max(line.cross, horizontal ? item.outerHeight : item.outerWidth)
+                if horizontal {
+                    line.baselines.include(
+                        item, alignment: item.style.alignSelf ?? style.alignItems)
+                }
+            }
+            line.cross = max(line.cross, line.baselines.height)
+            total = sum(sum(total, l == 0 ? 0 : crossGap), line.cross)
+            lines[l] = line
+        }
+        crossSize = (horizontal ? inner.height : inner.width).constrain(total)
+        let extra = max(0, crossSize - total) / Double(max(1, lines.count))
+        for l in lines.indices {
+            if style.wrap == .noWrap {
+                lines[l].cross = crossSize
+            } else if style.alignContent == .stretch {
+                lines[l].cross = sum(lines[l].cross, extra)
+            }
+            let line = lines[l]
+            for i in line.range {
+                let item = items[i]
+                guard (item.style.alignSelf ?? style.alignItems) == .stretch,
+                    (horizontal ? item.style.height : item.style.width) == .auto
+                else { continue }
+                var offer = item.plan.key
+                if horizontal {
+                    offer.height = LayoutAxis(
+                        definite: line.cross - item.style.margin.vertical,
+                        percentageBase: inner.height.definite)
+                } else {
+                    offer.width = LayoutAxis(
+                        definite: line.cross - item.style.margin.horizontal,
+                        percentageBase: inner.width.definite)
+                }
+                items[i].request(item.style.resolve(offer))
+            }
+        }
+    }
+
+    func placeLines() -> LayoutSize {
+        let total =
+            lines.reduce(0.0) { sum($0, $1.cross) } + Double(max(0, lines.count - 1)) * crossGap
+        let (start, spacing) = style.alignContent.distribute(
+            crossSize - coordinate(total), lines.count)
+        let rtl = inner.direction == .rightToLeft
+        let reverseMain = style.reverse != (horizontal && rtl)
+        let reverseCross = (style.wrap == .wrapReverse) != (!horizontal && rtl)
+        var cross = start
+        for line in lines {
+            var used = coordinate(Double(line.range.count - 1) * mainGap)
+            for i in line.range {
+                used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
+            }
+            var (cursor, space) = style.justifyContent.distribute(mainSize - used, line.range.count)
+            let origin = reverseCross ? crossSize - cross - line.cross : cross
+            for i in line.range {
+                let item = items[i]
+                let alignment = item.style.alignSelf ?? style.alignItems
+                let outer = horizontal ? item.outerWidth : item.outerHeight
+                let main = reverseMain ? mainSize - cursor - outer : cursor
+                let margin = item.style.margin
+                let free = line.cross - (horizontal ? item.outerHeight : item.outerWidth)
+                let offset = reverseCross ? free - alignment.offset(free) : alignment.offset(free)
+                if horizontal {
+                    items[i].plan.x = coordinate(main + margin.left)
+                    let baseline = alignment == .firstBaseline || alignment == .lastBaseline
+                    let y =
+                        baseline
+                        ? line.baselines.offset(item, alignment: alignment, height: line.cross)
+                        : margin.top + offset
+                    items[i].plan.y = coordinate(origin + y)
+                } else {
+                    items[i].plan.x = coordinate(origin + margin.left + offset)
+                    items[i].plan.y = coordinate(main + margin.top)
+                }
+                cursor = coordinate(cursor + outer + mainGap + space)
+            }
+            cross = coordinate(cross + line.cross + crossGap + spacing)
+        }
+        return horizontal
+            ? LayoutSize(width: mainSize, height: crossSize)
+            : LayoutSize(width: crossSize, height: mainSize)
+    }
+}

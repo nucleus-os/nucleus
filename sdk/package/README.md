@@ -40,7 +40,8 @@ Products:
   points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.
 - `NucleusFoundation` provides shared low-level utilities.
-- `AufbauCore` solves row and column layout over a hierarchy you own.
+- `AufbauCore` solves flex, grid and positioned layout over a hierarchy
+  you own. It reports logical frames, baselines, insets and overflow.
 - `Aufbau` provides an ordered tree with stable node handles, measurement
   callbacks and changed results. It re-exports `AufbauCore`.
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.

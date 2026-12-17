@@ -349,10 +349,11 @@ consumer before verifying published packages.
    through 4. Phase 1 established the [layout budgets](frameworks/ui/native-layout-qualification.md#swift-solver-targets).
    Phase 2 separated the solver from storage and verified
    [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
-   Next, implement flex, grid and positioning in Phase 3.
-   [Benchmark `AufbauCore` and `Aufbau`](frameworks/ui/native-layout-plan.md#comparative-layout-benchmarks)
-   against Taffy, Starlight and Yoga before migrating NucleusUI and the
-   shell. Qualify [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)
+   Phase 3 implemented flex, grid and positioning and
+   [compared both products](frameworks/ui/native-layout-qualification.md#standalone-swift-comparison)
+   with Taffy, Starlight and Yoga. In Phase 4, address the measured costs
+   and migrate NucleusUI and the shell. Qualify
+   [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)
    through `AufbauCore` alone. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the

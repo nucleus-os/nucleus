@@ -90,7 +90,8 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	selected := func(tasks []task.Task) []string {
 		var names []string
 		for _, candidate := range tasks {
-			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") {
+			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.aufbau") || strings.HasPrefix(candidate.Name, "layout.report.") {
 				names = append(names, candidate.Name)
 			}
 		}
@@ -116,6 +117,25 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		want = append(want, target)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s selected %v, want %v", target, got, want)
+		}
+		for _, lane := range []string{"benchmark.aufbau-core.", "benchmark.aufbau."} {
+			name := lane + owner
+			tasks := Local(framework.Release, []string{name})
+			closure := selected(tasks)
+			if !slices.Equal(closure, append(slices.Clone(want[:len(want)-1]), name)) {
+				t.Errorf("%s selected %v", name, closure)
+			}
+			for _, candidate := range tasks {
+				if candidate.Name != name {
+					continue
+				}
+				for _, input := range candidate.Needs {
+					if strings.Contains(input, "NucleusUI") || strings.Contains(input, "LayoutBenchmarks") ||
+						lane == "benchmark.aufbau-core." && strings.HasPrefix(input, "framework.Aufbau.") {
+						t.Errorf("%s acquired %s", name, input)
+					}
+				}
+			}
 		}
 	}
 }

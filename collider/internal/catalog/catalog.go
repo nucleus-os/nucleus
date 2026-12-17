@@ -21,6 +21,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
+	"github.com/nucleus-os/nucleus/collider/internal/layoutreport"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -90,6 +91,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
 			local = append(local, layoutbench.Tasks(framework.Build{Graph: graph, Role: owner, Configuration: test})...)
+			local = append(local, layoutreport.Report(owner))
 		}
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
