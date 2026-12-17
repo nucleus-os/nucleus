@@ -92,12 +92,18 @@ that applications, engine users, and third-party developers build against.
     size from the first proposal. Deduct margins and apply item limits.
     Wrapping and content-sized lines determine the cross size from the
     items first. A deferred basis supplies no measured contribution.
-    Count the distributed proposal as its first sizing request.
+    Count the distributed proposal as its first sizing request. During
+    redistribution, keep resolved limits and weights in line-local
+    storage. Accumulate remaining space in source order and freeze only
+    violations in the direction of the net correction.
     [Grid](../../frameworks/layout/Sources/AufbauCore/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
     tracks. Skip a contribution only if no spanned track can grow from
     it. A stretched item in a resolved row can wait for final assignment.
-    Keep baseline participation independent of track growth.
+    Keep baseline participation independent of track growth. Track
+    mixed placement with a temporary row bitmap. Reserve overlapping
+    explicit areas before automatic items. Fully explicit grids and
+    forward-only automatic rows need no bitmap.
     A percentage requires a definite base. Treat unresolved sizes
     as automatic and unresolved tracks as content-sized during intrinsic
     measurement. Never iterate a child contribution against its own result.

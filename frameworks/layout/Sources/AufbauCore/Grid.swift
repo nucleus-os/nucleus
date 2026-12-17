@@ -120,15 +120,55 @@ struct Tracks {
     }
 }
 
-// Occupancy is bounded by the track limit on both axes. A sparse set
-// avoids allocating the full matrix for ordinary small grids.
-private struct Cells {
-    var occupied: Set<Int> = []
+// Only mixed placement needs occupancy. Grow by rows as areas are
+// reserved, keeping a fixed pitch as implicit columns are discovered.
+private struct Cells: ~Copyable {
+    var occupied = UniqueArray<UInt64>()
     var row = 0
     var column = 0
     var columns: Int
     var rows: Int
     let limit = LayoutGrid.limit
+
+    private var pitch: Int { (limit + 63) / 64 }
+
+    // On a collision the entire run of occupied columns can be skipped.
+    // Every intervening start would still overlap the first bit or land
+    // inside that run. A run crossing a word boundary resumes there.
+    private func nextColumn(_ x: Range<Int>, _ y: Range<Int>) -> Int? {
+        let first = x.lowerBound / 64
+        let last = (x.upperBound - 1) / 64
+        for r in y {
+            let start = r * pitch
+            if start >= occupied.count { break }
+            for word in first...last {
+                var bits = occupied[start + word]
+                if word == first { bits &= UInt64.max << (x.lowerBound % 64) }
+                if bits == 0 { continue }
+                let bit = bits.trailingZeroBitCount
+                let column = word * 64 + bit
+                if column < x.upperBound {
+                    return column + (~(bits >> bit)).trailingZeroBitCount
+                }
+            }
+        }
+        return nil
+    }
+
+    private mutating func mark(_ x: Range<Int>, _ y: Range<Int>) {
+        let extra = y.upperBound * pitch - occupied.count
+        if extra > 0 {
+            occupied.append(addingCount: extra) { $0.append(repeating: 0, count: extra) }
+        }
+        let first = x.lowerBound / 64
+        let last = (x.upperBound - 1) / 64
+        for word in first...last {
+            var mask = UInt64.max
+            if word == first { mask &= UInt64.max << (x.lowerBound % 64) }
+            if word == last { mask &= UInt64.max >> (63 - (x.upperBound - 1) % 64) }
+            for r in y { occupied[r * pitch + word] |= mask }
+        }
+    }
 
     mutating func reserve(_ item: inout Item, trackOccupancy: Bool) {
         let x = item.style.gridColumn
@@ -146,30 +186,18 @@ private struct Cells {
                     c = 0
                 }
                 if !trackOccupancy { break }
-                var collision: Int?
-                for j in r..<(r + y.span) {
-                    if let k = (c..<(c + x.span)).first(where: { occupied.contains(j * limit + $0) }
-                    ) {
-                        collision = k
-                        break
-                    }
-                }
-                guard let collision else { break }
+                guard let next = nextColumn(c..<(c + x.span), r..<(r + y.span)) else { break }
                 if x.start != nil {
                     if r == lastRow { break }
                     r += 1
                 } else {
-                    c = collision + 1
+                    c = next
                 }
             }
         }
         item.column = c
         item.row = r
-        if trackOccupancy {
-            for j in r..<(r + y.span) {
-                for k in c..<(c + x.span) { occupied.insert(j * limit + k) }
-            }
-        }
+        if trackOccupancy { mark(c..<(c + x.span), r..<(r + y.span)) }
         columns = max(columns, c + x.span)
         rows = max(rows, r + y.span)
         if y.start == nil {
@@ -209,8 +237,13 @@ extension Container {
             }
         }
         #if LAYOUT_DIAGNOSTICS
-        let occupied = cells.occupied.count
-        LayoutDiagnostics.record { $0.occupiedCells += occupied }
+        var occupied = 0
+        for word in cells.occupied { occupied += word.nonzeroBitCount }
+        let bytes = bufferBytes + cells.occupied.capacity * MemoryLayout<UInt64>.stride
+        LayoutDiagnostics.record {
+            $0.occupiedCells += occupied
+            $0.temporaryBuffer(bytes)
+        }
         #endif
         columns = Tracks(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,

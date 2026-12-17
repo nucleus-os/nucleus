@@ -44,6 +44,10 @@ package final class LayoutDiagnostics {
         peak = max(peak, placement)
     }
 
+    func temporaryBuffer(_ bytes: Int) {
+        peak = max(peak, placement + containers + sizingStack + bytes)
+    }
+
     package var counters: [(String, Int)] {
         #if LAYOUT_PHASES
         return [
@@ -75,6 +79,7 @@ package final class LayoutDiagnostics {
             sizes(LayoutProposal.self), sizes(LayoutStyle.self), sizes(LayoutResult.self),
             sizes(LayoutState.self), sizes(Sizing.self), sizes(Optional<Sizing>.self),
             sizes(ChildPlan.self), sizes(Item.self), sizes(LayoutMetrics.self),
+            sizes(FlexFactor.self),
         ]
     }
 }

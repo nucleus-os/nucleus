@@ -380,15 +380,23 @@ On 167 of 192 wrap resizes the solver rebuilt all 128 plans without
 measuring a leaf or delivering a child frame. The first inbox size query
 built 100 child plans without publishing any geometry.
 
-1. Isolate specialization before changing storage. Both development
-   builds and the Apple shipping library still call generic solver
-   functions. Compare the same host, arithmetic and fixture stream with
-   and without a specialized call path. Check emitted calls, binary size,
-   heap, first edit, clean query, resize and full-tree cost. Measure
-   compact and live hosts separately. Keep public evolution and client
-   boundaries intact. Use this result to decide which work belongs in
-   a small host adapter and which should operate on plain values.
-2. Start with the three-item flex limits and nested percentages in the
+The [specialization experiment](native-layout-qualification.md#host-specialization-experiment)
+confirmed concrete calls for the compact and live hosts in private binary
+builds. Against the matched generic binary, specialization improved 17
+of 42 compact operations on Linux and 30 on macOS. Live gains covered
+5 and 12 respectively. Keep public evolution intact. Keep identities
+and callbacks in a narrow host adapter and run repeated arithmetic over
+plain values. The compiler experiment left the largest grid and flex
+scans virtually unchanged.
+
+The [scratch storage comparison](native-layout-qualification.md#flex-and-grid-scratch-storage)
+isolated those scans before retaining any new state. A compact factor
+buffer and ordered accumulation during freezing roughly halved the
+256-item cascade time. A row bitmap reduced the mixed 128 × 128 resize
+from 626 to 8 µs on Linux and 757 to 10 µs on macOS. Neither change
+affects the number of host calls or retained plans.
+
+1. Start with the three-item flex limits and nested percentages in the
    [fixture set](../../../collider/internal/layoutbench/fixture.go). On
    the first solve, collect child ordinals, unresolved percentages, flex
    factors, bounds and measurement dependencies. On resize, recompute
@@ -396,29 +404,30 @@ built 100 child plans without publishing any geometry.
    for cold and warm layout. Preserve clamping, freeze order, baselines
    and exact proposal matching. Avoid constructing full item records
    for children whose sizing inputs are unchanged.
-3. Invalidate a changed style's rules and rebuild membership on insert,
+2. Invalidate a changed style's rules and rebuild membership on insert,
    detach, reorder or reparent. Keep intrinsic and environment changes
    separate from membership. Never retain host identities in a plan.
    Compare every result and change set with a fresh solve over unseen
    widths, reversals, threshold crossings and mixed edits. A cache of
    the last two viewport sizes cannot establish reuse of the rules.
-4. Compare matched release builds with and without retained rules using
+3. Compare matched release builds with and without retained rules using
    the same host and toolchain. Charge preparation to the first operation
    that needs it. Require a clear gain on both resize cases on both hosts,
    with no reproducible regression in mount, first edit, clean pass, bar
    edits or teardown. Report added bytes per mounted node and the number
    of resizes needed to repay preparation. Reject the design if the
    total cost rises on the mixed trace.
-5. If that passes, extend retained rules to wrapped lines. Check the
+4. If that passes, extend retained rules to wrapped lines. Check the
    [reference engines' sizing strategies](native-layout-qualification.md#what-the-reference-engines-skip)
    against a metrics-only request that preserves baselines and can
    subsequently produce a complete placement. Measure retained bytes,
    plans built and time across the whole inbox sequence. Preserve the
    two bounded proposals used by nested wrapped stretch.
-6. Reduce repeated scans during successive flex freezes. Preserve
+5. Reduce repeated scans during successive flex freezes. Preserve
    violation order, fractional factors and opposing constraints. Check
    the 16, 64 and 256 item cases against ordinary shrink and grow.
-   Reuse track dependencies and occupied spans for grid. Check both
+   Check whether retaining track dependencies and occupied spans still
+   pays for grid after the bitmap improvement. Measure both
    mixed placement and a fully explicit maximum span.
    Stop upward propagation at the first stable ancestor and reuse
    unchanged wrapping lines. Check overflow and baseline propagation

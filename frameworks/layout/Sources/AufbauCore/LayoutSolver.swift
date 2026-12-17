@@ -31,7 +31,7 @@ final class Container {
     private var phase = 0
     private var cursor = 0
     #if LAYOUT_DIAGNOSTICS
-    private var recordedBytes = 0
+    private(set) var recordedBytes = 0
     #endif
 
     init<Host: LayoutHost>(

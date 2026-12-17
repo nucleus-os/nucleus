@@ -223,8 +223,12 @@ collider test wasm-layout-core.linux-x86_64 wasm-layout.linux-x86_64
 ```
 
 The [external package](../../../integration-tests/layout/Consumer/Package.swift)
-uses the same clients as the SDK. Each selection builds in an empty
-scratch directory. Check emitted Swift modules and linker input lists,
+uses the same clients as the SDK. Check the generated Aufbau manifest
+and its consumer against the Swift 6.4 and macOS 27 SDK minimums.
+Omitting the macOS target makes SwiftPM reject `UniqueArray` in the
+grid solver even when native framework builds succeed.
+Each selection builds in an empty scratch directory. Check emitted
+Swift modules and linker input lists,
 compare the two geometry records byte for byte and inspect the runtime
 loader trace in each client run log. The standalone package contains
 only Swift targets. Neither storage path requires a Nucleus framework.
@@ -935,11 +939,12 @@ replace a retained entry. Invalidation discards are separate.
 Remeasurements count calls after the first for a given identity within
 the step. `plansBuilt` counts child records built by container completion.
 `factorScans` adds the line length once per redistribution round.
-`occupiedCells` sums unique entries in each grid occupancy set.
+`occupiedCells` sums the bits set in each grid occupancy map.
 
 `peakStackAndItemBytes` tracks active traversal arrays, items, lines,
-tracks and row baselines by capacity. `alternateBytes` counts retained
-alternate sizing payloads and their plan and wrapping buffers. These
+tracks and row baselines by capacity. Include the temporary flex factor
+buffer and grid occupancy words while each is live. `alternateBytes`
+counts retained alternate sizing payloads and their plan and wrapping buffers. These
 exclude allocator metadata and other temporaries. Use the independent
 [memory replay](#memory-and-intrinsic-measurements) for allocation
 requests and process memory. The type CSV gives Swift size, stride and
@@ -1013,6 +1018,164 @@ Apple shipping used `-allow-non-resilient-access -package-cmo -O`.
 All three called generic core functions for layout, measurement and
 invalidation. Compare matched builds to isolate the cost. Time per input
 node alone cannot establish the time per visit across engines.
+
+#### Host specialization experiment
+
+Keep library evolution enabled for the SDK. A private compiler experiment
+used the same sources, `-wmo -enable-testing -O`, host types, fixture streams
+and [paired trials](#standalone-swift-comparison) as release. Only the
+experimental builds of AufbauCore omitted library evolution and the
+textual interface. Clients imported the binary module in both cases.
+The generic control used `-disable-cmo`. The specialized build used
+`-cross-module-optimization -Xfrontend -enable-cmo-everything`.
+The ordinary release driver ran alongside both and the four controls.
+The compact and live lanes each had their own reference processes.
+
+Check demangled symbols in the compact executable and the NucleusUI
+library. Both generic builds imported the solver entry points. The
+optimized clients emitted host-specific layout and sizing functions.
+Some closures still called into the core. The difference includes
+inlining and other cross-module optimizations. It cannot isolate
+witness calls alone. Keeping evolution enabled during the compiler
+probe left the entry points generic. Forcing `@inline(always)` on
+the public entry points would require making internal helpers ABI-visible.
+The experiment changed no shipped flags or API.
+
+All variants reproduced the 153-line changed-node record on both hosts.
+Linux used CPU 6. Discard the first Linux compact run that overlapped
+another test. The accepted compact and live keys were `9d9edf652cfb`
+and `d3125fa37e88` on Linux and `370d9461b82d` and `2ffe2e9d7ff1`
+on macOS. Use solve for compact, native for removal and native for live.
+Each cell gives the number of operations where the experimental
+specialized build was faster under the paired threshold.
+
+| Host and driver | Generic binary / 42 | Release / 42 | Unrounded Taffy / 42 | Rounded Taffy / 42 | Starlight / 36 | Yoga / 36 | All four / 36 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux compact | 17 | 20 | 4 | 17 | 16 | 15 | 4 |
+| macOS compact | 30 | 32 | 7 | 15 | 15 | 15 | 7 |
+| Linux live | 5 | 10 | 4 | 11 | 4 | 4 | 2 |
+| macOS live | 12 | 19 | 5 | 10 | 4 | 4 | 3 |
+
+The remaining differences against either Swift control were unresolved.
+The extra compact wins on macOS were the first leaf edit, shaped text
+edit and synthetic text resize. On Linux the first edit's median fell
+below unrounded Taffy but its interval failed to clear the noise allowance.
+Live times include view construction and delivery. Only the Swift live
+drivers own a NucleusUI hierarchy.
+
+Times are p50 microseconds in release / generic binary / specialized order.
+
+| Operation | Linux | macOS |
+| --- | ---: | ---: |
+| Compact cold mount | 4,144 / 3,921 / 3,641 | 4,655 / 4,357 / 3,730 |
+| Compact first leaf | 11.42 / 10.24 / 5.97 | 10.92 / 10.42 / 5.17 |
+| Compact warm leaf | 1.72 / 1.64 / 1.14 | 2.63 / 2.46 / 1.33 |
+| Compact 341-node resize | 186.91 / 173.57 / 167.83 | 230.17 / 200.38 / 189.04 |
+| Compact limits restore | 3.23 / 3.00 / 2.64 | 4.13 / 3.71 / 3.00 |
+| Compact percentage resize | 4.26 / 4.03 / 3.46 | 5.54 / 5.13 / 4.08 |
+| Live first leaf | 29.07 / 26.29 / 18.17 | 25.33 / 23.00 / 15.50 |
+| Live 341-node resize | 401.28 / 388.73 / 383.40 | 471.92 / 451.04 / 434.25 |
+| Inbox scheduled clean root | 0.53 / 0.52 / 0.48 | 0.58 / 0.58 / 0.58 |
+| Inbox size query | 114.79 / 104.76 / 100.95 | 144.42 / 126.17 / 120.13 |
+| Inbox repeated query | 0.39 / 0.42 / 0.39 | 0.46 / 0.46 / 0.42 |
+
+The inbox rows come from a separate rotation of all three live Swift
+drivers over the 19 additional workloads (`62a6e1b77bb5` on Linux and
+`6cbece990d8e` on macOS). Each verified against a fresh tree and all
+three delivery records agreed. The mixed 128 × 128 grid took 624 / 754 µs
+with or without specialization of the binary build. The 256-item
+cascade took 1.61 / 1.79 ms in both. Optimize these repeated scans
+independently of the host boundary.
+
+Against the generic binary, specialization added 93,080 / 48,528 bytes
+to the compact driver and 70,592 / 42,768 bytes to NucleusUI on Linux /
+macOS. AufbauCore itself grew 14,544 / 7,568 bytes. Exclude separate
+debug symbols. The compact first edit dropped from 10 / 8 allocations
+to six on both hosts. Cold mount still required 9,625 / 8,238 allocations.
+Mounted heap deltas changed by less than 1 KiB in each driver.
+
+Keep host access narrow. Use plain values for repeated line arithmetic.
+For an application that rebuilds the solver and its clients together,
+compare ordinary optimized binary modules with the aggressive experiment
+and the actual shipping configuration. Key clients on the imported
+binary modules whenever they can embed implementation details. Change
+a private body and verify the rebuild. Check emitted calls, build time,
+code size and live p50 and p99 before widening the policy.
+
+For the distributed SDK, try a small specializable host adapter while
+preserving the public interface and library evolution. Verify external
+imports and binary replacement separately. The existing
+[replacement check](../../collider/collider-build-qualification.md#native-sdk-delivery)
+exercises GPU and Foundation clients. It does not exercise layout.
+
+#### Flex and grid scratch storage
+
+After the compiler experiment, keep the release configuration unchanged.
+Compare the [baseline](#baseline-before-retaining-rules) with the same
+19 live workloads. Linux used CPU 6. All 124 resolved keys per platform
+matched the final plans. All 904 replay steps agreed with the baseline
+on work counts, excluding timings and scratch capacities. The compact
+and live change records and the shaped replay also matched.
+
+| Host and run | Diagnostic key | Release workload key |
+| --- | --- | --- |
+| Linux `scratch02-cpu6` | `8fb33f148451` | `22e3cc697300` |
+| macOS `scratch02-studio` | `a24a6471fb4b` | `ee8fc73b7c2e` |
+
+The table gives baseline and current arrange p50 in microseconds.
+The individual launches differ between the two runs. Treat small
+changes as descriptive. These workloads have no cross-engine ranking.
+
+| Live operation | Linux before | Linux after | macOS before | macOS after |
+| --- | ---: | ---: | ---: | ---: |
+| Deferred shrink | 155.93 | 151.65 | 183.83 | 179.71 |
+| 16 successive caps | 45.88 | 41.34 | 53.75 | 49.25 |
+| 64 successive caps | 221.07 | 164.52 | 254.00 | 195.00 |
+| 256 successive caps | 1,623.45 | 785.54 | 1,834.42 | 920.54 |
+| 256 items, relaxed cap | 617.64 | 602.80 | 723.33 | 707.42 |
+| Mixed 32 × 32 span | 29.74 | 5.24 | 40.29 | 6.58 |
+| Mixed 128 × 128 span | 625.69 | 8.08 | 757.21 | 10.46 |
+| Fully explicit 1,024 × 1,024 span | 23.48 | 23.18 | 32.83 | 32.79 |
+
+Flex redistribution now scans 56-byte factors in a scoped
+`OutputSpan`. The next round's sums accumulate during freezing in
+source order. The 256-item cascade still takes 256 rounds and 65,536
+positions by the existing counter. Its p99 fell to 837 / 946 µs.
+The item stride fell from 736 to 720 bytes. Scratch adds one allocation
+per redistribution in the 64- and 256-item cases. At 16 items the
+56-byte record avoids an allocation seen with a 72-byte prototype.
+
+The mixed 128 × 128 grid still covers 16,385 cells. The bitmap skips
+occupied runs, stores at most 16 words per row and takes no space for
+fully explicit grids. Allocation requests fell from 29 to 16 per resize
+on both platforms and p99 fell to 9.94 / 11.38 µs. Recheck sparse grids
+with a late explicit row if bitmap capacity becomes material.
+
+Repeat the 20-trial comparison under ordinary release flags. Count only
+operations that clear the paired threshold against both Taffy modes,
+Starlight and Yoga. Use solve for both standalone drivers, native for
+removal and native throughout for live views. The six grid operations
+have only Taffy controls and stay outside the common set.
+
+| Host | Compact key | Owned key | Compact wins / 36 | Owned wins / 36 |
+| --- | --- | --- | ---: | ---: |
+| Linux | `06c6435f5922` | `4fe821f98c3c` | 5 | 4 |
+| macOS | `a9a0a17f6c37` | `2822f467878d` | 4 | 2 |
+
+Compact won both warm leaf edits, the last of 256 siblings and shaped
+resize on both hosts, plus shaped text replacement on Linux. The large
+warm edit took 1.70 / 2.63 µs against unrounded Taffy's 4.29 / 4.58 µs.
+Cold mount still took 4.07 / 4.63 ms against the fastest reference,
+unrounded Taffy at 1.19 ms on Linux and Starlight at 1.07 ms on macOS.
+The stress workload gains do not close the general layout cost gate.
+
+The live driver beat all four controls on the large warm edit and
+last-sibling edit on both hosts. It beat the separate tree on 25 of 42
+Linux operations and 27 on macOS. It met the original live p50 and p99
+targets on 10 of 38 Linux and 15 of 38 macOS operations. Use the macOS
+live key `32879bf09ac7`. Discard the Linux live run that overlapped a
+GPU test and use `75e5113c6d95` from `scratch04-cpu6`. All six
+benchmark keys matched the post-run plans.
 
 ### What the reference engines skip
 

@@ -1,3 +1,93 @@
+// Flex redistribution revisits one line until its violations balance.
+// Resolve the bounds once and keep the repeated scans off the style and
+// placement records. The caller owns this scratch for just the line.
+struct FlexFactor: BitwiseCopyable {
+    let basis: Double
+    let minimum: Double
+    let maximum: Double
+    var target: Double
+    var factor: Double
+    let weight: Double
+    var violation = 0.0
+
+    init(
+        basis: Double, target: Double, lower: LayoutDistance, upper: LayoutDistance,
+        base: Double?, growing: Bool, factor: Double
+    ) {
+        self.basis = basis
+        self.target = target
+        minimum = lower.length(base) ?? 0
+        maximum = upper.length(base) ?? .greatestFiniteMagnitude
+        // A zero factor marks a frozen item. A zero shrink weight can
+        // still participate in the sum of fractional factors.
+        self.factor = (growing ? basis > target : basis < target) ? 0 : extent(factor)
+        weight = growing ? self.factor : coordinate(self.factor * basis)
+    }
+
+    // Freeze only violations in the direction of the net correction. An
+    // opposite limit can cease to bind once the remaining space changes.
+    static func resolve(_ line: inout OutputSpan<Self>, target: Double) {
+        var initial = target
+        var total = 0.0
+        var factors = 0.0
+        var active = 0
+        for i in line.indices {
+            let item = line[i]
+            if item.factor == 0 {
+                initial = coordinate(initial - item.target)
+            } else {
+                factors = sum(factors, item.factor)
+                total = sum(total, item.weight)
+                initial = coordinate(initial - item.basis)
+                active += 1
+            }
+        }
+        var remaining = initial
+        while active > 0 {
+            #if LAYOUT_DIAGNOSTICS
+            let count = line.count
+            LayoutDiagnostics.record {
+                $0.freezeRounds += 1
+                $0.factorScans += count
+            }
+            #endif
+            if factors < 1 && abs(initial * factors) < abs(remaining) {
+                remaining = initial * factors
+            }
+            var correction = 0.0
+            for i in line.indices where line[i].factor != 0 {
+                let item = line[i]
+                let share = total > 0 ? remaining * (item.weight / total) : 0
+                let raw = coordinate(item.basis + share)
+                let resolved = max(item.minimum, min(item.maximum, raw))
+                line[i].target = resolved
+                line[i].violation = resolved - raw
+                correction = coordinate(correction + (resolved - raw))
+            }
+            if correction == 0 { return }
+            // Accumulate the next round while freezing this one. Preserve
+            // source order, including subtractions for already frozen items.
+            remaining = target
+            total = 0
+            factors = 0
+            for i in line.indices {
+                let item = line[i]
+                if item.factor == 0 {
+                    remaining = coordinate(remaining - item.target)
+                } else if correction > 0 ? item.violation > 0 : item.violation < 0 {
+                    line[i].factor = 0
+                    remaining = coordinate(remaining - item.target)
+                    active -= 1
+                } else {
+                    remaining = coordinate(remaining - item.basis)
+                    factors = sum(factors, item.factor)
+                    total = sum(total, item.weight)
+                }
+            }
+        }
+    }
+}
+
 struct FlexLine {
     let range: Range<Int>
     var cross = 0.0
@@ -218,8 +308,6 @@ extension Container {
         }
     }
 
-    // Freeze only violations in the direction of the net correction. An
-    // opposite limit can cease to bind once the remaining space changes.
     private func distribute(_ range: Range<Int>) {
         let mode = style.flexSizing
         let gaps = mode == .equalSpacing ? 0 : coordinate(Double(range.count - 1) * mainGap)
@@ -263,60 +351,25 @@ extension Container {
     private func resolveFactors(_ range: Range<Int>, target: Double) {
         let growing = range.reduce(0.0) { sum($0, items[$1].target) } < target
         if growing && style.flexSizing == .equalSpacing { return }
-        var initial = target
-        var active = 0
-        for i in range {
-            let item = items[i]
-            let weight = growing ? extent(item.style.grow) : extent(item.style.shrink)
-            let frozen =
-                weight == 0 || (growing ? item.basis > item.target : item.basis < item.target)
-            items[i].frozen = frozen
-            initial = coordinate(initial - (frozen ? item.target : item.basis))
-            if !frozen { active += 1 }
-        }
-        while active > 0 {
+        let row = horizontal
+        let base = row ? inner.width.definite : inner.height.definite
+        withTemporaryAllocation(of: FlexFactor.self, capacity: range.count) { line in
             #if LAYOUT_DIAGNOSTICS
-            LayoutDiagnostics.record {
-                $0.freezeRounds += 1
-                $0.factorScans += range.count
-            }
+            let bytes = bufferBytes - recordedBytes + range.count * MemoryLayout<FlexFactor>.stride
+            LayoutDiagnostics.record { $0.temporaryBuffer(bytes) }
             #endif
-            var remaining = target
-            var total = 0.0
-            var factors = 0.0
             for i in range {
-                let item = items[i]
-                remaining = coordinate(remaining - (item.frozen ? item.target : item.basis))
-                if !item.frozen {
-                    let factor = extent(growing ? item.style.grow : item.style.shrink)
-                    factors = sum(factors, factor)
-                    total = sum(total, growing ? factor : coordinate(factor * item.basis))
-                }
+                let child = items[i].style
+                line.append(
+                    FlexFactor(
+                        basis: items[i].basis, target: items[i].target,
+                        lower: row ? child.minWidth : child.minHeight,
+                        upper: row ? child.maxWidth : child.maxHeight,
+                        base: base, growing: growing,
+                        factor: growing ? child.grow : child.shrink))
             }
-            if factors < 1 && abs(initial * factors) < abs(remaining) {
-                remaining = initial * factors
-            }
-            var correction = 0.0
-            for i in range where !items[i].frozen {
-                let item = items[i]
-                let weight =
-                    growing
-                    ? extent(item.style.grow) : coordinate(extent(item.style.shrink) * item.basis)
-                let share = total > 0 ? remaining * (weight / total) : 0
-                let raw = coordinate(item.basis + share)
-                let resolved = clamp(raw, item.style)
-                items[i].target = resolved
-                items[i].violation = resolved - raw
-                correction = coordinate(correction + (resolved - raw))
-            }
-            for i in range where !items[i].frozen {
-                if correction == 0
-                    || (correction > 0 ? items[i].violation > 0 : items[i].violation < 0)
-                {
-                    items[i].frozen = true
-                    active -= 1
-                }
-            }
+            FlexFactor.resolve(&line, target: target)
+            for i in line.indices { items[range.lowerBound + i].target = line[i].target }
         }
     }
 

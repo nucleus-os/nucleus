@@ -187,8 +187,6 @@ struct Item {
     var row = 0
     var basis = 0.0
     var target = 0.0
-    var violation = 0.0
-    var frozen = false
 
     var width: Double { metrics.size.width }
     var height: Double { metrics.size.height }

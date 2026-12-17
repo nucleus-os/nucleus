@@ -42,6 +42,30 @@ private func add(
     #expect(try tree.result(of: b)?.frame.size.width == 40)
 }
 
+@Test func opposingFlexBoundsCanReleaseTheSmallerViolation() throws {
+    let tree = LayoutTree()
+    let root = tree.create(style: LayoutStyle(flow: .row))
+    var child = fixed(20, 10)
+    child.grow = 1
+    var lower = child
+    lower.minWidth = .points(45)
+    var upper = child
+    upper.maxWidth = .points(32)
+    let a = try add(tree, root, lower)
+    let b = try add(tree, root, upper)
+    let c = try add(tree, root, child)
+    // Both limits bind at one third of 100. After the minimum freezes,
+    // neither remaining child reaches the maximum.
+    try tree.layout(root, proposal: LayoutProposal(width: LayoutAxis(definite: 100)))
+    #expect(try tree.result(of: a)?.frame.size.width == 45)
+    #expect(try tree.result(of: b)?.frame.size.width == 27.5)
+    #expect(try tree.result(of: c)?.frame.x == 72.5)
+    try tree.layout(root, proposal: LayoutProposal(width: LayoutAxis(definite: 160)))
+    #expect(try tree.result(of: a)?.frame.size.width == 64)
+    #expect(try tree.result(of: b)?.frame.size.width == 32)
+    #expect(try tree.result(of: c)?.frame.size.width == 64)
+}
+
 @Test func intrinsicFlexBasisOverridesPreferredMainSize() throws {
     let tree = LayoutTree()
     let root = tree.create(style: LayoutStyle(flow: .row))
@@ -217,6 +241,48 @@ private func add(
     try tree.layout(root)
     #expect(try tree.result(of: second)?.frame.y == 0)
     #expect(try tree.result(of: third)?.frame.y == 0)
+}
+
+@Test func gridFindsGapsAcrossOverlappingSpansAndWordBoundaries() throws {
+    let tree = LayoutTree()
+    var style = LayoutStyle()
+    style.grid = LayoutGrid(columns: Array(repeating: .fixed(1), count: 134), autoRow: .fixed(1))
+    let root = tree.create(style: style)
+    var pair = LayoutStyle()
+    pair.gridColumn = LayoutPlacement(span: 2)
+    pair.gridRow = LayoutPlacement(start: 0)
+    let wide = try add(tree, root, pair)
+    let single = try add(tree, root, LayoutStyle())
+    // Explicit areas reserve both rows even when they follow automatic
+    // children in source order. Only column 63 is free before column 131.
+    for range in [0..<63, 64..<129, 127..<131] {
+        var area = LayoutStyle()
+        area.gridColumn = LayoutPlacement(start: range.lowerBound, span: range.count)
+        area.gridRow = LayoutPlacement(start: 0, span: 2)
+        _ = try add(tree, root, area)
+    }
+    var locked = LayoutStyle()
+    locked.gridColumn = LayoutPlacement(start: 128)
+    let below = try add(tree, root, locked)
+    try tree.layout(root)
+    #expect(try tree.result(of: wide)?.frame.x == 131)
+    #expect(try tree.result(of: single)?.frame.x == 63)
+    #expect(try tree.result(of: below)?.frame.y == 2)
+}
+
+@Test func mixedGridSkipsFullRowsAtTheTrackLimit() throws {
+    let tree = LayoutTree()
+    var style = LayoutStyle()
+    style.grid = LayoutGrid(autoColumn: .fixed(1), autoRow: .fixed(1))
+    let root = tree.create(style: style)
+    var area = LayoutStyle()
+    area.gridColumn = LayoutPlacement(start: 0, span: LayoutGrid.limit)
+    area.gridRow = LayoutPlacement(start: 0, span: LayoutGrid.limit - 1)
+    _ = try add(tree, root, area)
+    let last = try add(tree, root, LayoutStyle())
+    try tree.layout(root)
+    #expect(try tree.result(of: last)?.frame.x == 0)
+    #expect(try tree.result(of: last)?.frame.y == Double(LayoutGrid.limit - 1))
 }
 
 @Test func percentageHeightLimitsUseResolvedGridAreaWithoutStretch() throws {
