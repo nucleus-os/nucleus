@@ -373,14 +373,21 @@ description of its children across sizes. The existing placement plan
 records the outcome for one proposal. Keep the rules independent of that
 outcome. Use one solver and host-owned storage throughout.
 
-1. Use the [reference implementations](native-layout-qualification.md#what-the-reference-engines-skip)
-   to isolate the cost of a clean root check and a size-only request
-   before changing retained storage. Count host calls, style
-   reads, measurements, temporary allocations and changed frames. Time
-   the solver separately from frame assignment and manual layout hooks.
-   Add default view columns, shrink with a deferred basis, wrapped
-   stretch and stretched grid rows alongside the explicit-style controls.
-   Include a sibling edit and record bytes held by alternate proposals.
+The [live workload baseline](native-layout-qualification.md#live-view-workloads)
+now separates a clean flush, a scheduled clean root, a new size query and
+a repeated query. All 904 steps agreed on work counts across hosts.
+On 167 of 192 wrap resizes the solver rebuilt all 128 plans without
+measuring a leaf or delivering a child frame. The first inbox size query
+built 100 child plans without publishing any geometry.
+
+1. Isolate specialization before changing storage. Both development
+   builds and the Apple shipping library still call generic solver
+   functions. Compare the same host, arithmetic and fixture stream with
+   and without a specialized call path. Check emitted calls, binary size,
+   heap, first edit, clean query, resize and full-tree cost. Measure
+   compact and live hosts separately. Keep public evolution and client
+   boundaries intact. Use this result to decide which work belongs in
+   a small host adapter and which should operate on plain values.
 2. Start with the three-item flex limits and nested percentages in the
    [fixture set](../../../collider/internal/layoutbench/fixture.go). On
    the first solve, collect child ordinals, unresolved percentages, flex
@@ -402,14 +409,25 @@ outcome. Use one solver and host-owned storage throughout.
    edits or teardown. Report added bytes per mounted node and the number
    of resizes needed to repay preparation. Reject the design if the
    total cost rises on the mixed trace.
-5. If that passes, reuse track dependencies and occupied spans for grid.
+5. If that passes, extend retained rules to wrapped lines. Check the
+   [reference engines' sizing strategies](native-layout-qualification.md#what-the-reference-engines-skip)
+   against a metrics-only request that preserves baselines and can
+   subsequently produce a complete placement. Measure retained bytes,
+   plans built and time across the whole inbox sequence. Preserve the
+   two bounded proposals used by nested wrapped stretch.
+6. Reduce repeated scans during successive flex freezes. Preserve
+   violation order, fractional factors and opposing constraints. Check
+   the 16, 64 and 256 item cases against ordinary shrink and grow.
+   Reuse track dependencies and occupied spans for grid. Check both
+   mixed placement and a fully explicit maximum span.
    Stop upward propagation at the first stable ancestor and reuse
    unchanged wrapping lines. Check overflow and baseline propagation
    against full placement before skipping any output.
 
 Preserve the original targets.
 Repeat the paired measurements, the 15 geometry and change traces, the
-coupled and independent edit checks and the native, SDK and browser checks.
+19 live workloads, the coupled and independent edit checks and the
+native, SDK and browser checks.
 Keep Phase 5 blocked until the native budget passes.
 
 ## Phase 5 — Bind NitroUI to the same views

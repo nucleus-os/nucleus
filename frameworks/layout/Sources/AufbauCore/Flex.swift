@@ -275,6 +275,12 @@ extension Container {
             if !frozen { active += 1 }
         }
         while active > 0 {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record {
+                $0.freezeRounds += 1
+                $0.factorScans += range.count
+            }
+            #endif
             var remaining = target
             var total = 0.0
             var factors = 0.0

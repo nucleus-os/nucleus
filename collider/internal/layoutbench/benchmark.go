@@ -119,50 +119,58 @@ func lane(build framework.Build, prefix string, references []runner, dependencie
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			chain, err := build.RunEnvironment(ctx, env.Workspace)
+			run, err := executor(ctx, env, dir, name, build, needs, shaping.Name, !verify)
 			if err != nil {
 				return nil, err
-			}
-			// Swift's relative run paths need the linked libraries on cache hits too.
-			trees := map[string]string{}
-			for _, need := range needs {
-				tree, err := env.Tree(ctx, need)
-				if err != nil {
-					return nil, err
-				}
-				trees[need] = tree
-			}
-			var probe string
-			if !verify {
-				probe, err = buildProbe(ctx, env, name, dir, chain, linux)
-				if err != nil {
-					return nil, err
-				}
-			}
-			run := func(id string, f fixture, r runner, mode, input, output string) error {
-				command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
-					Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
-				var libraries []string
-				if f.name == "shaped" {
-					tree := trees[shaping.Name]
-					libraries = append(libraries, filepath.Join(tree, "shape"))
-					command.Env = append(command.Env, "LAYOUT_FONT="+filepath.Join(tree, "Roboto.ttf"), "LAYOUT_LABELS="+strings.Join(labels, "\n"))
-				}
-				if mode == "memory" {
-					libraries = append(libraries, probe)
-					command.Env = append(command.Env, "LAYOUT_MEMORY_PATH="+output+".memory")
-				}
-				if len(libraries) > 0 {
-					loadLibraries(&command, libraries, linux)
-				}
-				return env.Execute(ctx, []task.Action{{Name: name + "." + id + "." + r.name, Class: task.Test, Exclusive: true, Command: command}})
 			}
 			if verify {
 				return verifyStorage(dir, runners, run)
 			}
-			return measure(dir, build.Role, runners, run)
+			return measure(dir, build.Role, runners, workloads(), []string{"verify", "memory", "measure"}, run)
 		},
 	}
+}
+
+func executor(ctx context.Context, env *task.Env, dir, name string, build framework.Build, needs []string, shaping string, memory bool) (execute, error) {
+	linux := build.Role == role.Linux
+	chain, err := build.RunEnvironment(ctx, env.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	// Swift's relative run paths need the linked libraries on cache hits too.
+	trees := map[string]string{}
+	for _, need := range needs {
+		tree, err := env.Tree(ctx, need)
+		if err != nil {
+			return nil, err
+		}
+		trees[need] = tree
+	}
+	var probe string
+	if memory {
+		probe, err = buildProbe(ctx, env, name, dir, chain, linux)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return func(id string, f fixture, r runner, mode, input, output string) error {
+		command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
+			Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
+		var libraries []string
+		if f.name == "shaped" {
+			tree := trees[shaping]
+			libraries = append(libraries, filepath.Join(tree, "shape"))
+			command.Env = append(command.Env, "LAYOUT_FONT="+filepath.Join(tree, "Roboto.ttf"), "LAYOUT_LABELS="+strings.Join(labels, "\n"))
+		}
+		if mode == "memory" {
+			libraries = append(libraries, probe)
+			command.Env = append(command.Env, "LAYOUT_MEMORY_PATH="+output+".memory")
+		}
+		if len(libraries) > 0 {
+			loadLibraries(&command, libraries, linux)
+		}
+		return env.Execute(ctx, []task.Action{{Name: name + "." + id + "." + r.name, Class: task.Test, Exclusive: true, Command: command}})
+	}, nil
 }
 
 const trials = 20
@@ -288,7 +296,9 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 		}
 		add("mutation", mutation)
 		add("layout", layout)
-		if swiftView {
+		if e.label == "size-only" || e.label == "size-repeat" {
+			add("query", mutation+layout)
+		} else if swiftView {
 			add("arrange", mutation+layout)
 		} else {
 			add("solve", mutation+layout)
@@ -313,14 +323,14 @@ func participants(f fixture, all []runner) []runner {
 	return selected
 }
 
-func measure(dir, host string, all []runner, run execute) (map[string]string, error) {
+func measure(dir, host string, all []runner, fixtures []fixture, modes []string, run execute) (map[string]string, error) {
 	var results []result
 	var raw, memory bytes.Buffer
 	fmt.Fprintln(&memory, "host,fixture,engine,step,operation,warmup,allocations,measurements,heapBytes,heapDeltaBytes,peakRSSBytes")
 	fmt.Fprintln(&raw, "host,fixture,launch,order,engine,step,operation,warmup,metric,ns")
 	input, output := filepath.Join(dir, "input"), filepath.Join(dir, "output")
-	for _, mode := range []string{"verify", "memory", "measure"} {
-		for _, f := range workloads() {
+	for _, mode := range modes {
+		for _, f := range fixtures {
 			runners := participants(f, all)
 			launches := launchesPerTrial(f.name)
 			count, skip, repeats := 1, 0, 2

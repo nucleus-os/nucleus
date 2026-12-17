@@ -33,12 +33,23 @@ extension LayoutConstraints {
 @MainActor
 private struct ViewLayoutHost: @MainActor LayoutHost {
     func parent(of node: View) -> View? {
-        node.childSlot.participates ? node.parentView : nil
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.parentReads += 1
+        #endif
+        return node.childSlot.participates ? node.parentView : nil
     }
 
-    func childCount(of node: View) -> Int { node.layoutMemberCount }
+    func childCount(of node: View) -> Int {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.countReads += 1
+        #endif
+        return node.layoutMemberCount
+    }
 
     func child(at index: Int, of node: View) -> View {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.childReads += 1
+        #endif
         if node.layoutMemberCount == node.childViews.count { return node.childViews[index] }
         // Mixed containers index the native slots once per membership edit.
         if node.mixedLayoutIndices == nil {
@@ -50,12 +61,19 @@ private struct ViewLayoutHost: @MainActor LayoutHost {
     }
 
     func style(of node: View) -> LayoutStyle {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.styleReads += 1
+        #endif
         var style = node.storedLayoutStyle
         if node.collapsesLayout { style.visibility = .excluded }
         return style
     }
 
     func measure(_ node: View, proposal: LayoutProposal) -> LayoutMetrics {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.measurements += 1
+        ViewLayoutDiagnostics.current.measured.insert(ObjectIdentifier(node))
+        #endif
         let constraints = LayoutConstraints(proposal)
         let size = constraints.constrain(node.measure(constraints))
         let baseline = (node as? any LayoutBaselineProviding)?.layoutBaselines(for: size)
@@ -68,7 +86,10 @@ private struct ViewLayoutHost: @MainActor LayoutHost {
     func withLayoutState<Result>(
         of node: View, _ body: (inout LayoutState) -> Result
     ) -> Result {
-        body(&node.layoutState)
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.stateAccesses += 1
+        #endif
+        return body(&node.layoutState)
     }
 }
 
@@ -176,7 +197,13 @@ extension View {
         var proposal = constraints.proposal
         proposal.direction = layoutRoot.layoutDirection
         uiContext.deferringLayoutChanges = true
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        #endif
         let metrics = LayoutSolver.measure(self, proposal: proposal, in: &host)
+        #if LAYOUT_PHASES
+        ViewLayoutDiagnostics.current.solver += start.duration(to: .now)
+        #endif
         measuringLayout = false
         if !nested { uiContext.finishLayoutPass() }
         return Size(width: metrics.size.width, height: metrics.size.height)
@@ -187,17 +214,32 @@ extension View {
         var proposal = LayoutConstraints.tight(frame.size).proposal
         proposal.direction = layoutDirection
         uiContext.deferringLayoutChanges = true
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        #endif
         let changed = LayoutSolver.layout(self, proposal: proposal, in: &host)
+        #if LAYOUT_PHASES
+        let solved = ContinuousClock.now
+        #elseif LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.changed += changed.count
+        #endif
         for node in changed where node !== self {
             guard let frame = node.layoutState.result?.frame,
                 node.parentView?.isArrangedSubviewExiting(node) != true
             else { continue }
             uiContext.arrangingView = node
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.arrange(node)
+            #endif
             node.arrange(
                 in: Rect(x: frame.x, y: frame.y, width: frame.size.width, height: frame.size.height)
             )
         }
         uiContext.arrangingView = nil
+        #if LAYOUT_PHASES
+        ViewLayoutDiagnostics.current.delivery += solved.duration(to: .now)
+        ViewLayoutDiagnostics.current.solver += start.duration(to: solved)
+        #endif
         uiContext.finishLayoutPass()
     }
 }

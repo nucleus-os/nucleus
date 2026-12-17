@@ -239,6 +239,19 @@ extension LayoutSolver {
         in host: inout Host,
         changed: inout [Host.Node]
     ) {
+        #if LAYOUT_PHASES
+        let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
+        let started = ContinuousClock.now
+        defer {
+            let elapsed = started.duration(to: .now)
+            LayoutDiagnostics.record {
+                $0.placementTime += elapsed - ($0.sizingTime - priorSizing)
+            }
+        }
+        #elseif LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.placementVisits += 1 }
+        defer { LayoutDiagnostics.record { $0.placementBuffers(0) } }
+        #endif
         let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
         // Keep generic identities separate so mutating the cursor and
         // overflow never copies a dynamically sized stack frame.
@@ -250,6 +263,12 @@ extension LayoutSolver {
                 index: start, flowIndex: start)
         ]
         while !stack.isEmpty {
+            #if LAYOUT_DIAGNOSTICS
+            let bytes =
+                stack.capacity * MemoryLayout<Placement>.stride
+                + nodes.capacity * MemoryLayout<Host.Node>.stride
+            LayoutDiagnostics.record { $0.placementBuffers(bytes) }
+            #endif
             let top = stack.count - 1
             let index = stack[top].index
             if index == stack[top].count {
@@ -266,6 +285,9 @@ extension LayoutSolver {
                 if top > 0 { stack[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.placementVisits += 1 }
+            #endif
             let child = host.child(at: index, of: nodes[top])
             let flowIndex = stack[top].flowIndex
             let parentVisibility = stack[top].key.visibility

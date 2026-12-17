@@ -7,12 +7,14 @@ import Darwin
 #endif
 
 package struct Spec {
-    enum Kind: Int {
+    package enum Kind: Int {
         case item, row, column, measured, flexible, grid, cell, limits, percentage, span, shaped
+        // Only the native view workload driver receives these kinds.
+        case wrapped, resolvedGrid, contentGrid, basis, limited, spanGrid, area, paragraph
     }
     package let parent: Int
     package let size: LayoutSize
-    let kind: Kind
+    package let kind: Kind
     package var measured: Bool { kind == .measured || kind == .shaped }
 }
 

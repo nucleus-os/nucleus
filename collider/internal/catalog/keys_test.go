@@ -92,7 +92,8 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		for _, candidate := range tasks {
 			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.aufbau") || strings.HasPrefix(candidate.Name, "layout.report.") ||
-				strings.HasPrefix(candidate.Name, "layout.retained.") {
+				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") {
 				names = append(names, candidate.Name)
 			}
 		}
@@ -101,13 +102,28 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	for _, tasks := range [][]task.Task{
 		Tasks(framework.Release),
 		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
-		Local(framework.Debug, []string{"benchmark.layout." + role.Linux}),
+		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux}),
 	} {
 		if got := selected(tasks); len(got) != 0 {
 			t.Errorf("unrequested layout toolchains: %v", got)
 		}
 	}
 	for _, owner := range []string{role.Linux, role.MacOS} {
+		check := "layout.diagnose." + owner
+		views := "benchmark.layout-workloads." + owner
+		tasks := Local(framework.Release, []string{views})
+		if got := selected(tasks); !slices.Equal(got, []string{"layout-reference.shaping." + owner, check, views}) {
+			t.Errorf("%s unexpectedly selected %v", views, got)
+		}
+		for _, candidate := range tasks {
+			if candidate.Name == views {
+				for _, input := range candidate.Needs {
+					if input != check && !strings.HasSuffix(input, ".release."+owner) {
+						t.Errorf("timed driver can load instrumented product %s", input)
+					}
+				}
+			}
+		}
 		target := "benchmark.layout." + owner
 		got := selected(Local(framework.Release, []string{target}))
 		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner}

@@ -55,6 +55,28 @@ public struct LayoutState: Sendable {
     var ordinal: Int?
     var pendingChild: Int?
 
+    #if LAYOUT_DIAGNOSTICS
+    // The box payload and its child buffers, excluding allocator headers.
+    package var alternateBytes: Int {
+        guard let value = alternate?.value else { return 0 }
+        var bytes =
+            MemoryLayout<Sizing>.stride + value.children.capacity * MemoryLayout<ChildPlan>.stride
+        if case .wrapping(let metrics) = value.reuse {
+            bytes += metrics.capacity * MemoryLayout<LayoutMetrics>.stride
+        }
+        return bytes
+    }
+
+    private func countInvalidated(includePrimary: Bool) {
+        let count = entryCount - (!includePrimary && sizing != nil ? 1 : 0)
+        LayoutDiagnostics.record { $0.invalidatedEntries += count }
+    }
+
+    private var entryCount: Int {
+        (sizing == nil ? 0 : 1) + (contribution == nil ? 0 : 1) + (alternate == nil ? 0 : 1)
+    }
+    #endif
+
     mutating func invalidate(child: inout Int?) -> Bool {
         if dirty {
             if pendingChild != nil { evict() }
@@ -66,6 +88,9 @@ public struct LayoutState: Sendable {
             sizing.children[child].index == child, sizing.children[child].singleProposal
         {
             pendingChild = child
+            #if LAYOUT_DIAGNOSTICS
+            countInvalidated(includePrimary: false)
+            #endif
             contribution = nil
             alternate = nil
         } else {
@@ -76,16 +101,36 @@ public struct LayoutState: Sendable {
     }
 
     func lookup(_ key: LayoutProposal) -> Sizing? {
+        #if LAYOUT_DIAGNOSTICS
+        let isDirty = dirty
+        LayoutDiagnostics.record {
+            $0.lookups += 1
+            if isDirty { $0.misses += 1 }
+        }
+        #endif
         if dirty { return nil }
         if sizing?.key == key { return sizing }
         if contribution?.key == key { return contribution }
         if alternate?.value.key == key { return alternate?.value }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.misses += 1 }
+        #endif
         return nil
     }
 
     mutating func store(_ entry: Sizing) {
         if pendingChild != nil { evict() }
         let key = entry.key
+        #if LAYOUT_DIAGNOSTICS
+        let before = entryCount
+        defer {
+            let after = entryCount
+            LayoutDiagnostics.record {
+                $0.stores += 1
+                $0.displacements += before + 1 - after
+            }
+        }
+        #endif
         if key.width.limit == nil && key.height.limit == nil {
             contribution = entry
         } else {
@@ -108,6 +153,9 @@ public struct LayoutState: Sendable {
 
     /// Drops reusable work while preserving the last result for comparison.
     public mutating func evict() {
+        #if LAYOUT_DIAGNOSTICS
+        countInvalidated(includePrimary: true)
+        #endif
         pendingChild = nil
         sizing = nil
         contribution = nil

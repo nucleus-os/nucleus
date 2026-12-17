@@ -880,6 +880,140 @@ Recheck teardown and the first edit separately from warm throughput.
 and 16 of 38 macOS operations. Linux recycling met p50 in both directions.
 Its p99 reached 44.23 / 44.28 µs for back / front against 36.87 / 39.42 µs.
 
+### Live view workloads
+
+Use these local release tasks to attribute work in the retained host.
+Keep the 15 cross-engine controls and their win counts fixed. The
+[additional 19 workloads](../../../collider/internal/layoutbench/workloads.go)
+use the [native constructors](../../../integration-tests/layout/Benchmarks/LayoutWorkloads/Workloads.swift)
+and preserve default shrink and stretch. Their timings include the
+cost of the live hierarchy. They carry no competitor ranking.
+
+Use the [control conditions](#run-the-controls), including CPU affinity
+on a hybrid host. Select `macos-arm64` on macOS. Select just the
+`layout.diagnose` task for a replay without the release trials.
+
+```sh
+host=linux-x86_64
+export NUCLEUS_LAYOUT_RUN=$(date -u +%Y%m%dT%H%M%SZ)
+check=layout.diagnose.$host
+lane=benchmark.layout-workloads.$host
+out=.nucleus/$lane-$NUCLEUS_LAYOUT_RUN
+collider build "$lane" --results "$out-run.json" \
+  --output "${check}:work=$out-work.csv" \
+  --output "${check}:types=$out-types.csv" \
+  --output "${lane}:summary=$out-summary.json" \
+  --output "${lane}:samples=$out-samples.csv" \
+  --output "${lane}:memory=$out-memory.csv"
+```
+
+The [replay](../../../collider/internal/layoutbench/diagnostics.go)
+checks the ordinary release driver against separate builds for counters
+and phase clocks. Common controls use the existing frame oracle. The
+new traces rebuild a fresh tree after each edit and compare full
+results, actual frames and delivered identities. Queries check the
+returned size and preservation of every published result. Removal must
+release the mounted root. Compare the two hosts' work counts excluding
+times and platform-dependent buffer capacities.
+
+| Input | What to check |
+| --- | --- |
+| Default columns at depths 4, 16 and 64 | A sibling edit measures only that sibling. Separate an idle flush from a scheduled clean root. |
+| Wrapped stretch and definite grids at depths 4 and 16 | Count preliminary and final leaf calls, alternate entries and work after an intrinsic edit. |
+| Deferred shrink and content-sized grid rows | Change a definite basis or a width-sensitive paragraph, then change the viewport. |
+| Inbox | Mix a toolbar style edit, two synthetic text edits, resize and reorder across 101 live views. Compare a new size query with its immediate repeat. |
+| Wrap, three flex limits and nested percentages | Narrow through 96 even widths and widen through 96 odd widths. Every offer is new since mount. |
+| Successive flex freezes | Alternate one relaxed cap with a geometric series of binding caps for 16, 64 and 256 items. Verify the resulting widths. |
+| Grid occupancy | Compare mixed placement after a 32 × 32 or 128 × 128 span with a fully explicit 1,024 × 1,024 span. |
+
+The work CSV covers mount, two cycles and teardown, or one continuous
+drag. Each row counts all host operations, including invalidation. A
+sizing visit enters the iterative sizing loop. A placement visit processes
+a placement root or child. Cache counts include preliminary lookups,
+dirty misses and placement lookups. Displacements count stores that
+replace a retained entry. Invalidation discards are separate.
+Remeasurements count calls after the first for a given identity within
+the step. `plansBuilt` counts child records built by container completion.
+`factorScans` adds the line length once per redistribution round.
+`occupiedCells` sums unique entries in each grid occupancy set.
+
+`peakStackAndItemBytes` tracks active traversal arrays, items, lines,
+tracks and row baselines by capacity. `alternateBytes` counts retained
+alternate sizing payloads and their plan and wrapping buffers. These
+exclude allocator metadata and other temporaries. Use the independent
+[memory replay](#memory-and-intrinsic-measurements) for allocation
+requests and process memory. The type CSV gives Swift size, stride and
+alignment. Multiplying reads by stride does not measure actual copies.
+
+The phase replay times solver entry, sizing, placement, invalidation,
+frame delivery and manual hooks. Solver time includes sizing and
+placement. Placement excludes nested sizing. Clock overhead matters
+for short intervals. Use these observations for attribution only.
+The release trials run without either probe or the allocation library.
+Each workload has 20 launches. Each cyclic workload warms up for
+eight cycles and measures 128. Use `query` for size requests, `arrange`
+for edits through the layout flush and `native` for entire operations.
+
+#### Baseline before retaining rules
+
+Both hosts passed 904 replay steps across 34 workloads and timed 206,840
+operations per host on the additional workloads. The work counts agreed.
+The 153-line change records, shaped replay and SDK API and ABI checks
+matched their previous results. Both plans reproduced all 124 run keys.
+The Linux observation used CPU 6. No competing build was observed.
+
+| Host and run | Diagnostic key | Release workload key |
+| --- | --- | --- |
+| Linux `stock05-cpu6` | `a7046a6dd77d` | `d771cdd2ad5e` |
+| macOS `stock05-studio` | `c7d1c3946005` | `5e8fbe5d5828` |
+
+Times are release p50 / p99 in microseconds. Counts in the last column
+are median allocation requests in the separate Linux / macOS replay.
+
+| Live operation | Linux | macOS | Allocations |
+| --- | ---: | ---: | ---: |
+| Inbox idle flush | 0.20 / 0.32 | 0.21 / 0.38 | 0 / 0 |
+| Inbox clean root | 0.54 / 0.90 | 0.58 / 0.79 | 1 / 1 |
+| Inbox new size query | 115.18 / 127.36 | 144.88 / 165.75 | 213 / 211 |
+| Inbox repeated query | 0.40 / 0.53 | 0.46 / 0.58 | 0 / 0 |
+| Inbox mixed edit | 257.96 / 288.99 | 305.54 / 347.50 | 63 / 62 |
+| Edit beside a 64-level column | 5.55 / 7.51 | 7.00 / 8.71 | 11 / 11 |
+| Wrapped intrinsic edit at depth 16 | 92.25 / 99.60 | 110.38 / 119.88 | 166 / 163 |
+| Grid intrinsic edit at depth 16 | 38.11 / 40.73 | 46.75 / 53.42 | 117 / 115 |
+| Deferred basis edit | 155.77 / 175.76 | 183.63 / 193.71 | 20 / 19 |
+| Grid paragraph edit | 182.36 / 257.27 | 217.21 / 230.38 | 20 / 19 |
+| Narrow wrap | 98.20 / 319.14 | 116.13 / 383.42 | 14 / 14 |
+| Narrow limits | 8.61 / 12.91 | 10.71 / 15.79 | 12 / 12 |
+| Narrow percentages | 13.82 / 18.04 | 16.83 / 23.17 | 21 / 20 |
+| 256 items, relaxed cap | 617.64 / 662.58 | 723.33 / 812.63 | 22 / 21 |
+| 256 items, successive caps | 1,623.45 / 1,890.86 | 1,834.42 / 2,000.67 | 22 / 21 |
+| Mixed 128 × 128 span resize | 625.69 / 648.62 | 757.21 / 802.29 | 29 / 29 |
+| Explicit maximum span resize | 23.48 / 25.99 | 32.83 / 37.79 | 12 / 12 |
+
+On 167 of 192 wrap resizes, no leaf needed measurement and no child
+received a frame. Each still required 904 host calls, including 129
+style reads, and built 128 plans. A new inbox query needed 892 host
+calls and 100 plans without entering placement. The repeat took two
+host calls. Sixteen nested wrapped rows measured their leaf twice and
+kept 5,224 bytes in alternate payloads. The definite grid measured once.
+
+The 256-item cascade used 256 redistribution rounds and 65,536 scanned
+positions against one round and 256 positions with the relaxed cap.
+Both made 2,319 host calls and delivered all 256 children. Resizing
+the mixed grid rebuilt 16,385 occupied cells. The maximum explicit
+span used zero. These costs vary independently of host dispatch.
+
+Both platforms reported strides of 120 bytes for a proposal, 152 for
+a child plan, 184 for optional sizing, 488 for a style, 712 for state
+and 736 for an item. Review specialization whenever the solver boundary
+or compiler settings change. Inspect the `NucleusUI` library task's
+`tree` with `llvm-objdump` and `swift-demangle`, and check the resolved
+compiler inputs. Linux and macOS release used `-enable-testing -O`.
+Apple shipping used `-allow-non-resilient-access -package-cmo -O`.
+All three called generic core functions for layout, measurement and
+invalidation. Compare matched builds to isolate the cost. Time per input
+node alone cannot establish the time per visit across engines.
+
 ### What the reference engines skip
 
 Review the pinned sources when the engine revisions or provider wrappers

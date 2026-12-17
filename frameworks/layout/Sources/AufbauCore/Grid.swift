@@ -29,6 +29,9 @@ private struct Track {
 
 struct Tracks {
     private var tracks: [Track] = []
+    #if LAYOUT_DIAGNOSTICS
+    var bytes: Int { tracks.capacity * MemoryLayout<Track>.stride }
+    #endif
     var size = 0.0
     var gap = 0.0
 
@@ -205,6 +208,10 @@ extension Container {
                 }
             }
         }
+        #if LAYOUT_DIAGNOSTICS
+        let occupied = cells.occupied.count
+        LayoutDiagnostics.record { $0.occupiedCells += occupied }
+        #endif
         columns = Tracks(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,
             axis: inner.width, gap: style.horizontalGap)

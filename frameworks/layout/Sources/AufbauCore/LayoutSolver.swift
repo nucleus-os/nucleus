@@ -30,6 +30,9 @@ final class Container {
     var rowBaselines: [Baselines] = []
     private var phase = 0
     private var cursor = 0
+    #if LAYOUT_DIAGNOSTICS
+    private var recordedBytes = 0
+    #endif
 
     init<Host: LayoutHost>(
         _ node: Host.Node, _ count: Int, _ style: LayoutStyle, _ key: LayoutProposal,
@@ -93,6 +96,14 @@ final class Container {
     }
 
     func next() -> ChildPlan? {
+        #if LAYOUT_DIAGNOSTICS
+        defer {
+            let bytes = bufferBytes
+            let delta = bytes - recordedBytes
+            LayoutDiagnostics.record { $0.sizingBuffers(delta: delta) }
+            recordedBytes = bytes
+        }
+        #endif
         while true {
             while cursor < items.count {
                 if items[cursor].needsSize { return items[cursor].plan }
@@ -118,6 +129,14 @@ final class Container {
     var requestedStyle: LayoutStyle { items[cursor].style }
 
     func finish() -> Sizing {
+        #if LAYOUT_DIAGNOSTICS
+        let bytes = recordedBytes
+        let count = items.count
+        LayoutDiagnostics.record {
+            $0.sizingBuffers(delta: -bytes)
+            $0.plansBuilt += count
+        }
+        #endif
         let size = style.grid == nil ? placeLines() : placeGrid()
         var first: Double?
         var last: Double?
@@ -164,9 +183,19 @@ public enum LayoutSolver {
     ) {
         // Every kind of edit can affect both intrinsic contributions and
         // final placement. Coalesce overlapping paths until measured again.
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer {
+            let elapsed = start.duration(to: .now)
+            LayoutDiagnostics.record { $0.invalidationTime += elapsed }
+        }
+        #endif
         var current: Host.Node? = node
         var child: Int?
         while let next = current {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.invalidationVisits += 1 }
+            #endif
             let propagate = host.withLayoutState(of: next) { $0.invalidate(child: &child) }
             if !propagate { break }
             current = host.parent(of: next)
@@ -187,11 +216,29 @@ public enum LayoutSolver {
     ) -> Sizing {
         // Keep identities out of the sizing frames. A leaf uses the style
         // collected by its parent and never pushes a frame of its own.
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer {
+            let elapsed = start.duration(to: .now)
+            LayoutDiagnostics.record { $0.sizingTime += elapsed }
+        }
+        #elseif LAYOUT_DIAGNOSTICS
+        defer { LayoutDiagnostics.record { $0.sizingBuffers(stack: 0) } }
+        #endif
         var stack: [Container] = []
         var parents: [Host.Node] = []
         var node = root
         var proposal = key
         while true {
+            #if LAYOUT_DIAGNOSTICS
+            let bytes =
+                stack.capacity * MemoryLayout<Container>.stride
+                + parents.capacity * MemoryLayout<Host.Node>.stride
+            LayoutDiagnostics.record {
+                $0.sizingVisits += 1
+                $0.sizingBuffers(stack: bytes)
+            }
+            #endif
             var result: Sizing
             if let hit = host.withLayoutState(of: node, { $0.lookup(proposal) }) {
                 result = hit

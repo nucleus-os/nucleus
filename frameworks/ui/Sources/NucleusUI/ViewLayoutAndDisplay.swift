@@ -82,7 +82,15 @@ extension View {
                         continue
                     }
                 }
+                #if LAYOUT_PHASES
+                let start = ContinuousClock.now
+                #endif
                 view.layout()
+                #if LAYOUT_PHASES
+                ViewLayoutDiagnostics.current.hooks += start.duration(to: .now)
+                #elseif LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.hookCalls += 1
+                #endif
             }
             if view.subtreeLayoutNeedsUpdate {
                 view.subtreeLayoutNeedsUpdate = false

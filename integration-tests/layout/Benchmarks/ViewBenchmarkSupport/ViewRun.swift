@@ -12,7 +12,22 @@ import Darwin
 
 @MainActor
 package enum ViewRun {
-    private typealias Checkpoint = @convention(c) (Int64) -> Void
+    package typealias Checkpoint = @convention(c) (Int64) -> Void
+
+    package static func memoryProbe() -> Checkpoint {
+        // Matches layout_checkpoint in the process-local allocation probe.
+        unsafe unsafeBitCast(symbol("layout_checkpoint"), to: Checkpoint.self)
+    }
+
+    #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+    package static func append(
+        _ stats: ViewLayoutDiagnostics, views: [View], to output: inout String
+    ) {
+        let fields = stats.counters(views)
+        if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
+        output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
+    }
+    #endif
 
     private static func symbol(_ name: String) -> UnsafeMutableRawPointer {
         #if os(Linux)
@@ -56,14 +71,14 @@ package enum ViewRun {
     package static func run<Storage: ViewStorage>(_ storage: Storage.Type) throws {
         let args = CommandLine.arguments
         let verify = args[3] == "verify"
-        // Matches layout_checkpoint in the process-local allocation probe.
-        let checkpoint =
-            args[3] == "memory"
-            ? unsafe unsafeBitCast(symbol("layout_checkpoint"), to: Checkpoint.self) : nil
+        let checkpoint = args[3] == "memory" ? memoryProbe() : nil
         let trace = try Trace(args[1], diagnostic: checkpoint != nil)
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         var output = ""
         var changes = ""
+        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        var work = ""
+        #endif
         try context.construct {
             var views: [View] = []
             var tree: Storage?
@@ -73,6 +88,9 @@ package enum ViewRun {
             samples.reserveCapacity(trace.edits.count)
             checkpoint?(-1)
             for edit in trace.edits {
+                #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+                let stats = ViewLayoutDiagnostics.begin()
+                #endif
                 trace.measurements = 0
                 let start = DispatchTime.now().uptimeNanoseconds
                 var ready = start
@@ -136,6 +154,9 @@ package enum ViewRun {
                 let done = DispatchTime.now().uptimeNanoseconds
                 samples.append((ready - start, mutated - ready, done - mutated))
                 checkpoint?(trace.measurements)
+                #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+                append(stats, views: views, to: &work)
+                #endif
                 if verify {
                     if edit.action == 1 {
                         mountedRoot = views[0]
@@ -163,6 +184,18 @@ package enum ViewRun {
                 output = samples.map { "\($0.0) \($0.1) \($0.2) 0\n" }.joined()
             }
         }
+        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        try work.write(toFile: args[2] + ".work", atomically: false, encoding: .utf8)
+        #endif
+        #if LAYOUT_DIAGNOSTICS
+        if args.count > 4 {
+            var types = "type,size,stride,alignment\n"
+            for (type, size, stride, alignment) in LayoutDiagnostics.typeSizes {
+                types += "\(type),\(size),\(stride),\(alignment)\n"
+            }
+            try types.write(toFile: args[4], atomically: false, encoding: .utf8)
+        }
+        #endif
         if verify {
             try changes.write(toFile: args[2] + ".changes", atomically: false, encoding: .utf8)
         }

@@ -21,6 +21,15 @@ const (
 	percentage
 	span
 	shaped
+	// Reserved for the native view traces. Never pass them to a reference driver.
+	wrapped
+	resolvedGrid
+	contentGrid
+	basis
+	limited
+	spanGrid
+	area
+	paragraph
 )
 
 type box struct{ parent, width, height, kind int }
@@ -300,6 +309,10 @@ func (f fixture) write(w io.Writer, edits []edit) error {
 			action = 5
 		case "recycle-back":
 			action = 6
+		case "size-only", "size-repeat":
+			action = 7
+		case "root-check":
+			action = 8
 		}
 		fmt.Fprintln(out, action, e.viewport, len(e.changes))
 		for _, c := range e.changes {
