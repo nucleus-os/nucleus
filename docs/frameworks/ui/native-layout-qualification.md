@@ -35,10 +35,12 @@ both cross-engine targets below.
 Use the [timing boundaries](#timing-boundaries). Charge allocation and
 rule compilation to mount, eager updates to edits and cleanup to removal.
 Live `native` includes real views. The reference drivers deliver to
-retained frame storage. Report that difference with the score. Use
-unrounded Taffy `solve` for logical solver diagnostics only. Keep the
-ten NitroUI operations, cold launches, clean passes and first versus
-sustained edits distinct. No averages across operations or hosts.
+retained frame storage. Report that difference with the score. Keep
+the [solver comparison](#solver-comparison-inside-nucleusui) and the
+[same-view comparison](#reference-engines-on-the-same-views) separate
+from the live ranking and the frozen budgets. Keep the ten NitroUI
+operations, cold launches, clean passes and first versus sustained
+edits distinct. Judge each operation on each host independently.
 
 Apply the [paired analysis](#standalone-swift-comparison) to the live
 driver and its own controls. Use 20 matched trials, 5,000 bootstrap
@@ -50,8 +52,10 @@ with fresh pairs. Compare versions in independently matched runs.
 Historical runs and frozen budgets are unpaired observations.
 
 For every phase record wins, losses, unresolved rows and budget misses,
-plus absolute times for the affected workloads. Track the 5,461-view
-mount and first and warm edits, 341-view resize, first and last of 256,
+plus absolute times for the affected workloads. Report the median of
+the 36 live p50 ratios to the fastest reference on each row alongside
+the individual gaps. Track the 5,461-view mount and first and warm
+edits, 341-view resize, first and last of 256,
 bar edits, wrap narrowing, word-resize p99 and shared tracks throughout.
 Investigate repeated regressions in tails, peak or retained memory and
 mixed traces before accepting a change.
@@ -181,9 +185,64 @@ attachment's delivery at the same geometry.
   optimized code and profiles. Record measured strides, allocations,
   retained store and scratch capacities, peak memory and teardown.
   Verify diagnostic and uninstrumented builds agree on results.
-  Measure logical work on the real store before frame delivery.
-  Give this series a new identity when its timing boundary differs
-  from the historical compact driver.
+
+### Solver comparison inside NucleusUI
+
+Use the [live driver](../../../integration-tests/layout/Benchmarks/ViewBenchmarkSupport/ViewRun.swift)
+and the real root store. Preserve the existing release `native` samples
+and [timing boundaries](#timing-boundaries). Collect the new series in
+a separate release run with its own measurement key and matched controls.
+Keep clocks, counters and allocation probes out of the production solver.
+
+| Interval | Start | End |
+| --- | --- | --- |
+| Live `native` | Construction or first mutation | Final delivery and hooks, or completion of removal |
+| Solver comparison | First input update after construction | Logical results and changed attachments ready, before view delivery |
+| Diagnostic replay | Entry to each measured stage | Exit from that stage, accounting for nested calls |
+
+Include mutation, eager invalidation, scheduling, queue drain, leaf
+measurement and placement in the solver comparison. Time the boundary
+directly. Complete delivery after the split so the next edit sees the
+same state. On a clean call time through the scheduler's early return.
+Report removals only under `native`. Retain all 42 ranked rows and label
+the three removals inapplicable to solving. Identify any operation
+requiring another solve during delivery and keep it out of single-pass
+timing claims. Keep its full live result.
+
+Compare with each supported reference's `solve` using the
+[paired method](#standalone-swift-comparison). Identify rounding modes
+and show unrounded Taffy separately. Report wins, losses, unresolved
+pairs and exclusions with the eligible counts for common and grid
+operations. Preserve the first edit, warm edits and clean calls as
+distinct cases. Never derive solver time by subtracting percentiles
+or compare diagnostic clocks with release trials.
+Check that the split run preserves the entire result and callback replay.
+Repeat the original live run to detect measurement effects.
+
+For each operation report the fastest supported control, both p50s,
+p99s, paired interval, classification and number of trials for each
+comparison. Use the replay to separate time inside the solver from
+view mutation, scheduler traversal, publication and manual hooks.
+Count allocations and retained bytes separately. Identify the limiting
+stage and the next experiment for each loss. For unresolved pairs record
+the allowance and repeat with fresh pairs. Keep unexplained time visible.
+
+### Reference engines on the same views
+
+In validation executables only, run the same NucleusUI hierarchy with
+one engine at a time. Skip Aufbau work when a reference owns layout.
+Keep view classes, style inputs, measurement callbacks, scheduling,
+frame application and teardown identical. Charge each reference for
+building and synchronizing its engine tree, crossing the language
+boundary, reading back results and finding changed views. Include that
+work even when an adapter defers it.
+Keep reference code out of production modules, applications and the SDK.
+
+Verify frames, delivered identities and order against the live replay
+before timing. Report unsupported semantics and grid coverage explicitly.
+Run matched trials through final delivery or removal. List adapter cost
+separately in the diagnostic replay. This comparison answers what an
+engine substitution costs in NucleusUI. It cannot replace a live win.
 
 ### Incremental layout checks
 
@@ -203,6 +262,7 @@ so far and leave the committed frames and outstanding work intact.
 | Edit and resize together | Change percentage bases, direction and environment. Check the final text width, both baselines and assignments against a fresh solve under the new offer. |
 | Default flex and wrap | Cross the shrink threshold in both directions, change the tallest child, reorder and reverse. Record the first line revisited, lines rebuilt, translated siblings and the point where reuse resumes. |
 | Grid | Change one fixed cell, then an intrinsic or spanning cell. Count cells placed, tracks recomputed and width-sensitive measurements. Compare retained track storage with rebuilding occupancy. |
+| Proposal dependencies | Change each axis, percentage base, direction and environment independently and together. Check nested queries, assignment after eviction, width-sensitive text and a descendant whose changed contribution crosses a line or track boundary. |
 
 Repeat the [live workloads](#live-view-workloads) after each affected
 algorithm changes. On `place11-cpu6` the depth-16 wrapped intrinsic edit
@@ -213,22 +273,21 @@ leaf measurement occurs. Track independent and coupled batches separately.
 ### Construction and delivery checks
 
 Keep the [native timing boundary](#timing-boundaries) for ranking.
-Use the diagnostic replay to separate solver work from frame delivery.
-The following individual steps from `place11-cpu6` illustrate where
-time went. Instrumented times are for attribution only.
+Use the [diagnostic replay](#costs-outside-the-solver) to separate
+solver work from frame delivery. Instrumented times are for attribution only.
 
-| Step | Leaf calls | Delivered views | Solver µs | Delivery µs |
-| --- | ---: | ---: | ---: | ---: |
-| First of 256, step 1 | 1 | 256 | 37.42 | 117.36 |
-| Resize of 341, step 2 | 0 | 84 | 56.27 | 134.06 |
-| All feed rows, step 2 | 32 | 96 | 106.61 | 137.59 |
-
-Count isolated slots, sibling ranges, frame writes, ancestor marks,
-frame requests and actual callbacks. Compare order and identities with
-the [view replay](#replay-and-attribution). Include an overridden
+Count isolated slots, sibling ranges, frame writes, ancestor visits,
+dirty child insertions, frame requests and actual host notifications.
+Count scheduler visits separately from solver visits and hook calls.
+Compare order and identities with the [view replay](#replay-and-attribution).
+Include an overridden
 `arrange` that queues another edit, an exiting child, a manual sibling
 and a result whose frame holds while its insets change. Check that the
 next pass consumes queued edits and display sees settled geometry.
+Read a sibling's frame before and after its arrangement. Verify geometry
+generations, damage, animation policy and text input geometry after
+batched changes. Schedule a manual hook without moving its view. Vary
+fanout with one dirty child and with every sibling moving.
 
 On the `place13-cpu6` release run, construction alone took 19.20 ms
 at p50 on the 5,461-view cold mount. The complete operation took
@@ -965,7 +1024,8 @@ on an intrinsic edit. The 256-item freeze took 168.94 and 169.01 ms with
 65,536 factor scans. The explicit 1,024-track resize regressed from
 23.34 and 23.64 to 27.18 and 27.21 µs. It enqueued no edits and kept
 two sizing visits, two placement visits, zero occupied cells and eight
-allocation requests. Isolate the extra layout time in Phase 6E.
+allocation requests. Isolate the extra layout time in
+[grid reuse](aufbau-redesign-plan.md#9c--update-dependent-grid-tracks).
 
 ### Changed contributions on Linux
 
@@ -1030,7 +1090,7 @@ The depth-16 wrapped edit still took 76 sizing visits for two leaf
 measurements. The 256-item freeze still scanned 65,536 factors.
 The 1,024-track resize took 23.26 and 27.15 µs, spanning the earlier
 observations in [both phases](#live-comparison-with-the-root-queue).
-Keep the Phase 6E investigation open.
+Keep the [grid investigation](aufbau-redesign-plan.md#9c--update-dependent-grid-tracks) open.
 
 #### Live comparison after merging contributions
 
@@ -1092,6 +1152,41 @@ and delivery work. Cold mount p99 was 37.94 and 38.69 ms against 37.02 ms.
 The mount heap delta held at 18,582,352 bytes with 39,845 requests.
 Warm edits still took three requests. The UI library grew from 11,962,368
 to 12,040,544 bytes. The performance gate remains open.
+
+#### Costs outside the solver
+
+In the [two 6B runs](#live-comparison-after-merging-contributions),
+19 of 36 common operations either skipped the solver or spent more
+time before layout than the fastest reference spent on the full operation.
+For each ranked row compare the live release summary's `construct` or
+`mutation` p50 with the lowest reference `native` p50 from that run.
+Count clean calls and removals first to keep the groups disjoint.
+
+| Work outside solving | Rows | Operations in both runs |
+| --- | ---: | --- |
+| Clean scheduler return | 5 | Bar, shaped text, tree, words and wrap |
+| Destruction | 3 | Cold tree, feed and 341-view tree |
+| Construction alone exceeded the reference | 3 | Mount the same three trees |
+| Mutation alone exceeded the reference | 8 | Bar detach and reorder, both recycle directions, all three limit changes and percentage resize |
+
+For example, in `inputs05` constructing the cold tree took 18.51 ms
+against 2.81 ms for the fastest complete mount. Reordering the bar
+took 7.06 µs before layout against 3.76 µs for the complete reference
+operation. These are descriptive comparisons of different intervals.
+Use paired whole operations for win counts.
+
+Compare the `inputs00` and `inputs02` diagnostic replays by fixture,
+operation and step. All 36 common operations kept the same sizing visits,
+placement visits, leaf measurements, plans built and deliveries. The
+independent batch improvement occurred outside the ranking. The following
+individual `inputs02` steps identify where to investigate delivery.
+
+| Diagnostic step | Measurements | Deliveries | Solver µs | Delivery µs |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256, step 1 | 1 | 256 | 37.91 | 112.95 |
+| Resize of 341, step 2 | 0 | 84 | 56.16 | 136.54 |
+| Wrap resize, step 4 | 0 | 241 | 35.33 | 104.26 |
+| Shaped resize, step 2 | 0 | 93 | 14.40 | 40.43 |
 
 ## Run the controls
 
