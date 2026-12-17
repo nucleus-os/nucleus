@@ -44,6 +44,14 @@ libraries, Gradle, browser checks, test helpers and editor integration.
 Inventory direct subprocesses and recipe-specific mounts alongside
 `internal/process`. Classify each operation by what it requires.
 
+Include every command that finds a tool through the caller's environment.
+The Skia prebuilt [failed its reproduction](collider-build-qualification.md#linux-compiler-reproduction)
+over one: it searched the caller's path and compiled C with the Swift
+toolchain's `clang-21`. Its commands now search the system's directories
+alone. The CEF consumer link and the Skia SDK bridges still start
+`clang-21`, `clang++-21`, `llvm-strip-21` and `llvm-ar-21` through the
+environment Collider was started in.
+
 | Operation | Owner and inputs |
 | --- | --- |
 | Bootstrap and acquisition | Host launcher, pinned Go, archive verification, downloads and the kernel facilities needed by bubblewrap. |

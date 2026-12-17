@@ -273,13 +273,7 @@ func Prebuilt(platform Platform) task.Task {
 			if err := os.MkdirAll(build, 0755); err != nil {
 				return nil, err
 			}
-			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
-			variables := []string{"ZERO_AR_DATE=1"}
-			for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "DEVELOPER_DIR"} {
-				if value, ok := os.LookupEnv(name); ok {
-					variables = append(variables, name+"="+value)
-				}
-			}
+			variables := environment(directory)
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: platform.Isolated}
 			}
@@ -307,6 +301,22 @@ func Prebuilt(platform Platform) task.Task {
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
 	}
+}
+
+// environment is what a build's commands run with. They find the compilers,
+// and every tool those start, only where the system installs the role's
+// declared packages, and never through the caller's search path. A Swift
+// toolchain carries a clang-21 of its own: ahead of the system's, it
+// compiled every C source and left its revision in each object, while the
+// key named only the system's package. The selected Xcode reaches Apple's
+// tools through DEVELOPER_DIR.
+func environment(directory string) []string {
+	// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+	variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "ZERO_AR_DATE=1"}
+	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
+		variables = append(variables, "DEVELOPER_DIR="+developer)
+	}
+	return variables
 }
 
 // commit reads the Skia commit the checkout pins.
