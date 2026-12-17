@@ -55,10 +55,10 @@ public final class LayoutTree {
         func measure(_ node: Int, proposal: LayoutProposal) -> LayoutMetrics {
             entries[node]!.measure?(proposal) ?? LayoutMetrics()
         }
-        subscript(layout node: Int) -> LayoutState {
-            get { entries[node]!.state }
-            set { entries[node]!.state = newValue }
-            _modify { yield &entries[node]!.state }
+        mutating func withLayoutState<Result>(
+            of node: Int, _ body: (inout LayoutState) -> Result
+        ) -> Result {
+            body(&entries[node]!.state)
         }
     }
 
@@ -116,6 +116,11 @@ public final class LayoutTree {
             - (storage.parent(of: child) == destination ? 1 : 0)
         let position = index ?? last
         guard (0...last).contains(position) else { throw LayoutTreeError.invalidIndex }
+        if storage.parent(of: child) == destination,
+            storage.entries[destination]!.children[position] == child
+        {
+            return
+        }
         unlink(child)
         storage.entries[child]!.parent = destination
         storage.entries[destination]!.children.insert(child, at: position)

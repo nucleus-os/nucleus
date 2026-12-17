@@ -17,9 +17,10 @@ struct Storage: LayoutHost {
         return LayoutMetrics(
             size: LayoutSize(width: node == 1 ? width : 12, height: 14), firstBaseline: 9)
     }
-    subscript(layout node: Int) -> LayoutState {
-        get { states[node] }
-        set { states[node] = newValue }
+    mutating func withLayoutState<Result>(
+        of node: Int, _ body: (inout LayoutState) -> Result
+    ) -> Result {
+        body(&states[node])
     }
 }
 

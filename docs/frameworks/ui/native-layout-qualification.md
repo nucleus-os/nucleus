@@ -247,8 +247,9 @@ inputs, proposals, translation and partial eviction. The
 cover detached, empty and 8,193-node trees, stale handles, cycles, moves
 and reorderings. Compare post-edit geometry and exact changed identities
 against a fresh solve, including insets, baselines and descendant overflow
-when a frame stays fixed. Keep one unbounded contribution, the latest
-bounded sizing entry and an independent placement key per node.
+when a frame stays fixed. Check the unbounded contribution, the latest
+bounded sizing, the optional alternate for a different set of definite
+axes and the independent placement key. Eviction drops all reuse.
 
 Run the [algorithm cases](../../../frameworks/layout/Tests/AufbauTests/AlgorithmsTests.swift)
 for fractional sizes, limits, positioning, visibility, overflow, reversed
@@ -592,8 +593,8 @@ The bar had 107 reference-management samples below child access. Shared
 tracks had 574. Sizing appeared in 5,123 shared-track solver samples.
 The stacks cover all operations in each fixture, including warmup. They
 cannot attribute costs to a particular insertion or predict the speedup
-from eliminating a copy. Keep the public boundary unchanged until a
-matched experiment isolates those effects.
+from eliminating a copy. The [state access probes](#scoped-state-access)
+compare alternate ways to update cached results.
 
 ### Fixed lines and owned storage
 
@@ -749,6 +750,153 @@ operations and 12 of 38 macOS operations. Both Linux window recycling
 operations still met p50 but missed p99. Mac gained cold mount, word
 resize and word edits. Isolate host state reads and writes from reflow
 before attributing the regressions to a specific change.
+
+### Scoped state access
+
+The solver borrows one node's state at a time. It returns the index and
+proposal for a pending edit without retaining a copy of the parent's
+child array. A fixed line can then update its plan in place. A translated
+sibling needs one access to compare, move and publish. The fanout tests
+check each sibling for 4, 32 and 256 children. They also require a single
+root access on a clean pass. Copied hosts preserve independent intrinsic
+measurements, bounded measurements and published results.
+
+In the 256-child test, changing the first item read 258 child identities
+and delivered 256 frames. Changing the last read three and delivered
+one. Both edits read two styles and measured one leaf. The shared grid
+still read 384 child identities and measured 64 cells.
+
+Two compact host probes ruled out simpler changes. Using the mutable
+subscript for writes raised allocation requests on the first of 256
+siblings from 13 / 12 to 271 / 270 (Linux / macOS). Grouping placement
+under that subscript still required 272 / 271. Boxing the intrinsic cache
+separately reduced mounted memory on macOS but wrap resize rose from
+39.46 to 44.21 µs. Keep both caches inline. The [host callback](../../../frameworks/layout/Sources/AufbauCore/LayoutHost.swift)
+lets each host pass the stored value directly to the solver. Complete
+the access before asking the host to measure or fetch another node.
+
+Check the first edit in a fresh process separately. The compact host
+returned the prior key, result, metrics and reuse policy as a tuple in
+the `access` trial. Replacing only that tuple with a named Swift struct
+in `borrow` reduced first-edit allocation requests from 14 / 12 to 9 / 7.
+Median solve time fell from 13.14 / 13.08 to 10.37 / 9.54 µs. The
+previous revision took 10.86 / 9.38 µs. These are separate runs.
+
+The [common trace](../../../integration-tests/layout/Benchmarks/AufbauBenchmarkSupport/Trace.swift)
+sets explicit styles. It uses start alignment even for live views.
+Qualify [default view columns](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+separately with stretch and shrink enabled. The
+[core tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
+observed 2, 8 and 64 leaf measurements through one, three and six
+stretched columns before the solver offered the known cross size
+immediately. Each depth now needs one measurement per width. The live
+six-level case went from 64 measurements on mount and 64 more on a
+sibling edit to one on mount and none on the edit. A deferred flex basis
+also keeps the single-proposal path after shrink when the cross size is
+known. The incremental test checks its results against a fresh solve.
+
+With wrapping enabled, the line still needs a preliminary measurement.
+One, four and eight nested rows measured the leaf 2, 16 and 256 times.
+Retaining two exact bounded proposals when the set of definite axes
+changes reduced those counts to 2, 2 and 2, including after intrinsic
+invalidation. The alternate entry is immutable and allocated on demand.
+The existing intrinsic contribution remains independent.
+
+Two stretched grid cells spanning fixed, percentage and fractional
+tracks each needed three measurements. With definite space they now
+need one each. A fully explicit grid skips occupancy tracking. In a
+256-child fixed column, a width edit that introduces overflow touches
+only the column and edited child. The test verifies a subsequent overflow
+removal against fresh placement.
+
+All four drivers on both hosts reproduced the 153-line change record
+for the [Phase 4 fixtures](#phase-4-measurements). The shaped replay
+digest also matched. Native integration, the browser suites and the
+[SDK checks](../../architecture/system-architecture-qualification.md#baseline-review)
+passed after updating the custom host requirement.
+
+The final release runs used the [Phase 4 conditions](#phase-4-measurements).
+Discard observations overlapping builds or tests in another checkout.
+No competing builds were observed during the six runs below. The keys
+matched the cached plans and the CSV digests matched the report outputs.
+
+| Host and label | Compact key | Owned key | Live key | Reports |
+| --- | --- | --- | --- | --- |
+| Linux `p4-core6-bounded` | `6a7ffa78f043` | `c42b56408db1` | `5e3f3e4f72f5` | [Standalone](../../../integration-tests/layout/Reference/aufbau-access-linux-x86_64.csv), [live](../../../integration-tests/layout/Reference/retained-access-linux-x86_64.csv) |
+| macOS `p4-studio-bounded` | `b7f2027d2047` | `2ab5f2fd0752` | `91902f5d73b1` | [Standalone](../../../integration-tests/layout/Reference/aufbau-access-macos-arm64.csv), [live](../../../integration-tests/layout/Reference/retained-access-macos-arm64.csv) |
+
+Paired counts are **slower / unresolved / faster**. Each host has 880
+standalone and 315 live comparisons including diagnostics. Exclude
+diagnostics and use solve time for standalone, native time for removal
+and native time throughout for live views.
+
+| Host | Candidate | Separate | Unrounded Taffy | Rounded Taffy | Starlight | Yoga |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux | Compact | — | 33 / 5 / 4 | 22 / 2 / 18 | 20 / 1 / 15 | 22 / 0 / 14 |
+| Linux | Owned | — | 38 / 0 / 4 | 28 / 1 / 13 | 23 / 1 / 12 | 24 / 0 / 12 |
+| Linux | Retained | 5 / 11 / 26 | 38 / 0 / 4 | 31 / 0 / 11 | 32 / 0 / 4 | 32 / 0 / 4 |
+| macOS | Compact | — | 36 / 2 / 4 | 27 / 2 / 13 | 21 / 0 / 15 | 21 / 2 / 13 |
+| macOS | Owned | — | 38 / 1 / 3 | 30 / 0 / 12 | 30 / 1 / 5 | 26 / 2 / 8 |
+| macOS | Retained | 5 / 11 / 26 | 37 / 1 / 4 | 32 / 0 / 10 | 32 / 0 / 4 | 32 / 1 / 3 |
+
+Compact beat all four controls on **4 of 36** shared operations per
+host. Those wins were shaped resize, the last of 256 siblings and the
+leaf edits in both warm trees. Owned won the same four on Linux and
+only the large warm edit and final sibling on macOS. Six further grid
+operations support only the Taffy controls. Neither Swift path won
+those. Only Separate and Retained include delivery to live views.
+
+For each of the other 32 shared operations divide compact p50 by the
+lowest control p50. The median ratio was 3.26 on Linux and 3.98 on
+macOS. On 20 / 21 operations the ratio reached at least 2. Ratios
+describe the distance to parity. A win requires all paired intervals
+to clear their thresholds. Linux wrap resize took 23.20 µs against
+23.23 µs for unrounded Taffy. The paired comparison was unresolved.
+
+Compact p50 in microseconds, **Linux / macOS**. The [previous revision](#leaf-placement-and-line-reflow)
+ran separately. The current Taffy column uses the unrounded engine.
+
+| Operation | Earlier | Current | Taffy |
+| --- | ---: | ---: | ---: |
+| Warm leaf | 2.63 / 3.50 | 1.73 / 2.63 | 4.30 / 4.58 |
+| Last of 256 | 2.20 / 3.42 | 1.17 / 1.54 | 17.61 / 21.21 |
+| Grid resize | 88.50 / 112.21 | 64.01 / 77.46 | 29.98 / 28.79 |
+| Spanning grid resize | 181.42 / 227.83 | 96.03 / 127.71 | 37.20 / 33.58 |
+| Percentage resize | 4.96 / 6.25 | 4.25 / 5.46 | 0.74 / 0.71 |
+
+Spanning resize requested 150 / 149 allocations, down from 280 / 277.
+The compact warm tree held about 44 / 48 KiB more heap. Compact removal
+of the 341-node tree rose from 4.39 / 5.58 to 10.36 / 6.04 µs. Owned
+clean solves took 329 / 458 ns versus 341 / 417 ns previously.
+
+Live warm leaf p50 fell from 9.53 / 11.12 to 7.64 / 9.29 µs. Spanning
+resize fell from 314.21 / 388.71 to 179.26 / 224.83 µs. Both still lost
+to Separate on both hosts, as did grid resize and bar insertion. First
+leaf edits after mount rose from 26.22 / 21.50 to 33.65 / 23.13 µs.
+Retained held 18.63 / 18.70 MiB against Separate's 28.90 / 31.14 MiB.
+Recheck teardown and the first edit separately from warm throughput.
+
+**Cost gate open.** Retained met both original targets for 8 of 38 Linux
+and 16 of 38 macOS operations. Linux recycling met p50 in both directions.
+Its p99 reached 44.23 / 44.28 µs for back / front against 36.87 / 39.42 µs.
+
+### What the reference engines skip
+
+Review the pinned sources when the engine revisions or provider wrappers
+change. These observations guide experiments. They do not isolate the
+cause of any timing difference.
+
+| Implementation | Observation | Aufbau experiment |
+| --- | --- | --- |
+| [NitroUI Starlight provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout-starlight/Sources/Node.cpp#L200-L214) | A clean root with unchanged viewport constraints returns before solving. Frame application is a separate call. | Test the original root proposal before reading style. Include direction, environment and root attachment changes. Compare solve and delivery separately. |
+| [Lynx Starlight](https://github.com/lynx-family/lynx/blob/b7eb5a809c0526bcfdca8c629848e01475f70ad9/core/renderer/starlight/layout/layout_object.cc#L521-L568) | Trial measurement can reuse sizes that do not establish a synchronized subtree for placement. | Separate measurement hits from valid placement and test intervening measurement, eviction and subtree movement. |
+| [Taffy cache](https://github.com/DioxusLabs/taffy/blob/c74da34971bf2dceb597dedb937e7dbbf83a96dc/src/tree/cache.rs#L205-L214) and [flex sizing](https://github.com/DioxusLabs/taffy/blob/c74da34971bf2dceb597dedb937e7dbbf83a96dc/src/compute/flexbox.rs#L299-L330) | Preliminary entries store sizes separately from the final layout. A size query can stop when the requested dimensions are known. | Test storing only the metrics needed by a preliminary request. Keep final child plans available for placement. Check actual cache hits and bytes per node. |
+| [Yoga flex basis](https://github.com/react/yoga/blob/0fd2a96ea46dd2898eeeb37583ccb5bc6cf819ae/yoga/algorithm/CalculateLayout.cpp#L781-L842) | In a definite main axis, one flexible child with both growth and shrink can avoid an initial basis measurement. | Prove the assigned extent is independent of the basis before skipping a probe. Test wrapping, fractional factors, opposing bounds, baselines and overflow. |
+
+The Linux bar clean solve took 163 ns versus 26 ns for the Starlight
+provider. Restoring the three-item flex line took 3.17 / 4.04 µs versus
+0.52 / 0.50 µs for unrounded Taffy. These have different costs in a
+frame. Prioritize absolute time saved on real trees alongside win counts.
 
 ## Initial measurements
 

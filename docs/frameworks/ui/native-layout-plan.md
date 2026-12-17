@@ -346,15 +346,68 @@ The [second comparison](native-layout-qualification.md#leaf-placement-and-line-r
 covers direct publication of measured leaves, automatic grid placement
 and reuse of independent child sizes on wrapping lines. Compact wrap
 resize took about a third of its previous time. Live warm leaf edits
-and spanning grid resize regressed on both hosts. The live path now
-meets both original targets on 7 of 38 Linux operations and 12 on macOS.
+and spanning grid resize regressed on both hosts. The live path met
+both original targets on 7 of 38 Linux operations and 12 on macOS.
 
-Isolate the cost of writing full solver state on ancestor paths and
-translated siblings. Recheck Linux scrolling p99 and spanning grids.
-Separate time in the solver from frame assignment and manual layout
-hooks on warm leaf edits and bar insertion. Profile cached state reads
-and track sizing on grid resize. Check clean owned solves and teardown
-alongside edit cost and mounted memory. Preserve the original targets.
+The [state access comparison](native-layout-qualification.md#scoped-state-access)
+replaces whole-state transfers with one synchronous borrow at a time.
+The solver updates fixed lines in place. A definite single flex line
+supplies stretched children with their final cross size immediately.
+Six nested default columns now measure the leaf once on mount and skip
+it on a sibling edit. Previously each operation measured it 64 times.
+An alternate bounded result keeps the preliminary and final offers for
+wrapped stretch. Eight nested rows measure twice instead of 256 times.
+Resolved grid spans skip unnecessary probes and a cross-size edit in
+an eligible fixed line skips unchanged siblings.
+
+The compact host beat all four controls on 4 of 36 common operations
+per platform. Direct view storage beat the separate tree on 26 of 42
+operations on each host. It met both original targets on 8 of 38 Linux
+and 16 of 38 macOS operations. Recheck first edits, teardown and Linux
+recycling tails alongside the faster warm edits and grid resizes.
+
+### Retain layout rules across proposals
+
+Test whether a container can resolve its styles once and reuse a compact
+description of its children across sizes. The existing placement plan
+records the outcome for one proposal. Keep the rules independent of that
+outcome. Use one solver and host-owned storage throughout.
+
+1. Use the [reference implementations](native-layout-qualification.md#what-the-reference-engines-skip)
+   to isolate the cost of a clean root check and a size-only request
+   before changing retained storage. Count host calls, style
+   reads, measurements, temporary allocations and changed frames. Time
+   the solver separately from frame assignment and manual layout hooks.
+   Add default view columns, shrink with a deferred basis, wrapped
+   stretch and stretched grid rows alongside the explicit-style controls.
+   Include a sibling edit and record bytes held by alternate proposals.
+2. Start with the three-item flex limits and nested percentages in the
+   [fixture set](../../../collider/internal/layoutbench/fixture.go). On
+   the first solve, collect child ordinals, unresolved percentages, flex
+   factors, bounds and measurement dependencies. On resize, recompute
+   only values that depend on the new offer. Reuse the same arithmetic
+   for cold and warm layout. Preserve clamping, freeze order, baselines
+   and exact proposal matching. Avoid constructing full item records
+   for children whose sizing inputs are unchanged.
+3. Invalidate a changed style's rules and rebuild membership on insert,
+   detach, reorder or reparent. Keep intrinsic and environment changes
+   separate from membership. Never retain host identities in a plan.
+   Compare every result and change set with a fresh solve over unseen
+   widths, reversals, threshold crossings and mixed edits. A cache of
+   the last two viewport sizes cannot establish reuse of the rules.
+4. Compare matched release builds with and without retained rules using
+   the same host and toolchain. Charge preparation to the first operation
+   that needs it. Require a clear gain on both resize cases on both hosts,
+   with no reproducible regression in mount, first edit, clean pass, bar
+   edits or teardown. Report added bytes per mounted node and the number
+   of resizes needed to repay preparation. Reject the design if the
+   total cost rises on the mixed trace.
+5. If that passes, reuse track dependencies and occupied spans for grid.
+   Stop upward propagation at the first stable ancestor and reuse
+   unchanged wrapping lines. Check overflow and baseline propagation
+   against full placement before skipping any output.
+
+Preserve the original targets.
 Repeat the paired measurements, the 15 geometry and change traces, the
 coupled and independent edit checks and the native, SDK and browser checks.
 Keep Phase 5 blocked until the native budget passes.

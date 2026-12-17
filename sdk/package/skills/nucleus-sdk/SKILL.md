@@ -28,8 +28,11 @@ handles in callbacks and stored properties.
   supplies an absolute box's reference edges. Hidden nodes reserve space,
   excluded subtrees have zero frames, and the host clips or scrolls.
 - Select `AufbauCore` alone to borrow an existing hierarchy. Conform to
-  `LayoutHost`, store a `LayoutState` per node and call `LayoutSolver.invalidate`
-  on edits, including both parents of a move. Measure synchronously under
+  `LayoutHost` and store one `LayoutState` per live node. Implement
+  `withLayoutState(of:_:)` by calling the closure once on that state,
+  for example `return body(&states[node])` with integer indices.
+  Call `LayoutSolver.invalidate` on edits, including both parents of a
+  move. Measure synchronously under
   the resolved content proposal. Only `layout` publishes results. Both
   layout products use plain Swift.
 - `NucleusGPU` re-exports `GPUMath`, `GPUCore`, `GPUProfile` and the platform backend,

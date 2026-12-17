@@ -65,10 +65,10 @@ private struct ViewLayoutHost: @MainActor LayoutHost {
             lastBaseline: baseline.map { size.height - $0.lastFromBottom })
     }
 
-    subscript(layout node: View) -> LayoutState {
-        get { node.layoutState }
-        set { node.layoutState = newValue }
-        _modify { yield &node.layoutState }
+    func withLayoutState<Result>(
+        of node: View, _ body: (inout LayoutState) -> Result
+    ) -> Result {
+        body(&node.layoutState)
     }
 }
 

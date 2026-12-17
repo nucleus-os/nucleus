@@ -75,14 +75,30 @@ that applications, engine users, and third-party developers build against.
     Engine-specific code stays outside the platform SDK.
   - [AufbauCore](../../frameworks/layout/Sources/AufbauCore/LayoutHost.swift)
     solves over host identities, ordered children and host-owned state.
-    Borrow the host synchronously. Keep sizing queries separate from
-    published placement. Report style, measurement and child changes
+    Borrow one node's state synchronously through `withLayoutState(of:_:)`.
+    End exclusive access before querying the host, measuring a leaf or
+    descending to another node. Keep sizing queries separate from
+    published placement. Match the entire proposal on every sizing hit.
+    Keep an unbounded contribution and a bounded result. When a new
+    bounded proposal changes which axes are definite, preserve one
+    alternate result for the other pass. Discard the alternate and
+    intrinsic contributions on edits, even during partial placement.
+    Report style, measurement and child changes
     before a solve, including both parent paths of a move. A changed
     result includes visibility, the local frame, insets, overflow and baselines.
     [Flex](../../frameworks/layout/Sources/AufbauCore/Flex.swift) resolves
-    each line before cross-axis alignment. [Grid](../../frameworks/layout/Sources/AufbauCore/Grid.swift)
+    each line before cross-axis alignment. When a single line has a
+    definite cross size, measure automatic stretched children with that
+    size from the first proposal. Deduct margins and apply item limits.
+    Wrapping and content-sized lines determine the cross size from the
+    items first. A deferred basis supplies no measured contribution.
+    Count the distributed proposal as its first sizing request.
+    [Grid](../../frameworks/layout/Sources/AufbauCore/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
-    tracks. A percentage requires a definite base. Treat unresolved sizes
+    tracks. Skip a contribution only if no spanned track can grow from
+    it. A stretched item in a resolved row can wait for final assignment.
+    Keep baseline participation independent of track growth.
+    A percentage requires a definite base. Treat unresolved sizes
     as automatic and unresolved tracks as content-sized during intrinsic
     measurement. Never iterate a child contribution against its own result.
     [Placement](../../frameworks/layout/Sources/AufbauCore/Placement.swift)
@@ -92,8 +108,9 @@ that applications, engine users, and third-party developers build against.
     subtrees receive zero frames. Hosts own clipping and scroll offsets.
     Reuse a prefix of a fixed flex line only when a single edited item
     cannot move earlier items or change the parent's size or baselines.
-    Recompute overflow from the suffix only if prior overflow was zero.
-    Otherwise include the whole line.
+    Include the whole line if prior overflow was nonzero. With zero prior
+    overflow, visit the edited item and include the suffix only if the
+    item's main extent changed.
     Reuse measured sizes during wrapping only when the line length cannot
     affect child proposals. Recompute line breaks, origins and baselines.
     Changing the cross-axis proposal, direction or measurement environment

@@ -44,6 +44,11 @@ extension LayoutStyle {
         }
     }
 
+    func stretches(_ child: LayoutStyle) -> Bool {
+        (child.alignSelf ?? alignItems) == .stretch
+            && (flow == .row ? child.height : child.width) == .auto
+    }
+
     func flexOffer(for child: LayoutStyle, in inner: LayoutProposal) -> LayoutProposal {
         let horizontal = flow == .row
         var offer = inner
@@ -54,6 +59,15 @@ extension LayoutStyle {
             main: !horizontal, margin: child.margin.vertical,
             fixed: child.height.intrinsic != nil
                 || child.height.length(inner.height.definite) != nil)
+        // A single line fills a definite cross axis. Pass the final offer
+        // through nested containers before measuring any of their children.
+        if wrap == .noWrap, stretches(child),
+            let cross = (horizontal ? inner.height : inner.width).definite
+        {
+            let margin = horizontal ? child.margin.vertical : child.margin.horizontal
+            let axis = LayoutAxis(definite: cross - margin, percentageBase: cross)
+            if horizontal { offer.height = axis } else { offer.width = axis }
+        }
         let main = horizontal ? inner.width : inner.height
         let basis = child.basis.length(main.definite)
         if basis != nil || child.basis.intrinsic != nil {
@@ -64,6 +78,11 @@ extension LayoutStyle {
         }
         return offer
     }
+}
+
+struct LineRefit {
+    let sizing: Sizing
+    let end: Int
 }
 
 extension Sizing {
@@ -119,10 +138,16 @@ extension Sizing {
     // rounding, instead of translating the suffix by an accumulated delta.
     mutating func updateFixedLine(
         _ index: Int, child: LayoutStyle, proposal: LayoutProposal, parent: LayoutStyle
-    ) -> Sizing {
+    ) -> LineRefit {
+        let old = children[index].key
+        let stable =
+            parent.flow == .row
+            ? old.width.definite == proposal.width.definite
+            : old.height.definite == proposal.height.definite
         children[index].key = proposal
         children[index].visibility = child.visibility
         children[index].overflow = child.overflow
+        if stable { return LineRefit(sizing: self, end: index + 1) }
         for i in (index + 1)..<children.count {
             let previous = children[i - 1]
             if parent.flow == .row {
@@ -133,7 +158,7 @@ extension Sizing {
                     previous.y + previous.key.height.definite! + parent.verticalGap)
             }
         }
-        return self
+        return LineRefit(sizing: self, end: children.count)
     }
 }
 
@@ -223,7 +248,14 @@ extension Container {
                 offer.height = LayoutAxis(
                     definite: item.target, percentageBase: inner.height.definite)
             }
-            items[i].request(item.style.resolve(offer))
+            // A deferred basis never measured the child. Distribution
+            // supplies its first proposal, even when the target changed.
+            if item.deferred {
+                items[i].plan.key = item.style.resolve(offer)
+                items[i].plan.singleProposal = true
+            } else {
+                items[i].request(item.style.resolve(offer))
+            }
             items[i].needsSize = true
         }
     }
@@ -298,20 +330,20 @@ extension Container {
             total = sum(sum(total, l == 0 ? 0 : crossGap), line.cross)
             lines[l] = line
         }
-        crossSize = (horizontal ? inner.height : inner.width).constrain(total)
+        let axis = horizontal ? inner.height : inner.width
+        crossSize = axis.constrain(total)
         let extra = max(0, crossSize - total) / Double(max(1, lines.count))
         for l in lines.indices {
             if style.wrap == .noWrap {
                 lines[l].cross = crossSize
+                if axis.definite != nil { continue }
             } else if style.alignContent == .stretch {
                 lines[l].cross = sum(lines[l].cross, extra)
             }
             let line = lines[l]
             for i in line.range {
                 let item = items[i]
-                guard (item.style.alignSelf ?? style.alignItems) == .stretch,
-                    (horizontal ? item.style.height : item.style.width) == .auto
-                else { continue }
+                guard style.stretches(item.style) else { continue }
                 var offer = item.plan.key
                 if horizontal {
                     offer.height = LayoutAxis(

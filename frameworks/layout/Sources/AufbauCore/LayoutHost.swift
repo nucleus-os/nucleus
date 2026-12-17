@@ -16,8 +16,12 @@ public protocol LayoutHost {
     /// Measures a leaf's content without publishing geometry. Honor the
     /// content proposal and report baselines at the constrained size.
     mutating func measure(_ node: Node, proposal: LayoutProposal) -> LayoutMetrics
-    /// Stores one independent solver state per live node.
-    subscript(layout node: Node) -> LayoutState { get set }
+    /// Calls `body` exactly once with exclusive access to this node's
+    /// persistent state. The solver ends the access before calling any
+    /// other host operation. Store one independent state per live node.
+    mutating func withLayoutState<Result>(
+        of node: Node, _ body: (inout LayoutState) -> Result
+    ) -> Result
 }
 
 /// Changes that invalidate a node's contributions to its ancestors.
@@ -30,12 +34,20 @@ public enum LayoutChange: Sendable {
     case children
 }
 
+// Allocate the extra entry only for nodes queried with different definite
+// axes. A copied host may safely share this immutable measurement.
+private final class AlternateSizing: Sendable {
+    let value: Sizing
+    init(_ value: Sizing) { self.value = value }
+}
+
 /// Host-owned cache and published geometry for a single identity.
 public struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
     public internal(set) var result: LayoutResult?
     var sizing: Sizing?
     var contribution: Sizing?
+    private var alternate: AlternateSizing?
     var placement: PlacementKey?
     var dirty = true
     // Only ordinals survive a pass. A membership edit always clears the
@@ -55,6 +67,7 @@ public struct LayoutState: Sendable {
         {
             pendingChild = child
             contribution = nil
+            alternate = nil
         } else {
             evict()
         }
@@ -66,17 +79,25 @@ public struct LayoutState: Sendable {
         if dirty { return nil }
         if sizing?.key == key { return sizing }
         if contribution?.key == key { return contribution }
+        if alternate?.value.key == key { return alternate?.value }
         return nil
     }
 
     mutating func store(_ entry: Sizing) {
         if pendingChild != nil { evict() }
-        // Retain an intrinsic contribution across final line/track
-        // assignments, but only the most recent bounded resize proposal.
         let key = entry.key
         if key.width.limit == nil && key.height.limit == nil {
             contribution = entry
         } else {
+            // A stretched item can alternate between a bounded probe
+            // and a definite assignment at every level of a tree. Keep
+            // both, without saving ordinary resize history.
+            if let previous = sizing,
+                (previous.key.width.definite == nil) != (key.width.definite == nil)
+                    || (previous.key.height.definite == nil) != (key.height.definite == nil)
+            {
+                alternate = AlternateSizing(previous)
+            }
             sizing = entry
         }
         dirty = false
@@ -90,6 +111,7 @@ public struct LayoutState: Sendable {
         pendingChild = nil
         sizing = nil
         contribution = nil
+        alternate = nil
         placement = nil
     }
 }

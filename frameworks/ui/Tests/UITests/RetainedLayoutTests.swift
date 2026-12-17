@@ -91,6 +91,31 @@ import UITestSupport
         #expect(manual.placements == 1 && overlay.layoutResult == nil)
     }
 
+    @Test func defaultColumnsStretchOnceAndKeepCleanSiblingMeasurements() {
+        let root = View(flow: .column)
+        root.frame = Rect(x: 0, y: 0, width: 120, height: 100)
+        var parent = root
+        for _ in 1..<6 {
+            let column = View(flow: .column)
+            parent.addArrangedSubview(column)
+            parent = column
+        }
+        let leaf = Probe()
+        let sibling = Probe()
+        parent.addArrangedSubview(leaf)
+        root.addArrangedSubview(sibling)
+        root.layoutIfNeeded()
+        #expect(leaf.measurements == 1)
+        #expect(leaf.frame.size == Size(width: 120, height: 12))
+        sibling.desired.height = 24
+        sibling.invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(leaf.measurements == 1)
+        #expect(leaf.placements == 1)
+        #expect(sibling.frame.size == Size(width: 120, height: 24))
+        #expect(sibling.measurements == 2)
+    }
+
     @Test func oneLeafSkipsCleanBranchesThroughDelivery() {
         let root = View(flow: .row, alignment: .start)
         root.frame = Rect(x: 0, y: 0, width: 8192, height: 16)

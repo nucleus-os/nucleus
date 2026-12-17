@@ -45,6 +45,12 @@ struct Tracks {
 
     func origin(_ index: Int) -> Double { tracks[index].offset }
 
+    // Fixed tracks, resolved percentages and fractions under a definite
+    // offer have no capacity for intrinsic contributions.
+    func needsContribution(_ start: Int, _ span: Int) -> Bool {
+        (start..<(start + span)).contains { tracks[$0].size < tracks[$0].maximum }
+    }
+
     func length(_ start: Int, _ span: Int) -> Double {
         let gaps = coordinate(Double(span - 1) * gap)
         return (start..<(start + span)).reduce(gaps) { sum($0, tracks[$1].size) }
@@ -176,21 +182,26 @@ extension Container {
         // With automatic placement and one-row spans, every occupied
         // cell is behind the cursor. Column spans still wrap normally.
         var trackOccupancy = false
+        var allExplicit = true
         for i in items.indices {
             let x = items[i].style.gridColumn
             let y = items[i].style.gridRow
+            if x.start == nil || y.start == nil { allExplicit = false }
             if x.start != nil || y.start != nil || y.span > 1 { trackOccupancy = true }
             cells.columns = max(cells.columns, (x.start ?? 0) + x.span)
         }
         // Reserve fully explicit areas before items locked to a row, then
         // place remaining items in source order using the sparse cursor.
-        for pass in (trackOccupancy ? 0 : 2)...2 {
+        // Explicit areas may overlap. With no automatic items there is
+        // no subsequent occupancy query, even for a full-grid span.
+        let passes = allExplicit ? 0...0 : (trackOccupancy ? 0 : 2)...2
+        for pass in passes {
             for i in items.indices {
                 let child = items[i].style
                 let priority =
                     child.gridRow.start == nil ? 2 : child.gridColumn.start == nil ? 1 : 0
                 if pass == priority {
-                    cells.reserve(&items[i], trackOccupancy: trackOccupancy)
+                    cells.reserve(&items[i], trackOccupancy: trackOccupancy && !allExplicit)
                 }
             }
         }
@@ -203,6 +214,11 @@ extension Container {
         rowBaselines = Array(repeating: Baselines(), count: cells.rows)
         for i in items.indices {
             let item = items[i]
+            if !columns.needsContribution(item.column, item.style.gridColumn.span) {
+                items[i].deferred = true
+                items[i].needsSize = false
+                continue
+            }
             let rule =
                 item.column < grid.columns.count ? grid.columns[item.column] : grid.autoColumn
             var offer = inner
@@ -231,6 +247,7 @@ extension Container {
         for index in items.indices {
             let i = order?[index] ?? index
             let item = items[i]
+            if item.deferred { continue }
             columns.contribute(
                 item.outerWidth, start: item.column, span: item.style.gridColumn.span)
         }
@@ -249,7 +266,16 @@ extension Container {
             let grid = style.grid!
             let rule = item.row < grid.rows.count ? grid.rows[item.row] : grid.autoRow
             offer.height = LayoutAxis(available: rule == .minContent ? .minContent : .maxContent)
+            // Only a stretched item is guaranteed a final row assignment
+            // and cannot contribute to a baseline group.
+            let deferRow =
+                (item.style.alignSelf ?? style.alignItems) == .stretch
+                && item.style.height == .auto
+                && !rows.needsContribution(item.row, item.style.gridRow.span)
             items[i].request(item.style.resolve(offer))
+            if item.deferred { items[i].needsSize = true }
+            if deferRow { items[i].needsSize = false }
+            items[i].deferred = deferRow
         }
     }
 
@@ -258,6 +284,7 @@ extension Container {
         for index in items.indices {
             let i = order?[index] ?? index
             let item = items[i]
+            if item.deferred { continue }
             let span = item.style.gridRow.span
             if span == 1 {
                 rowBaselines[item.row].include(
@@ -285,6 +312,7 @@ extension Container {
             offer.height = LayoutAxis(
                 definite: stretch ? area - item.style.margin.vertical : nil, percentageBase: area)
             items[i].request(item.style.resolve(offer))
+            if item.deferred { items[i].needsSize = true }
         }
     }
 

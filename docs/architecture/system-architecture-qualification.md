@@ -339,6 +339,17 @@ passed. Linux `20261217T010745.388Z-3191575324` had one solver definition
 per executable. macOS `20261217T010750.215Z-1357177576` loaded one core
 framework per client. Only the combined selection included the tree.
 
+The [scoped state access](../frameworks/ui/native-layout-qualification.md#scoped-state-access)
+change replaces the `LayoutHost` state subscript with
+`withLayoutState(of:_:)`. This is the only difference in both pairs of
+native descriptors. Update custom hosts to pass the stored state to the
+closure exactly once and rebuild clients. The [external host](../../integration-tests/sdk-consumer/Sources/LayoutHostConsumer/main.swift)
+uses integer indices and a Swift array. The owned tree and view APIs
+are unchanged. The staged SDK clients and release checks passed on
+Linux (`20261217T032440.429Z-2599675785`) and macOS
+(`20261217T032444.415Z-3806601002`). Both descriptor pairs matched the
+exports. The compatibility negative controls and SDK documentation passed.
+
 The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
 to its parent `RenderDevice`. Rebuild existing device conformances and
 clients together. Linux adds the `GPUVulkan` re-export through `NucleusGPU`.

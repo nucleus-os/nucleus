@@ -52,6 +52,20 @@ import Testing
     }
 }
 
+@Test func reinsertingAtTheSamePositionPreservesCachedLayout() throws {
+    let tree = LayoutTree()
+    let root = tree.create()
+    let first = tree.create()
+    let last = tree.create()
+    try tree.insert(first, into: root)
+    try tree.insert(last, into: root)
+    try tree.layout(root)
+    try tree.insert(first, into: root, at: 0)
+    try tree.insert(last, into: root)
+    #expect(try tree.children(of: root) == [first, last])
+    #expect(try tree.layout(root).isEmpty)
+}
+
 @Test func insetsOverflowAndBaselinesCanChangeIndependentlyOfFrames() throws {
     let tree = LayoutTree()
     var style = LayoutStyle(flow: .row, width: .points(30), height: .points(20))

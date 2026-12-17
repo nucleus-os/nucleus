@@ -22,10 +22,10 @@ private struct Compact: Driver, LayoutHost {
     func child(at index: Int, of node: Int) -> Int { children[node][index] }
     func style(of node: Int) -> LayoutStyle { styles[node] }
     func measure(_ node: Int, proposal: LayoutProposal) -> LayoutMetrics { trace.measure(node) }
-    subscript(layout node: Int) -> LayoutState {
-        get { states[node] }
-        set { states[node] = newValue }
-        _modify { yield &states[node] }
+    mutating func withLayoutState<Result>(
+        of node: Int, _ body: (inout LayoutState) -> Result
+    ) -> Result {
+        body(&states[node])
     }
 
     mutating func edit(_ edit: Edit) {

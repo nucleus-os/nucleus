@@ -32,7 +32,8 @@ final class Container {
     private var cursor = 0
 
     init<Host: LayoutHost>(
-        _ node: Host.Node, _ count: Int, _ style: LayoutStyle, _ key: LayoutProposal, _ host: Host
+        _ node: Host.Node, _ count: Int, _ style: LayoutStyle, _ key: LayoutProposal,
+        _ host: inout Host
     ) {
         self.style = style
         self.key = key
@@ -66,8 +67,6 @@ final class Container {
                     child.height = child.basis
                 }
             }
-            let proposal =
-                style.grid == nil ? child.resolve(style.flexOffer(for: child, in: inner)) : inner
             // A definite flex basis can form a line without probing the
             // subtree at a width that distribution will immediately replace.
             let base = style.flow == .row ? inner.width.definite : inner.height.definite
@@ -76,14 +75,15 @@ final class Container {
             let deferSize =
                 style.grid == nil && (child.grow > 0 || child.shrink > 0)
                 && preferred.length(base) != nil
+            let probe = style.grid == nil && !deferSize
+            let proposal = probe ? child.resolve(style.flexOffer(for: child, in: inner)) : inner
             let cached =
-                style.grid == nil && !deferSize
-                ? host[layout: identity].lookup(proposal)?.metrics : nil
+                probe ? host.withLayoutState(of: identity) { $0.lookup(proposal)?.metrics } : nil
             items.append(
                 Item(
                     plan: ChildPlan(
                         index: index, key: proposal,
-                        singleProposal: style.grid == nil && !deferSize,
+                        singleProposal: probe,
                         visibility: child.visibility, position: child.position,
                         overflow: child.overflow), style: child,
                     metrics: cached ?? LayoutMetrics(),
@@ -167,10 +167,7 @@ public enum LayoutSolver {
         var current: Host.Node? = node
         var child: Int?
         while let next = current {
-            var state = host[layout: next]
-            if state.dirty && state.pendingChild == nil { break }
-            let propagate = state.invalidate(child: &child)
-            host[layout: next] = state
+            let propagate = host.withLayoutState(of: next) { $0.invalidate(child: &child) }
             if !propagate { break }
             current = host.parent(of: next)
         }
@@ -182,11 +179,11 @@ public enum LayoutSolver {
     ) -> LayoutMetrics {
         let style = host.style(of: root)
         if style.visibility == .excluded { return LayoutMetrics() }
-        return size(root, key: style.resolve(proposal), in: &host).metrics
+        return size(root, style: style, key: style.resolve(proposal), in: &host).metrics
     }
 
     static func size<Host: LayoutHost>(
-        _ root: Host.Node, key: LayoutProposal, in host: inout Host
+        _ root: Host.Node, style rootStyle: LayoutStyle, key: LayoutProposal, in host: inout Host
     ) -> Sizing {
         // Keep identities out of the sizing frames. A leaf uses the style
         // collected by its parent and never pushes a frame of its own.
@@ -196,14 +193,17 @@ public enum LayoutSolver {
         var proposal = key
         while true {
             var result: Sizing
-            var state = host[layout: node]
-            if let hit = state.lookup(proposal) {
+            if let hit = host.withLayoutState(of: node, { $0.lookup(proposal) }) {
                 result = hit
             } else {
-                let style = stack.last?.requestedStyle ?? host.style(of: node)
+                let style = stack.last?.requestedStyle ?? rootStyle
                 let count = host.childCount(of: node)
-                if count > 0, !state.dirty, let prior = state.sizing,
-                    let reflow = prior.resized(to: proposal, style: style)
+                if count > 0,
+                    let reflow = host.withLayoutState(
+                        of: node,
+                        {
+                            $0.dirty ? nil : $0.sizing?.resized(to: proposal, style: style)
+                        })
                 {
                     result = reflow
                 } else if count == 0 && style.grid == nil {
@@ -213,7 +213,7 @@ public enum LayoutSolver {
                         key: proposal, metrics: style.outer(measured, key: proposal),
                         reuse: insets == LayoutInsets() ? .plainLeaf : .none)
                 } else {
-                    let work = Container(node, count, style, proposal, host)
+                    let work = Container(node, count, style, proposal, &host)
                     if let plan = work.next() {
                         stack.append(work)
                         parents.append(node)
@@ -223,8 +223,7 @@ public enum LayoutSolver {
                     }
                     result = work.finish()
                 }
-                state.store(result)
-                host[layout: node] = state
+                host.withLayoutState(of: node) { $0.store(result) }
             }
             while true {
                 guard let parent = stack.last else { return result }
@@ -236,9 +235,7 @@ public enum LayoutSolver {
                 }
                 result = parent.finish()
                 let identity = parents.removeLast()
-                var completed = host[layout: identity]
-                completed.store(result)
-                host[layout: identity] = completed
+                host.withLayoutState(of: identity) { $0.store(result) }
                 stack.removeLast()
             }
         }
