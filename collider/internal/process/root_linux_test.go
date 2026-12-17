@@ -80,3 +80,26 @@ func TestRootShowsItsTreesAndBindsAndNothingElseOfTheHost(t *testing.T) {
 		t.Fatalf("the tree's file now reads %q", content)
 	}
 }
+
+// A root that lacks one of its trees starts nothing and names the tree:
+// the host's files never stand in for it.
+func TestRootNamesATreeItLacks(t *testing.T) {
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bubblewrap is not installed")
+	}
+	missing := filepath.Join(t.TempDir(), "evicted")
+	for _, trees := range [][]string{{missing}, {"/", missing}} {
+		command := Command{
+			Path: "/bin/sh", Args: []string{"-c", "echo started"}, Isolated: true,
+			Env:  []string{"PATH=/usr/bin"},
+			Root: &Root{Trees: trees},
+		}
+		output, err := command.Exec().CombinedOutput()
+		if err == nil || strings.Contains(string(output), "started") {
+			t.Fatalf("a root of %v started its command: %s", trees, output)
+		}
+		if !strings.Contains(string(output), missing) {
+			t.Fatalf("a root of %v failed without naming the tree: %s", trees, output)
+		}
+	}
+}
