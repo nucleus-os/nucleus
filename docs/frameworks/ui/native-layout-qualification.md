@@ -1684,6 +1684,56 @@ digest stayed identical. On the 19 additional workloads (`52ce9b43eb84`),
 median inbox time rose from 70.75 to 71.63 ms with 52 requests per
 mixed edit against 48 previously. Wrap fell from 16.47 to 16.25 ms.
 
+### Flex line reuse on Linux
+
+Phase 9A allows local stretch on a fixed line with a definite cross
+axis. For a single edit to a retained flexible line, compare the old
+and new preferred totals with available space in source order. Only
+use the partial assignment when neither line can shrink, no child can
+grow and limits, alignment, overflow and baselines permit it.
+Rechecking totals scans the retained rules, and replacing one rule
+can copy that array. The [fresh-tree test](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
+crosses the shrink threshold in both directions with 16, 64 and 256
+items. Include a minimum change, a cross-axis resize and reverse order.
+
+The [factor solver](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
+retains the partial subtraction at the end of a frozen prefix. It
+skips the prefix in both the next violation check and the subsequent
+weight accumulation. This preserves subtraction order. A cascade
+still takes one round per child. The counter below counts the length
+of the violation scan per round. The second scan uses the same range
+when correction is necessary.
+
+| Items | Scanned before / after | Live cascade p50 in µs before / after |
+| ---: | ---: | ---: |
+| 16 | 256 / 136 | 35.49 / 35.26 |
+| 64 | 4,096 / 2,080 | 143.06 / 139.61 |
+| 256 | 65,536 / 32,896 | 699.32 / 646.39 |
+
+The 19 additional workloads ran as `flex02b-cpu6` (`b546df5fcc93`)
+after discarding a build overlap. All 146 warm keys matched. Median
+inbox time was 71.01 ms against 71.63 in 7C. Continuous wrap took
+16.06 ms against 16.25. The deferred basis edit took 125.82 µs
+against 126.48. Its eligibility check added three host accesses.
+All 830 UI tests passed. The 921-step replay matched published results,
+callbacks and hook counts. The 335 warm consumer keys matched, including
+the staged SDK, application, shell, shaping, Chromium and Wasm checks.
+
+- `flex02-cpu6` [solve](../../../integration-tests/layout/Reference/solve-flex02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-flex02-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-flex02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-flex02-linux-x86_64.csv).
+- `flex03-cpu6` [solve](../../../integration-tests/layout/Reference/solve-flex03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-flex03-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-flex03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-flex03-linux-x86_64.csv).
+
+Against all controls, the two CPU 6 runs each recorded 3 wins, 29
+losses and one unresolved common solve (341-view leaf), and 2 wins,
+33 losses and one unresolved common live comparison (first cold leaf).
+Median p50 ratios to fastest were 3.04× and 3.05× through placement
+and 5.29× and 5.31× live. Views met 22 and 21 budgets, 21 twice.
+References use retained frame storage. The six grid solves lost to
+unrounded Taffy. Clean spans led live once and remained unresolved on
+repeat. Clean tracks stayed unresolved and all four grid edits lost.
+First-of-256 live p50s were 96.15 and 96.02 µs, p99s 108.41 and
+111.25 µs. Two samples in launches 1 and 2 exceeded 174,895 ns, with
+none on repeat. Last-of-256 and warm leaf retained their leads.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

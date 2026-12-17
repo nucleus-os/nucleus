@@ -43,6 +43,7 @@ struct Sizing: Sendable {
 
         var allowsRefit: Bool {
             if case .fixedLine = self { return true }
+            if case .flexibleLine = self { return true }
             return independentAxis != nil
         }
     }

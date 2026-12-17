@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Next, [Phase 9A](#9a--reuse-default-flex-lines) extends flex line reuse.
+Phase 9A passed. Next, [Phase 9B](#9b--reflow-from-the-first-affected-line) narrows wrap edits.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -275,6 +275,11 @@ after each algorithm change. Recompute the affected container when
 independence cannot be proved. Compare both solving and delivery.
 
 ### 9A — Reuse default flex lines
+
+**Gate passed on Linux.** [Flex reuse](native-layout-qualification.md#flex-line-reuse-on-linux)
+preserved assignments around shrink and stretch. Skipping a frozen
+prefix reduced the 256-item cascade from 699 to 646 µs. The worst
+case remains quadratic. Both runs retained two common live wins.
 
 Extend [flex reuse](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
 to the default shrink factor of one and stretch alignment. Use resolved

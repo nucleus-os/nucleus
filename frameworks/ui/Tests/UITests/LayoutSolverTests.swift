@@ -457,6 +457,45 @@ import UITestSupport
         }
     }
 
+    @Test(arguments: [16, 64, 256])
+    func stretchedLinesMatchFreshAssignmentsAcrossShrink(count: Int) {
+        let nodes = mount([Array(1...count)] + Array(repeating: [], count: count))
+        nodes[0].layoutStyle = LayoutStyle(flow: .row)
+        nodes[0].layoutStyle.alignItems = .stretch
+        for child in nodes.dropFirst() {
+            child.layoutStyle = LayoutStyle(width: .points(16))
+            child.layoutStyle.shrink = 1
+        }
+        func check(_ width: Double, height: Double = 20) {
+            let proposal = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: height))
+            let old = nodes.map(\.layoutResult)
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: proposal)
+            let expected = fresh.map(\.layoutResult)
+            #expect(
+                layout(nodes, proposal: proposal).sorted()
+                    == nodes.indices.filter { old[$0] != expected[$0] })
+            #expect(nodes.map(\.layoutResult) == expected)
+        }
+        let width = Double(count * 16 + 12)
+        check(width)
+        nodes[2].layoutStyle.width = .points(21)
+        check(width)
+        nodes[1].layoutStyle.width = .points(32)
+        check(width)
+        nodes[count].layoutStyle.minWidth = .points(18)
+        check(width)
+        nodes[1].layoutStyle.width = .points(12)
+        check(width)
+        nodes[2].layoutStyle.width = .points(17)
+        check(width)
+        check(width - 44)
+        check(width + 50, height: 32)
+        nodes[0].layoutStyle.reverse = true
+        check(width)
+    }
+
     @Test func fixedSuffixRecoversAnEvictedAssignmentAndPreservesOverflowOnResize() {
         let nodes = mount([[1, 2, 3, 4], [], [], [], []])
         nodes[0].layoutStyle = LayoutStyle(flow: .row, gap: 0.3)

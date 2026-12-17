@@ -43,9 +43,13 @@ struct FlexFactor: BitwiseCopyable {
             }
         }
         var remaining = initial
+        // Every frozen prefix makes the same ordered subtractions on
+        // subsequent rounds. Resume from that exact partial result.
+        var start = 0
+        var prefixRemaining = target
         while active > 0 {
             #if LAYOUT_DIAGNOSTICS
-            let count = line.count
+            let count = line.count - start
             LayoutDiagnostics.record {
                 $0.freezeRounds += 1
                 $0.factorScans += count
@@ -55,7 +59,7 @@ struct FlexFactor: BitwiseCopyable {
                 remaining = initial * factors
             }
             var correction = 0.0
-            for i in line.indices where line[i].factor != 0 {
+            for i in start..<line.count where line[i].factor != 0 {
                 let item = line[i]
                 let share = total > 0 ? remaining * (item.weight / total) : 0
                 let raw = coordinate(item.basis + share)
@@ -67,10 +71,10 @@ struct FlexFactor: BitwiseCopyable {
             if correction == 0 { return }
             // Accumulate the next round while freezing this one. Preserve
             // source order, including subtractions for already frozen items.
-            remaining = target
+            remaining = prefixRemaining
             total = 0
             factors = 0
-            for i in line.indices {
+            for i in start..<line.count {
                 let item = line[i]
                 if item.factor == 0 {
                     remaining = coordinate(remaining - item.target)
@@ -82,6 +86,11 @@ struct FlexFactor: BitwiseCopyable {
                     remaining = coordinate(remaining - item.basis)
                     factors = sum(factors, item.factor)
                     total = sum(total, item.weight)
+                    continue
+                }
+                if i == start {
+                    prefixRemaining = remaining
+                    start += 1
                 }
             }
         }
@@ -110,7 +119,10 @@ extension LayoutRules {
     // A fixed item cannot change the space assigned to an earlier sibling.
     // Its resolved main extent is available directly from its proposal.
     func isFixedItem(_ child: LayoutRules) -> Bool {
-        guard isSimpleItem(child) else { return false }
+        let alignment = child.alignSelf ?? alignItems
+        guard child.simple, child.visibility != .excluded,
+            alignment == .start || alignment == .stretch
+        else { return false }
         switch flow == .row ? child.width : child.height {
         case .points, .percent: return true
         default: return false
@@ -204,6 +216,31 @@ struct FlexRule: Sendable {
     let cross: LayoutAxis
     let visibility: LayoutVisibility
     let overflow: LayoutOverflow
+
+    // Recheck the original line and the edited line in source order.
+    // Only strictly positive free space proves shrink cannot participate.
+    static func permitsRefit(
+        _ rules: [Self], replacing index: Int, with edit: Self, main: Double, gap: Double
+    ) -> Bool {
+        guard edit.grow == 0 else { return false }
+        let target = main - coordinate(Double(rules.count - 1) * gap)
+        var before = 0.0
+        var after = 0.0
+        for i in rules.indices {
+            let rule = rules[i]
+            guard rule.grow == 0 else { return false }
+            let extent = rule.naturalSize(main)
+            before = sum(before, extent)
+            after = sum(after, i == index ? edit.naturalSize(main) : extent)
+        }
+        return before < target && after < target
+    }
+
+    func naturalSize(_ main: Double) -> Double {
+        FlexFactor(
+            basis: preferred.length(main)!, lower: lower, upper: upper, base: main
+        ).target
+    }
 
     init?(_ child: LayoutRules, parent: LayoutRules, key: LayoutProposal) {
         cross = parent.flow == .row ? key.height : key.width
@@ -511,6 +548,7 @@ extension SizingScratch {
     private mutating func resolveFactors(_ range: Range<Int>, target: Double) {
         let growing = range.reduce(0.0) { sum($0, items[$1].target) } < target
         if growing && style.flexSizing == .equalSpacing { return }
+        if growing && !range.contains(where: { items[$0].style.grow > 0 }) { return }
         let row = horizontal
         let base = row ? inner.width.definite : inner.height.definite
         withTemporaryAllocation(of: FlexFactor.self, capacity: range.count) { line in

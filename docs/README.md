@@ -370,8 +370,9 @@ consumer before verifying published packages.
    Phase 7A [grouped consecutive deliveries](frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux).
    Phase 7B [batched geometry invalidation](frameworks/ui/native-layout-qualification.md#batched-geometry-invalidation-on-linux).
    Phase 7C [scheduled affected views](frameworks/ui/native-layout-qualification.md#scheduling-pending-layout-hooks-on-linux).
-   Next, Phase 9 [extends reuse](frameworks/ui/aufbau-redesign-plan.md#phase-9--extend-incremental-solving)
-   across flex lines, wrapping, grid tracks and proposal changes.
+   Phase 9A [extended flex line reuse](frameworks/ui/native-layout-qualification.md#flex-line-reuse-on-linux).
+   Next, [9B](frameworks/ui/aufbau-redesign-plan.md#9b--reflow-from-the-first-affected-line)
+   narrows wrap edits, followed by grid tracks and proposal changes.
    Then Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 10 [optimizes measured hot paths](frameworks/ui/aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
    Phase 11 [qualifies the integrated engine](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)

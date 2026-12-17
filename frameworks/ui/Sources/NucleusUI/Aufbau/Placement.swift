@@ -239,7 +239,8 @@ extension LayoutSolver {
                 let measured: Prepared
                 let child = branches[index].first
                 if isolated, prior.reuse.allowsRefit, previous.overflow == LayoutInsets(),
-                    let line = refitLine(node, child, key.proposal, previous, style, pass: &pass)
+                    let line = refitLine(
+                        node, child, key.proposal, previous, style, prior.reuse, pass: &pass)
                 {
                     measured = line.sizing
                     branches[index].refit = line.refit
@@ -391,18 +392,41 @@ extension LayoutSolver {
         return reflow(style, prior.key, updated, edit: edit, pass: &pass)
     }
 
-    // A single edit to a definite, start-aligned line leaves its prefix
-    // unchanged. Zero previous overflow means none of the skipped children
-    // contributed to it. Include the suffix only if its positions change.
+    // A definite cross axis resolves start and stretch locally. Preserve
+    // the prefix only when no grow or shrink couples it to this edit.
+    // Zero prior overflow lets us omit the skipped children from the fold.
     private static func refitLine(
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
-        _ style: LayoutRules, pass: inout LayoutPass
+        _ style: LayoutRules, _ reuse: Sizing.Reuse, pass: inout LayoutPass
     ) -> (sizing: Prepared, refit: LineRefit)? {
+        if case .flexibleLine(let rules) = reuse, rules[index].grow > 0 { return nil }
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
-        guard style.isFixedItem(item), let old = child.withLayoutState({ $0.result })
-        else { return nil }
-        let proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
+        guard let old = child.withLayoutState({ $0.result }) else { return nil }
+        var replacement = reuse
+        let proposal: LayoutProposal
+        if case .flexibleLine(var rules) = reuse {
+            guard item.visibility != .excluded, item.shrink > 0, item.basis == .auto else {
+                return nil
+            }
+            let row = style.flow == .row
+            let main = (row ? key.width : key.height).definite!
+            var offer = style.flexOffer(for: item, in: key)
+            guard let rule = FlexRule(item, parent: style, key: item.resolve(offer)),
+                FlexRule.permitsRefit(
+                    rules, replacing: index, with: rule, main: main,
+                    gap: row ? style.horizontalGap : style.verticalGap)
+            else { return nil }
+            let axis = LayoutAxis(definite: rule.naturalSize(main), percentageBase: main)
+            if row { offer.width = axis } else { offer.height = axis }
+            proposal = item.resolve(offer)
+            rules[index] = rule
+            replacement = .flexibleLine(rules)
+        } else {
+            guard style.isFixedItem(item) else { return nil }
+            proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
+            if item.dependsOnMainSize(style.flow) { replacement = .fixedLine }
+        }
         let childSize = size(child, style: item, key: proposal, pass: &pass)
         let metrics = childSize.metrics
         guard old.firstBaseline == metrics.firstBaseline, old.lastBaseline == metrics.lastBaseline
@@ -429,9 +453,7 @@ extension LayoutSolver {
         let edge = row ? old.frame.x + metrics.size.width : old.frame.y + metrics.size.height
         let sizing = node.withLayoutState { state in
             var value = state.sizing!
-            if item.dependsOnMainSize(style.flow) {
-                value.reuse = .fixedLine
-            }
+            value.reuse = replacement
             state.store(value, intent: .assignment)
             return value
         }
