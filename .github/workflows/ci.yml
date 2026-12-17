@@ -19,15 +19,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The plan says which roles the hosted availability policy leaves running.
+  # The Linux role is the Ubuntu runner with the declared Swift and packages:
+  # its preparation, hygiene and the Linux Collider check follow the role,
+  # whatever the policy says of the linux-x86_64 target. Planning itself
+  # needs only the runner. A plan that failed names no roles, and then every
+  # role's own checks still run.
   linux-role:
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || contains(needs.plan.outputs.checks, '"linux-x86_64"')) }}
     uses: ./.github/workflows/linux-role.yml
 
+  # Each available role tests Collider and compares its runner with the role.
+  # The job names are the ones a later run looks for when it asks which push
+  # last ran every role's checks, so a run that left a role out is none.
   collider:
-    needs: linux-role
+    needs: [plan, linux-role]
+    if: ${{ !cancelled() && (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped') }}
+    name: collider (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, xcode-27]
+        include: ${{ fromJSON(needs.plan.outputs.checks || '[{"role":"linux-x86_64","runner":"ubuntu-26.04"},{"role":"macos-arm64","runner":"xcode-27"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -70,6 +83,7 @@ jobs:
   # The pinned Swift's swift-format formats as every developer's does.
   hygiene:
     needs: linux-role
+    if: ${{ !cancelled() && needs.linux-role.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -95,7 +109,9 @@ jobs:
 
   # One job plans the run: every task hosted CI runs falls in exactly one job,
   # by role and build group, and only the jobs with work run.
-  # It also derives every key, which each job must derive alike.
+  # It also derives every key, which each job must derive alike, and applies
+  # the hosted availability policy: the roles whose own checks run, and the
+  # releases the run may publish.
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -107,6 +123,8 @@ jobs:
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       reproduce: ${{ steps.plan.outputs.reproduce }}
+      checks: ${{ steps.plan.outputs.checks }}
+      releases: ${{ steps.plan.outputs.releases }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -136,16 +154,28 @@ jobs:
         id: plan
         env:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
-        run: tools/collider ci jobs --github-output
+        run: tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
+      # The planned scope of the attempt: every hosted task the plan selected,
+      # suspended or blocked, with its reason.
+      - name: Keep the planned scope
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: hosted-plan
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          retention-days: 90
 
   # Every job of the run starts at once: each executes the tasks it names and
   # awaits every other task's product. Protected main publishes each product
   # with its proof as it finishes, and records a failure in the product
   # store; any other run publishes nothing, and shares what it builds and
-  # what fails with its other jobs as this run's artifacts.
+  # what fails with its other jobs as this run's artifacts. With the Linux
+  # role suspended no job here is a Linux job, and its preparation is skipped.
   build:
     needs: [plan, linux-role]
-    if: needs.plan.outputs.jobs != '[]'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.jobs != '[]' &&
+      (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped')
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -192,9 +222,12 @@ jobs:
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
 
   # Before protected main releases anything, a fresh runner of each role
-  # repeats what this run built of the release, from a checkout in another
-  # directory, and requires every output to match the product the run
-  # published. What the run reused was repeated by the run that built it.
+  # repeats what the release reads, from a checkout in another directory, and
+  # requires every output to match the product the store holds. Each match is
+  # recorded in the store, signed with this job's identity. The plan names
+  # what this run built and what it reused without such a record, so a run
+  # that published a product and stopped before repeating it leaves the
+  # repetition to the next, even one that builds nothing.
   reproduce:
     needs: [plan, linux-role, build]
     if: >-
@@ -202,12 +235,18 @@ jobs:
       github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
       needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
-      needs.build.result == 'success' && needs.plan.outputs.reproduce != '[]'
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]')) &&
+      needs.plan.outputs.reproduce != '[]'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.reproduce) }}
+    # The record is written to the product store and signed.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     steps:
@@ -231,6 +270,7 @@ jobs:
           tasks: ${{ matrix.tasks }}
           directory: reproduction
           await: 5m
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Keep the reproduction results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -240,13 +280,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The combined SDK needs every check of both native targets. The plan
+  # holds it while the availability policy leaves any of them out, and a
+  # skipped check or reproduction is accepted only when the plan gave it
+  # nothing to do.
   sdk-bundle:
     needs: [plan, linux-role, collider, hygiene, build, reproduce]
     if: >-
       !cancelled() && github.event_name == 'push' &&
       github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
-      needs.plan.result == 'success' && needs.linux-role.result == 'success' &&
+      needs.plan.result == 'success' && contains(needs.plan.outputs.releases, '"sdk.release"') &&
+      needs.linux-role.result == 'success' &&
       needs.collider.result == 'success' && needs.hygiene.result == 'success' &&
       (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.jobs == '[]')) &&
       (needs.reproduce.result == 'success' || (needs.reproduce.result == 'skipped' && needs.plan.outputs.reproduce == '[]'))
@@ -313,12 +358,13 @@ jobs:
         run: python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/sdk" --revision "$GITHUB_SHA"
 
   sdk-consumer:
-    needs: [publish-sdk, linux-role]
+    needs: [plan, publish-sdk, linux-role]
     if: "!cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != ''"
+    name: sdk-consumer (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, xcode-27]
+        include: ${{ fromJSON(needs.plan.outputs.checks) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -334,3 +380,51 @@ jobs:
         env:
           NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
         run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture
+
+  # The attempt's record: what its plan left out and how each job ended. A
+  # suspension is no failure and a failure is no suspension, so the record
+  # keeps both, and says whether the attempt verified everything hosted CI
+  # runs. It records and does not judge: a failed job fails the run itself.
+  outcome:
+    needs: [plan, linux-role, collider, hygiene, build, reproduce, sdk-bundle, publish-sdk, sdk-consumer]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Retrieve the planned scope
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hosted-plan
+          path: ${{ runner.temp }}
+      - name: Record the attempt
+        env:
+          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
+        run: tools/collider ci outcome --plan "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/outcome.json"
+      - name: Keep the attempt's record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: hosted-outcome-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/outcome.json
+          if-no-files-found: error
+          retention-days: 90

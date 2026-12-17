@@ -81,11 +81,17 @@ func resolveCommand(mode mode) *cobra.Command {
 			requested[slot] = path
 		}
 		var err error
-		if options.Publish {
+		if options.Prove && !options.Reproduce {
+			return fmt.Errorf("--prove records reproductions: give it with --reproduce")
+		}
+		switch {
+		case options.Publish:
 			ctx, cancel := context.WithCancel(cmd.Context())
 			defer cancel()
 			options.Repository, err = publisherRepository(ctx, repositoryName)
-		} else {
+		case options.Prove:
+			options.Repository, err = witnessRepository(repositoryName)
+		default:
 			options.Repository, err = productRepository(repositoryName)
 		}
 		if err != nil {
@@ -94,7 +100,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 			return err
 		}
-		if options.Publish {
+		if options.Publish || options.Prove {
 			if options.Signer, err = product.NewSigner(options.Verifier); err != nil {
 				return err
 			}
@@ -189,6 +195,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	} else {
 		flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
 		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
+		flags.BoolVar(&options.Prove, "prove", false, "With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials")
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
 		flags.DurationVar(&options.WaitForCI, "wait-for-ci", 0, "When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it")

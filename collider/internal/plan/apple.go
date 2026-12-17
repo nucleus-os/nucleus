@@ -67,6 +67,7 @@ func (p *planner) appleFramework(ctx context.Context, t task.Task, env *task.Env
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
+		result.Subject = verified.Manifest.Digest.String()
 		result.State = StateHit
 		p.log(result)
 		return true, nil

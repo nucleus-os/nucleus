@@ -87,6 +87,46 @@ func FinishedPublishers(ctx context.Context, client *http.Client, run int64, att
 	return done, nil
 }
 
+// A Conclusion is how one job of a run attempt ended. Result is the job's
+// conclusion once it completed, and its status while it has not.
+type Conclusion struct {
+	Name   string `json:"name"`
+	Result string `json:"result"`
+}
+
+// Conclusions lists every job of a run attempt in the order the run created
+// them. A list the service cut short is an error: an attempt is judged on
+// all of its jobs.
+func Conclusions(ctx context.Context, client *http.Client, run int64, attempt int) ([]Conclusion, error) {
+	var reply struct {
+		Total int `json:"total_count"`
+		Jobs  []struct {
+			Run                      int64 `json:"run_id"`
+			Attempt                  int   `json:"run_attempt"`
+			Name, Status, Conclusion string
+		}
+	}
+	address := fmt.Sprintf("%s/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", API, Repository, run, attempt)
+	if err := get(ctx, client, address, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Total != len(reply.Jobs) {
+		return nil, fmt.Errorf("incomplete job list for %d/%d", run, attempt)
+	}
+	conclusions := make([]Conclusion, 0, len(reply.Jobs))
+	for _, job := range reply.Jobs {
+		if job.Run != run || job.Attempt != attempt || job.Name == "" {
+			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
+		}
+		result := job.Conclusion
+		if job.Status != "completed" || result == "" {
+			result = job.Status
+		}
+		conclusions = append(conclusions, Conclusion{Name: job.Name, Result: result})
+	}
+	return conclusions, nil
+}
+
 func get(ctx context.Context, client *http.Client, address string, reply any) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

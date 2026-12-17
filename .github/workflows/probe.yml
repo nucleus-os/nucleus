@@ -1,0 +1,116 @@
+name: Probe suspended roles
+
+# A runner role the hosted availability policy suspends runs no check, and
+# this workflow only looks at it: a runner of the role prepares the role's
+# declared toolchain, as a job of the role would, and says whether it could.
+# For the macOS role that selects the declared Xcode by version and build and
+# verifies its Metal tools. The probe decides nothing. Removing the role's
+# entry from collider/hosted-availability.json is what resumes it.
+#
+# It runs apart from a push's verification, so a role whose runners cannot
+# be had holds no verification run waiting on one.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  # The plan a push runs under names the suspended roles.
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      probes: ${{ steps.plan.outputs.probes }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check out planning inputs
+        run: |
+          # Keys read Tracy's public headers and the Android host's local
+          # swift-java packages.
+          git submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - name: Plan under the availability policy
+        id: plan
+        run: tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
+
+  probe:
+    needs: plan
+    if: needs.plan.outputs.probes != '[]'
+    name: probe (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.probes) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Each step may fail: that is what the probe is asked.
+      - name: Prepare the Linux role
+        id: linux
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: ./.github/actions/linux-role
+      - name: Select the declared Xcode and verify its Metal tools
+        id: xcode
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        uses: ./.github/actions/select-xcode
+      - name: Compare the runner with its role
+        id: setup
+        if: steps.linux.outcome == 'success' || steps.xcode.outcome == 'success'
+        continue-on-error: true
+        run: |
+          # Setup reports every declared fact beside what this runner has.
+          (cd collider/cmd && ../../tools/collider setup) | tee "$RUNNER_TEMP/setup.txt"
+      - name: Report what the suspended role has
+        env:
+          ROLE: ${{ matrix.role }}
+          OWNER: ${{ matrix.owner }}
+          REASON: ${{ matrix.reason }}
+          RESUME: ${{ matrix.resume }}
+          PREPARED: ${{ steps.linux.outcome == 'success' || steps.xcode.outcome == 'success' }}
+        run: |
+          if [[ "$PREPARED" == true ]]; then
+            found="This runner prepared the role's declared toolchain."
+          else
+            found="This runner could not prepare the role's declared toolchain: the suspension stands."
+          fi
+          {
+            echo "## Probe of the suspended $ROLE role"
+            echo
+            echo "The role is suspended: $REASON. Owner: $OWNER. Resumes when: $RESUME"
+            echo
+            echo "$found"
+            if [[ -s "$RUNNER_TEMP/setup.txt" ]]; then
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/setup.txt"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Probe of the suspended $ROLE role::$found"

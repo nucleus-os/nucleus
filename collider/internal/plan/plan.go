@@ -62,6 +62,10 @@ type Options struct {
 	// Reproduce re-executes every selected task this host owns, hits
 	// included, and requires each output to match the stored product's.
 	Reproduce bool
+	// Prove records each reproduction that matched in the repository,
+	// signed with Signer: a later run that reuses the product then owes no
+	// repetition of it.
+	Prove bool
 	// DryRun resolves without executing: a miss reports that it would
 	// execute, and its dependents that they wait on it.
 	DryRun bool
@@ -117,7 +121,10 @@ type Result struct {
 	// Error says why a failed task failed.
 	Error   string            `json:"error,omitempty"`
 	Outputs map[string]string `json:"outputs"`
-	Subject string            `json:"subject,omitempty"`
+	// Subject is the digest of the product's manifest under the key: the
+	// one this run published, or the stored one it verified and a hit, a
+	// reproduction or a divergence stands on.
+	Subject string `json:"subject,omitempty"`
 	// Local marks a result keyed by this host's own toolchains, which differ
 	// from the declared ones; Differences lists how. A local result is never
 	// published.
@@ -306,6 +313,16 @@ func (session Session) Close() error {
 	return err
 }
 
+// Stored is the verified product the resolution found in the repository
+// for a task, when it found one.
+func (session Session) Stored(task string) (product.Metadata, bool) {
+	p := session.planner
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	verified, found := p.remote[task]
+	return verified.Metadata, found
+}
+
 // Results reports every selected task in dependency order, including fetch
 // costs incurred after Run returned.
 func (session Session) Results() []Result {
@@ -433,7 +450,7 @@ func (p *planner) header(ctx context.Context) trace.Header {
 		on   bool
 	}{
 		{"publish", p.Publish}, {"share", p.Run != nil}, {"fetch-only", p.FetchOnly},
-		{"reproduce", p.Reproduce}, {"await", p.Await > 0},
+		{"reproduce", p.Reproduce}, {"prove", p.Prove}, {"await", p.Await > 0},
 	} {
 		if mode.on {
 			header.Mode = append(header.Mode, mode.name)
@@ -773,7 +790,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 	if options.Run != nil {
 		p.handoff = product.NewHandoff(filepath.Join(kept, "handoff"))
 	}
-	if options.Publish {
+	if options.Publish || options.Prove {
 		p.publisher = protectedPublisher(options)
 	}
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
@@ -1625,6 +1642,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
+		result.Subject = verified.Manifest.Digest.String()
 		if !p.repeats(t) {
 			result.State = StateHit
 			p.mu.Lock()
@@ -1861,6 +1879,11 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	p.mu.Unlock()
 	if stored != nil {
 		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: size})
+		if p.Prove {
+			if err := p.witness(ctx, t, result, *stored); err != nil {
+				return result, err
+			}
+		}
 		result.State = StateReproduced
 		p.log(result)
 		return result, nil
@@ -1895,7 +1918,7 @@ func (p *planner) log(result *Result) {
 	if result.Miss != "" {
 		detail += " after " + result.Miss + " lookup"
 	}
-	if result.Subject != "" {
+	if result.Subject != "" && result.State == StateExecuted {
 		detail += ", published " + result.Subject
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  %s\n", result.Task, result.Key[:12], detail)

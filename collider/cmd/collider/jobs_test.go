@@ -2,15 +2,19 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 // The report names every suspension with its owner and condition, counts
@@ -18,7 +22,7 @@ import (
 // with a path to it, however many tasks wait on it.
 func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
 	var full strings.Builder
-	reportCoverage(&full, cijobs.Coverage{Selected: 7})
+	reportCoverage(&full, cijobs.Coverage{Selected: 7}, []cijobs.Release{{Name: "release"}})
 	if full.String() != "Hosted coverage: all 7 hosted tasks are selected.\n" {
 		t.Fatalf("full coverage reports %q", full.String())
 	}
@@ -37,12 +41,13 @@ func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
 		},
 	}
 	var partial strings.Builder
-	reportCoverage(&partial, coverage)
+	reportCoverage(&partial, coverage, []cijobs.Release{{Name: "release", Held: paused.Statement()}, {Name: "notes"}})
 	report := partial.String()
 	for _, want := range []string{
 		"3 of 7 hosted tasks are selected; 2 are suspended and 2 blocked.",
 		"- the macos-arm64 role is suspended: the image lacks the compiler (2 tasks outstanding). Owner: an owner. Resumes when: the image carries it\n",
 		"- blocked: generate (2 tasks, such as library.linux → generate). " + missing + "\n",
+		"- held: release is not published. " + paused.Statement() + "\n",
 	} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report lacks %q:\n%s", want, report)
@@ -50,6 +55,87 @@ func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
 	}
 	if strings.Count(report, "- blocked:") != 1 {
 		t.Errorf("one missing producer has several lines:\n%s", report)
+	}
+	if strings.Contains(report, "notes") {
+		t.Errorf("a release the run may publish is reported held:\n%s", report)
+	}
+}
+
+// The workflow reads each output as a matrix or a list: the roles whose own
+// checks run, the suspended roles it only looks at, and the releases it may
+// publish, with nothing held among them.
+func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
+	decided := hostedPlan{
+		Jobs:   []cijobs.Job{{Name: "linux-x86_64", Role: "linux-x86_64", Runner: "ubuntu-26.04", Tasks: "library", RequestsPerMinute: 1800}},
+		Checks: []cijobs.Host{{Role: "linux-x86_64", Runner: "ubuntu-26.04"}},
+		Probes: []cijobs.Probe{{Host: cijobs.Host{Role: "macos-arm64", Runner: "xcode-27"}, Owner: "an owner", Reason: "a reason", Resume: "a condition"}},
+		Releases: []cijobs.Release{
+			{Name: "sdk.release", Held: "the macos-arm64 role is suspended: a reason"}, {Name: "notes"},
+		},
+		Keys: map[string]string{},
+	}
+	if !decided.partial() {
+		t.Fatal("a plan that holds a release is not partial")
+	}
+	var output strings.Builder
+	if err := writeOutputs(&output, decided); err != nil {
+		t.Fatal(err)
+	}
+	outputs := map[string]string{}
+	for line := range strings.Lines(output.String()) {
+		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+		outputs[name] = value
+	}
+	for name, want := range map[string]string{
+		"shares":   `{"linux-x86_64":1800}`,
+		"checks":   `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
+		"probes":   `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
+		"releases": `["notes"]`,
+	} {
+		if outputs[name] != want {
+			t.Errorf("%s=%s, want %s", name, outputs[name], want)
+		}
+	}
+	if (hostedPlan{Releases: []cijobs.Release{{Name: "notes"}}}).partial() {
+		t.Fatal("a plan with nothing outstanding is partial")
+	}
+}
+
+// Every reused product is asked about once, a product the store records is
+// proven, and a lookup that fails fails the plan.
+func TestThePlanAsksTheStoreForEachReusedProductsReproduction(t *testing.T) {
+	stored := func(name string) (product.Metadata, bool) {
+		return product.Metadata{TaskKey: name}, name != "absent"
+	}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	recorded := func(_ context.Context, metadata product.Metadata) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked[metadata.TaskKey]++
+		if metadata.TaskKey == "unreachable" {
+			return false, errors.New("the registry is away")
+		}
+		return strings.HasPrefix(metadata.TaskKey, "proven"), nil
+	}
+	var reused []string
+	for index := range 40 {
+		reused = append(reused, fmt.Sprintf("proven%d", index), fmt.Sprintf("owed%d", index))
+	}
+	proven, err := reproductions(t.Context(), reused, stored, recorded)
+	if err != nil || len(proven) != 80 {
+		t.Fatalf("%d answers, %v", len(proven), err)
+	}
+	for _, name := range reused {
+		if asked[name] != 1 || proven[name] != strings.HasPrefix(name, "proven") {
+			t.Errorf("%s was asked %d times and is proven %t", name, asked[name], proven[name])
+		}
+	}
+	if _, err := reproductions(t.Context(), []string{"proven", "unreachable"}, stored, recorded); err == nil || !strings.Contains(err.Error(), "unreachable") {
+		t.Fatalf("a failed lookup planned: %v", err)
+	}
+	if _, err := reproductions(t.Context(), []string{"absent"}, stored, recorded); err == nil || !strings.Contains(err.Error(), "absent") {
+		t.Fatalf("a reused task without a product planned: %v", err)
 	}
 }
 
@@ -60,10 +146,10 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 		keys[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
 	}
 	var output strings.Builder
-	if err := writeOutputs(&output, nil, nil, nil, keys); err != nil {
+	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

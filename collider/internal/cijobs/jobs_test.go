@@ -42,12 +42,22 @@ func divided(graph []task.Task, results []plan.Result) ([]Job, error) {
 	return selection.Divide()
 }
 
+// reproduced is what a run repeats when the store records the reproduction
+// of every product the releases reuse.
 func reproduced(graph []task.Task, results []plan.Result, releases []string) ([]Job, error) {
 	selection, err := unsuspended(graph, results)
 	if err != nil {
 		return nil, err
 	}
-	return selection.Reproduce(releases)
+	reused, err := selection.Reused(releases)
+	if err != nil {
+		return nil, err
+	}
+	proven := map[string]bool{}
+	for _, name := range reused {
+		proven[name] = true
+	}
+	return selection.Reproduce(releases, proven)
 }
 
 func swept(graph []task.Task, results []plan.Result) ([]Job, error) {

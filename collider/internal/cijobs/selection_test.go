@@ -246,7 +246,7 @@ func TestASuspendedTargetLeavesItsRoleRunning(t *testing.T) {
 	if owner["project.android"] != "linux-x86_64-android" || owner["tool"] != "linux-x86_64" || owner["library.linux"] != "" || owner["slice.macos"] == "" {
 		t.Fatalf("the Linux target's suspension ran %+v", jobs)
 	}
-	reproduce, err := selection.Reproduce([]string{"release"})
+	reproduce, err := selection.Reproduce([]string{"release"}, nil)
 	if err != nil || len(reproduce) != 0 {
 		t.Fatalf("a release the run does not select is reproduced: %+v, %v", reproduce, err)
 	}
@@ -499,7 +499,7 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				}
 			}
 		}
-		reproduce, err := selection.Reproduce(catalog.Releases)
+		reproduce, err := selection.Reproduce(catalog.Releases, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -511,5 +511,145 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		if held != (trial.entry.Role != "" || name == catalog.LinuxTarget || name == catalog.MacOSTarget) {
 			t.Errorf("suspending %s: the unified release is %s", name, roots["sdk.release"].State)
 		}
+		releases, err := selection.Releases(catalog.Releases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, release := range releases {
+			if release.Name == "sdk.release" && (release.Held != "") != held {
+				t.Errorf("suspending %s: the unified release is held for %q", name, release.Held)
+			}
+		}
+		// A role's own checks follow the role, never a target it hosts.
+		var checked []string
+		for _, host := range selection.Available() {
+			checked = append(checked, host.Role)
+		}
+		probes := selection.Probes()
+		if trial.entry.Role != "" {
+			if slices.Contains(checked, trial.entry.Role) || len(checked) != len(Runners)-1 ||
+				len(probes) != 1 || probes[0].Role != trial.entry.Role || probes[0].Runner != Runners[trial.entry.Role] {
+				t.Errorf("suspending %s: checks run on %v and probes are %+v", name, checked, probes)
+			}
+		} else if len(checked) != len(Runners) || len(probes) != 0 {
+			t.Errorf("suspending %s: checks run on %v and probes are %+v", name, checked, probes)
+		}
+	}
+}
+
+// A run repeats what a release reads and the run builds, and what it reuses
+// when the store records no reproduction of it: a run that published a
+// product and stopped before repeating it leaves the repetition to the next.
+func TestARunRepeatsWhatAReleaseReusesWithoutARecord(t *testing.T) {
+	graph := platforms()
+	closure := []string{"generate", "tool", "library.linux", "slice.linux", "library.macos", "slice.macos", "release"}
+
+	// Everything is stored and nothing is recorded: the whole closure, on
+	// the role that builds each task.
+	_, selection := standing(t, graph, stored(graph, "*"), Availability{Hosts: catalog.Hosts})
+	reused, err := selection.Reused([]string{"release"})
+	if err != nil || !slices.Equal(reused, closure) {
+		t.Fatalf("the release reuses %v, %v", reused, err)
+	}
+	jobs, err := selection.Reproduce([]string{"release"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := assigned(t, jobs)
+	for name, job := range map[string]string{
+		"generate": "reproduce-macos-arm64", "library.macos": "reproduce-macos-arm64", "slice.macos": "reproduce-macos-arm64", "release": "reproduce-macos-arm64",
+		"tool": "reproduce-linux-x86_64", "library.linux": "reproduce-linux-x86_64", "slice.linux": "reproduce-linux-x86_64",
+	} {
+		if owner[name] != job {
+			t.Errorf("%s repeats in %q, want %s", name, owner[name], job)
+		}
+	}
+	if len(owner) != len(closure) {
+		t.Fatalf("an unrecorded release repeats %v", owner)
+	}
+
+	// A recorded product is not repeated; the rest still are.
+	proven := map[string]bool{}
+	for _, name := range closure {
+		proven[name] = name != "library.linux"
+	}
+	if jobs, err = selection.Reproduce([]string{"release"}, proven); err != nil {
+		t.Fatal(err)
+	}
+	if owner = assigned(t, jobs); len(owner) != 1 || owner["library.linux"] != "reproduce-linux-x86_64" {
+		t.Fatalf("one unrecorded product repeats %v", owner)
+	}
+	proven["library.linux"] = true
+	if jobs, err = selection.Reproduce([]string{"release"}, proven); err != nil || len(jobs) != 0 {
+		t.Fatalf("a fully recorded release repeats %+v, %v", jobs, err)
+	}
+
+	// What the run builds has no product to record yet: it is repeated
+	// whatever the store is said to hold.
+	_, selection = standing(t, graph, stored(graph, "generate", "tool", "library.linux", "slice.linux"), Availability{Hosts: catalog.Hosts})
+	if jobs, err = selection.Reproduce([]string{"release"}, proven); err != nil {
+		t.Fatal(err)
+	}
+	if owner = assigned(t, jobs); len(owner) != 3 || owner["library.macos"] == "" || owner["slice.macos"] == "" || owner["release"] == "" {
+		t.Fatalf("a partly built release repeats %v", owner)
+	}
+	if reused, err = selection.Reused([]string{"release"}); err != nil || !slices.Equal(reused, []string{"generate", "tool", "library.linux", "slice.linux"}) {
+		t.Fatalf("a partly built release reuses %v, %v", reused, err)
+	}
+	if _, err := selection.Reused([]string{"absent"}); err == nil {
+		t.Fatal("a release the catalog lacks was planned")
+	}
+}
+
+// A run publishes a release only when it verifies every check of every
+// target the release is for. The roles' own checks follow the roles, and a
+// suspended role is only looked at.
+func TestAReleaseIsHeldWhileATargetItIsForLacksAChecks(t *testing.T) {
+	graph := append(platforms(), scoped([]task.Task{{
+		Name: "interchange.linux", Role: role.Linux, Needs: []string{"library.linux"},
+		Scope: task.Scope{Targets: []string{catalog.LinuxTarget, catalog.AndroidTarget}},
+	}})...)
+	held := func(availability Availability) string {
+		t.Helper()
+		_, selection := standing(t, graph, stored(graph, "*"), availability)
+		releases, err := selection.Releases([]string{"release"})
+		if err != nil || len(releases) != 1 || releases[0].Name != "release" {
+			t.Fatalf("the releases are %+v, %v", releases, err)
+		}
+		return releases[0].Held
+	}
+	if reason := held(Availability{Hosts: catalog.Hosts}); reason != "" {
+		t.Fatalf("with nothing suspended the release is held: %s", reason)
+	}
+	if reason := held(suspending(Suspension{Target: catalog.WasmTarget})); reason != "" {
+		t.Fatalf("a target the release is not for holds it: %s", reason)
+	}
+	for _, entry := range []Suspension{{Role: role.MacOS}, {Role: role.Linux}, {Target: catalog.LinuxTarget}, {Target: catalog.MacOSTarget}} {
+		if reason := held(suspending(entry)); !strings.Contains(reason, "is suspended: a reason") {
+			t.Errorf("suspending %s%s holds the release for %q", entry.Role, entry.Target, reason)
+		}
+	}
+	// Android is none of the release's targets, and one Linux check needs
+	// it: the release itself is selected and still waits for that check.
+	reason := held(suspending(Suspension{Target: catalog.AndroidTarget}))
+	if !strings.Contains(reason, "1 of its targets' checks are outstanding") || !strings.Contains(reason, "interchange.linux") ||
+		!strings.Contains(reason, "android-arm64 is suspended") {
+		t.Fatalf("a Linux check that needs Android holds the release for %q", reason)
+	}
+
+	_, selection := standing(t, graph, stored(graph, "*"), suspending(Suspension{Role: role.MacOS}))
+	if hosts := selection.Available(); len(hosts) != 1 || hosts[0] != (Host{Role: role.Linux, Runner: "ubuntu-26.04"}) {
+		t.Fatalf("with the Mac suspended checks run on %+v", hosts)
+	}
+	probes := selection.Probes()
+	if len(probes) != 1 || probes[0] != (Probe{Host: Host{Role: role.MacOS, Runner: "xcode-27"}, Owner: "an owner", Reason: "a reason", Resume: "a condition"}) {
+		t.Fatalf("with the Mac suspended the probes are %+v", probes)
+	}
+	_, selection = standing(t, graph, nil, Availability{Hosts: catalog.Hosts})
+	if hosts, probes := selection.Available(), selection.Probes(); len(hosts) != 2 || hosts[0].Role != role.Linux || hosts[1].Role != role.MacOS || len(probes) != 0 {
+		t.Fatalf("with nothing suspended checks run on %+v and probes are %+v", hosts, probes)
+	}
+	if _, err := selection.Releases([]string{"absent"}); err == nil {
+		t.Fatal("a release the catalog lacks was decided")
 	}
 }

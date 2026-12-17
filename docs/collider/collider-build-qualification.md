@@ -1922,6 +1922,40 @@ none. Removing an entry's condition for resuming failed the command with
 that entry named. Repeat after changing scopes, the policy format or the
 selection.
 
+### Availability scheduling
+
+Every hosted job follows the [plan's selection](ci-architecture.md#hosted-availability).
+Exercise a change to the workflows, the plan's outputs or the hold rule on
+protected pushes and on a pull request, one policy entry at a time, with an
+owner that names the exercise, and remove the entry afterwards. A policy
+edit changes no key, so each run is as warm as the store.
+
+| Policy or event | Read from the run |
+| --- | --- |
+| Suspend the macOS role | No macOS job starts. Linux preparation, `hygiene`, `collider (ubuntu-26.04)` and every Linux product job with work run. `sdk-bundle` is skipped. The run succeeds with the partial coverage warning. |
+| Suspend `android-arm64` | Both roles keep their checks and no job names an Android task except a host tool another target reads. |
+| Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk-bundle` is skipped. |
+| A product no available role produces | The plan lists each dependent task as blocked with the path to the producer, and the independent jobs finish. |
+| A check fails under a suspension | The run fails, and the outcome names the job beside the suspension. |
+| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and `reproduce` names what the release reads without a reproduction record, even when `build` is skipped. |
+
+Read each attempt's `hosted-outcome` artifact: the suspensions, the
+selected, suspended and blocked counts, the held releases, each job's
+result and `complete`. Only a run with nothing suspended, nothing held and
+every job successful is complete. Dispatch the
+[probe](../../.github/workflows/probe.yml) during a role suspension and read
+whether the runner prepared the declared toolchain. Dispatch the
+[sweep](../../.github/workflows/reproduce.yml) under a suspension and with
+none: the suspended role has no job, a held release has no fetch job, and
+with none each role's fetch job records the same key, manifest and output
+digest for `sdk.release` and executes nothing.
+
+A reproduction record follows one product. After a protected `reproduce`
+job passes, `collider ci jobs` at the same revision names nothing to
+reproduce. Changing an input of a released task names that task and its
+consumers again, and a product published by a run that stopped before
+`reproduce` is named by the next plan.
+
 ## Revision isolation
 
 Five cancelled jobs began Android host key `8fd6c07f35e4` without

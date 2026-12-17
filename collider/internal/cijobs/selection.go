@@ -257,14 +257,11 @@ func (s *Selection) divide(prefix string, include func(task.Task) bool) ([]Job, 
 	return out, nil
 }
 
-// Reproduce names what a run repeats before anything it releases is
-// published: on each role, the tasks the selected releases read that the run
-// builds. A reproduction job executes them again on another runner, in
-// another directory, and requires every output to match the product the run
-// published. A hit was repeated by the run that built it. A portable task
-// repeats on the role that built it. A release the run does not select
-// publishes nothing, so nothing of it is repeated.
-func (s *Selection) Reproduce(releases []string) ([]Job, error) {
+// shipped are the tasks the selected releases read, each with the release
+// that reads it. A release the run does not select publishes nothing, so
+// nothing of it is repeated. What ships follows its key all the way down: a
+// release that reads a measurement or a task needing hardware fails.
+func (s *Selection) shipped(releases []string) (map[string]string, error) {
 	read := map[string]string{}
 	var visit func(name, release string)
 	visit = func(name, release string) {
@@ -284,20 +281,55 @@ func (s *Selection) Reproduce(releases []string) ([]Job, error) {
 			visit(release, release)
 		}
 	}
-	var jobs []Job
 	for _, t := range s.catalog {
 		release := read[t.Name]
-		if release == "" {
-			continue
-		}
-		// What ships follows its key all the way down.
-		if t.Hardware != "" {
+		switch {
+		case release == "":
+		case t.Hardware != "":
 			return nil, fmt.Errorf("%s reads %s, which needs %s", release, t.Name, t.Hardware)
-		}
-		if t.Measures {
+		case t.Measures:
 			return nil, fmt.Errorf("%s reads %s, which is a measurement", release, t.Name)
 		}
-		if s.planned[t.Name] == plan.StateHit {
+	}
+	return read, nil
+}
+
+// Reused names the stored products the selected releases read, in catalog
+// order. Each owes a reproduction unless the store records one.
+func (s *Selection) Reused(releases []string) ([]string, error) {
+	read, err := s.shipped(releases)
+	if err != nil {
+		return nil, err
+	}
+	var reused []string
+	for _, t := range s.catalog {
+		if read[t.Name] != "" && s.planned[t.Name] == plan.StateHit {
+			reused = append(reused, t.Name)
+		}
+	}
+	return reused, nil
+}
+
+// Reproduce names what a run repeats before anything it releases is
+// published: on each role, the tasks the selected releases read that the run
+// builds, and those it reuses whose reproduction the store does not record.
+// A reproduction job executes them again on another runner, in another
+// directory, and requires every output to match the product the store
+// holds. proven names the reused tasks whose record the store holds: the run
+// that built such a product repeated it, and a run that stopped between
+// publishing and repeating left none. A portable task repeats on the role
+// that builds it.
+func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job, error) {
+	read, err := s.shipped(releases)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []Job
+	for _, t := range s.catalog {
+		if read[t.Name] == "" {
+			continue
+		}
+		if s.planned[t.Name] == plan.StateHit && proven[t.Name] {
 			continue
 		}
 		owner := s.home(t).Role
@@ -354,6 +386,94 @@ func (s *Selection) resolved(t task.Task) task.Task {
 		}
 	}
 	return task.Task{}
+}
+
+// A Host is a hosted role and the runner label that has it.
+type Host struct {
+	Role   string `json:"role"`
+	Runner string `json:"runner"`
+}
+
+// Available are the roles the run uses, in name order. Each runs the checks
+// that belong to a role and to no task: Collider's own tests and its setup
+// report there, and the published SDK's consumer.
+func (s *Selection) Available() []Host {
+	hosts := []Host{}
+	for _, name := range sortedRoles() {
+		if _, paused := s.paused[name]; !paused {
+			hosts = append(hosts, Host{Role: name, Runner: Runners[name]})
+		}
+	}
+	return hosts
+}
+
+// A Probe is a suspended role and the suspension that holds it. A run looks
+// at such a role's runner without depending on it, so the condition for
+// resuming is observed where it would be met.
+type Probe struct {
+	Host
+	Owner  string `json:"owner"`
+	Reason string `json:"reason"`
+	Resume string `json:"resume"`
+}
+
+// Probes are the suspended roles, in name order.
+func (s *Selection) Probes() []Probe {
+	probes := []Probe{}
+	for _, name := range sortedRoles() {
+		if entry, paused := s.paused[name]; paused {
+			probes = append(probes, Probe{Host: Host{Role: name, Runner: Runners[name]}, Owner: entry.Owner, Reason: entry.Reason, Resume: entry.Resume})
+		}
+	}
+	return probes
+}
+
+// A Release is something the catalog publishes outside the product store,
+// and whether this run may publish it.
+type Release struct {
+	Name string `json:"name"`
+	// Held says why the run publishes none of it. A run publishes a release
+	// only when it verifies every check of every target the release is for.
+	Held string `json:"held,omitempty"`
+}
+
+// Releases decides each release. A release is held when the run does not
+// select it, and also when any task for one of its targets, or any shared
+// task, is suspended or blocked: the release would otherwise carry a target
+// whose tests this run left outstanding.
+func (s *Selection) Releases(releases []string) ([]Release, error) {
+	decided := make([]Release, 0, len(releases))
+	for _, name := range releases {
+		release, ok := s.tasks[name]
+		if !ok {
+			return nil, fmt.Errorf("the catalog declares no %s", name)
+		}
+		decision := Release{Name: name}
+		if root := s.roots[name]; root.State != Selected {
+			decision.Held = root.Reason
+		} else {
+			outstanding, first := 0, Root{}
+			for _, t := range s.catalog {
+				root, hosted := s.roots[t.Name]
+				if !hosted || root.State == Selected {
+					continue
+				}
+				if t.Scope.Shared || slices.ContainsFunc(t.Scope.Targets, func(target string) bool {
+					return slices.Contains(release.Scope.Targets, target)
+				}) {
+					if outstanding == 0 {
+						first = root
+					}
+					outstanding++
+				}
+			}
+			if outstanding > 0 {
+				decision.Held = fmt.Sprintf("%d of its targets' checks are outstanding, such as %s: %s", outstanding, first.Task, first.Reason)
+			}
+		}
+		decided = append(decided, decision)
+	}
+	return decided, nil
 }
 
 // sortedRoles are the hosted roles in name order.

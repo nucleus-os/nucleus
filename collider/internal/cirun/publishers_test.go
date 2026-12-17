@@ -8,6 +8,45 @@ import (
 	"time"
 )
 
+// Every job of the attempt is listed with how it ended, a job still running
+// with its status, and a list the service cut short is refused.
+func TestConclusionsListEveryJobOfTheAttempt(t *testing.T) {
+	total := 3
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/"+Repository+"/actions/runs/42/attempts/2/jobs" {
+			http.Error(w, "wrong attempt", 404)
+			return
+		}
+		job := func(name, status, conclusion string) map[string]any {
+			return map[string]any{"name": name, "status": status, "conclusion": conclusion, "run_id": 42, "run_attempt": 2}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"total_count": total, "jobs": []map[string]any{
+			job("plan", "completed", "success"), job("macos-arm64", "completed", "failure"), job("outcome", "in_progress", ""),
+		}})
+	}))
+	defer server.Close()
+	old := API
+	API = server.URL
+	defer func() { API = old }()
+	got, err := Conclusions(t.Context(), server.Client(), 42, 2)
+	want := []Conclusion{{"plan", "success"}, {"macos-arm64", "failure"}, {"outcome", "in_progress"}}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("listed %v: %v", got, err)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Errorf("job %d is %+v, want %+v", index, got[index], want[index])
+		}
+	}
+	if _, err := Conclusions(t.Context(), server.Client(), 42, 1); err == nil {
+		t.Fatal("accepted another attempt")
+	}
+	total = 4
+	if _, err := Conclusions(t.Context(), server.Client(), 42, 2); err == nil {
+		t.Fatal("accepted a list the service cut short")
+	}
+}
+
 func TestFinishedPublishers(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/"+Repository+"/actions/runs/42/attempts/2/jobs" {

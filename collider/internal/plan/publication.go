@@ -12,27 +12,53 @@ import (
 	"oras.land/oras-go/v2"
 )
 
-// The same target receives the blobs, proofs, tags and failure records.
+// The same target receives the blobs, proofs, tags, failure records and
+// reproduction records.
 type publisher struct {
 	target  oras.Target
 	uploads *product.Uploads
 	verify  func(context.Context, string, oci.Descriptor, []byte) (product.Metadata, error)
 	sign    func(context.Context, string, digest.Digest) ([]byte, error)
+	// witness signs the record that a key's product was reproduced.
+	witness func(context.Context, string, digest.Digest) ([]byte, error)
 }
 
 func protectedPublisher(options Options) publisher {
+	// A proof names what it covers by the tag that carries it.
+	signed := func(prefix string) func(context.Context, string, digest.Digest) ([]byte, error) {
+		return func(ctx context.Context, key string, subject digest.Digest) ([]byte, error) {
+			reference := options.Repository.Reference
+			name := reference.Registry + "/" + reference.Repository + ":" + prefix + "sha256-" + key
+			return options.Signer.Sign(ctx, options.Repository, name, subject)
+		}
+	}
 	return publisher{
 		target:  options.Repository,
 		uploads: product.NewUploads(options.Repository),
 		verify: func(ctx context.Context, key string, d oci.Descriptor, data []byte) (product.Metadata, error) {
 			return options.Verifier.Verify(ctx, options.Repository, d, data, key)
 		},
-		sign: func(ctx context.Context, key string, subject digest.Digest) ([]byte, error) {
-			reference := options.Repository.Reference
-			name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
-			return options.Signer.Sign(ctx, options.Repository, name, subject)
-		},
+		sign:    signed(""),
+		witness: signed("reproduced-"),
 	}
+}
+
+// witness records, signed, that t's rebuilt outputs matched its stored
+// product, so a later run that reuses the product owes no repetition.
+func (p *planner) witness(ctx context.Context, t task.Task, result *Result, stored product.VerifiedProduct) error {
+	recording := p.begin(t.Name, trace.SpanPublish, trace.Event{})
+	counted, requests := product.MeasureRequests(ctx)
+	err := product.MarkReproduced(counted, p.publisher.target, stored.Metadata, func(subject digest.Digest) ([]byte, error) {
+		signing := p.begin(t.Name, trace.SpanSign, trace.Event{})
+		proof, err := p.publisher.witness(counted, result.Key, subject)
+		result.Timing.SignSeconds = signing.end(ctx, err, trace.Event{})
+		return proof, err
+	})
+	result.Timing.PublishSeconds = recording.end(ctx, err, requestCosts(requests))
+	if err != nil {
+		return fmt.Errorf("record the reproduction: %w", err)
+	}
+	return nil
 }
 
 // commit runs in the task's own goroutine after its verified outputs

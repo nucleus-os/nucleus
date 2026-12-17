@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -33,11 +35,14 @@ func jobsCommand() *cobra.Command {
 			"have work, each with its runner and its tasks, with the key of every task " +
 			"this host derived, the jobs that repeat what the run builds of what it " +
 			"releases, and the jobs of a sweep, which repeat every product the store " +
-			"holds. The hosted availability policy, " + cijobs.PolicyPath + ", suspends " +
-			"targets and runner roles: coverage reports each hosted task the run " +
-			"leaves outstanding, suspended by the policy or blocked on a product no " +
-			"available role produces. With --github-output, write the step outputs " +
-			"jobs, reproduce, sweep and keys.",
+			"holds. A reproduction job also repeats a product a release reuses when " +
+			"the store records no reproduction of it. The hosted availability policy, " +
+			cijobs.PolicyPath + ", suspends targets and runner roles: coverage reports " +
+			"each hosted task the run leaves outstanding, suspended by the policy or " +
+			"blocked on a product no available role produces, checks the roles whose " +
+			"own checks run, probes the suspended roles, and releases what the run may " +
+			"publish and what it holds. With --github-output, also write the step " +
+			"outputs jobs, shares, reproduce, sweep, checks, probes, releases and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.HostedPlan()
@@ -106,43 +111,56 @@ func jobsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			coverage := selection.Coverage()
-			reportCoverage(cmd.ErrOrStderr(), coverage)
-			jobs, err := selection.Divide()
+			decided := hostedPlan{Coverage: selection.Coverage(), Checks: selection.Available(), Probes: selection.Probes(), Keys: map[string]string{}}
+			if decided.Releases, err = selection.Releases(catalog.Releases); err != nil {
+				return err
+			}
+			reportCoverage(cmd.ErrOrStderr(), decided.Coverage, decided.Releases)
+			if decided.Jobs, err = selection.Divide(); err != nil {
+				return err
+			}
+			if err := cijobs.Budget(decided.Jobs, tasks); err != nil {
+				return err
+			}
+			reused, err := selection.Reused(catalog.Releases)
 			if err != nil {
 				return err
 			}
-			if err := cijobs.Budget(jobs, tasks); err != nil {
-				return err
-			}
-			reproduce, err := selection.Reproduce(catalog.Releases)
+			proven, err := reproductions(cmd.Context(), reused, session.Stored, func(ctx context.Context, stored product.Metadata) (bool, error) {
+				return options.Verifier.Reproduced(ctx, options.Repository, stored)
+			})
 			if err != nil {
 				return err
 			}
-			sweep, err := selection.Sweep()
-			if err != nil {
+			if decided.Reproduce, err = selection.Reproduce(catalog.Releases, proven); err != nil {
 				return err
 			}
-			keys := make(map[string]string)
+			if decided.Sweep, err = selection.Sweep(); err != nil {
+				return err
+			}
 			for _, result := range results {
 				if result.Key != "" && !result.Local {
-					keys[result.Task] = result.Key
+					decided.Keys[result.Task] = result.Key
 				}
 			}
-			if !githubOutput {
-				encoder := json.NewEncoder(cmd.OutOrStdout())
-				encoder.SetIndent("", "  ")
-				return encoder.Encode(map[string]any{
-					"jobs": listed(jobs), "reproduce": listed(reproduce), "sweep": listed(sweep), "keys": keys,
-					"coverage": coverage,
-				})
+			decided.Jobs, decided.Reproduce, decided.Sweep = listed(decided.Jobs), listed(decided.Reproduce), listed(decided.Sweep)
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(decided); err != nil || !githubOutput {
+				return err
 			}
-			if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" && len(coverage.Suspended)+len(coverage.Blocked) > 0 {
+			if decided.partial() {
+				// The run's page shows an annotation before any job's log.
+				outstanding := len(decided.Coverage.Suspended) + len(decided.Coverage.Blocked)
+				fmt.Fprintf(cmd.ErrOrStderr(), "::warning title=Partial hosted coverage::%d of %d hosted tasks are outstanding and %d of %d releases are held; the plan's summary names each.\n",
+					outstanding, decided.Coverage.Selected+outstanding, len(decided.Releases)-len(decided.publishable()), len(decided.Releases))
+			}
+			if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" && decided.partial() {
 				file, err := os.OpenFile(summary, os.O_APPEND|os.O_WRONLY, 0)
 				if err != nil {
 					return fmt.Errorf("open GITHUB_STEP_SUMMARY: %w", err)
 				}
-				reportCoverage(file, coverage)
+				reportCoverage(file, decided.Coverage, decided.Releases)
 				if err := file.Close(); err != nil {
 					return err
 				}
@@ -152,24 +170,105 @@ func jobsCommand() *cobra.Command {
 				return fmt.Errorf("open GITHUB_OUTPUT: %w", err)
 			}
 			defer file.Close()
-			return writeOutputs(file, jobs, reproduce, sweep, keys)
+			return writeOutputs(file, decided)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&githubOutput, "github-output", false, "Write the plan as this step's outputs")
+	flags.BoolVar(&githubOutput, "github-output", false, "Also write the plan as this step's outputs, and its partial coverage to the job summary")
 	return command
 }
 
+// hostedPlan is what collider ci jobs decides for one run: the jobs with
+// work, what is repeated before a release, the sweep, every key, and what
+// the availability policy makes of the run. Checks are the roles whose own
+// checks run, Probes the suspended roles a run only looks at, and Releases
+// what it may publish.
+type hostedPlan struct {
+	Jobs      []cijobs.Job      `json:"jobs"`
+	Reproduce []cijobs.Job      `json:"reproduce"`
+	Sweep     []cijobs.Job      `json:"sweep"`
+	Keys      map[string]string `json:"keys"`
+	Coverage  cijobs.Coverage   `json:"coverage"`
+	Checks    []cijobs.Host     `json:"checks"`
+	Probes    []cijobs.Probe    `json:"probes"`
+	Releases  []cijobs.Release  `json:"releases"`
+}
+
+// partial reports whether the run leaves any hosted task or release out.
+func (decided hostedPlan) partial() bool {
+	return len(decided.Coverage.Suspended)+len(decided.Coverage.Blocked) > 0 ||
+		slices.ContainsFunc(decided.Releases, func(release cijobs.Release) bool { return release.Held != "" })
+}
+
+// publishable names the releases the run may publish.
+func (decided hostedPlan) publishable() []string {
+	names := []string{}
+	for _, release := range decided.Releases {
+		if release.Held == "" {
+			names = append(names, release.Name)
+		}
+	}
+	return names
+}
+
+// reproductions asks the store, for each reused product a release reads,
+// whether its reproduction is recorded. stored gives the product the plan
+// verified for a task.
+func reproductions(ctx context.Context, reused []string, stored func(string) (product.Metadata, bool),
+	recorded func(context.Context, product.Metadata) (bool, error)) (map[string]bool, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu      sync.Mutex
+		pending sync.WaitGroup
+		failure error
+	)
+	proven := make(map[string]bool, len(reused))
+	slots := make(chan struct{}, 16)
+	for _, name := range reused {
+		metadata, found := stored(name)
+		if !found {
+			failure = fmt.Errorf("the plan reuses %s and holds no product for it", name)
+			break
+		}
+		slots <- struct{}{}
+		pending.Go(func() {
+			defer func() { <-slots }()
+			ok, err := recorded(ctx, metadata)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil && failure == nil {
+				failure = fmt.Errorf("look up the reproduction of %s: %w", name, err)
+				cancel()
+			}
+			proven[name] = ok
+		})
+	}
+	pending.Wait()
+	return proven, failure
+}
+
 // reportCoverage writes what the run verifies of the hosted catalog and what
-// it leaves outstanding: each suspension with what it takes out, and each
-// blocked task with the path to the producer the run cannot have.
-func reportCoverage(w io.Writer, coverage cijobs.Coverage) {
+// it leaves outstanding: each suspension with what it takes out, each
+// blocked task with the path to the producer the run cannot have, and each
+// release the run does not publish.
+func reportCoverage(w io.Writer, coverage cijobs.Coverage, releases []cijobs.Release) {
+	held := func() {
+		for _, release := range releases {
+			if release.Held != "" {
+				fmt.Fprintf(w, "- held: %s is not published. %s\n", release.Name, release.Held)
+			}
+		}
+	}
 	outstanding := len(coverage.Suspended) + len(coverage.Blocked)
 	if outstanding == 0 {
 		fmt.Fprintf(w, "Hosted coverage: all %d hosted tasks are selected.\n", coverage.Selected)
+		held()
 		return
 	}
+	defer fmt.Fprintln(w)
+	defer held()
 	fmt.Fprintf(w, "### Partial hosted coverage\n\n%d of %d hosted tasks are selected; %d are suspended and %d blocked.\n\n",
 		coverage.Selected, coverage.Selected+outstanding, len(coverage.Suspended), len(coverage.Blocked))
 	suspended := map[string]int{}
@@ -207,7 +306,6 @@ func reportCoverage(w io.Writer, coverage cijobs.Coverage) {
 		}
 		fmt.Fprintf(w, "- blocked: %s (%d tasks, such as %s). %s\n", found.producer, found.count, strings.Join(found.first.Path, " → "), found.first.Reason)
 	}
-	fmt.Fprintln(w)
 }
 
 // listed is jobs as a list a workflow can read: it tells an empty matrix
@@ -219,34 +317,41 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 	return jobs
 }
 
-// The products action receives keys in one environment variable. The
-// full JSON exceeds Linux's per-string limit, so compress it for transit.
-func writeOutputs(output io.Writer, jobs, reproduce, sweep []cijobs.Job, keys map[string]string) error {
+// writeOutputs writes the plan as a step's outputs, each a matrix or a list
+// a workflow reads: the jobs, their registry shares, the reproduction and
+// sweep jobs, the roles whose own checks run, the suspended roles to probe,
+// the releases the run may publish, and the keys. The products action
+// receives keys in one environment variable. The full JSON exceeds Linux's
+// per-string limit, so compress it for transit.
+func writeOutputs(output io.Writer, decided hostedPlan) error {
 	var text strings.Builder
-	text.WriteString("jobs=")
-	if err := json.NewEncoder(&text).Encode(listed(jobs)); err != nil {
-		return err
-	}
 	shares := map[string]int{}
-	for _, job := range jobs {
+	for _, job := range decided.Jobs {
 		shares[job.Name] = job.RequestsPerMinute
 	}
-	text.WriteString("shares=")
-	if err := json.NewEncoder(&text).Encode(shares); err != nil {
-		return err
+	checks, probes := decided.Checks, decided.Probes
+	if checks == nil {
+		checks = []cijobs.Host{}
 	}
-	text.WriteString("reproduce=")
-	if err := json.NewEncoder(&text).Encode(listed(reproduce)); err != nil {
-		return err
+	if probes == nil {
+		probes = []cijobs.Probe{}
 	}
-	text.WriteString("sweep=")
-	if err := json.NewEncoder(&text).Encode(listed(sweep)); err != nil {
-		return err
+	for _, entry := range []struct {
+		name  string
+		value any
+	}{
+		{"jobs", listed(decided.Jobs)}, {"shares", shares}, {"reproduce", listed(decided.Reproduce)}, {"sweep", listed(decided.Sweep)},
+		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()},
+	} {
+		text.WriteString(entry.name + "=")
+		if err := json.NewEncoder(&text).Encode(entry.value); err != nil {
+			return err
+		}
 	}
 	text.WriteString("keys=")
 	encoded := base64.NewEncoder(base64.StdEncoding, &text)
 	compressed := gzip.NewWriter(encoded)
-	if err := json.NewEncoder(compressed).Encode(keys); err != nil {
+	if err := json.NewEncoder(compressed).Encode(decided.Keys); err != nil {
 		return err
 	}
 	if err := compressed.Close(); err != nil {

@@ -1,6 +1,7 @@
 # Hosted platform availability and independent SDK publication
 
-Status: active. Phase 1 is complete. Resume at Phase 2 in the
+Status: active. Phase 1 is complete. Phase 2 has landed its scheduling and
+is exercising its gate, in the
 [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
@@ -30,11 +31,6 @@ the full graph, reports each hosted task as selected, suspended or blocked
 with its path and reason, and divides the misses of the selected closures,
 each once, among available roles.
 
-The policy is empty and the workflow still reads only the job lists. Until
-Phase 2 schedules from the selection and holds the combined SDK, a
-suspension would let `sdk-bundle` assemble a release from stored products
-whose target checks the run left outstanding. Declare none before then.
-
 **Gate evidence.** The [availability selection](collider-build-qualification.md#availability-selection)
 record holds it. With nothing suspended the selection equals the division
 it replaced over 254 store states. A trial suspension of the macOS role and
@@ -45,6 +41,13 @@ cold, partial and full stores, a shared prerequisite, invalid policies and a
 cycle behind a suspension. The race suite passed on both roles.
 
 ## Phase 2 — Schedule the available checks and recover coverage
+
+In progress. The scheduling below has landed and
+[hosted availability](ci-architecture.md#hosted-availability) owns its
+rules: every job follows the plan's selection, the plan holds the combined
+SDK, the protected store records each reproduction, the sweep fetches the
+release on each available role, the probe looks at a suspended role, and
+each attempt records its outcome. The gate's hosted matrix remains.
 
 Use the same plan for protected pushes, pull requests and scheduled sweeps.
 Drive the Collider race and setup checks, product jobs, sanitizers, reproduction

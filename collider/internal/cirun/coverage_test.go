@@ -63,7 +63,9 @@ func TestCheckCoverage(t *testing.T) {
 	}
 	original := API
 	defer func() { API = original }()
-	for _, scenario := range []string{"complete", "fork", "cancelled", "skipped", "skipped step", "subset", "wrong revision", "truncated", "missing", "unavailable"} {
+	// A run that left a suspended role's checks out succeeds and is still no
+	// baseline: it has no job for that role.
+	for _, scenario := range []string{"complete", "fork", "cancelled", "skipped", "suspended role", "skipped step", "subset", "wrong revision", "truncated", "missing", "unavailable"} {
 		t.Run(scenario, func(t *testing.T) {
 			sha := strings.Repeat("a", 40)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +109,9 @@ func TestCheckCoverage(t *testing.T) {
 						mac["head_sha"] = strings.Repeat("b", 40)
 					}
 					body = map[string]any{"jobs": []map[string]any{hygiene, linux, mac}}
+					if scenario == "suspended role" {
+						body = map[string]any{"jobs": []map[string]any{hygiene, linux}}
+					}
 				case "/repos/nucleus-os/nucleus/git/trees/" + sha:
 					body = map[string]any{"truncated": scenario == "truncated", "tree": []entry{{"old.swift", "100644", "blob", sha}}}
 				default:

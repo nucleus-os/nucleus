@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2/content/memory"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
@@ -560,15 +562,27 @@ func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
 	}
 	catalog := []task.Task{build("producer"), build("consumer", "producer"), build("measure")}
 	selected := map[string]bool{"producer": true, "consumer": true, "measure": true}
-	p := testPlanner(t, root, baseline, role.Linux, Options{Reproduce: true})
+	p := testPlanner(t, root, baseline, role.Linux, Options{Reproduce: true, Prove: true})
+	records := memory.New()
+	var witnessed []string
+	p.publisher = publisher{target: records, witness: func(_ context.Context, key string, _ digest.Digest) ([]byte, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		witnessed = append(witnessed, key)
+		return []byte("proof"), nil
+	}}
 	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
 		// Independent tasks resolve at once.
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for name, content := range published {
 			if result := p.results[name]; result != nil && result.Key == key {
-				return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
-					Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromBytes(content), Size: int64(len(content))}}}}, nil
+				return product.VerifiedProduct{
+					Manifest: oci.Descriptor{Digest: digest.FromString("the manifest of " + name)},
+					Metadata: product.Metadata{TaskKey: key, Outputs: map[string]oci.Descriptor{"out": {
+						MediaType: "application/octet-stream", Digest: digest.FromBytes(content), Size: int64(len(content)),
+					}}},
+				}, nil
 			}
 		}
 		return product.VerifiedProduct{}, product.ErrMissing
@@ -596,11 +610,37 @@ func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
 	if measure.State != StateHit || built["measure"] {
 		t.Fatalf("measure is %s, executed %v", measure.State, built["measure"])
 	}
+	// Each result names the verified manifest of the stored product it
+	// stands on, whether it reused, matched or diverged from it.
+	for name, result := range map[string]*Result{"producer": producer, "consumer": consumer, "measure": measure} {
+		if want := digest.FromString("the manifest of " + name).String(); result.Subject != want {
+			t.Errorf("%s stands on manifest %q, want %s", name, result.Subject, want)
+		}
+	}
 	kept := filepath.Join(p.session.Dir(), DifferencesDirectory, "producer")
 	for name, want := range map[string][]byte{"out.stored": stored, "out.rebuilt": rebuilt} {
 		if got, err := os.ReadFile(filepath.Join(kept, name)); err != nil || string(got) != string(want) {
 			t.Errorf("%s does not hold that copy: %v", name, err)
 		}
+	}
+	// Only the task that matched leaves a record: the one that diverged and
+	// the one that was not repeated still owe their reproduction.
+	for name, want := range map[string]bool{"consumer": true, "producer": false, "measure": false} {
+		metadata := product.Metadata{TaskKey: p.results[name].Key, Outputs: map[string]oci.Descriptor{"out": {
+			MediaType: "application/octet-stream", Digest: digest.FromBytes(published[name]), Size: int64(len(published[name])),
+		}}}
+		recorded, err := product.Reproduced(t.Context(), records, metadata, func(proof []byte, _ digest.Digest) error {
+			if string(proof) != "proof" {
+				return product.ErrUnproven
+			}
+			return nil
+		})
+		if err != nil || recorded != want {
+			t.Errorf("%s has a reproduction record: %t, want %t (%v)", name, recorded, want, err)
+		}
+	}
+	if !slices.Equal(witnessed, []string{p.results["consumer"].Key}) {
+		t.Errorf("signed reproduction records for %v", witnessed)
 	}
 }
 

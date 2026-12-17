@@ -11,10 +11,11 @@ current. [Collider's architecture](collider-architecture.md) defines keys,
 the store, and execution.
 
 [Hosted availability](#hosted-availability) defines how a reviewed policy
-suspends hosted work and what a run then reports as outstanding. The
+suspends hosted work, what a run then schedules, holds and reports as
+outstanding, and how the checks return. The
 [platform availability and SDK publication plan](platform-availability-and-sdk-publication-plan.md)
-defines how the workflow schedules that selection, recovers missing checks
-and promotes a unified SDK.
+defines how each platform's SDK qualifies and publishes on its own and how
+a unified SDK is promoted.
 
 ## Build roles
 
@@ -33,7 +34,8 @@ and promotes a unified SDK.
   `collider setup --install` adds, and run by hand.
 
 The [Linux role workflow](../../.github/workflows/linux-role.yml) prepares
-one environment alongside planning. Pin it to the hosted image version,
+one environment once the plan leaves the Linux role running. Pin it to the
+hosted image version,
 architecture, role declarations, Swift distribution and installation
 recipes. An exact cache hit skips preparation. On a miss verify and
 unpack Swift, resolve the Ubuntu dependency set once, record its archive
@@ -116,14 +118,16 @@ for the run's attempt, on the store in a protected run and among the
 run's artifacts in a pull request, and the jobs awaiting that task stop
 with its reason. A retried attempt waits afresh.
 
-- `collider` runs the race suite and checks the launcher on both roles.
-  It reports each runner against its role. Reuse compiled packages.
+- `collider` runs the race suite and checks the launcher on each role the
+  plan leaves running. It reports each runner against its role. Reuse
+  compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
 - `linux-role` supplies the prepared environment to CI and reproduction.
   It has read-only repository access and needs no signing identity.
-- `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux with
-  the pinned Swift, so its swift-format formats as every developer's does.
+- `hygiene` runs `tools/check-hygiene.sh` over the whole tree on the Linux
+  role with the pinned Swift, so its swift-format formats as every
+  developer's does.
   The licenses section checks pinned components, vendored files and
   Skia archive coverage against the [inventory](../../third-party/inventory.json).
   The docs section checks local inline links and headings, domain paths,
@@ -135,11 +139,14 @@ with its reason. A retried attempt waits afresh.
   build group.
   Every job resolves its selected tasks and verifies their prerequisites.
   Unrelated hits in the same group need no further lookups. An
-  empty matrix skips `build`. The `collider` and `hygiene` jobs run
-  independently of this decision. Plan against declared toolchains even on a
-  runner missing those tools. Pass the key map as gzip JSON encoded in
+  empty matrix skips `build`. The plan also names the roles whose own
+  checks run and the releases the run may publish, and every other job
+  follows it. A plan that fails names no roles, and `collider` and
+  `hygiene` then run for every role. Plan against declared toolchains even
+  on a runner missing those tools. Pass the key map as gzip JSON encoded in
   base64 to fit the role job's environment. Each job decodes it before
-  checking its own keys.
+  checking its own keys. The job keeps the whole plan as the run's
+  `hosted-plan` artifact.
 - `build` is the matrix of those jobs. Each starts at once, executes its own
   tasks, and awaits every other job's products: on the store in a protected
   run, through the run's artifacts in a pull request. Each must derive the
@@ -147,17 +154,28 @@ with its reason. A retried attempt waits afresh.
   task with both keys. A protected job publishes what it executes.
 - `reproduce` gates what protected main releases. The catalog declares
   the tasks whose outputs leave the product store, today `sdk.release`.
-  `plan` names, for each role, the tasks they read that the run builds.
-  After `build` succeeds, a fresh runner of each role checks the revision
-  out a second time in another directory, executes those tasks there and
-  requires every output digest to match the product the run published. It
-  takes every other product from the store and publishes nothing. A
-  product that carries the clock, the checkout's location or the order of
-  its build fails here, before a release contains it. What a run reuses
-  was repeated by the run that built it, so a run that builds nothing of a
-  release has no reproduction job. A release that reads a measurement or a
+  `plan` names, for each role, the tasks they read that owe a
+  reproduction: what the run builds, and what it reuses while the store
+  holds no [reproduction record](collider-architecture.md#product-store)
+  of that product. After `build` succeeds or has nothing to do, a fresh
+  runner of each role checks the revision out a second time in another
+  directory, executes those tasks there and requires every output digest
+  to match the stored product. It takes every other product from the
+  store, publishes no product, and records each match in the store,
+  signed with the job's identity. A product that carries the clock, the
+  checkout's location or the order of its build fails here, before a
+  release contains it. A run that publishes a product and stops before
+  repeating it leaves no record, so a later run repeats it even when
+  every task is a hit. A run whose release reads only recorded products
+  has no reproduction job. A release that reads a measurement or a
   task needing hardware fails the plan: what ships follows its key all
   the way down.
+- `sdk-bundle` retrieves the release once every check of its targets has
+  passed. The plan [holds](#hosted-availability) a release while the
+  policy leaves any of them out.
+- `outcome` records the attempt once every other job has ended: what the
+  plan left out and how each job ended, as the `hosted-outcome` artifact
+  and the job's summary. It records and does not judge.
 
 Keep macOS product builds and tests on one Xcode runner. Split a role
 into more jobs only where independent work saves more elapsed time than
@@ -230,7 +248,48 @@ releases the run selects, and a sweep repeats only selected products.
 The plan prints the coverage: the suspensions, the count of selected tasks
 and every suspended or blocked task with its reason. `collider ci jobs`
 carries it as `coverage` in its JSON, and the planning step writes it to the
-job summary when anything is outstanding.
+job summary, with a warning on the run, when anything is outstanding.
+
+Pushes, pull requests, the sweep and the probe run under that one plan, and
+every job follows it:
+
+- **Role checks.** A runner role is the hosted runner with the role's
+  declared toolchain. The Linux role's preparation, `hygiene` and the
+  Collider check on each role run while the role is available, whatever
+  the policy says of a target the role hosts: with `linux-x86_64`
+  suspended, Ubuntu still prepares the role, checks hygiene, tests Collider
+  and runs Android, Wasm and the shared checks. Planning needs only the
+  Ubuntu runner. A suspended role runs none of its checks, and its
+  preparation is skipped rather than failed.
+- **Producers.** A job awaits only products the store holds or a job of the
+  run produces. The registry budget and each job's waits cover the selected
+  jobs alone, so none waits on a producer the policy removed.
+- **Releases.** The plan holds a release while it is not selected, or while
+  any hosted task for one of its targets, or any shared task, is suspended
+  or blocked. `sdk-bundle` runs only for a release the plan does not hold,
+  so the combined SDK waits whenever either native target lacks a check.
+- **Failures.** A suspension is no failure and a failure is no suspension.
+  An enabled check that fails fails the run whatever else is suspended.
+- **Recovery.** Removing an entry restores normal scheduling at the next
+  run. Every task it suspended is selected again: a miss is produced and a
+  hit is this run's check once more. What the release reads and the store
+  holds without a reproduction record is repeated then, even when nothing
+  is built.
+
+The `outcome` job joins the plan's coverage with how each job of the
+attempt ended. An attempt is complete only when its plan left nothing out,
+held nothing, and every job succeeded or had nothing to do. The record is
+per attempt. The [check selection](#check-selection-trial) reads a role's
+checks from the jobs themselves: a run that left a role out has no
+Collider job for it and is no baseline for that selection.
+
+A suspended role is only looked at. The [probe workflow](../../.github/workflows/probe.yml)
+runs daily and on dispatch, apart from every verification run, so a role
+whose runners cannot be had holds no run waiting. For each suspended role
+a runner prepares the role's declared toolchain as a job of the role would
+and reports whether it could. On the macOS role that selects the declared
+Xcode by version and build and verifies its Metal tools. The probe decides
+nothing: only removing the entry resumes the role.
 
 ### Check selection trial
 
@@ -239,7 +298,8 @@ successful protected push. The planning step receives its job token
 for read-only Actions and contents queries to this repository. Require
 completed, successful hygiene and role jobs at the protected revision.
 Check the full verification step in each job. A successful job with a
-skipped step or only a subset supplies no coverage. Compare paths,
+skipped step or only a subset supplies no coverage, and neither does a run
+that left a suspended role's job out. Compare paths,
 modes and Git objects, so
 deletions, renames, cancelled revisions and a changed merge base count.
 The [coverage reader](../../collider/internal/cirun/coverage.go) ignores
@@ -322,7 +382,17 @@ both copies of each differing output under `differences/` in its run
 records, names the archive entries they disagree on, and rebuilds that
 task's consumers from the stored product. One sweep therefore names
 every task whose output does not follow its key, and each failure
-belongs to the task that reports it.
+belongs to the task that reports it. The sweep reads the store and
+records nothing in it.
+
+The sweep also retrieves each candidate release as a consumer of the store
+does. A fresh runner of each available role, with no product cache,
+derives the plan's keys, fetches `sdk.release` in fetch-only mode against
+them and executes nothing. A release the store lacks, a key that differs
+from the plan's, a proof that does not verify and a download that differs
+from the stored digest each fail the job. The summary names the roles that
+sweep, the suspended roles, and each release as a candidate or as held with
+its reason, apart from the tasks the store holds no product for.
 
 After a protected push passes all verification jobs and its reproduction,
 including a plan that reuses all products, the bundle job retrieves

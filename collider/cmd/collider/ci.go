@@ -46,7 +46,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, jobsCommand(), fetchProductCommand(), inspectProductCommand())
+	group.AddCommand(check, jobsCommand(), outcomeCommand(), fetchProductCommand(), inspectProductCommand())
 	return group
 }
 
@@ -108,6 +108,23 @@ func inspectProductCommand() *cobra.Command {
 
 func productRepository(name string) (*remote.Repository, error) {
 	return product.OpenRepository(name, nil, nil)
+}
+
+// witnessRepository writes reproduction records. Reproduction follows a
+// run's publishers, one job to a role at most, so each takes an equal part
+// of the registry's capacity and none is divided as the publishers' is.
+func witnessRepository(name string) (*remote.Repository, error) {
+	reference, err := registry.ParseReference(name)
+	if err != nil {
+		return nil, err
+	}
+	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("recording reproductions requires registry credentials")
+	}
+	credential := auth.StaticCredential(reference.Registry, auth.Credential{Username: username, Password: password})
+	rate := cijobs.RegistryLimit / len(cijobs.Runners)
+	return product.OpenRepository(name, credential, func() int { return rate })
 }
 
 func publisherRepository(ctx context.Context, name string) (*remote.Repository, error) {

@@ -497,6 +497,19 @@ covers ready results in one in-toto statement within a job and repository.
 The statement is SLSA build provenance, signed with an ephemeral key that
 Fulcio certifies for the job's OIDC identity. Collider signs what it
 publishes, and no workflow step signs.
+
+A product's proof says protected main built it under its key. Whether it
+was built twice alike is a separate fact with its own
+[record](../../collider/internal/product/reproduction.go). When protected
+main repeats a task on another runner in another directory and every
+output has the stored digest, it tags a reproduction record
+`reproduced-sha256-<key>`. The record names the key and the subject of
+the product it matched, and carries a proof of the same kind over its own
+canonical form. Its artifact type sets that signed subject apart from the
+product's, so neither proof stands in for the other. A record of other
+outputs, an unsigned one and one whose proof fails are no record: the task
+still owes its repetition and the next match replaces the tag. Only the
+protected reproduction job writes records. Every plan reads them.
 The first signs immediately. While a bundle is in flight, collect the
 next group until its predecessor finishes, 16 subjects arrive or two
 seconds elapse. Check the serialized bundle against every digest before
@@ -742,9 +755,11 @@ when the run finishes without one.
 
 `--reproduce` executes again the selected tasks this host owns, hits
 included, and requires every output to match the stored, verified
-product. It publishes nothing, refuses a host that differs from its
+product. It publishes no product, refuses a host that differs from its
 declared role, and leaves out measurements and, with `--await`, the tasks
-its patterns did not name. A task that writes other bytes fails. The
+its patterns did not name. With `--prove`, in a protected job, it records
+each match in the [product store](#product-store). A task that writes
+other bytes fails and leaves no record. The
 run's directory keeps both copies of each differing output under
 `differences/TASK/` as `SLOT.stored` and `SLOT.rebuilt`, and the failure
 names the entries two archives disagree on. The stored product then

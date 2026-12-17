@@ -44,6 +44,7 @@ Flags:
 - `--fetch-only`: Fail instead of executing a miss
 - `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
+- `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products
@@ -86,6 +87,7 @@ Subcommands:
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `jobs`: Divide the hosted tasks with work among a run's jobs
+- `outcome`: Record what a hosted run attempt planned and how its jobs ended
 - `verify`: Verify a product's protected-main provenance
 
 ## `collider ci fetch`
@@ -110,14 +112,24 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces. With --github-output, write the step outputs jobs, reproduce, sweep and keys.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, and releases what the run may publish and what it holds. With --github-output, also write the step outputs jobs, shares, reproduce, sweep, checks, probes, releases and keys.
 
 Usage: `collider ci jobs [flags]`
 
 Flags:
 
-- `--github-output`: Write the plan as this step's outputs
+- `--github-output`: Also write the plan as this step's outputs, and its partial coverage to the job summary
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci outcome`
+
+Read the plan collider ci jobs printed for this run and the jobs of this attempt, and print the attempt's record: the suspensions in force, the hosted tasks selected, suspended and blocked, the releases held, each job's result, and whether the attempt verified everything hosted CI runs. In a GitHub Actions job the report also goes to the job summary. The command records and does not judge: a failed job fails its run on its own.
+
+Usage: `collider ci outcome [flags]`
+
+Flags:
+
+- `--plan` `<string>`: The plan collider ci jobs printed for this run
 
 ## `collider ci verify`
 
@@ -280,6 +292,7 @@ Flags:
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
+- `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
