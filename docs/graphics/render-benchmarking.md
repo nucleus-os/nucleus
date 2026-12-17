@@ -99,11 +99,13 @@ trace_processor server unix --name frames --daemonize "$trace"
 trace_processor query --remote frames -f tools/frame-inspector.sql
 trace_processor query --remote frames 'SELECT * FROM nucleus_stage_distributions'
 trace_processor query --remote frames "SELECT * FROM nucleus_response($input,$latest,$surface)"
+trace_processor query --remote frames "SELECT * FROM nucleus_client($client,$handler,$commit)"
 trace_processor server kill frames
 ```
 
 Use monotonic nanoseconds from the native response log. Supply zero
-for an unknown surface. Inspect the actual visual and checked pixel
+for an unknown surface. For the client query use the application process
+`upid`, handler entry and the matched compositor commit. Inspect the actual visual and checked pixel
 before accepting a match. More than one changed commit in the interval
 is unresolved. The latest quiet frame can include unrelated shell work.
 For example, in the initial installed-shell trace on December 17,
@@ -117,7 +119,9 @@ response. Using the last flip would have reported 107.145 ms.
   A commit without a new attachment need not have a use. The use ends
   before the last concurrent use sends `wl_buffer.release`. A destroyed
   resource need never receive that event. Acquire presence does not
-  establish when the fence signaled.
+  establish when the fence signaled. Join `nucleus_imports` by `upid`
+  and use. Count the probe once per storage identity. The first
+  observed import need not be the first actual use in a partial trace.
 - Inspect request attempts even without an accepted frame. The remaining
   count measures runnable outputs in the current serial dispatch.
   Prepared age starts with a built plan. Join `nucleus_dispatch_cost`
@@ -127,7 +131,12 @@ response. Using the last flip would have reported 107.145 ms.
   nested intervals. This attribution relies on serialized requests and
   must change when ownership moves.
 - Check dropped events, unmatched submissions, discarded frames and
-  signed margins before computing tails. A direct flip carries no
+  signed margins before computing tails. `nucleus_deadlines` names
+  the first observed boundary past the target, separately from flip
+  error. A ready frame can still miss a flip. In both native sessions and
+  all three resource replays, the first virtual modeset reported a flip
+  before submission. Preserve `reported_flip_ns` and the terminal event.
+  Exclude these timestamps from latency and response queries. A direct flip carries no
   composition sample. A missing timestamp remains unknown. A logical
   copy or conversion records intent. Measure traffic independently.
   Trace storage is bounded by the system trace buffers. Preserve only
@@ -140,20 +149,59 @@ physical scanout, isolated power or a regression budget.
 
 **Native response.** In trace 072942 UTC, the native app alternated red
 and blue under the silent Swift fixture and the installed shell. Each
-had 23 correct center samples and 23 unique first responses. All 107
+had 23 correct center samples and 23 unique first responses.
+Require RGB 6b361f and 1f366b in alternation, within one code value
+per channel including the shader draw. All 107
 accepted frames flipped. No trace data loss was reported. Perf skipped
 18 samples. Values below are milliseconds, fixture then installed.
 
 | Input | Observation |
 | --- | --- |
 | 2, slow handler | Handler 500.123 / 500.084. Handler end to commit 0.813 / 0.801. Commit to flip 7.717 / 12.341. |
-| 3, first effect | Handler end to commit 18.170 / 9.382. CPU effect compilation occupied only 0.036 / 0.034. The remaining first-use cost needs separate attribution. |
+| 3, first effect | Handler end to commit 18.170 / 9.382. CPU effect compilation occupied only 0.036 / 0.034. The nested Vulkan pipeline cache lookup or compilation occupied 17.014 / 8.266. |
 | 4, delayed replacement | Input to flip 13.976 / 14.622. Final buffer release followed that flip by 669.454 / 668.335. The next buffer released after 153.278 / 153.656. |
 | 4–23, warm response | Nearest-rank p50 / p95 / worst 11.685 / 19.343 / 20.085 and 8.761 / 14.622 / 16.061. At this count p99 equals worst. |
+
+For all 46 responses, exactly one client window-scene publication
+completed before client frame recording. Use its end as the existing
+snapshot boundary. The compositor submit marker is acceptance by KMS.
+All intervals below use the same 20 warm inputs per output, in ms.
+p99 equals the maximum. Add only adjacent stages for an individual
+sample. Quantiles need not add.
+
+| Stage | Silent p50 / p95 / worst | Installed p50 / p95 / worst |
+| --- | --- | --- |
+| Input to handler | 0.236 / 0.296 / 0.315 | 0.196 / 0.226 / 0.323 |
+| Handler to snapshot | 0.134 / 0.191 / 0.200 | 0.133 / 0.180 / 0.189 |
+| Snapshot to submit | 1.561 / 8.498 / 9.886 | 1.221 / 3.944 / 5.305 |
+| Of which snapshot to client commit | 0.512 / 0.754 / 0.816 | 0.520 / 0.668 / 0.770 |
+| Of which client commit to submit | 0.966 / 7.744 / 9.148 | 0.658 / 3.384 / 4.808 |
+| Submit to flip | 9.441 / 10.651 / 10.659 | 7.134 / 10.333 / 10.374 |
+
+Across each whole session, `nucleus_service_waits` reported peak
+compositor actor resume delays of 2.657 / 1.223 ms and Wayland ready
+delays of 2.173 / 1.904 ms. These are aggregate observations. A
+specific key's ready time still requires an input-source timestamp.
 
 The controlled hold postpones the replacement after presentation.
 It measures retained use independently of the UI stall. It does not
 simulate an unsignaled acquire fence or a pool exhausted by the GPU.
+
+**Native storage.** The 074959 UTC replay traced the two rotating
+application buffers per session. Join the application's visual to
+`nucleus_imports` through its use. The fixture session probed them
+in 279 and 205 µs and the installed session in 359 and 208 µs.
+Each session had 25 successful attachment imports, 13 on one buffer
+and 12 on the other. The two first imports averaged 198 and 187 µs
+per session. The 23 repeat calls per session had medians of 36.7 and
+36.8 µs. These spans include the renderer's whole import request.
+They do not count Vulkan object creations. All 50 uses named an
+acquire and retired, with 48 final buffer release events. Each session
+ended without a recorded wire release for its last use. Do not assume
+the client received an event during teardown. Across both sessions
+three submissions passed target before acceptance and one was late at
+the render fence. Two initial modeset timestamps were unresolved. Perf
+skipped 20 samples and reported no trace loss.
 
 **Foreground control.** In trace 072142 UTC all 500 full-image 4K
 inputs matched flips with no target misses. Ten adjacent pairs of 25
@@ -170,14 +218,57 @@ Perf skipped 11 samples with no reported trace loss. Times are ms.
 | Output dispatch | 0.739 | 0.955 | 1.364 | 2.598 |
 | Graphite GPU | 0.340 | 0.369 | 0.381 | 0.394 |
 
-The largest paired p95 increase was 0.70% for response, 4.08% for
+The largest paired p99 increase (25 samples per side) was 0.70% for response, 4.08% for
 Graphite and 206% for dispatch. Short blocks amplify individual stalls.
 Reject these as frozen allowances. Collect independent longer pairs
 including untraced controls before moving ownership. Preserve the
 [desktop protocol](#desktop-responsiveness) for sample counts, outliers
-and memory. The app's handler end bounds publication from below.
-Neither this timestamp nor the compositor scene identifies client
-snapshot creation.
+and memory. Use the native client query for snapshot timing. A SHM wire client has
+no window-scene publication.
+
+**Replaying the foreground pairs.** Repeat `fullImageComposition`
+three times with `--repeat 3`, then again without `--trace`. Keep
+three warmups per iteration and compare side 1 to side 0 of the same
+numbered pair. Take each side's median p99 across iterations, then
+the nonnegative nearest-rank p95 of the ten relative increases.
+At 25 samples per side p99 still equals the largest sample.
+
+The 074604 UTC trace on December 17 had 1,500 responses. Sample 620
+in injection order took 42.844 ms. Its handler received input in
+0.175 ms and the client committed 6.266 ms later. KMS accepted the
+frame 4.224 ms before target. The render fence signaled 6.470 µs
+after target and the image missed one refresh. Preserve this outlier
+in the submitted population. The 33,177,600 byte transfer took
+2.593 ms, Graphite took 0.382 ms and dispatch occupied 1.791 ms.
+The trace cannot assign the entire delay to any one operation.
+All 1,500 inputs matched traced flips with complete dispatch scheduler
+coverage. Perf skipped 37 samples and reported no trace loss.
+The untraced run at 074739 UTC had one
+miss with the fence 0.874 ms late. It had 1,501 presentations for
+1,500 inputs, including one extra flip outside the matched inputs.
+
+| Condition | Injection to response p50 / p95 / p99 / worst, ms | Injection to handler p50 / p95 / p99 / worst, ms | Compositor CPU seconds per run | Peak RSS KiB per run |
+| --- | --- | --- | --- | --- |
+| Traced | 26.120 / 26.351 / 26.405 / 42.844 | 0.172 / 0.245 / 0.300 / 2.378 | 5.391 / 5.411 / 5.414 | 618724 / 618528 / 618712 |
+| Untraced | 25.979 / 26.418 / 26.524 / 37.531 | 0.195 / 0.320 / 0.412 / 1.155 | 5.298 / 5.273 / 4.560 | 618308 / 618876 / 618512 |
+
+The median response difference was +0.141 ms and the difference
+between median process CPU totals was +0.139 seconds. Sequential
+runs on a shared desktop cannot isolate the cost of tracing.
+The paired upper bounds were 0.20% and 0.81% for total response but
+9.54% and 109.07% for input. The traced upper bounds were 1.25% for
+Graphite, 29.01% for prepared age and 126.39% for dispatch. Preserve
+these measurements as diagnostics. Longer independent pairs under
+controlled load are required to freeze stable limits.
+
+**Retained tree.** Run `benchmark.core.linux-x86_64` and compare the
+`one_leaf` and `reparent` phases of sparse transaction validation,
+excluding construction. On December 17 the 1,000 and 10,000 layer
+controls passed identical visit and probe ceilings. Median one-leaf
+changes took 1.336 and 3.422 µs. Moving that child to a sibling took
+1.817 and 10.559 µs. The three iterations per size in run 073637 UTC
+are a structural check. Repeat with more samples before attributing
+the difference to sibling-list traversal.
 
 ## Display work
 

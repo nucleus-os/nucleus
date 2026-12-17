@@ -10,6 +10,7 @@
 // closed by the params/buffer owner otherwise.
 
 import Glibc
+import Tracy
 import CompositorServer
 import LinuxPrimitives
 import WaylandProtocolTypes
@@ -53,6 +54,8 @@ struct DmabufPlane {
 /// A fully-specified dmabuf the render side is asked to import.
 struct DmabufAttrs {
     let identity = RenderBufferIdentity()
+    // Monotonic within the Wayland global. Never trace addresses or descriptors.
+    var traceID: UInt64 = 0
     let width: Int32
     let height: Int32
     let format: UInt32
@@ -145,8 +148,17 @@ protocol DmabufDelegate: AnyObject {
 
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
     fileprivate func mainDevice() -> UInt64 { delegate?.dmabufMainDevice() ?? 0 }
-    fileprivate func importDmabuf(_ attrs: DmabufAttrs) -> Bool {
-        delegate?.dmabufImport(attrs) ?? false
+    private var nextTraceID: UInt64 = 0
+
+    fileprivate func importDmabuf(_ attrs: inout DmabufAttrs) -> Bool {
+        nextTraceID &+= 1
+        attrs.traceID = nextTraceID
+        let zone = Trace.beginZone("desktop.buffer_probe")
+        defer { zone.end() }
+        if Trace.enabled { Trace.plot("frame.buffer", attrs.traceID) }
+        let accepted = delegate?.dmabufImport(attrs) ?? false
+        if Trace.enabled { Trace.plot("frame.imported", UInt64(accepted ? 1 : 0)) }
+        return accepted
     }
 
     /// Record which surfaces are direct-scanout candidates, and on which
@@ -420,14 +432,14 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
     ) {
         guard let manager = manager else { return }
         guard
-            let attrs = assemble(
+            var attrs = assemble(
                 width: width, height: height, format: format,
                 flags: flags.rawValue)
         else {
             return  // protocol error already posted
         }
         planes = [:]  // fds transferred into the buffer
-        guard manager.importDmabuf(attrs) else {
+        guard manager.importDmabuf(&attrs) else {
             self.resource.sendFailed()
             return
         }
@@ -445,14 +457,14 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
     ) {
         guard let manager = manager else { return }
         guard
-            let attrs = assemble(
+            var attrs = assemble(
                 width: width, height: height, format: format,
                 flags: flags.rawValue)
         else {
             return
         }
         planes = [:]
-        guard manager.importDmabuf(attrs) else {
+        guard manager.importDmabuf(&attrs) else {
             request.postError(
                 .invalidWlBuffer,
                 message: "dmabuf import failed")

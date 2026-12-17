@@ -640,6 +640,25 @@ queue and host events. Subtracting the three durations cannot isolate them.
 
 ## Controlled comparison
 
+Use the [frame inspector](render-benchmarking.md#frame-inspector)
+to locate a first late stage on the current path. In the
+[4K control](render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
+require zero transfer batches for a resident image and one 33,177,600
+byte batch for a fresh full XRGB attachment. Verify all four cases
+including the capture copy. Retire timestamp queries with their existing
+Vulkan command slot. An unavailable timestamp must never force a wait.
+Count a capture copy separately from the output conversion. Compare
+matched changed rows before attributing any difference to bandwidth.
+
+For the cold pipeline use the first shader response with the same
+center color as the solid draw two clicks earlier. Inspect both
+runtime-effect compilation and the pipeline cache lookup or compile
+inside Graphite recording. A slow callback and a retained displayed
+buffer are independent controls. Keep intentionally late acquire,
+GPU saturation, expensive raster production and redundant conversion
+open until their separate traces isolate the first delayed dependency.
+Do not infer these causes from the fence residual.
+
 Use the [render measurement rules](render-benchmarking.md#acceptance-and-reporting)
 for pairing, warmup, allowances, sample counts and artifact retention.
 Record the scene, operation, expected bottleneck, primary metric, required

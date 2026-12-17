@@ -17,14 +17,16 @@ CREATE PERFETTO TABLE nucleus_events AS
 WITH stream AS (
   SELECT ts, upid, id, name, dur, NULL AS value FROM nucleus_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
-                 'desktop.surface_commit','desktop.apply')
+                 'desktop.surface_commit','desktop.apply','desktop.buffer_probe','desktop.buffer_import')
   UNION ALL
   SELECT ts, upid, NULL, name, NULL, value FROM nucleus_points WHERE name GLOB 'frame.*'
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY upid ORDER BY ts, id IS NULL) AS event
   FROM stream
 )
-SELECT m.upid, s.id, s.ts, s.name,
+SELECT m.upid, s.id, s.ts, s.name, s.dur,
+       max(CASE WHEN m.name='frame.buffer' THEN m.value END) AS buffer_id,
+       max(CASE WHEN m.name='frame.imported' THEN m.value END) AS imported,
        max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
        max(CASE WHEN m.name='frame.generation' THEN m.value END) AS generation,
        max(CASE WHEN m.name='frame.submission' THEN m.value END) AS submission,
@@ -56,6 +58,8 @@ WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
 GROUP BY s.id;
 
 -- A missing end is unresolved, including teardown and truncated recordings.
+-- Keep the raw timestamp for the initial VKMS modeset, which can report a
+-- flip before the request. Never use it as a latency observation.
 CREATE PERFETTO INDEX event_lookup ON nucleus_events(upid,surface,commit_id,name);
 CREATE PERFETTO TABLE nucleus_frames AS
 WITH ends AS (
@@ -65,9 +69,12 @@ WITH ends AS (
   GROUP BY upid, output, generation, submission
 )
 SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
-       CASE WHEN matches=1 THEN presented END AS flip_ns,
+       CASE WHEN matches=1 THEN presented END AS reported_flip_ns,
+       CASE WHEN matches=1 AND presented>=a.submit AND (ready_at IS NULL OR presented>=ready_at)
+            THEN presented END AS flip_ns,
        CASE WHEN matches=1 THEN ready_at END AS ready_ns,
-       CASE WHEN matches=1 THEN presented-a.submit END AS submit_to_flip_ns,
+       CASE WHEN matches=1 AND presented>=a.submit AND (ready_at IS NULL OR presented>=ready_at)
+            THEN presented-a.submit END AS submit_to_flip_ns,
        CASE WHEN matches=1 THEN a.target-ready_at END AS ready_margin_ns,
        a.target-a.submit AS submit_margin_ns, a.latch-a.scheduled AS wake_delay_ns,
        a.scene-a.latch AS latch_ns, a.submit-a.scene AS scene_to_submit_ns
@@ -122,6 +129,7 @@ WITH requests AS (
        max(CASE WHEN name='swift.renderer.record.copies' THEN value END) AS copies,
        max(CASE WHEN name='swift.renderer.frame.tree_snapshot_ns' THEN value END) AS tree_snapshot_ns,
        max(CASE WHEN name='swift.renderer.frame.plan_ns' THEN value END) AS plan_ns,
+       max(CASE WHEN name='swift.renderer.frame.resource_summary_ns' THEN value END) AS summary_ns,
        max(CASE WHEN name='swift.renderer.frame.resolve_ns' THEN value END) AS resolve_ns,
        max(CASE WHEN name='swift.renderer.frame.accumulator_ns' THEN value END) AS accumulator_ns,
        max(CASE WHEN name='swift.renderer.frame.damage_ns' THEN value END) AS damage_ns,
@@ -174,7 +182,7 @@ WITH ranked AS (
          row_number() OVER (PARTITION BY upid,output,generation,name ORDER BY value) AS n,
          count(*) OVER (PARTITION BY upid,output,generation,name) AS total
   FROM nucleus_stages JOIN nucleus_request_points USING (request_id,upid)
-  WHERE terminal='desktop.flip' AND direct=0 AND name GLOB 'swift.renderer.frame.*_ns'
+  WHERE terminal='desktop.flip' AND flip_ns IS NOT NULL AND direct=0 AND name GLOB 'swift.renderer.frame.*_ns'
 )
 SELECT upid,output,generation,name,count(*) AS samples,
        min(CASE WHEN 100*n>=50*total THEN value END) AS p50,
@@ -255,3 +263,74 @@ SELECT request_id, sum(dur) AS covered_ns,
        sum(CASE WHEN state IN ('R','R+') THEN dur ELSE 0 END) AS runnable_ns,
        sum(CASE WHEN state NOT IN ('Running','R','R+') THEN dur ELSE 0 END) AS blocked_ns
 FROM nucleus_schedule GROUP BY request_id;
+
+-- Scope to the known client process and one verified input interval.
+-- Nested intervals overlap. Ambiguous or incomplete publication stays null.
+CREATE PERFETTO TABLE nucleus_client_spans AS
+SELECT th.upid,s.ts,s.dur,s.name
+FROM slice s JOIN thread_track tt ON s.track_id=tt.id
+JOIN thread th USING (utid)
+WHERE s.dur>=0 AND s.name IN ('nucleus.window_scene.publish','nucleus.view_layer.publish',
+  'shell.renderer.frame','Snap Recording','CreateGraphicsPipeline-CacheLookupOrCompile',
+  'renderer.runtime_effect_compile','renderer.image_adoption');
+
+CREATE PERFETTO FUNCTION nucleus_client(client LONG, handler_ns LONG, commit_ns LONG)
+RETURNS TABLE (publication_ns LONG, handler_to_snapshot_ns LONG, snapshot_to_commit_ns LONG,
+               frame_ns LONG, snap_ns LONG, pipeline_ns LONG, effect_ns LONG)
+AS
+WITH work AS (
+  SELECT name,ts,dur FROM nucleus_client_spans
+  WHERE upid=$client AND ts >= $handler_ns AND ts+dur <= $commit_ns
+), sample AS (
+  SELECT max(CASE WHEN name='nucleus.window_scene.publish' THEN ts+dur END) AS published,
+     max(CASE WHEN name='shell.renderer.frame' THEN ts END) AS start,
+     max(CASE WHEN name='shell.renderer.frame' THEN dur END) AS frame,
+     sum(CASE WHEN name='Snap Recording' THEN dur END) AS snap,
+     sum(CASE WHEN name='CreateGraphicsPipeline-CacheLookupOrCompile' THEN dur END) AS pipeline,
+     sum(CASE WHEN name='renderer.runtime_effect_compile' THEN dur END) AS effect
+  FROM work HAVING sum(name='nucleus.window_scene.publish')=1 AND sum(name='shell.renderer.frame')=1
+)
+SELECT published AS publication_ns,published-$handler_ns AS handler_to_snapshot_ns,
+       $commit_ns-published AS snapshot_to_commit_ns,frame AS frame_ns,snap AS snap_ns,
+       pipeline AS pipeline_ns,effect AS effect_ns
+FROM (SELECT 1) LEFT JOIN sample ON published<=start;
+
+-- A resume delay is a service observation. It does not prove a specific
+-- key was ready. Keep the observed interval for overlap with frame stages.
+CREATE PERFETTO VIEW nucleus_service_waits AS
+SELECT extract_arg(t.dimension_arg_set_id,'upid') AS upid, t.name, c.ts,
+       cast(c.value AS integer) AS dur
+FROM counter c JOIN counter_track t ON t.id=c.track_id
+WHERE t.name IN ('swift.runtime.loop.main_actor_resume_ns','Wayland ready delay (ns)',
+                 'Wayland service (ns)','swift.shell.loop.main_actor_resume_ns');
+
+-- One row per attachment import, even if the surface never appeared.
+-- A global owns these storage labels. Drop ambiguous probes on restart.
+CREATE PERFETTO TABLE nucleus_imports AS
+WITH probes AS (
+  SELECT upid,buffer_id,ts AS probe_ts,dur AS probe_ns FROM nucleus_events
+  WHERE name='desktop.buffer_probe' AND imported=1 AND buffer_id>0
+  GROUP BY upid,buffer_id HAVING count(*)=1
+)
+SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,
+       row_number() OVER (PARTITION BY i.upid,i.buffer_id ORDER BY i.ts) AS observed_use
+FROM nucleus_events i LEFT JOIN probes p
+  ON p.upid=i.upid AND p.buffer_id=i.buffer_id AND p.probe_ts<i.ts
+WHERE i.name='desktop.buffer_import' AND i.buffer_id>0;
+
+-- Name only the first observed boundary beyond target. Later work may
+-- overlap. In particular, a late fence does not identify a slow shader.
+CREATE PERFETTO VIEW nucleus_deadlines AS
+SELECT f.upid,f.output,f.generation,f.submission,f.target,f.ready_margin_ns,
+       f.flip_ns-f.target AS flip_error_ns,
+       CASE WHEN f.terminal='desktop.discard' THEN 'discarded'
+            WHEN f.flip_ns IS NULL OR f.target IS NULL THEN 'unresolved'
+            WHEN f.latch>f.target THEN 'latch'
+            WHEN f.scene>f.target THEN 'scene'
+            WHEN f.submit>f.target THEN 'submit'
+            WHEN f.direct=1 THEN 'direct'
+            WHEN g.fence_after_submit_ns IS NULL OR f.ready_ns IS NULL THEN 'unresolved'
+            WHEN f.ready_ns>f.target THEN 'render fence'
+            ELSE 'ready by target' END AS boundary,
+       g.acquire_after_submit_ns,g.gpu_ns,g.residual_ns
+FROM nucleus_frames f LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission);

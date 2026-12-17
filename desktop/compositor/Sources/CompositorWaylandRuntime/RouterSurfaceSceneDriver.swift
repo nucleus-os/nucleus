@@ -20,6 +20,7 @@ import Glibc
 internal import CompositorServer
 internal import CompositorWindowManager
 import NucleusDiagnostics
+import Tracy
 internal import NucleusGraphics
 internal import Layers
 import RenderModel
@@ -254,6 +255,11 @@ final class RouterSurfaceSceneDriver {
                 }
                 dmabuf.lastUse = use
             }
+            let zone = Trace.beginZone("desktop.buffer_import")
+            if Trace.enabled {
+                Trace.plot("frame.buffer", attrs.traceID)
+                Trace.plot("frame.use", use.serial)
+            }
             let newId = renderService.importDmabuf(
                 Self.renderDmabufImport(
                     previousClientSurfaceID: surface.renderClientSurfaceID,
@@ -261,6 +267,8 @@ final class RouterSurfaceSceneDriver {
                     acquire: commit.aux.syncAcquire,
                     release: use.releasePoint),
                 retired: { use.finish() })
+            if Trace.enabled { Trace.plot("frame.imported", UInt64(newId != 0 ? 1 : 0)) }
+            zone.end()
             guard newId != 0 else {
                 importFailed(surface)
                 return

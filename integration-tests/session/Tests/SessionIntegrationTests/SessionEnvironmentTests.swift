@@ -58,9 +58,11 @@ extension SessionTests {
                     let image = try session.capture(output, source: .composited)
                     try #require(x >= 0 && y >= 0 && x < image.width && y < image.height)
                     let color = image.color(x: x, y: y)
-                    try #require(
+                    let expected =
                         sequence.isMultiple(of: 2)
-                            ? color.blue > color.red : color.red > color.blue, "\(color)")
+                        ? TestColor(red: 31, green: 54, blue: 107)
+                        : TestColor(red: 107, green: 54, blue: 31)
+                    try #require(color.isNear(expected, tolerance: 1), "\(color)")
                     print(
                         "Native response shell=\(installedShell) seq=\(sequence) input=\(injected) handler=\(times[1]) handlerEnd=\(times[2]) latest=\(shown.presentationNanoseconds) pixel=\(color)"
                     )
