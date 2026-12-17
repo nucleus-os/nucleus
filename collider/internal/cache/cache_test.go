@@ -3,9 +3,11 @@ package cache
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,9 +25,7 @@ func TestUseInstallsOnceAcrossConcurrentUsers(t *testing.T) {
 	var installs atomic.Int32
 	var group sync.WaitGroup
 	for range 16 {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			lease, err := store.Use(context.Background(), "entry", exists, func(staging string) error {
 				installs.Add(1)
 				time.Sleep(20 * time.Millisecond)
@@ -39,7 +39,7 @@ func TestUseInstallsOnceAcrossConcurrentUsers(t *testing.T) {
 			if data, err := os.ReadFile(lease.Path); err != nil || string(data) != "payload" {
 				t.Errorf("read %q, %v", data, err)
 			}
-		}()
+		})
 	}
 	group.Wait()
 	if installs.Load() != 1 {
@@ -61,9 +61,7 @@ func TestUsersOfANewEntryHoldItTogether(t *testing.T) {
 	go func() { looked.Wait(); close(missing) }()
 	go func() { holding.Wait(); close(everyone) }()
 	for range users {
-		done.Add(1)
-		go func() {
-			defer done.Done()
+		done.Go(func() {
 			// Every user looks before any installs, so each finds the
 			// entry missing.
 			first := true
@@ -84,9 +82,173 @@ func TestUsersOfANewEntryHoldItTogether(t *testing.T) {
 			defer lease.Release()
 			// Each user keeps its lease until every user has one.
 			<-everyone
-		}()
+		})
 	}
 	done.Wait()
+}
+
+// An evicted entry takes its lock file with it, so a user that opened the
+// file before the eviction holds a lock no later user sees. It starts over
+// on the entry's new lock file instead of sharing the entry unseen.
+func TestAUserOfAnEvictedEntrysLockFileStartsOver(t *testing.T) {
+	store := At(t.TempDir())
+	ctx := context.Background()
+	path := filepath.Join(store.root, "entry")
+	lease, err := store.Use(ctx, "entry", exists, write("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	// A user opens the lock file, and a prune evicts the entry before the
+	// user locks it.
+	early, err := os.OpenFile(path+lockSuffix, os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total, err := Prune(0, store); err != nil || total != 0 || exists(path) || exists(path+lockSuffix) {
+		t.Fatalf("after the eviction: %d bytes, %v; entry %t, lock file %t", total, err, exists(path), exists(path+lockSuffix))
+	}
+	// A later user installs the entry again and holds it.
+	later, err := store.Use(ctx, "entry", exists, write("second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := false
+	stale, current, err := store.use(ctx, early, path, exists, func(string) error {
+		installed = true
+		return nil
+	})
+	if err != nil || current || stale.Path != "" || installed {
+		t.Fatalf("the early user: current %t, lease %q, installed %t, %v", current, stale.Path, installed, err)
+	}
+	// Through the entry's lock file as it is now, the early user shares the
+	// entry with the later one, and a prune sees them both.
+	shared, err := store.Use(ctx, "entry", exists, write("third"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(shared.Path); string(data) != "second" {
+		t.Fatalf("shared %q", data)
+	}
+	later.Release()
+	if total, err := Prune(0, store); err != nil || total == 0 || !exists(path) {
+		t.Fatalf("while the early user holds the entry: %d bytes, %v; entry %t", total, err, exists(path))
+	}
+	shared.Release()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("after the last lease: %d bytes, %v", total, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("the empty store still holds %v", left)
+	}
+}
+
+// A user gives up its shared lock before it installs, and a prune that finds
+// the entry missing just then removes the lock file. The user that next has
+// the file to itself installs nothing under it: another user installs under
+// the entry's new lock file.
+func TestAUserInstallsNothingUnderALockFileRemovedBetweenItsLocks(t *testing.T) {
+	store := At(t.TempDir())
+	path := filepath.Join(store.root, "entry")
+	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks, installed := 0, false
+	lease, current, err := store.use(context.Background(), file, path, func(string) bool {
+		// The prune's removal lands between the user's two locks. Removing
+		// the file during the look before them leaves what the user finds
+		// when it locks again.
+		if looks++; looks == 1 {
+			if err := os.Remove(path + lockSuffix); err != nil {
+				t.Error(err)
+			}
+		}
+		return false
+	}, func(string) error {
+		installed = true
+		return nil
+	})
+	if err != nil || current || lease.Path != "" || installed {
+		t.Fatalf("current %t, lease %q, installed %t, %v", current, lease.Path, installed, err)
+	}
+}
+
+// A prune that opened an entry's lock file before another prune removed it
+// has the file to itself and the entry is not its to reclaim: a user is
+// installing the entry under its new lock file.
+func TestAPruneClaimsNothingThroughARemovedLockFile(t *testing.T) {
+	store := At(t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	path := filepath.Join(store.root, "entry")
+	lease, err := store.Use(ctx, "entry", exists, write("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	early, err := os.OpenFile(path+lockSuffix, os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer early.Close()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("the eviction: %d bytes, %v", total, err)
+	}
+	installing, finish, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		lease, err := store.Use(ctx, "entry", exists, func(staging string) error {
+			close(installing)
+			<-finish
+			return write("second")(staging)
+		})
+		if err == nil {
+			lease.Release()
+		}
+		done <- err
+	}()
+	<-installing
+	if held, err := claim(early, path); err != nil || held {
+		t.Fatalf("the early prune: held %t, %v", held, err)
+	}
+	// A prune of the store as it is leaves the install alone.
+	if _, err := Prune(0, store); err != nil || !exists(stagingPath(path)) {
+		t.Fatalf("a prune during the install: %v; staging %t", err, exists(stagingPath(path)))
+	}
+	close(finish)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "second" {
+		t.Fatalf("installed %q", data)
+	}
+}
+
+// What an entry's users leave without content goes at the next prune: the
+// lock file of an install that failed, and of a user that never installed.
+func TestAPruneRemovesTheLockFilesOfEntriesWithoutContent(t *testing.T) {
+	store := At(t.TempDir())
+	ctx := context.Background()
+	if _, err := store.Use(ctx, "failed", exists, func(string) error { return os.ErrDeadlineExceeded }); err == nil {
+		t.Fatal("a failed install returned a lease")
+	}
+	held, err := store.Use(ctx, "held", exists, write("0123456789"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total, err := Prune(0, store); err != nil || total == 0 {
+		t.Fatalf("while one entry is held: %d bytes, %v", total, err)
+	}
+	if exists(filepath.Join(store.root, "failed"+lockSuffix)) || !exists(filepath.Join(store.root, "held"+lockSuffix)) {
+		t.Fatal("the prune kept the failed install's lock file, or removed the held entry's")
+	}
+	held.Release()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("after the last lease: %d bytes, %v", total, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("the empty store still holds %v", left)
+	}
 }
 
 func TestPruneReclaimsIdleEntriesOldestFirstAndSkipsLeased(t *testing.T) {
@@ -227,6 +389,9 @@ func TestAKilledOwnersEntriesBecomeReclaimable(t *testing.T) {
 	if total, err := Prune(0, store); err != nil || total != 0 || exists(staging) || exists(filepath.Join(root, "held")) {
 		t.Fatalf("after the owner died: total %d, %v; staging %t", total, err, exists(staging))
 	}
+	if left, _ := os.ReadDir(root); len(left) != 0 {
+		t.Fatalf("after the owner died the store still holds %v", left)
+	}
 	lease, err := store.Use(context.Background(), "partial", exists, write("whole"))
 	if err != nil {
 		t.Fatal(err)
@@ -234,6 +399,82 @@ func TestAKilledOwnersEntriesBecomeReclaimable(t *testing.T) {
 	defer lease.Release()
 	if data, _ := os.ReadFile(lease.Path); string(data) != "whole" {
 		t.Fatalf("reinstalled %q", data)
+	}
+}
+
+// Users, installers and prunes of the same few entries at once: a lease keeps
+// its entry's bytes until it is released, however often a prune evicts around
+// it; no prune fails on what another prune or an installer removes under it;
+// and once nothing is leased a prune leaves the store empty.
+func TestLeasesKeepTheirBytesWhilePrunesEvictAroundThem(t *testing.T) {
+	store := At(t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	const users, rounds, files = 8, 40, 24
+	whole := func(path, content string) bool {
+		for file := range files {
+			data, err := os.ReadFile(filepath.Join(path, fmt.Sprint(file)))
+			if err != nil || string(data) != content {
+				return false
+			}
+		}
+		return true
+	}
+	var stop atomic.Bool
+	var pruning sync.WaitGroup
+	for range 2 {
+		pruning.Go(func() {
+			for !stop.Load() {
+				if _, err := Prune(0, store); err != nil {
+					t.Errorf("prune: %v", err)
+					return
+				}
+			}
+		})
+	}
+	var using sync.WaitGroup
+	for user := range users {
+		using.Go(func() {
+			for round := range rounds {
+				name := fmt.Sprintf("entry-%d", (user+round)%3)
+				lease, err := store.Use(ctx, name,
+					func(path string) bool { return whole(path, name) },
+					func(staging string) error {
+						if err := os.Mkdir(staging, 0700); err != nil {
+							return err
+						}
+						for file := range files {
+							if err := os.WriteFile(filepath.Join(staging, fmt.Sprint(file)), []byte(name), 0600); err != nil {
+								return err
+							}
+						}
+						return nil
+					})
+				if err != nil {
+					t.Errorf("use %s: %v", name, err)
+					return
+				}
+				// The prunes get their turn between the two reads.
+				runtime.Gosched()
+				if !whole(lease.Path, name) {
+					t.Errorf("%s lost its bytes while leased", name)
+				}
+				lease.Release()
+			}
+		})
+	}
+	using.Wait()
+	stop.Store(true)
+	pruning.Wait()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("after the last lease: %d bytes, %v", total, err)
+	}
+	left, err := os.ReadDir(store.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range left {
+		t.Errorf("the empty store still holds %s", item.Name())
 	}
 }
 

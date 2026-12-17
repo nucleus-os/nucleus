@@ -553,14 +553,20 @@ shared locks before one of them installs it, so they cannot deadlock, and
 the entry is checked again once held alone. An install stages beside the
 entry and renames it into place, so an entry appears whole, concurrent
 commands never collide, and a killed installer leaves only staging that
-the entry's next installer or a prune removes.
+the entry's next installer or a prune removes. An entry's lock file lasts
+as long as the entry, its staging or a holder does. A prune removes it
+with the entry, so the cache holds nothing for an entry it no longer has.
+Whoever takes the lock confirms that the name still leads to the file it
+locked, and a user that opened the file before its eviction starts over
+on the entry's new one.
 
 After every command that
 fills the cache, idle entries are reclaimed least recently used first toward
 a 32 GiB budget. There is no `clean`: `collider cache usage` lists the
 entries, and `collider cache prune` reclaims on request, toward that budget
 or a smaller `--budget`. It skips an entry in use, which a later prune
-reclaims. Both run while another command builds.
+reclaims. Both run while another command builds or prunes: an entry that
+goes while a listing measures it counts as gone.
 `COLLIDER_CACHE` names a directory a command uses as its cache
 instead, so a measurement starts from a store it controls and never clears
 the account's; the machine's holds stay the account's, so an isolated

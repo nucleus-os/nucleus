@@ -4,7 +4,8 @@
 // on its lock file and used under a shared one, so reclamation never removes
 // an entry a command is installing or reading, including between its lookup
 // and its use. Idle entries are reclaimed in least-recently-used order
-// toward one byte budget for the whole cache.
+// toward one byte budget for the whole cache, and an entry's lock file goes
+// with it, so the cache holds nothing for an entry it no longer has.
 package cache
 
 import (
@@ -27,8 +28,13 @@ const Budget int64 = 32 << 30
 // Sections are the cache's content stores.
 var Sections = []string{"downloads", "git", "module-cache", "products", "swift-android-sdk"}
 
-// lockSuffix names an entry's lock file, which persists so admission and
-// eviction always coordinate on one inode.
+// lockSuffix names an entry's lock file. The file lasts as long as the entry,
+// its staging or a holder does: whoever holds it alone and finds neither
+// entry nor staging removes it. A user that opened the file before that
+// would hold a lock nobody else can see, so everyone who takes the lock
+// confirms that the name still leads to the file it locked, and starts over
+// on the entry's new file when it does not. Admission and eviction therefore
+// always coordinate on one inode.
 const (
 	lockSuffix    = ".lock"
 	stagingSuffix = ".install"
@@ -101,20 +107,38 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 		return Lease{}, err
 	}
 	path := filepath.Join(s.root, name)
-	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return Lease{}, err
+	for {
+		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return Lease{}, err
+		}
+		lease, current, err := s.use(ctx, file, path, valid, install)
+		if err != nil || current {
+			return lease, err
+		}
 	}
+}
+
+// use leases the entry at path through its lock file, which the caller
+// opened and use closes unless it returns the lease. It reports false,
+// without a lease, when file is the entry's lock file no longer: a prune
+// evicted the entry and removed the file after the caller opened it, so a
+// lock on it excludes nobody, and the caller opens the entry's new file.
+func (s Store) use(ctx context.Context, file *os.File, path string, valid func(path string) bool, install func(staging string) error) (Lease, bool, error) {
 	for {
 		// A shared lease suffices to use a valid entry.
 		if err := flock(ctx, file, syscall.LOCK_SH); err != nil {
 			file.Close()
-			return Lease{}, err
+			return Lease{}, false, err
+		}
+		if !names(path, file) {
+			file.Close()
+			return Lease{}, false, nil
 		}
 		if valid(path) {
 			now := time.Now()
 			_ = os.Chtimes(path, now, now)
-			return Lease{Path: path, file: file}, nil
+			return Lease{Path: path, file: file}, true, nil
 		}
 		// Installing needs the entry to itself. Two users that both found
 		// it invalid would deadlock converting their shared locks, so the
@@ -122,20 +146,38 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 		// exclusively: another user may have installed it meanwhile.
 		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
 			file.Close()
-			return Lease{}, err
+			return Lease{}, false, err
 		}
 		installing, err := installer(ctx, file)
 		if err != nil {
 			file.Close()
-			return Lease{}, err
+			return Lease{}, false, err
+		}
+		// Nobody held the file between the two locks, so a prune may have
+		// taken it away with the entry it found missing.
+		if !names(path, file) {
+			file.Close()
+			return Lease{}, false, nil
 		}
 		if installing && !valid(path) {
 			if err := s.install(path, install); err != nil {
 				file.Close()
-				return Lease{}, err
+				return Lease{}, false, err
 			}
 		}
 	}
+}
+
+// names reports whether the entry at path still has file as its lock file.
+// It holds while the caller keeps a lock on file: only a holder of the
+// entry's lock file removes it, and only when it holds the file alone.
+func names(path string, file *os.File) bool {
+	held, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	named, err := os.Stat(path + lockSuffix)
+	return err == nil && os.SameFile(held, named)
 }
 
 // installer waits until file is this user's alone, to install its entry, or
@@ -246,7 +288,12 @@ func Entries(stores ...Store) ([]Entry, int64, error) {
 			if err != nil {
 				return nil, 0, err
 			}
+			// Another prune evicts an entry, and an installer replaces a
+			// damaged one, while this listing measures it.
 			size, err := diskSize(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			if err != nil {
 				return nil, 0, err
 			}
@@ -263,12 +310,12 @@ func stagingPath(path string) string {
 }
 
 // Prune reclaims idle entries of the stores, least recently used first,
-// until they fit budget, and the staging an installer that died left behind.
-// An entry in use is skipped; a later prune reclaims it once its users
-// finish. It returns the bytes the stores still hold.
+// until they fit budget, and what an entry's users left behind with nothing
+// to use. An entry in use is skipped; a later prune reclaims it once its
+// users finish. It returns the bytes the stores still hold.
 func Prune(budget int64, stores ...Store) (int64, error) {
 	for _, store := range stores {
-		if err := store.reclaimStaging(); err != nil {
+		if err := store.reclaimAbandoned(); err != nil {
 			return 0, err
 		}
 	}
@@ -304,23 +351,18 @@ func Account() ([]Store, error) {
 	return stores, nil
 }
 
+// evict removes an idle entry as it was listed, with its lock file, and
+// reports whether the entry is gone.
 func evict(entry Entry) (bool, error) {
-	file, err := os.OpenFile(entry.Path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
+	file, held, err := alone(entry.Path)
+	if err != nil || !held {
 		return false, err
 	}
 	defer file.Close()
-	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
 	// A user that touched the entry after listing keeps it.
 	info, err := os.Lstat(entry.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
+		return true, discard(entry.Path)
 	}
 	if err != nil {
 		return false, err
@@ -328,19 +370,71 @@ func evict(entry Entry) (bool, error) {
 	if !info.ModTime().Equal(entry.Used) {
 		return false, nil
 	}
-	return true, os.RemoveAll(entry.Path)
+	if err := os.RemoveAll(entry.Path); err != nil {
+		return false, err
+	}
+	return true, discard(entry.Path)
+}
+
+// alone takes the lock file of the entry at path for the caller alone,
+// without waiting, and reports whether it did: not while a command installs
+// or uses the entry. The caller closes the file it is given.
+func alone(path string) (*os.File, bool, error) {
+	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, false, err
+	}
+	held, err := claim(file, path)
+	if !held {
+		file.Close()
+		return nil, false, err
+	}
+	return file, true, nil
+}
+
+// claim takes file, the lock file of the entry at path as its caller opened
+// it, for the caller alone without waiting, and reports whether it did. A
+// file another prune removed since locks nothing, however alone its holder
+// is: the entry's users coordinate on its new one.
+func claim(file *os.File, path string) (bool, error) {
+	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return err == nil && names(path, file), err
+}
+
+// discard removes what remains of an entry that has no content: the staging
+// of an installer that died, and the lock file. The caller holds the lock
+// file alone.
+func discard(path string) error {
+	if err := os.RemoveAll(stagingPath(path)); err != nil {
+		return err
+	}
+	if err := os.Remove(path + lockSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // diskSize is the storage path's files occupy: their allocated blocks, not
-// their lengths, which a sparse file exceeds many times over.
+// their lengths, which a sparse file exceeds many times over. A file that
+// goes while path is measured counts for nothing: a leased module cache
+// changes under its compiler. Path itself gone is the error the walk met.
 func diskSize(path string) (int64, error) {
 	var size int64
-	err := filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(path, func(file string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && file != path {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		if entry.Type().IsRegular() {
 			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -356,8 +450,11 @@ func diskSize(path string) (int64, error) {
 	return size, err
 }
 
-// reclaimStaging removes the staging of every entry no installer holds.
-func (s Store) reclaimStaging() error {
+// reclaimAbandoned removes what the store holds for entries nobody holds and
+// that have no content: the staging an installer that died left, and the
+// lock file a failed install, a killed installer or a user that never
+// installed left alone.
+func (s Store) reclaimAbandoned() error {
 	listing, err := os.ReadDir(s.root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -365,21 +462,37 @@ func (s Store) reclaimStaging() error {
 	if err != nil {
 		return err
 	}
+	seen := map[string]bool{}
 	for _, item := range listing {
-		name, ok := strings.CutSuffix(item.Name(), stagingSuffix)
-		if !ok || !strings.HasPrefix(name, ".") {
+		name := item.Name()
+		staging := false
+		if staged, ok := strings.CutSuffix(name, stagingSuffix); ok && strings.HasPrefix(staged, ".") {
+			name, staging = strings.TrimPrefix(staged, "."), true
+		} else if name, ok = strings.CutSuffix(name, lockSuffix); !ok {
 			continue
 		}
-		path := filepath.Join(s.root, strings.TrimPrefix(name, "."))
-		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		path := filepath.Join(s.root, name)
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		// An entry with content and no staging keeps its lock file.
+		if _, err := os.Lstat(path); err == nil && !staging {
+			continue
+		}
+		file, held, err := alone(path)
 		if err != nil {
 			return err
 		}
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
+		if !held {
+			continue
+		}
+		// Held alone, so no installer is filling the staging, and the entry
+		// is looked at again: an installer may have finished since.
+		if _, err = os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			err = discard(path)
+		} else if err == nil {
 			err = os.RemoveAll(stagingPath(path))
-		} else if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = nil
 		}
 		file.Close()
 		if err != nil {
