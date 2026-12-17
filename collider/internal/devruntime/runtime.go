@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -121,12 +122,12 @@ func (s Selection) ShellName() string {
 
 // Tasks builds two self-contained prefixes. Shared frameworks compile once,
 // but neither archive depends on the other product's private libraries.
-func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]task.Task, error) {
+func Tasks(graph framework.Graph, s Selection, skia string) ([]task.Task, error) {
 	configuration, err := s.configuration()
 	if err != nil {
 		return nil, err
 	}
-	build := framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: skia, Tools: tools}
+	build := framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: skia}
 	all := slices.Concat(sessionExecutables, shellExecutables)
 	tasks := build.Tasks(roots(all))
 	return append(tasks,
@@ -161,14 +162,15 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 			interfaces = append(interfaces, build.CompileTask(module))
 		}
 	}
-	return task.Task{
+	// The prefix carries the Swift runtime, which it reads from the
+	// toolchain's tree.
+	return linuxroot.Toolchain.Reads(task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Group:   build.Configuration.Group,
 		Needs:   slices.Concat(needs, interfaces),
 		Recipe:  recipe,
 		Outputs: []string{"runtime"},
-		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			if err := framework.Consume(env, consumed, "interface", interfaces...); err != nil {
@@ -221,11 +223,11 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 					return nil, err
 				}
 			}
-			swift, _, err := framework.Toolchain(ctx, role.Linux, env.Workspace)
+			toolchain, err := env.Environment(ctx, linuxroot.Swift)
 			if err != nil {
 				return nil, err
 			}
-			if err := installAll(filepath.Join(filepath.Dir(filepath.Dir(swift)), "lib", "swift", "linux"), lib); err != nil {
+			if err := installAll(filepath.Join(toolchain, "usr", "lib", "swift", "linux"), lib); err != nil {
 				return nil, err
 			}
 			for _, e := range executables {
@@ -256,7 +258,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 			output := filepath.Join(directory, "runtime.tar")
 			return map[string]string{"runtime": output}, archive.Write(stage, output)
 		},
-	}
+	})
 }
 
 // installAll copies the shared libraries in from into to.

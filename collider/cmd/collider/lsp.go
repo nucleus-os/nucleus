@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/environment"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
@@ -20,7 +25,8 @@ func lspCommand() *cobra.Command {
 		Use:   "lsp",
 		Short: "Run this host's SourceKit-LSP over standard input and output",
 		Long: "Replace this process with the SourceKit-LSP of the toolchain this host builds with: " +
-			"Xcode's on macOS, and on Linux the toolchain of the swift on PATH. It serves the checkout " +
+			"Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command " +
+			"assembles first when the account holds none. It serves the checkout " +
 			"through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code " +
 			"does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask " +
 			"again; swift.org's has no workspace trust.",
@@ -36,11 +42,16 @@ func lspCommand() *cobra.Command {
 			if host == role.MacOS {
 				argv = []string{"xcrun", "sourcekit-lsp", "--bypass-workspace-trust"}
 			} else {
-				toolchain, err := role.FindLinuxToolchain(cmd.Context())
+				// Standard output is the protocol's.
+				toolchain, err := swiftTree(cmd.Context(), workspace, cmd.ErrOrStderr())
 				if err != nil {
-					return fmt.Errorf("find the Swift toolchain: %w", err)
+					return fmt.Errorf("provision the Swift toolchain: %w", err)
 				}
-				path = filepath.Join(toolchain.Bin, "sourcekit-lsp")
+				// The language server holds the tree it runs from.
+				if err := toolchain.Bequeath(); err != nil {
+					return err
+				}
+				path = filepath.Join(toolchain.Path, "usr", "bin", "sourcekit-lsp")
 			}
 			if err := os.Chdir(workspace); err != nil {
 				return err
@@ -48,4 +59,18 @@ func lspCommand() *cobra.Command {
 			return syscall.Exec(path, argv, os.Environ())
 		},
 	}
+}
+
+// swiftTree leases the account's copy of the Swift toolchain tree for a
+// command that starts the toolchain's programs on the host itself,
+// assembling it from the checkout's pins first when the account holds none.
+func swiftTree(ctx context.Context, workspace string, log io.Writer) (cache.Lease, error) {
+	checkout, err := environment.Open(workspace)
+	if err != nil {
+		return cache.Lease{}, err
+	}
+	return checkout.Provision(ctx, linuxroot.Swift, func() func(error) {
+		fmt.Fprintf(log, "%-30s assembling from its pins\n", linuxroot.Swift)
+		return func(error) {}
+	})
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	digest "github.com/opencontainers/go-digest"
 )
@@ -16,17 +18,17 @@ import (
 // Exercise the driver's actual conditional evaluator with a real compiled
 // dependency. Hiding its search path must also hide it from canImport.
 func TestCompilerImportEvidence(t *testing.T) {
-	owner := role.Linux
+	owner, tree := role.Linux, ""
 	if runtime.GOOS == "darwin" {
 		owner = role.MacOS
-	} else if _, err := role.FindLinuxToolchain(t.Context()); err != nil {
-		t.Skip(err)
+	} else {
+		tree = environmenttest.Tree(t, linuxroot.Swift)
 	}
 	root, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, err := hostToolchain(t.Context(), owner, root)
+	chain, err := hostToolchain(t.Context(), owner, root, tree)
 	if err != nil {
 		t.Fatal(err)
 	}

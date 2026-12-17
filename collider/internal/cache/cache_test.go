@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -474,7 +475,55 @@ func TestMain(m *testing.M) {
 		})
 		os.Exit(3)
 	}
+	if root := os.Getenv("CACHE_TEST_TESTATOR"); root != "" {
+		lease, err := At(root).Use(context.Background(), "held", exists, write("0123456789"))
+		if err != nil {
+			os.Exit(2)
+		}
+		if err := lease.Bequeath(); err != nil {
+			os.Exit(2)
+		}
+		// The heir is told nothing of the cache.
+		_ = syscall.Exec(os.Args[0], os.Args, []string{"CACHE_TEST_HEIR=1"})
+		os.Exit(3)
+	}
+	if os.Getenv("CACHE_TEST_HEIR") != "" {
+		os.Stdout.WriteString("ready\n")
+		time.Sleep(time.Hour)
+		os.Exit(3)
+	}
 	os.Exit(m.Run())
+}
+
+// A lease its holder leaves to the program that replaces it lasts as long
+// as that program does, which never heard of the cache.
+func TestABequeathedLeaseEndsWithTheProgramThatReplacedItsHolder(t *testing.T) {
+	root := t.TempDir()
+	store := At(root)
+	heir := exec.Command(os.Args[0], "-test.run=^$")
+	heir.Env = append(os.Environ(), "CACHE_TEST_TESTATOR="+root)
+	stdout, err := heir.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := heir.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer heir.Process.Kill()
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("heir: %q, %v", line, err)
+	}
+	held := filepath.Join(root, "held")
+	if _, err := Prune(0, store); err != nil || !exists(held) {
+		t.Fatalf("while the heir lives: %v; held %t", err, exists(held))
+	}
+	if err := heir.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = heir.Wait()
+	if total, err := Prune(0, store); err != nil || total != 0 || exists(held) {
+		t.Fatalf("after the heir exited: total %d, %v; held %t", total, err, exists(held))
+	}
 }
 
 // A killed owner's leases end with it: the entry it used and the staging it

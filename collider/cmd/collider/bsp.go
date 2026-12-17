@@ -46,6 +46,17 @@ func bspCommand() *cobra.Command {
 				return err
 			}
 			log := cmd.ErrOrStderr()
+			// The editor runs the toolchain the arguments name for as long
+			// as it asks for them.
+			var tree string
+			if host == role.Linux {
+				toolchain, err := swiftTree(cmd.Context(), workspace, log)
+				if err != nil {
+					return err
+				}
+				defer toolchain.Release()
+				tree = toolchain.Path
+			}
 			resolve := func(ctx context.Context, patterns []string) (*task.Env, func(), error) {
 				options := plan.Options{Workspace: workspace, Log: log, Repository: repository, Verifier: verifier}
 				session, err := plan.Run(ctx, options, catalog.Tasks(framework.Release), patterns)
@@ -58,7 +69,7 @@ func bspCommand() *cobra.Command {
 				}
 				return session.Env(), func() { session.Close() }, nil
 			}
-			server := &bsp.Server{Build: build, Workspace: workspace, Resolve: resolve, Log: log}
+			server := &bsp.Server{Build: build, Workspace: workspace, Tree: tree, Resolve: resolve, Log: log}
 			return server.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

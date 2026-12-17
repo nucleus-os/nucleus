@@ -48,7 +48,7 @@ type toolchain struct {
 // the run writes, is not.
 func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...string) (toolchain, error) {
 	if owner == role.MacOS {
-		return hostToolchain(ctx, owner, env.Workspace)
+		return hostToolchain(ctx, owner, env.Workspace, "")
 	}
 	root, err := linuxroot.Compile.Root(ctx, env)
 	if err != nil {
@@ -85,14 +85,24 @@ func (chain toolchain) command(path, directory string, args ...string) process.C
 	return process.Command{Path: path, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated, Root: chain.root}
 }
 
-// hostToolchain is the toolchain installed on this host, which an editor's
-// language server and Xcode's builds read where it is.
-func hostToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
-	swift, variables, err := Toolchain(ctx, owner, workspace)
-	if err != nil {
-		return toolchain{}, err
+// hostTree is the Swift toolchain tree's directory on a Linux host, for a
+// program the host itself starts. It is empty on macOS, which reads Xcode
+// where it is installed.
+func (build Build) hostTree(ctx context.Context, env *task.Env) (string, error) {
+	if build.Role != role.Linux {
+		return "", nil
 	}
+	return env.Environment(ctx, linuxroot.Swift)
+}
+
+// hostToolchain is the role's toolchain as a program the host starts reads
+// it: Xcode's on macOS, and on Linux the Swift toolchain tree at tree, its
+// directory in the account's cache, beside the host's own system headers
+// and libraries. An editor's language server, a lane that needs the host's
+// devices and Xcode's builds use it.
+func hostToolchain(ctx context.Context, owner, workspace, tree string) (toolchain, error) {
 	if owner == role.MacOS {
+		variables := Xcode()
 		query := func(args ...string) (string, error) {
 			command := exec.CommandContext(ctx, "/usr/bin/xcrun", args...)
 			command.Env = variables
@@ -133,14 +143,21 @@ func hostToolchain(ctx context.Context, owner, workspace string) (toolchain, err
 			platform:         MacOS,
 		}, nil
 	}
-	bin := filepath.Dir(swift)
-	runtime := filepath.Join(filepath.Dir(bin), "lib", "swift", "linux")
+	usr := filepath.Join(tree, "usr")
+	bin := filepath.Join(usr, "bin")
+	runtime := filepath.Join(usr, "lib", "swift", "linux")
 	swiftc := filepath.Join(bin, "swiftc")
+	// The compositor's system libraries resolve through the checkout's
+	// pkg-config aggregates.
+	variables := append(hostVariables(),
+		"PATH="+bin+":/usr/bin:/bin",
+		"PKG_CONFIG_PATH="+filepath.Join(workspace, role.PkgConfig),
+	)
 	return toolchain{
 		swiftc: swiftc, clang: filepath.Join(bin, "clang"), variables: variables,
 		swiftTarget:      []string{"-Xcc", "-fno-omit-frame-pointer"},
 		clangTarget:      []string{"-fno-omit-frame-pointer"},
-		include:          filepath.Join(filepath.Dir(bin), "include"),
+		include:          filepath.Join(usr, "include"),
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
@@ -225,30 +242,24 @@ func importsTesting(files []string) (bool, error) {
 	return false, nil
 }
 
-// Toolchain returns the swift owner builds with and the environment it runs
-// in: Xcode's on macOS; on Linux, the toolchain's own swift, which the swift
-// on PATH leads to.
-func Toolchain(ctx context.Context, owner, workspace string) (string, []string, error) {
+// hostVariables are what a program the host starts keeps of the caller's
+// environment: its home and its temporary directory.
+func hostVariables() []string {
 	variables := []string{"HOME=" + os.Getenv("HOME")}
 	if temporary, ok := os.LookupEnv("TMPDIR"); ok {
 		variables = append(variables, "TMPDIR="+temporary)
 	}
-	if owner == role.MacOS {
-		if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-			variables = append(variables, "DEVELOPER_DIR="+developer)
-		}
-		return "/usr/bin/swift", append(variables, "PATH=/usr/bin:/bin"), nil
+	return variables
+}
+
+// Xcode returns the environment the macOS role's tools run in. /usr/bin
+// holds the launchers that lead to the selected Xcode's.
+func Xcode() []string {
+	variables := hostVariables()
+	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
+		variables = append(variables, "DEVELOPER_DIR="+developer)
 	}
-	linux, err := role.FindLinuxToolchain(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	// The compositor's system libraries resolve through the checkout's
-	// pkg-config aggregates.
-	return linux.Swift(), append(variables,
-		"PATH="+linux.Bin+":/usr/bin:/bin",
-		"PKG_CONFIG_PATH="+filepath.Join(workspace, role.PkgConfig),
-	), nil
+	return append(variables, "PATH=/usr/bin:/bin")
 }
 
 // RunEnvironment contains the toolchain settings needed to launch a built program.
@@ -284,8 +295,15 @@ func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable 
 	}, nil
 }
 
-func (build Build) RunEnvironment(ctx context.Context, workspace string) (RunEnvironment, error) {
-	chain, err := hostToolchain(ctx, build.Role, workspace)
+// RunEnvironment launches a built program on the host itself, which holds
+// the devices and services the program needs. On Linux the program loads
+// the Swift runtime of the toolchain's tree and the host's own libraries.
+func (build Build) RunEnvironment(ctx context.Context, env *task.Env) (RunEnvironment, error) {
+	tree, err := build.hostTree(ctx, env)
+	if err != nil {
+		return RunEnvironment{}, err
+	}
+	chain, err := hostToolchain(ctx, build.Role, env.Workspace, tree)
 	if err != nil {
 		return RunEnvironment{}, err
 	}

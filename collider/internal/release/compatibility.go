@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -20,12 +21,9 @@ var contracts = []string{"api", "abi"}
 
 // Compare the actual staged baseline with the interfaces produced by this
 // role. A changed descriptor needs a semantic comparison: compiler versions
-// can encode the same public contract differently.
-func compare(ctx context.Context, env *task.Env, name, owner, report, pkg, directory string) error {
-	swift, variables, err := framework.Toolchain(ctx, owner, env.Workspace)
-	if err != nil {
-		return err
-	}
+// can encode the same public contract differently. The Linux role's
+// digester runs in tools.
+func compare(ctx context.Context, env *task.Env, tools *process.Root, name, owner, report, pkg, directory string) error {
 	entries, err := os.ReadDir(filepath.Join(pkg, "abi"))
 	if err != nil {
 		return err
@@ -58,16 +56,17 @@ func compare(ctx context.Context, env *task.Env, name, owner, report, pkg, direc
 		if err := os.WriteFile(old, data, 0600); err != nil {
 			return err
 		}
-		executable := filepath.Join(filepath.Dir(swift), "swift-api-digester")
-		args := diagnosticArgs(mode, old, current)
-		if owner == role.MacOS {
-			executable = "/usr/bin/xcrun"
-			args = append([]string{"--sdk", "macosx", "swift-api-digester"}, args...)
+		digester := process.Command{
+			Path: linuxroot.SwiftBin + "/swift-api-digester", Args: diagnosticArgs(mode, old, current),
+			Dir: directory, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
 		}
-		actions = append(actions, task.Action{
-			Name:    name + "." + mode,
-			Command: process.Command{Path: executable, Args: args, Dir: directory, Env: variables, Isolated: owner == role.Linux},
-		})
+		if owner == role.MacOS {
+			digester = process.Command{
+				Path: "/usr/bin/xcrun", Args: append([]string{"--sdk", "macosx", "swift-api-digester"}, digester.Args...),
+				Dir: directory, Env: framework.Xcode(),
+			}
+		}
+		actions = append(actions, task.Action{Name: name + "." + mode, Command: digester})
 	}
 	if len(actions) == 0 {
 		return nil

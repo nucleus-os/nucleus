@@ -238,10 +238,16 @@ func (lane Lane) Task() task.Task {
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
-			if isolated {
-				if err := linuxroot.TestRun.Consume(env, consumed); err != nil {
-					return identity.Inputs{}, err
-				}
+			// A lane the host runs loads the Swift runtime of the
+			// toolchain's tree beside the host's own libraries.
+			switch {
+			case isolated:
+				err = linuxroot.TestRun.Consume(env, consumed)
+			case build.Role == role.Linux:
+				err = linuxroot.Toolchain.Consume(env, consumed)
+			}
+			if err != nil {
+				return identity.Inputs{}, err
 			}
 			for _, root := range lane.Roots() {
 				if err := framework.Consume(env, consumed, "tree", build.ProductTask(root)); err != nil {
@@ -290,7 +296,7 @@ func (lane Lane) Task() task.Task {
 			if isolated {
 				chain, err = build.TestEnvironment(ctx, env, directory)
 			} else {
-				chain, err = build.RunEnvironment(ctx, env.Workspace)
+				chain, err = build.RunEnvironment(ctx, env)
 			}
 			if err != nil {
 				return nil, err

@@ -75,6 +75,13 @@ const (
 	SwiftBin  = SwiftRoot + "/usr/bin"
 )
 
+// SwiftVariables is what a command of the Swift toolchain runs with in a
+// root: the account's empty home, and the toolchain's programs ahead of the
+// system's.
+func SwiftVariables() []string {
+	return []string{"HOME=" + process.Home, "PATH=" + SwiftBin + ":/usr/bin"}
+}
+
 // Checkout is where a recipe mounts the checkout for a tool that records
 // the paths it reads and has no way to map them out: the path is then the
 // same on every host. A compiler that maps a prefix reads the checkout at
@@ -98,6 +105,23 @@ var Compile = Environment{
 	Layers: []string{Runtime, Compiler, Native, Tools},
 	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}},
 }
+
+// Toolchain is the environment of a recipe that reads the Swift toolchain's
+// own files on the host and runs none of its programs: the runtime
+// libraries an image carries, or a program the host itself starts.
+var Toolchain = Environment{Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}}}
+
+// Cross is the environment of an action that compiles with the Swift
+// toolchain for another system, whose SDK the recipe supplies. It holds
+// none of this system's headers and no linker for it.
+var Cross = Environment{
+	Layers: []string{Runtime},
+	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}},
+}
+
+// BrowserRun is the environment the pinned headless browser runs in: the
+// libraries and fonts it loads, and nothing to compile with.
+var BrowserRun = Environment{Layers: []string{Runtime, Browser}}
 
 // System is the environment of an action that compiles with the
 // distribution's own Clang. It holds no Swift toolchain, whose clang of the

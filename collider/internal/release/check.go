@@ -12,6 +12,8 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -28,14 +30,13 @@ var documentation = []string{".claude-plugin", ".github", "abi", "Package.swift"
 // its documentation.
 func Check(slice Slice, report task.Task) task.Task {
 	name, owner := slice.check(), slice.Owner
-	return task.Task{
+	check := task.Task{
 		Name:    name,
 		Role:    owner,
 		Group:   report.Group,
 		Needs:   []string{slice.Task, report.Name},
 		Recipe:  recipe,
 		Outputs: []string{"targets"},
-		Tools:   report.Tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
@@ -84,7 +85,16 @@ func Check(slice Slice, report task.Task) task.Task {
 					return nil, err
 				}
 			}
-			declared, err := declaredPaths(ctx, owner, pkg, directory)
+			// On Linux the toolchain's programs run in a root that holds
+			// the checkout, where the report's products are, read-only.
+			var tools *process.Root
+			if owner == role.Linux {
+				if tools, err = linuxroot.Compile.Root(ctx, env); err != nil {
+					return nil, err
+				}
+				tools.Read(env.Workspace).Write(directory)
+			}
+			declared, err := declaredPaths(ctx, tools, pkg, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -96,7 +106,7 @@ func Check(slice Slice, report task.Task) task.Task {
 			if err := carriesOnly(pkg, declared); err != nil {
 				return nil, err
 			}
-			if err := compare(ctx, env, name, owner, report.Name, pkg, directory); err != nil {
+			if err := compare(ctx, env, tools, name, owner, report.Name, pkg, directory); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "targets.json")
@@ -107,25 +117,31 @@ func Check(slice Slice, report task.Task) task.Task {
 			return map[string]string{"targets": output}, os.WriteFile(output, data, 0644)
 		},
 	}
+	if owner == role.Linux {
+		return linuxroot.Compile.Reads(check)
+	}
+	check.Tools = report.Tools
+	return check
 }
 
 // declaredPaths lists the source and local binary paths of the manifest's
-// targets as SwiftPM evaluates it on this host.
-func declaredPaths(ctx context.Context, owner, pkg, directory string) ([]string, error) {
-	swift := "/usr/bin/swift"
-	if owner == role.Linux {
-		toolchain, err := role.FindLinuxToolchain(ctx)
-		if err != nil {
-			return nil, err
-		}
-		swift = toolchain.Swift()
-	}
+// targets as the role's SwiftPM evaluates it: Xcode's on macOS, and on
+// Linux the toolchain tree's in tools.
+func declaredPaths(ctx context.Context, tools *process.Root, pkg, directory string) ([]string, error) {
 	// SwiftPM's scratch stays out of the package whose entries are checked.
-	dump := exec.CommandContext(ctx, swift, "package", "--scratch-path", filepath.Join(directory, "scratch"), "dump-package")
-	dump.Dir = pkg
-	dump.Env = []string{"PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "HOME=" + directory}
-	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-		dump.Env = append(dump.Env, "DEVELOPER_DIR="+developer)
+	args := []string{"package", "--scratch-path", filepath.Join(directory, "scratch"), "dump-package"}
+	var dump *exec.Cmd
+	if tools != nil {
+		dump = process.Command{
+			Path: linuxroot.SwiftBin + "/swift", Args: args, Dir: pkg, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
+		}.Exec()
+	} else {
+		dump = exec.CommandContext(ctx, "/usr/bin/swift", args...)
+		dump.Dir = pkg
+		dump.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + directory}
+		if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
+			dump.Env = append(dump.Env, "DEVELOPER_DIR="+developer)
+		}
 	}
 	data, err := dump.Output()
 	if err != nil {

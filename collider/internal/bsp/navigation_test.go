@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -36,11 +38,21 @@ func TestCheckoutNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := framework.Build{Graph: graph, Role: host, Configuration: framework.Release}
+	// The one tree an editor reads is the toolchain's, which the test
+	// holds for the language server and for its build server alike.
+	leased := func(tree string) func(context.Context, string) (string, error) {
+		return func(_ context.Context, name string) (string, error) {
+			if name != linuxroot.Swift {
+				return "", fmt.Errorf("unexpected editor tree %s", name)
+			}
+			return tree, nil
+		}
+	}
 	// The language server starts this test binary as its build server.
-	if args := flag.Args(); len(args) == 3 && args[0] == "bsp" {
-		root, product := args[1], args[2]
+	if args := flag.Args(); len(args) == 4 && args[0] == "bsp" {
+		root, product, tree := args[1], args[2], args[3]
 		resolve := func(context.Context, []string) (*task.Env, func(), error) {
-			env := &task.Env{Workspace: root, Fetch: func(_ context.Context, producer, slot string) (string, error) {
+			env := &task.Env{Workspace: root, Environment: leased(tree), Fetch: func(_ context.Context, producer, slot string) (string, error) {
 				if producer != build.CompileTask("Provider") || slot != "module" {
 					return "", fmt.Errorf("unexpected editor input %s:%s", producer, slot)
 				}
@@ -48,7 +60,7 @@ func TestCheckoutNavigation(t *testing.T) {
 			}}
 			return env, func() {}, nil
 		}
-		server := Server{Workspace: root, Build: build, Resolve: resolve, Log: os.Stderr}
+		server := Server{Workspace: root, Tree: tree, Build: build, Resolve: resolve, Log: os.Stderr}
 		if err := server.Serve(t.Context(), os.Stdin, os.Stdout); err != nil {
 			t.Fatal(err)
 		}
@@ -65,13 +77,11 @@ func TestCheckoutNavigation(t *testing.T) {
 	}
 	compiler := exec.CommandContext(ctx, "/usr/bin/xcrun", "swiftc")
 	editor := exec.CommandContext(ctx, "/usr/bin/xcrun", "sourcekit-lsp", "--bypass-workspace-trust")
+	var tree string
 	if host == role.Linux {
-		chain, err := role.FindLinuxToolchain(ctx)
-		if err != nil {
-			t.Skip(err)
-		}
-		compiler = exec.CommandContext(ctx, filepath.Join(chain.Bin, "swiftc"))
-		editor = exec.CommandContext(ctx, filepath.Join(chain.Bin, "sourcekit-lsp"))
+		tree = environmenttest.Tree(t, linuxroot.Swift)
+		compiler = exec.CommandContext(ctx, filepath.Join(tree, "usr", "bin", "swiftc"))
+		editor = exec.CommandContext(ctx, filepath.Join(tree, "usr", "bin", "sourcekit-lsp"))
 	}
 	write := func(path, content string) string {
 		t.Helper()
@@ -88,7 +98,7 @@ func TestCheckoutNavigation(t *testing.T) {
 	original := t.TempDir()
 	write(filepath.Join(original, "provider", "Provider.swift"), api)
 	modules, product := t.TempDir(), filepath.Join(t.TempDir(), "module.tar")
-	flags, _, err := build.EditorArguments(ctx, &task.Env{Workspace: original}, graph.Module("Provider"), filepath.Join(original, "editor"))
+	flags, _, err := build.EditorArguments(ctx, &task.Env{Workspace: original, Environment: leased(tree)}, graph.Module("Provider"), filepath.Join(original, "editor"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +116,7 @@ func TestCheckoutNavigation(t *testing.T) {
 	consumer := write(filepath.Join(root, "consumer", "Consumer.swift"), client)
 	config, err := json.Marshal(map[string]any{
 		"name": "Collider", "version": "1", "bspVersion": "2.2.0", "languages": []string{"swift"},
-		"argv": []string{os.Args[0], "-test.run=^TestCheckoutNavigation$", "--", "bsp", root, product},
+		"argv": []string{os.Args[0], "-test.run=^TestCheckoutNavigation$", "--", "bsp", root, product, tree},
 	})
 	if err != nil {
 		t.Fatal(err)

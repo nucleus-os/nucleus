@@ -142,10 +142,7 @@ func reload(build framework.Build, module framework.Module) *task.Task {
 			}
 			args = append(args, filepath.Join(env.PackageInterface, module.Name+".package.swiftinterface"),
 				"-o", filepath.Join(out, module.Name+".swiftmodule"))
-			_, variables, err := framework.Toolchain(ctx, role.MacOS, env.Workspace)
-			if err != nil {
-				return nil, err
-			}
+			variables := framework.Xcode()
 			var rejected error
 			action := task.Action{Name: name + ".reload", Class: task.Compile, Func: func(ctx context.Context, log io.Writer) error {
 				cmd := exec.CommandContext(ctx, "/usr/bin/xcrun", args...)

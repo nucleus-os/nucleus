@@ -31,8 +31,11 @@ type Resolver func(ctx context.Context, patterns []string) (*task.Env, func(), e
 type Server struct {
 	Build     framework.Build
 	Workspace string
-	Resolve   Resolver
-	Log       io.Writer
+	// Tree is the Swift toolchain tree's directory on a Linux host, which
+	// holds the SourceKit-LSP the editor runs.
+	Tree    string
+	Resolve Resolver
+	Log     io.Writer
 
 	write    sync.Mutex
 	out      io.Writer
@@ -172,7 +175,7 @@ func (server *Server) initialize() any {
 }
 
 func (server *Server) targets(ctx context.Context) (any, error) {
-	toolchain, err := server.Build.Toolchain(ctx, server.Workspace)
+	toolchain, err := server.Build.Toolchain(ctx, server.Workspace, server.Tree)
 	if err != nil {
 		return nil, err
 	}

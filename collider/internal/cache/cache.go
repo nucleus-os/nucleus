@@ -21,6 +21,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Budget is the account cache's byte budget.
@@ -95,6 +97,14 @@ type Lease struct {
 
 // Release ends the lease.
 func (l Lease) Release() { l.file.Close() }
+
+// Bequeath leaves the lease to the program that replaces this process: its
+// descriptor stays open across exec, so the lease ends when that program
+// exits. A command that becomes a program the entry holds calls it first.
+func (l Lease) Bequeath() error {
+	_, err := unix.FcntlInt(l.file.Fd(), unix.F_SETFD, 0)
+	return err
+}
 
 // Use leases the entry name, installing it first when valid reports it
 // absent or damaged. install receives a staging path beside the entry and

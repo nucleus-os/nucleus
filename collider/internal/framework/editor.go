@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -40,7 +41,11 @@ func (build Build) EditorSources(workspace string, module Module) ([]string, err
 // share one argument list, which names every source of the module; each C
 // or C++ source gets the module's clang flags and its own path.
 func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Module, directory string) (swift []string, clang map[string][]string, err error) {
-	chain, err := hostToolchain(ctx, build.Role, env.Workspace)
+	tree, err := build.hostTree(ctx, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	chain, err := hostToolchain(ctx, build.Role, env.Workspace, tree)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -103,14 +108,15 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 
 // Toolchain returns the Swift toolchain this build compiles with, as
 // SourceKit-LSP registers it: Xcode's .xctoolchain, which holds usr/bin, on
-// macOS; on Linux, the bin directory SourceKit-LSP itself runs from.
-func (build Build) Toolchain(ctx context.Context, workspace string) (string, error) {
-	chain, err := hostToolchain(ctx, build.Role, workspace)
+// macOS; on Linux, the bin directory SourceKit-LSP itself runs from, in the
+// toolchain tree at tree.
+func (build Build) Toolchain(ctx context.Context, workspace, tree string) (string, error) {
+	if build.Role == role.Linux {
+		return filepath.Join(tree, "usr", "bin"), nil
+	}
+	chain, err := hostToolchain(ctx, build.Role, workspace, "")
 	if err != nil {
 		return "", err
-	}
-	if chain.platform == Linux {
-		return filepath.Dir(chain.swiftc), nil
 	}
 	return filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))), nil
 }

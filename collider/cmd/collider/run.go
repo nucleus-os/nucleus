@@ -82,7 +82,7 @@ func runCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			runtime, err := devruntime.Tasks(catalog.Graph(), selection, "skia.prebuilt.linux-x86_64", catalog.LinuxTools)
+			runtime, err := devruntime.Tasks(catalog.Graph(), selection, "skia.prebuilt.linux-x86_64")
 			if err != nil {
 				return err
 			}

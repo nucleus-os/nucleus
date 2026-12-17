@@ -6,12 +6,14 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -19,29 +21,45 @@ import (
 // Use the actual digester. A successful exit on removal would let the
 // release check approve a binary incompatible with an existing client.
 func TestCompatibility(t *testing.T) {
-	var bin, owner string
+	dir := t.TempDir()
+	env := &task.Env{
+		Fetch: func(ctx context.Context, producer, mode string) (string, error) {
+			return filepath.Join(dir, "length."+mode+".json"), nil
+		},
+		Execute: func(ctx context.Context, actions []task.Action) error {
+			for _, action := range actions {
+				if out, err := action.Command.Exec().CombinedOutput(); err != nil {
+					return fmt.Errorf("%s: %w: %s", action.Name, err, out)
+				}
+			}
+			return nil
+		},
+	}
+	// The Linux role's toolchain runs in the root its release check uses.
+	var owner string
+	var tools *process.Root
 	switch runtime.GOOS {
 	case "linux":
-		chain, err := role.FindLinuxToolchain(t.Context())
+		owner = role.Linux
+		env.Environment = environmenttest.Trees(t, linuxroot.Compile.Trees()...)
+		root, err := linuxroot.Compile.Root(t.Context(), env)
 		if err != nil {
-			t.Skip(err)
+			t.Fatal(err)
 		}
-		bin, owner = chain.Bin, role.Linux
+		tools = root.Write(dir)
 	case "darwin":
 		owner = role.MacOS
 	default:
 		t.Skip("native SDK role required")
 	}
-	dir := t.TempDir()
 	run := func(tool string, args ...string) (string, error) {
-		path := filepath.Join(bin, tool)
-		if owner == role.MacOS {
-			path = "/usr/bin/xcrun"
-			args = append([]string{"--sdk", "macosx", tool}, args...)
+		command := process.Command{
+			Path: linuxroot.SwiftBin + "/" + tool, Args: args, Dir: dir, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
 		}
-		cmd := exec.CommandContext(t.Context(), path, args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
+		if owner == role.MacOS {
+			command = process.Command{Path: "/usr/bin/xcrun", Args: append([]string{"--sdk", "macosx", tool}, args...), Dir: dir, Env: os.Environ()}
+		}
+		out, err := command.Exec().CombinedOutput()
 		return string(out), err
 	}
 	must := func(tool string, args ...string) {
@@ -62,22 +80,6 @@ func TestCompatibility(t *testing.T) {
 			}
 			must("swift-api-digester", args...)
 		}
-	}
-	env := &task.Env{
-		Fetch: func(ctx context.Context, producer, mode string) (string, error) {
-			return filepath.Join(dir, "length."+mode+".json"), nil
-		},
-		Execute: func(ctx context.Context, actions []task.Action) error {
-			for _, action := range actions {
-				c := action.Command
-				cmd := exec.CommandContext(ctx, c.Path, c.Args...)
-				cmd.Dir, cmd.Env = c.Dir, c.Env
-				if out, err := cmd.CombinedOutput(); err != nil {
-					return fmt.Errorf("%s: %w: %s", action.Name, err, out)
-				}
-			}
-			return nil
-		},
 	}
 	if err := os.Mkdir(filepath.Join(dir, "abi"), 0755); err != nil {
 		t.Fatal(err)
@@ -107,7 +109,7 @@ func TestCompatibility(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := compare(t.Context(), env, "check", owner, "report", dir, dir)
+			err := compare(t.Context(), env, tools, "check", owner, "report", dir, dir)
 			if changed == "recorded" {
 				if err != nil {
 					t.Fatal(err)

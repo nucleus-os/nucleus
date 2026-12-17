@@ -170,7 +170,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		return slices.ContainsFunc(lanes, func(lane testlane.Lane) bool { return lane.Name == t.Name })
 	}
 	tasks = Merge(tasks, slices.DeleteFunc(slices.Clone(laneTasks), isLane))
-	runtime, err := devruntime.Tasks(graph, devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
+	runtime, err := devruntime.Tasks(graph, devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name)
 	if err != nil {
 		panic(err)
 	}
@@ -343,16 +343,6 @@ var sanitized = []struct {
 	}},
 }
 
-// LinuxTools are the Linux role's packages every Linux build of the root
-// package compiles and links against.
-var LinuxTools = []string{
-	"libaudit-dev", "libc6-dev", "libdisplay-info-dev", "libdrm-dev", "libexpat1-dev", "libfontconfig1-dev", "libfreetype-dev",
-	"libgbm-dev", "libinput-dev", "liblcms2-dev", "libpam0g-dev", "libseat-dev", "libstdc++-15-dev",
-	"libsystemd-dev", "libudev-dev", "libvulkan-dev", "libwayland-dev", "libxcb-composite0-dev",
-	"libxcb-ewmh-dev", "libxcb-icccm4-dev", "libxcb-res0-dev", "libxcb-xfixes0-dev",
-	"libxcb1-dev", "libxkbcommon-dev", "pkgconf", "zlib1g-dev",
-}
-
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
 var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewportTests"}
 
@@ -390,7 +380,7 @@ func EditorBuild(name string) (framework.Build, error) {
 	case role.MacOS:
 		build.Skia = skia.Prebuilt(skia.MacOS).Name
 	case role.Linux:
-		build.Skia, build.Tools = skia.Prebuilt(skia.Linux).Name, LinuxTools
+		build.Skia = skia.Prebuilt(skia.Linux).Name
 	default:
 		return framework.Build{}, fmt.Errorf("no editor build for role %s", name)
 	}
@@ -402,7 +392,7 @@ func EditorBuild(name string) (framework.Build, error) {
 func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
 	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
 	linux := func(configuration framework.Configuration) framework.Build {
-		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
+		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia}
 	}
 	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {

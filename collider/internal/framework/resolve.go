@@ -83,8 +83,6 @@ type Build struct {
 	Role          string
 	// Skia is the Skia prebuilt's producer on the role.
 	Skia string
-	// Tools are the role's declarations every build reads.
-	Tools []string
 }
 
 // Platform is the target platform of this build.
@@ -301,12 +299,14 @@ func (build Build) built(t task.Task) task.Task {
 	return linuxroot.Compile.Reads(t)
 }
 
-// RequiredTools identifies the tools that build and run this configuration.
+// RequiredTools identifies the host's tools that build and run this
+// configuration: Xcode on macOS. A Linux task reads its environment's trees
+// instead and keys on their digests.
 func (build Build) RequiredTools() []string {
 	if build.Role == role.MacOS {
 		return []string{"xcode"}
 	}
-	return append([]string{"swift"}, build.Tools...)
+	return nil
 }
 
 func (build Build) usesSkia(names ...string) bool {

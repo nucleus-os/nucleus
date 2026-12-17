@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
@@ -33,9 +34,9 @@ func Report(build framework.Build) task.Task {
 		needs = append(needs, build.CompileTask(name))
 	}
 	name := "sdk.surface." + build.Role
-	return task.Task{
+	report := task.Task{
 		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: needs, Recipe: identity.Module + "/internal/surface", Outputs: []string{"api", "abi"}, Tools: build.RequiredTools(),
+		Needs: needs, Recipe: identity.Module + "/internal/surface", Outputs: []string{"api", "abi"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			if err := framework.Consume(env, consumed, "interface", needs...); err != nil {
@@ -48,15 +49,19 @@ func Report(build framework.Build) task.Task {
 			if err := os.Mkdir(interfaces, 0755); err != nil {
 				return nil, err
 			}
-			swift, variables, err := framework.Toolchain(ctx, build.Role, env.Workspace)
-			if err != nil {
-				return nil, err
-			}
-			executable := filepath.Join(filepath.Dir(swift), "swift-api-digester")
+			// The Linux role's digester is the toolchain tree's, in a root
+			// that holds the interfaces and the system modules they import.
+			digester := process.Command{Path: linuxroot.SwiftBin + "/swift-api-digester", Dir: directory, Env: linuxroot.SwiftVariables(), Isolated: true}
 			var args []string
 			if build.Role == role.MacOS {
-				executable = "/usr/bin/xcrun"
+				digester = process.Command{Path: "/usr/bin/xcrun", Dir: directory, Env: framework.Xcode()}
 				args = []string{"--sdk", "macosx", "swift-api-digester", "-target", "arm64-apple-macos27"}
+			} else {
+				root, err := linuxroot.Compile.Root(ctx, env)
+				if err != nil {
+					return nil, err
+				}
+				digester.Root = root.Write(directory)
 			}
 			args = append(args, "-dump-sdk", "-abort-on-module-fail", "-avoid-location", "-avoid-tool-args", "-swift-version", "6", "-I", interfaces, "-module-cache-path", filepath.Join(directory, "cache"))
 			for i, module := range modules {
@@ -84,7 +89,8 @@ func Report(build framework.Build) task.Task {
 					flags = append(flags, "-abi")
 					action.After = []string{name + ".api"}
 				}
-				action.Command = process.Command{Path: executable, Args: flags, Dir: directory, Env: variables, Isolated: build.Role == role.Linux}
+				action.Command = digester
+				action.Command.Args = flags
 				actions = append(actions, action)
 			}
 			if err := env.Execute(ctx, actions); err != nil {
@@ -102,6 +108,11 @@ func Report(build framework.Build) task.Task {
 			return outputs, nil
 		},
 	}
+	if build.Role == role.Linux {
+		return linuxroot.Compile.Reads(report)
+	}
+	report.Tools = build.RequiredTools()
+	return report
 }
 
 // A facade with only re-exports still has import nodes. Extensions of
