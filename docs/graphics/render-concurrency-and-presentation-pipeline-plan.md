@@ -112,6 +112,58 @@ scanout use on that output. If a capture still reads A, its completion
 must arrive before the buffer can be reused. Direct scanout can skip
 the compositor's GPU submission altogether.
 
+## Browser execution with full Swift Wasm
+
+The browser owns the event loop and physical presentation. The
+[Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+runs the scene and render owners on one thread in the baseline. GPU work
+can continue after the callback returns. A long Swift or Graphite call
+can still delay input and the next animation callback.
+
+```mermaid
+flowchart TD
+    Browser["Browser event loop"]
+    subgraph Turn["One animation callback on the browser main thread"]
+        Scene["Swift · sample time and publish a revision"]
+        Plan["Swift · prepare visible work and destination repair"]
+        Draw["Skia Graphite · record drawing"]
+        Submit["Emdawnwebgpu · submit through browser WebGPU"]
+        Scene --> Plan --> Draw --> Submit
+    end
+    Browser -->|requestAnimationFrame timestamp| Scene
+    Submit -->|Return without waiting| Browser
+    Submit -->|Commands| Queue["Browser GPU queue"]
+    Queue -->|Asynchronous completion| Browser
+    Queue -->|Canvas output| Compositor["Browser compositor"]
+```
+
+Acquire the current canvas texture late and submit before yielding. In
+the [toggle example](incremental-scene-rendering-plan.md#example--moving-a-toggle-thumb),
+the thumb can be the only changed visual while the canvas needs every
+pixel. Redraw the destination or use a bounded, application-owned
+intermediate. Never carry the current canvas texture into another turn.
+Queue completion provides evidence for resource retirement. Only the
+browser knows whether it displayed that frame unless it supplies separate
+presentation evidence.
+
+### Web applicability by render concurrency phase
+
+These numbers follow this plan. Keep the
+[single-threaded Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes)
+as a gate at each transition that changes shared rendering.
+
+| Phase | Browser requirement |
+|---|---|
+| 1. Evidence | Measure callback work, submission and completion separately. Leave physical display latency unknown. |
+| 2. Publication | Share immutable revisions, incremental compilation and retained visuals. Bound retained storage in Wasm memory. |
+| 3. Ownership | Preserve distinct responsibilities on one executor. Return to the host without waiting for a worker, fence or promise. |
+| 4. Preparation | Keep preparation usable serially. Validate target identity after resize or replacement and repair fresh destinations. |
+| 5. Animation | Evaluate shared animation and momentum rules at callback time. The baseline cannot advance them during a blocked main thread. |
+| 6. Scheduling | Coalesce requests, bound work in flight and resume without replaying missed callbacks. Leave the submission deadline unknown. |
+| 7. Late input | Sample eligible, ordered input available in the current turn. Never pump the event loop to obtain newer input. |
+| 8. Recording | Keep serial recording available. Qualify workers and shared memory separately before relying on either for an optimization. |
+| 9. API | Verify the same application source against the browser SDK. Keep native display handles and threading assumptions out of shared contracts. |
+
 ## Phase 1 — Establish complete frame-stage evidence
 
 Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)

@@ -55,6 +55,34 @@ Chromium. Compare compressed size, startup, memory and frame costs before
 adopting a different runtime. Keep the toolchain investigation independent
 of WebGPU drawing.
 
+## Shared rendering changes
+
+At each [render concurrency phase](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#web-applicability-by-render-concurrency-phase)
+that changes shared rendering, verify the full Swift baseline in Chromium
+without Wasm workers or shared memory. Keep this path working when native
+owners move to separate executors. Select additional checks by the changed
+contract.
+
+1. Run the [portable frame comparison](#portable-frame-preparation) and
+   [returning application](#returning-application). Require native agreement
+   and the expected imports for each fixture. Extend the affected fixture
+   when a new shared stage would otherwise go unexercised.
+2. For changes to drawing, device lifetime or browser assembly, build
+   [the browser distribution](#browser-build-products) and exercise the
+   [external SDK](#external-browser-sdk) in Chromium with WebGPU. Verify
+   pixels on a fresh target and after resize. For lifetime changes, replace
+   the target with work outstanding and verify recovery after device loss.
+   A recording target alone cannot establish GPU behavior.
+3. For scheduling or ownership changes, stall completion, publish newer
+   state and suspend the page. Verify bounded pending work, event-loop
+   progress while active and recovery to the latest eligible revision on
+   resume. A late completion must release its own resources exactly once
+   without advancing a replacement target.
+
+Record the Collider runs, compiler and browser versions, exercised paths
+and any missing evidence. Distinguish submission, queue completion and
+observed presentation. Record worker experiments separately.
+
 ## Portable frame preparation
 
 Run `collider test wasm-frame.linux-x86_64` and export the

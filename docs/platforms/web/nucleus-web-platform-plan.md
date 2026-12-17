@@ -21,6 +21,10 @@ qualification follow the [execution order](../../README.md#web-applications).
 ## Invariant
 
 Follow the [frame scheduling contract](../../graphics/frame-scheduling-and-presentation-plan.md).
+Apply the [browser execution model and phase mapping](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#browser-execution-with-full-swift-wasm)
+throughout shared renderer development. Require the
+[single-threaded checks](web-platform-qualification.md#shared-rendering-changes)
+at each shared rendering transition, including changes after SDK delivery.
 Use the browser animation callback's time for scene sampling. Leave the
 submission deadline unknown. Resume after throttling without replaying
 missed callbacks or adding a timer.
