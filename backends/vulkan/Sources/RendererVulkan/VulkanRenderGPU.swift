@@ -113,7 +113,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     // A compositor release and a Vulkan submission completion are distinct
     // lifetime boundaries. Retain only the device resources, not the window.
     private var submittedBackings:
-        [(serial: UInt64, image: ExportedDmaBufImage, signal: RenderCompletionSemaphore)] = []
+        [(serial: UInt64, image: GbmRenderTarget, signal: RenderCompletionSemaphore)] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     /// The transfers of staged client images into their textures, made with

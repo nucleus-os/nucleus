@@ -228,8 +228,7 @@ extension DRMScanoutPresenter {
                     device: core.gpu.device),
                 let destination = ExportedDmaBufImage.allocate(
                     device: core.gpu.device, width: width, height: height,
-                    drmFormat: format.format, modifiers: format.modifiers,
-                    use: .copyDestination, memory: .hostCached),
+                    drmFormat: format.format, modifiers: format.modifiers),
                 let copy = DmaBufImageCopy(device: core.gpu.device)
             else {
                 rendererDrmLog.error(

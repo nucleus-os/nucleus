@@ -1,6 +1,6 @@
 # Linux scanout buffer safety
 
-Status: active. Phase 1 is complete. Phase 2 is open. The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
+Status: active. Phases 1–4 are implemented. Phase 5 is open. The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
 places this correction on the current presentation owners.
 
 ## Invariant
@@ -87,6 +87,11 @@ last-reader and failure cases. No live test needs unrelated desktop data.
 
 ## Phase 2 — Allocate and import display storage
 
+The Linux-only Gbm module and RendererVulkan target passed device-matched
+Graphite drawing, readback and second import for ARGB8888 and ABGR16161616F.
+The Linux product graph excludes standalone GPU and Foundation. SDK delivery
+and repeated allocation measurements remain in Phase 5.
+
 Introduce the smallest Linux-only GBM binding needed by the reusable
 adapter. Use the display GPU's matching render node without acquiring
 DRM master. Keep the GBM device alive through every buffer. Share neutral
@@ -126,6 +131,11 @@ boundaries. No compositor or shell implementation enters the SDK.
 
 ## Phase 3 — Replace the Wayland presentation pool
 
+The shared shell and window presenter now holds at most three slots across
+generations. All 15 Linux host presentation cases passed, including held
+buffers, fractional scaling, range changes and pixel readback. Verify both
+physical synchronization paths in Phase 5.
+
 Use the new allocation for every potentially promotable buffer from
 first map. A compositor may scan out an existing windowed attachment
 before new feedback arrives. A missing scanout tranche does not exclude
@@ -157,6 +167,10 @@ steady-state import, allocation or copy per frame. Preserve independent
 progress under a stalled client.
 
 ## Phase 4 — Qualify color and truthful promotion
+
+Managed windows now derive opaque coverage from the frame and surface
+multiplier. The virtual display writeback matched the color reference.
+NVIDIA plane conversion stays bypassed pending physical color evidence.
 
 Resolve the green cast under the [output color contract](../../architecture/nucleus-runtime-architecture.md#output-color).
 Compare identical pixels under composition and direct scanout. Vary the

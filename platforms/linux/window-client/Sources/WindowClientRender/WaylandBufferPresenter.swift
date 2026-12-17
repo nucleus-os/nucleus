@@ -2,7 +2,7 @@ internal import DmaBufLayout
 internal import NucleusGraphics
 // One Wayland surface's presentation from buffers the application allocates.
 //
-// The renderer allocates each buffer as an exportable image in a format and
+// GBM allocates every buffer for rendering and scanout in a format and
 // modifier this presenter chooses, from the surface's DMA-BUF feedback, and
 // the compositor imports it as a `wl_buffer`. Every commit carries the
 // buffer, its damage, the acquire point its rendering signals, the release
@@ -22,6 +22,7 @@ import Glibc
 internal import NucleusRendering
 import NucleusDiagnostics
 internal import Drm
+internal import Gbm
 internal import Renderer
 internal import RendererVulkan
 internal import NucleusWindowClientWayland
@@ -46,7 +47,7 @@ import WaylandProtocolTypes
     /// compositor still reads it.
     @MainActor
     private final class PoolBuffer: WlBufferEvents {
-        let image: ExportedDmaBufImage
+        let image: GbmRenderTarget
         let buffer: WaylandProxy<WlBufferClient>
         // Export consumes the binary payload. Keep the semaphore itself alive
         // until the release point permits another submission to this buffer.
@@ -59,7 +60,7 @@ import WaylandProtocolTypes
         private var lastPoint: UInt64 = 0
 
         init(
-            image: ExportedDmaBufImage, buffer: WaylandProxy<WlBufferClient>,
+            image: GbmRenderTarget, buffer: WaylandProxy<WlBufferClient>,
             completion: RenderCompletionSemaphore, timeline: DrmSyncobjTimeline,
             timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>?
         ) {
@@ -117,7 +118,10 @@ import WaylandProtocolTypes
         var height: Int32
         var drmFormat: UInt32
         var modifiers: [UInt64]
-        var scanout: Bool
+        func accepts(_ image: GbmRenderTarget) -> Bool {
+            image.width == width && image.height == height && image.drmFormat == drmFormat
+                && modifiers.contains(image.modifier)
+        }
     }
 
     let outputID: UInt64
@@ -126,6 +130,7 @@ import WaylandProtocolTypes
     private let dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>
     private let syncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>?
     private let syncobjSurface: WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>?
+    private let gbm: GbmDevice
     private let drmDevice: DrmDeviceLifetime
     private let commitTimer: WaylandProxy<WpCommitTimerV1Client>?
     private let releaseWake: any AsyncRenderWakeSink
@@ -146,7 +151,16 @@ import WaylandProtocolTypes
     /// The surface's feedback, most preferred first: its own once the
     /// compositor sends it, the compositor's default until then.
     private var tranches: [NucleusDesktopDmaBufTranche]
+    private var feedbackDirty = true
     private let log = NucleusLogger(subsystem: "window-client-present")
+
+    weak var window: NucleusDesktopWindow?
+    private var opaqueBacking = false
+
+    func prepareSurfaceHints(_ frame: PlannedOutputFrame) {
+        guard window != nil, outputID == frame.outputID else { return }
+        opaqueBacking = frame.isOpaque
+    }
 
     /// The clock that paces the surface's frames.
     var frameClock: NucleusSurfaceFrameClock?
@@ -176,7 +190,7 @@ import WaylandProtocolTypes
         outputID: UInt64,
         surface: WaylandProxy<WlSurfaceClient>,
         connection: NucleusDesktopConnection,
-        drmDevice: DrmDeviceLifetime,
+        drmDevice: DrmDeviceLifetime, gbm: GbmDevice,
         timedCommits: Bool,
         releaseWake: any AsyncRenderWakeSink
     ) {
@@ -201,13 +215,21 @@ import WaylandProtocolTypes
         self.dmaBuf = dmaBuf
         self.syncobj = syncobj
         self.drmDevice = drmDevice
+        self.gbm = gbm
         self.releaseWake = releaseWake
-        self.tranches = connection.dmaBufTranches
+        self.tranches = []
+        feedbackChanged(connection.dmaBufTranches)
         if dmaBuf.version >= 4, let proxy = try? dmaBuf.getSurfaceFeedback(surface: surface) {
             let feedback = NucleusDesktopDmaBufFeedback(
                 proxy: proxy,
                 onTranchesChanged: { [weak self] tranches in
                     self?.feedbackChanged(tranches)
+                },
+                onMainDeviceChanged: { [weak self] id in
+                    guard let self, id.map(self.drmDevice.matches) != true else { return }
+                    self.log.error("surface moved away from the selected DRM device")
+                    self.failed = true
+                    self.releaseWake.signalRenderWork()
                 })
             if feedback.start() { surfaceFeedback = feedback }
         }
@@ -242,7 +264,10 @@ import WaylandProtocolTypes
         guard outputID == self.outputID, !failed, frame == nil,
             frameClock?.isDue ?? true
         else { return false }
-        if pool.count < Self.poolCapacity || availableBuffer() != nil { return true }
+        retiring.removeAll { $0.isReleased }
+        if pool.count + retiring.count < Self.poolCapacity || availableBuffer() != nil {
+            return true
+        }
         watchForRelease()
         return false
     }
@@ -266,7 +291,8 @@ import WaylandProtocolTypes
         let buffer: PoolBuffer
         if let available = availableBuffer() {
             buffer = available
-        } else if pool.count < Self.poolCapacity, let allocated = allocate(layout) {
+        } else if pool.count + retiring.count < Self.poolCapacity, let allocated = allocate(layout)
+        {
             pool.append(allocated)
             buffer = allocated
         } else {
@@ -320,6 +346,7 @@ import WaylandProtocolTypes
         let release = frame.buffer.nextPoint()
         let image = frame.buffer.image
         do {
+            try window?.setOpaqueBacking(opaqueBacking)
             try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
             try surface.damageBuffer(
                 x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
@@ -377,7 +404,8 @@ import WaylandProtocolTypes
     }
 
     private func feedbackChanged(_ tranches: [NucleusDesktopDmaBufTranche]) {
-        self.tranches = tranches
+        feedbackDirty = true
+        self.tranches = tranches.filter { $0.targetDevice.map(drmDevice.matches) == true }
     }
 
     /// Render to the compositor's preferred description when it is an SDR
@@ -410,25 +438,31 @@ import WaylandProtocolTypes
         let preferred =
             contentRange == .extended && targetDescription == nil
             ? DrmFourcc.abgr16161616f : DrmFourcc.argb8888
-        for drmFormat in Set([preferred, DrmFourcc.argb8888]).sorted(by: {
-            ($0 == preferred ? 0 : 1) < ($1 == preferred ? 0 : 1)
-        }) {
-            let renderable = Set(
-                gpu.renderTargetDmaBufFormats.filter { $0.format == drmFormat }.map(\.modifier))
-            for tranche in tranches {
-                let modifiers = tranche.formats
-                    .filter { $0.format == drmFormat && renderable.contains($0.modifier) }
-                    .map(\.modifier)
-                guard !modifiers.isEmpty else { continue }
-                if drmFormat != preferred, layout?.drmFormat != drmFormat {
-                    log.info(
-                        "output \(outputID) has no half-float buffer format; "
-                            + "extended content presents clipped to sRGB")
-                }
-                return Layout(
-                    width: pixelWidth, height: pixelHeight, drmFormat: drmFormat,
-                    modifiers: modifiers, scanout: tranche.isScanout)
+        if !feedbackDirty, var current = layout, current.drmFormat == preferred {
+            current.width = pixelWidth
+            current.height = pixelHeight
+            return current
+        }
+        feedbackDirty = false
+        let renderable = Set(
+            gpu.renderTargetDmaBufFormats.filter { $0.format == preferred }.map(\.modifier))
+        let composable = Set(
+            tranches.filter { !$0.isScanout }.flatMap(\.formats)
+                .filter { $0.format == preferred && renderable.contains($0.modifier) }
+                .map(\.modifier))
+        var seen = Set<UInt64>()
+        var modifiers: [UInt64] = []
+        for tranche in tranches {
+            for pair in tranche.formats
+            where pair.format == preferred && composable.contains(pair.modifier)
+                && seen.insert(pair.modifier).inserted
+            {
+                modifiers.append(pair.modifier)
             }
+        }
+        if !modifiers.isEmpty {
+            return Layout(
+                width: pixelWidth, height: pixelHeight, drmFormat: preferred, modifiers: modifiers)
         }
         if layout != nil || !failed {
             log.error("output \(outputID): no buffer format both sides share")
@@ -440,17 +474,29 @@ import WaylandProtocolTypes
     /// Replace the pool. Buffers the compositor still holds retire until it
     /// releases them; the rest are freed now.
     private func replacePool(with layout: Layout) {
-        retiring.append(contentsOf: pool.filter { !$0.isReleased })
-        pool.removeAll()
+        for buffer in pool where !layout.accepts(buffer.image) && !buffer.isReleased {
+            retiring.append(buffer)
+        }
+        pool.removeAll { !layout.accepts($0.image) }
         self.layout = layout
     }
 
     private func allocate(_ layout: Layout) -> PoolBuffer? {
-        guard
-            let image = ExportedDmaBufImage.allocate(
-                device: gpu.device, width: UInt32(layout.width), height: UInt32(layout.height),
-                drmFormat: layout.drmFormat, modifiers: layout.modifiers)
-        else {
+        // Let GBM choose within the intersection first. If that allocation
+        // or its Vulkan import fails, try individual layouts in feedback order.
+        func makeImage(_ modifiers: [UInt64]) -> GbmRenderTarget? {
+            GbmRenderTarget(
+                device: gpu.device, gbm: gbm, width: UInt32(layout.width),
+                height: UInt32(layout.height), drmFormat: layout.drmFormat, modifiers: modifiers)
+        }
+        var candidate = makeImage(layout.modifiers)
+        if candidate == nil && layout.modifiers.count > 1 {
+            for modifier in layout.modifiers {
+                candidate = makeImage([modifier])
+                if candidate != nil { break }
+            }
+        }
+        guard let image = candidate else {
             log.error(
                 "output \(outputID): allocating a \(layout.width)x\(layout.height) buffer failed")
             failed = true
@@ -460,7 +506,7 @@ import WaylandProtocolTypes
             let params = try dmaBuf.createParams()
             defer { try? params.destroy() }
             for (index, plane) in image.planes.enumerated() {
-                let descriptor = dup(image.fileDescriptor)
+                let descriptor = fcntl(image.fileDescriptor, F_DUPFD_CLOEXEC, 0)
                 guard descriptor >= 0 else { throw WaylandProxyError.destroyed }
                 try params.add(
                     fd: WaylandClientOwnedFileDescriptor(descriptor), plane_idx: UInt32(index),
@@ -475,7 +521,7 @@ import WaylandProtocolTypes
                 "output \(outputID) allocates \(image.width)x\(image.height) "
                     + "\(Self.describe(image.drmFormat)) modifier 0x"
                     + String(image.modifier, radix: 16)
-                    + (layout.scanout ? " from a scanout tranche" : ""))
+                    + " via GBM")
             guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
                 let completion = RenderCompletionSemaphore(device: gpu.device)
             else {

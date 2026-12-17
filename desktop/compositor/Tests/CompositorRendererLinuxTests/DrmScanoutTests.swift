@@ -15,6 +15,9 @@ import Testing
         #expect(ClientScanoutPolicy(driver: "amdgpu") == .supported)
         #expect(ClientScanoutPolicy(driver: "i915") == .supported)
         #expect(ClientScanoutPolicy(driver: "vkms") == .supported)
+        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").allowsPlaneConversion)
+        #expect(!DisplayDriverPolicy(driver: nil).allowsPlaneConversion)
+        #expect(DisplayDriverPolicy(driver: "vkms").allowsPlaneConversion)
     }
 
     static func candidate() -> FullscreenCandidate {

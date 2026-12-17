@@ -7,6 +7,8 @@ var linuxModules = []Module{
 	{Name: "LinuxPrimitives", Domain: "platform", Kind: Library, Path: "platforms/linux/system/Sources/LinuxPrimitives", Imports: Imports("LinuxPrimitivesC", "ResourceOwnership"), Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux}},
 	{Name: "LinuxReactorC", Domain: "platform", Kind: CLibrary, Path: "platforms/linux/system/Sources/LinuxReactorC", Link: []Setting{When([]Platform{Linux}, "-ldispatch")}, Targets: []Platform{Linux}},
 	{Name: "LinuxReactor", Domain: "platform", Kind: Library, Path: "platforms/linux/system/Sources/LinuxReactor", Imports: Imports("NucleusSynchronization", "LinuxPrimitives", "LinuxReactorC", "SystemPackage"), Experimental: []string{"Lifetimes"}, Targets: []Platform{Linux}},
+	{Name: "GbmC", Domain: "gbm", Kind: SystemLibrary, Path: "platforms/linux/system/Sources/GbmC", PkgConfig: "gbm", Targets: []Platform{Linux}},
+	{Name: "Gbm", Domain: "gbm", Kind: Library, Path: "platforms/linux/system/Sources/Gbm", Imports: Imports("Drm", "GbmC"), Targets: []Platform{Linux}},
 	{Name: "DrmC", Domain: "drm", Kind: SystemLibrary, Path: "platforms/linux/system/Sources/DrmC", PkgConfig: "libdrm", Targets: []Platform{Linux}},
 	{Name: "Drm", Domain: "drm", Kind: Library, Path: "platforms/linux/system/Sources/Drm", Imports: Imports("DrmC"), Targets: []Platform{Linux}},
 	{Name: "LinuxDBusC", Domain: "platform", Kind: SystemLibrary, Path: "platforms/linux/system/Sources/LinuxDBusC", Targets: []Platform{Linux}},

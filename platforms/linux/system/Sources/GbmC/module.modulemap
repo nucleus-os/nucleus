@@ -1,0 +1,5 @@
+module GbmC {
+    header "GbmC.h"
+    link "gbm"
+    export *
+}

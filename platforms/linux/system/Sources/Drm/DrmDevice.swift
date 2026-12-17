@@ -34,6 +34,18 @@ import DrmC
         self.init(adopting: opened) { Glibc.close($0) }
     }
 
+    /// Canonicalize primary and render node feedback before matching Vulkan.
+    package var deviceID: UInt64? {
+        var info = stat()
+        guard unsafe fstat(fileDescriptor, &info) == 0 else { return nil }
+        return UInt64(info.st_rdev)
+    }
+
+    package func matches(_ id: UInt64) -> Bool {
+        guard let deviceID else { return false }
+        return id == deviceID || DrmDeviceLifetime(renderNodeOf: id)?.deviceID == deviceID
+    }
+
     deinit { closeDescriptor(fileDescriptor) }
 }
 #endif

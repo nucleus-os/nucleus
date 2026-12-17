@@ -99,9 +99,9 @@ extension DRMScanoutPresenter {
         guard let candidate = currentCandidate(outputID),
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
-        guard clientScanoutPolicy == .supported else {
-            return .blockedSurface(.unverifiedStorage)
-        }
+        let eligibility = candidate.evaluate(
+            primaryPlaneFormats: formats, storage: driverPolicy.storage)
+        guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
@@ -113,8 +113,6 @@ extension DRMScanoutPresenter {
             }
             planeColor = solution
         }
-        let eligibility = candidate.evaluate(primaryPlaneFormats: formats)
-        guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
         return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
     }
 
@@ -124,7 +122,8 @@ extension DRMScanoutPresenter {
     private func planeColorSolution(
         _ outputID: UInt64, _ space: SurfaceColorSpace
     ) -> DrmPlaneColorSolution? {
-        guard let planes = bindings[outputID]?.drm.colorPipelines,
+        guard driverPolicy.allowsPlaneConversion,
+            let planes = bindings[outputID]?.drm.colorPipelines,
             let pipeline = core.colorPipeline(outputID: outputID)
         else { return nil }
         if let known = planeColorSolutions[outputID]?[space], known.pipeline == pipeline {

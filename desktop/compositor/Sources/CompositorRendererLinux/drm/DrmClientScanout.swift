@@ -39,16 +39,31 @@ enum ClientScanoutPolicy: Equatable {
         }
         self = .supported
     }
+}
+
+/// Storage eligibility and color conversion have separate qualification
+/// requirements. Keep discovering the pipeline even when declining it so
+/// every commit can explicitly bypass stale color state.
+struct DisplayDriverPolicy {
+    let storage: ClientScanoutPolicy
+    let allowsPlaneConversion: Bool
+
+    init(driver: String?) {
+        storage = ClientScanoutPolicy(driver: driver)
+        // A visible green cast accompanied NVIDIA plane conversion on an
+        // sRGB profile. Require independent panel evidence before reuse.
+        allowsPlaneConversion = driver?.isEmpty == false && driver != "nvidia-drm"
+    }
 
     init(display: DrmDeviceLifetime) {
         guard let version = unsafe drmGetVersion(display.fileDescriptor) else {
-            self = .unverifiedStorage
+            self.init(driver: nil)
             return
         }
         defer { unsafe drmFreeVersion(version) }
         // libdrm owns the terminated driver name until drmFreeVersion.
         guard let name = unsafe version.pointee.name else {
-            self = .unverifiedStorage
+            self.init(driver: nil)
             return
         }
         unsafe self.init(driver: String(validatingCString: name))

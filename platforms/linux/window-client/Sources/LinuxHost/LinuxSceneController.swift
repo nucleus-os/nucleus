@@ -122,7 +122,7 @@ final class LinuxSceneController {
                 renderOutputID, width: pixelWidth, height: pixelHeight, scale: scale)
         } else {
             renderOutput = renderer.addSurface(
-                waylandSurface: desktopWindow.surface,
+                waylandSurface: desktopWindow.surface, window: desktopWindow,
                 width: pixelWidth,
                 height: pixelHeight,
                 scale: scale,

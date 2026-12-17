@@ -554,12 +554,24 @@ inventory cannot acknowledge a headless lock.
 A Wayland client Nucleus renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
 
-- **The client chooses the buffer.** Each surface keeps a pool of at most
-  three exportable images in the format its content's range needs:
-  `ARGB8888` for a standard scene, `ABGR16161616F` for an extended one. Its
-  modifiers are the surface's dmabuf feedback tranches in order, scanout
-  first, intersected with the renderer's render targets; no driver picks a
-  layout implicitly.
+- **The client chooses the buffer.** Open the compositor's main render
+  node and match Vulkan and tranche targets to that GPU. From first map,
+  GBM requests rendering and scanout together, even for a window without
+  a scanout tranche. Restrict explicit layouts to those available for
+  composition and Vulkan render-target import. Allocate `ARGB8888` for
+  standard output or an encoded SDR preference, `ABGR16161616F` for
+  extended output. Refuse an unsupported range. Import a duplicate of
+  the single backing descriptor once per slot and retain the GBM device,
+  buffer and original descriptor alongside the image. Graphite writes
+  the final pass into that image. Private producer images retain their
+  own allocation and release contracts.
+- **Opaque coverage follows the rendered frame.** A managed application
+  root declares its logical viewport only with full surface opacity and
+  a guaranteed opaque result. Source-over preserves the accumulator's
+  opaque clear. A replacement blend with unknown alpha or a backdrop
+  loses the guarantee unless the final pass writes alpha one. Update or
+  clear the region with the corresponding surface state. Unmanaged
+  surfaces and shell roles inherit no hint.
 - **Explicit synchronization, one timeline per buffer.** A buffer's acquire
   and release points alternate on its own syncobj timeline. A timeline is
   one counter, so a later point signaling implies every earlier one: a
@@ -587,9 +599,10 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   release points, the frame clock's frame callback and feedback requests,
   the `wp_commit_timer_v1` timestamp at its target, and the surface's color
   description.
-- **Reallocation never reuses a held buffer.** A new size, range, or
-  tranche set replaces the pool before the next frame; the replaced buffers
-  stay alive until their release points signal. The compositor logs a
+- **Reallocation never reuses a held buffer.** Keep at most three slots
+  including outstanding releases across generations. Reuse a compatible
+  extent, format and modifier across preference or flag changes. Retire
+  incompatible slots until their releases signal. The compositor logs a
   buffer committed while it still holds the buffer's last release point.
 - **Every attachment retires independently.** The protocol owner keeps
   release callbacks and the explicit point with one committed use.
@@ -613,6 +626,10 @@ display shows. This is the macOS model as it shows on desktop monitors:
 ColorSync converts every window into each display's profile, and extended
 sRGB carries wide-gamut and EDR values.
 
+- **Plane qualification.** On `nvidia-drm` or an unidentified display
+  driver, bypass primary-plane conversion explicitly and use the final
+  shader. Qualify conversion independently of [storage eligibility](../desktop/compositor/direct-scanout.md).
+  A plane that accepts a program can still produce a visible cast.
 - **Characterized outputs.** Each output's `OutputState` carries its
   `OutputColorState`: primaries and white, transfer function, luminance
   range, link depth, and source. It comes from the EDID, parsed with

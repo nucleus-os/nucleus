@@ -255,7 +255,7 @@ passed in 6m15s using the product build's declared toolchain.
 
 The [standalone Ubuntu build](https://github.com/nucleus-os/samples/actions/runs/49637244665)
 exposed a missing `xf86drm.h` that the complete Linux role already supplied.
-Install `libdrm-dev` and `pkgconf` with the SDK development packages.
+Install `libdrm-dev`, `libgbm-dev` and `pkgconf` with the SDK development packages.
 The [pinned builds](https://github.com/nucleus-os/samples/actions/runs/49637762346)
 and [0.8.0 selection](https://github.com/nucleus-os/samples/actions/runs/49637789642)
 passed on both hosts after that correction.

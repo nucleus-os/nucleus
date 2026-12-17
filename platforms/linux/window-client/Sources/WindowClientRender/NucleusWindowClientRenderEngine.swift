@@ -8,6 +8,7 @@ package import RenderModel
 package import Renderer
 package import RendererVulkan
 internal import Drm
+internal import Gbm
 package import NucleusWindowClientWayland
 import Tracy
 import VulkanC
@@ -101,6 +102,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     private let connection: NucleusDesktopConnection
     /// The render node of the compositor's main device, which each
     /// surface's syncobj timeline lives on.
+    private let gbm: GbmDevice
     private let drmDevice: DrmDeviceLifetime
     private let releaseWake: any AsyncRenderWakeSink
     private var nextOutputID: UInt64 = 1
@@ -129,7 +131,9 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             log.error("the compositor names no main DMA-BUF device")
             return nil
         }
-        guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice) else {
+        guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice),
+            let renderNode = drmDevice.deviceID, let gbm = GbmDevice(drmDevice)
+        else {
             log.error("cannot open the render node of the compositor's main device")
             return nil
         }
@@ -143,7 +147,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 qualification: .platformProbe { instance, physicalDevice, _ in
                     unsafe physicalDeviceMatchesRenderDevice(
                         physicalDevice,
-                        matchesRenderDevice: mainDevice,
+                        matchesRenderDevice: renderNode,
                         instance: instance)
                 },
                 store: store,
@@ -154,9 +158,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         self.core = core
         self.connection = connection
         self.drmDevice = drmDevice
+        self.gbm = gbm
         self.releaseWake = asyncRenderWakeSink
         let externalImages = WindowClientExternalImages(
-            core: core, renderDevice: mainDevice)
+            core: core, renderDevice: renderNode)
         self.externalImages = externalImages
         core.onSurfaceReleaseSync = { [weak externalImages] surfaceID in
             externalImages?.surfaceReleased(surfaceID)
@@ -169,6 +174,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// the surface's buffers as the compositor returns them.
     package func addSurface(
         waylandSurface: WaylandProxy<WlSurfaceClient>,
+        window: NucleusDesktopWindow? = nil,
         width: Int32,
         height: Int32,
         scale: Double,
@@ -189,13 +195,14 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 outputID: id,
                 surface: waylandSurface,
                 connection: connection,
-                drmDevice: drmDevice,
+                drmDevice: drmDevice, gbm: gbm,
                 timedCommits: monotonicPresentation,
                 releaseWake: releaseWake)
         else {
             Self.log("window-client-render: output=\(id) presenter creation failed")
             return nil
         }
+        presenter.window = window?.surface.identity == waylandSurface.identity ? window : nil
         presenter.configure(width: width, height: height)
         presenter.onDisplayHeadroomChanged = { [weak self] headroom in
             self?.core.setOutputHeadroom(outputID: id, headroom: headroom)

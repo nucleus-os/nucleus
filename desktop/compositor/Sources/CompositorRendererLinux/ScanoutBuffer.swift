@@ -74,11 +74,9 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             modifiers: planes.map { _ in modifier })
     }
 
-    /// What the buffer is for, which fixes its GBM usage flags. Scanout-capable
-    /// buffers need `GBM_BO_USE_SCANOUT` and a primary node with DRM master; a
-    /// render node has neither, so the fixture (and any GPU-only consumer)
-    /// allocates `renderableOnly`, which the GBM/Vulkan round-trip still
-    /// exercises.
+    /// The compositor requests scanout usage on its primary node. Copy
+    /// sources and offscreen fixtures only need rendering. GBM allocation
+    /// itself does not require master on a matching render node.
     enum Usage {
         /// `GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING` — the live presentation buffer.
         case scanout

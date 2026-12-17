@@ -22,6 +22,36 @@ import Testing
             luminance: .sRGBReference, lut: lut)
     }
 
+    @Test func surfaceOpacityFollowsCompositionAndFinalPass() {
+        let target = RenderTarget(
+            outputId: 1,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 64),
+            pixelSize: PixelSize(width: 64, height: 64),
+            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
+        let plan = FramePlan()
+        let rect = PlanRect(x: 0, y: 0, w: 64, h: 64)
+        func output(_ pipeline: OutputColorPipeline? = nil, _ replacement: FramePlan? = nil)
+            -> PlannedOutputFrame
+        {
+            PlannedOutputFrame(
+                outputID: 1,
+                frame: FrameDriver.PlannedFrame(
+                    target: target, plan: replacement ?? plan, contentRange: .standard,
+                    colorPipeline: pipeline, planNs: 0),
+                frameSerial: 1, treeSnapshotNs: 0)
+        }
+        plan.appendTextureQuad(TextureQuad(dst: rect, src: rect, alpha: 0.5))
+        #expect(output().isOpaque)
+        plan.appendFillQuad(
+            FillQuad(dst: rect, color: (0, 0, 0, 0.999), blendMode: .src))
+        #expect(!output().isOpaque)
+        #expect(output(Self.sRGB8).isOpaque)
+        let replacement = FramePlan()
+        replacement.appendTextureQuad(
+            TextureQuad(dst: rect, src: rect, alpha: 1, blendMode: .src))
+        #expect(!output(nil, replacement).isOpaque)
+    }
+
     @Test func anSRGBDisplayIsTheIdentity() {
         let parameters = FinalPassParameters(Self.sRGB8)
         #expect(parameters.isIdentity)

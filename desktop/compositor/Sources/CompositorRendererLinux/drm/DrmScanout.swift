@@ -126,8 +126,11 @@ enum ScanoutEligibility: Sendable, Equatable {
 extension ScanoutCandidate {
     /// Run the output gate then the per-surface eligibility check against the
     /// output's primary-plane format set.
-    func evaluate(primaryPlaneFormats: FormatSet) -> ScanoutEligibility {
+    func evaluate(primaryPlaneFormats: FormatSet, storage: ClientScanoutPolicy)
+        -> ScanoutEligibility
+    {
         if let blocked { return .blockedOutput(blocked) }
+        guard storage == .supported else { return .blockedSurface(.unverifiedStorage) }
         switch evaluateDirectScanout(
             candidate: candidate, surface: surface, primaryPlaneFormats: primaryPlaneFormats)
         {

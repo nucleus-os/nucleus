@@ -35,6 +35,9 @@ package protocol PresentationBackend: AnyObject {
     /// a target that holds it.
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange)
 
+    /// Derive surface hints from the actual frame before its buffer commits.
+    func prepareSurfaceHints(_ frame: PlannedOutputFrame)
+
     /// Whether the display converts `outputID`'s next frame, composed of
     /// `contentRange`'s colors in sRGB, so the core records it without the
     /// output's final pass. The core asks before every frame its final pass
@@ -86,6 +89,7 @@ package protocol PresentationBackend: AnyObject {
 }
 
 extension PresentationBackend {
+    package func prepareSurfaceHints(_ frame: PlannedOutputFrame) {}
     package var defersGpuResourceRetirement: Bool { false }
     package func didSubmitTarget(_ outputID: UInt64) -> Bool { true }
     /// A backend with no outstanding reservation has nothing to undo.

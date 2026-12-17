@@ -22,9 +22,11 @@ package struct NucleusDesktopDmaBufFormat:
 /// A scanout tranche holds the layouts an output can display directly.
 package struct NucleusDesktopDmaBufTranche: Sendable, Equatable {
     package let formats: [NucleusDesktopDmaBufFormat]
+    package let targetDevice: UInt64?
     package let isScanout: Bool
 
-    package init(formats: [NucleusDesktopDmaBufFormat], isScanout: Bool) {
+    package init(formats: [NucleusDesktopDmaBufFormat], targetDevice: UInt64?, isScanout: Bool) {
+        self.targetDevice = targetDevice
         self.formats = formats
         self.isScanout = isScanout
     }
@@ -43,6 +45,8 @@ package final class NucleusDesktopDmaBufFeedback:
     private let onMainDeviceChanged: (UInt64?) -> Void
     private var formatTable: [NucleusDesktopDmaBufFormat] = []
     private var pendingIndices: [UInt16] = []
+    private var pendingDevice: UInt64?
+    private var pendingMain: UInt64?
     private var pendingFlags: ZwpLinuxDmabufFeedbackV1TrancheFlags = []
     private var pendingTranches: [NucleusDesktopDmaBufTranche] = []
 
@@ -74,7 +78,9 @@ package final class NucleusDesktopDmaBufFeedback:
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>
     ) {
+        onMainDeviceChanged(pendingMain)
         onTranchesChanged(pendingTranches)
+        pendingMain = nil
         pendingTranches.removeAll(keepingCapacity: true)
     }
 
@@ -95,7 +101,7 @@ package final class NucleusDesktopDmaBufFeedback:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         device: WaylandClientArrayView
     ) {
-        onMainDeviceChanged(Self.decodeDevice(device))
+        pendingMain = Self.decodeDevice(device)
     }
 
     package func trancheDone(
@@ -107,7 +113,9 @@ package final class NucleusDesktopDmaBufFeedback:
         }
         pendingTranches.append(
             NucleusDesktopDmaBufTranche(
-                formats: formats, isScanout: pendingFlags.contains(.scanout)))
+                formats: formats, targetDevice: pendingDevice,
+                isScanout: pendingFlags.contains(.scanout)))
+        pendingDevice = nil
         pendingIndices.removeAll(keepingCapacity: true)
         pendingFlags = []
     }
@@ -116,7 +124,9 @@ package final class NucleusDesktopDmaBufFeedback:
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         device: WaylandClientArrayView
-    ) {}
+    ) {
+        pendingDevice = Self.decodeDevice(device)
+    }
 
     package func trancheFormats(
         _ proxy:

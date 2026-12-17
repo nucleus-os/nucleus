@@ -61,7 +61,7 @@ package enum FrameTargetKind {
     #if os(Linux)
     // The presenter can retire a Wayland pool before Graphite reports the
     // submission complete. Keep the actual Vulkan owners with the borrow.
-    var clientBacking: (image: ExportedDmaBufImage, signal: RenderCompletionSemaphore)?
+    var clientBacking: (image: GbmRenderTarget, signal: RenderCompletionSemaphore)?
     #endif
 
     package init(

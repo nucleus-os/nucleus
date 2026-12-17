@@ -19,6 +19,21 @@ package struct PlannedOutputFrame {
     /// Whether the output's final pass converts the frame.
     package var convertsThroughFinalPass: Bool { frame.colorPipeline != nil }
 
+    /// The accumulator clears to opaque black. Source-over, including
+    /// masked textures and shadows, preserves that alpha. A replacement
+    /// blend or backdrop can invalidate it. The final pass writes alpha one.
+    package var isOpaque: Bool {
+        convertsThroughFinalPass
+            || frame.plan.ops.allSatisfy { op in
+                switch op {
+                case .textureQuad(let quad): quad.blendMode == .srcOver
+                case .fillQuad(let quad): quad.blendMode == .srcOver || quad.color.3 == 1
+                case .visualStyle, .shadowQuad: true
+                case .backdrop: false
+                }
+            }
+    }
+
     /// Record the frame without the final pass: the display converts it.
     mutating func leaveConversionToDisplay() { frame.colorPipeline = nil }
 }
@@ -447,6 +462,7 @@ extension RenderCore {
             lastFrameTelemetry.acquireTargetNs = acquireTargetNs
             lastFrameTelemetry.recordNs = elapsedNanoseconds(recordStarted, telemetryClock.now)
             let finalizeStarted = telemetryClock.now
+            backend.prepareSurfaceHints(planned)
             let finalized = backend.didSubmitTarget(outputID)
             lastFrameTelemetry.backendFinalizeNs = elapsedNanoseconds(
                 finalizeStarted, telemetryClock.now)
