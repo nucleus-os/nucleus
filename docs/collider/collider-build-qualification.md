@@ -272,6 +272,20 @@ targets and kept 1,006, the Skia bundles among them. The exported Linux
 package's manifest compiled only under `os(Linux)` and failed elsewhere
 with "This Nucleus SDK supports Linux".
 
+[Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
+at `731e17b6` qualified the macOS package with the Linux target suspended.
+Its plan selected 357 tasks and left 1,295 out. The four gates passed, the
+Mac built its 42 misses and `reproduce-macos-arm64` repeated all 85 inputs
+alike. `qualify` recorded `sdk.package.macos` as
+`sha256:bcc7414f4df983b60917278a47db5aa9a142fdc18a1cbb8625ea37366605e1a6`
+with those 85 inputs, 223 other checks and the package output
+`sha256:4cb953d2def0b5229b3b09d9e5994deedb8cd3776313f4e5147c93ccdbaccbe4`.
+`sdk.package.linux` and `sdk.release` were held with the suspension's
+reason. `collider ci qualified` from a workstation printed the macOS
+record at that revision and found none for the other two. The Linux
+package's turn with the macOS role absent waits for the two Linux tests
+that fail on main.
+
 #### First binary release
 
 [SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) came
@@ -2022,10 +2036,14 @@ Xcode and reported the role unprepared from a passing job. The
 [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50003075046)
 dispatched under it planned eight Linux jobs, no macOS job and no fetch job.
 
-Every protected run since has had a failed product job, so no protected
-`reproduce` job has yet signed a record. Read the first one that does:
-its records, the next plan naming nothing to reproduce, and the unsuspended
-sweep's paired fetch.
+[Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
+signed the first protected reproductions: under a `linux-x86_64`
+suspension every product job passed, and `reproduce-macos-arm64` repeated
+85 products alike and recorded each. The plan at that revision then named
+none of them. With the entry removed it named 88 Linux products and four
+macOS ones that only `sdk.release` reads, and none of the 85. The
+unsuspended sweep's paired fetch of `sdk.release` stays open until the
+release has a product.
 
 ## Revision isolation
 
@@ -2277,6 +2295,33 @@ an attempt that reused everything adds nothing. `--since RUN/ATTEMPT`
 measures what the newest stage names that another attempt's did not. Each
 manifest and layer counts once by digest.
 
+[Run 50012917907](https://github.com/nucleus-os/nucleus/actions/runs/50012917907)
+at `0f0b17a5` recorded the first inventories. Its plan opened on 1,652
+hosted tasks with 1,619 manifests and 2,259 layers holding 5,489,318,939
+bytes, and 33 tasks without a product. Read from a workstation while its
+jobs ran, the attempt stood `running`. It closed `partial` with 1,650
+manifests, 2,295 layers and 5,955,143,018 bytes. The two failing Linux
+tests had no product, and the closed inventory named `collider (xcode-27)`
+and `linux-x86_64-tests` unsuccessful. The attempt added 31 manifests, 36
+layers and 465,824,079 bytes.
+[Run 50010970427](https://github.com/nucleus-os/nucleus/actions/runs/50010970427),
+from before the records existed, read `unrecorded`. No release qualified
+in the first run: each verdict named the tests without a product, the
+failed gate and every input without a reproduction record.
+
+[Run 50014704391](https://github.com/nucleus-os/nucleus/actions/runs/50014704391)
+at `dec531a8` was cancelled by the next push while the Mac built. It read
+`interrupted`: an opened inventory of 1,568 manifests, 2,164 layers and
+5,377,293,713 bytes with 84 tasks without a product, and no closed one.
+[Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
+at `731e17b6`, under a `linux-x86_64` suspension, opened on 1,619
+manifests, 2,260 layers and 5,572,400,956 bytes and closed `partial` with
+1,648 manifests, 2,293 layers and 5,783,316,126 bytes, naming the
+suspension, the macOS package's qualification and no unsuccessful job. It
+added 29 manifests, 33 layers and 210,915,170 bytes. Four tasks had no
+product: the two failing Linux tests, `sdk.docs` and `sdk.release`. A
+complete attempt stays unread until those tests pass.
+
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
 publisher and a missing record. Neither may permit deletion. Protect
@@ -2312,9 +2357,9 @@ space justifies [collection](product-store-collection-plan.md).
   each platform package's fetch on its own role under the
   [SDK plan](platform-availability-and-sdk-publication-plan.md).
 - **[Product store inventory](#product-store-inventory).** Every protected
-  attempt and successful sweep now records its inventory. Read a complete,
-  a partial and an interrupted attempt, then take both storage
-  measurements. Keep [collection](product-store-collection-plan.md)
+  attempt and successful sweep now records its inventory. A partial, a
+  running and an interrupted attempt are read. Read a complete one, then
+  take both storage measurements. Keep [collection](product-store-collection-plan.md)
   deferred pending evidence.
 - **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
   execution comparisons in both reports and sweep summaries.
