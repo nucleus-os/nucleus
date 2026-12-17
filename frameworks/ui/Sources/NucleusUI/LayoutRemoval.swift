@@ -194,10 +194,10 @@ final class LayoutRemovalTransaction {
 
 extension View {
     fileprivate func setAnimatedLayoutFrame(_ rect: Rect) {
-        let previous = uiContext.arrangingView
-        uiContext.arrangingView = self
+        let previous = uiContext.arrangingViewID
+        uiContext.arrangingViewID = id
         frame = rect
-        uiContext.arrangingView = previous
+        uiContext.arrangingViewID = previous
     }
 }
 

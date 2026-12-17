@@ -223,14 +223,11 @@ extension View {
         #if LAYOUT_PHASES
         let solved = ContinuousClock.now
         #elseif LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.changed += changed.count
+        changed.record(in: ViewLayoutDiagnostics.current)
         #endif
-        for delivery in changed where delivery.view !== self {
-            let node = delivery.view
-            guard let frame = delivery.result?.frame,
-                node.parentView?.isArrangedSubviewExiting(node) != true
-            else { continue }
-            uiContext.arrangingView = node
+        changed.forEach { node, parent, frame in
+            guard node !== self, parent?.isArrangedSubviewExiting(node) != true else { return }
+            uiContext.arrangingViewID = node.id
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.arrange(node)
             #endif
@@ -238,7 +235,7 @@ extension View {
                 in: Rect(x: frame.x, y: frame.y, width: frame.size.width, height: frame.size.height)
             )
         }
-        uiContext.arrangingView = nil
+        uiContext.arrangingViewID = nil
         #if LAYOUT_SOLVE
         LayoutSolveTiming.applied()
         #endif
@@ -246,6 +243,7 @@ extension View {
         ViewLayoutDiagnostics.current.delivery += solved.duration(to: .now)
         ViewLayoutDiagnostics.current.solver += start.duration(to: solved)
         #endif
+        changed.recycle(in: layoutAttachment!.store)
         uiContext.finishLayoutPass()
     }
 }

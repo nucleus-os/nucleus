@@ -68,6 +68,7 @@ struct Placement {
     var flowIndex = 0
     var overflow = LayoutInsets()
     var hasTrailingOverflow = false
+    var deliveryIndex: Int32 = -1
 
     var block: LayoutFrame {
         if let inherited = key.inherited { return inherited }
@@ -104,30 +105,13 @@ struct Placement {
     }
 }
 
-/// Keep the identity alive through delivery without borrowing a store buffer.
-@MainActor
-struct LayoutDelivery {
-    let view: View
-    private let token: LayoutToken
-
-    init(_ view: View) {
-        self.view = view
-        token = view.layoutAttachment!.token
-    }
-
-    var result: LayoutResult? {
-        guard let current = view.layoutAttachment, current.token == token else { return nil }
-        return current.store.withState(token) { $0.result }
-    }
-}
-
 extension LayoutSolver {
     /// Publishes parent-local results and returns each changed identity once.
     /// First placement reports the entire tree. A clean pass skips all children.
     @discardableResult
     static func layout(
         _ root: View, proposal: LayoutProposal = .init()
-    ) -> [LayoutDelivery] {
+    ) -> LayoutChanges {
         let attachment = root.ensureLayoutAttachment()
         let store = attachment.store
         let cold = !store.hasQueries
@@ -136,7 +120,7 @@ extension LayoutSolver {
         if let last = store.lastRootInput, last.0 == attachment.token, last.1 == proposal,
             root.withLayoutState({ !$0.dirty && $0.placement != nil })
         {
-            return []
+            return LayoutChanges()
         }
         store.lastRootInput = nil
         defer { store.lastRootInput = (attachment.token, proposal) }
@@ -154,10 +138,13 @@ extension LayoutSolver {
         }
         let style = root.layoutRules
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
-        var changed: [LayoutDelivery] = []
+        var changed = LayoutChanges()
+        swap(&changed, &store.deliveryScratch)
         switch root.withLayoutState({ $0.start(rootKey) }) {
-        case .clean: return []
-        case .moved: return [LayoutDelivery(root)]
+        case .clean: return changed
+        case .moved:
+            changed.append(root)
+            return changed
         case .solve: break
         case .follow(let index):
             resolveBranches(root, index, style, store, pass: &pass, changed: &changed)
@@ -214,7 +201,7 @@ extension LayoutSolver {
 
     private static func resolveBranches(
         _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
-        pass: inout LayoutPass, changed: inout [LayoutDelivery]
+        pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
         var branches = UniqueArray<LayoutBranch>()
         swap(&branches, &store.pendingPath)
@@ -352,7 +339,7 @@ extension LayoutSolver {
     private static func assign(
         _ branch: borrowing LayoutBranch, _ key: PlacementKey, _ previous: LayoutResult,
         _ prepared: Prepared, _ style: LayoutRules, pass: inout LayoutPass,
-        changed: inout [LayoutDelivery]
+        changed: inout LayoutChanges
     ) -> Bool {
         let node = branch.node
         place(
@@ -367,7 +354,7 @@ extension LayoutSolver {
     // overflow may have grown or receded. Fold the committed children
     // once, without remeasuring them or redistributing the line.
     private static func refreshOverflow(
-        _ node: View, changed: inout [LayoutDelivery]
+        _ node: View, changed: inout LayoutChanges
     ) -> Bool {
         let (key, previous, sizing, propagation) = node.withLayoutState {
             ($0.placement!, $0.result!, $0.sizing!, $0.assignedOverflow)
@@ -381,7 +368,7 @@ extension LayoutSolver {
             child.withLayoutState { frame.include($0.result!, propagation: $0.assignedOverflow) }
         }
         if node.withLayoutState({ $0.publish(frame.result, key: key) }) {
-            changed.append(LayoutDelivery(node))
+            changed.append(node)
             return propagation == .visible
         }
         return false
@@ -459,7 +446,7 @@ extension LayoutSolver {
     private static func place(
         _ root: View, _ rootKey: PlacementKey, _ prepared: Prepared, _ style: LayoutRules,
         x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
-        pass: inout LayoutPass, changed: inout [LayoutDelivery]
+        pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
@@ -521,7 +508,13 @@ extension LayoutSolver {
                     }
                     return changed
                 }
-                if updated { changed.append(LayoutDelivery(node)) }
+                if updated {
+                    if top > 0 {
+                        changed.appendChild(node, in: &work)
+                    } else {
+                        changed.append(node)
+                    }
+                }
                 if top > 0 { work.frames[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
@@ -565,7 +558,7 @@ extension LayoutSolver {
             if plan.translate {
                 if let moved = child.withLayoutState({ $0.translate(plan, parentVisibility) }) {
                     if top == 0 { suffix?.advance(moved.result.frame.size) }
-                    if moved.changed { changed.append(LayoutDelivery(child)) }
+                    if moved.changed { changed.appendChild(child, in: &work) }
                     work.frames[top].include(moved.result, propagation: moved.overflow)
                     continue
                 }
@@ -598,7 +591,7 @@ extension LayoutSolver {
             }
             switch placement {
             case .placed(let result, let updated):
-                if updated { changed.append(LayoutDelivery(child)) }
+                if updated { changed.appendChild(child, in: &work) }
                 work.frames[top].include(result, propagation: plan.overflow)
             case .descend(let cached):
                 let childStyle = style ?? child.layoutRules

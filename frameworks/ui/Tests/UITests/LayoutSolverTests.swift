@@ -53,7 +53,11 @@ import UITestSupport
 
     @discardableResult
     private func layout(_ nodes: [Probe], proposal: LayoutProposal = .init()) -> [Int] {
-        LayoutSolver.layout(nodes[0], proposal: proposal).map { ($0.view as! Probe).index }
+        var indices: [Int] = []
+        LayoutSolver.layout(nodes[0], proposal: proposal).forEach { view, _, _ in
+            indices.append((view as! Probe).index)
+        }
+        return indices
     }
 
     private func measured(_ nodes: [Probe]) -> [Int] {

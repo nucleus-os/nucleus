@@ -176,9 +176,14 @@ unchanged. A scroll document belongs to its clip view. Moving a child
 clears its previous membership, including document and window roots.
 
 Invalidate intrinsic size when a measurement input changes. The scheduler
-solves the connected root before display and delivers changed logical
-frames once. Measurement and arrangement callbacks defer hierarchy and
-style edits until delivery finishes. Hit testing uses fractional bounds.
+commits the connected root's logical results before arranging its members.
+Each changed member receives one arrangement in placement order, even
+when only insets, visibility, overflow or baselines change. An exiting
+member keeps its animated frame. Inside an arrangement callback,
+`layoutResult` exposes committed geometry. A later sibling's `frame`
+still holds its previous value until that sibling is arranged. An override
+can choose a different frame. Measurement and arrangement callbacks defer
+hierarchy and style edits until delivery finishes. Hit testing uses fractional bounds.
 Pixel alignment belongs to publication. Setting `isHidden` collapses an
 arranged view. Style visibility `.hidden` reserves space and `.excluded`
 zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll

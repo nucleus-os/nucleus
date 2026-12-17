@@ -45,6 +45,9 @@ package final class ViewLayoutDiagnostics {
     var measurements = 0
     var measured: Set<ObjectIdentifier> = []
     var changed = 0
+    var isolatedChanges = 0
+    var siblingRanges = 0
+    var deliveryBytes = 0
     package private(set) var delivered: Set<ObjectIdentifier> = []
     var solver = Duration.zero
     var delivery = Duration.zero
@@ -53,7 +56,9 @@ package final class ViewLayoutDiagnostics {
     var schedulerVisits = 0
     var frameWrites = 0
     var ancestorMarks = 0
+    var dirtyChildInsertions = 0
     var frameRequests = 0
+    var hostNotifications = 0
     package enum Callback {
         case measure(ObjectIdentifier, String)
         case arrange(ObjectIdentifier)
@@ -110,8 +115,12 @@ package final class ViewLayoutDiagnostics {
             ("stateAccesses", stateAccesses),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),
             ("changed", changed), ("delivered", delivered.count), ("hookCalls", hookCalls),
+            ("isolatedChanges", isolatedChanges), ("siblingRanges", siblingRanges),
+            ("deliveryBytes", deliveryBytes),
             ("schedulerVisits", schedulerVisits), ("frameWrites", frameWrites),
             ("ancestorMarks", ancestorMarks), ("frameRequests", frameRequests),
+            ("dirtyChildInsertions", dirtyChildInsertions),
+            ("hostNotifications", hostNotifications),
             (
                 "alternateBytes",
                 views.reduce(0) { sum, view in

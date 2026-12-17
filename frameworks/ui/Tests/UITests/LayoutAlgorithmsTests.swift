@@ -39,6 +39,11 @@ import UITestSupport
     @Test func insetsOverflowAndBaselinesCanChangeIndependentlyOfFrames() {
         let style = LayoutStyle(flow: .row, width: .points(30), height: .points(20))
         let root = add(nil, style)
+        func changedIDs() -> [ViewID] {
+            var ids: [ViewID] = []
+            LayoutSolver.layout(root).forEach { view, _, _ in ids.append(view.id) }
+            return ids
+        }
         let group = add(root, style)
         let leaf = TextProbe()
         leaf.preferredWidth = 50
@@ -49,14 +54,14 @@ import UITestSupport
         let frame = root.layoutResult?.frame
         #expect(root.layoutResult?.overflow.right == 20)
         group.layoutStyle.padding = LayoutInsets(right: 2)
-        #expect(LayoutSolver.layout(root).map(\.view.id) == [group.id])
+        #expect(changedIDs() == [group.id])
         leaf.first = 12
         leaf.invalidateIntrinsicContentSize()
-        #expect(Set(LayoutSolver.layout(root).map(\.view.id)) == [root.id, group.id, leaf.id])
+        #expect(Set(changedIDs()) == [root.id, group.id, leaf.id])
         #expect(root.layoutResult?.firstBaseline == 12)
         leaf.preferredWidth = 60
         leaf.invalidateIntrinsicContentSize()
-        #expect(Set(LayoutSolver.layout(root).map(\.view.id)) == [root.id, group.id, leaf.id])
+        #expect(Set(changedIDs()) == [root.id, group.id, leaf.id])
         #expect(root.layoutResult?.overflow.right == 30)
         #expect(root.layoutResult?.frame == frame)
         LayoutSolver.layout(root, proposal: LayoutProposal(direction: .rightToLeft))

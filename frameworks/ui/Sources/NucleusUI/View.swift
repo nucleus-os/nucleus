@@ -370,7 +370,7 @@ open class View: Responder, Accessible, ~Sendable {
     public var frame: Rect {
         get { storedFrame }
         set {
-            if uiContext.deferringLayoutChanges && uiContext.arrangingView !== self {
+            if uiContext.deferringLayoutChanges && uiContext.arrangingViewID != id {
                 uiContext.layoutEdits.append { self.frame = newValue }
                 return
             }
@@ -385,7 +385,7 @@ open class View: Responder, Accessible, ~Sendable {
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.frameWrites += 1
             #endif
-            if sizeChanged && uiContext.arrangingView !== self {
+            if sizeChanged && uiContext.arrangingViewID != id {
                 explicitSize = newValue.size
                 if childSlot.participates { invalidateLayout(.assignment) }
             }
@@ -620,11 +620,15 @@ open class View: Responder, Accessible, ~Sendable {
         var branch = self
         var ancestor = parentView
         while let current = ancestor {
+            current.subtreeDirtyGenerations[domain] = generation
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.ancestorMarks += 1
-            #endif
-            current.subtreeDirtyGenerations[domain] = generation
+            if current.dirtyChildViewIDs.insert(branch.id).inserted {
+                ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
+            }
+            #else
             current.dirtyChildViewIDs.insert(branch.id)
+            #endif
             branch = current
             ancestor = current.parentView
         }

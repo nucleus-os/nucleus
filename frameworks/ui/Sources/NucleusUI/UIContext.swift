@@ -94,7 +94,8 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
 @MainActor
 public final class UIContext: ~Sendable {
     var deferringLayoutChanges = false
-    var arrangingView: View?
+    // The hierarchy keeps the recipient alive through the synchronous callback.
+    var arrangingViewID: ViewID?
     var layoutEdits: [@MainActor () -> Void] = []
     private let namespace: UInt32
     private var nextViewOrdinal: UInt32 = 1

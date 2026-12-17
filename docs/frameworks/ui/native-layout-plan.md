@@ -302,8 +302,10 @@ reduced work on independent edits. Both runs still led on two of
 The [split comparison](native-layout-qualification.md#solver-and-delivery-costs-on-linux)
 found that frame assignment took longer than solving on 17 of 28 common
 operations requiring layout. On 24, layout alone already exceeded the
-fastest control's solve. Next, [publish committed geometry](aufbau-redesign-plan.md#7a--publish-committed-geometry).
-Use both comparisons to improve delivery, scheduling and view lifetime
+fastest control's solve. [Grouped publication](native-layout-qualification.md#committed-geometry-on-linux)
+reduced first-of-256 allocation requests from eleven to two. Next,
+[batch geometry invalidation](aufbau-redesign-plan.md#7b--batch-geometry-invalidation).
+Use both comparisons to improve invalidation, scheduling and view lifetime
 before extending incremental solving. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).
 Keep compiler experiments separate from representation and algorithm changes.

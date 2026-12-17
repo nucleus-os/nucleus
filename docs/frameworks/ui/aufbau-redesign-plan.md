@@ -1,8 +1,8 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 6 passed on Linux.
-Next, [Phase 7A](#7a--publish-committed-geometry) improves publication
-of changed geometry.
+Status: active. Phases 1 through 6 and 7A passed on Linux.
+Next, [Phase 7B](#7b--batch-geometry-invalidation) batches geometry
+invalidation during delivery.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -207,27 +207,20 @@ for the remaining losses and unresolved comparisons.
 
 ### 7A — Publish committed geometry
 
-Collect changed attachments during [placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
-in a reusable root buffer. Combine adjacent siblings only when membership
-revision and delivery order permit it. Validate generations on consumption
-and release store borrows before calling view code.
-
-Test reading committed automatic geometry directly from the root slot.
-Remove duplicate storage only where a view can still observe its previous
-frame until its turn to arrange. Preserve manual frames, detached geometry
-and the frame chosen by an `arrange(in:)` override. Deliver changes to
-insets, visibility, overflow or baselines even when the frame holds.
-Keep pixel alignment in the
+**Gate passed on Linux.** [Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+groups consecutive changes in a reusable root buffer. [Delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+validates attachments and membership before reading committed rectangles.
+The [replay](native-layout-qualification.md#committed-geometry-on-linux)
+preserved all 921 steps. A separate semantic frame preserves the previous
+value until arrangement and the value chosen by an override. Pixel
+alignment stays in the
 [publication layer](view-pixel-alignment-plan.md#phase-9--views-on-the-backing-stores-pixels).
 
-**Gate.** Show fewer copies or allocations and lower delivery cost on
-moving siblings and resize. Compare the [split intervals](native-layout-qualification.md#solver-and-delivery-costs-on-linux)
-through placement, frame assignment and the rest of the flush. Charge
-buffer preparation to placement and verify the full live operation.
-Use shaped resize to check whether a solver lead survives publication.
-Check identities, order, buffer capacity,
-callback-visible frames and retired attachments with the
-[delivery replay](native-layout-qualification.md#construction-and-delivery-checks).
+In the [comparisons](native-layout-qualification.md#live-comparison-with-grouped-delivery),
+first-of-256 allocation requests fell from eleven to two. Frame assignment
+fell from about 110 to 77 µs. Preparing the changes added about 4 µs
+through placement. The full operation fell from 153 to 125 µs. Shaped
+resize kept its solver lead and still lost through delivery.
 
 ### 7B — Batch geometry invalidation
 
@@ -242,7 +235,9 @@ for the next pass.
 first-of-256, wrapping, 341-view resize and text reflow. Recheck the
 6B [tail](native-layout-qualification.md#first-sibling-tail) against
 the original budget. Keep launch and step identity when inspecting
-slow edits. Measure root frame mutation on
+slow edits. Compare ancestor updates with new dirty child insertions.
+Use an attached frame handler to check notification coalescing.
+Measure root frame mutation on
 limits and percentage resizes. Verify damage, animation, focus,
 accessibility, hit testing and scroll anchors with shaped text in the
 application and shell.

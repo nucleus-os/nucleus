@@ -319,6 +319,11 @@ solver work from frame delivery. Instrumented times are for attribution only.
 Count isolated slots, sibling ranges, frame writes, ancestor visits,
 dirty child insertions, frame requests and actual host notifications.
 Count scheduler visits separately from solver visits and hook calls.
+Check the [delivery buffer](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+before and after a callback. During arrangement the pass owns the buffer
+and the root has no borrowed pages. After delivery, the root may retain
+empty capacity up to its placement limit. Check recycling after a large
+mount, sparse changes and a contraction of the tree.
 Compare order and identities with the [view replay](#replay-and-attribution).
 Include an overridden
 `arrange` that queues another edit, an exiting child, a manual sibling
@@ -1403,6 +1408,163 @@ frames took 111.89. Keep the tail open. At the next cluster capture
 on-CPU time and scheduling interruptions alongside the split timestamps.
 Use the uninstrumented live series for the budget.
 
+### Committed geometry on Linux
+
+Phase 7A keeps logical results in the [root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
+[Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+records consecutive siblings in a [delivery buffer](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+when the native prefix supplies their order. A changed descendant
+interrupts a run. Mixed slots keep individual identities. Delivery
+checks the attachment generation, membership revision and live slot
+before reading the committed rectangle. The store releases its page
+access before the callback. Only the empty buffer returns to the root.
+
+The [callback tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+read a later sibling's committed result and previous frame, query size
+during delivery, change the assigned frame and queue a new child.
+They also cover retained capacity, reorder, root transfer, recycled
+slots, manual siblings, an exiting member and an inset change at fixed
+size. Keep the view's semantic frame. It can differ from committed
+geometry during delivery, after an override and after detachment.
+
+In the first trial (`pub02-cpu6`), reading the record through its
+yielding subscript took one allocation per changed node. The Linux
+release disassembly showed a 1,914-byte allocation and whole-record
+copies in the read accessor. First of 256 needed 258 requests against
+11 in [6C](#solver-and-delivery-costs-on-linux). Read the token and
+rectangle directly on the page. The next trial (`pub03-cpu6`) used
+two requests. Building the range still cost 36.84 µs through placement
+against 32.15 in the 6C repeat. The final version tracks the active
+range in the parent's placement cursor. Its stride stays 440 bytes.
+
+The 921-step replay (`e09556b3d662`) matched every 6C callback, result
+and pre-existing work count. Only retained scratch capacity changed.
+The 28,017 logical changes used 4,984 individual entries and 3,545
+sibling ranges. Each entry occupies 32 bytes against 24 per view in
+6C. The largest active buffer used 76,704 bytes on the 5,461-view mount.
+It exceeded the 64 KiB ceiling and was released. A subsequent leaf edit
+retained 32 bytes. The highest retained scratch total was 117,000 bytes.
+
+| Step | Logical changes | Individual | Ranges | Active capacity in bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Mount, 5,461 views | 5,461 | 1,365 | 1,024 | 76,704 |
+| First of 256 | 256 | 0 | 1 | 64 |
+| Last of 256 | 1 | 1 | 0 | 64 |
+| Resize, 341 views | 85 | 21 | 16 | 6,720 |
+| Shaped resize | 94 | 1 | 1 | 64 |
+| Wrap resize | 242 | 1 | 1 | 64 |
+| All feed rows | 96 | 96 | 0 | 4,480 |
+
+The replay still made 27,318 deliveries, 28,017 frame writes, 150,355
+ancestor updates and 85,950 frame requests. Only 14,210 dirty child
+insertions were new. No frame handler was installed. Use an attached
+host to verify actual notification coalescing in 7B.
+
+All 827 UI tests passed. The 15 Chromium traces, 153-line change
+record and shaping replay (`2b4992ffecc6`) matched. The application,
+umbrella, shell, embedder, editing, public source, Wasm application,
+SDK release check (`7d713718af62`) and staged consumer (`1028d04f4b4f`)
+passed. The warm plan matched all 335 keys. Of these, 263 matched
+6C, including NucleusApp compilation. The UI interface and SDK surface
+matched. The UI library grew from 12,040,552 to 12,095,536 bytes.
+
+#### Live comparison with grouped delivery
+
+The two Linux x86_64 runs used the [6C timing boundaries](#solver-comparison-inside-nucleusui)
+on CPU 6. Each warm plan matched all 43 keys. The exported reports
+matched the measured outputs byte for byte. Read the pairs for the
+intervals and allowances, and the live scorecards for every actual
+and target percentile.
+
+| Series | Label | Measurement key | Evidence |
+| --- | --- | --- | --- |
+| Solve | `pub04-cpu6` | `af9fb824e153` | [Pairs](../../../integration-tests/layout/Reference/solve-pub04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-pub04-linux-x86_64.csv) |
+| Solve repeat | `pub05-cpu6` | `2bddfafca027` | [Pairs](../../../integration-tests/layout/Reference/solve-pub05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-pub05-linux-x86_64.csv) |
+| Live | `pub04-cpu6` | `1386c109e44f` | [Pairs](../../../integration-tests/layout/Reference/retained-pub04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-pub04-linux-x86_64.csv) |
+| Live repeat | `pub05-cpu6` | `2be38fc30356` | [Pairs](../../../integration-tests/layout/Reference/retained-pub05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-pub05-linux-x86_64.csv) |
+
+Cells give wins / losses / unresolved. The 33 common solves include
+five clean returns. Live adds three removals and uses real views.
+References apply results to retained frame storage. Only Taffy
+supports the six grid operations at these pins.
+
+| Comparison | Solve | Solve repeat | Live | Live repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Common against unrounded Taffy | 3 / 29 / 1 | 3 / 29 / 1 | 6 / 28 / 2 | 7 / 28 / 1 |
+| Common against Taffy 1× | 12 / 21 / 0 | 12 / 21 / 0 | 10 / 26 / 0 | 10 / 26 / 0 |
+| Common against Starlight | 13 / 20 / 0 | 13 / 20 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 13 / 20 / 0 | 13 / 20 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 3 / 29 / 1 | 3 / 29 / 1 | 2 / 33 / 1 | 2 / 33 / 1 |
+| Grid against unrounded Taffy | 0 / 6 / 0 | 0 / 6 / 0 | 0 / 4 / 2 | 1 / 4 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 6 / 0 | 0 / 6 / 0 | 0 / 4 / 2 | 1 / 4 / 1 |
+| Median common p50 ratio to fastest | 3.06× | 3.07× | 5.99× | 5.99× |
+| Live budgets met out of 38 | — | — | 19 | 22 |
+
+Warm leaf and last of 256 won live on both runs. Shaped resize also
+won through placement, then spent another 28 µs assigning frames.
+Starlight took 19.08 and 19.11 µs through solve and 19.42 and 19.44 µs
+live. Against unrounded Taffy the live shaped resize moved from
+unresolved to faster on repeat, as did the clean spans grid. The
+341-view leaf solve, first cold leaf live and clean tracks grid live
+remained unresolved against that control. Nineteen budgets passed
+twice against fourteen in 6C. The [cost gate](#linux-scorecard) stays open.
+
+The first three columns of measurements come from the split build.
+Solve includes preparing the delivery buffer. The final two columns
+come from independent live runs. Each cell gives first run / repeat.
+
+| Operation in µs | Solve p50 | Frame assignment p50 | After delivery p50 | Live p50 | Live p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 4,299.09 / 4,013.63 | 9,792.95 / 9,628.15 | 536.81 / 476.64 | 32,456.26 / 32,302.41 | 35,458.41 / 34,763.29 |
+| First leaf | 16.36 / 13.67 | 3.40 / 3.01 | 1.66 / 1.63 | 19.19 / 18.42 | 29.23 / 26.08 |
+| Warm leaf | 3.11 / 3.11 | 2.27 / 2.26 | 1.32 / 1.32 | 6.64 / 6.65 | 6.91 / 6.87 |
+| First of 256 | 36.21 / 36.25 | 77.18 / 77.15 | 10.99 / 10.99 | 125.25 / 125.09 | 137.61 / 139.16 |
+| Last of 256 | 2.16 / 2.17 | 1.38 / 1.38 | 10.98 / 10.98 | 14.45 / 14.46 | 16.69 / 16.89 |
+| Resize, 341 views | 49.41 / 49.28 | 122.15 / 122.23 | 6.97 / 6.96 | 179.69 / 179.16 | 209.51 / 199.36 |
+| Bar reorder | 24.81 / 24.90 | 14.66 / 14.66 | 2.21 / 2.21 | 41.73 / 41.69 | 45.13 / 45.20 |
+| Bar detach | 25.34 / 25.46 | 14.30 / 14.32 | 2.17 / 2.17 | 41.89 / 41.85 | 46.13 / 46.71 |
+| Bar insert | 19.39 / 19.50 | 0.45 / 0.45 | 2.21 / 2.21 | 21.95 / 21.92 | 24.16 / 24.29 |
+| All feed rows | 157.40 / 156.97 | 127.82 / 127.66 | 13.24 / 13.24 | 300.13 / 300.28 | 343.41 / 337.03 |
+| Wrap narrowing | 37.91 / 37.77 | 71.58 / 71.44 | 0.15 / 0.15 | 110.10 / 110.09 | 125.62 / 120.37 |
+| Word resize | 15.41 / 15.36 | 27.62 / 27.57 | 0.15 / 0.16 | 43.49 / 43.44 | 47.25 / 46.87 |
+| Shaped resize | 15.35 / 15.38 | 27.92 / 27.93 | 0.15 / 0.15 | 43.79 / 43.82 | 46.75 / 48.30 |
+| Shared tracks resize | 65.48 / 65.67 | 80.79 / 80.60 | 6.01 / 5.99 | 152.44 / 152.17 | 192.17 / 165.20 |
+| Cold removal | — | — | — | 3,646.41 / 3,607.13 | 4,892.63 / 4,441.75 |
+
+Compared with [6C](#solver-and-delivery-costs-on-linux), first of 256
+spent about 4 µs more through placement and saved 33 µs assigning
+frames. Wrap narrowing spent about 3.6 µs more and saved 31 µs. First
+of four used a 64-byte buffer and assignment fell from 2.68 to 2.26 µs.
+The feed had 96 isolated changes and little net improvement. Clean
+tree p50 rose from 137 and 135 ns to 151 and 150 ns. That return
+skips placement. Recheck it with the scheduler in 7C.
+
+Both first-of-256 live p99s cleared the [original target](#first-sibling-tail)
+of 174,895 ns. Of 5,120 edits per run, two exceeded it in the first
+run and 20 in the repeat. Eighteen of those 20 fell in launch 8,
+steps 422–542. The p99s of same-step solve plus apply were 139.45 and
+135.34 µs in the split runs. Keep checking for intermittent clusters.
+
+Allocation requests fell from 11 to 2 on first of 256, 11 to 3 on
+341-view resize, 10 to 1 on wrap narrowing, 9 to 1 on shaped resize
+and 21 to 13 on all feed rows. Warm leaf and last sibling each fell
+from three to two. Cold construction took 18.27 and 18.24 ms. The
+retained 5,461-view mount used 39,849 requests, up four, with a heap
+delta of 18,582,000 bytes and peak RSS of 43.21 and 43.13 MB.
+Smaller trees can retain more memory between edits. Heap deltas
+increased by 4,768 bytes on 341-view resize, 4,000 on all feed rows
+and 2,336 on tracks resize. The first two kept 6,720 and 4,480 bytes
+of empty delivery capacity respectively. On first of 256 the heap
+delta decreased by 1,312 bytes.
+
+All 19 additional workloads ran under `pub04-cpu6` (`101c65a13b75`).
+The warm plan matched all 146 keys. Median total inbox time fell from
+74.84 to 72.10 ms. Mixed edits took 233.34 µs and 48 requests. The
+continuous wrap trace took 16.31 ms. All three continuous resizes cost
+less to mount than in 6C, leaving no preparation cost to repay.
+The 1,024-track resize took 23.38 µs.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -2275,8 +2437,17 @@ the invalidation walk entered views through state and parent accessors.
 clean siblings skipped immediately. `hookCalls` counts actual `layout()`
 calls. `frameWrites` counts assignments that change the stored frame,
 including the viewport. `ancestorMarks` counts ancestors visited by
-`recordMutation` across all domains. `frameRequests` counts calls before
-coalescing. Several requests can result in one host notification.
+`recordMutation` across all domains. `dirtyChildInsertions` counts new
+entries in ancestors' dirty sets. `frameRequests` counts calls before
+coalescing. `hostNotifications` counts actual calls to an installed
+frame request handler. The in-memory replay has no such handler.
+
+`isolatedChanges` counts individual attachments, including changed
+roots. `siblingRanges` counts groups of two or more consecutive native
+siblings. `changed` counts all logical results represented by those
+entries. `deliveryBytes` gives the largest active delivery buffer capacity
+for that step, including spare entries. The retained portion is included
+in `scratchBytes` once the buffer returns to the root.
 
 `styleReads` counts authored inputs compiled on attachment and edits.
 `ruleReads` counts solver reads of the compiled record. Before the

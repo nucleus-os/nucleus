@@ -63,6 +63,7 @@ final class LayoutStore {
     // both the live tree size and a fixed ceiling for exceptional depths.
     var sizingScratch = SizingScratch()
     var placementScratch = PlacementScratch()
+    var deliveryScratch = LayoutChanges()
     private var queue = LayoutQueue()
     var pendingPath = UniqueArray<LayoutBranch>()
     var planScratch = LayoutPass()
@@ -72,7 +73,8 @@ final class LayoutStore {
     var pathLimit: Int { min(256, max(8, count)) }
     var scratchBytes: Int {
         sizingScratch.bufferBytes + placementScratch.bufferBytes + planScratch.bytes
-            + queue.bytes + pendingPath.capacity * MemoryLayout<LayoutBranch>.stride
+            + deliveryScratch.bytes + queue.bytes
+            + pendingPath.capacity * MemoryLayout<LayoutBranch>.stride
     }
 
     struct Child {
@@ -103,6 +105,18 @@ final class LayoutStore {
         subscript(index: Int) -> Record {
             _read { yield pages[index / Self.width][index % Self.width] }
             _modify { yield &pages[index / Self.width][index % Self.width] }
+        }
+
+        func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
+            guard slots.indices.contains(token.slot) else { return nil }
+            let index = slots[token.slot]
+            guard index >= 0 else { return nil }
+            // Select the two fields on the page itself. Yielding a whole
+            // Record here materializes a heap coroutine per delivered view.
+            let page = pages[index / Self.width]
+            let offset = index % Self.width
+            guard page[offset].token == token else { return nil }
+            return page[offset].state.result?.frame
         }
 
         mutating func withState<Result>(
@@ -277,6 +291,7 @@ final class LayoutStore {
             if placementScratch.bufferBytes > placementLimit {
                 placementScratch = PlacementScratch()
             }
+            if deliveryScratch.bytes > placementLimit { deliveryScratch = LayoutChanges() }
             queue.trim(to: pathLimit)
             if pendingPath.capacity > pathLimit { pendingPath = UniqueArray() }
         }
@@ -301,6 +316,11 @@ final class LayoutStore {
         guard records.slots.indices.contains(token.slot) else { return nil }
         let index = records.slots[token.slot]
         return index >= 0 && records[index].token == token ? index : nil
+    }
+
+    // Read only the committed rectangle. No page borrow crosses arrange(in:).
+    func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
+        records.committedFrame(token)
     }
 
     func rules(_ token: LayoutToken) -> LayoutRules {

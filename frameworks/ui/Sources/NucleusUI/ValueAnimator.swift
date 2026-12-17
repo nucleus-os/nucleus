@@ -435,6 +435,9 @@ extension UIContext {
         #endif
         guard !frameRequestPending, !isRunningFrame else { return }
         frameRequestPending = true
+        #if LAYOUT_DIAGNOSTICS
+        if frameRequestHandler != nil { ViewLayoutDiagnostics.current.hostNotifications += 1 }
+        #endif
         frameRequestHandler?()
     }
 }
