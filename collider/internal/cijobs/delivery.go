@@ -91,7 +91,8 @@ func Delivered(records Records, release, revision string, releases []string, hos
 		}
 	}
 	stood.Ready = len(held) == 0
-	stood.Missing = append(held, stood.Missing...)
+	// A complete delivery still lists what it lacks: nothing.
+	stood.Missing = append(append([]string{}, held...), stood.Missing...)
 	return stood, nil
 }
 

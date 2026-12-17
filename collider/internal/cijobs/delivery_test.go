@@ -1,6 +1,7 @@
 package cijobs
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -135,8 +136,15 @@ func TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision(t *testing.T) {
 	for _, role := range []string{"linux-x86_64", "macos-arm64"} {
 		s.consumed["sdk.release#version-1@"+role] = &Consumption{Release: "sdk.release", Package: "version-1", Role: role}
 	}
-	if delivery := deliver(s, "sdk.release"); !delivery.Complete() || !delivery.Ready || delivery.Publication.Tag != "0.29.0" {
-		t.Errorf("a promoted version stands as %+v", delivery)
+	promoted := deliver(s, "sdk.release")
+	if !promoted.Complete() || !promoted.Ready || promoted.Publication.Tag != "0.29.0" {
+		t.Errorf("a promoted version stands as %+v", promoted)
+	}
+	// What a complete delivery lacks is printed as an empty list, for the
+	// version as for each package it joins.
+	printed, err := json.Marshal(promoted)
+	if err != nil || strings.Count(string(printed), `"missing":[]`) != 3 {
+		t.Errorf("a promoted version prints as %s: %v", printed, err)
 	}
 
 	// A release the store never qualified at the revision has no delivery.
