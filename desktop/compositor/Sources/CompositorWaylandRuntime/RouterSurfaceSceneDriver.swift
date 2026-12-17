@@ -446,8 +446,7 @@ final class RouterSurfaceSceneDriver {
     }
 
     /// Record the committed buffer's pixel extent onto the surface's model window
-    /// (resolved by surface id), the backing layer's source size the scene feeder
-    /// scales onto the eased presented frame. No-ops for a surface with no window.
+    /// for texture sampling. No-ops for a surface with no window.
     private func recordBufferSize(surfaceId: UInt32, width: UInt32, height: UInt32) {
         guard let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID)

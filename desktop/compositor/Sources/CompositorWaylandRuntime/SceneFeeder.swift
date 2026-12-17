@@ -505,7 +505,12 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             transition = .model
         }
         let frame = window.frame
-        let buffer = window.committedBufferSize
+        // Both the live tree and the resize snapshot scale this layer with
+        // the viewport. Its bounds are the whole surface in points, including
+        // CSD margins. Only the texture sample uses buffer pixels.
+        let surface = compositor?.surface(id: window.surfaceObjectId)
+        let width = surface?.committedLogicalWidth ?? window.committedLogicalSize.w
+        let height = surface?.committedLogicalHeight ?? window.committedLogicalSize.h
         let offset = window.contentOffsetInSlot
         let insets = window.chromeInsets
         authoring("apply window layout", surfaceID: surfaceID) {
@@ -514,11 +519,11 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 frame: GeometryRect(
                     x: frame.x, y: frame.y, width: Double(frame.width),
                     height: Double(frame.height)),
-                // The full committed buffer, shifted by the negated geometry
+                // The full committed surface, shifted by the negated geometry
                 // origin so the visible sub-rect aligns with the content viewport.
                 backingFrame: GeometryRect(
                     x: offset.x, y: offset.y,
-                    width: max(1, buffer.w), height: max(1, buffer.h)),
+                    width: max(1, width), height: max(1, height)),
                 chromeInsets: CompositorWindowScene.WindowEdgeInsets(
                     top: insets.top, left: insets.left, bottom: insets.bottom,
                     right: insets.right),

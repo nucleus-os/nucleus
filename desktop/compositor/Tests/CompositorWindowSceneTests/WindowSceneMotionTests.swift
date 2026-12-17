@@ -112,6 +112,21 @@ import Testing
 
     private func ns(_ seconds: Double) -> UInt64 { UInt64(seconds * 1_000_000_000) }
 
+    @Test func fullscreenStartsAtTheOldContentBelowTheTitlebar() throws {
+        let start = GeometryRect(x: 300, y: 200, width: 400, height: 328)
+        let fixture = try fixture(frame: start)
+        try fixture.author.applyLayout(
+            surfaceID: Self.surfaceID, frame: start,
+            backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
+            chromeInsets: WindowEdgeInsets(top: 28))
+        try layout(
+            fixture.author, GeometryRect(x: 0, y: 0, width: 1000, height: 750),
+            transition: .spring(Self.spring))
+        fixture.store.evaluateAnimations(atPresentationNs: ns(10))
+        let content = try #require(drawn(fixture.store)[fixture.backing])
+        #expect(content.isClose(to: Rect(x: 300, y: 228, w: 400, h: 300)))
+    }
+
     @Test func twoOutputsShowTheWindowSpringAtTheirOwnTargets() throws {
         let start = GeometryRect(x: 0, y: 0, width: 400, height: 300)
         let target = GeometryRect(x: 1000, y: 100, width: 800, height: 600)

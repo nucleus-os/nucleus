@@ -113,6 +113,61 @@ struct ClientSurfaceCompositionTests {
         #expect(column.first == top)
     }
 
+    /// Both buffers have a centered mark. If a resize uses buffer pixels as
+    /// layer points, the mark drifts down and right until the spring settles.
+    @Test func gpuDRM_fullscreenMotionKeepsFractionalContentCentered() throws {
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: try requireRenderNode(),
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 960, pixelHeight: 720)
+                ],
+                configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5)]))
+        let client = try ShmClient(fixture: fixture)
+        defer { client.close(fixture: fixture) }
+        var configured: (Int32, Int32)?
+        client.window.onEvent = { event in
+            if case .configured(let w, let h, _) = event { configured = (w, h) }
+        }
+        func draw(_ width: Int32, _ height: Int32) throws {
+            let w = width * 3 / 2, h = height * 3 / 2
+            try client.present(width: w, height: h, logicalWidth: width, logicalHeight: height) {
+                x, y in
+                abs(x - Int(w / 2)) < w / 16 && abs(y - Int(h / 2)) < h / 16
+                    ? Self.color : [0, 0, 0, 255]
+            }
+        }
+        client.pump(fixture, until: { configured != nil })
+        try draw(240, 120)
+        client.pump(fixture)
+        for _ in 0..<60 { fixture.presentFrame() }
+        let window = try #require(
+            fixture.desktop.server.windows.windows.first { $0.title == "shm-fractional" })
+        let initial = window.contentRect(forFrameRect: window.frame)
+        configured = nil
+        try client.window.setFullscreen(true)
+        client.pump(fixture, until: { configured?.0 == 640 })
+        let size = try #require(configured)
+        try draw(size.0, size.1)
+        client.pump(fixture)
+        var moving = 0
+        for _ in 0..<60 {
+            guard fixture.presentFrame() else { break }
+            let shown = try #require(
+                fixture.desktop.sceneAuthor.presentedFrame(
+                    surfaceID: UInt64(window.surfaceObjectId)))
+            guard shown.width > Double(initial.width), shown.width < 639 else { continue }
+            moving += 1
+            let capture = try #require(fixture.capture(outputID: Self.outputID))
+            let x = Int((shown.x + shown.width / 2) * 1.5)
+            let y = Int((shown.y + shown.height / 2) * 1.5)
+            #expect(pixel(capture, x: x, y: y) == Self.color)
+        }
+        #expect(moving > 0)
+        #expect(window.frame.width == 640)
+    }
+
     /// A window's new buffer on an idle output flips within two refreshes
     /// of its commit: the output composes it at the first deadline after the
     /// commit, and the frame is ready once the GPU measurably finishes it.

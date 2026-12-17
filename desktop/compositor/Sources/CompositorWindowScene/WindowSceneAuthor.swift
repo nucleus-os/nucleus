@@ -605,7 +605,18 @@ package final class WindowSceneAuthor {
                 self.motionStates[surfaceID]?.motionInFlight = false
                 self.motionStates[surfaceID]?.extent = nil
             }
-            let from = state.frame ?? frame
+            // Changing decorations takes effect immediately. Start the new
+            // outer frame around the previous content so removing a titlebar
+            // doesn't stretch the first fullscreen frame up into its space.
+            var from = state.frame ?? frame
+            if let old = authoredLayouts[surfaceID]?.chromeInsets, old != chromeInsets {
+                let content = WindowSceneGeometry(frame: from, chromeInsets: old).contentViewport
+                from = GeometryRect(
+                    x: from.x + content.x - chromeInsets.left,
+                    y: from.y + content.y - chromeInsets.top,
+                    width: content.width + chromeInsets.left + chromeInsets.right,
+                    height: content.height + chromeInsets.top + chromeInsets.bottom)
+            }
             state.extent =
                 (state.motionInFlight ? state.extent : nil).map {
                     $0.union(frame)
