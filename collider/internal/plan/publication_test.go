@@ -63,12 +63,15 @@ func TestFiveStagePublicationChain(t *testing.T) {
 // admitOutsideBubble takes the checkout for p before a test resolves on a
 // virtual clock. The first task a command executes opens its run, whose
 // signal and pulse goroutines outlive the resolution and so cannot start
-// inside the bubble.
+// inside the bubble. Nor can the channel that reports the run's
+// cancellation, which each task watches and the test's end closes: a
+// context makes it when it is first watched.
 func admitOutsideBubble(t *testing.T, p *planner) {
 	t.Helper()
 	if err := p.admit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	p.session.Context().Done()
 }
 
 func publicationChain(names ...string) ([]task.Task, map[string]bool) {

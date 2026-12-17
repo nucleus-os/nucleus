@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // isolate points the account cache at a fresh directory.
@@ -55,6 +57,65 @@ func TestDownloadDeliversOnlyThePinnedBytes(t *testing.T) {
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Fatalf("a mismatched download left a file: %v", err)
+	}
+}
+
+func TestDownloadAsksAgainOnlyWhileTheOriginFailsTransiently(t *testing.T) {
+	isolate(t)
+	previous := firstPause
+	firstPause = time.Millisecond
+	defer func() { firstPause = previous }()
+	var lock sync.Mutex
+	requests := map[string]int{}
+	asked := func(path string) int {
+		lock.Lock()
+		defer lock.Unlock()
+		return requests[path]
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lock.Lock()
+		requests[r.URL.Path]++
+		count := requests[r.URL.Path]
+		lock.Unlock()
+		switch {
+		case r.URL.Path == "/recovers" && count == 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/recovers" && count == 2:
+			w.WriteHeader(http.StatusTooManyRequests)
+		case r.URL.Path == "/recovers":
+			_, _ = w.Write([]byte("pinned payload"))
+		case r.URL.Path == "/overloaded":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/limited":
+			w.Header().Set("Retry-After", "1295")
+			w.WriteHeader(http.StatusTooManyRequests)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	destination := filepath.Join(t.TempDir(), "file")
+	if err := Download(ctx, server.URL+"/recovers", sum("pinned payload"), destination); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(destination); string(data) != "pinned payload" || asked("/recovers") != 3 {
+		t.Fatalf("delivered %q after %d requests", data, asked("/recovers"))
+	}
+	// An origin that never recovers is asked a bounded number of times.
+	if err := Download(ctx, server.URL+"/overloaded", sum("other payload"), destination); err == nil || asked("/overloaded") != attempts {
+		t.Fatalf("an overloaded origin: %v after %d requests", err, asked("/overloaded"))
+	}
+	// An origin that asks for a wait no build should sit through is asked
+	// once, and the failure names the wait.
+	err := Download(ctx, server.URL+"/limited", sum("limited payload"), destination)
+	if err == nil || asked("/limited") != 1 || !strings.Contains(err.Error(), "21m35s") {
+		t.Fatalf("a rate limit: %v after %d requests", err, asked("/limited"))
+	}
+	// A file the origin does not hold is asked for once, so a caller with
+	// several origins moves on to the next.
+	if err := Download(ctx, server.URL+"/absent", sum("absent payload"), destination); err == nil || asked("/absent") != 1 {
+		t.Fatalf("an absent file: %v after %d requests", err, asked("/absent"))
 	}
 }
 

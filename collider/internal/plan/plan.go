@@ -425,6 +425,18 @@ func (p *planner) samplePressure() func() {
 	}
 }
 
+// interrupted reports whether the command or its run was stopped. A signal
+// cancels the run and leaves the command's own context alone, so that the
+// command still concludes and records what the run completed.
+func (p *planner) interrupted(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.session != nil && p.session.Context().Err() != nil
+}
+
 // trace is the run's trace, or nil while the run keeps no record.
 func (p *planner) trace() *trace.Recorder {
 	p.mu.Lock()
@@ -536,7 +548,7 @@ func (p *planner) selectTasks(catalog []task.Task, patterns []string) (map[strin
 func (p *planner) conclude(ctx context.Context, catalog []task.Task, selected map[string]bool, err error) error {
 	var closed error
 	var outcomes []execution.Outcome
-	if ctx.Err() == nil {
+	if !p.interrupted(ctx) {
 		// An interrupted run stopped its tasks; it did not fail them.
 		outcomes = p.outcomes(catalog, selected)
 	}
@@ -1089,7 +1101,7 @@ func (p *planner) settle(ctx context.Context, t task.Task, waited float64) {
 	results := p.record
 	p.mu.Unlock()
 	state := settled.State
-	if state == StateFailed && ctx.Err() != nil {
+	if state == StateFailed && p.interrupted(ctx) {
 		// An interrupted run stopped the task; it did not fail it.
 		state = "cancelled"
 	}
@@ -1822,10 +1834,19 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	for _, change := range result.Changed {
 		fmt.Fprintf(p.Log, "%-30s   %s\n", "", change)
 	}
+	// A signal cancels the run, which ends its actions. What the recipe
+	// does itself between them, such as a download, ends with them.
+	session, err := p.open(ctx)
+	if err != nil {
+		return result, err
+	}
+	running, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(session.Context(), stop)()
 	p.activity.change(1, 0)
 	executing := p.begin(t.Name, trace.SpanExecute, trace.Event{Executing: p.activity.running()})
-	outputs, err := t.Run(ctx, env, directory)
-	result.Timing.ExecuteSeconds = executing.end(ctx, err, trace.Event{})
+	outputs, err := t.Run(running, env, directory)
+	result.Timing.ExecuteSeconds = executing.end(running, err, trace.Event{})
 	p.activity.change(-1, 0)
 	if err != nil {
 		return result, err

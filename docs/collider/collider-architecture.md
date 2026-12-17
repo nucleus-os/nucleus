@@ -747,7 +747,12 @@ network isolation. A policy change in the framework leaves Skia reusable.
 
 Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
-or a Git commit exported by hash. A key reads a pinned submodule by its
+or a Git commit exported by hash. A download asks its origin again while
+the origin fails transiently, with a lost connection, a body cut short or
+a status that says to return. It waits as long as the origin asks and
+fails at once when that is more than a minute. It names its client
+`collider`, because an origin can limit a library's default name.
+A key reads a pinned submodule by its
 gitlink, so a host takes a native prebuilt as a hit without checking the
 submodule out.
 
@@ -830,7 +835,8 @@ finish its recipe, but cannot publish its result. Independent tasks still
 run, and each module compiles as its own task.
 One red run therefore shows every breakage at its revision. Interruption is
 not failure: the first interrupt stops the whole run, and its stopped tasks
-are cancelled, never failed or blocked.
+are cancelled, never failed or blocked. It stops a recipe's own work
+between actions, such as a download, as it stops the actions.
 
 The run ends by naming each failed task with its reason and the
 `collider logs` command that prints its log, then counting the blocked
