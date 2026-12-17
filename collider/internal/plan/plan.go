@@ -235,7 +235,7 @@ type planner struct {
 	mu      sync.Mutex
 	results map[string]*Result
 	remote  map[string]product.VerifiedProduct
-	cached  map[string]product.LocalResult
+	cached  map[string]product.HeldResult
 	handed  map[string]product.HandedResult
 	local   map[string]map[string]string
 	// fetching serializes the fetches of one task's outputs.
@@ -283,12 +283,18 @@ type RunStore interface {
 	Get(ctx context.Context, name, destination string) (bool, error)
 }
 
-// Close removes the session's local outputs and releases its checkout trees.
+// Close removes the session's local outputs and releases its checkout trees
+// and what it held of the account cache.
 func (session Session) Close() error {
 	p := session.planner
 	for _, lease := range p.interfaces {
 		lease.Release()
 	}
+	p.mu.Lock()
+	for _, held := range p.cached {
+		held.Release()
+	}
+	p.mu.Unlock()
 	err := os.RemoveAll(p.kept)
 	if p.leave != nil {
 		p.leave()
@@ -756,7 +762,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 		named:    make(map[string]bool),
 		results:  make(map[string]*Result),
 		remote:   make(map[string]product.VerifiedProduct),
-		cached:   make(map[string]product.LocalResult),
+		cached:   make(map[string]product.HeldResult),
 		handed:   make(map[string]product.HandedResult),
 		local:    make(map[string]map[string]string),
 		fetching: make(map[string]*sync.Mutex),
@@ -1732,10 +1738,12 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		}
 		presence = found
 		if found == product.Present {
-			for slot, descriptor := range saved {
+			for slot, descriptor := range saved.Outputs {
 				result.Outputs[slot] = descriptor.Digest.String()
 			}
 			result.State = StateCached
+			// The resolution holds what it reuses until it closes: a consumer
+			// stages a payload long after this decision.
 			p.mu.Lock()
 			p.cached[t.Name] = saved
 			p.mu.Unlock()
@@ -1965,12 +1973,12 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 	}
 	switch {
 	case isCached && (!isRemote || slot == "module"):
-		descriptor, ok := saved[slot]
+		descriptor, ok := saved.Outputs[slot]
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
 		return stage(descriptor, func(ctx context.Context) error {
-			if err := product.MaterializeLocal(ctx, descriptor, path); err != nil {
+			if err := saved.Materialize(ctx, slot, path); err != nil {
 				return fmt.Errorf("stage %s output %s: %w", task, slot, err)
 			}
 			return nil

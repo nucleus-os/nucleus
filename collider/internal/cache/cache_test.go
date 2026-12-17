@@ -309,6 +309,124 @@ func TestUseReinstallsAnEntryThatFailsValidation(t *testing.T) {
 	}
 }
 
+// A user that can only reuse an entry holds what it finds through a prune,
+// and what it does not find it leaves no trace of.
+func TestFindLeasesWhatTheStoreHoldsAndInstallsNothing(t *testing.T) {
+	store := At(t.TempDir())
+	ctx := context.Background()
+	if _, found, err := store.Find(ctx, "entry", exists); err != nil || found {
+		t.Fatalf("an empty store: found %t, %v", found, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("looking for a missing entry left %v", left)
+	}
+	installed, err := store.Use(ctx, "entry", exists, write("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed.Release()
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(installed.Path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Find(ctx, "entry", func(string) bool { return false }); err != nil || found {
+		t.Fatalf("an entry its user rejects: found %t, %v", found, err)
+	}
+	if info, err := os.Stat(installed.Path); err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("a rejected entry was replaced or counted as used: %v, %v", info, err)
+	}
+	lease, found, err := store.Find(ctx, "entry", exists)
+	if err != nil || !found {
+		t.Fatalf("an installed entry: found %t, %v", found, err)
+	}
+	if info, err := os.Stat(lease.Path); err != nil || !info.ModTime().After(old) {
+		t.Fatalf("finding the entry did not count as a use: %v, %v", info, err)
+	}
+	if total, err := Prune(0, store); err != nil || total == 0 {
+		t.Fatalf("a prune under the lease left %d bytes, %v", total, err)
+	}
+	if data, err := os.ReadFile(lease.Path); err != nil || string(data) != "payload" {
+		t.Fatalf("the leased entry reads %q, %v", data, err)
+	}
+	lease.Release()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("after the lease: %d bytes, %v", total, err)
+	}
+	if _, found, err := store.Find(ctx, "entry", exists); err != nil || found {
+		t.Fatalf("an evicted entry: found %t, %v", found, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("the empty store still holds %v", left)
+	}
+}
+
+// An entry that reached the store without a lock file is leased like any
+// other, and a prune then waits for its user.
+func TestFindLeasesAnEntryThatHasNoLockFile(t *testing.T) {
+	store := At(t.TempDir())
+	if err := os.WriteFile(filepath.Join(store.root, "entry"), []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease, found, err := store.Find(context.Background(), "entry", exists)
+	if err != nil || !found {
+		t.Fatalf("found %t, %v", found, err)
+	}
+	if total, err := Prune(0, store); err != nil || total == 0 || !exists(lease.Path) {
+		t.Fatalf("a prune under the lease left %d bytes, %v", total, err)
+	}
+	lease.Release()
+	if total, err := Prune(0, store); err != nil || total != 0 {
+		t.Fatalf("after the lease: %d bytes, %v", total, err)
+	}
+}
+
+// A user that waited for an eviction to finish holds the lock file of an
+// entry that is gone: it finds nothing, and nothing it holds outlives it.
+func TestFindReportsAnEntryEvictedWhileItWaited(t *testing.T) {
+	store := At(t.TempDir())
+	ctx := context.Background()
+	installed, err := store.Use(ctx, "entry", exists, write("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed.Release()
+	// The evictor holds the entry alone while the user arrives.
+	evictor, held, err := alone(installed.Path)
+	if err != nil || !held {
+		t.Fatalf("claim the idle entry: %t, %v", held, err)
+	}
+	type outcome struct {
+		found bool
+		err   error
+	}
+	result := make(chan outcome, 1)
+	go func() {
+		lease, found, err := store.Find(ctx, "entry", exists)
+		if found {
+			lease.Release()
+		}
+		result <- outcome{found, err}
+	}()
+	select {
+	case early := <-result:
+		t.Fatalf("the user did not wait for the evictor: %+v", early)
+	case <-time.After(150 * time.Millisecond):
+	}
+	if err := os.Remove(installed.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := discard(installed.Path); err != nil {
+		t.Fatal(err)
+	}
+	evictor.Close()
+	if late := <-result; late.err != nil || late.found {
+		t.Fatalf("after the eviction: %+v", late)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("the empty store still holds %v", left)
+	}
+}
+
 // An isolated cache holds a command's content apart from the account's,
 // while a machine resource is still held for the whole account.
 func TestAnIsolatedCacheStillSharesTheMachinesResources(t *testing.T) {

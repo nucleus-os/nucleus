@@ -543,8 +543,10 @@ before deciding whether to proceed with the
 The account cache is shared by every checkout of the user: on macOS under
 `~/Library/Caches/Nucleus/Collider`, on Linux under
 `$XDG_CACHE_HOME/nucleus/collider`. Its sections hold verified downloads,
-bare Git repositories, product payloads with this account's local results,
-and the Swift Android SDK. Entries are content-addressed and immutable. A
+bare Git repositories, product payloads, this account's local results,
+and the Swift Android SDK. Entries are content-addressed and immutable,
+except a local result: it is named by its task key, names the payloads
+its execution wrote, and is replaced when the key executes again. A
 command installs or evicts an entry under an exclusive kernel lock on the
 entry's lock file and uses it under a shared one, so reclamation never
 takes an entry a command is installing or reading, the moment between its
@@ -559,6 +561,13 @@ with the entry, so the cache holds nothing for an entry it no longer has.
 Whoever takes the lock confirms that the name still leads to the file it
 locked, and a user that opened the file before its eviction starts over
 on the entry's new one.
+
+No product store holds a local result's payloads, so nothing can fetch
+them again. A resolution that reuses a local result leases every payload
+the result names when it decides, and keeps the leases until it closes:
+a consumer stages a payload long after that decision. A result that names
+a reclaimed payload is a miss, and the execution that follows records it
+again. The results follow the same budget as the payloads they name.
 
 After every command that
 fills the cache, idle entries are reclaimed least recently used first toward

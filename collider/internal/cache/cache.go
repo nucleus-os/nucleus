@@ -1,6 +1,7 @@
 // Package cache is the account cache every checkout of this user shares:
 // downloads, Git mirrors, each toolchain's module cache, product payloads,
-// and installed SDKs, each entry named by its content. An entry is installed and evicted under an exclusive kernel lock
+// the local results that name them, and installed SDKs, each entry named by
+// its content or its key. An entry is installed and evicted under an exclusive kernel lock
 // on its lock file and used under a shared one, so reclamation never removes
 // an entry a command is installing or reading, including between its lookup
 // and its use. Idle entries are reclaimed in least-recently-used order
@@ -26,7 +27,7 @@ import (
 const Budget int64 = 32 << 30
 
 // Sections are the cache's content stores.
-var Sections = []string{"downloads", "git", "module-cache", "products", "swift-android-sdk"}
+var Sections = []string{"downloads", "git", "module-cache", "products", "results", "swift-android-sdk"}
 
 // lockSuffix names an entry's lock file. The file lasts as long as the entry,
 // its staging or a holder does: whoever holds it alone and finds neither
@@ -100,13 +101,13 @@ func (l Lease) Release() { l.file.Close() }
 // fills it; the store renames it into place, so a completed entry appears
 // atomically. Use touches the entry, recording it as recently used.
 func (s Store) Use(ctx context.Context, name string, valid func(path string) bool, install func(staging string) error) (Lease, error) {
-	if name == "" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
-		return Lease{}, fmt.Errorf("invalid cache entry name %q", name)
+	path, err := s.entry(name)
+	if err != nil {
+		return Lease{}, err
 	}
 	if err := os.MkdirAll(s.root, 0700); err != nil {
 		return Lease{}, err
 	}
-	path := filepath.Join(s.root, name)
 	for {
 		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {
@@ -117,6 +118,54 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 			return lease, err
 		}
 	}
+}
+
+// Find leases the entry name when the store holds it and valid accepts it,
+// and reports whether it did. It installs nothing: a user that can only
+// reuse an entry learns that it is gone, and keeps what it found until
+// Release. An entry another user is installing is not there yet. Find
+// touches the entry it leases.
+func (s Store) Find(ctx context.Context, name string, valid func(path string) bool) (Lease, bool, error) {
+	path, err := s.entry(name)
+	if err != nil {
+		return Lease{}, false, err
+	}
+	for {
+		// Nothing to lease leaves nothing behind, not even a lock file.
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			return Lease{}, false, nil
+		} else if err != nil {
+			return Lease{}, false, err
+		}
+		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return Lease{}, false, err
+		}
+		if err := flock(ctx, file, syscall.LOCK_SH); err != nil {
+			file.Close()
+			return Lease{}, false, err
+		}
+		// A prune that evicted the entry took this file with it.
+		if !names(path, file) {
+			file.Close()
+			continue
+		}
+		if !valid(path) {
+			file.Close()
+			return Lease{}, false, nil
+		}
+		now := time.Now()
+		_ = os.Chtimes(path, now, now)
+		return Lease{Path: path, file: file}, true, nil
+	}
+}
+
+// entry is the path of the entry name.
+func (s Store) entry(name string) (string, error) {
+	if name == "" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
+		return "", fmt.Errorf("invalid cache entry name %q", name)
+	}
+	return filepath.Join(s.root, name), nil
 }
 
 // use leases the entry at path through its lock file, which the caller

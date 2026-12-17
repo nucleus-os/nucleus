@@ -28,22 +28,29 @@ func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor o
 // payload store at root, fetching it from source on a miss or when the
 // cached copy fails verification.
 func materializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination, root string) error {
-	if err := descriptor.Digest.Validate(); err != nil {
-		return err
-	}
-	if descriptor.Digest.Algorithm() != digest.SHA256 {
-		return fmt.Errorf("unsupported product layer digest %s", descriptor.Digest)
-	}
-	lease, err := cache.At(root).Use(ctx, descriptor.Digest.Encoded(),
-		func(blob string) bool { return verifyCachedBlob(blob, descriptor) == nil },
-		func(staging string) error {
-			return whileTransient(ctx, func() error { return Materialize(ctx, source, descriptor, staging) })
-		})
+	lease, err := leaseCached(ctx, source, descriptor, root)
 	if err != nil {
 		return err
 	}
 	defer lease.Release()
 	return Materialize(ctx, cachedBlob(lease.Path), descriptor, destination)
+}
+
+// leaseCached leases descriptor's payload in the payload store at root,
+// which copies it from source on a miss or when the cached copy fails
+// verification.
+func leaseCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, root string) (cache.Lease, error) {
+	if err := descriptor.Digest.Validate(); err != nil {
+		return cache.Lease{}, err
+	}
+	if descriptor.Digest.Algorithm() != digest.SHA256 {
+		return cache.Lease{}, fmt.Errorf("unsupported product layer digest %s", descriptor.Digest)
+	}
+	return cache.At(root).Use(ctx, descriptor.Digest.Encoded(),
+		func(blob string) bool { return verifyCachedBlob(blob, descriptor) == nil },
+		func(staging string) error {
+			return whileTransient(ctx, func() error { return Materialize(ctx, source, descriptor, staging) })
+		})
 }
 
 func verifyCachedBlob(path string, descriptor oci.Descriptor) error {

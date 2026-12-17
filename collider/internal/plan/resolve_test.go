@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -128,6 +130,70 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	}
 	if _, err := resolve(Options{FetchOnly: true}); err == nil || !strings.Contains(err.Error(), "fetch-only") {
 		t.Fatalf("a fetch-only run accepted a local result: %v", err)
+	}
+}
+
+// A command that decides to reuse a local result still reads it after another
+// command reclaims everything idle, and holds nothing of the account cache
+// once it has ended.
+func TestAReusedLocalResultOutlastsAnotherCommandsPrune(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	ctx := context.Background()
+	stores, err := cache.Account()
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := task.Task{
+		Name: "library", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"},
+		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{}, nil },
+		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+			output := filepath.Join(directory, "out")
+			return map[string]string{"out": output}, os.WriteFile(output, []byte("library"), 0644)
+		},
+	}
+	var read string
+	program := task.Task{
+		Name: "program", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"},
+		Needs: []string{"library"},
+		Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
+			consumed, err := env.Digest("library", "out")
+			return identity.Inputs{Consumed: map[string]string{"library.out": consumed}}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			// The other command's prune falls between this command's
+			// decision to reuse the library and its first read of it.
+			if _, err := cache.Prune(0, stores...); err != nil {
+				return nil, err
+			}
+			library, err := env.Fetch(ctx, "library", "out")
+			if err != nil {
+				return nil, err
+			}
+			data, err := os.ReadFile(library)
+			read = string(data)
+			output := filepath.Join(directory, "out")
+			return map[string]string{"out": output}, errors.Join(err, os.WriteFile(output, append(data, " linked"...), 0644))
+		},
+	}
+	first := testPlanner(t, root, baseline, role.Linux, Options{})
+	if _, err := recordedRun(t, ctx, first, []task.Task{library}); err != nil {
+		t.Fatal(err)
+	}
+	second := testPlanner(t, root, baseline, role.Linux, Options{})
+	if _, err := recordedRun(t, ctx, second, []task.Task{library, program}); err != nil {
+		t.Fatalf("a consumer of a reused result, across a prune: %v", err)
+	}
+	if state := second.results["library"].State; state != StateCached || read != "library" {
+		t.Fatalf("the library was %s and read %q", state, read)
+	}
+	if total, err := cache.Prune(0, stores...); err != nil || total == 0 {
+		t.Fatalf("while the command holds the library: %d bytes, %v", total, err)
+	}
+	if err := (Session{planner: second}).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if total, err := cache.Prune(0, stores...); err != nil || total != 0 {
+		t.Fatalf("after the command ended: %d bytes, %v", total, err)
 	}
 }
 

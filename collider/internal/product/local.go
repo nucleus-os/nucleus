@@ -1,11 +1,10 @@
 package product
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -16,10 +15,35 @@ import (
 )
 
 // A local result is a task's outputs this account executed and did not
-// publish. Its payloads share the account's payload cache, under the same
-// leases and budget as fetched products, and its index maps the task key to
-// their descriptors. A local result never reaches the product store.
+// publish. Its payloads share the account's payload cache with fetched
+// products, and its index, an entry of the cache's results, maps the task
+// key to their descriptors. Both follow the cache's leases and budget. A
+// local result never reaches the product store.
 type LocalResult map[string]oci.Descriptor
+
+// HeldResult is a local result with a lease on every payload it names. No
+// product store holds those payloads, so a command that decides to reuse the
+// result keeps them from reclamation until it has staged what it reads.
+type HeldResult struct {
+	Outputs LocalResult
+	leases  map[string]cache.Lease
+}
+
+// Materialize stages the payload of slot at destination.
+func (held HeldResult) Materialize(ctx context.Context, slot, destination string) error {
+	lease, ok := held.leases[slot]
+	if !ok {
+		return fmt.Errorf("the local result has no output %q", slot)
+	}
+	return Materialize(ctx, cachedBlob(lease.Path), held.Outputs[slot], destination)
+}
+
+// Release ends the leases.
+func (held HeldResult) Release() {
+	for _, lease := range held.leases {
+		lease.Release()
+	}
+}
 
 // localRoots are the account cache's payload and local result directories.
 func localRoots() (payloads, results string, err error) {
@@ -44,35 +68,39 @@ func SaveLocal(ctx context.Context, key string, outputs map[string]string) (Loca
 type Presence int
 
 const (
-	// Absent: this account never recorded a result for the key.
+	// Absent: the account holds no result for the key.
 	Absent Presence = iota
-	// Evicted: it recorded one, and the cache has since reclaimed a payload.
+	// Evicted: it holds one, and the cache has since reclaimed a payload.
 	Evicted
 	// Present: the result and every payload it names are cached.
 	Present
 )
 
-// LoadLocal returns key's local result when every payload it names is still
-// cached, and otherwise whether the account ever held one.
-func LoadLocal(ctx context.Context, key string) (LocalResult, Presence, error) {
+// LoadLocal returns key's local result, holding its payloads, when every
+// payload it names is still cached, and otherwise whether the account holds
+// a result that names a payload the cache reclaimed. The caller releases
+// what it is given.
+func LoadLocal(ctx context.Context, key string) (HeldResult, Presence, error) {
 	payloads, results, err := localRoots()
 	if err != nil {
-		return nil, Absent, err
+		return HeldResult{}, Absent, err
 	}
 	return loadLocal(ctx, payloads, results, key)
 }
 
-// MaterializeLocal stages a local result's payload from the payload cache.
-func MaterializeLocal(ctx context.Context, descriptor oci.Descriptor, destination string) error {
-	payloads, _, err := localRoots()
-	if err != nil {
-		return err
-	}
-	return materializeCached(ctx, evicted{}, descriptor, destination, payloads)
-}
+// indexName names key's entry in the results.
+func indexName(key string) string { return key + ".json" }
 
 func saveLocal(ctx context.Context, payloads, results, key string, outputs map[string]string) (LocalResult, error) {
 	result := make(LocalResult, len(outputs))
+	// The payloads stay leased until the index names them, so no result is
+	// recorded already missing one.
+	var admitted []cache.Lease
+	defer func() {
+		for _, lease := range admitted {
+			lease.Release()
+		}
+	}()
 	for slot, path := range outputs {
 		file, err := os.Open(path)
 		if err != nil {
@@ -89,74 +117,69 @@ func saveLocal(ctx context.Context, payloads, results, key string, outputs map[s
 		if err != nil {
 			return nil, err
 		}
-		if err := admit(ctx, payloads, path, result[slot]); err != nil {
+		// The cache copies the payload, which keeps the caller's file.
+		lease, err := leaseCached(ctx, cachedBlob(path), result[slot], payloads)
+		if err != nil {
 			return nil, fmt.Errorf("admit %s: %w", slot, err)
 		}
+		admitted = append(admitted, lease)
 	}
 	data, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(results, 0700); err != nil {
-		return nil, err
-	}
-	staging, err := os.CreateTemp(results, ".result-*")
+	// A result of the same key replaces the one recorded: two executions of
+	// a measurement differ, and either is the key's result.
+	index, err := cache.At(results).Use(ctx, indexName(key),
+		func(path string) bool {
+			recorded, err := os.ReadFile(path)
+			return err == nil && bytes.Equal(recorded, data)
+		},
+		func(staging string) error { return os.WriteFile(staging, data, 0600) })
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("record the result: %w", err)
 	}
-	defer os.Remove(staging.Name())
-	_, err = staging.Write(data)
-	if err := errors.Join(err, staging.Close()); err != nil {
-		return nil, err
-	}
-	return result, os.Rename(staging.Name(), filepath.Join(results, key+".json"))
+	index.Release()
+	return result, nil
 }
 
-// admit stores path's payload in the payload cache through a staged copy,
-// which keeps the caller's file. Each admission stages in its own directory,
-// because concurrent tasks may admit the same payload, and beside the
-// caller's file, so a killed admission leaves its copy in the task's scratch
-// rather than the shared cache.
-func admit(ctx context.Context, payloads, path string, descriptor oci.Descriptor) error {
-	if err := os.MkdirAll(payloads, 0700); err != nil {
-		return err
-	}
-	stage, err := os.MkdirTemp(filepath.Dir(path), ".admit-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	return materializeCached(ctx, cachedBlob(path), descriptor, filepath.Join(stage, "payload"), payloads)
-}
-
-func loadLocal(ctx context.Context, payloads, results, key string) (LocalResult, Presence, error) {
-	data, err := os.ReadFile(filepath.Join(results, key+".json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, Absent, nil
-	}
-	if err != nil {
-		return nil, Absent, err
-	}
+func loadLocal(ctx context.Context, payloads, results, key string) (HeldResult, Presence, error) {
 	var result LocalResult
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, Absent, fmt.Errorf("local result %s: %w", key, err)
-	}
-	for _, descriptor := range result {
-		if err := descriptor.Digest.Validate(); err != nil {
-			return nil, Absent, fmt.Errorf("local result %s: %w", key, err)
+	// An index that does not read as one is no result: the task executes,
+	// and what it saves replaces the index.
+	index, found, err := cache.At(results).Find(ctx, indexName(key), func(path string) bool {
+		data, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(data, &result) != nil {
+			return false
 		}
-		// A reclaimed payload makes the result a miss.
-		if _, err := os.Stat(filepath.Join(payloads, descriptor.Digest.Encoded())); err != nil {
-			return nil, Evicted, nil
+		for _, descriptor := range result {
+			if descriptor.Digest.Validate() != nil || descriptor.Digest.Algorithm() != digest.SHA256 {
+				return false
+			}
 		}
+		return true
+	})
+	if err != nil || !found {
+		return HeldResult{}, Absent, err
 	}
-	return result, Present, ctx.Err()
-}
-
-// evicted is the source of a payload that is only ever local: once the
-// cache reclaims it, nothing can fetch it again.
-type evicted struct{}
-
-func (evicted) Fetch(context.Context, oci.Descriptor) (_ io.ReadCloser, err error) {
-	return nil, errors.New("the local result's payload was reclaimed")
+	// The index is read; only the payloads need to last.
+	index.Release()
+	held := HeldResult{Outputs: result, leases: make(map[string]cache.Lease, len(result))}
+	for slot, descriptor := range result {
+		lease, found, err := cache.At(payloads).Find(ctx, descriptor.Digest.Encoded(), func(path string) bool {
+			info, err := os.Stat(path)
+			return err == nil && info.Mode().IsRegular() && info.Size() == descriptor.Size
+		})
+		if err != nil || !found {
+			// A reclaimed payload makes the result a miss.
+			held.Release()
+			return HeldResult{}, Evicted, err
+		}
+		held.leases[slot] = lease
+	}
+	if err := ctx.Err(); err != nil {
+		held.Release()
+		return HeldResult{}, Absent, err
+	}
+	return held, Present, nil
 }
