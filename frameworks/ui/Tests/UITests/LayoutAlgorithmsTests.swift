@@ -136,6 +136,44 @@ import UITestSupport
         #expect(child.layoutResult?.frame.size.width == 76)
     }
 
+    @Test(arguments: [LayoutFlow.row, .column])
+    func reflowFromAnInteriorEditMatchesFreshLines(flow: LayoutFlow) {
+        let row = flow == .row
+        var style = fixed(100, 100)
+        style.flow = flow
+        style.wrap = .wrap
+        func item(_ main: Double, _ cross: Double) -> LayoutStyle {
+            row ? fixed(main, cross) : fixed(cross, main)
+        }
+        let root = add(nil, style)
+        let children = (0..<16).map { _ in add(root, item(30, 10)) }
+        LayoutSolver.layout(root)
+        func check(_ index: Int, _ main: Double, _ cross: Double) {
+            let previous = children.map(\.layoutResult)
+            children[index].layoutStyle = item(main, cross)
+            let fresh = add(nil, style)
+            let expected = children.map { add(fresh, $0.layoutStyle) }
+            LayoutSolver.layout(fresh)
+            var changes: [ViewID] = []
+            LayoutSolver.layout(root).forEach { view, _, _ in
+                if view !== root { changes.append(view.id) }
+            }
+            let ids = children.indices.filter { expected[$0].layoutResult != previous[$0] }
+            #expect(changes == ids.map { children[$0].id })
+            #expect(root.layoutResult == fresh.layoutResult)
+            #expect(children.map(\.layoutResult) == expected.map(\.layoutResult))
+        }
+        check(6, 8, 10)
+        check(6, 30, 10)
+        check(8, 28, 22)
+        check(8, 30, 10)
+        check(9, 0, 0)
+        check(10, 35, 15)
+        check(15, 29, 10)
+        children[10].invalidateIntrinsicContentSize()
+        check(10, 35, 15)
+    }
+
     @Test func wrappingUsesFinalWidthsAndBothBaselines() {
         var style = LayoutStyle(flow: .row, width: .points(90))
         style.alignItems = .lastBaseline

@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 9A passed. Next, [Phase 9B](#9b--reflow-from-the-first-affected-line) narrows wrap edits.
+Phase 9B passed. Next, [Phase 9C](#9c--update-dependent-grid-tracks) updates grid tracks.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -299,6 +299,11 @@ from 6B through frame delivery. Keep the active set only if the full
 operation improves without changing logical results.
 
 ### 9B — Reflow from the first affected line
+
+**Gate passed on Linux.** [Wrap convergence](native-layout-qualification.md#wrap-convergence-on-linux)
+uses committed origins to restart and stop reflow. Both axes matched
+fresh layout. The full-width cascade still moves every sibling and
+costs slightly more. Resize retained its earlier gains.
 
 Retain line boundaries and the contributions needed to restart wrapping.
 Account for a child moving onto the preceding line. Stop when membership,

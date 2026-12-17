@@ -1734,6 +1734,38 @@ First-of-256 live p50s were 96.15 and 96.02 µs, p99s 108.41 and
 111.25 µs. Two samples in launches 1 and 2 exceeded 174,895 ns, with
 none on repeat. Last-of-256 and warm leaf retained their leads.
 
+### Wrap convergence on Linux
+
+Phase 9B restarts from the preceding edge, including when an item
+can move onto the preceding line. Committed origins and the retained
+metrics suffice. Stop once a shared break has the same offset and
+the remaining inputs match. An unchanged contribution needs only
+one assignment. Revisit every moved item when offsets differ.
+Overflow and baseline dependencies retain full reflow. The
+[interior edit test](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift)
+checks both axes against fresh layouts, including zero extents and
+change order. All 831 UI tests passed. All four replays matched 7A.
+Depth 16 still took 76 sizing visits and two leaf measurements.
+
+- `wrap01-cpu6` [solve](../../../integration-tests/layout/Reference/solve-wrap01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-wrap01-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-wrap01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-wrap01-linux-x86_64.csv).
+- `wrap02-cpu6` [retained](../../../integration-tests/layout/Reference/retained-wrap02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-wrap02-linux-x86_64.csv).
+
+The ranked edit moves all 256 children. Both runs took 257 placement
+visits and one measurement. Checking for convergence increased child
+reads from 258 to 273–274. Live edit medians rose from 98.18 and
+98.14 µs to 101.79 and 100.48 µs. Resize took 95.40 and 94.70 µs
+against 93.31 and 92.97 µs. Both stayed within their budgets and
+lost to all four controls.
+Both live runs led on warm leaf and last sibling, with 33 and 32
+losses and one and two unresolved common comparisons. Median ratios
+were 5.36× and 5.35× against the fastest retained frame control.
+Views met 22 and 21 budgets, 21 twice. Clean spans led both grid
+runs, clean tracks stayed unresolved and four operations lost.
+One solve run recorded three wins, 29 losses and one unresolved
+comparison at 3.05× median. All six grid solves lost. Another
+worktree started building before the second solve and stock run.
+Leave those repeats to the next phase.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

@@ -245,10 +245,13 @@ extension LayoutSolver {
                     measured = line.sizing
                     branches[index].refit = line.refit
                 } else if isolated, case .wrapping(let metrics) = prior.reuse,
-                    let reflow = rewrap(node, child, prior, metrics, style, pass: &pass)
+                    let reflow = rewrap(
+                        node, child, prior, metrics, style,
+                        canSkip: previous.overflow == LayoutInsets(), pass: &pass)
                 {
-                    measured = reflow
-                    node.withLayoutState { $0.store(reflow.sizing, intent: .assignment) }
+                    measured = reflow.prepared
+                    branches[index].refit = reflow.refit
+                    node.withLayoutState { $0.store(reflow.prepared.sizing, intent: .assignment) }
                 } else {
                     measured = size(node, style: style, key: key.proposal, pass: &pass)
                 }
@@ -377,19 +380,87 @@ extension LayoutSolver {
 
     private static func rewrap(
         _ node: View, _ index: Int, _ prior: Sizing, _ metrics: [LayoutMetrics],
-        _ style: LayoutRules, pass: inout LayoutPass
-    ) -> Prepared? {
+        _ style: LayoutRules, canSkip: Bool, pass: inout LayoutPass
+    ) -> (prepared: Prepared, refit: LineRefit?)? {
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
         guard style.isIndependentItem(item) else { return nil }
         let proposal = item.resolve(style.flexOffer(for: item, in: prior.key.inset(style.insets)))
         var updated = metrics
         let childSize = size(child, style: item, key: proposal, pass: &pass)
-        updated[index] = childSize.metrics
-        let edit = ChildPlan(
+        let unchanged = metrics[index] == childSize.metrics
+        if !unchanged { updated[index] = childSize.metrics }
+        var edit = ChildPlan(
             index: index, key: proposal, descendants: childSize.children, singleProposal: true,
             visibility: item.visibility, position: item.position, overflow: item.overflow)
-        return reflow(style, prior.key, updated, edit: edit, pass: &pass)
+        guard canSkip, unchanged || (!prior.metrics.hasBaseline && !childSize.metrics.hasBaseline)
+        else { return (reflow(style, prior.key, updated, edit: edit, pass: &pass), nil) }
+
+        // Start at the previous item's trailing edge. An edit to the
+        // first item of a line can pull it back onto the preceding line.
+        // Committed origins already encode the line breaks. Reconstruct
+        // only the unfinished line's breadth before the changed item.
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        let lineGap = row ? style.verticalGap : style.horizontalGap
+        let limit = row ? prior.metrics.size.width : prior.metrics.size.height
+        let start = pass.plans.count
+        if unchanged, let old = child.layoutResult {
+            edit.x = old.frame.x
+            edit.y = old.frame.y
+            pass.plans.append(edit)
+        } else {
+            var cursor = 0.0
+            var cross = 0.0
+            var breadth = 0.0
+            for i in (0..<index).reversed() {
+                guard let old = node.layoutChild(at: i).layoutResult?.frame else {
+                    return (reflow(style, prior.key, updated, edit: edit, pass: &pass), nil)
+                }
+                let origin = row ? old.y : old.x
+                if i == index - 1 {
+                    cross = origin
+                    cursor = coordinate(
+                        (row ? old.x : old.y) + (row ? old.size.width : old.size.height) + gap)
+                } else if origin != cross {
+                    break
+                }
+                breadth = max(breadth, row ? old.size.height : old.size.width)
+            }
+            for i in index..<updated.count {
+                let size = updated[i].size
+                let main = row ? size.width : size.height
+                if i > 0 && sum(cursor, main) > limit {
+                    cross = coordinate(cross + breadth + lineGap)
+                    cursor = 0
+                    breadth = 0
+                    // Only a shared line break at the same cross offset
+                    // proves convergence. Zero-sized items can share origins.
+                    if i > index, let old = node.layoutChild(at: i).layoutResult?.frame,
+                        (row ? old.y : old.x) == cross, (row ? old.x : old.y) == 0,
+                        let prev = node.layoutChild(at: i - 1).layoutResult?.frame,
+                        (row ? prev.y : prev.x) != cross
+                    {
+                        break
+                    }
+                }
+                var plan =
+                    i == index
+                    ? edit
+                    : ChildPlan(index: i, key: .init(), singleProposal: true, translate: true)
+                plan.x = row ? cursor : cross
+                plan.y = row ? cross : cursor
+                pass.plans.append(plan)
+                breadth = max(breadth, row ? size.height : size.width)
+                cursor = coordinate(cursor + main + gap)
+            }
+        }
+        let sizing = Sizing(key: prior.key, metrics: prior.metrics, reuse: .wrapping(updated))
+        let end = index + (pass.plans.count - start)
+        return (
+            Prepared(sizing: sizing, children: start..<pass.plans.count),
+            LineRefit(end: end, edge: nil, horizontal: row, gap: gap)
+        )
     }
 
     // A definite cross axis resolves start and stretch locally. Preserve
@@ -492,7 +563,9 @@ extension LayoutSolver {
             assert(work.frames.isEmpty && work.nodes.isEmpty)
             if work.bufferBytes <= store.placementLimit { swap(&work, &store.placementScratch) }
         }
-        var suffix = refit
+        // Wrapped edits carry explicit plans. Only a fixed line needs
+        // to synthesize translations from the previous trailing edge.
+        var suffix = refit?.edge == nil ? nil : refit
         work.nodes.append(root)
         work.frames.append(
             Placement(
