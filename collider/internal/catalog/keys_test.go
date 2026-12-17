@@ -178,7 +178,7 @@ func TestCatalogKeys(t *testing.T) {
 			t.Logf("%s changed %d of %d task keys", edit, len(names), len(derived))
 			for _, name := range names {
 				switch name {
-				case "sdk.release", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
+				case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
 				case "sdk.surface.macos-arm64":
 					if edit == "link" {
 						t.Error("link layout invalidated public descriptors")
@@ -189,7 +189,7 @@ func TestCatalogKeys(t *testing.T) {
 					}
 				}
 			}
-			for _, name := range []string{"framework.Nucleus.library.shipping.macos-arm64", "sdk.slice.macos", "sdk.release"} {
+			for _, name := range []string{"framework.Nucleus.library.shipping.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.release"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("%s missed %s", edit, name)
 				}

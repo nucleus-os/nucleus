@@ -72,7 +72,8 @@ func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
 		Releases: []cijobs.Release{
 			{Name: "sdk.release", Held: "the macos-arm64 role is suspended: a reason"}, {Name: "notes"},
 		},
-		Keys: map[string]string{},
+		Fetches: []cijobs.Fetch{{Host: cijobs.Host{Role: "linux-x86_64", Runner: "ubuntu-26.04"}, Releases: "notes"}},
+		Keys:    map[string]string{},
 	}
 	if !decided.partial() {
 		t.Fatal("a plan that holds a release is not partial")
@@ -91,6 +92,7 @@ func TestThePlanOutputsNameChecksProbesAndPublishableReleases(t *testing.T) {
 		"checks":   `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
 		"probes":   `[{"role":"macos-arm64","runner":"xcode-27","owner":"an owner","reason":"a reason","resume":"a condition"}]`,
 		"releases": `["notes"]`,
+		"fetches":  `[{"role":"linux-x86_64","runner":"ubuntu-26.04","releases":"notes"}]`,
 	} {
 		if outputs[name] != want {
 			t.Errorf("%s=%s, want %s", name, outputs[name], want)
@@ -109,14 +111,17 @@ func TestThePlanAsksTheStoreForEachReusedProductsReproduction(t *testing.T) {
 	}
 	var mu sync.Mutex
 	asked := map[string]int{}
-	recorded := func(_ context.Context, metadata product.Metadata) (bool, error) {
+	recorded := func(_ context.Context, metadata product.Metadata) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		asked[metadata.TaskKey]++
 		if metadata.TaskKey == "unreachable" {
-			return false, errors.New("the registry is away")
+			return "", errors.New("the registry is away")
 		}
-		return strings.HasPrefix(metadata.TaskKey, "proven"), nil
+		if strings.HasPrefix(metadata.TaskKey, "proven") {
+			return "the record of " + metadata.TaskKey, nil
+		}
+		return "", nil
 	}
 	var reused []string
 	for index := range 40 {
@@ -127,8 +132,12 @@ func TestThePlanAsksTheStoreForEachReusedProductsReproduction(t *testing.T) {
 		t.Fatalf("%d answers, %v", len(proven), err)
 	}
 	for _, name := range reused {
-		if asked[name] != 1 || proven[name] != strings.HasPrefix(name, "proven") {
-			t.Errorf("%s was asked %d times and is proven %t", name, asked[name], proven[name])
+		want := ""
+		if strings.HasPrefix(name, "proven") {
+			want = "the record of " + name
+		}
+		if asked[name] != 1 || proven[name] != want {
+			t.Errorf("%s was asked %d times and its record is %q", name, asked[name], proven[name])
 		}
 	}
 	if _, err := reproductions(t.Context(), []string{"proven", "unreachable"}, stored, recorded); err == nil || !strings.Contains(err.Error(), "unreachable") {
@@ -149,7 +158,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nreproduce=[]\nsweep=[]\nchecks=[]\nprobes=[]\nreleases=[]\nfetches=[]\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

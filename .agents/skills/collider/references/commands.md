@@ -86,8 +86,11 @@ Subcommands:
 
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
+- `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
 - `outcome`: Record what a hosted run attempt planned and how its jobs ended
+- `qualified`: Print a release's verified qualification at a revision
+- `qualify`: Judge each release against the store and the attempt's jobs
 - `verify`: Verify a product's protected-main provenance
 
 ## `collider ci fetch`
@@ -110,15 +113,27 @@ Flags:
 
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
+## `collider ci inventory`
+
+Read the inventories protected main recorded for one attempt of a run: the opened one its plan wrote before any job published, the closed one written once its checks had ended, and a sweep's. Each lists every hosted task with its key, the manifest and layers the store held for it and what it reads, and counts what it keeps once by digest. Print them with how the attempt stands: complete, partial, interrupted when its plan was recorded and its close was not, or unrecorded. With --since RUN/ATTEMPT, also measure what this attempt names that the other did not. The inventory names what to keep and grants no authority to reuse or release it.
+
+Usage: `collider ci inventory RUN ATTEMPT [flags]`
+
+Flags:
+
+- `--since` `<string>`: Also measure what this attempt names that RUN/ATTEMPT did not
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, and releases what the run may publish and what it holds. With --github-output, also write the step outputs jobs, shares, reproduce, sweep, checks, probes, releases and keys.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, releases each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and why the run holds it, and fetches the releases each available role retrieves in a sweep. With --github-output, also write the step outputs jobs, shares, reproduce, sweep, checks, probes, releases, fetches and keys. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
 
 Usage: `collider ci jobs [flags]`
 
 Flags:
 
 - `--github-output`: Also write the plan as this step's outputs, and its partial coverage to the job summary
+- `--inventory` `<string>`: Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci outcome`
@@ -130,6 +145,27 @@ Usage: `collider ci outcome [flags]`
 Flags:
 
 - `--plan` `<string>`: The plan collider ci jobs printed for this run
+
+## `collider ci qualified`
+
+Read from the product store the record that protected main qualified a release at a revision, verify its proof, and print the record's digest with its evidence: the gates of the attempt that qualified it, and the key, product, outputs and reproduction of what it requires. Fail when the store holds no such record. An unsigned record, one whose proof is not protected main's, and one that names another release or revision are none.
+
+Usage: `collider ci qualified RELEASE REVISION [flags]`
+
+Flags:
+
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider ci qualify`
+
+Plan every hosted task again, once the attempt's checks have ended, and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Each release is judged alone, so a platform's package qualifies while another platform's check is failed, cancelled or suspended. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --record, protected main records each qualification in the product store by release and revision, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
+
+Usage: `collider ci qualify [flags]`
+
+Flags:
+
+- `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci verify`
 

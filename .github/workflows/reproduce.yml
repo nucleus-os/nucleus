@@ -9,14 +9,20 @@ name: Reproduce products
 # keeps both copies of every output that differed with its run records, and
 # goes on to rebuild that task's consumers from the stored product.
 #
-# The sweep also retrieves the release as a consumer of the store does: each
-# available role fetches it on a fresh runner with no product cache, executes
-# nothing, and requires the planned key, its proof and the stored digest.
+# The sweep also retrieves each release as a consumer of the store does: a
+# role fetches every candidate for a target it hosts on a fresh runner with
+# no product cache, executes nothing, and requires the planned key, its proof
+# and the stored digest. A platform's package is a candidate on its own role
+# while the release for every platform is held.
 #
 # The plan is the one a push runs under. A role the hosted availability
 # policy suspends repeats and fetches nothing, and a release the policy holds
 # is no candidate: the plan's summary names each, apart from the products the
 # store lacks.
+#
+# A sweep of protected main whose jobs all succeeded records what it rebuilt
+# in the product store: the swept inventory, signed with this workflow's
+# identity, which names every product with its layers and counts them once.
 on:
   schedule:
     - cron: '41 4 * * 1'
@@ -39,7 +45,7 @@ jobs:
     outputs:
       sweep: ${{ steps.plan.outputs.sweep }}
       checks: ${{ steps.plan.outputs.checks }}
-      releases: ${{ steps.plan.outputs.releases }}
+      fetches: ${{ steps.plan.outputs.fetches }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
       - name: Check out the revision
@@ -71,15 +77,16 @@ jobs:
         run: |
           tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
           # The plan's own summary names what the policy suspends and blocks.
-          # Apart from it: the roles that sweep nothing, the releases that
-          # are no candidate, and the tasks the store holds no product for,
-          # which have nothing to compare with.
+          # Apart from it: what each role fetches, the roles that sweep
+          # nothing, the releases that are no candidate, and the tasks the
+          # store holds no product for, which have nothing to compare with.
           jq -r '
             [.sweep[].tasks | split(" ")[]] as $repeated |
             [.jobs[].tasks | split(" ")[]] as $absent |
             "The sweep repeats \($repeated | length) products.",
             "",
-            (.checks[] | "- The \(.role) role repeats its products and fetches each candidate release."),
+            (.checks[] | "- The \(.role) role repeats its products."),
+            (.fetches[] | "- The \(.role) role fetches \(.releases | split(" ") | map("`\(.)`") | join(" and "))."),
             (.probes[] | "- The \(.role) role is suspended and sweeps nothing: \(.reason). Resumes when: \(.resume)"),
             (.releases[] | if .held then "- `\(.name)` is no candidate: \(.held)" else "- `\(.name)` is a candidate." end),
             if ($absent | length) > 0 then
@@ -150,22 +157,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # A fresh runner of each available role holds no product: it derives the
-  # plan's keys, fetches the release under them, and executes nothing. A
+  # A fresh runner of each role with a candidate holds no product: it derives
+  # the plan's keys, fetches each release under them, and executes nothing. A
   # release the store lacks, a key that differs from the plan's, a proof that
   # does not verify and a download that does not match its digest each fail
   # here, with no rebuild to hide them.
   fetch:
     needs: [plan, linux-role]
     if: >-
-      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.checks != '[]' &&
-      contains(needs.plan.outputs.releases, '"sdk.release"') &&
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.fetches != '[]' &&
       (needs.linux-role.result == 'success' || needs.linux-role.result == 'skipped')
     name: fetch (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.checks) }}
+        include: ${{ fromJSON(needs.plan.outputs.fetches) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -191,37 +197,103 @@ jobs:
           key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-
-      - name: Retrieve only the attested release from this plan
+      - name: Retrieve only the attested releases from this plan
         env:
           KEYS: ${{ needs.plan.outputs.keys }}
           ROLE: ${{ matrix.role }}
+          RELEASES: ${{ matrix.releases }}
         run: |
           git submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
-          tools/collider build --fetch-only --expect-keys "$RUNNER_TEMP/keys.json" \
-            --results "$RUNNER_TEMP/results.json" \
-            --output "sdk.release:release=$RUNNER_TEMP/release.tar" sdk.release
-          # Fetch-only executes nothing; the record says so for each task.
-          # The file is the one the stored, proven product names.
-          jq -e 'all(.[]; .state == "hit" or .state == "cached")' "$RUNNER_TEMP/results.json" > /dev/null
-          downloaded="sha256:$(shasum -a 256 "$RUNNER_TEMP/release.tar" | cut -d' ' -f1)"
-          jq -r --arg role "$ROLE" --arg downloaded "$downloaded" --slurpfile planned "$RUNNER_TEMP/keys.json" '
-            .[] | select(.task == "sdk.release") |
-            if .key != $planned[0][.task] then error("the resolved key \(.key) is not the planned \($planned[0][.task])") else . end |
-            if .outputs.release != $downloaded then error("the download is \($downloaded), the product names \(.outputs.release)") else . end |
-            "The \($role) role fetched `sdk.release` and executed nothing.",
-            "",
-            "| Record | Value |", "| --- | --- |",
-            "| Planned and resolved key | `\(.key)` |",
-            "| Verified manifest | `\(.subject)` |",
-            "| Output and download | `\(.outputs.release)` |",
-            "| Transfer | \(.timing.fetchedBytes // 0) bytes in \(.timing.fetchSeconds // 0) s |"' "$RUNNER_TEMP/results.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep the fetch record
+          mkdir "$RUNNER_TEMP/fetched"
+          # Release names reach Collider as written, never as the files a
+          # shell would match them against.
+          set -f
+          for release in $RELEASES; do
+            record="$RUNNER_TEMP/fetched/$release.json"
+            tools/collider build --fetch-only --expect-keys "$RUNNER_TEMP/keys.json" \
+              --results "$record" \
+              --output "$release:release=$RUNNER_TEMP/$release.tar" "$release"
+            # Fetch-only executes nothing; the record says so for each task.
+            # The file is the one the stored, proven product names.
+            jq -e 'all(.[]; .state == "hit" or .state == "cached")' "$record" > /dev/null
+            downloaded="sha256:$(shasum -a 256 "$RUNNER_TEMP/$release.tar" | cut -d' ' -f1)"
+            jq -r --arg role "$ROLE" --arg release "$release" --arg downloaded "$downloaded" --slurpfile planned "$RUNNER_TEMP/keys.json" '
+              .[] | select(.task == $release) |
+              if .key != $planned[0][.task] then error("the resolved key \(.key) is not the planned \($planned[0][.task])") else . end |
+              if .outputs.release != $downloaded then error("the download is \($downloaded), the product names \(.outputs.release)") else . end |
+              "The \($role) role fetched `\($release)` and executed nothing.",
+              "",
+              "| Record | Value |", "| --- | --- |",
+              "| Planned and resolved key | `\(.key)` |",
+              "| Verified manifest | `\(.subject)` |",
+              "| Output and download | `\(.outputs.release)` |",
+              "| Transfer | \(.timing.fetchedBytes // 0) bytes in \(.timing.fetchSeconds // 0) s |",
+              ""' "$record" >> "$GITHUB_STEP_SUMMARY"
+            rm "$RUNNER_TEMP/$release.tar"
+          done
+      - name: Keep the fetch records
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: fetch-${{ matrix.role }}
-          path: ${{ runner.temp }}/results.json
+          path: ${{ runner.temp }}/fetched
           if-no-files-found: ignore
           retention-days: 14
+
+  # A sweep of protected main that rebuilt everything alike records what it
+  # rebuilt: the swept inventory names every product the store held at this
+  # revision, with its layers and what it reads. The record is signed with
+  # this workflow's identity and grants no authority to reuse or release.
+  inventory:
+    needs: [plan, reproduce, fetch]
+    if: >-
+      !cancelled() && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/reproduce.yml@refs/heads/main' &&
+      needs.plan.result == 'success' && needs.reproduce.result == 'success' &&
+      (needs.fetch.result == 'success' || (needs.fetch.result == 'skipped' && needs.plan.outputs.fetches == '[]'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check out planning inputs
+        run: |
+          # Keys read Tracy's public headers and the Android host's local
+          # swift-java packages.
+          git submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - name: Record the swept inventory
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci jobs --inventory swept > "$RUNNER_TEMP/swept.json"
+      - name: Keep the swept plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: swept-plan
+          path: ${{ runner.temp }}/swept.json
+          if-no-files-found: error
+          retention-days: 90

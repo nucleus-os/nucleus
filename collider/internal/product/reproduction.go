@@ -1,17 +1,11 @@
 package product
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
+	"maps"
 
 	digest "github.com/opencontainers/go-digest"
-	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2"
-	"oras.land/oras-go/v2/content"
-	"oras.land/oras-go/v2/errdef"
 )
 
 // A reproduction record says that protected main executed a task a second
@@ -35,27 +29,16 @@ func reproductionTag(key string) (string, error) {
 	return "reproduced-" + tag, nil
 }
 
-// reproduction is the canonical record that m's product was reproduced,
-// carrying proof once it is signed.
-func (m Metadata) reproduction(proof []byte) ([]byte, error) {
+// reproduction is the record that m's product was reproduced.
+func (m Metadata) reproduction() (record, error) {
 	subject, err := m.subject()
 	if err != nil {
-		return nil, err
+		return record{}, err
 	}
-	manifest := oci.Manifest{
-		MediaType: oci.MediaTypeImageManifest, ArtifactType: reproductionType, Config: oci.DescriptorEmptyJSON,
-		Layers:      []oci.Descriptor{},
-		Annotations: map[string]string{keyAnnotation: m.TaskKey, reproducedAnnotation: subject.String()},
-	}
-	manifest.SchemaVersion = 2
-	if len(proof) > 0 {
-		manifest.Annotations[bundleAnnotation] = string(proof)
-	}
-	data, err := json.Marshal(manifest)
-	if len(data) > maxProofBytes {
-		return nil, fmt.Errorf("reproduction record exceeds size limit")
-	}
-	return data, err
+	return record{
+		artifactType: reproductionType,
+		annotations:  map[string]string{keyAnnotation: m.TaskKey, reproducedAnnotation: subject.String()},
+	}, nil
 }
 
 // MarkReproduced records that the product m names was reproduced, signed
@@ -65,79 +48,36 @@ func MarkReproduced(ctx context.Context, target oras.Target, m Metadata, sign fu
 	if err != nil {
 		return err
 	}
-	unsigned, err := m.reproduction(nil)
+	stated, err := m.reproduction()
 	if err != nil {
 		return err
 	}
-	proof, err := sign(digest.FromBytes(unsigned))
-	if err != nil {
-		return err
-	}
-	if len(proof) == 0 {
-		return fmt.Errorf("missing signed bundle")
-	}
-	data, err := m.reproduction(proof)
-	if err != nil {
-		return err
-	}
-	empty := oci.DescriptorEmptyJSON
-	if _, err := pushBytes(ctx, target, empty.MediaType, empty.Data); err != nil {
-		return err
-	}
-	return whileTransient(ctx, func() error {
-		_, err := oras.TagBytes(ctx, target, oci.MediaTypeImageManifest, data, tag)
-		return err
-	})
+	_, err = stated.write(ctx, target, tag, nil, sign)
+	return err
 }
 
-// Reproduced reports whether the store holds a record, which check accepts,
-// that the product m names was reproduced. A record of another product, or
-// one check rejects, is no record: the task is repeated and the record
-// replaced.
-func Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata, check func(proof []byte, subject digest.Digest) error) (bool, error) {
+// Reproduced returns the digest of the record, which check accepts, that the
+// product m names was reproduced, and no digest when the store holds none.
+// A record of another product, or one check rejects, is no record: the task
+// is repeated and the record replaced.
+func Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata, check func(proof []byte, subject digest.Digest) error) (digest.Digest, error) {
 	tag, err := reproductionTag(m.TaskKey)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	var descriptor oci.Descriptor
-	err = whileTransient(ctx, func() (err error) {
-		descriptor, err = target.Resolve(ctx, tag)
-		return err
-	})
-	if errors.Is(err, errdef.ErrNotFound) {
-		return false, nil
-	}
+	stated, err := m.reproduction()
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	if descriptor.MediaType != oci.MediaTypeImageManifest || descriptor.Size < 0 || descriptor.Size > maxProofBytes {
-		return false, nil
+	found, descriptor, ok, err := readRecord(ctx, target, tag, reproductionType, check)
+	if err != nil || !ok || found.detail != nil || !maps.Equal(found.annotations, stated.annotations) {
+		return "", err
 	}
-	data, err := content.FetchAll(ctx, target, descriptor)
-	if err != nil {
-		return false, err
-	}
-	var manifest oci.Manifest
-	if err := json.Unmarshal(data, &manifest); err != nil || manifest.ArtifactType != reproductionType {
-		return false, nil
-	}
-	proof := []byte(manifest.Annotations[bundleAnnotation])
-	canonical, err := m.reproduction(proof)
-	if err != nil {
-		return false, err
-	}
-	unsigned, err := m.reproduction(nil)
-	if err != nil {
-		return false, err
-	}
-	if len(proof) == 0 || !bytes.Equal(data, canonical) {
-		return false, nil
-	}
-	return check(proof, digest.FromBytes(unsigned)) == nil, nil
+	return descriptor.Digest, nil
 }
 
-// Reproduced reports whether protected main recorded that the product m
-// names was reproduced.
-func (v *Verifier) Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata) (bool, error) {
+// Reproduced returns the digest of protected main's record that the product
+// m names was reproduced, and no digest when there is none.
+func (v *Verifier) Reproduced(ctx context.Context, target oras.ReadOnlyTarget, m Metadata) (digest.Digest, error) {
 	return Reproduced(ctx, target, m, v.checkBundle)
 }

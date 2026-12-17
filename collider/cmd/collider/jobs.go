@@ -18,15 +18,13 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 // jobsCommand plans a hosted run: which jobs have work, and the key of every
 // task, which each job must derive alike.
 func jobsCommand() *cobra.Command {
-	var trustedRoot string
+	var trustedRoot, stage string
 	var githubOutput bool
 	command := &cobra.Command{
 		Use:   "jobs",
@@ -40,25 +38,30 @@ func jobsCommand() *cobra.Command {
 			cijobs.PolicyPath + ", suspends targets and runner roles: coverage reports " +
 			"each hosted task the run leaves outstanding, suspended by the policy or " +
 			"blocked on a product no available role produces, checks the roles whose " +
-			"own checks run, probes the suspended roles, and releases what the run may " +
-			"publish and what it holds. With --github-output, also write the step " +
-			"outputs jobs, shares, reproduce, sweep, checks, probes, releases and keys.",
+			"own checks run, probes the suspended roles, releases each release with " +
+			"the closed list of what it requires, the gates, checks and inputs that " +
+			"follow from its targets, and why the run holds it, and fetches the " +
+			"releases each available role retrieves in a sweep. With --github-output, " +
+			"also write the step outputs jobs, shares, reproduce, sweep, checks, probes, " +
+			"releases, fetches and keys. With --inventory, protected main records the " +
+			"plan in the product store as an inventory of the attempt: opened, by a " +
+			"push's plan before any job publishes, or swept, by a sweep whose jobs all " +
+			"succeeded.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			options := plan.HostedPlan()
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
-			options.Log = cmd.ErrOrStderr()
-			// A policy the run cannot act on exactly stops it before it plans.
-			policy, err := cijobs.LoadPolicy(options.Workspace, catalog.Hosts)
-			if err != nil {
-				return err
-			}
-			availability := cijobs.Availability{Hosts: catalog.Hosts, Policy: policy}
-			if options.Repository, err = productRepository("ghcr.io/nucleus-os/products"); err != nil {
-				return err
-			}
-			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
-				return err
+			var attempt hostedAttempt
+			switch stage {
+			case "":
+			case product.Opened, product.Swept:
+				// Fail before planning when the job cannot record.
+				var err error
+				if attempt, err = attemptOfJob("an inventory"); err != nil {
+					return err
+				}
+			case product.Closed:
+				return fmt.Errorf("collider ci qualify records the closed inventory, with the attempt's qualifications")
+			default:
+				return fmt.Errorf("--inventory takes %s or %s, not %q", product.Opened, product.Swept, stage)
 			}
 			if githubOutput && os.Getenv("GITHUB_STEP_SUMMARY") != "" {
 				// Observe alongside planning. A slow baseline service can
@@ -71,7 +74,7 @@ func jobsCommand() *cobra.Command {
 				}
 				results := make(chan observation, 1)
 				go func() {
-					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), options.Workspace)
+					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
 					results <- observation{coverage, err}
 				}()
 				defer func() {
@@ -94,23 +97,12 @@ func jobsCommand() *cobra.Command {
 					cijobs.ReportCheckScope(io.MultiWriter(file, cmd.ErrOrStderr()), coverage)
 				}()
 			}
-			tasks := catalog.Tasks(framework.Release)
-			var hosted []string
-			for _, t := range tasks {
-				if t.Hardware == "" {
-					hosted = append(hosted, t.Name)
-				}
-			}
-			session, err := plan.Run(cmd.Context(), options, tasks, hosted)
-			if session == nil || err != nil {
-				return err
-			}
-			defer session.Close()
-			results := session.Results()
-			selection, err := cijobs.Select(tasks, results, availability)
+			hosted, err := planHosted(cmd.Context(), cmd.ErrOrStderr(), trustedRoot)
 			if err != nil {
 				return err
 			}
+			defer hosted.session.Close()
+			tasks, results, selection := hosted.tasks, hosted.results, hosted.selection
 			decided := hostedPlan{Coverage: selection.Coverage(), Checks: selection.Available(), Probes: selection.Probes(), Keys: map[string]string{}}
 			if decided.Releases, err = selection.Releases(catalog.Releases); err != nil {
 				return err
@@ -126,11 +118,13 @@ func jobsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			proven, err := reproductions(cmd.Context(), reused, session.Stored, func(ctx context.Context, stored product.Metadata) (bool, error) {
-				return options.Verifier.Reproduced(ctx, options.Repository, stored)
-			})
+			records, err := hosted.reproductions(cmd.Context(), reused)
 			if err != nil {
 				return err
+			}
+			proven := make(map[string]bool, len(records))
+			for name, record := range records {
+				proven[name] = record != ""
 			}
 			if decided.Reproduce, err = selection.Reproduce(catalog.Releases, proven); err != nil {
 				return err
@@ -144,6 +138,26 @@ func jobsCommand() *cobra.Command {
 				}
 			}
 			decided.Jobs, decided.Reproduce, decided.Sweep = listed(decided.Jobs), listed(decided.Reproduce), listed(decided.Sweep)
+			decided.Fetches = selection.Fetches(decided.Releases)
+			if stage != "" {
+				// The record of what a push may publish precedes its first
+				// product: no job starts before this step ends, and a plan
+				// that cannot record it fails.
+				recorder, err := newRecorder(hosted.options.Verifier, stage == product.Swept)
+				if err != nil {
+					return err
+				}
+				inventory := hosted.inventory(attempt, stage, records)
+				descriptor, err := recorder.inventory(cmd.Context(), inventory)
+				if err != nil {
+					return err
+				}
+				decided.Inventory = descriptor.Digest.String()
+				if err := summarize(cmd.ErrOrStderr(), inventory.Report); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "Recorded the attempt's %s inventory as %s.\n", stage, decided.Inventory)
+			}
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetIndent("", "  ")
 			if err := encoder.Encode(decided); err != nil || !githubOutput {
@@ -176,6 +190,7 @@ func jobsCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write the plan as this step's outputs, and its partial coverage to the job summary")
+	flags.StringVar(&stage, "inventory", "", "Record the plan in the product store as the attempt's inventory at this stage, opened or swept, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
 	return command
 }
 
@@ -193,6 +208,11 @@ type hostedPlan struct {
 	Checks    []cijobs.Host     `json:"checks"`
 	Probes    []cijobs.Probe    `json:"probes"`
 	Releases  []cijobs.Release  `json:"releases"`
+	// Fetches are the releases each available role retrieves in a sweep.
+	Fetches []cijobs.Fetch `json:"fetches"`
+	// Inventory is the digest of the inventory the plan recorded, when it
+	// recorded one.
+	Inventory string `json:"inventory,omitempty"`
 }
 
 // partial reports whether the run leaves any hosted task or release out.
@@ -213,10 +233,11 @@ func (decided hostedPlan) publishable() []string {
 }
 
 // reproductions asks the store, for each reused product a release reads,
-// whether its reproduction is recorded. stored gives the product the plan
+// for the record of its reproduction, and answers with each record's digest,
+// empty where the store holds none. stored gives the product the plan
 // verified for a task.
 func reproductions(ctx context.Context, reused []string, stored func(string) (product.Metadata, bool),
-	recorded func(context.Context, product.Metadata) (bool, error)) (map[string]bool, error) {
+	recorded func(context.Context, product.Metadata) (string, error)) (map[string]string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
@@ -224,7 +245,7 @@ func reproductions(ctx context.Context, reused []string, stored func(string) (pr
 		pending sync.WaitGroup
 		failure error
 	)
-	proven := make(map[string]bool, len(reused))
+	proven := make(map[string]string, len(reused))
 	slots := make(chan struct{}, 16)
 	for _, name := range reused {
 		metadata, found := stored(name)
@@ -235,14 +256,14 @@ func reproductions(ctx context.Context, reused []string, stored func(string) (pr
 		slots <- struct{}{}
 		pending.Go(func() {
 			defer func() { <-slots }()
-			ok, err := recorded(ctx, metadata)
+			record, err := recorded(ctx, metadata)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil && failure == nil {
 				failure = fmt.Errorf("look up the reproduction of %s: %w", name, err)
 				cancel()
 			}
-			proven[name] = ok
+			proven[name] = record
 		})
 	}
 	pending.Wait()
@@ -329,19 +350,22 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 	for _, job := range decided.Jobs {
 		shares[job.Name] = job.RequestsPerMinute
 	}
-	checks, probes := decided.Checks, decided.Probes
+	checks, probes, fetches := decided.Checks, decided.Probes, decided.Fetches
 	if checks == nil {
 		checks = []cijobs.Host{}
 	}
 	if probes == nil {
 		probes = []cijobs.Probe{}
 	}
+	if fetches == nil {
+		fetches = []cijobs.Fetch{}
+	}
 	for _, entry := range []struct {
 		name  string
 		value any
 	}{
 		{"jobs", listed(decided.Jobs)}, {"shares", shares}, {"reproduce", listed(decided.Reproduce)}, {"sweep", listed(decided.Sweep)},
-		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()},
+		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()}, {"fetches", fetches},
 	} {
 		text.WriteString(entry.name + "=")
 		if err := json.NewEncoder(&text).Encode(entry.value); err != nil {

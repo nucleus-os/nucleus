@@ -404,9 +404,10 @@ Public builds require only platform sources and independent fixtures.
 ### Developer workflows
 
 1. Complete [platform availability and SDK publication](collider/platform-availability-and-sdk-publication-plan.md)
-   from Phase 2. Restore coverage after a suspension, verify fresh release fetches on
-   both roles, record retention roots and measure product-store growth.
-   Publish individual SDKs before promoting a unified version.
+   from Phase 3. Close the paired release fetch and the first signed
+   reproduction, qualify each package with the other role absent and read
+   the recorded inventories. Publish individual SDKs before promoting a
+   unified version.
 2. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
    compare actual executions across attempts in reports and sweeps.
 3. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)

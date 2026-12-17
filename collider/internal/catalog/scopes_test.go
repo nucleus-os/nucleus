@@ -57,6 +57,8 @@ func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 		"test.wasm-app.linux-x86_64":                       {WasmTarget},
 		"wasm.module.NucleusUI":                            {WasmTarget},
 		"wasm.javascriptkit":                               {WasmTarget},
+		"sdk.package.linux":                                {LinuxTarget},
+		"sdk.package.macos":                                {MacOSTarget},
 		"sdk.docs":                                         {LinuxTarget, MacOSTarget},
 		"sdk.release":                                      {LinuxTarget, MacOSTarget},
 		"vulkan.generated-check":                           nil,

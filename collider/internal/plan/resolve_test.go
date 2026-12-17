@@ -635,8 +635,8 @@ func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil || recorded != want {
-			t.Errorf("%s has a reproduction record: %t, want %t (%v)", name, recorded, want, err)
+		if err != nil || (recorded != "") != want {
+			t.Errorf("%s has the reproduction record %q, want one: %t (%v)", name, recorded, want, err)
 		}
 	}
 	if !slices.Equal(witnessed, []string{p.results["consumer"].Key}) {

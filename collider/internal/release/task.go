@@ -58,12 +58,18 @@ type Slice struct {
 
 func (slice Slice) check() string { return "sdk.release-check." + slice.Owner }
 
-// Release joins the platforms' slices into the release tree: one package
+// Release joins the platforms' slices into a release tree: one package
 // whose manifest gives each platform its own section, the union of the
-// slices' sources, each platform's binary as a download, and the site. It
+// slices' sources, each platform's binary as a download, and the site when
+// docs names the task that builds it. A tree of one platform is that
+// platform's complete package: its manifest declares that platform alone,
+// and it carries no site, which documents the SDK of every platform. It
 // reads no tools. Slices that share a path must agree on its bytes.
 func Release(name string, platforms []Slice, docs string) task.Task {
-	needs := []string{docs}
+	var needs []string
+	if docs != "" {
+		needs = append(needs, docs)
+	}
 	for _, slice := range platforms {
 		needs = append(needs, slice.Task, slice.check())
 	}
@@ -85,8 +91,12 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 					}
 				}
 			}
-			consumed["site"], err = env.Digest(docs, "site")
-			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, err
+			if docs != "" {
+				if consumed["site"], err = env.Digest(docs, "site"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			return identity.Inputs{Arguments: []string{sdk.Repository}, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			stage := filepath.Join(directory, "stage")
@@ -94,7 +104,7 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 			if err := os.MkdirAll(pkg, 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository, DocsVersionPlaceholder: docc.VersionPlaceholder}
+			record := Record{Repository: sdk.Repository}
 			var parts []sdk.Part
 			for _, slice := range platforms {
 				platform := slice.Platform
@@ -160,12 +170,15 @@ func Release(name string, platforms []Slice, docs string) task.Task {
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(sdk.Manifest(parts)), 0644); err != nil {
 				return nil, err
 			}
-			site, err := env.Fetch(ctx, docs, "site")
-			if err != nil {
-				return nil, err
-			}
-			if err := compress(site, filepath.Join(stage, DocsAsset)); err != nil {
-				return nil, err
+			if docs != "" {
+				site, err := env.Fetch(ctx, docs, "site")
+				if err != nil {
+					return nil, err
+				}
+				if err := compress(site, filepath.Join(stage, DocsAsset)); err != nil {
+					return nil, err
+				}
+				record.DocsVersionPlaceholder = docc.VersionPlaceholder
 			}
 			entries, err := os.ReadDir(pkg)
 			if err != nil {

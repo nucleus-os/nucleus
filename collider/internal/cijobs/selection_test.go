@@ -1,6 +1,7 @@
 package cijobs
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -499,25 +500,58 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				}
 			}
 		}
-		reproduce, err := selection.Reproduce(catalog.Releases, nil)
-		if err != nil {
-			t.Fatal(err)
+		// A platform's package waits on its own target and on the Linux
+		// role, where the run is planned and its tree checked. The release
+		// for both platforms waits on either. The Mac runs a generator for
+		// every target: while its role is suspended the Linux package also
+		// waits until the store holds that product, as a warm store does.
+		linuxRole, macRole := trial.entry.Role == role.Linux, trial.entry.Role == role.MacOS
+		warm := map[string]bool{
+			"sdk.package.linux": linuxRole || name == catalog.LinuxTarget,
+			"sdk.package.macos": linuxRole || macRole || name == catalog.MacOSTarget,
 		}
-		// Only a release whose every target is verified is reproduced.
-		held := roots["sdk.release"].State != Selected
-		if held != (len(reproduce) == 0) {
-			t.Errorf("suspending %s: the release is %s and reproduction has %d jobs", name, roots["sdk.release"].State, len(reproduce))
-		}
-		if held != (trial.entry.Role != "" || name == catalog.LinuxTarget || name == catalog.MacOSTarget) {
-			t.Errorf("suspending %s: the unified release is %s", name, roots["sdk.release"].State)
-		}
+		warm["sdk.release"] = warm["sdk.package.linux"] || warm["sdk.package.macos"]
+		cold := maps.Clone(warm)
+		cold["sdk.package.linux"] = cold["sdk.package.linux"] || macRole
 		releases, err := selection.Releases(catalog.Releases)
 		if err != nil {
 			t.Fatal(err)
 		}
+		_, stocked := standing(t, tasks, stored(tasks, "*"), suspending(trial.entry))
+		reused, err := stocked.Releases(catalog.Releases)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reproduced := false
+		for index, release := range releases {
+			held, known := cold[release.Name]
+			if !known {
+				t.Fatalf("the catalog releases %s, which this test does not judge", release.Name)
+			}
+			if (release.Held != "") != held {
+				t.Errorf("suspending %s: on a cold store %s is held for %q", name, release.Name, release.Held)
+			}
+			if (reused[index].Held != "") != warm[release.Name] {
+				t.Errorf("suspending %s: on a warm store %s is held for %q", name, release.Name, reused[index].Held)
+			}
+			reproduced = reproduced || roots[release.Name].State == Selected
+		}
+		if len(releases) != len(cold) {
+			t.Errorf("suspending %s: the releases are %+v", name, releases)
+		}
+		// A run repeats what its selected releases read, and nothing of a
+		// release it leaves out.
+		reproduce, err := selection.Reproduce(catalog.Releases, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reproduced != (len(reproduce) > 0) {
+			t.Errorf("suspending %s: reproduction has %d jobs", name, len(reproduce))
+		}
+		repeated := assigned(t, reproduce)
 		for _, release := range releases {
-			if release.Name == "sdk.release" && (release.Held != "") != held {
-				t.Errorf("suspending %s: the unified release is held for %q", name, release.Held)
+			if selected := roots[release.Name].State == Selected; selected != (repeated[release.Name] != "") {
+				t.Errorf("suspending %s: %s is %s and repeats in %q", name, release.Name, roots[release.Name].State, repeated[release.Name])
 			}
 		}
 		// A role's own checks follow the role, never a target it hosts.
@@ -601,43 +635,159 @@ func TestARunRepeatsWhatAReleaseReusesWithoutARecord(t *testing.T) {
 	}
 }
 
-// A run publishes a release only when it verifies every check of every
-// target the release is for. The roles' own checks follow the roles, and a
-// suspended role is only looked at.
-func TestAReleaseIsHeldWhileATargetItIsForLacksAChecks(t *testing.T) {
-	graph := append(platforms(), scoped([]task.Task{{
-		Name: "interchange.linux", Role: role.Linux, Needs: []string{"library.linux"},
-		Scope: task.Scope{Targets: []string{catalog.LinuxTarget, catalog.AndroidTarget}},
-	}})...)
-	held := func(availability Availability) string {
+// A release requires the checks of its own targets, the shared ones and what
+// it reads, and nothing of another target: a platform's package is published
+// while the other platform is suspended, and the release for both waits.
+// The roles' own checks follow the roles, and a suspended role is only
+// looked at.
+func TestAReleaseIsHeldWhileACheckItRequiresIsOutstanding(t *testing.T) {
+	graph := append(platforms(), scoped([]task.Task{
+		{Name: "interchange.linux", Role: role.Linux, Needs: []string{"library.linux"},
+			Scope: task.Scope{Targets: []string{catalog.LinuxTarget, catalog.AndroidTarget}}},
+		{Name: "package.linux", Needs: []string{"slice.linux"}, Scope: task.Scope{Targets: []string{catalog.LinuxTarget}}},
+		{Name: "package.macos", Needs: []string{"slice.macos"}, Scope: task.Scope{Targets: []string{catalog.MacOSTarget}}},
+	})...)
+	names := []string{"package.linux", "package.macos", "release"}
+	decide := func(availability Availability, hits ...string) map[string]Release {
 		t.Helper()
-		_, selection := standing(t, graph, stored(graph, "*"), availability)
-		releases, err := selection.Releases([]string{"release"})
-		if err != nil || len(releases) != 1 || releases[0].Name != "release" {
+		_, selection := standing(t, graph, stored(graph, hits...), availability)
+		releases, err := selection.Releases(names)
+		if err != nil || len(releases) != len(names) {
 			t.Fatalf("the releases are %+v, %v", releases, err)
 		}
-		return releases[0].Held
+		decided := map[string]Release{}
+		for index, release := range releases {
+			if release.Name != names[index] {
+				t.Fatalf("the releases are %+v", releases)
+			}
+			decided[release.Name] = release
+		}
+		return decided
 	}
-	if reason := held(Availability{Hosts: catalog.Hosts}); reason != "" {
-		t.Fatalf("with nothing suspended the release is held: %s", reason)
-	}
-	if reason := held(suspending(Suspension{Target: catalog.WasmTarget})); reason != "" {
-		t.Fatalf("a target the release is not for holds it: %s", reason)
-	}
-	for _, entry := range []Suspension{{Role: role.MacOS}, {Role: role.Linux}, {Target: catalog.LinuxTarget}, {Target: catalog.MacOSTarget}} {
-		if reason := held(suspending(entry)); !strings.Contains(reason, "is suspended: a reason") {
-			t.Errorf("suspending %s%s holds the release for %q", entry.Role, entry.Target, reason)
+	// held checks which releases a run holds, and that each reason names
+	// what it should.
+	held := func(decided map[string]Release, want map[string]string) {
+		t.Helper()
+		for _, name := range names {
+			reason, expected := decided[name].Held, want[name]
+			if (reason == "") != (expected == "") || !strings.Contains(reason, expected) {
+				t.Errorf("%s is held for %q, want %q", name, reason, expected)
+			}
 		}
 	}
-	// Android is none of the release's targets, and one Linux check needs
-	// it: the release itself is selected and still waits for that check.
-	reason := held(suspending(Suspension{Target: catalog.AndroidTarget}))
-	if !strings.Contains(reason, "1 of its targets' checks are outstanding") || !strings.Contains(reason, "interchange.linux") ||
-		!strings.Contains(reason, "android-arm64 is suspended") {
-		t.Fatalf("a Linux check that needs Android holds the release for %q", reason)
+
+	// The lists are closed by the targets: the Linux package requires the
+	// shared generator and the Android tool its library reads, and nothing
+	// that is only the Mac's or only Android's.
+	decided := decide(Availability{Hosts: catalog.Hosts}, "*")
+	held(decided, nil)
+	for name, want := range map[string]Release{
+		"package.linux": {
+			Targets: []string{catalog.LinuxTarget},
+			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)"},
+			Checks:  []string{"generate", "generated-check", "tool", "library.linux", "tests.linux", "slice.linux", "package.linux"},
+			Inputs:  []string{"generate", "tool", "library.linux", "slice.linux", "package.linux"},
+		},
+		"package.macos": {
+			Targets: []string{catalog.MacOSTarget},
+			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"},
+			Checks:  []string{"generate", "generated-check", "library.macos", "tests.macos", "slice.macos", "package.macos"},
+			Inputs:  []string{"generate", "library.macos", "slice.macos", "package.macos"},
+		},
+		"release": {
+			Targets: []string{catalog.LinuxTarget, catalog.MacOSTarget},
+			Gates:   []string{"plan", "hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"},
+			Checks: []string{"generate", "generated-check", "tool", "library.linux", "tests.linux", "slice.linux", "library.macos", "tests.macos", "slice.macos",
+				"release", "package.linux", "package.macos"},
+			Inputs: []string{"generate", "tool", "library.linux", "slice.linux", "library.macos", "slice.macos", "release"},
+		},
+	} {
+		got := decided[name]
+		if !slices.Equal(got.Targets, want.Targets) || !slices.Equal(got.Gates, want.Gates) || !slices.Equal(got.Checks, want.Checks) || !slices.Equal(got.Inputs, want.Inputs) {
+			t.Errorf("%s requires %+v, want %+v", name, got, want)
+		}
+	}
+	held(decide(suspending(Suspension{Target: catalog.WasmTarget}), "*"), nil)
+
+	// A suspended platform holds its own package and the release for both.
+	// The other platform's package is published: the generator a Mac runs is
+	// stored under the key this revision derives.
+	held(decide(suspending(Suspension{Role: role.MacOS}), "*"), map[string]string{
+		"package.macos": "the macos-arm64 role is suspended: a reason",
+		"release":       "the macos-arm64 role is suspended: a reason",
+	})
+	held(decide(suspending(Suspension{Target: catalog.MacOSTarget}), "*"), map[string]string{
+		"package.macos": "macos-arm64 is suspended: a reason", "release": "macos-arm64 is suspended: a reason",
+	})
+	held(decide(suspending(Suspension{Target: catalog.LinuxTarget}), "*"), map[string]string{
+		"package.linux": "linux-x86_64 is suspended: a reason", "release": "linux-x86_64 is suspended: a reason",
+	})
+	// Hygiene and the plan's own Collider check run on the Linux role, so
+	// its suspension holds every release.
+	held(decide(suspending(Suspension{Role: role.Linux}), "*"), map[string]string{
+		"package.linux": "the linux-x86_64 role is suspended: a reason",
+		"package.macos": "its gates need the role linux-x86_64: the linux-x86_64 role is suspended: a reason",
+		"release":       "the linux-x86_64 role is suspended: a reason",
+	})
+
+	// A shared product the store lacks, on a suspended role, is outstanding
+	// for every release. The products above it are stored and stand.
+	var withoutGenerator []string
+	for _, declared := range graph {
+		if declared.Name != "generate" && declared.Name != "generated-check" {
+			withoutGenerator = append(withoutGenerator, declared.Name)
+		}
+	}
+	paused := suspending(Suspension{Role: role.MacOS})
+	held(decide(paused, withoutGenerator...), map[string]string{
+		"package.linux": "2 of its checks are outstanding, such as generate: the macos-arm64 role is suspended: a reason",
+		"package.macos": "the macos-arm64 role is suspended: a reason",
+		"release":       "the macos-arm64 role is suspended: a reason",
+	})
+	_, selection := standing(t, graph, stored(graph, withoutGenerator...), paused)
+	if jobs, err := selection.Divide(); err != nil || len(jobs) != 0 {
+		t.Fatalf("stored products above a missing input schedule %+v, %v", jobs, err)
 	}
 
-	_, selection := standing(t, graph, stored(graph, "*"), suspending(Suspension{Role: role.MacOS}))
+	// Android is none of these releases' targets. A check for Linux and
+	// Android together needs both, so it is a check of a release for both,
+	// and there is none. The Android tool the Linux library reads holds
+	// nothing either, stored or produced as the library's input.
+	android := suspending(Suspension{Target: catalog.AndroidTarget})
+	for _, hits := range [][]string{{"*"}, nil} {
+		held(decide(android, hits...), nil)
+	}
+
+	// A sweep fetches each release it may on the roles that host its
+	// targets: a platform's package on its own role, the release for both on
+	// each. A held release is no candidate, and a role left with none
+	// fetches nothing.
+	fetched := func(availability Availability) []Fetch {
+		t.Helper()
+		_, selection := standing(t, graph, stored(graph, "*"), availability)
+		releases, err := selection.Releases(names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return selection.Fetches(releases)
+	}
+	linux, mac := Host{Role: role.Linux, Runner: "ubuntu-26.04"}, Host{Role: role.MacOS, Runner: "xcode-27"}
+	for _, row := range []struct {
+		availability Availability
+		want         []Fetch
+	}{
+		{Availability{Hosts: catalog.Hosts}, []Fetch{{linux, "package.linux release"}, {mac, "package.macos release"}}},
+		{suspending(Suspension{Role: role.MacOS}), []Fetch{{linux, "package.linux"}}},
+		{suspending(Suspension{Target: catalog.MacOSTarget}), []Fetch{{linux, "package.linux"}}},
+		{suspending(Suspension{Target: catalog.LinuxTarget}), []Fetch{{mac, "package.macos"}}},
+		{suspending(Suspension{Role: role.Linux}), []Fetch{}},
+	} {
+		if got := fetched(row.availability); !slices.Equal(got, row.want) {
+			t.Errorf("under %+v a sweep fetches %+v, want %+v", row.availability.Policy.Suspensions, got, row.want)
+		}
+	}
+
+	_, selection = standing(t, graph, stored(graph, "*"), suspending(Suspension{Role: role.MacOS}))
 	if hosts := selection.Available(); len(hosts) != 1 || hosts[0] != (Host{Role: role.Linux, Runner: "ubuntu-26.04"}) {
 		t.Fatalf("with the Mac suspended checks run on %+v", hosts)
 	}

@@ -90,7 +90,11 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 
 ## Publication contract
 
-The [platform availability and SDK publication plan](../collider/platform-availability-and-sdk-publication-plan.md)
+Collider builds a complete package for each platform beside the release for
+both, `sdk.package.linux` and `sdk.package.macos`, and protected main
+[qualifies each alone](../collider/ci-architecture.md#release-qualification).
+Nothing publishes a platform package yet: the rules below stand. The
+[platform availability and SDK publication plan](../collider/platform-availability-and-sdk-publication-plan.md)
 describes the proposed single-platform package pins and the checks for
 promoting them into one cross-platform version.
 

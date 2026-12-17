@@ -36,7 +36,9 @@ type Signer struct {
 	timestamps []root.Service
 	trusted    root.TrustedMaterial
 	job        job
-	verify     *Verifier
+	// accepts checks a proof the signer made as its reader will: a proof the
+	// store would reject is never written.
+	accepts func(proof []byte, subject digest.Digest) error
 }
 
 // job is the hosted run the provenance describes, from its environment.
@@ -46,8 +48,20 @@ type job struct {
 }
 
 // NewSigner prepares signing in a GitHub Actions job that may request an
-// OIDC token, whose proofs verifier must accept.
+// OIDC token, whose proofs verifier must accept as the verification
+// workflow's on protected main.
 func NewSigner(verifier *Verifier) (*Signer, error) {
+	return newSigner(verifier.checkBundle)
+}
+
+// NewSweepSigner prepares signing in a job of the sweep workflow, whose
+// proofs verifier must accept as the sweep's on protected main. The sweep
+// signs the inventory of what it rebuilt and nothing a build reuses.
+func NewSweepSigner(verifier *Verifier) (*Signer, error) {
+	return newSigner(verifier.checkSweepBundle)
+}
+
+func newSigner(accepts func(proof []byte, subject digest.Digest) error) (*Signer, error) {
 	environment := func(name string) string { return os.Getenv(name) }
 	current := job{
 		server: environment("GITHUB_SERVER_URL"), repository: environment("GITHUB_REPOSITORY"),
@@ -82,7 +96,7 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 		return nil, err
 	}
 	return &Signer{
-		fulcio: fulcio, rekor: rekor, timestamps: timestamps, trusted: trusted, job: current, verify: verifier,
+		fulcio: fulcio, rekor: rekor, timestamps: timestamps, trusted: trusted, job: current, accepts: accepts,
 	}, nil
 }
 
@@ -170,7 +184,7 @@ func (signer *Signer) sign(ctx context.Context, _ *remote.Repository, subjects [
 		return nil, err
 	}
 	for _, subject := range subjects {
-		if err := signer.verify.checkBundle(data, subject.digest); err != nil {
+		if err := signer.accepts(data, subject.digest); err != nil {
 			return nil, fmt.Errorf("verify the proof of %s: %w", subject.name, err)
 		}
 	}

@@ -226,6 +226,52 @@ follow the Pages root to the newest site. Check the declaration tokens
 in `data/documentation/nucleusui/rect.json`, resolve the referenced
 geometry type and load the preceding version's landing page and module data.
 
+#### Platform packages
+
+`sdk.package.linux` and `sdk.package.macos` are each one target's complete
+package, [qualified alone](ci-architecture.md#release-qualification). Export
+one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
+Its manifest names one platform and fails on any other with the platform it
+supports. It carries the products, usage instructions, SDK skill, notices
+and that target's ABI baselines and assets, and no documentation site.
+
+Read `releases` in `collider ci jobs` for each release's gates, checks and
+inputs. A package's checks hold every task of its own target with the
+shared ones and none of the other target's. Compare the keys of three edits
+with the unedited tree. A task below a changed one has no key until that
+task is built, so build the Linux package to see what the edit reaches.
+
+| Edit | Changes | Must keep its key |
+| --- | --- | --- |
+| A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | The prebuilt Skia bundles |
+| A Linux implementation that ships as source | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
+| The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
+
+Suspend a role and require the other target's package to qualify with its
+own consumer check: `collider ci qualify` names it qualified and records
+the evidence, and the suspended target's package is held. A changed digest,
+a missing proof, a failed required check and a pull request each leave a
+release unqualified. The tests in `collider/internal/product` and
+`collider/internal/cijobs` hold those rejections. Read the hosted verdicts
+from the `hosted-qualification` artifact.
+
+With the packages declared on the tree after `31e194d2`, the plan derived
+1,649 keys. The README edit changed `sdk.slice.linux`, `sdk.slice.macos`
+and `sdk.documentation-sources`, left the two release checks, the two
+consumers and `sdk.docs` below them without a key and kept the other 1,641,
+both surfaces among them. Editing
+`platforms/linux/window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift`
+changed the window client in its four configurations and `sdk.slice.linux`,
+left 93 Linux keys below them underived and kept every macOS, Android, Wasm
+and documentation key. Linux run `20261217T083759.362Z-2436369634` then
+built `sdk.package.linux` over that edit: 4 of its 88 tasks executed, the
+window client's release framework, the slice, the release check and the
+package, and `sdk.surface.linux-x86_64` kept its key. A new public member of
+`NucleusGeometry.Point` changed ten keys, left 633 underived across all four
+targets and kept 1,006, the Skia bundles among them. The exported Linux
+package's manifest compiled only under `os(Linux)` and failed elsewhere
+with "This Nucleus SDK supports Linux".
+
 #### First binary release
 
 [SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) came
@@ -1956,6 +2002,31 @@ reproduce. Changing an input of a released task names that task and its
 consumers again, and a product published by a run that stopped before
 `reproduce` is named by the next plan.
 
+The matrix ran on protected main after `5a112801`, one entry at a time,
+with a pull request for the failing check:
+
+| Policy or event | Run | Read |
+| --- | --- | --- |
+| None, the landing | [50000586812](https://github.com/nucleus-os/nucleus/actions/runs/50000586812) | 1,650 selected. The hosted Mac drew an image without the declared Xcode and `macos-arm64` failed, with nothing suspended: a failure. |
+| macOS role | [50001927629](https://github.com/nucleus-os/nucleus/actions/runs/50001927629) | 1,348 selected, 302 suspended, none blocked, `sdk.release` held. No macOS job started, the Linux role's checks ran and the run succeeded with the warning. |
+| A seeded Collider test failure under that suspension | [50002009558](https://github.com/nucleus-os/nucleus/actions/runs/50002009558), pull request 3 | `collider (ubuntu-26.04)` and the run failed. The outcome names the job beside the suspension. |
+| `android-arm64` | [50004509852](https://github.com/nucleus-os/nucleus/actions/runs/50004509852) | 1,645 selected, 5 suspended, nothing held. Both roles ran their checks and no job named an Android task. Two Linux tests and the Mac image failed the run on their own. |
+| `linux-x86_64` | [50005936927](https://github.com/nucleus-os/nucleus/actions/runs/50005936927) | 356 selected, 1,294 suspended, `sdk.release` held. Ubuntu prepared the role and ran `hygiene`, the Collider check and Android, the Mac built its misses, and the run succeeded. |
+| Entry removed | [50008747157](https://github.com/nucleus-os/nucleus/actions/runs/50008747157) | 1,650 selected, nothing held. The plan scheduled exactly the five outstanding misses and named 87 Linux and 88 macOS release products without a reproduction record. |
+
+No single suspension of the catalog blocks a task, so the tests in
+`collider/internal/cijobs` hold the blocked row. Two
+[probe](https://github.com/nucleus-os/nucleus/actions/runs/50003079466)
+dispatches under the macOS suspension drew the image without the declared
+Xcode and reported the role unprepared from a passing job. The
+[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50003075046)
+dispatched under it planned eight Linux jobs, no macOS job and no fetch job.
+
+Every protected run since has had a failed product job, so no protected
+`reproduce` job has yet signed a record. Read the first one that does:
+its records, the next plan naming nothing to reproduce, and the unsuspended
+sweep's paired fetch.
+
 ## Revision isolation
 
 Five cancelled jobs began Android host key `8fd6c07f35e4` without
@@ -2154,21 +2225,39 @@ SHA-256 with the verified release output and across roles. Resolving
 metadata alone leaves the payload untested.
 
 Require zero executed tasks and record the role, planned and resolved
-keys, verified manifest digest, transfer and output digest. Repeat for
-each platform's package on its own role as it becomes available. Exercise
-a missing expected product, mismatched key, invalid proof and damaged
-download in fixtures. Each must fail without a local rebuild. Keep these
-checks distinct from fresh compilation and published consumer tests.
+keys, verified manifest digest, transfer and output digest. The sweep's
+`fetch` job does this for every release the plan does not hold, on each
+role that hosts one of its targets: `fetches` in `collider ci jobs` names
+them, so a platform's package is fetched on its own role while `sdk.release`
+is held. Exercise a missing expected product, mismatched key, invalid proof
+and damaged download in fixtures. Each must fail without a local rebuild.
+Keep these checks distinct from fresh compilation and published consumer
+tests.
 
 ### Product store inventory
 
 Use the [product store retention rules](collider-architecture.md#product-store).
-For each protected run and attempt record the revision, planned coverage
-and an immutable list of resolved keys and verified manifest digests,
-including hits. Preserve dependency edges and references to layers,
-qualifications, reproduction evidence and proofs. Mark gaps explicitly
-and protect work in flight. Reconcile incomplete attempts against
-publications. Keep durable records beyond the lifetime of Actions logs.
+Each protected attempt records its [inventories](ci-architecture.md#release-qualification)
+in the store: the revision, the planned coverage and every hosted task with
+its key, verified manifest digest, layers and what it reads, hits included,
+with each gap named. The opened inventory protects work in flight, the
+closed one adds the attempt's qualifications and unsuccessful jobs, and a
+successful sweep adds the swept one. The records outlive Actions logs.
+
+Read one attempt with `collider ci inventory RUN ATTEMPT`. It prints each
+stage and how the attempt stands:
+
+| State | Recorded | Meaning |
+| --- | --- | --- |
+| complete | closed, no gap | Every hosted task had a product, nothing was suspended and no job was unsuccessful. |
+| partial | closed, with gaps | A task had no product, the policy left work out, or a job was unsuccessful. The inventory names each. |
+| interrupted | opened only | The attempt was cancelled or lost before it closed. Its plan lists the keys it may have published under. |
+| unrecorded | nothing | The store has no inventory of the attempt, which is never the same as an empty one. |
+
+`added` is what the closed inventory names that the opened one did not, so
+an attempt that reused everything adds nothing. `--since RUN/ATTEMPT`
+measures what the newest stage names that another attempt's did not. Each
+manifest and layer counts once by digest.
 
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
@@ -2201,11 +2290,14 @@ space justifies [collection](product-store-collection-plan.md).
   before the migration. Repeat on the pinned environment in Phase 5 of
   [hermetic Linux builds](hermetic-linux-builds-plan.md).
 - **[Fresh release fetch](#fresh-release-fetch).** The protected Linux
-  bundle job already downloads `sdk.release`. Record the paired sweep
-  and the independent packages under the [SDK plan](platform-availability-and-sdk-publication-plan.md).
-- **[Product store inventory](#product-store-inventory).** Capture the
-  retention roots and both storage measurements. Keep
-  [collection](product-store-collection-plan.md) deferred pending evidence.
+  bundle job already downloads `sdk.release`. Record the paired sweep and
+  each platform package's fetch on its own role under the
+  [SDK plan](platform-availability-and-sdk-publication-plan.md).
+- **[Product store inventory](#product-store-inventory).** Every protected
+  attempt and successful sweep now records its inventory. Read a complete,
+  a partial and an interrupted attempt, then take both storage
+  measurements. Keep [collection](product-store-collection-plan.md)
+  deferred pending evidence.
 - **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
   execution comparisons in both reports and sweep summaries.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`

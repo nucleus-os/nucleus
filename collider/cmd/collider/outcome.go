@@ -3,9 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
-	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -36,30 +34,19 @@ func outcomeCommand() *cobra.Command {
 			if err := json.Unmarshal(data, &decided); err != nil {
 				return fmt.Errorf("read %s: %w", planPath, err)
 			}
-			run, err := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)
-			if err != nil || run <= 0 {
-				return fmt.Errorf("an outcome belongs to a hosted run: GITHUB_RUN_ID is %q", os.Getenv("GITHUB_RUN_ID"))
+			attempt, err := attemptOfJob("an outcome")
+			if err != nil {
+				return err
 			}
-			attempt, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
-			if err != nil || attempt <= 0 {
-				return fmt.Errorf("an outcome belongs to a run attempt: GITHUB_RUN_ATTEMPT is %q", os.Getenv("GITHUB_RUN_ATTEMPT"))
-			}
-			jobs, err := cirun.Conclusions(cmd.Context(), cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), run, attempt)
+			jobs, err := cirun.Conclusions(cmd.Context(), cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), attempt.run, attempt.attempt)
 			if err != nil {
 				return err
 			}
 			outcome := cijobs.Conclude(decided.Coverage, decided.Releases, jobs, os.Getenv("GITHUB_JOB"))
-			outcome.Revision, outcome.Run, outcome.Attempt = os.Getenv("GITHUB_SHA"), run, attempt
-			report := cmd.ErrOrStderr()
-			if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
-				file, err := os.OpenFile(summary, os.O_APPEND|os.O_WRONLY, 0)
-				if err != nil {
-					return fmt.Errorf("open GITHUB_STEP_SUMMARY: %w", err)
-				}
-				defer file.Close()
-				report = io.MultiWriter(file, report)
+			outcome.Revision, outcome.Run, outcome.Attempt = attempt.revision, attempt.run, attempt.attempt
+			if err := summarize(cmd.ErrOrStderr(), outcome.Report); err != nil {
+				return err
 			}
-			outcome.Report(report)
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetIndent("", "  ")
 			return encoder.Encode(outcome)

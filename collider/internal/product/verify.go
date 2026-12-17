@@ -33,6 +33,17 @@ var (
 type Verifier struct {
 	sigstore *verify.Verifier
 	identity verify.CertificateIdentity
+	// sweeper is the sweep workflow on protected main. It signs only the
+	// inventory of what it rebuilt, and nothing a build reuses.
+	sweeper verify.CertificateIdentity
+}
+
+// workflowIdentity is a workflow of this repository running on protected main.
+func workflowIdentity(file string) (verify.CertificateIdentity, error) {
+	return verify.NewShortCertificateIdentity(
+		"https://token.actions.githubusercontent.com", "",
+		"https://github.com/nucleus-os/nucleus/.github/workflows/"+file+"@refs/heads/main", "",
+	)
 }
 
 func NewVerifier(trustedRootPath string) (*Verifier, error) {
@@ -50,14 +61,15 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	identity, err := verify.NewShortCertificateIdentity(
-		"https://token.actions.githubusercontent.com", "",
-		"https://github.com/nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main", "",
-	)
+	identity, err := workflowIdentity("ci.yml")
 	if err != nil {
 		return nil, err
 	}
-	return &Verifier{sigstore: verifier, identity: identity}, nil
+	sweeper, err := workflowIdentity("reproduce.yml")
+	if err != nil {
+		return nil, err
+	}
+	return &Verifier{sigstore: verifier, identity: identity, sweeper: sweeper}, nil
 }
 
 // Resolve authenticates a product by its registry reference.
@@ -83,6 +95,15 @@ func (v *Verifier) Resolve(ctx context.Context, repo *remote.Repository, referen
 }
 
 func (v *Verifier) checkBundle(data []byte, subject digest.Digest) error {
+	return v.checkBundleOf(v.identity, data, subject)
+}
+
+// checkSweepBundle accepts the sweep workflow's proof of subject.
+func (v *Verifier) checkSweepBundle(data []byte, subject digest.Digest) error {
+	return v.checkBundleOf(v.sweeper, data, subject)
+}
+
+func (v *Verifier) checkBundleOf(identity verify.CertificateIdentity, data []byte, subject digest.Digest) error {
 	var proof bundle.Bundle
 	if err := json.Unmarshal(data, &proof); err != nil {
 		return err
@@ -91,7 +112,7 @@ func (v *Verifier) checkBundle(data []byte, subject digest.Digest) error {
 	if err != nil {
 		return err
 	}
-	return v.accepts(&proof, sum)
+	return v.acceptsFrom(identity, &proof, sum)
 }
 
 // The descriptor remains untrusted until its provenance verifies.
@@ -158,9 +179,15 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 // accepts verifies that proof is protected main's SLSA build provenance of
 // the manifest whose SHA-256 is digest.
 func (verifier *Verifier) accepts(proof verify.SignedEntity, digest []byte) error {
+	return verifier.acceptsFrom(verifier.identity, proof, digest)
+}
+
+// acceptsFrom verifies that proof is identity's SLSA build provenance of the
+// manifest whose SHA-256 is digest.
+func (verifier *Verifier) acceptsFrom(identity verify.CertificateIdentity, proof verify.SignedEntity, digest []byte) error {
 	result, err := verifier.sigstore.Verify(proof, verify.NewPolicy(
 		verify.WithArtifactDigest("sha256", digest),
-		verify.WithCertificateIdentity(verifier.identity),
+		verify.WithCertificateIdentity(identity),
 	))
 	if err != nil {
 		return err

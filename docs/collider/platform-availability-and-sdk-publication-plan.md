@@ -1,7 +1,8 @@
 # Hosted platform availability and independent SDK publication
 
-Status: active. Phase 1 is complete. Phase 2 has landed its scheduling and
-is exercising its gate, in the
+Status: active. Phase 1 is complete. Phase 2 has passed its hosted matrix
+and keeps two records open. Phase 3 has landed its qualification and
+inventory records and is exercising its gate, in the
 [developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
@@ -42,12 +43,22 @@ cycle behind a suspension. The race suite passed on both roles.
 
 ## Phase 2 — Schedule the available checks and recover coverage
 
-In progress. The scheduling below has landed and
-[hosted availability](ci-architecture.md#hosted-availability) owns its
-rules: every job follows the plan's selection, the plan holds the combined
-SDK, the protected store records each reproduction, the sweep fetches the
-release on each available role, the probe looks at a suspended role, and
-each attempt records its outcome. The gate's hosted matrix remains.
+Landed, with two records open. [Hosted availability](ci-architecture.md#hosted-availability)
+owns the rules: every job follows the plan's selection, the plan holds the
+combined SDK, the protected store records each reproduction, the sweep
+fetches the release on each available role, the probe looks at a suspended
+role, and each attempt records its outcome.
+
+**Gate evidence.** The [availability scheduling](collider-build-qualification.md#availability-scheduling)
+record holds the matrix: protected runs under a macOS role, an
+`android-arm64` and a `linux-x86_64` suspension, a failing check under a
+suspension on a pull request, and the run after the last entry was removed,
+which selected all 1,650 tasks and scheduled exactly the outstanding
+misses. The probe and the sweep ran under a suspension. No suspension of
+the catalog blocks a task, so the `collider/internal/cijobs` tests hold
+that row. Two records stay open until a protected run's product jobs all
+pass: the first signed reproduction, and the paired fetch of `sdk.release`
+on both roles.
 
 Use the same plan for protected pushes, pull requests and scheduled sweeps.
 Drive the Collider race and setup checks, product jobs, sanitizers, reproduction
@@ -98,6 +109,16 @@ Removing the one declaration restores normal scheduling. Verify recovery
 after both shared and Linux-only edits during the pause.
 
 ## Phase 3 — Qualify each SDK independently
+
+In progress. [Release qualification](ci-architecture.md#release-qualification)
+owns what has landed: `sdk.package.linux` and `sdk.package.macos` beside
+`sdk.release`, each with a closed list of gates, checks and inputs, the
+`qualify` job and its signed qualification by release and revision, the
+opened, closed and swept inventories, and the sweep's fetch of each
+candidate on its own role. The [platform package](collider-build-qualification.md#platform-packages)
+record holds the three edit comparisons and the exported Linux package. The
+gate's hosted rows remain: a package qualifying with the other role absent,
+a complete and an interrupted inventory, and each package's fetch.
 
 Declare Linux and macOS deliverables alongside the unified release in
 `catalog.Releases`. Give each a closed list of shared gates, target checks

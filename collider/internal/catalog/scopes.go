@@ -61,10 +61,13 @@ var scopes = map[string]task.Scope{
 	"package.swift-binary-parsing":  everyTarget,
 	"package.swift-collections":     everyTarget,
 	"package.swift-system":          everyTarget,
-	// Each slice is one target's, wherever its portable assembly runs.
+	// Each slice and package is one target's, wherever its portable
+	// assembly runs.
 	"slang.linux-x86_64": forLinux,
 	"sdk.slice.linux":    forLinux,
 	"sdk.slice.macos":    forMacOS,
+	linuxPackage:         forLinux,
+	macOSPackage:         forMacOS,
 	// The documentation is the unified release's, though a Mac builds it.
 	"sdk.documentation-sources": forRelease,
 	"sdk.docs":                  forRelease,

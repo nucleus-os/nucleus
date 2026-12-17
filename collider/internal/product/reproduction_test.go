@@ -35,14 +35,23 @@ func TestAReproductionRecordCoversExactlyTheProductItNames(t *testing.T) {
 	key, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	product := built(key, "the tree")
 
-	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found {
-		t.Fatalf("an empty store holds a record: %t, %v", found, err)
+	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found != "" {
+		t.Fatalf("an empty store holds a record: %q, %v", found, err)
 	}
 	if err := MarkReproduced(ctx, store, product, n.sign); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || !found {
-		t.Fatalf("the recorded reproduction is not found: %t, %v", found, err)
+	tag, err := reproductionTag(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged, err := store.Resolve(ctx, tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record is named by the digest of the manifest that holds it.
+	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found != tagged.Digest {
+		t.Fatalf("the recorded reproduction is %q, want %s: %v", found, tagged.Digest, err)
 	}
 	// Recording it again is no conflict.
 	if err := MarkReproduced(ctx, store, product, n.sign); err != nil {
@@ -53,14 +62,14 @@ func TestAReproductionRecordCoversExactlyTheProductItNames(t *testing.T) {
 		"another key":                 built(other, "the tree"),
 		"another slot":                {TaskKey: key, Outputs: map[string]oci.Descriptor{"binary": product.Outputs["tree"]}},
 	} {
-		if found, err := Reproduced(ctx, store, another, n.accepts); err != nil || found {
-			t.Errorf("the record covers %s: %t, %v", name, found, err)
+		if found, err := Reproduced(ctx, store, another, n.accepts); err != nil || found != "" {
+			t.Errorf("the record covers %s: %q, %v", name, found, err)
 		}
 	}
 	// A reader that does not trust the signer has no record.
 	stranger := &notary{proven: map[string]bool{}}
-	if found, err := Reproduced(ctx, store, product, stranger.accepts); err != nil || found {
-		t.Fatalf("an unaccepted proof counts: %t, %v", found, err)
+	if found, err := Reproduced(ctx, store, product, stranger.accepts); err != nil || found != "" {
+		t.Fatalf("an unaccepted proof counts: %q, %v", found, err)
 	}
 }
 
@@ -81,7 +90,11 @@ func TestAProductProofIsNoReproductionRecord(t *testing.T) {
 	}
 	// A record carrying the product's proof, as someone without the signing
 	// identity could assemble from the published product.
-	forged, err := product.reproduction(proof)
+	stated, err := product.reproduction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := stated.encode(proof)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,17 +108,17 @@ func TestAProductProofIsNoReproductionRecord(t *testing.T) {
 	if _, err := oras.TagBytes(ctx, store, oci.MediaTypeImageManifest, forged, tag); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found {
-		t.Fatalf("the product's proof serves as its reproduction: %t, %v", found, err)
+	if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found != "" {
+		t.Fatalf("the product's proof serves as its reproduction: %q, %v", found, err)
 	}
 	if err := MarkReproduced(ctx, store, product, n.sign); err != nil {
 		t.Fatal(err)
 	}
-	record, err := product.reproduction(nil)
+	unsigned, err := stated.encode(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest.FromBytes(record) == subject {
+	if digest.FromBytes(unsigned) == subject {
 		t.Fatal("the record and the product sign one subject")
 	}
 }
@@ -132,7 +145,11 @@ func TestAChangedOrUnsignedRecordLeavesTheReproductionOwed(t *testing.T) {
 		t.Fatal("an empty proof was recorded")
 	}
 
-	unsigned, err := product.reproduction(nil)
+	stated, err := product.reproduction()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsigned, err := stated.encode(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +157,7 @@ func TestAChangedOrUnsignedRecordLeavesTheReproductionOwed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := product.reproduction(proof)
+	signed, err := stated.encode(proof)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +188,8 @@ func TestAChangedOrUnsignedRecordLeavesTheReproductionOwed(t *testing.T) {
 		if _, err := oras.TagBytes(ctx, store, oci.MediaTypeImageManifest, data, tag); err != nil {
 			t.Fatal(err)
 		}
-		if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found {
-			t.Errorf("a record with %s counts: %t, %v", name, found, err)
+		if found, err := Reproduced(ctx, store, product, n.accepts); err != nil || found != "" {
+			t.Errorf("a record with %s counts: %q, %v", name, found, err)
 		}
 	}
 	if _, err := Reproduced(ctx, memory.New(), Metadata{TaskKey: "not a key"}, n.accepts); err == nil {

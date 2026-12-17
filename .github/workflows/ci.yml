@@ -111,13 +111,21 @@ jobs:
   # by role and build group, and only the jobs with work run.
   # It also derives every key, which each job must derive alike, and applies
   # the hosted availability policy: the roles whose own checks run, and the
-  # releases the run may publish.
+  # releases the run may publish. Protected main records the plan in the
+  # product store as the attempt's opened inventory before any job starts,
+  # so what an interrupted attempt published is found by the keys it planned.
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    # A pull request from a fork receives a read-only token whatever this
+    # requests; only protected main records.
     permissions:
       actions: read
       contents: read
+      packages: write
+      id-token: write
+    env:
+      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       keys: ${{ steps.plan.outputs.keys }}
@@ -154,7 +162,14 @@ jobs:
         id: plan
         env:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
-        run: tools/collider ci jobs --github-output > "$RUNNER_TEMP/plan.json"
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+        run: |
+          record=()
+          if [[ "$PROTECTED" == true ]]; then
+            record=(--inventory opened)
+          fi
+          tools/collider ci jobs --github-output "${record[@]}" > "$RUNNER_TEMP/plan.json"
       # The planned scope of the attempt: every hosted task the plan selected,
       # suspended or blocked, with its reason.
       - name: Keep the planned scope
@@ -280,6 +295,68 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Once the attempt's checks have ended, protected main judges each release
+  # alone against the closed list of what it requires: its gates in this
+  # attempt, a product under this revision's key for every required task, and
+  # a reproduction record for every input. A release that meets them all is
+  # recorded in the product store as qualified at this revision, whatever
+  # became of another platform's checks, and the attempt's closed inventory
+  # is recorded beside it. The job records and does not judge the run.
+  qualify:
+    needs: [plan, linux-role, collider, hygiene, build, reproduce]
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' &&
+      needs.plan.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # The records are written to the product store and signed.
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check out planning inputs
+        run: |
+          # Keys read Tracy's public headers and the Android host's local
+          # swift-java packages.
+          git submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+      - name: Qualify each release and record the attempt's inventory
+        env:
+          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/collider ci qualify --record > "$RUNNER_TEMP/qualification.json"
+      - name: Keep the attempt's verdicts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: hosted-qualification-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification.json
+          if-no-files-found: error
+          retention-days: 90
+
   # The combined SDK needs every check of both native targets. The plan
   # holds it while the availability policy leaves any of them out, and a
   # skipped check or reproduction is accepted only when the plan gave it
@@ -386,7 +463,7 @@ jobs:
   # keeps both, and says whether the attempt verified everything hosted CI
   # runs. It records and does not judge: a failed job fails the run itself.
   outcome:
-    needs: [plan, linux-role, collider, hygiene, build, reproduce, sdk-bundle, publish-sdk, sdk-consumer]
+    needs: [plan, linux-role, collider, hygiene, build, reproduce, qualify, sdk-bundle, publish-sdk, sdk-consumer]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

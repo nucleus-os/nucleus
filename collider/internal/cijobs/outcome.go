@@ -44,7 +44,7 @@ func Conclude(coverage Coverage, releases []Release, jobs []cirun.Conclusion, se
 	}
 	for _, release := range releases {
 		if release.Held != "" {
-			outcome.Held = append(outcome.Held, release)
+			outcome.Held = append(outcome.Held, Release{Name: release.Name, Targets: release.Targets, Held: release.Held})
 		}
 	}
 	for _, job := range jobs {

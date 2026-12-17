@@ -85,10 +85,13 @@ concurrency group, and a new push cancels the run in flight.
 
 A run is protected when it is a push to `refs/heads/main` of
 `nucleus-os/nucleus` running `ci.yml` from that ref. Only a protected run's
-build jobs get a token that writes the product store and an OIDC token that
-signs proofs; the proof binds each product to that workflow and ref, and
-every reader verifies it. Jobs persist no checkout credentials and receive no
-other secret. A pull request reads the product store anonymously. Its
+`plan`, `build`, `reproduce` and `qualify` jobs get a token that writes the
+product store and an OIDC token that signs proofs; the proof binds each
+product and record to that workflow and ref, and every reader verifies it.
+The sweep signs only its [swept inventory](#release-qualification), under
+its own workflow's identity on the same ref, which no product, reproduction
+or qualification accepts. Jobs persist no checkout credentials and receive
+no other secret. A pull request reads the product store anonymously. Its
 jobs exchange the products it changes, and its failures,
 through the run's artifacts, which never reach the store.
 
@@ -146,14 +149,17 @@ with its reason. A retried attempt waits afresh.
   on a runner missing those tools. Pass the key map as gzip JSON encoded in
   base64 to fit the role job's environment. Each job decodes it before
   checking its own keys. The job keeps the whole plan as the run's
-  `hosted-plan` artifact.
+  `hosted-plan` artifact. A protected plan records itself in the store as
+  the attempt's opened [inventory](#release-qualification) before any other
+  job starts, and fails when it cannot.
 - `build` is the matrix of those jobs. Each starts at once, executes its own
   tasks, and awaits every other job's products: on the store in a protected
   run, through the run's artifacts in a pull request. Each must derive the
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
 - `reproduce` gates what protected main releases. The catalog declares
-  the tasks whose outputs leave the product store, today `sdk.release`.
+  the tasks whose outputs leave the product store: the platform packages
+  `sdk.package.linux` and `sdk.package.macos`, and `sdk.release` for both.
   `plan` names, for each role, the tasks they read that owe a
   reproduction: what the run builds, and what it reuses while the store
   holds no [reproduction record](collider-architecture.md#product-store)
@@ -170,6 +176,13 @@ with its reason. A retried attempt waits afresh.
   has no reproduction job. A release that reads a measurement or a
   task needing hardware fails the plan: what ships follows its key all
   the way down.
+- `qualify` runs `collider ci qualify` on protected main once the checks,
+  the build and the reproduction have ended, however they ended. It judges
+  each release alone against its [closed requirements](#release-qualification),
+  records each release that meets them in the store as qualified at this
+  revision, and records the attempt's closed inventory. Its verdicts are
+  the `hosted-qualification` artifact and the job's summary. It records and
+  does not judge the run.
 - `sdk-bundle` retrieves the release once every check of its targets has
   passed. The plan [holds](#hosted-availability) a release while the
   policy leaves any of them out.
@@ -264,10 +277,11 @@ every job follows it:
 - **Producers.** A job awaits only products the store holds or a job of the
   run produces. The registry budget and each job's waits cover the selected
   jobs alone, so none waits on a producer the policy removed.
-- **Releases.** The plan holds a release while it is not selected, or while
-  any hosted task for one of its targets, or any shared task, is suspended
-  or blocked. `sdk-bundle` runs only for a release the plan does not hold,
-  so the combined SDK waits whenever either native target lacks a check.
+- **Releases.** The plan holds a release while the run leaves out anything
+  the release [requires](#release-qualification), and nothing else holds
+  it: a platform's package stands while another platform is suspended.
+  `sdk-bundle` runs only for a release the plan does not hold, so the
+  combined SDK waits whenever either native target lacks a check.
 - **Failures.** A suspension is no failure and a failure is no suspension.
   An enabled check that fails fails the run whatever else is suspended.
 - **Recovery.** Removing an entry restores normal scheduling at the next
@@ -290,6 +304,81 @@ a runner prepares the role's declared toolchain as a job of the role would
 and reports whether it could. On the macOS role that selects the declared
 Xcode by version and build and verifies its Metal tools. The probe decides
 nothing: only removing the entry resumes the role.
+
+### Release qualification
+
+Each release is qualified alone, on evidence for exactly what it requires.
+The catalog declares three: `sdk.package.linux` and `sdk.package.macos`,
+each the complete SDK package for one target, and `sdk.release`, the
+package for both with the documentation site. A platform package holds its
+target's slice, a manifest that names only that platform, the usage
+instructions and the SDK skill, and passes that target's
+`sdk.release-check` and staged `sdk.consumer`.
+
+`collider ci jobs` gives each release the closed list of what it requires,
+which follows from its targets:
+
+- **Gates** are the jobs that check the revision itself: `plan`, `hygiene`
+  and the Collider check on the Linux role, where planning and hygiene run,
+  and the Collider check on each role that hosts one of the release's
+  targets.
+- **Checks** are every hosted task whose targets are all among the
+  release's, every shared task, and everything the release reads. A task
+  for several targets needs each of them, so `sdk.docs` and `sdk.release`
+  are checks of the release for both and of neither package.
+- **Inputs** are the release and what it reads. Each needs a
+  [reproduction record](collider-architecture.md#product-store).
+
+The plan holds a release when the run does not select it, when a gate's
+role is suspended, or when a check is outstanding. A check for one of the
+release's own targets is outstanding whenever the run leaves it out. A
+shared check, or an input for another target, is outstanding only when the
+store lacks its product and the run does not produce it: a product
+protected main published under the key this revision derives was verified
+for exactly these inputs, whichever role has since been suspended. The
+Linux package therefore stands under a macOS suspension while the
+generators a Mac runs are stored, the macOS package stands under a
+`linux-x86_64` suspension, and a Linux role suspension holds every release.
+
+`qualify` judges once the attempt's checks have ended. A release qualifies
+when every gate succeeded in this attempt, the store holds a product under
+this revision's key for every check, and it holds a reproduction record for
+every input. A failed, cancelled or suspended job leaves its tasks without
+products and blocks only the releases that require them. The verdict names
+every requirement that lacks evidence.
+
+A qualification is a signed record in the store, by release and revision.
+It ties the revision to each input's key, product, output digests and
+reproduction record, to each other check's key and product, and to the gate
+jobs of the attempt. Evidence for a key is shared: two releases, or two
+revisions, that derive the same key name the same product and reproduction.
+The gates belong to the revision and are never borrowed, so a store full of
+hits qualifies nothing on its own. Only a protected run writes the record
+and every reader accepts only protected main's proof of it: a pull
+request's evidence qualifies nothing. `collider ci qualified RELEASE REVISION`
+reads and verifies one, and fails when the store holds none. No job
+publishes on a qualification yet. `sdk-bundle` and the
+[publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
+stand.
+
+The store also records what each attempt kept. An inventory lists every
+hosted task with its key, the manifest and layers the store held for it and
+what it reads, or why the store held nothing: missing, unproven as an
+interrupted publication leaves, or underived because a task it reads has no
+product. It counts each manifest and layer once by digest. `plan` records
+the opened inventory before any job publishes. `qualify` records the closed
+one with the attempt's qualifications and unsuccessful jobs. A sweep of
+protected main whose jobs all succeeded records the swept one. An attempt
+with an opened inventory and no closed one was interrupted, and what it
+published is found under the keys its plan lists. `collider ci inventory`
+reads an attempt's inventories, says how the attempt stands and measures
+what it added. The records sit outside product identity: no key reads one,
+and a record of retained bytes grants no authority to reuse or release.
+Deletion stays with the [collection plan](product-store-collection-plan.md).
+
+The sweep fetches each release the plan does not hold on every role that
+hosts one of its targets, so a platform's package is retrieved on its own
+role while the release for both is held.
 
 ### Check selection trial
 

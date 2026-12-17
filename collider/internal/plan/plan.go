@@ -314,13 +314,13 @@ func (session Session) Close() error {
 }
 
 // Stored is the verified product the resolution found in the repository
-// for a task, when it found one.
-func (session Session) Stored(task string) (product.Metadata, bool) {
+// for a task, when it found one, with the manifest that holds it.
+func (session Session) Stored(task string) (product.VerifiedProduct, bool) {
 	p := session.planner
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	verified, found := p.remote[task]
-	return verified.Metadata, found
+	return verified, found
 }
 
 // Results reports every selected task in dependency order, including fetch

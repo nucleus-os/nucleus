@@ -497,24 +497,41 @@ covers ready results in one in-toto statement within a job and repository.
 The statement is SLSA build provenance, signed with an ephemeral key that
 Fulcio certifies for the job's OIDC identity. Collider signs what it
 publishes, and no workflow step signs.
-
-A product's proof says protected main built it under its key. Whether it
-was built twice alike is a separate fact with its own
-[record](../../collider/internal/product/reproduction.go). When protected
-main repeats a task on another runner in another directory and every
-output has the stored digest, it tags a reproduction record
-`reproduced-sha256-<key>`. The record names the key and the subject of
-the product it matched, and carries a proof of the same kind over its own
-canonical form. Its artifact type sets that signed subject apart from the
-product's, so neither proof stands in for the other. A record of other
-outputs, an unsigned one and one whose proof fails are no record: the task
-still owes its repetition and the next match replaces the tag. Only the
-protected reproduction job writes records. Every plan reads them.
 The first signs immediately. While a bundle is in flight, collect the
 next group until its predecessor finishes, 16 subjects arrive or two
 seconds elapse. Check the serialized bundle against every digest before
 publishing each signed result with one tag write. A failed signature
 fails that batch. Tag failures belong to their individual products.
+
+A product's proof says protected main built it under its key. Every other
+fact about products is a [record](../../collider/internal/product/record.go)
+beside them: a manifest under its own tag and artifact type, with at most
+one detail layer and a proof of the same kind over its own canonical form.
+The artifact type sets each record's signed subject apart from a product's
+and from every other record's, so no proof stands in for another. An
+unsigned record, one whose proof fails and one that names another subject
+are no record.
+
+- **Reproduction**, `reproduced-sha256-<key>`. When protected main repeats
+  a task on another runner in another directory and every output has the
+  stored digest, it [records](../../collider/internal/product/reproduction.go)
+  the key and the subject of the product it matched. A record of other
+  outputs is no record: the task still owes its repetition and the next
+  match replaces the tag. Only the protected reproduction job writes it.
+  Every plan reads it.
+- **Qualification**, `qualified-<release>-<revision>`. The
+  [evidence](../../collider/internal/product/qualification.go) that a
+  release met its [closed requirements](ci-architecture.md#release-qualification)
+  at one revision. Only `qualify` writes it, and only for a release that
+  qualified. A later attempt at the same revision replaces it.
+- **Inventory**, `inventory-<run>-<attempt>-<stage>`. What one attempt
+  [resolved in the store](../../collider/internal/product/inventory.go)
+  when it opened, when it closed, or once a sweep rebuilt it. The sweep
+  workflow on protected main signs the swept stage and the verification
+  workflow the others. A reader accepts each stage only from its writer.
+
+Records sit outside product identity. No key reads one, and none lets a
+reader reuse a product its own proof does not cover.
 
 Every reader checks the manifest digest, canonical encoding, task key
 and protected workflow provenance against the public Sigstore trust root.
@@ -542,11 +559,13 @@ Nothing deletes from the store. Deletion is collection by reachability.
 Its roots are the products of protected-main revisions from the last 90
 days, of the latest passing sweep, of published releases and of supported
 rollback cohorts. Record the roots durably as immutable manifest digests,
-including the hits a run reused from earlier runs. Follow each root to its
-products, layers, qualification results and attestation referrers.
-Protect publications in flight. A missing or incomplete root inventory
+including the hits a run reused from earlier runs: the inventory records
+do so for every protected attempt and successful sweep. Follow each root to
+its products, layers, qualification results and attestation referrers.
+Protect publications in flight: an attempt's opened inventory names the
+keys it may still publish under. A missing or incomplete root inventory
 stops deletion. The scheduled collector reports what it would delete
-before its first destructive run. Record the
+before its first destructive run. Read the
 [inventory](collider-build-qualification.md#product-store-inventory)
 before deciding whether to proceed with the
 [isolated registry check and collection](product-store-collection-plan.md).

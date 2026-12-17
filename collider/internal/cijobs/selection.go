@@ -55,7 +55,9 @@ type Selection struct {
 	// paused are the suspended roles, and halted the suspended targets with
 	// the targets a suspended role hosts.
 	paused, halted map[string]Suspension
-	roots          map[string]Root
+	// hosts names the role that verifies each target.
+	hosts map[string]string
+	roots map[string]Root
 	// needed are the selected tasks and everything they read.
 	needed map[string]bool
 }
@@ -74,7 +76,7 @@ func Select(catalog []task.Task, results []plan.Result, availability Availabilit
 	}
 	selection := &Selection{
 		catalog: catalog, tasks: tasks, planned: states(results), policy: availability.Policy,
-		paused: map[string]Suspension{}, halted: map[string]Suspension{},
+		paused: map[string]Suspension{}, halted: map[string]Suspension{}, hosts: availability.Hosts,
 		roots: map[string]Root{}, needed: map[string]bool{},
 	}
 	for _, entry := range availability.Policy.Suspensions {
@@ -143,6 +145,11 @@ func Select(catalog []task.Task, results []plan.Result, availability Availabilit
 			return
 		}
 		selection.needed[name] = true
+		// A stored product serves its readers whole: the run reads nothing
+		// it was built from.
+		if selection.planned[name] == plan.StateHit {
+			return
+		}
 		for _, need := range tasks[name].Needs {
 			read(need)
 		}
@@ -428,19 +435,50 @@ func (s *Selection) Probes() []Probe {
 	return probes
 }
 
-// A Release is something the catalog publishes outside the product store,
-// and whether this run may publish it.
+// The jobs of the verification workflow that check a revision and no task.
+// The plan validates the whole graph and needs only a runner. Hygiene checks
+// the tree with the Linux role's tools, and each role's own job tests
+// Collider there.
+const (
+	PlanGate    = "plan"
+	HygieneGate = "hygiene"
+)
+
+// RoleGate names the job that tests Collider on a role's runner.
+func RoleGate(name string) string { return "collider (" + Runners[name] + ")" }
+
+// A Release is something the catalog publishes outside the product store:
+// the closed list of what it requires, and whether this run may publish it.
+// The lists follow from the targets the release is for, so a platform's own
+// package requires nothing of another platform.
 type Release struct {
 	Name string `json:"name"`
-	// Held says why the run publishes none of it. A run publishes a release
-	// only when it verifies every check of every target the release is for.
+	// Targets are the targets it is for.
+	Targets []string `json:"targets,omitempty"`
+	// Gates are the jobs it requires of the run: the plan, hygiene and
+	// Collider's tests on the Linux role, where the run is planned, and
+	// Collider's tests on each role that hosts one of its targets.
+	Gates []string `json:"gates,omitempty"`
+	// Checks are the hosted tasks it requires, in catalog order: every task
+	// for its targets and no other, every shared task, and everything it
+	// reads.
+	Checks []string `json:"checks,omitempty"`
+	// Inputs are the release and the tasks it reads, each of which is
+	// executed twice alike before the release is published.
+	Inputs []string `json:"inputs,omitempty"`
+	// Held says why the run publishes none of it.
 	Held string `json:"held,omitempty"`
 }
 
 // Releases decides each release. A release is held when the run does not
-// select it, and also when any task for one of its targets, or any shared
-// task, is suspended or blocked: the release would otherwise carry a target
-// whose tests this run left outstanding.
+// select it, when a role one of its gates runs on is suspended, and while a
+// check it requires is outstanding. A task for its targets is outstanding
+// when the run leaves it out, however warm the store is: the policy says
+// the run does not verify that target. A shared task, or an
+// input for another target, is outstanding only when the store lacks its
+// product and the run does not produce it: a product protected main
+// published under the key this revision derives was verified for exactly
+// these inputs, whichever role has since been suspended.
 func (s *Selection) Releases(releases []string) ([]Release, error) {
 	decided := make([]Release, 0, len(releases))
 	for _, name := range releases {
@@ -448,32 +486,98 @@ func (s *Selection) Releases(releases []string) ([]Release, error) {
 		if !ok {
 			return nil, fmt.Errorf("the catalog declares no %s", name)
 		}
-		decision := Release{Name: name}
-		if root := s.roots[name]; root.State != Selected {
+		if len(release.Scope.Targets) == 0 {
+			return nil, fmt.Errorf("%s is released for no target", name)
+		}
+		decision := Release{Name: name, Targets: release.Scope.Targets}
+		reads := map[string]bool{}
+		var read func(string)
+		read = func(task string) {
+			if reads[task] {
+				return
+			}
+			reads[task] = true
+			for _, need := range s.tasks[task].Needs {
+				read(need)
+			}
+		}
+		read(name)
+		roles := []string{role.Linux}
+		for _, target := range release.Scope.Targets {
+			if host := s.hosts[target]; !slices.Contains(roles, host) {
+				roles = append(roles, host)
+			}
+		}
+		decision.Gates = []string{PlanGate, HygieneGate}
+		for _, host := range roles {
+			decision.Gates = append(decision.Gates, RoleGate(host))
+			if entry, paused := s.paused[host]; paused && decision.Held == "" {
+				decision.Held = fmt.Sprintf("its gates need the role %s: %s", host, entry.Statement())
+			}
+		}
+		outstanding, first := 0, Root{}
+		for _, t := range s.catalog {
+			root, hosted := s.roots[t.Name]
+			if !hosted {
+				continue
+			}
+			// A task for several targets needs each of them, so it is a
+			// check of a release for all of them and of no narrower one.
+			own := len(t.Scope.Targets) > 0 && !slices.ContainsFunc(t.Scope.Targets, func(target string) bool {
+				return !slices.Contains(release.Scope.Targets, target)
+			})
+			if !own && !t.Scope.Shared && !reads[t.Name] {
+				continue
+			}
+			decision.Checks = append(decision.Checks, t.Name)
+			if reads[t.Name] {
+				decision.Inputs = append(decision.Inputs, t.Name)
+			}
+			if root.State == Selected || !own && (s.planned[t.Name] == plan.StateHit || s.needed[t.Name]) {
+				continue
+			}
+			if outstanding == 0 {
+				first = root
+			}
+			outstanding++
+		}
+		switch root := s.roots[name]; {
+		case root.State != Selected:
 			decision.Held = root.Reason
-		} else {
-			outstanding, first := 0, Root{}
-			for _, t := range s.catalog {
-				root, hosted := s.roots[t.Name]
-				if !hosted || root.State == Selected {
-					continue
-				}
-				if t.Scope.Shared || slices.ContainsFunc(t.Scope.Targets, func(target string) bool {
-					return slices.Contains(release.Scope.Targets, target)
-				}) {
-					if outstanding == 0 {
-						first = root
-					}
-					outstanding++
-				}
-			}
-			if outstanding > 0 {
-				decision.Held = fmt.Sprintf("%d of its targets' checks are outstanding, such as %s: %s", outstanding, first.Task, first.Reason)
-			}
+		case decision.Held == "" && outstanding > 0:
+			decision.Held = fmt.Sprintf("%d of its checks are outstanding, such as %s: %s", outstanding, first.Task, first.Reason)
 		}
 		decided = append(decided, decision)
 	}
 	return decided, nil
+}
+
+// A Fetch is an available role and the releases a sweep retrieves on it.
+type Fetch struct {
+	Host
+	// Releases names them, separated by spaces as a job's tasks are.
+	Releases string `json:"releases"`
+}
+
+// Fetches are the releases each available role retrieves as a consumer of
+// the store does: every release the run does not hold that is for a target
+// the role hosts. A platform's package is a candidate on its own role while
+// the release for every platform is held, and a role with no candidate is
+// left out.
+func (s *Selection) Fetches(releases []Release) []Fetch {
+	fetches := []Fetch{}
+	for _, host := range s.Available() {
+		var names []string
+		for _, release := range releases {
+			if release.Held == "" && slices.ContainsFunc(release.Targets, func(target string) bool { return s.hosts[target] == host.Role }) {
+				names = append(names, release.Name)
+			}
+		}
+		if len(names) > 0 {
+			fetches = append(fetches, Fetch{Host: host, Releases: strings.Join(names, " ")})
+		}
+	}
+	return fetches
 }
 
 // sortedRoles are the hosted roles in name order.

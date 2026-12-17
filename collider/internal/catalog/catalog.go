@@ -264,7 +264,10 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			report := surface.Report(target)
 			tasks = append(tasks, report, release.Check(slice, report))
 		}
-		tasks = append(tasks, release.Release(sdkRelease, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
+		tasks = append(tasks,
+			release.Release(linuxPackage, []release.Slice{linuxSlice}, ""),
+			release.Release(macOSPackage, []release.Slice{macOSSlice}, ""),
+			release.Release(sdkRelease, []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"))
 	}
 	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
@@ -358,13 +361,21 @@ var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewport
 // declares the tiers it runs on, so both lanes run the whole suite.
 var sessionTests = []string{"SessionIntegrationTests"}
 
-// sdkRelease assembles the SDK release.
-const sdkRelease = "sdk.release"
+// The deliverables: each native platform's own SDK package, complete for
+// that platform and built from nothing of the other, and the SDK release
+// that joins them under one version with the documentation.
+const (
+	linuxPackage = "sdk.package.linux"
+	macOSPackage = "sdk.package.macos"
+	sdkRelease   = "sdk.release"
+)
 
 // Releases are the tasks whose outputs protected main publishes beyond the
-// product store. A run reproduces what it builds of them before it
-// publishes any.
-var Releases = []string{sdkRelease}
+// product store. Each is for the targets of its scope, and qualifies on the
+// checks of those targets and the shared ones alone, so a platform's package
+// waits on nothing of another platform. A run reproduces what a release
+// reads before it publishes any.
+var Releases = []string{linuxPackage, macOSPackage, sdkRelease}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.
