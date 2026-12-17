@@ -10,10 +10,26 @@ import CompositorXwayland
 // reachable for the router's reverse crossings (configure, set_serial) via
 // the owning RouterHost's `xwaylandHost`.
 
+internal import Tracy
 import Glibc
 import NucleusDiagnostics
 internal import CompositorServer
 import WaylandServer
+
+private func traceXwayland(_ observation: XwaylandObservation) {
+    guard Trace.enabled else { return }
+    func ns(_ duration: Duration) -> Int64 {
+        let parts = duration.components
+        return parts.seconds * 1_000_000_000 + parts.attoseconds / 1_000_000_000
+    }
+    switch observation {
+    case .queueDepth(let count): Trace.plot("Xwayland queued commands", Int64(count))
+    case .setup(let elapsed): Trace.plot("Xwayland setup (ns)", ns(elapsed))
+    case .command(let elapsed): Trace.plot("Xwayland command (ns)", ns(elapsed))
+    case .flush(let elapsed): Trace.plot("Xwayland flush (ns)", ns(elapsed))
+    case .delivery(let elapsed): Trace.plot("Xwayland actor delivery (ns)", ns(elapsed))
+    }
+}
 
 @MainActor
 final class XwaylandHost {
@@ -119,7 +135,10 @@ final class XwaylandHost {
             log.warning("the X server exited before it was ready: no X11 support")
             serverEnded(ran: false)
         case .ready(let wmFd):
-            guard let x = XwaylandXWM(wmFd: wmFd, driver: driver, dataDevice: selection) else {
+            guard
+                let x = XwaylandXWM(
+                    wmFd: wmFd, driver: driver, dataDevice: selection, observe: traceXwayland)
+            else {
                 log.warning(
                     "the X server is ready but its window manager could not connect:"
                         + " no X11 support")
@@ -127,22 +146,18 @@ final class XwaylandHost {
                 return
             }
             xwm = x
-            x.refreshDesktopState()
         }
     }
 
-    /// The XCB connection fd, polled once the XWM is live.
+    /// The delivery socket stays stable through handshake and event service.
     func xwmFd() -> Int32? { xwm?.pollFd }
 
-    /// Pump XCB events. False once the X server's connection ended: the
-    /// server exited, and what served it is released.
+    /// A failed handshake follows the same retry policy as a failed spawn.
     func dispatch() -> Bool {
-        // No reference outlives the call: releasing the window manager
-        // below is what disconnects it, before the process is released.
         guard xwm != nil else { return false }
         if xwm?.dispatchReadable() == true { return true }
         NucleusLogger(subsystem: "xwayland").info("the X server exited")
-        serverEnded(ran: true)
+        serverEnded(ran: xwm?.connectedToServer == true)
         return false
     }
 

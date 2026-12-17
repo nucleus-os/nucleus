@@ -99,12 +99,13 @@ private let netStateEmitOrder: [(XwaylandNetState, AtomId)] = [
 
 /// Publish a window's _NET_WM_STATE from the model state mask: rebuild the surface's
 /// cached atom list and write it back on the X window.
-func writeNetWmStateMask(
-    _ conn: OpaquePointer, _ atoms: AtomTable, _ surface: XwaylandSurface, _ mask: XwaylandNetState
+@MainActor func writeNetWmStateMask(
+    _ io: XIO, _ atoms: AtomTable, _ surface: XwaylandSurface, _ mask: XwaylandNetState
 ) {
     var states: [xcb_atom_t] = []
     for (bit, id) in netStateEmitOrder where mask.contains(bit) { states.append(atoms[id]) }
     surface.states = states
-    unsafe writeAtomListProperty(conn, atoms, surface.windowID, atoms[._NET_WM_STATE], states)
-    _ = unsafe xcb_flush(conn)
+    unsafe io.write { [window = surface.windowID, states] conn in
+        unsafe writeAtomListProperty(conn, atoms, window, atoms[._NET_WM_STATE], states)
+    }
 }

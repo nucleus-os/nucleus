@@ -42,43 +42,41 @@ private let maximumTrackedPropertyWords =
     _ = unsafe xcb_change_window_attributes(conn, window, XCB_CW_EVENT_MASK.rawValue, &mask)
 }
 
-/// Initial batched property fetch. One GetProperty per tracked atom with a single
-/// flush, then replies collected in order.
-@unsafe func refreshTracked(_ conn: OpaquePointer, _ atoms: AtomTable, _ surface: XwaylandSurface) {
-    var cookies: [xcb_get_property_cookie_t] = []
-    cookies.reserveCapacity(trackedPropertyAtoms.count)
-    for id in trackedPropertyAtoms {
-        unsafe cookies.append(
-            xcb_get_property(
-                conn, 0, surface.windowID, atoms[id],
-                xcb_atom_t(XCB_ATOM_ANY.rawValue), 0,
-                maximumTrackedPropertyWords))
-    }
-    _ = unsafe xcb_flush(conn)
-    for (i, id) in trackedPropertyAtoms.enumerated() {
-        if let reply = unsafe xcb_get_property_reply(conn, cookies[i], nil) {
-            if unsafe completePropertyReply(UnsafePointer(reply)) {
-                unsafe readSurfaceProperty(
-                    atoms, surface, atoms[id], UnsafePointer(reply))
-            }
-            unsafe free(reply)
-        }
-    }
-}
+/// The worker transfers sole ownership of each complete allocation. The
+/// actor borrows it only while applying one coherent property batch.
+@safe final class XProperty: @unchecked Sendable {
+    private let atom: UInt32
+    private let raw: UnsafeMutablePointer<xcb_get_property_reply_t>
 
-/// Refresh a single property from a PropertyNotify.
-@unsafe func refreshOne(
-    _ conn: OpaquePointer, _ atoms: AtomTable, _ surface: XwaylandSurface, _ atom: xcb_atom_t
-) {
-    guard atom != 0, isTrackedAtom(atoms, atom) else { return }
-    let cookie = unsafe xcb_get_property(
-        conn, 0, surface.windowID, atom,
-        xcb_atom_t(XCB_ATOM_ANY.rawValue), 0,
-        maximumTrackedPropertyWords)
-    guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else { return }
-    defer { unsafe free(reply) }
-    guard unsafe completePropertyReply(UnsafePointer(reply)) else { return }
-    unsafe readSurfaceProperty(atoms, surface, atom, UnsafePointer(reply))
+    private init(_ atom: UInt32, _ raw: UnsafeMutablePointer<xcb_get_property_reply_t>) {
+        self.atom = atom
+        unsafe self.raw = raw
+    }
+
+    deinit { unsafe free(raw) }
+
+    @MainActor func apply(_ atoms: AtomTable, to surface: XwaylandSurface) {
+        unsafe readSurfaceProperty(atoms, surface, atom, UnsafePointer(raw))
+    }
+
+    static func fetch(_ conn: OpaquePointer, _ window: UInt32, atoms: [UInt32]) -> [XProperty] {
+        let cookies = atoms.map {
+            unsafe xcb_get_property(
+                conn, 0, window, $0,
+                xcb_atom_t(XCB_ATOM_ANY.rawValue), 0, maximumTrackedPropertyWords)
+        }
+        _ = unsafe xcb_flush(conn)
+        var values: [XProperty] = []
+        for (atom, cookie) in zip(atoms, cookies) {
+            guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else { continue }
+            guard unsafe completePropertyReply(UnsafePointer(reply)) else {
+                unsafe free(reply)
+                continue
+            }
+            unsafe values.append(XProperty(atom, reply))
+        }
+        return values
+    }
 }
 
 func isTrackedAtom(_ atoms: AtomTable, _ atom: xcb_atom_t) -> Bool {
@@ -87,14 +85,15 @@ func isTrackedAtom(_ atoms: AtomTable, _ atom: xcb_atom_t) -> Bool {
 }
 
 /// ICCCM WM_STATE writeback. Called on map, unmap/withdraw, or minimize.
-@unsafe func setWmState(
-    _ conn: OpaquePointer, _ atoms: AtomTable, _ surface: XwaylandSurface, _ state: WmStateValue
+@MainActor func setWmState(
+    _ io: XIO, _ atoms: AtomTable, _ surface: XwaylandSurface, _ state: WmStateValue
 ) {
-    var data: [UInt32] = [state.rawValue, 0 /* XCB_NONE */]
-    _ = unsafe xcb_change_property(
-        conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), surface.windowID,
-        atoms[.WM_STATE], atoms[.WM_STATE], 32, 2, &data)
-    _ = unsafe xcb_flush(conn)
+    unsafe io.write { [window = surface.windowID] conn in
+        var data: [UInt32] = [state.rawValue, 0 /* XCB_NONE */]
+        _ = unsafe xcb_change_property(
+            conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window,
+            atoms[.WM_STATE], atoms[.WM_STATE], 32, 2, &data)
+    }
 }
 
 /// Write an ATOM-list property (format 32, type ATOM). Empty list clears it.

@@ -211,6 +211,78 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.rights] == 0)
     }
 
+    @Test func queuedFileResultsStayChargedAndCannotReachReusedIDs() async throws {
+        let scheduler = try scheduler()
+        let display = WaylandAccounts()
+        let clients = try (0..<3).map { _ in try Client(scheduler, display: display) }
+        var accepted: [Bool] = []
+        var completed: [UInt32] = []
+        var gates: [Int32] = []
+        defer { for gate in gates where gate >= 0 { close(gate) } }
+        for (index, client) in clients.enumerated() {
+            let methods = WaylandMethods(WlCallbackServer.self, signature: { _, _ in [] }) {
+                frame in
+                var pair: [Int32] = [-1, -1]
+                try #require(unsafe pipe(&pair) == 0)
+                gates.append(pair[1])
+                let result = frame.request().readFile(
+                    WaylandOwnedFileDescriptor(pair[0]), reserving: 32 << 20, ordered: false,
+                    work: { fd in
+                        var byte: UInt8 = 0
+                        return unsafe read(fd, &byte, 1) == 1
+                    },
+                    finish: { _, success, _ in
+                        #expect(success)
+                        completed.append(UInt32(index))
+                    })
+                accepted.append(result)
+            }
+            _ = try client.connection.objects.create(
+                id: 2, interface: WlCallbackServer.self, version: 1
+            ) {
+                WaylandDispatchBox(owner: $0, handler: nil, methods: methods)
+            }
+        }
+        let message = try frame(2, 0, [], [])
+        try clients[0].send(message + message)
+        try scheduler.dispatch()
+        try clients[0].send(message)
+        try scheduler.dispatch()
+        #expect(accepted == [true, true, false])
+        try clients[1].send(message + message)
+        try scheduler.dispatch()
+        try clients[2].send(message)
+        try scheduler.dispatch()
+        try #require(accepted == [true, true, false, true, true, false])
+        #expect(display.used[.fileJobs] == 4)
+        #expect(display.used[.fileBytes] == 128 << 20)
+        let table = clients[0].connection.objects
+        let original = try #require(table.identity(2))
+        try #require(original.destroy())
+        let replacement = try table.create(id: 2, interface: WlCallbackServer.self, version: 1) {
+            WaylandDispatchBox(owner: $0, handler: nil)
+        }
+        for i in [4, 3, 1, 0] {
+            var value: UInt8 = 1
+            try #require(unsafe write(gates[i], &value, 1) == 1)
+            close(gates[i])
+            gates[i] = -1
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready(scheduler.descriptor) && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(display.used[.fileJobs] == 4)
+        #expect(completed.isEmpty)
+        while display.used[.fileJobs] > 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            await Task.yield()
+        }
+        #expect(replacement.isLive)
+        #expect(completed == [1, 1])
+        #expect(display.used[.fileJobs] == 0)
+        #expect(display.used[.fileBytes] == 0)
+        #expect(display.used[.rights] == 0)
+    }
+
     @Test func publishingDuringServiceArmsOneLaterTurnAndRemovalRevokesTheToken() throws {
         @MainActor final class Source: WaylandScheduler.Source {
             let descriptor: Int32

@@ -60,10 +60,8 @@ final class XwaylandSelectionSource: SelectionSource {
     /// The transfers in flight in each direction; a request past it is refused.
     static let maximumTransfers = 16
     /// The content types one selection offers across the bridge.
-    static let maximumTargets = 64
-    static let maximumNameBytes = 255
-    /// The atom names remembered; the memory starts over when it fills.
-    static let maximumRememberedNames = 1_024
+    nonisolated static let maximumTargets = 64
+    nonisolated static let maximumNameBytes = 255
     /// How long a transfer may go without progress.
     static let stallLimitNs: UInt64 = 10_000_000_000
 
@@ -94,7 +92,7 @@ final class XwaylandSelectionSource: SelectionSource {
     /// An X owner's content going to a Wayland receiver.
     private final class Incoming {
         /// The transfer's own window: the conversion lands on its property.
-        let window: xcb_window_t
+        var window: xcb_window_t
         /// The pipe the receiver reads.
         let pipe: Int32
         var content = XwaylandIncomingContent(
@@ -111,7 +109,7 @@ final class XwaylandSelectionSource: SelectionSource {
         }
     }
 
-    private let conn: OpaquePointer
+    private let io: XIO
     private let atoms: AtomTable
     private let rootWindow: xcb_window_t
     private let rootVisual: xcb_visualid_t
@@ -122,40 +120,42 @@ final class XwaylandSelectionSource: SelectionSource {
     private let isManaged: @MainActor (xcb_window_t) -> Bool
     private let log = NucleusLogger(subsystem: "xwm")
 
-    /// The window that owns the X selection for a Wayland source, and that
-    /// an X owner's list of targets converts onto.
+    /// The window that owns the X selection for a Wayland source.
     private let window: xcb_window_t
     private var ownsSelection = false
     private var ownershipTime: xcb_timestamp_t = 0
     /// The Wayland selection while an X client owns the X one.
     private var xSource: XwaylandSelectionSource?
-    private var awaitedTargetLists = 0
+    /// Each new owner converts onto a fresh XID. A previous owner's
+    /// late SelectionNotify can never publish the new owner's targets.
+    private var targetWindow: UInt32?
     private var outgoing: [Outgoing] = []
     private var incoming: [Incoming] = []
-    private var atomsByName: [String: xcb_atom_t] = [:]
-    private var namesByAtom: [xcb_atom_t: String] = [:]
+    private var selectionRevision: UInt64 = 0
     private var scratch = [UInt8](repeating: 0, count: XwaylandClipboard.pieceBytes)
 
     init(
-        conn: OpaquePointer, atoms: AtomTable, rootWindow: xcb_window_t,
+        io: XIO, window: UInt32, atoms: AtomTable, rootWindow: xcb_window_t,
         rootVisual: xcb_visualid_t, dataDevice: any ClipboardSelection,
         xWindowFocused: @escaping @MainActor () -> Bool,
         isManaged: @escaping @MainActor (xcb_window_t) -> Bool
     ) {
-        unsafe self.conn = conn
+        self.io = io
         self.atoms = atoms
         self.rootWindow = rootWindow
         self.rootVisual = rootVisual
         self.dataDevice = dataDevice
         self.xWindowFocused = xWindowFocused
         self.isManaged = isManaged
-        self.window = unsafe xcb_generate_id(conn)
+        self.window = window
         createWindow(window)
         let changes =
             XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER.rawValue
             | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_WINDOW_DESTROY.rawValue
             | XCB_XFIXES_SELECTION_EVENT_MASK_SELECTION_CLIENT_CLOSE.rawValue
-        _ = unsafe xcb_xfixes_select_selection_input(conn, window, atoms[.CLIPBOARD], changes)
+        unsafe io.write {
+            _ = unsafe xcb_xfixes_select_selection_input($0, window, atoms[.CLIPBOARD], changes)
+        }
         dataDevice.addSelectionObserver(self)
         clipboardSelectionChanged(dataDevice.currentSelection)
     }
@@ -170,27 +170,30 @@ final class XwaylandSelectionSource: SelectionSource {
 
     /// Whether `window` is one of this type's own, which is no client's.
     func owns(_ window: xcb_window_t) -> Bool {
-        window == self.window || incoming.contains { $0.window == window }
+        window == self.window || window == targetWindow || incoming.contains { $0.window == window }
     }
 
     // ── a Wayland source, offered to X clients ────────────────────────────────
 
     func clipboardSelectionChanged(_ source: (any SelectionSource)?) {
         if let source, source === xSource { return }
+        retireTargetWindow()
+        selectionRevision &+= 1
         if source != nil {
-            _ = unsafe xcb_set_selection_owner(
-                conn, window, atoms[.CLIPBOARD], 0 /* XCB_CURRENT_TIME */)
+            unsafe io.write { [window, atoms] in
+                _ = unsafe xcb_set_selection_owner($0, window, atoms[.CLIPBOARD], 0)
+            }
             ownsSelection = true
         } else if ownsSelection {
-            _ = unsafe xcb_set_selection_owner(conn, 0, atoms[.CLIPBOARD], ownershipTime)
+            unsafe io.write { [atoms, ownershipTime] in
+                _ = unsafe xcb_set_selection_owner($0, 0, atoms[.CLIPBOARD], ownershipTime)
+            }
             ownsSelection = false
         }
-        flush()
     }
 
     /// An X client asks the selection's owner, this window, to convert it.
     func selectionRequest(_ event: xcb_selection_request_event_t) {
-        defer { flush() }
         // A requestor older than ICCCM names no property: the target names it.
         let property = event.property == 0 ? event.target : event.property
         // An X client reads the clipboard as a Wayland client does: while one
@@ -201,49 +204,60 @@ final class XwaylandSelectionSource: SelectionSource {
             refuse(event)
             return
         }
-        switch event.target {
+        let revision = selectionRevision
+        let target = event.target
+        switch target {
         case atoms[.TARGETS]:
-            var targets = [atoms[.TARGETS], atoms[.TIMESTAMP]]
-            for mimeType in source.selectionMimeTypes.prefix(Self.maximumTargets) {
-                let name = XwaylandSelectionTargets.targetName(forMIMEType: mimeType)
-                if let target = atom(named: name), !targets.contains(target) {
-                    targets.append(target)
+            let names = source.selectionMimeTypes.prefix(Self.maximumTargets).map {
+                XwaylandSelectionTargets.targetName(forMIMEType: $0)
+            }.filter { $0.utf8.count <= Self.maximumNameBytes }
+            unsafe io.request({ conn in
+                names.compactMap { unsafe XSelectionAtoms.atom(conn, named: $0) }
+            }) { [weak self] resolved in
+                guard let self else { return }
+                guard self.selectionRevision == revision, self.xWindowFocused() else {
+                    self.refuse(event)
+                    return
                 }
+                var targets = [self.atoms[.TARGETS], self.atoms[.TIMESTAMP]]
+                for atom in resolved where !targets.contains(atom) { targets.append(atom) }
+                self.write(targets, type: self.atoms[.ATOM], to: property, of: event.requestor)
+                self.announce(event, property: property)
             }
-            write(targets, type: atoms[.ATOM], to: property, of: event.requestor)
-            announce(event, property: property)
         case atoms[.TIMESTAMP]:
             write([ownershipTime], type: atoms[.INTEGER], to: property, of: event.requestor)
             announce(event, property: property)
         default:
-            guard outgoing.count < Self.maximumTransfers,
-                let mimeType = mimeType(serving: event.target, from: source)
-            else {
-                refuse(event)
-                return
+            unsafe io.request({ unsafe XSelectionAtoms.name($0, of: target) }) { [weak self] name in
+                guard let self else { return }
+                guard self.selectionRevision == revision, self.xWindowFocused(),
+                    self.outgoing.count < Self.maximumTransfers, let name,
+                    let source = self.dataDevice.currentSelection, source !== self.xSource,
+                    let mime = XwaylandSelectionTargets.mimeTypes(servingTarget: name).first(
+                        where: {
+                            source.selectionMimeTypes.contains($0)
+                        })
+                else { self.refuse(event); return }
+                self.serve(event, property: property, source: source, mimeType: mime)
             }
-            var ends: [Int32] = [-1, -1]
-            guard unsafe pipe2(&ends, O_CLOEXEC) == 0 else {
-                refuse(event)
-                return
-            }
-            _ = fcntl(ends[0], F_SETFL, O_NONBLOCK)
-            outgoing.append(
-                Outgoing(
-                    requestor: event.requestor, property: property, target: event.target,
-                    time: event.time, pipe: ends[0], nowNs: Self.nowNs()))
-            source.sendSelection(mime: mimeType, fd: ends[1])
         }
     }
 
-    private func mimeType(
-        serving target: xcb_atom_t, from source: any SelectionSource
-    ) -> String? {
-        guard let name = name(of: target) else { return nil }
-        let offered = source.selectionMimeTypes
-        return XwaylandSelectionTargets.mimeTypes(servingTarget: name).first {
-            offered.contains($0)
+    private func serve(
+        _ event: xcb_selection_request_event_t, property: UInt32,
+        source: any SelectionSource, mimeType: String
+    ) {
+        var ends: [Int32] = [-1, -1]
+        guard unsafe pipe2(&ends, O_CLOEXEC) == 0 else {
+            refuse(event)
+            return
         }
+        _ = fcntl(ends[0], F_SETFL, O_NONBLOCK)
+        outgoing.append(
+            Outgoing(
+                requestor: event.requestor, property: property, target: event.target,
+                time: event.time, pipe: ends[0], nowNs: Self.nowNs()))
+        source.sendSelection(mime: mimeType, fd: ends[1])
     }
 
     /// Read what the source wrote, as far as the transfer has room.
@@ -328,7 +342,8 @@ final class XwaylandSelectionSource: SelectionSource {
     /// The X selection's owner changed.
     func ownerChanged(_ event: xcb_xfixes_selection_notify_event_t) {
         guard event.selection == atoms[.CLIPBOARD] else { return }
-        defer { flush() }
+        retireTargetWindow()
+        selectionRevision &+= 1
         if event.owner == window {
             ownershipTime = event.timestamp
             return
@@ -344,23 +359,38 @@ final class XwaylandSelectionSource: SelectionSource {
             log.info("an X client without keyboard focus took the clipboard: not shared")
             return
         }
-        awaitedTargetLists += 1
-        _ = unsafe xcb_convert_selection(
-            conn, window, atoms[.CLIPBOARD], atoms[.TARGETS], atoms[._NUCLEUS_SELECTION],
-            event.timestamp)
+        let revision = selectionRevision
+        unsafe io.request({ unsafe xcb_generate_id($0) }) {
+            [weak self, time = event.timestamp] id in
+            guard let self, revision == self.selectionRevision, id != 0, id != .max else { return }
+            self.targetWindow = id
+            self.createWindow(id)
+            unsafe self.io.write { [atoms = self.atoms] conn in
+                _ = unsafe xcb_convert_selection(
+                    conn, id, atoms[.CLIPBOARD],
+                    atoms[.TARGETS], atoms[._NUCLEUS_SELECTION], time)
+            }
+        }
+    }
+
+    private func retireTargetWindow() {
+        guard let targetWindow else { return }
+        self.targetWindow = nil
+        unsafe io.write { _ = unsafe xcb_destroy_window($0, targetWindow) }
     }
 
     /// A conversion this type asked for was answered.
     func selectionNotify(_ event: xcb_selection_notify_event_t) {
         guard event.selection == atoms[.CLIPBOARD] else { return }
-        defer { flush() }
-        if event.requestor == window {
-            guard event.target == atoms[.TARGETS], awaitedTargetLists > 0 else { return }
-            awaitedTargetLists -= 1
-            if event.property != 0 { adoptOwnerTargets() }
+        if event.requestor == targetWindow {
+            guard event.target == atoms[.TARGETS] else { return }
+            if event.property == atoms[._NUCLEUS_SELECTION] { adoptOwnerTargets(event.requestor) }
+            retireTargetWindow()
             return
         }
-        guard let transfer = incoming.first(where: { $0.window == event.requestor }) else {
+        guard event.requestor != 0,
+            let transfer = incoming.first(where: { $0.window == event.requestor })
+        else {
             return
         }
         guard event.property != 0 else {
@@ -374,24 +404,23 @@ final class XwaylandSelectionSource: SelectionSource {
     }
 
     /// Offer Wayland clients what the X owner's list of targets names.
-    private func adoptOwnerTargets() {
-        let cookie = unsafe xcb_get_property(
-            conn, 1 /* delete */, window, atoms[._NUCLEUS_SELECTION],
-            xcb_atom_t(XCB_ATOM_ANY.rawValue), 0, 1_024)
-        guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else { return }
-        defer { unsafe free(reply) }
-        guard unsafe reply.pointee.type == atoms[.ATOM], unsafe reply.pointee.format == 32,
-            let value = unsafe xcb_get_property_value(reply)
-        else { return }
-        let count = Int(unsafe xcb_get_property_value_length(reply)) / 4
-        let listed = unsafe UnsafeRawBufferPointer(start: value, count: count * 4)
+    private func adoptOwnerTargets(_ window: UInt32) {
+        let revision = selectionRevision
+        unsafe io.request({ [window, atoms] in
+            unsafe XSelectionAtoms.targets($0, window: window, atoms: atoms)
+        }) { [weak self] listed in
+            guard let self, self.selectionRevision == revision,
+                !self.ownsSelection, self.xWindowFocused()
+            else { return }
+            self.publish(listed)
+        }
+    }
+
+    private func publish(_ listed: [(String, UInt32)]) {
         var mimeTypes: [String] = []
         var targets: [String: xcb_atom_t] = [:]
-        for index in 0..<count where mimeTypes.count < Self.maximumTargets {
-            let target = unsafe listed.loadUnaligned(
-                fromByteOffset: index * 4, as: xcb_atom_t.self)
-            guard let name = name(of: target),
-                let mimeType = XwaylandSelectionTargets.mimeType(offeredForTarget: name),
+        for (name, target) in listed {
+            guard let mimeType = XwaylandSelectionTargets.mimeType(offeredForTarget: name),
                 targets[mimeType] == nil
             else { continue }
             targets[mimeType] = target
@@ -417,14 +446,21 @@ final class XwaylandSelectionSource: SelectionSource {
             close(pipe)
             return
         }
-        let transfer = Incoming(
-            window: unsafe xcb_generate_id(conn), pipe: pipe, nowNs: Self.nowNs())
-        createWindow(transfer.window)
+        let transfer = Incoming(window: 0, pipe: pipe, nowNs: Self.nowNs())
         incoming.append(transfer)
-        _ = unsafe xcb_convert_selection(
-            conn, transfer.window, atoms[.CLIPBOARD], target, atoms[._NUCLEUS_SELECTION],
-            0 /* XCB_CURRENT_TIME */)
-        flush()
+        unsafe io.request({ unsafe xcb_generate_id($0) }) { [weak self, weak transfer] id in
+            guard let self, let transfer, self.incoming.contains(where: { $0 === transfer }) else {
+                return
+            }
+            guard id != 0, id != .max else { self.finish(transfer); return }
+            transfer.window = id
+            self.createWindow(id)
+            unsafe self.io.write { [atoms = self.atoms] conn in
+                _ = unsafe xcb_convert_selection(
+                    conn, id, atoms[.CLIPBOARD], target,
+                    atoms[._NUCLEUS_SELECTION], 0)
+            }
+        }
     }
 
     /// Another source replaced `source` as the Wayland selection.
@@ -470,25 +506,30 @@ final class XwaylandSelectionSource: SelectionSource {
                 finish(transfer)
                 return
             case .delete:
-                _ = unsafe xcb_delete_property(conn, transfer.window, atoms[._NUCLEUS_SELECTION])
+                unsafe io.write { [window = transfer.window, atoms] in
+                    _ = unsafe xcb_delete_property($0, window, atoms[._NUCLEUS_SELECTION])
+                }
             case .read(let offsetWords):
-                let cookie = unsafe xcb_get_property(
-                    conn, 0, transfer.window, atoms[._NUCLEUS_SELECTION],
-                    xcb_atom_t(XCB_ATOM_ANY.rawValue), offsetWords,
-                    transfer.content.pieceWords)
-                guard let reply = unsafe xcb_get_property_reply(conn, cookie, nil) else {
-                    finish(transfer)
-                    return
+                let window = transfer.window
+                let words = transfer.content.pieceWords
+                unsafe io.request({ [atoms] conn in
+                    unsafe XSelectionPiece.read(
+                        conn, window: window, property: atoms[._NUCLEUS_SELECTION],
+                        offset: offsetWords, words: words)
+                }) { [weak self, weak transfer] piece in
+                    guard let self, let transfer,
+                        self.incoming.contains(where: { $0 === transfer })
+                    else { return }
+                    guard let piece else { self.finish(transfer); return }
+                    if transfer.content.read(
+                        byteCount: piece.bytes.count, bytesAfter: piece.after,
+                        isHeader: piece.type == self.atoms[.INCR])
+                    {
+                        transfer.pending = piece.bytes
+                    }
+                    self.deliver(transfer)
                 }
-                defer { unsafe free(reply) }
-                let count = Int(unsafe xcb_get_property_value_length(reply))
-                let isContent = transfer.content.read(
-                    byteCount: count, bytesAfter: unsafe reply.pointee.bytes_after,
-                    isHeader: unsafe reply.pointee.type == atoms[.INCR])
-                if isContent, let value = unsafe xcb_get_property_value(reply) {
-                    unsafe transfer.pending.append(
-                        contentsOf: UnsafeRawBufferPointer(start: value, count: count))
-                }
+                return
             }
         }
     }
@@ -497,14 +538,17 @@ final class XwaylandSelectionSource: SelectionSource {
         guard incoming.contains(where: { $0 === transfer }) else { return }
         incoming.removeAll { $0 === transfer }
         close(transfer.pipe)
-        _ = unsafe xcb_destroy_window(conn, transfer.window)
+        if transfer.window != 0 {
+            unsafe io.write { [window = transfer.window] in
+                _ = unsafe xcb_destroy_window($0, window)
+            }
+        }
     }
 
     // ── both directions ───────────────────────────────────────────────────────
 
     /// A property changed on a window whose changes this connection hears.
     func propertyNotify(_ event: xcb_property_notify_event_t) {
-        defer { flush() }
         if UInt32(event.state) == XCB_PROPERTY_DELETE.rawValue {
             guard
                 let transfer = outgoing.first(where: {
@@ -541,7 +585,6 @@ final class XwaylandSelectionSource: SelectionSource {
         } else if let transfer = incoming.first(where: { $0.pipe == pipe }) {
             deliver(transfer)
         }
-        flush()
     }
 
     /// When the transfer that has waited longest ends for want of progress.
@@ -559,49 +602,54 @@ final class XwaylandSelectionSource: SelectionSource {
         for transfer in incoming where nowNs >= transfer.lastProgressNs + Self.stallLimitNs {
             finish(transfer)
         }
-        flush()
     }
 
     // ── the X connection ──────────────────────────────────────────────────────
 
     private static func nowNs() -> UInt64 { LinuxMonotonicClock.nowNanoseconds() }
 
-    private func flush() { _ = unsafe xcb_flush(conn) }
-
     /// An unmapped window that hears its own property changes.
     private func createWindow(_ id: xcb_window_t) {
-        var mask: [UInt32] = [XCB_EVENT_MASK_PROPERTY_CHANGE.rawValue]
-        _ = unsafe xcb_create_window(
-            conn, 0 /* XCB_COPY_FROM_PARENT */, id, rootWindow, 0, 0, 10, 10, 0,
-            UInt16(XCB_WINDOW_CLASS_INPUT_OUTPUT.rawValue), rootVisual,
-            XCB_CW_EVENT_MASK.rawValue, &mask)
+        unsafe io.write { [rootWindow, rootVisual] conn in
+            var mask: [UInt32] = [XCB_EVENT_MASK_PROPERTY_CHANGE.rawValue]
+            _ = unsafe xcb_create_window(
+                conn, 0 /* XCB_COPY_FROM_PARENT */, id, rootWindow, 0, 0, 10, 10, 0,
+                UInt16(XCB_WINDOW_CLASS_INPUT_OUTPUT.rawValue), rootVisual,
+                XCB_CW_EVENT_MASK.rawValue, &mask)
+        }
     }
 
     /// Hear, or stop hearing, a requestor's property changes. The window
     /// manager already hears a managed window's.
     private func hearPropertyChanges(of window: xcb_window_t, _ hear: Bool) {
         guard !isManaged(window) else { return }
-        var mask: [UInt32] = [hear ? XCB_EVENT_MASK_PROPERTY_CHANGE.rawValue : 0]
-        _ = unsafe xcb_change_window_attributes(conn, window, XCB_CW_EVENT_MASK.rawValue, &mask)
+        unsafe io.write { conn in
+            var mask: [UInt32] = [hear ? XCB_EVENT_MASK_PROPERTY_CHANGE.rawValue : 0]
+            _ = unsafe xcb_change_window_attributes(conn, window, XCB_CW_EVENT_MASK.rawValue, &mask)
+        }
     }
 
     private func write(
         _ bytes: [UInt8], type: xcb_atom_t, to property: xcb_atom_t, of window: xcb_window_t
     ) {
-        bytes.withUnsafeBytes {
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 8,
-                UInt32($0.count), $0.baseAddress)
+        unsafe io.write { conn in
+            bytes.withUnsafeBytes {
+                _ = unsafe xcb_change_property(
+                    conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 8,
+                    UInt32($0.count), $0.baseAddress)
+            }
         }
     }
 
     private func write(
         _ words: [UInt32], type: xcb_atom_t, to property: xcb_atom_t, of window: xcb_window_t
     ) {
-        words.withUnsafeBytes {
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 32,
-                UInt32(words.count), $0.baseAddress)
+        unsafe io.write { conn in
+            words.withUnsafeBytes {
+                _ = unsafe xcb_change_property(
+                    conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 32,
+                    UInt32(words.count), $0.baseAddress)
+            }
         }
     }
 
@@ -639,49 +687,12 @@ final class XwaylandSelectionSource: SelectionSource {
         wire.withUnsafeMutableBytes {
             unsafe $0.storeBytes(of: event, as: xcb_selection_notify_event_t.self)
         }
-        wire.withUnsafeBytes {
-            _ = unsafe xcb_send_event(
-                conn, 0, requestor, 0, $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+        unsafe io.write { [wire] conn in
+            wire.withUnsafeBytes {
+                _ = unsafe xcb_send_event(
+                    conn, 0, requestor, 0, $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
         }
     }
 
-    private func remember(_ name: String, _ atom: xcb_atom_t) {
-        if namesByAtom.count >= Self.maximumRememberedNames {
-            namesByAtom.removeAll(keepingCapacity: true)
-            atomsByName.removeAll(keepingCapacity: true)
-        }
-        namesByAtom[atom] = name
-        atomsByName[name] = atom
-    }
-
-    private func atom(named name: String) -> xcb_atom_t? {
-        if let atom = atomsByName[name] { return atom }
-        let length = name.utf8.count
-        guard length > 0, length <= Self.maximumNameBytes else { return nil }
-        let cookie = name.withCString {
-            unsafe xcb_intern_atom(conn, 0 /* create */, UInt16(length), $0)
-        }
-        guard let reply = unsafe xcb_intern_atom_reply(conn, cookie, nil) else { return nil }
-        defer { unsafe free(reply) }
-        let atom = unsafe reply.pointee.atom
-        guard atom != 0 else { return nil }
-        remember(name, atom)
-        return atom
-    }
-
-    private func name(of atom: xcb_atom_t) -> String? {
-        if let name = namesByAtom[atom] { return name }
-        guard atom != 0 else { return nil }
-        let cookie = unsafe xcb_get_atom_name(conn, atom)
-        guard let reply = unsafe xcb_get_atom_name_reply(conn, cookie, nil) else { return nil }
-        defer { unsafe free(reply) }
-        let length = Int(unsafe xcb_get_atom_name_name_length(reply))
-        guard length > 0, length <= Self.maximumNameBytes,
-            let characters = unsafe xcb_get_atom_name_name(reply)
-        else { return nil }
-        let name = unsafe String(
-            decoding: UnsafeRawBufferPointer(start: characters, count: length), as: UTF8.self)
-        remember(name, atom)
-        return name
-    }
 }

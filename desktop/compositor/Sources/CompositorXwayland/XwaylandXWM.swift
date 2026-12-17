@@ -26,14 +26,12 @@ private func xwmLog(_ s: String) {
 @MainActor
 @safe package final class XwaylandXWM {
     private let driver: any XwaylandWindowDriver
-    let conn: OpaquePointer
-    /// XCB connection fd, polled by the compositor loop (xwayland_xwm token).
-    package let pollFd: Int32
-    let rootWindow: xcb_window_t
-    let rootVisual: xcb_visualid_t
-    var wmWindow: xcb_window_t = 0
-    var atoms: AtomTable
-    let xsettings: XSettingsManager
+    let io: XIO
+    package var pollFd: Int32 { io.descriptor }
+    private var rootWindow: UInt32 = 0
+    private var wmWindow: UInt32 = 0
+    private var atoms = AtomTable()
+    private let dataDevice: any ClipboardSelection
 
     // XFixes cursor bridge.
     var xfixesEventBase: UInt8 = 0
@@ -52,158 +50,57 @@ private func xwmLog(_ s: String) {
     var windowMap: [xcb_window_t: XwaylandSurface] = [:]
     private var pairings = SurfacePairings()
 
-    /// Take ownership of `wmFd`, connect via XCB, claim the WM role + EWMH, enable
-    /// Composite redirect, and expose the XCB fd. Returns nil on any bring-up failure.
-    package init?(wmFd: Int32, driver: any XwaylandWindowDriver, dataDevice: any ClipboardSelection)
-    {
-        guard let c = unsafe xcb_connect_to_fd(wmFd, nil) else {
-            close(wmFd)
-            return nil
-        }
-        if unsafe xcb_connection_has_error(c) != 0 {
-            unsafe xcb_disconnect(c)
-            return nil
-        }
-        guard let setup = unsafe xcb_get_setup(c) else {
-            unsafe xcb_disconnect(c)
-            return nil
-        }
-        let iter = unsafe xcb_setup_roots_iterator(setup)
-        guard unsafe iter.rem != 0,
-            let screenPtr = unsafe iter.data
-        else {
-            unsafe xcb_disconnect(c)
-            return nil
-        }
-        let screen = unsafe screenPtr.pointee
-        let interned = unsafe internAllAtoms(c)
+    package var connectedToServer: Bool { rootWindow != 0 }
 
+    /// Take ownership of the WM socket. Only the worker connects to X.
+    /// The actor sees setup or disconnection on the delivery descriptor.
+    package init?(
+        wmFd: Int32, driver: any XwaylandWindowDriver, dataDevice: any ClipboardSelection,
+        observe: @escaping @Sendable (XwaylandObservation) -> Void
+    ) {
+        guard let io = XIO(wmFd, observe: observe) else { return nil }
+        self.io = io
         self.driver = driver
-        unsafe self.conn = c
-        self.pollFd = unsafe xcb_get_file_descriptor(c)
-        self.rootWindow = screen.root
-        self.rootVisual = screen.root_visual
-        self.atoms = interned
-        self.xsettings = unsafe XSettingsManager(
-            conn: c, root: screen.root, rootVisual: screen.root_visual, atoms: interned)
-
-        selectRootEvents()
-        createWmWindow()
-        claimWmSelection()
-        advertiseEwmh()
-        enableCompositeRedirect()
-        refreshDesktopState()
-        initXfixes()
-        if xfixesOK {
-            clipboard = unsafe XwaylandClipboard(
-                conn: c, atoms: interned, rootWindow: screen.root, rootVisual: screen.root_visual,
-                dataDevice: dataDevice,
-                xWindowFocused: { [unowned self] in
-                    self.driver.policy.activeXwaylandXID() != 0
-                },
-                isManaged: { [unowned self] in self.windowMap[$0] != nil })
-        }
-        _ = unsafe xcb_flush(c)
-        xwmLog(
-            "ready on root 0x\(String(rootWindow, radix: 16)), wm_window 0x\(String(wmWindow, radix: 16))"
-        )
+        self.dataDevice = dataDevice
+        io.ready = { [weak self] in self?.connected($0) }
+        io.event = { [weak self] event in unsafe self?.dispatch(event.raw) }
     }
 
-    /// Releasing the window manager drops the X11 side: it destroys the paired
-    /// windows and its own, then disconnects xcb. Xwayland's Wayland
-    /// connection is a router client the process owner destroys.
+    private func connected(_ setup: XSetup) {
+        rootWindow = setup.rootWindow
+        wmWindow = setup.wmWindow
+        atoms = setup.atoms
+        if let base = setup.fixes {
+            xfixesEventBase = base
+            xfixesOK = true
+            clipboard = XwaylandClipboard(
+                io: io, window: setup.clipboard, atoms: atoms, rootWindow: rootWindow,
+                rootVisual: setup.rootVisual, dataDevice: dataDevice,
+                xWindowFocused: { [weak self] in
+                    guard let self else { return false }
+                    return self.driver.policy.activeXwaylandXID() != 0
+                },
+                isManaged: { [weak self] in self?.windowMap[$0] != nil })
+            fetchCursor(apply: false)
+        }
+        refreshDesktopState()
+        xwmLog("ready on root \(rootWindow)")
+    }
+
     isolated deinit {
         clipboard?.shutDown()
-        clipboard = nil
-        for (_, surface) in windowMap {
+        for surface in windowMap.values {
             destroyPairedWindow(surface)
             dissociate(surface)
-        }
-        windowMap.removeAll()
-        xsettings.destroyWindow()
-        if wmWindow != 0 {
-            _ = unsafe xcb_destroy_window(conn, wmWindow)
-            _ = unsafe xcb_flush(conn)
-            wmWindow = 0
-        }
-        unsafe xcb_disconnect(conn)
-    }
-
-    // ── bring-up ──────────────────────────────────────────────────────────────
-
-    private func selectRootEvents() {
-        var mask: [UInt32] = [
-            XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY.rawValue
-                | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT.rawValue
-                | XCB_EVENT_MASK_PROPERTY_CHANGE.rawValue
-        ]
-        _ = unsafe xcb_change_window_attributes(
-            conn, rootWindow, XCB_CW_EVENT_MASK.rawValue, &mask)
-    }
-
-    private func createWmWindow() {
-        let wid = unsafe xcb_generate_id(conn)
-        _ = unsafe xcb_create_window(
-            conn, 0 /* XCB_COPY_FROM_PARENT */, wid, rootWindow,
-            0, 0, 10, 10, 0,
-            UInt16(XCB_WINDOW_CLASS_INPUT_OUTPUT.rawValue), rootVisual, 0, nil)
-        wmWindow = wid
-        changeProperty8(
-            window: wid, property: atoms[._NET_WM_NAME], type: atoms[.UTF8_STRING],
-            bytes: Array("Nucleus".utf8))
-    }
-
-    private func claimWmSelection() {
-        _ = unsafe xcb_set_selection_owner(
-            conn, wmWindow, atoms[.WM_S0], 0 /* XCB_CURRENT_TIME */)
-        _ = unsafe xcb_set_selection_owner(
-            conn, wmWindow, atoms[._NET_WM_CM_S0], 0)
-    }
-
-    private func enableCompositeRedirect() {
-        _ = unsafe xcb_composite_redirect_subwindows(
-            conn, rootWindow, UInt8(XCB_COMPOSITE_REDIRECT_MANUAL.rawValue))
-    }
-
-    private func advertiseEwmh() {
-        let check: [UInt32] = [wmWindow]
-        check.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_SUPPORTING_WM_CHECK], xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32, 1,
-                raw.baseAddress)
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), wmWindow,
-                atoms[._NET_SUPPORTING_WM_CHECK], atoms[.ATOM], 32, 1, raw.baseAddress)
-        }
-        changeProperty8(
-            window: wmWindow, property: atoms[._NET_WM_NAME], type: atoms[.UTF8_STRING],
-            bytes: Array("Nucleus".utf8))
-
-        let supported: [xcb_atom_t] = [
-            atoms[._NET_ACTIVE_WINDOW], atoms[._NET_SUPPORTING_WM_CHECK],
-            atoms[._NET_NUMBER_OF_DESKTOPS], atoms[._NET_CURRENT_DESKTOP],
-            atoms[._NET_DESKTOP_GEOMETRY], atoms[._NET_DESKTOP_VIEWPORT],
-            atoms[._NET_WORKAREA], atoms[._NET_WM_NAME], atoms[._NET_WM_STATE],
-            atoms[._NET_WM_STATE_FOCUSED], atoms[._NET_WM_STATE_FULLSCREEN],
-            atoms[._NET_WM_STATE_MAXIMIZED_VERT], atoms[._NET_WM_STATE_MAXIMIZED_HORZ],
-            atoms[._NET_WM_STATE_HIDDEN], atoms[._NET_WM_WINDOW_TYPE],
-            atoms[._NET_CLIENT_LIST], atoms[._NET_CLIENT_LIST_STACKING],
-            atoms[._NET_WM_MOVERESIZE], atoms[._NET_WM_SYNC_REQUEST],
-        ]
-        supported.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_SUPPORTED], atoms[.ATOM], 32, UInt32(supported.count), raw.baseAddress)
         }
     }
 
     // ── desktop state / DPI ─────────────────────────────────────────────────────
 
     package func refreshDesktopState() {
+        guard rootWindow != 0 else { return }
         publishRootDesktopState()
         publishDpiSettings()
-        _ = unsafe xcb_flush(conn)
     }
 
     private func logicalOffsetToCardinal(_ v: Double) -> UInt32 { UInt32(max(0.0, v.rounded())) }
@@ -231,93 +128,36 @@ private func xwmLog(_ s: String) {
 
     private func publishDpiSettings() {
         let scale = driver.shellFractionalScale()
-        unsafe setResourceManager(conn, rootWindow, atoms, scale: scale)
-        xsettings.publishScale(scale)
+        io.perform { session in
+            unsafe setResourceManager(session.conn, session.rootWindow, session.atoms, scale: scale)
+            session.xsettings.publishScale(scale)
+        }
     }
 
     /// Re-publish the EWMH managed-client lists in the window model's current
     /// back-to-front stacking order, plus the active Xwayland window.
     func refreshClientLists() {
+        guard connectedToServer else { return }
         let clients = driver.policy
             .xwaylandClientXIDs()
-        clients.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_CLIENT_LIST],
-                xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32,
-                UInt32(clamping: clients.count),
-                raw.baseAddress)
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_CLIENT_LIST_STACKING],
-                xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32,
-                UInt32(clamping: clients.count),
-                raw.baseAddress)
-        }
-        let active: [UInt32] = [
-            UInt32(truncatingIfNeeded: driver.policy.activeXwaylandXID())
-        ]
-        active.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_ACTIVE_WINDOW],
-                xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32, 1,
-                raw.baseAddress)
-        }
-        _ = unsafe xcb_flush(conn)
+        let windowType = xcb_atom_t(XCB_ATOM_WINDOW.rawValue)
+        writeCardinals(rootWindow, atoms[._NET_CLIENT_LIST], windowType, clients)
+        writeCardinals(rootWindow, atoms[._NET_CLIENT_LIST_STACKING], windowType, clients)
+        writeCardinals(
+            rootWindow, atoms[._NET_ACTIVE_WINDOW], windowType,
+            [UInt32(truncatingIfNeeded: driver.policy.activeXwaylandXID())])
     }
 
-    // ── XFixes cursor bridge ────────────────────────────────────────────────────
-
-    private func initXfixes() {
-        let verCookie = unsafe xcb_xfixes_query_version(conn, 4, 0)
-        guard
-            let verReply = unsafe xcb_xfixes_query_version_reply(
-                conn, verCookie, nil)
-        else {
-            xwmLog("XFixes query_version failed — cursor bridge disabled")
-            return
+    private func fetchCursor(apply: Bool) {
+        unsafe io.request({ unsafe XCursor.read($0) }) { [weak self] value in
+            guard let self, let value else { return }
+            self.cursorW = UInt32(value.width)
+            self.cursorH = UInt32(value.height)
+            self.cursorHX = value.hotX
+            self.cursorHY = value.hotY
+            self.cursorHas = true
+            if apply { self.applyCurrentCursor() }
         }
-        unsafe free(verReply)
-        var present: UInt8 = 0
-        let base = unsafe nucleus_xcb_xfixes_event_base(conn, &present)
-        guard present != 0 else {
-            xwmLog("XFixes not present — cursor bridge disabled")
-            return
-        }
-        xfixesEventBase = base
-        xfixesOK = true
-        _ = unsafe xcb_xfixes_select_cursor_input(
-            conn, rootWindow, UInt32(XCB_XFIXES_CURSOR_NOTIFY_MASK_DISPLAY_CURSOR.rawValue))
-        fetchCursorOnly()
-    }
-
-    private func fetchCursorOnly() {
-        let cookie = unsafe xcb_xfixes_get_cursor_image_and_name(conn)
-        guard
-            let reply = unsafe xcb_xfixes_get_cursor_image_and_name_reply(
-                conn, cookie, nil)
-        else { return }
-        defer { unsafe free(reply) }
-        unsafe storeCursor(reply)
-    }
-
-    private func fetchAndApplyCursor() {
-        fetchCursorOnly()
-        applyCurrentCursor()
-    }
-
-    private func storeCursor(
-        _ reply: UnsafeMutablePointer<xcb_xfixes_get_cursor_image_and_name_reply_t>
-    ) {
-        let w = unsafe UInt32(reply.pointee.width)
-        let h = unsafe UInt32(reply.pointee.height)
-        guard w != 0, h != 0 else { return }
-        cursorW = w
-        cursorH = h
-        cursorHX = unsafe reply.pointee.xhot
-        cursorHY = unsafe reply.pointee.yhot
-        cursorHas = true
     }
 
     /// Publish the cached X cursor metadata to the Swift cursor server.
@@ -331,20 +171,8 @@ private func xwmLog(_ s: String) {
 
     // ── event pump ──────────────────────────────────────────────────────────────
 
-    /// Drain all pending XCB events. Returns false on a fatal connection error
-    /// (the loop drops the xwayland_xwm token).
-    package func dispatchReadable() -> Bool {
-        while let raw = unsafe xcb_poll_for_event(conn) {
-            unsafe dispatch(raw)
-            unsafe free(raw)
-        }
-        if unsafe xcb_connection_has_error(conn) != 0 {
-            xwmLog("XCB connection error — detaching")
-            return false
-        }
-        _ = unsafe xcb_flush(conn)
-        return true
-    }
+    /// Apply one bounded delivery and acknowledge it to the I/O owner.
+    package func dispatchReadable() -> Bool { io.dispatch() }
 
     private func bind<T>(_ raw: UnsafeMutablePointer<xcb_generic_event_t>, _ t: T.Type)
         -> UnsafeMutablePointer<T>
@@ -355,7 +183,7 @@ private func xwmLog(_ s: String) {
     private func dispatch(_ raw: UnsafeMutablePointer<xcb_generic_event_t>) {
         let kind = unsafe Int32(raw.pointee.response_type & 0x7f)
         if xfixesOK && kind == Int32(xfixesEventBase) + XCB_XFIXES_CURSOR_NOTIFY {
-            fetchAndApplyCursor()
+            fetchCursor(apply: true)
             return
         }
         if xfixesOK && kind == Int32(xfixesEventBase) + XCB_XFIXES_SELECTION_NOTIFY {
@@ -399,8 +227,15 @@ private func xwmLog(_ s: String) {
         surface.width = e.width
         surface.height = e.height
         windowMap[e.window] = surface
-        unsafe subscribeWindow(conn, e.window)
-        unsafe refreshTracked(conn, atoms, surface)
+        let window = e.window
+        let tracked = trackedPropertyAtoms.map { atoms[$0] }
+        unsafe io.request({ conn in
+            unsafe subscribeWindow(conn, window)
+            return unsafe XProperty.fetch(conn, window, atoms: tracked)
+        }) { [weak self, weak surface] values in
+            guard let self, let surface, self.windowMap[window] === surface else { return }
+            for value in values { value.apply(self.atoms, to: surface) }
+        }
     }
 
     private func onDestroyNotify(_ ev: UnsafeMutablePointer<xcb_destroy_notify_event_t>) {
@@ -418,17 +253,20 @@ private func xwmLog(_ s: String) {
         // draws the frame, so a managed window has no border of its own: its
         // buffer is exactly its content.
         let noBorder: [UInt32] = [0]
-        noBorder.withUnsafeBytes { raw in
-            _ = unsafe xcb_configure_window(conn, window, 16 /* BORDER_WIDTH */, raw.baseAddress)
+        unsafe io.write { conn in
+            noBorder.withUnsafeBytes { raw in
+                _ = unsafe xcb_configure_window(
+                    conn, window, 16 /* BORDER_WIDTH */, raw.baseAddress)
+            }
+            _ = unsafe xcb_map_window(conn, window)
         }
-        _ = unsafe xcb_map_window(conn, window)
     }
 
     private func onMapNotify(_ ev: UnsafeMutablePointer<xcb_map_notify_event_t>) {
         guard let surface = unsafe windowMap[ev.pointee.window] else { return }
         surface.x11Mapped = true
         if !surface.overrideRedirect {
-            unsafe setWmState(conn, atoms, surface, .normal)
+            setWmState(io, atoms, surface, .normal)
         }
         if surface.routerWindowID != 0 { showPaired(surface) }
         syncWindowNetState(surface)
@@ -452,7 +290,7 @@ private func xwmLog(_ s: String) {
         guard let surface = unsafe windowMap[ev.pointee.window] else { return }
         surface.x11Mapped = false
         if !surface.overrideRedirect {
-            unsafe setWmState(conn, atoms, surface, .withdrawn)
+            setWmState(io, atoms, surface, .withdrawn)
         }
         if surface.routerWindowID != 0 {
             driver.setMapped(windowID: surface.routerWindowID, mapped: false)
@@ -502,8 +340,15 @@ private func xwmLog(_ s: String) {
 
     private func onPropertyNotify(_ ev: UnsafeMutablePointer<xcb_property_notify_event_t>) {
         guard let surface = unsafe windowMap[ev.pointee.window] else { return }
-        unsafe refreshOne(conn, atoms, surface, ev.pointee.atom)
-        if surface.routerWindowID != 0 { syncMetadata(surface.routerWindowID, surface) }
+        let atom = unsafe ev.pointee.atom
+        guard atom != 0, isTrackedAtom(atoms, atom) else { return }
+        let window = surface.windowID
+        unsafe io.request({ unsafe XProperty.fetch($0, window, atoms: [atom]) }) {
+            [weak self, weak surface] values in
+            guard let self, let surface, self.windowMap[window] === surface else { return }
+            for value in values { value.apply(self.atoms, to: surface) }
+            if surface.routerWindowID != 0 { self.syncMetadata(surface.routerWindowID, surface) }
+        }
     }
 
     private func onClientMessage(_ ev: UnsafeMutablePointer<xcb_client_message_event_t>) {
@@ -573,8 +418,7 @@ private func xwmLog(_ s: String) {
         if plan.activate {
             driver.activateWindow(windowID: surface.routerWindowID)
         }
-        unsafe writeNetWmStateMask(conn, atoms, surface, plan.netState)
-        _ = unsafe xcb_flush(conn)
+        writeNetWmStateMask(io, atoms, surface, plan.netState)
     }
 
     // ── focus / close / state writeback ──────────────────────────────────────────
@@ -608,33 +452,27 @@ private func xwmLog(_ s: String) {
             if plan.focusedX11Window != 0, plan.deniedSyncState != 0,
                 let focused = windowMap[xcb_window_t(truncatingIfNeeded: plan.focusedX11Window)]
             {
-                unsafe writeNetWmStateMask(
-                    conn, atoms, focused,
+                writeNetWmStateMask(
+                    io, atoms, focused,
                     XwaylandNetState(rawValue: plan.deniedSyncState))
-                _ = unsafe xcb_flush(conn)
             }
             return
         }
         let inputFocusParent: UInt8 = 2
         if plan.actions & UInt32(xwaylandFocusClear) != 0 {
-            _ = unsafe xcb_set_input_focus(
-                conn, 0, 0 /* XCB_NONE */, 0 /* XCB_CURRENT_TIME */)
+            unsafe io.write { _ = unsafe xcb_set_input_focus($0, 0, 0, 0) }
         }
         if plan.actions & UInt32(xwaylandFocusSetInput) != 0, plan.focusedX11Window != 0 {
-            _ = unsafe xcb_set_input_focus(
-                conn, inputFocusParent, xcb_window_t(truncatingIfNeeded: plan.focusedX11Window), 0)
+            let window = xcb_window_t(truncatingIfNeeded: plan.focusedX11Window)
+            unsafe io.write { _ = unsafe xcb_set_input_focus($0, inputFocusParent, window, 0) }
         }
         if plan.actions & UInt32(xwaylandFocusTakeFocus) != 0, plan.focusedX11Window != 0 {
             sendTakeFocus(xcb_window_t(truncatingIfNeeded: plan.focusedX11Window))
         }
         let active: [UInt32] = [UInt32(truncatingIfNeeded: plan.activeX11Window)]
-        active.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
-                atoms[._NET_ACTIVE_WINDOW],
-                xcb_atom_t(XCB_ATOM_WINDOW.rawValue), 32, 1,
-                raw.baseAddress)
-        }
+        writeCardinals(
+            rootWindow, atoms[._NET_ACTIVE_WINDOW],
+            xcb_atom_t(XCB_ATOM_WINDOW.rawValue), active)
         if plan.previousX11Window != 0, plan.previousX11Window != plan.focusedX11Window,
             let old = windowMap[xcb_window_t(truncatingIfNeeded: plan.previousX11Window)]
         {
@@ -646,7 +484,6 @@ private func xwmLog(_ s: String) {
             syncWindowNetState(new)
         }
         refreshClientLists()
-        _ = unsafe xcb_flush(conn)
     }
 
     package func requestClose(windowID: UInt64) {
@@ -664,7 +501,6 @@ private func xwmLog(_ s: String) {
         else { return }
         driver.applyStateConfigure(windowID: windowID)
         syncWindowNetState(surface)
-        _ = unsafe xcb_flush(conn)
     }
 
     func closeWindow(_ surface: XwaylandSurface) {
@@ -673,17 +509,17 @@ private func xwmLog(_ s: String) {
         {
         case UInt32(xwaylandCloseDeleteWindow): sendDeleteWindow(surface.windowID)
         case UInt32(xwaylandCloseDestroy):
-            _ = unsafe xcb_kill_client(conn, surface.windowID)
+            unsafe io.write { [window = surface.windowID] in _ = unsafe xcb_kill_client($0, window)
+            }
         default: break
         }
-        _ = unsafe xcb_flush(conn)
     }
 
     func syncWindowNetState(_ surface: XwaylandSurface) {
         guard surface.routerWindowID != 0 else { return }
         let mask = driver.policy.xwaylandNetStateSnapshot(
             windowID: surface.routerWindowID)
-        unsafe writeNetWmStateMask(conn, atoms, surface, mask)
+        writeNetWmStateMask(io, atoms, surface, mask)
     }
 
     // ── outbound configure (reverse crossing target) ─────────────────────────────
@@ -695,9 +531,11 @@ private func xwmLog(_ s: String) {
             UInt32(bitPattern: Int32(x)), UInt32(bitPattern: Int32(y)), UInt32(w), UInt32(h),
         ]
         let mask: UInt16 = 1 | 2 | 4 | 8  // X | Y | WIDTH | HEIGHT
-        values.withUnsafeBytes { raw in
-            _ = unsafe xcb_configure_window(
-                conn, window, mask, raw.baseAddress)
+        unsafe io.write { conn in
+            values.withUnsafeBytes { raw in
+                _ = unsafe xcb_configure_window(
+                    conn, window, mask, raw.baseAddress)
+            }
         }
     }
 
@@ -715,7 +553,6 @@ private func xwmLog(_ s: String) {
             sendSyncRequest(surface.windowID, surface.pendingSyncValue)
         }
         configureWindowRaw(surface.windowID, x, y, w, h)
-        _ = unsafe xcb_flush(conn)
     }
 
     package func configureWindowById(
@@ -731,16 +568,18 @@ private func xwmLog(_ s: String) {
         _ window: xcb_window_t, type: xcb_atom_t, _ d0: UInt32, _ d1: UInt32, _ d2: UInt32,
         _ d3: UInt32
     ) {
-        var ev = xcb_client_message_event_t()
-        ev.response_type = UInt8(XCB_CLIENT_MESSAGE)
-        ev.format = 32
-        ev.window = window
-        ev.type = type
-        unsafe ev.data.data32 = (d0, d1, d2, d3, 0)
-        withUnsafeBytes(of: &ev) { raw in
-            _ = unsafe xcb_send_event(
-                conn, 0, window, 0,
-                raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+        unsafe io.write { conn in
+            var ev = xcb_client_message_event_t()
+            ev.response_type = UInt8(XCB_CLIENT_MESSAGE)
+            ev.format = 32
+            ev.window = window
+            ev.type = type
+            unsafe ev.data.data32 = (d0, d1, d2, d3, 0)
+            withUnsafeBytes(of: &ev) { raw in
+                _ = unsafe xcb_send_event(
+                    conn, 0, window, 0,
+                    raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
         }
     }
 
@@ -838,23 +677,15 @@ private func xwmLog(_ s: String) {
 
     // ── small property helpers ───────────────────────────────────────────────────
 
-    private func changeProperty8(
-        window: xcb_window_t, property: xcb_atom_t, type: xcb_atom_t, bytes: [UInt8]
-    ) {
-        bytes.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 8,
-                UInt32(bytes.count), raw.baseAddress)
-        }
-    }
-
     private func writeCardinals(
         _ window: xcb_window_t, _ property: xcb_atom_t, _ type: xcb_atom_t, _ values: [UInt32]
     ) {
-        values.withUnsafeBytes { raw in
-            _ = unsafe xcb_change_property(
-                conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 32,
-                UInt32(values.count), raw.baseAddress)
+        unsafe io.write { conn in
+            values.withUnsafeBytes { raw in
+                _ = unsafe xcb_change_property(
+                    conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), window, property, type, 32,
+                    UInt32(values.count), raw.baseAddress)
+            }
         }
     }
 }

@@ -34,7 +34,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
 | WaylandClientDispatch, libwayland listener userdata | The proxy pins its listener context and connection. Borrowed arrays end with the callback. Destroy or invalidate the proxy before dropping the context. | Run the three libwayland lanes. Recheck native reentry on proxy invalidation with each generator change. |
 | WaylandServer, mutable SHM and worker callbacks | Validate format, extent, stride and account credit. The copier isolates truncation faults. An immutable destination remains charged through its final reader. The worker takes one retained thread context. Cancellation revokes delivery, while retirement waits for the worker. | Exercise truncation, late returns and cancelled snapshots. An injected write failure now verifies independent scheduler readiness and retirement. See [SHM ownership](wayland/swift-wayland-architecture.md#shm-snapshot-ownership). |
 | CompositorInput, libseat and libinput | The seat pins heap listener storage until native close. The input adapter borrows the live seat. Main actor dispatch mediates device opens, disable acknowledgement and close. | SeatSessionOwnershipTests cover failed open and deferred acknowledgement. Check native thread affinity before moving acquisition. |
-| CompositorXwayland, XCB replies and transfer pipes | Property and target limits constrain selection data. Each direction allows 16 transfers with one 64 KiB piece each. Timeout and teardown close pipes. | Run XwaylandPropertyTests and XwaylandSelectionContentTests. Move synchronous reply waits with [client isolation](compositor/compositor-client-isolation-plan.md). |
+| CompositorXwayland, XCB replies and transfer pipes | Property and target limits constrain selection data. Each direction allows 16 transfers with one 64 KiB piece each. Timeout and teardown close pipes. | Run XwaylandPropertyTests and XwaylandSelectionContentTests. Exercise held setup and reply cancellation with XwaylandProcessSecurityTests and run XwaylandTests in virtual KMS. |
 | LinuxDBus and LinuxAccessibility, remote calls | AtSPIWireContract checks the member signature. The bus owner keeps pending calls, registrations and subscriptions alive while sd-bus borrows contexts. Slot release ends the borrow. | DBusConnectionTests and AtSPIWireBoundaryTests cover ownership and numeric boundaries. Recheck cancellation inside callbacks on owner changes. |
 | CompositorWaylandRuntime, capture destination | Screencopy checks the advertised layout and active generation. Cancellation invalidates delivery. GPU, storage and scanout readers retain separate uses. | Run the capture and rejection cases in virtual KMS and the [hardware matrix](compositor/compositor-hardware-qualification.md#display-composition-scenarios). |
 | RendererVulkan and CompositorRendererLinux, external planes and KMS callbacks | Check layout and duplicate the borrowed descriptors before import. Refuse failed imports. A borrowed flip token stays pinned across output replacement until device close. | DmabufLayoutValidatorTests, NucleusVulkanDmaBufTests, late-copy and DRM retirement cases cover different owners. Kernel and driver behavior still needs physical checks. |
@@ -72,13 +72,26 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   device owner survives all Graphite users. VulkanPresentation's raw
   instance and physical device identities convey no independent ownership.
   Rerun GPUReleaseOrderTests before changing either lifetime.
+- [XwaylandIO](../../desktop/compositor/Sources/CompositorXwayland/XwaylandIO.swift)
+  owns one blocking worker per X server. The worker connects, interns
+  atoms, discovers extensions, flushes and closes XCB. The compositor
+  polls the other end of a nonblocking socket pair. It may enqueue 256
+  commands while X stalls. At capacity or on a five-second X call timeout,
+  interrupt the socket through its duplicate, release the generation and
+  let the worker disconnect. Never join it on the actor. A fresh channel
+  has no delivery slot or command queue in common with its predecessor.
+  The readiness pipe and diagnostic sink stay with XwaylandProcess.
+  Its detached reaper escalates from SIGTERM to SIGKILL.
 - [XwaylandPropertyIO](../../desktop/compositor/Sources/CompositorXwayland/XwaylandPropertyIO.swift)
-  batches one cookie per tracked atom or requests a single refresh. Request
-  at most 64 KiB each. Skip missing replies and any with bytes remaining.
-  The property parser borrows the XCB allocation only until the caller
-  frees the reply, including on rejection. XCB supplies the allocation
-  size. Client isolation must preserve the request's window identity across
-  an asynchronous reply and discharge discarded cookies on teardown.
+  batches fourteen cookies on creation, each at most 64 KiB, or fetches
+  one tracked property. Skip missing and incomplete replies. The worker
+  transfers sole ownership of XCB allocations to one delivery. The actor
+  checks the exact surface identity and applies the batch before another X
+  event can run. The single acknowledged delivery serializes revisions and
+  XID reuse. Cursor replies transfer dimensions and hotspot only. Clipboard
+  conversion uses a new target window per owner and a new requestor per
+  transfer. Reject superseded source revisions and expired transfers before
+  applying a result. Limit the offer to 64 names of at most 255 bytes each.
 - [ClientTransfers](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
   keeps staging storage with the submission until its fence signals.
   Retiring a surface moves its texture out of the live table. Require

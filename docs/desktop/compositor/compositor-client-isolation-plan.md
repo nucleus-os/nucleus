@@ -1,6 +1,7 @@
 # Compositor client isolation
 
-Status: active. Phase 1 measurement and Phase 2 file isolation are in progress. Extend the [desktop baseline](../desktop-handoff-qualification.md)
+Status: active. File and XCB isolation are implemented. Qualification is
+in progress. Extend the [desktop baseline](../desktop-handoff-qualification.md)
 from the first two [desktop concurrency](../desktop-concurrency-plan.md)
 phases. Desktop concurrency Phase 3 follows this plan.
 
@@ -49,16 +50,19 @@ The [maximum profile replay](../../graphics/render-benchmarking.md#wayland-sessi
 identified a foreground delay inside a single service turn. The
 [handoff review](../desktop-handoff-qualification.md#callback-ownership-and-failure-checks)
 records the file, X reply and worker boundaries. Preserve the actor
-baseline for comparison. Controlled X stalls and combined pressure remain
-open.
+baseline for comparison. A controlled peer withholds setup and atom
+replies. No pre-migration X-stall timing distribution was recorded.
+The original [desktop allowances](../../graphics/render-benchmarking.md#desktop-responsiveness)
+still apply.
 
 ## Phase 2 — Bound file work from admission through delivery
 
 [Client file jobs](../wayland/swift-wayland-architecture.md#limits-and-scheduling)
 now cover profiles, virtual maps and ramps. The scheduler tests withhold
 a pipe read, saturate admission, advance a second client, disconnect the
-sender and check final credit. Recheck aggregate saturation, native parser
-scratch and revocation while an operation is running before closing this gate.
+sender and check final credit. A four-worker test fills the client and
+display allowances and reuses an object number before releasing results.
+Native parser scratch and revocation during compilation need separate checks.
 
 Move the reads and validation in [ColorManagement.swift](../../../desktop/compositor/Sources/CompositorWaylandRuntime/ColorManagement.swift)
 and [InputXkb.swift](../../../desktop/compositor/Sources/CompositorInput/InputXkb.swift)
@@ -97,6 +101,13 @@ recovery of charges after the last worker relinquishes its result.
 
 ## Phase 3 — Remove Xwayland round trips from the compositor actor
 
+The [channel](../../../desktop/compositor/Sources/CompositorXwayland/XwaylandIO.swift)
+owns one server generation. One acknowledged delivery at a time preserves
+event and property revision order. The actor checks window identity and
+selection generation. Setup, stalled atom replies and queue exhaustion
+have controlled peer tests. Repeat real keyboard, mapping, clipboard and
+restart checks after changes.
+
 Give one I/O owner the XCB connection, cookies, reply storage and flushes.
 Keep XWM policy on the compositor actor. Replace synchronous reply retrieval
 in [property refresh](../../../desktop/compositor/Sources/CompositorXwayland/XwaylandPropertyIO.swift),
@@ -120,6 +131,11 @@ with requests pending. Check real Xwayland mapping, focus and clipboard on
 the KMS tier. No old result alters the replacement server's state.
 
 ## Phase 4 — Qualify the combined load
+
+The [combined workload](../../graphics/render-benchmarking.md#wayland-session-delivery)
+suspends the session's X server during pressure. Compare it with the
+separate controls. Suspending the server does not guarantee a pending
+X reply, so keep the controlled peer tests independent.
 
 Repeat Phase 1 with concurrent file jobs, a stalled X peer, a blocked
 Wayland reader and connection churn. Exercise one below, at and above

@@ -1027,6 +1027,39 @@ GROUP BY t.name;
 SELECT name, value FROM stats WHERE severity = 'data_loss' AND value > 0;
 ```
 
+Run the controls and the combined case in one invocation with
+`collider test session-kms.linux-x86_64 --trace --filter 'Xwayland|inputPresentationAndCapture|aProfileReaderCannotHoldForegroundDelivery'`.
+The combined case stops the session's X server during each loaded
+half, resumes it afterward and applies the same blocked-reader,
+connection churn and request bursts as the protocol pressure control.
+The stalled handshake and atom-reply tests cover the case where XCB is
+actually waiting. The session workload alone cannot prove a pending call.
+
+Swift 6.4.3 trace `20261217T052541.704Z`, task `d0696bb0bb11`, used the
+same virtual 60 Hz output. All input, presentation and pixel checks passed.
+Input intervals below are in milliseconds. Misses count output targets
+across the measured cycles.
+
+| Condition | Keys | Median | p95 | p99 | Max | Misses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Protocol control idle | 500 | 0.125 | 0.159 | 0.192 | 0.335 | 0 |
+| Protocol pressure | 500 | 0.424 | 0.755 | 2.108 | 3.278 | 2 |
+| Profile idle | 250 | 0.128 | 0.189 | 0.273 | 0.457 | 0 |
+| Profile pressure | 250 | 0.169 | 0.257 | 0.317 | 0.333 | 1 |
+| Combined idle | 250 | 0.127 | 0.175 | 0.212 | 1.195 | 1 |
+| Combined pressure | 250 | 0.558 | 0.731 | 1.294 | 3.204 | 1 |
+
+Protocol traffic alone raised the median by 0.299 ms and produced the
+longest input tail in this run. Different sessions prevent assigning
+the difference to one producer. Across six X server setups the channel
+peaked at 15 queued commands. The longest setup took 6.791 ms, worker
+command 8.058 ms, flush 0.015 ms and actor delivery 0.375 ms. For these
+counters use the same query with `t.name GLOB 'Xwayland *'`. File jobs
+peaked at one with 32 MiB reserved. Peak Wayland service was 3.108 ms
+under protocol pressure and 1.097 ms in the combined session. No trace
+loss was reported. Recheck deadline and tail variance before closing
+client isolation.
+
 The original delivery session runs three warmup cycles, then ten pairs of 25 cycles per side.
 The original workload measures an evdev key strike to receipt of the corresponding
 `wl_keyboard.key` press, a populated 640 × 360 XRGB8888 memfd commit to the

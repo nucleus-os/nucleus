@@ -23,7 +23,7 @@ func setResourceManager(
 @safe final class XSettingsManager {
     private let conn: OpaquePointer
     private let atoms: AtomTable
-    private(set) var window: xcb_window_t
+    private let window: xcb_window_t
     private var serial: UInt32 = 0
 
     init(conn: OpaquePointer, root: xcb_window_t, rootVisual: xcb_visualid_t, atoms: AtomTable) {
@@ -37,12 +37,6 @@ func setResourceManager(
         _ = unsafe xcb_set_selection_owner(
             conn, wid, atoms[._XSETTINGS_S0], 0 /* XCB_CURRENT_TIME */)
         self.window = wid
-    }
-
-    func destroyWindow() {
-        guard window != 0 else { return }
-        _ = unsafe xcb_destroy_window(conn, window)
-        window = 0
     }
 
     func publishScale(_ scale: Double) {

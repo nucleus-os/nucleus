@@ -6,6 +6,59 @@ import Testing
 
 @Suite(.serialized)
 struct XwaylandProcessSecurityTests {
+    @MainActor @Test(arguments: [false, true])
+    func stalledHandshakeDoesNotHoldTheActorOrSurviveDisconnect(replyToSetup: Bool) async throws {
+        var pair: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue), 0, &pair) == 0)
+        defer { close(pair[1]) }
+        var io: XIO? = XIO(pair[0])
+        try #require(io != nil)
+        io?.ready = { _ in Issue.record("adopted a stalled connection") }
+        var request = [UInt8](repeating: 0, count: 128)
+        let end = ContinuousClock.now + .seconds(2)
+        var count = -1
+        while count < 0 && ContinuousClock.now < end {
+            count = unsafe recv(pair[1], &request, request.count, Int32(MSG_DONTWAIT))
+            await Task.yield()
+        }
+        try #require(count > 0)
+        if replyToSetup {
+            // Minimal little-endian X11 setup success with one 40-byte
+            // screen. Never answer the following batch of InternAtom calls.
+            var setup = [UInt8](repeating: 0, count: 80)
+            setup[0] = 1
+            setup[2] = 11
+            setup[6] = 18
+            setup[14] = 32
+            setup[16] = 255
+            setup[17] = 255
+            setup[18] = 31
+            setup[26] = 255
+            setup[27] = 255
+            setup[28] = 1
+            setup[34] = 8
+            setup[35] = 255
+            setup[40] = 1
+            try #require(unsafe send(pair[1], &setup, setup.count, Int32(MSG_NOSIGNAL)) == 80)
+            count = -1
+            while count < 0 && ContinuousClock.now < end {
+                count = unsafe recv(pair[1], &request, request.count, Int32(MSG_DONTWAIT))
+                await Task.yield()
+            }
+            try #require(count > 0)
+            #expect(request[0] == 16)
+        }
+        // Saturating the bounded command queue
+        // must interrupt XCB without waiting for a worker to complete.
+        for _ in 0..<257 { io?.perform { _ in Issue.record("work before setup") } }
+        #expect(io?.dispatch() == false)
+        io = nil
+        while unsafe recv(pair[1], &request, request.count, Int32(MSG_DONTWAIT)) > 0 {}
+        #expect(unsafe recv(pair[1], &request, request.count, Int32(MSG_DONTWAIT)) == 0)
+    }
+
     @Test func displayReadinessRequiresTheTerminatingNewline() throws {
         var ends: [Int32] = [-1, -1]
         try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)

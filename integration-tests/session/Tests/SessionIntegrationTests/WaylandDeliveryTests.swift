@@ -433,7 +433,24 @@ extension SessionTests {
         /// A sparse, maximum-size file forces the full read before the invalid
         /// header is rejected. Reuse IDs only after the peer's sync completes.
         @Test func aProfileReaderCannotHoldForegroundDelivery() async throws {
+            try await measureProfiles(combined: false)
+        }
+
+        @Test func combinedClientPressureDuringXwaylandStalls() async throws {
+            try await measureProfiles(combined: true)
+        }
+
+        private func measureProfiles(combined: Bool) async throws {
             try await TestSession.run { session in
+                if combined {
+                    _ = try Kitty.launch(
+                        in: session, title: "x-pressure",
+                        options: ["linux_display_server=x11"])
+                    _ = try await session.awaitWindow(timeoutSeconds: 30) {
+                        $0.title == "x-pressure" && $0.focused && !$0.animating
+                    }
+                }
+                let pressure = combined ? try DeliveryPressure(session) : nil
                 let client = try DeliveryClient(
                     session, width: 640, height: 360, verifyPixels: true)
                 let window = try await session.awaitWindow {
@@ -474,22 +491,33 @@ extension SessionTests {
                 let output = try #require(window.output)
                 for pair in 0..<10 {
                     for loaded in [pair.isMultiple(of: 2), !pair.isMultiple(of: 2)] {
+                        if combined && loaded { try session.signal("Xwayland", SIGSTOP) }
+                        defer {
+                            if combined && loaded { _ = try? session.signal("Xwayland", SIGCONT) }
+                        }
                         let before = try #require(
                             try session.frames().first { $0.output == output })
                         var inputs = [UInt64]()
                         for _ in 0..<25 {
-                            if loaded { try peer.send(batch, fds: file) }
+                            if loaded {
+                                try pressure?.begin()
+                                try peer.send(batch, fds: file)
+                            }
                             inputs.append(try client.input(session))
                             _ = try client.present()
                             _ = try client.capture(window.frame, fullOutput: false)
                             if loaded {
+                                try pressure?.finish()
                                 let events = try DeliveryPressure.throughDelete(6, on: peer)
                                 try #require(events.contains { $0.objectId == 5 && $0.opcode == 0 })
                             }
                         }
                         let after = try #require(try session.frames().first { $0.output == output })
                         let missed = after.missedDeadlines - before.missedDeadlines
-                        print("Profile pair=\(pair) loaded=\(loaded) missed=\(missed) ns=\(inputs)")
+                        if combined { try #require(session.processID(of: "Xwayland") != nil) }
+                        let label = combined ? "Combined" : "Profile"
+                        print(
+                            "\(label) pair=\(pair) loaded=\(loaded) missed=\(missed) ns=\(inputs)")
                     }
                 }
             }
