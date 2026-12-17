@@ -121,16 +121,19 @@ package final class WaylandRuntime {
         host.runtime.router.eventLoopFd
     }
 
-    /// Service a bounded round of ready Wayland sources, then publish window changes.
-    package func dispatch() {
-        let router = host.runtime.router
-        router.dispatch()
-        host.server.drainChanges()
-        router.flushClients()
+    package func configureCopyWorkers(_ count: Int) {
+        host.runtime.router.display.configureCopyWorkers(count)
     }
 
-    package func flushClients() {
-        host.runtime.router.flushClients()
+    /// Service a bounded round of ready sources. The host flushes once
+    /// after the rest of this batch's content changes are visible.
+    package func dispatch(until deadline: ContinuousClock.Instant) {
+        host.runtime.router.display.dispatch(until: deadline)
+        host.server.drainChanges()
+    }
+
+    package func flushClients(until deadline: ContinuousClock.Instant) {
+        host.runtime.router.display.flushClients(until: deadline)
     }
 
     /// Run one input device's event as a libinput event arrives: through the

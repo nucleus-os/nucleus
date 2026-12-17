@@ -361,6 +361,33 @@ extension WaylandResourceOwnershipTests {
         scheduler.remove(replacement)
     }
 
+    @Test func aDeadlineResumesTheSameRoundBeforeNewArrivals() throws {
+        let scheduler = try scheduler()
+        let display = WaylandAccounts()
+        let clients = try (0..<3).map { _ in try Client(scheduler, display: display) }
+        var turns: [WaylandScheduler.Observation] = []
+        scheduler.observe = { turns.append($0) }
+        for client in clients.prefix(2) { try client.send(messages(6)) }
+
+        // Even an overdue output permits one turn, then regains control.
+        try scheduler.dispatch(until: .now)
+        try #require(turns.count == 1)
+        try clients[2].send(messages(6))
+        try scheduler.dispatch()
+        try #require(turns.count == 2)
+        #expect(turns[0].round == turns[1].round)
+        #expect(turns[0].token != turns[1].token)
+        #expect(clients.map { $0.handler.received.count } == [2, 2, 0])
+
+        for _ in 0..<3 {
+            try #require(ready(scheduler.descriptor))
+            try scheduler.dispatch(until: .now)
+        }
+        #expect(Set(turns.dropFirst(2).map(\.token)).count == 3)
+        #expect(Set(turns.dropFirst(2).map(\.round)) == [turns[0].round + 1])
+        #expect(clients.map { $0.handler.received.count } == [4, 4, 2])
+    }
+
     @Test func bufferedPeersRotateWithoutFurtherKernelInput() throws {
         let scheduler = try scheduler()
         let accounts = WaylandAccounts()

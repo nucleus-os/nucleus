@@ -172,6 +172,30 @@ import Testing
         #expect(clock.leadNs == 1_000_000 + Self.margin)
     }
 
+    @Test func oneStartupSpikeCannotKeepDeferringReadyDamage() throws {
+        var clock = Self.clock()
+        var phase = Self.flip
+        for cost: UInt64 in [15_960_000, 800_000, 900_000, 14_000_000, 800_000] {
+            clock.request(.surfaceDamage, nowNs: phase)
+            let tick = try #require(clock.nextTickNs)
+            let started = clock.tick(nowNs: tick)
+            let target = try #require(started)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            phase = tick + cost <= target ? target : target + Self.refresh
+            clock.presented(atNs: phase, readyNs: tick + cost, nowNs: phase)
+            let ready = phase + 3_000_000
+            let next = clock.schedule(composingNoEarlierThan: ready)
+            if cost == 900_000 {
+                #expect(next.targetNs == phase + Self.refresh)
+                #expect(next.tickNs == ready)
+                #expect(clock.leadNs == Self.refresh)
+            }
+        }
+        // Recurring expensive work still needs its measured headroom.
+        #expect(clock.targetLeadNs == 14_000_000)
+        #expect(clock.target(composingNoEarlierThan: phase + 3_000_000) == phase + 2 * Self.refresh)
+    }
+
     @Test func anOverrunUsesAvailableTimeWithoutSkippingTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh

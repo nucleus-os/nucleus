@@ -32,6 +32,7 @@ final class WaylandScheduler {
 
     struct Observation {
         let token: UInt64
+        let round: UInt64
         let ready: ContinuousClock.Instant
         let start: ContinuousClock.Instant
         let duration: Duration
@@ -123,7 +124,7 @@ final class WaylandScheduler {
     private func enqueue(_ token: UInt64, _ entry: Entry) {
         guard entry.queued == nil else { return }
         entry.queued = .now
-        entry.generation = generation
+        entry.generation = generation &+ 1
         queue.append(token)
     }
 
@@ -148,6 +149,12 @@ final class WaylandScheduler {
     }
 
     private weak var storage: ShmWorkers?
+    private var copyWorkers = 4
+
+    func configureCopyWorkers(_ count: Int) {
+        precondition(storage == nil && (2...4).contains(count))
+        copyWorkers = count
+    }
 
     /// Supplies the memory snapshots are copied into; nil keeps them in
     /// sealed files.
@@ -157,7 +164,9 @@ final class WaylandScheduler {
 
     func shmWorkers() -> ShmWorkers? {
         if let storage { return storage }
-        guard let workers = ShmWorkers(scheduler: self) else { return nil }
+        guard let workers = ShmWorkers(scheduler: self, workerCount: copyWorkers) else {
+            return nil
+        }
         workers.snapshots.makeStorage = shmStorage
         storage = workers
         return workers
@@ -197,9 +206,10 @@ final class WaylandScheduler {
     /// scheduled clients, without reentering input handlers or accepting
     /// another round of connections. The wake remains armed for blocked
     /// writers, continuations and any clients we did not reach.
-    func flushClients() {
+    func flushClients(until deadline: ContinuousClock.Instant? = nil) {
         guard !servicing, !queue.isEmpty else { return }
-        let end = ContinuousClock.now + limits.round
+        let ceiling = ContinuousClock.now + limits.round
+        let end = min(deadline ?? ceiling, ceiling)
         for token in queue {
             guard let client = entries[token]?.source as? WaylandServerConnection,
                 !client.wantsWrite
@@ -214,11 +224,12 @@ final class WaylandScheduler {
         }
     }
 
-    func dispatch() throws {
+    func dispatch(until deadline: ContinuousClock.Instant? = nil) throws {
         guard !servicing else { return }
         servicing = true
         defer { servicing = false }
-        let end = ContinuousClock.now + limits.round
+        let ceiling = ContinuousClock.now + limits.round
+        let end = min(deadline ?? ceiling, ceiling)
         for event in try poller.ready() {
             guard let entry = entries[event.token] else { continue }
             entry.readable = entry.readable || event.readable
@@ -227,11 +238,16 @@ final class WaylandScheduler {
         }
         descriptors.beginRound()
         var accepts = limits.accepts
-        generation &+= 1
+        // Keep the head's round across deadline interruptions. New arrivals
+        // and requeued sources join the following round, even when epoll
+        // reports them before the unfinished tail gets another callback.
+        if let first = queue.first, let head = entries[first] {
+            generation = head.generation
+        }
         let count = queue.count
         for _ in 0..<count {
             guard let token = queue.first, let entry = entries[token],
-                entry.generation != generation, let ready = entry.queued
+                entry.generation == generation, let ready = entry.queued
             else { break }
             queue.removeFirst()
             entry.queued = nil
@@ -271,7 +287,7 @@ final class WaylandScheduler {
                 }
             }
             let observation = Observation(
-                token: token, ready: ready, start: start,
+                token: token, round: generation, ready: ready, start: start,
                 duration: start.duration(to: .now), wait: wait,
                 requests: limits.requests - turn.requests,
                 runnable: queue.count + retiring.count)

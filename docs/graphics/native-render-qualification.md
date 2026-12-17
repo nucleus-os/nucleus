@@ -1157,7 +1157,9 @@ met the previous target. The query and checks are in the local report
 
 The [frame clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
 now uses 128 scheduled-start-to-ready costs plus 1 ms for the phased
-fixed wake, retaining 64 for admission. This run used 64 for both. Recover the nominal start from flip minus signed target
+fixed wake. [Admission](render-benchmarking.md#desktop-scheduling) uses
+the latest and second highest costs within 64. This run used the maximum
+of 64 for both. Recover the nominal start from flip minus signed target
 error minus the lead sampled at submission. Recording began within 1 ms
 of this estimate in 499/500 frames. The slowest 50 had a median 15.335 ms
 from registration to nominal start. Check the target choice before

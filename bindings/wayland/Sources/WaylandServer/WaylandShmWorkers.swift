@@ -180,10 +180,13 @@ final class ShmWorkers: WaylandScheduler.Source {
     var descriptor: Int32 { mailbox.fd }
     var wantsWrite: Bool { false }
 
-    init?(scheduler: WaylandScheduler, counter: WaylandCounter = WaylandCounter()) {
+    init?(
+        scheduler: WaylandScheduler, counter: WaylandCounter = WaylandCounter(),
+        workerCount: Int = 4
+    ) {
         mailbox = Mailbox(counter: counter)
         guard descriptor >= 0 else { return nil }
-        for _ in 0..<4 {
+        for _ in 0..<workerCount {
             guard let worker = ShmThread.start() else {
                 for thread in idle { thread.stop() }
                 return nil

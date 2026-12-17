@@ -86,6 +86,7 @@ package final class DisplayFrameDemand {
         let clock = display.clock
         Trace.plot(plotName(display, "lead_ns"), clock.leadNs)
         Trace.plot(plotName(display, "composition_cost_ns"), clock.compositionCostNs)
+        Trace.plot(plotName(display, "admission_cost_ns"), clock.admissionCostNs)
         Trace.plot(plotName(display, "refresh_interval_ns"), clock.refreshNs)
         Trace.plot(plotName(display, "missed_frames"), clock.missedFrames)
     }

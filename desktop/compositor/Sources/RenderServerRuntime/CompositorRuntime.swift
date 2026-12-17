@@ -57,6 +57,7 @@ final class CompositorRuntime {
         case xwaylandClipboard = 32
     }
 
+    private let scheduling = DesktopScheduling.detect()
     private let reactor: LinuxHostReactor
     private let exitSignalFD: Int32
     let drmSession = DrmSession()
@@ -139,6 +140,9 @@ final class CompositorRuntime {
             close(exitSignalFD)
             return nil
         }
+        desktop.wayland.configureCopyWorkers(scheduling.copyWorkers)
+        Trace.plot("swift.runtime.cpu_allowance", Int64(scheduling.cpus))
+        Trace.plot("swift.runtime.copy_workers", Int64(scheduling.copyWorkers))
         desktop.traceFrameDemand = configuration.traceDrmDemand
         self.desktop = desktop
         policyServices = CompositorPolicyServices(
@@ -472,11 +476,19 @@ final class CompositorRuntime {
 
             let dispatchZone = Trace.beginZone(
                 "runtime.completion_drain", color: Trace.Color.yellow)
+            // A multishot poll can report the same readable aggregate more
+            // than once. Its level-triggered scheduler owns the actual queue.
+            // Resolve invalidations, completions and seat input first.
+            var clientsReady = false
             for event in batch.events {
-                dispatch(event)
+                dispatch(event, clientsReady: &clientsReady)
             }
             if batch.wasExplicitlyWoken, renderWake.drain() {
                 desktop.frameDemand.requestFrame()
+            }
+            let interactionEnd = interactionDeadline()
+            if clientsReady && !exitRequested {
+                desktop.wayland.dispatch(until: interactionEnd)
             }
             let completionCount = UInt64(batch.events.count)
             dispatchZone.value(completionCount)
@@ -507,7 +519,7 @@ final class CompositorRuntime {
                     exitRequested = true
                 }
             }
-            desktop.wayland.flushClients()
+            desktop.wayland.flushClients(until: interactionEnd)
             processDueLinuxReactorSources()
 
             // Post-drain: always dispatch libseat after the reactor batch.
@@ -603,7 +615,17 @@ final class CompositorRuntime {
         return earliest - now
     }
 
-    private func dispatch(_ event: LinuxReactorEvent) {
+    private func interactionDeadline() -> ContinuousClock.Instant {
+        let start = ContinuousClock.now
+        let refresh = desktop.server.layout.displays.lazy.map { $0.clock.refreshNs }.min() ?? .max
+        let now = Self.monotonicNowNs()
+        let remaining = desktop.nextTickNs().map { $0 - min($0, now) }
+        let slice = scheduling.interactionNs(refresh: refresh, remaining: remaining)
+        Trace.plot("swift.runtime.loop.interaction_budget_ns", slice)
+        return start + .nanoseconds(Int64(slice))
+    }
+
+    private func dispatch(_ event: LinuxReactorEvent, clientsReady: inout Bool) {
         let token = event.token
         guard
             let kind = LoopKind(
@@ -736,7 +758,7 @@ final class CompositorRuntime {
             }
         case .waylandLoop:
             if result.isReadable {
-                desktop.wayland.dispatch()
+                clientsReady = true
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }

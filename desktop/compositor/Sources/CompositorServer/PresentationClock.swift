@@ -118,6 +118,10 @@ package struct PresentationClock: Sendable {
     /// frames: what a frame must be composed ahead of its vblank for, the
     /// timer's wake-up latency included.
     package var compositionCostNs: UInt64 { recentCostsNs.max() ?? 0 }
+    /// A just-observed expensive frame needs its full allowance immediately.
+    /// Once cheaper work succeeds, require a second observation before one
+    /// outlier can keep rejecting ready damage. Wake-up still covers the max.
+    package private(set) var admissionCostNs: UInt64 = 0
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
     private var requestedNs: UInt64?
@@ -174,7 +178,7 @@ package struct PresentationClock: Sendable {
     package var targetLeadNs: UInt64 {
         let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
         if !variableRefresh, lastFlipNs != nil {
-            return min(max(Self.commitMarginNs, compositionCostNs), most)
+            return min(max(Self.commitMarginNs, admissionCostNs), most)
         }
         return min(desiredLeadNs, most)
     }
@@ -397,6 +401,13 @@ package struct PresentationClock: Sendable {
                 recentCostsNs[nextCostIndex] = costNs
             }
             nextCostIndex = (nextCostIndex + 1) % Self.costWindow
+            var largest: UInt64 = 0
+            var second: UInt64 = 0
+            for sample in recentCostsNs {
+                second = max(second, min(largest, sample))
+                largest = max(largest, sample)
+            }
+            admissionCostNs = max(second, costNs)
         }
         arm(nowNs: nowNs)
     }

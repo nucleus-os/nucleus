@@ -117,11 +117,17 @@ import Glibc
         directory.visible = decision
     }
 
-    package func dispatch() {
-        do { try scheduler.dispatch() } catch { destroyClients() }
+    package func configureCopyWorkers(_ count: Int) {
+        scheduler.configureCopyWorkers(count)
     }
 
-    package func flushClients() { scheduler.flushClients() }
+    package func dispatch(until deadline: ContinuousClock.Instant? = nil) {
+        do { try scheduler.dispatch(until: deadline) } catch { destroyClients() }
+    }
+
+    package func flushClients(until deadline: ContinuousClock.Instant? = nil) {
+        scheduler.flushClients(until: deadline)
+    }
 
     package func processID(of id: WaylandClientID) -> Int32? { clients[id]?.credentials.pid }
 

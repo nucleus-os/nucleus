@@ -1197,6 +1197,81 @@ from 0.173 ms at idle to 0.601 ms under load. Compare each condition with
 its own distribution. Keep deadline counts separate from latency because
 the input interval changes where the next commit falls within the refresh.
 
+#### Desktop scheduling
+
+Keep the same workload and separate observed scheduling delay from
+composition. In `20261217T055222.346Z` an early 15.96 ms scheduled-to-ready
+cost kept the fixed clock rejecting otherwise useful targets. Six idle
+and 37 loaded protocol responses exceeded 21 ms. The [clock](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+now retains a single peak for wakeup but stops using it for admission
+after one cheaper frame. A repeated peak still counts.
+
+In `20261217T061742.033Z` protocol response p99 was 15.408 / 15.458 ms
+idle / loaded, with zero / one over 21 ms. Combined loaded key p99
+was 0.434 ms, but response p99 rose to 18.681 ms. Other builds overlapped
+parts of this exploratory run. The 1.25–1.32 ms combined finalizations
+at 88, 216, 344 and 472 remained. The loaded miss in pair 7 instead
+included a 2.685 ms actor resume against 2.743 ms lead, a 0.854 ms
+render and 31 µs finalization. The actor waited only 1.76 µs runnable.
+Its DispatchWorker waker ran 2.677 ms immediately before waking it.
+The trace does not identify the code running on that worker. Ordinary
+resume p99 was 35–36 µs. Isolating the reactor signal wait on the main
+actor still produced a 2.678 ms tail in `20261217T061056.058Z`. Leave
+executor placement unchanged. Collect worker stacks if this recurs.
+
+In the four compositor sessions align the seven Wayland counters by
+ordinal within each process after checking for trace loss. There were
+64,976 turns, no duplicate source within a round and no skipped round
+between a runnable return and the same source's next turn. Combined
+ready delay was 165 µs p99 and 2.13 ms maximum. Combined service was
+68 µs p99 and 1.15 ms maximum. A cooperative 500 µs turn cannot preempt
+an operation. Inspect the longest operation before reducing the quantum.
+
+In `20261217T062030.409Z` restrict the combined session to three logical
+CPUs across core types. Verify the mask in the compositor as described
+in [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets).
+The compositor reported three CPUs and two copy workers. All 250 cycles
+on each side completed with verified captures. Idle / loaded key p99 was
+0.713 / 2.849 ms with one / zero missed targets. The mask also affected
+the harness and child processes. This tests progress under contention.
+Unrestricted snapshots showed 16–18 compositor threads including 5–7
+DispatchWorkers, eight threads bearing the process name and three named
+Vulkan threads. The restricted snapshot had 17 threads including eight
+DispatchWorkers. Worker admission does not cap runtime or driver threads.
+Graphite recording still shares the actor, with separate startup warmup,
+image decode, file, XCB and copy jobs. Count the shell, Xwayland and
+foreground client separately when measuring whole-session CPU.
+
+The final virtual KMS replay `20261217T064254.395Z` (key `8c235012ac6e`)
+completed all 2,000 cycles on the RTX 4090 at a 16.666 ms period.
+No other Collider build was active. Perfetto reported no data loss
+and 67 skipped perf samples. Use the frame and scheduler counters
+for this comparison. Times below are milliseconds.
+
+| Workload | Key p99 idle / loaded | Response p99 idle / loaded | Misses idle / loaded |
+|---|---:|---:|---:|
+| Protocol | 0.183 / 0.402 | 15.873 / 15.312 | 1 / 0 |
+| Profile | 0.304 / 0.340 | 15.754 / 19.530 | 1 / 1 |
+| Combined | 0.196 / 0.324 | 15.739 / 19.343 | 0 / 0 |
+
+One idle and no loaded protocol responses exceeded 21 ms. The idle
+miss started rendering about 0.10 ms before the target and spent
+0.464 ms in the render turn. The profile misses in loaded pair 5 and
+idle pair 9 took 2.214 and 3.708 ms to render against 2.030 and
+2.634 ms lead. Combined finalization still took 1.26–1.43 ms at the
+same four ordinals. Across 64,869 turns no source ran twice in one
+round or skipped a round while continuously runnable. Combined loaded
+response p99 rose from 15.132 ms in the isolation reference even as
+key p99 fell. Recheck injection phase and target choice on immutable
+revisions before claiming an overall latency improvement.
+
+The untraced session lane `20261217T064348.853Z` (key `0967147e5cc2`)
+passed its 75-test run across 17 suites. The physical seat cases and
+Windows Graphite through Xwayland were skipped. No measured protocol,
+profile or combined cycles missed a target. One full-image 4K series
+missed two targets. The remaining full-image, changed-row and phase
+sweeps reported zero misses.
+
 ### Full-output SHM session reference
 
 The `WaylandDeliveryTests/fullImage` cases use the same warmup, pairs and

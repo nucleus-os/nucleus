@@ -793,8 +793,11 @@ everything in the frame is sampled at that presentation's time.
   pending work, up to the preceding flip. This covers periodic backend
   stalls without moving the cutoff for new damage. Ready work arriving
   inside the wake-up margin starts immediately
-  if the time left covers the larger of the measured cost and the minimum
-  commit margin. The clock allows a margin after the preceding flip when
+  if the time left covers the admission cost and the minimum commit
+  margin. Admission uses the larger of the latest cost and the second
+  highest of the last 64, counting repeats. One expensive startup frame
+  protects the following frame, then stops delaying fresh damage once
+  a cheaper sample arrives. Two expensive frames retain the allowance. The clock allows a margin after the preceding flip when
   choosing a target, so a late wakeup need not skip a refresh. Expensive
   frames can start as early as that preceding flip, once demand or a
   timer permits. An output's first frame after a mode set leaves the

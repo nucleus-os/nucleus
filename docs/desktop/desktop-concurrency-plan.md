@@ -1,8 +1,8 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phases 1 and 2 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
-are complete. Continue with Phase 3. Preserve the [baseline](desktop-handoff-qualification.md)
+Phases 1 through 3 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+are complete. Continue with render concurrency Phases 1 through 3 before Phase 4. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with rendering. Complete
@@ -180,48 +180,24 @@ and commit atomicity. Schedule fair work between turns. Test slow callbacks,
 a self-replenishing queue and runtime failure under supervision. Record
 same-actor stalls separately from independent compositor progress.
 
-Replay [client pressure](../graphics/render-benchmarking.md#client-isolation-and-frame-timing).
-Account separately for the 2.192 ms executor resume, the startup responses
-that waited a second refresh and the periodic backend finalization spikes.
-Derive an execution budget from the measured service
-costs, the process's allowed CPUs and quota, current refresh intervals and
-observed scheduling delay. Include Graphite, decoding, process services
-and driver workers in the thread inventory. Reserve CPU headroom for input,
-presentation and the foreground application. Do not size each pool as if
-it owned the machine. Keep blocking workers separate from frame workers.
+**Complete for the current owners.** The [service budgets](desktop-handoff-qualification.md#service-budgets)
+account for allowed CPUs, quota, other workers, the shortest refresh
+and time to the next tick. Interrupted client rounds resume at the
+unserved tail. New arrivals and continuations wait for the next round.
+The fixed presentation clock distinguishes admission of fresh damage
+from the wake lead for pending work.
 
-| Work class | Service rule |
-| --- | --- |
-| Control and retirement | Observe invalidations before admitting dependent work. Drain bounded batches of mandatory completions. |
-| Input and display | Service ready input promptly and schedule presentations by remaining deadline margin. |
-| Interaction | Rotate runnable Wayland clients, scene transactions and policy sources within turn budgets. |
-| Preparation | Admit work by latest useful start, estimated cost and output eligibility. Cancel superseded work at safe points. |
-| Background | Bound compilation, decoding, maintenance and traces. Defer speculation under pressure and measure starvation. |
-
-Priority cannot bypass protocol order or a security barrier. Bound each
-non-preemptible batch by measured cost. Count elapsed time as well as items,
-bytes and rights. Rotate equally eligible work, age deferred work, and
-report ready-to-service delay and missed turns per source. A blocked source
-leaves the runnable set. Define one round as visiting each source runnable
-at the start once, subject to its individual credit. Bound the number of
-admitted sources. If an urgent deadline interrupts a round, save the next
-source and resume there. New arrivals join the next round. Track wall time
-as well as rounds so a long handler cannot hide starvation. An urgent task may depend on earlier low-priority
-work. Reserve service for that dependency or remove the dependency. Never
-wait on background work while holding an interactive lock.
-
-Start with ordinary scheduling. Compare priority hints or placement only
-when traces attribute misses to scheduling. Test restricted CPU sets,
-heterogeneous cores, foreground game load, sustained thermal pressure and
-idle power. Require a reproducible tail-latency benefit without starving
-other processes. Avoid privileged scheduling, permanent affinity and
-processor-model branches as default policy.
-
-**Gate.** Prove bounded service under simultaneous client, input and worker
-load with reduced test limits. Include a deliberately delayed low-priority
-dependency. Record the chosen budgets, their units and the overload decision
-for each class. Recheck them when [render ownership](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
-moves in its Phases 1 through 3.
+**Gate evidence.** A delayed SHM job with two workers and one request
+per turn allowed another client's presentation and preserved the first
+client's dependency order. The [contention replay](../graphics/render-benchmarking.md#desktop-scheduling)
+completed 250 loaded cycles on three logical CPUs. The observed executor
+tail does not justify privileged scheduling or pinning. Keep the shared
+animation timeline ordered until immutable revisions permit independent
+output preparation. Recheck service delays, missed turns, preparation
+cost and worker inventory as [render ownership](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+moves in Phases 1 through 3. Preserve per-source aging and cancellation
+at safe boundaries when adding queues. Include game load, heterogeneous
+cores, thermal pressure and idle power in Phase 7.
 
 ## Phase 4 — Bound input acquisition without splitting seat policy
 

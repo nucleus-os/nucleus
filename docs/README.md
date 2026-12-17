@@ -109,8 +109,9 @@ verification below.
    when introducing owners.
 5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
    is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
-6. Complete desktop concurrency Phase 3. Establish service classes, CPU
-   budgets and the overload policy.
+6. Desktop concurrency Phase 3 is complete. Preserve the
+   [service budgets](desktop/desktop-handoff-qualification.md#service-budgets)
+   and remeasure as render ownership changes.
 7. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
    [Frame scheduling](graphics/frame-scheduling-and-presentation-plan.md)
    Phase 3 still needs physical mixed-display checks. Phase 4

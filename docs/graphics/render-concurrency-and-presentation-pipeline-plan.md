@@ -1,6 +1,8 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Start after Phase 3 of [desktop concurrency](../desktop/desktop-concurrency-plan.md).
+Status: active. Continue with Phase 1. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
+as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
 before desktop qualification. Phases 8 and 9 follow the [Android render stack](../platforms/android/android-render-stack-plan.md).
 

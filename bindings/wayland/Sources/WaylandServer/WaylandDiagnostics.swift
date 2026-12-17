@@ -17,6 +17,8 @@ package enum WaylandDiagnostics {
             "Wayland ready delay (ns)",
             nanoseconds(observation.ready.duration(to: observation.start)))
         Trace.plot("Wayland service (ns)", nanoseconds(observation.duration))
+        Trace.plot("Wayland source", observation.token)
+        Trace.plot("Wayland round", observation.round)
         Trace.plot("Wayland requests", Int64(observation.requests))
         Trace.plot("Wayland runnable", Int64(observation.runnable))
         Trace.plot("Wayland wait", Int64(observation.wait.rawValue))

@@ -264,6 +264,48 @@ extension WaylandResourceOwnershipTests {
 }
 
 extension WaylandResourceOwnershipTests {
+    @Test func aDelayedCopyCannotMonopolizeTheLastWorkerOrServiceRound() async throws {
+        var limits = WaylandScheduler.Limits()
+        limits.requests = 1
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        scheduler.configureCopyWorkers(2)
+        let workers = try #require(scheduler.shmWorkers())
+        let display = WaylandAccounts()
+        let slow = try Client(scheduler, display: display)
+        let fast = try Client(scheduler, display: display)
+        let foreground = try Surface(fast.connection, id: 2)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var completed: [Int] = []
+        for id in 0..<3 {
+            let ticket = workers.submit(
+                accounts: id < 2 ? slow.connection.accounts : fast.connection.accounts,
+                bytes: 4,
+                work: { _ in
+                    if id == 0 { gate.wait() }
+                    return .success([0, 1, 2, 3])
+                }, finish: { _ in completed.append(id) })
+            try #require(ticket != nil)
+        }
+        try fast.send(submit(2, callback: 3))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (completed.isEmpty || foreground.presented.isEmpty) && ContinuousClock.now < deadline
+        {
+            try scheduler.dispatch(until: .now)
+            await Task.yield()
+        }
+        #expect(completed == [2])
+        #expect(foreground.presented == [2])
+        gate.signal()
+        while display.used[.operations] > 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch(until: .now)
+            await Task.yield()
+        }
+        #expect(completed == [2, 0, 1])
+        #expect(display.used[.operations] == 0)
+        #expect(display.used[.snapshots] == 0)
+    }
+
     @Test(arguments: [false, true])
     func disconnectDuringShmCaptureRetiresAfterWriteWhilePeerPresents(splitReply: Bool) throws {
         var limits = WaylandScheduler.Limits()

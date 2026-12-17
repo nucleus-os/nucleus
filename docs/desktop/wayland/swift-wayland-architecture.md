@@ -88,7 +88,8 @@ then close it outside the lock. A mapping released later cannot address
 a replacement socket. Never hold this lock while copying or reaping.
 
 The [scheduler](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
-selects the first eligible job before choosing a worker. Serialize pool
+selects the first eligible job before choosing one of two to four workers
+under the [desktop service budgets](../desktop-handoff-qualification.md#service-budgets). Serialize pool
 access per connection. Prefer an idle worker that last served the same
 connection, then an unclaimed one, then the most recently idle worker.
 The preference is weak and never reserves a thread or guarantees a mapping
@@ -222,7 +223,7 @@ and a fresh client identity belong to the connection. Managed clients
 observe disconnect through a weak connection reference. A sandbox listener
 tags each admitted client before its first request. Revocation prevents
 further admissions while existing clients keep their identity. All listeners
-share one accept budget per scheduler round.
+share one accept budget per dispatch.
 
 The host watches the scheduler's epoll descriptor. A ready source takes
 one bounded turn per round. Partial input, pending output and ordered
@@ -230,7 +231,7 @@ registry fan-out resume without waiting on the actor. The scheduler
 services storage completions and retires disconnected object tables in
 bounded batches. Display shutdown finishes outstanding retirements.
 
-The first descriptor admission in each round samples the soft file
+The first descriptor admission in each dispatch samples the soft file
 limit and live process usage through a pinned `/proc/self/fd` directory.
 Refresh again before admitting a group larger than the remaining credit.
 The sample includes non-Wayland owners. A round that only delivers
@@ -336,13 +337,16 @@ Descriptors held in pools, jobs, listeners and other protocol resources
 count against a process-wide budget that keeps 256 slots below the soft
 file limit for other work.
 
-A round has 2 ms. Each source takes at most one turn in it: 32 requests,
-16 KiB in each direction and 32 rights, yielding after 500 µs even with
-credit left. A round accepts at most 16 connections across all listeners.
-One unloaded turn admits the 65-request region workload, and a
-1,024-request burst spans at least eight. Teardown visits up to 32 slots
-of each of up to four retiring connections a round, and capacity stays
-charged until it finishes.
+A round visits the sources runnable at its start once. Each gets up to
+32 requests, 16 KiB each way, 32 rights and 256 operations, yielding
+after 500 µs even with credit left. A 1,024-request burst spans at least
+32 turns. A host callback accepts at most 16 connections across all
+listeners. Dispatch and opportunistic writes share a deadline of at most
+2 ms. Dispatch always gives the first ready source a turn. At the next
+callback resume the unfinished round before serving new arrivals or
+requeued sources. Blocked sources wait for their dependency. Teardown
+gets a separate 500 µs per dispatch for up to 32 slots on each of up to
+four retiring connections. Capacity stays charged until it finishes.
 
 ## Resource and Handler Ownership
 

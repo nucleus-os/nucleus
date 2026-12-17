@@ -357,7 +357,8 @@ struct WaylandRuntimeReleaseTests {
                     interests.append(pollfd(fd: ready, events: Int16(POLLIN), revents: 0))
                 }
                 _ = unsafe Glibc.poll(&interests, nfds_t(interests.count), 20)
-                wayland.dispatch()
+                wayland.dispatch(until: deadline)
+                wayland.flushClients(until: deadline)
                 _ = wayland.drainXwaylandTrace()
                 if ready >= 0, interests[1].revents != 0 { wayland.xwaylandReadyReadable() }
             }
@@ -370,7 +371,8 @@ struct WaylandRuntimeReleaseTests {
                 \(Self.xwaylandTrace())
                 """)
             for _ in 0..<8 {
-                wayland.dispatch()
+                wayland.dispatch(until: deadline)
+                wayland.flushClients(until: deadline)
                 _ = wayland.dispatchXwaylandWindowManager()
             }
             server = try #require(wayland.host.xwaylandHost?.process?.pid)

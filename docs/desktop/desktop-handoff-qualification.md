@@ -11,7 +11,7 @@ and [responsiveness procedure](../graphics/render-benchmarking.md#desktop-respon
 | Route | Owner and current synchronous work | Outstanding work and migration |
 |---|---|---|
 | Pointer and key | LinuxHostReactor owns the compositor's polls and timer. InputHost dispatches libinput, seat policy chooses focus and the Wayland server queues the event on the main actor. The application connection dispatches input before drawing. | Rendering and external I/O can delay acquisition. Separate render ownership in render concurrency Phase 3, then bound input in desktop Phase 4 and cursor service in Phase 5. |
-| Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 32 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and 2 ms round are cooperative checks between operations. | Blocking file work and XCB calls run on separate workers. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
+| Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 32 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and the shared dispatch deadline are cooperative checks between operations. | Blocking file work and XCB calls run on separate workers. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
 | Render demand | A decode worker publishes under its condition, unlocks, then sets one pending bit. No bytes or rights travel with the bit. The main actor claims it on an explicit reactor wake. A frame drains up to 16 completions and uploads up to four, allowing one oversized upload to progress. | Remaining ready or deferred work requests a turn. Running jobs alone do not. The queue limits generations and bytes through recording submission. Render ownership must still account for decoder scratch, retained source descriptions and shutdown joins. |
 | Output change | The reactor delivers hotplug to the actor. OutputTopology reconciles connector state and DRM retains accepted work through the flip or device close. | Enumeration, modesetting, GPU submission and driver waits still share the actor. Render concurrency Phase 3 owns device separation. |
 | Frame copy | The actor admits a copy against a shown frame. GPU retirement precedes delivery. SHM workers own file access, while the actor owns the ticket, release and reply. | Include copies accepted after replacement in the last reader. Test revocation independently of completion through desktop Phase 6. |
@@ -278,6 +278,51 @@ The same check passed unchanged in `20261217T025934.571Z-10719570`.
 Its timer includes host scheduling and ends before the GPU idle wait.
 If it recurs, trace the slow frame and concurrent work before assigning
 the delay to copying or changing the budget.
+
+## Service budgets
+
+Use ordinary scheduling. At startup read the compositor thread's allowed
+CPU list and take the minimum of its size and every visible unified
+cgroup CPU quota divided by its period. Round down with a floor of one,
+also used if the CPU list is unavailable. An unreadable quota imposes no
+additional sizing constraint. The kernel still enforces the actual quota.
+Recheck after a session restart if the environment changed.
+
+| Class | Unit and overload behavior |
+|---|---|
+| Control and retirement | Take up to 256 reactor events, preserving their order except for coalescing Wayland readiness. Consume invalidations before client service. Keep the [retirement batch](wayland/swift-wayland-architecture.md#limits-and-scheduling) independent so client pressure cannot strand credit. |
+| Input and display | Handle ready seat input and display events before bulk protocol service. Arm the earliest per-output tick using [measured lead](../architecture/nucleus-runtime-architecture.md). Finish all admitted outputs in presentation order because animation evaluation advances one shared scene. |
+| Interaction | Give dispatch and opportunistic flush together at most 2 ms or one eighth of the shortest refresh, whichever is smaller. Below four CPUs use one sixteenth. Clip to the next tick less 100 µs for wake delay. Give one ready source a turn even at zero remaining budget, then resume at the first unserved source. These limits are cooperative. |
+| Preparation | Coalesce damage before latch. Admit new damage using the latest and second largest of 64 costs on a phased fixed display. Retain the 128-frame maximum plus 1 ms for waking pending work, capped at one interval. Keep accepted work through retirement. Serialize SHM per client and bound global copies as below. |
+| Background | Keep four client file jobs at most, two per peer, and a separate serial XCB worker. Keep one image decoder with the completion and upload limits above and one pipeline warmup worker at startup. Do not add speculative helpers to meet a deadline. Check trace loss before interpreting a gap. |
+
+Size the SHM pool to the CPU allowance less ten, clamped to two through
+four. Budget three shares for actor, foreground application and driver,
+three for XCB, decode and warmup, and four for blocking file jobs. These
+are concurrency estimates. No threads receive dedicated cores. Two copy
+slots let a peer pass one stalled client even on a restricted CPU set.
+The floor permits oversubscription. It cannot guarantee progress if all
+workers block. The 100 µs guard covers the observed ordinary resume p99,
+not millisecond outliers. At 120 Hz a normal slice admits roughly two
+500 µs turns and the restricted slice one before clipping.
+
+Run DesktopSchedulingTests for CPU lists, nested quotas and short margins.
+In WaylandServerTests interrupt a round after each source and insert a
+new client. Hold the first copy on a gate with two workers and one request
+per turn. Require an unrelated presentation before release and the
+dependent jobs in order afterward. Replay the [combined load](../graphics/render-benchmarking.md#desktop-scheduling)
+and correlate Wayland source and round with ready delay, duration and
+wait reason. A continuing runnable source must appear once per completed
+round. Include blocked intervals separately.
+
+For a CPU restriction apply the mask inside the delegated test service
+before it launches the measured session. Verify the compositor's own
+`Cpus_allowed_list`, `swift.runtime.cpu_allowance` and
+`swift.runtime.copy_workers`. A launcher mask can disappear at service
+creation. Record the driver's threads, shared dispatch workers, process
+services and foreground competition separately. Repeat when scene, GPU
+and display ownership change. Require foreground game, thermal and idle
+power controls before adopting placement or priority hints.
 
 ## Reactor trace
 

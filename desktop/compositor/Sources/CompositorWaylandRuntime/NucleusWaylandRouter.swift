@@ -63,7 +63,6 @@ final class NucleusWaylandRouter {
     // Reactor surface: the single aggregate FD the io_uring reactor watches; on
     // readiness it dispatches all ready work and flushes queued events.
     var eventLoopFd: Int32 { display.eventLoopFd }
-    func dispatch() { display.dispatch() }
     func flushClients() { display.flushClients() }
 
     isolated deinit {
