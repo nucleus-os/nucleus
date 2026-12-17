@@ -297,6 +297,7 @@ final class RouterSurfaceSceneDriver {
         release: RenderSyncPoint?
     ) -> RenderDmabufImport {
         RenderDmabufImport(
+            identity: attrs.identity,
             previousClientSurfaceID: previousClientSurfaceID,
             width: UInt32(attrs.width),
             height: UInt32(attrs.height),

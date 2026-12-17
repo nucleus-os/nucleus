@@ -52,11 +52,12 @@ struct DmabufPlane {
 
 /// A fully-specified dmabuf the render side is asked to import.
 struct DmabufAttrs {
-    var width: Int32
-    var height: Int32
-    var format: UInt32
-    var modifier: UInt64
-    var planes: [DmabufPlane]
+    let identity = RenderBufferIdentity()
+    let width: Int32
+    let height: Int32
+    let format: UInt32
+    let modifier: UInt64
+    let planes: [DmabufPlane]
 }
 
 struct DmabufProbePlane: Sendable {

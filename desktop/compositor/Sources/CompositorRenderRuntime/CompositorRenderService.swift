@@ -69,6 +69,7 @@ extension CompositorRenderer: CompositorRenderService {
         }
         return registerSurfaceDmabuf(
             ImportedClientBuffer(
+                identity: request.identity,
                 clientSurfaceID: UInt64(id),
                 fd: firstPlane.fd,
                 width: request.width,

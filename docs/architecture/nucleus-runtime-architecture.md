@@ -467,8 +467,15 @@ The [DMA-BUF layout](../../frameworks/rendering/Sources/DmaBufLayout/DmaBufImage
 separates dimensions, format, modifier, planes and intended use from
 the Vulkan image, acquire wait and attachment release. The caller owns
 borrowed descriptors. The Vulkan import consumes one duplicate per
-distinct descriptor, including on failure. Linux keeps its independent
-scanout reference until plane replacement.
+distinct descriptor, including on failure. A Wayland buffer owns one
+identity for its immutable planes and layout. The Vulkan device keeps up
+to eight idle imports, matched by that live identity alone. Neither a
+descriptor number nor a surface or protocol ID identifies storage.
+Only imports past their last submission and copy, with no source left
+to admit another copy, can return to the pool. Every attachment gets
+fresh Graphite content, acquire state and release ownership. Device
+teardown drops the pool. Linux keeps its independent scanout reference
+until plane replacement.
 Only a device with a client upload queue accepts CPU staging. Metal
 composes imported textures without either optional operation.
 

@@ -38,6 +38,7 @@ extension VkRequirements.PresentationMode {
     let allocation: DmaBufImageDescriptor
     var acquire: ClientAcquireSemaphore?
     var owner: AnyObject?
+    var identity: AnyObject?
 }
 
 // Both integrations draw on a device. Only Linux receives external
@@ -86,18 +87,34 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// for a display on another device whose layouts it cannot render in.
     package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
 
+    /// A device-local import can outlive one use, but must never hold a
+    /// client buffer, its release authority or a previous frame's wait.
+    @safe private final class ClientStorage {
+        let image: VkOwned<VkImage>
+        weak var identity: AnyObject?
+
+        init(_ image: consuming VkOwned<VkImage>, identity: AnyObject?) {
+            unsafe self.image = image
+            self.identity = identity
+        }
+    }
+
+    /// Only completed imports enter this list. Bound idle storage across
+    /// all clients, including clients cycling through new buffers forever.
+    private var idleImports: [ClientStorage] = []
+
     /// One attachment, including the allocation borrowed by its Graphite
     /// image. A direct frame can admit new copies after the client has
     /// replaced the surface. Each such copy extends the retirement serial.
     @safe private final class ImportedImage {
-        let image: VkOwned<VkImage>
+        let storage: ClientStorage
         let owner: AnyObject?
         var acquire: ClientAcquireSemaphore?
         weak var source: ScanoutSource?
         var lastCopy: UInt64 = 0
 
-        init(_ image: consuming VkOwned<VkImage>, client: VulkanClientImage) {
-            unsafe self.image = image
+        init(_ storage: ClientStorage, client: VulkanClientImage) {
+            self.storage = storage
             owner = client.owner
             acquire = client.acquire
         }
@@ -371,6 +388,22 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         ClientAcquireSemaphore(device: device, consumingSyncFd: fd)
     }
 
+    private func storage(for commit: VulkanClientImage) -> ClientStorage? {
+        if let identity = commit.identity,
+            let index = idleImports.firstIndex(where: { $0.identity === identity })
+        {
+            return idleImports.remove(at: index)
+        }
+        let image = commit.allocation
+        guard
+            let descriptor = Self.duplicatedImportDescriptor(
+                fd: image.fd, width: image.width, height: image.height,
+                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes),
+            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
+        else { return nil }
+        return unsafe ClientStorage(imported, identity: commit.identity)
+    }
+
     package func importClientImage(
         _ commit: VulkanClientImage,
         forClientSurface clientSurfaceID: UInt64,
@@ -384,23 +417,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                     + "format=\(image.drmFormat) modifier=\(image.modifier) "
                     + "planes=\(image.planes.count)")
         }
-        guard
-            let descriptor = Self.duplicatedImportDescriptor(
-                fd: image.fd, width: image.width, height: image.height,
-                drmFormat: image.drmFormat, modifier: image.modifier, planes: image.planes)
-        else {
-            logFailure("dup-fd")
-            return nil
-        }
-        guard
-            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
-        else {
+        guard let storage = storage(for: commit) else {
             logFailure("vulkan-import")
             return nil
         }
 
         let params = unsafe ScanoutImageParams(
-            image: imported.handle, memory: nil, allocSize: 0,
+            image: storage.image.handle, memory: nil, allocSize: 0,
             width: Int32(image.width), height: Int32(image.height),
             format: vulkanFormatForDrm(image.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
@@ -419,7 +442,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         }
 
         retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
-        importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: commit)
+        importedSurfaceImages[clientSurfaceID] = ImportedImage(storage, client: commit)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
         return unsafe wrapped
@@ -604,6 +627,13 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             completed.append(retired)
             return true
         }
+        idleImports.removeAll { $0.identity == nil }
+        for retired in completed {
+            let storage = retired.image.storage
+            guard storage.identity != nil else { continue }
+            if idleImports.count == 8 { idleImports.removeFirst() }
+            idleImports.append(storage)
+        }
         let releasedIDs = completed.map(\.releaseID)
         submittedBackings.removeAll { $0.serial <= completedSerial }
         retiredClientAcquireSemaphores.removeAll {
@@ -620,6 +650,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         submittedBackings.removeAll()
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()
+        idleImports.removeAll()
         var releasedIDs: [UInt64] = []
         for index in retiredSurfaceImages.indices {
             releasedIDs.append(retiredSurfaceImages[index].releaseID)

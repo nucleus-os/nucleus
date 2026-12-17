@@ -63,6 +63,7 @@ package final class ClientAttachment {
 
 /// A client dma-buf as the renderer imported it.
 package struct ImportedClientBuffer {
+    let identity: AnyObject
     package var clientSurfaceID: UInt64
     package var fd: Int32
     package var width: UInt32
@@ -72,9 +73,11 @@ package struct ImportedClientBuffer {
     package var planes: [DmaBufPlane]
 
     package init(
+        identity: AnyObject,
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane]
     ) {
+        self.identity = identity
         self.clientSurfaceID = clientSurfaceID
         self.fd = fd
         self.width = width
@@ -222,7 +225,7 @@ package struct ImportedClientBuffer {
                 clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
                 drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
                 contentGeneration: core.freshContentGeneration(), acquireFenceFd: acquireFenceFD,
-                retaining: attachment)
+                retaining: attachment, bufferIdentity: buffer.identity)
         else {
             if presenterFence >= 0 { close(presenterFence) }
             return false

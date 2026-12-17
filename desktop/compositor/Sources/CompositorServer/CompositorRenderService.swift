@@ -37,7 +37,17 @@ package struct RenderSyncPoint: Equatable, Sendable {
     }
 }
 
+/// One immutable set of DMA-BUF planes. Descriptor and protocol numbers
+/// can both be recycled while a previous import is still retiring.
+package final class RenderBufferIdentity: Sendable, Equatable {
+    package init() {}
+    package static func == (lhs: RenderBufferIdentity, rhs: RenderBufferIdentity) -> Bool {
+        lhs === rhs
+    }
+}
+
 package struct RenderDmabufImport: Equatable, Sendable {
+    package let identity: RenderBufferIdentity
     package let previousClientSurfaceID: UInt32
     package let width: UInt32
     package let height: UInt32
@@ -48,6 +58,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
     package let release: RenderSyncPoint?
 
     package init(
+        identity: RenderBufferIdentity,
         previousClientSurfaceID: UInt32,
         width: UInt32,
         height: UInt32,
@@ -57,6 +68,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         acquire: RenderSyncPoint? = nil,
         release: RenderSyncPoint? = nil
     ) {
+        self.identity = identity
         self.previousClientSurfaceID = previousClientSurfaceID
         self.width = width
         self.height = height

@@ -380,6 +380,38 @@ second run, excluding the first 60 and last 10 fullscreen presentations,
 The compositor's missed deadline counter stayed flat during sampling.
 Keep checking the slow intervals against both clocks.
 
+### Reusing retired DMA-BUF imports
+
+On the RTX 4090 at 3840 × 2160, scale 1.5, SDK 0.25.0 alternated two
+buffers. Compare the turn that observes acquire readiness with the
+following latch. With short-lived diagnostics around content servicing
+and GPU retirement, the median time in these stages fell from 0.473 and
+0.114 ms to 0.077 and 0.010 ms respectively. The renderer reused the
+Vulkan import after retirement. The output still composed every frame.
+
+| Fixed 120 Hz, settled fullscreen | FPS | p95 interval | p99 interval | Late client targets |
+|---|---:|---:|---:|---:|
+| Import per attachment | 113.4 | 16.507 ms | 16.793 ms | 44/771 |
+| Reuse retired storage | 119.7 | 8.429 ms | 8.468 ms | 2/823 |
+
+Both samples use the exclusions above. Each had zero discards and zero
+missed output targets. Both remaining long intervals followed
+commits taking over 1.3 ms from latch, against a median 0.264 ms. The
+next buffer became ready inside the updated cost estimate. Keep the
+measured deadline reserve. The windowed segments averaged 120 FPS.
+These short shared-desktop observations do not qualify sustained load.
+
+With compositor diagnostics removed, fixed refresh again averaged
+119.7 FPS over 819 intervals (p99 8.461 ms, two late client targets).
+Adaptive refresh averaged 119.8 FPS over 823 intervals (p99 8.479 ms).
+The output deadline counter increased by one during adaptive sampling
+and stayed flat at fixed refresh. Both runs composed with zero discards.
+
+Run `gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels` with
+Vulkan validation. Repaint retired storage with fresh pixels and an
+independent acquire. Check partial damage against the preceding frame
+and compare copies from the stalled, active and newly attached outputs.
+
 ## Display composition scenarios
 
 Apply the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths)

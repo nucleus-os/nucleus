@@ -45,7 +45,7 @@ private final class ReleaseLog {
         let renderDevice: UInt64
         let core: RenderCore<VulkanRenderGPU>
 
-        init(applicationName: String) throws {
+        init(applicationName: String, enableValidation: Bool = false) throws {
             let renderPath = try requireProvisionedDrmRenderNode()
             guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
                 throw VulkanLaneTestFailure.requirement(
@@ -61,7 +61,8 @@ private final class ReleaseLog {
             let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
             let bootstrap = try requireValue(
                 VulkanBootstrap.create(
-                    applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf),
+                    applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf,
+                    enableValidation: enableValidation),
                 "Vulkan bootstrap failed")
             let resourceHost = SwiftResourceHost()
             self.drm = drm
@@ -263,8 +264,9 @@ private final class ReleaseLog {
     /// Schedule two independent accumulators on one serial test target.
     /// A third, freshly attached output supplies the full-redraw reference.
     @Test func gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels() throws {
-        let node = try NodeCore(applicationName: "OutputDamageTests")
+        let node = try NodeCore(applicationName: "OutputDamageTests", enableValidation: true)
         let core = node.core
+        let validation = try #require(core.gpu.device.instance.validation)
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
         let modifiers = node.renderableAdvertisedModifiers(images)
         func allocate() throws -> ScanoutBuffer {
@@ -295,14 +297,16 @@ private final class ReleaseLog {
                 outputID: id, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
                 pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
         }
-        func post(red: Bool, blue: Bool, changedX: Float?) throws {
+        func post(red: Bool, blue: Bool, changedX: Float?, reusing previous: ScanoutBuffer? = nil)
+            throws
+        {
             var left = nucleus.skia.Color()
             left.r = red ? 1 : 0
             left.a = 1
             var right = nucleus.skia.Color()
             right.b = blue ? 1 : 0
             right.a = 1
-            let buffer = try allocate()
+            let buffer = try previous ?? allocate()
             let ready = try paint(
                 buffer, width: 64, height: 64, color: left, right: right, core: core)
             producers.append((buffer, ready))
@@ -313,7 +317,7 @@ private final class ReleaseLog {
                     planes: buffer.planes.map {
                         DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
                     }, contentGeneration: core.freshContentGeneration(),
-                    acquireFenceFd: dup(ready.syncFd)),
+                    acquireFenceFd: dup(ready.syncFd), bufferIdentity: buffer),
                 "could not replace the client image")
             var transaction = Transaction(contextId: compositorContextId)
             if let changedX {
@@ -364,7 +368,10 @@ private final class ReleaseLog {
         render(2)
         try post(red: true, blue: false, changedX: 0)
         render(2)
-        try post(red: true, blue: true, changedX: 32)
+        // Repaint the first, now retired, allocation. Both halves differ
+        // from its old contents. Damage is relative to the second frame.
+        core.releaseRetiredGpuResources()
+        try post(red: true, blue: true, changedX: 32, reusing: producers[0].0)
         render(2)
         #expect(core.lastFrameTelemetry.damagePixelCount == 32 * 64)
         render(1)
@@ -393,6 +400,7 @@ private final class ReleaseLog {
         #expect(repaired != expected)
         #expect(try copy(1) == repaired)
         #expect(try copy(2) == repaired)
+        #expect(validation.errorCount == 0)
     }
 
     /// Replace the surface before the first GPU read of its direct frame.

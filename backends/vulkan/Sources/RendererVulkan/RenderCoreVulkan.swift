@@ -44,10 +44,13 @@ extension RenderCore where GPU == VulkanRenderGPU {
     /// Import a committed client DMA-BUF as the content of `clientSurfaceID`. The
     /// caller keeps its buffer fds; `acquireFenceFd`, when present, is consumed
     /// on every path and gates the first submission that samples the image.
+    /// Supply a stable identity only for immutable storage and layout. A new
+    /// producer frame on that storage still needs its own wait and owner.
     package func registerSurfaceTexture(
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
-        contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil
+        contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil,
+        bufferIdentity: AnyObject? = nil
     ) -> Bool {
         let allocation = DmaBufImageDescriptor(
             fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
@@ -72,7 +75,8 @@ extension RenderCore where GPU == VulkanRenderGPU {
         }
         return registerClientSurfaceImage(
             clientSurfaceID: clientSurfaceID,
-            image: VulkanClientImage(allocation: allocation, acquire: acquire, owner: owner),
+            image: VulkanClientImage(
+                allocation: allocation, acquire: acquire, owner: owner, identity: bufferIdentity),
             width: width, height: height,
             contentGeneration: contentGeneration)
     }

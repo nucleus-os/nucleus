@@ -378,6 +378,7 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(
         spy.dmabufImport
             == RenderDmabufImport(
+                identity: attrs.identity,
                 previousClientSurfaceID: 38,
                 width: 640,
                 height: 480,
