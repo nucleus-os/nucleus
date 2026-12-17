@@ -368,11 +368,11 @@ consumer before verifying published packages.
    Phase 6B [stopped at unchanged parent inputs](frameworks/ui/native-layout-qualification.md#changed-contributions-on-linux).
    Phase 6C [measured solving separately from view updates](frameworks/ui/native-layout-qualification.md#solver-and-delivery-costs-on-linux).
    Phase 7A [grouped consecutive deliveries](frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux).
-   Next, [Phase 7B](frameworks/ui/aufbau-redesign-plan.md#7b--batch-geometry-invalidation)
-   batches geometry invalidation. Phase 7C schedules affected views.
-   Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
+   Phase 7B [batched geometry invalidation](frameworks/ui/native-layout-qualification.md#batched-geometry-invalidation-on-linux).
+   Next, [Phase 7C](frameworks/ui/aufbau-redesign-plan.md#7c--schedule-only-affected-layout-hooks) schedules affected views.
    Phase 9 [extends reuse](frameworks/ui/aufbau-redesign-plan.md#phase-9--extend-incremental-solving)
    across flex lines, wrapping, grid tracks and proposal changes.
+   Then Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 10 [optimizes measured hot paths](frameworks/ui/aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
    Phase 11 [qualifies the integrated engine](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).

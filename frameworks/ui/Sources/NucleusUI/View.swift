@@ -72,7 +72,12 @@ open class View: Responder, Accessible, ~Sendable {
     package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken]
     package var storedFadeTargetOpacity: Double?
     package var dirtyGenerations: ViewDirtyGenerations
-    package var subtreeDirtyGenerations: ViewDirtyGenerations
+    private var subtreeGenerations = ViewDirtyGenerations()
+    package var subtreeDirtyGenerations: ViewDirtyGenerations {
+        // A callback may query accessibility or publish during arrangement.
+        uiContext.flushGeometry()
+        return subtreeGenerations
+    }
 
     private var storedFrame: Rect
     private var storedIsHidden: Bool
@@ -142,7 +147,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.ownedObservationTokens = [:]
         self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
-        self.subtreeDirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = .zero
         self.storedIsHidden = false
         self.storedAlphaValue = 1
@@ -191,7 +195,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.ownedObservationTokens = [:]
         self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
-        self.subtreeDirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = Rect(
             x: layerDescriptor.frame.x,
             y: layerDescriptor.frame.y,
@@ -389,7 +392,11 @@ open class View: Responder, Accessible, ~Sendable {
                 explicitSize = newValue.size
                 if childSlot.participates { invalidateLayout(.assignment) }
             }
-            recordMutation(.geometry)
+            if uiContext.deliveryRecipient == id, let parent = uiContext.deliveryParent {
+                recordDeliveredGeometry(parent)
+            } else {
+                recordMutation(.geometry)
+            }
             if sizeChanged {
                 setNeedsLayout()
                 setNeedsDisplay()
@@ -609,26 +616,76 @@ open class View: Responder, Accessible, ~Sendable {
     /// set only by `ExternalImageView`.
     package var externalLayerFrame: ExternalLayerFrame?
 
+    // Preserve each child's identity and policy. Carry only the latest
+    // generation up a shared path, even if the child was already dirty.
+    private func recordDeliveredGeometry(_ parent: View) {
+        let context = uiContext
+        if context.pendingGeometryParent !== parent {
+            context.flushGeometry()
+            context.pendingGeometryParent = parent
+        }
+        let generation = context.allocateGeneration()
+        dirtyGenerations.geometry = generation
+        recordActionPolicy(.geometry)
+        parent.markDirtyChild(id)
+        context.pendingGeometryGeneration = generation
+        context.requestFrame()
+        invalidateActiveTextInputGeometry(in: context.deliveryWindow)
+    }
+
+    private func recordActionPolicy(_ domain: ViewDirtyDomain) {
+        // ViewLayerDiff treats absence as .none. A later unanimated edit
+        // must still cancel a policy recorded earlier in the transaction.
+        let policy = uiContext.currentActionPolicy
+        if policy == .none {
+            if !storedMutationActionPolicies.isEmpty {
+                storedMutationActionPolicies.removeValue(forKey: domain)
+            }
+        } else {
+            storedMutationActionPolicies[domain] = policy
+        }
+    }
+
+    private func markDirtyChild(_ child: ViewID) {
+        #if LAYOUT_DIAGNOSTICS
+        if dirtyChildViewIDs.insert(child).inserted {
+            ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
+        }
+        #else
+        dirtyChildViewIDs.insert(child)
+        #endif
+    }
+
+    func propagateGeometry(_ generation: UInt64) {
+        var current = self
+        while true {
+            current.subtreeGenerations.geometry = generation
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.ancestorMarks += 1
+            #endif
+            guard let parent = current.parentView else { return }
+            parent.markDirtyChild(current.id)
+            current = parent
+        }
+    }
+
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {
+        if domain == .geometry { uiContext.flushGeometry() }
         let generation = uiContext.allocateGeneration()
         uiContext.requestFrame()
         dirtyGenerations[domain] = generation
         if domain != .accessibility {
-            storedMutationActionPolicies[domain] = uiContext.currentActionPolicy
+            recordActionPolicy(domain)
         }
         var branch = self
         var ancestor = parentView
         while let current = ancestor {
-            current.subtreeDirtyGenerations[domain] = generation
+            current.subtreeGenerations[domain] = generation
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.ancestorMarks += 1
-            if current.dirtyChildViewIDs.insert(branch.id).inserted {
-                ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
-            }
-            #else
-            current.dirtyChildViewIDs.insert(branch.id)
             #endif
+            current.markDirtyChild(branch.id)
             branch = current
             ancestor = current.parentView
         }

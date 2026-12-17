@@ -96,6 +96,17 @@ public final class UIContext: ~Sendable {
     var deferringLayoutChanges = false
     // The hierarchy keeps the recipient alive through the synchronous callback.
     var arrangingViewID: ViewID?
+    var deliveryParent: View?
+    var deliveryRecipient: ViewID?
+    var deliveryWindow: Window?
+    var pendingGeometryParent: View?
+    var pendingGeometryGeneration: UInt64 = 0
+
+    func flushGeometry() {
+        guard let parent = pendingGeometryParent else { return }
+        pendingGeometryParent = nil
+        parent.propagateGeometry(pendingGeometryGeneration)
+    }
     var layoutEdits: [@MainActor () -> Void] = []
     private let namespace: UInt32
     private var nextViewOrdinal: UInt32 = 1

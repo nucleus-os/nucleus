@@ -1565,6 +1565,75 @@ continuous wrap trace took 16.31 ms. All three continuous resizes cost
 less to mount than in 6C, leaving no preparation cost to repay.
 The 1,024-track resize took 23.38 µs.
 
+### Batched geometry invalidation on Linux
+
+Phase 7B records each changed child's identity immediately. Its
+[parent](../../../frameworks/ui/Sources/NucleusUI/View.swift) propagates
+the latest geometry generation when the next changed view belongs to
+another parent, an observer reads subtree generations, an independent
+geometry mutation occurs or delivery ends. A missing action policy
+already means no animation in the [layer diff](../../../frameworks/ui/Sources/NucleusUI/ViewLayerDiff.swift).
+An unanimated mutation removes the previous policy for that domain.
+
+The [callback test](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+observed the first child through two ancestors during arrangement,
+all three dirty identities after delivery, the last generation on both
+ancestors and one notification with a frame handler installed.
+The 921-step replay preserved the 7A results, callback order and every
+work count except ancestor updates. These dropped from 150,355 to
+97,658 across 565 affected steps. New dirty child insertions stayed at
+14,210. The 96 isolated feed changes still updated 192 ancestors.
+Combining paths across unrelated parents would require retaining
+additional pending work and flushing it on reentrant reads.
+
+| Step | 7A ancestor updates | 7B ancestor updates |
+| --- | ---: | ---: |
+| Cold mount | 56,436 | 38,004 |
+| First of 256 | 256 | 1 |
+| Last of 256 | 1 | 1 |
+| Resize, 341 views | 228 | 84 |
+| Wrap narrowing | 241 | 1 |
+| Shaped resize | 93 | 1 |
+
+The Linux release comparisons against both Taffy modes, Starlight and
+Yoga used CPU 6. Live includes real views while controls use retained
+frame storage. The 43 keys in each warm plan matched. The eight reports
+reproduced byte for byte.
+
+- `batch03-cpu6` [solve](../../../integration-tests/layout/Reference/solve-batch03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-batch03-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-batch03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-batch03-linux-x86_64.csv).
+- `batch04-cpu6` [solve](../../../integration-tests/layout/Reference/solve-batch04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-batch04-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-batch04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-batch04-linux-x86_64.csv).
+
+Both runs recorded 3 wins, 29 losses and one unresolved common solve
+(341-view leaf). Both had 2 wins, 33 losses and one unresolved common
+live result (first cold leaf). Warm leaf and last sibling won both
+comparisons. Shaped resize won through placement. Median common p50
+ratios to the fastest reference were 3.05× twice through solve and
+5.91× and 5.92× live. Grid lost six solves against unrounded Taffy.
+Clean spans won live, clean tracks remained unresolved and the four
+grid edits lost. Live met 20 then 19 of 38 budgets, 19 twice.
+
+| Operation in µs | Frame assignment p50 | Live p50 | Live p99 |
+| --- | ---: | ---: | ---: |
+| First of 256 | 59.78 / 59.75 | 108.32 / 108.38 | 120.10 / 139.87 |
+| Resize, 341 views | 109.07 / 109.05 | 164.04 / 164.31 | 181.60 / 180.21 |
+| Wrap narrowing | 55.62 / 55.68 | 94.29 / 94.62 | 100.77 / 109.96 |
+| Shaped resize | 21.97 / 21.93 | 37.78 / 37.86 | 41.24 / 45.08 |
+
+Two first-sibling samples in launches 3 and 14 and one on repeat in
+launch 1 exceeded 174,895 ns out of 5,120 per run. The root frame edit
+alone still took about 1 µs on limits and percentage resize. All feed
+rows took 300 and 301 µs live. The 5,461-view retained mount used
+33,018 requests and 18,057,904 bytes of heap growth against 39,849
+and 18,582,000 in 7A.
+
+All 828 UI tests and the Linux consumer checks passed, including
+the staged SDK and Wasm app. Chromium, shaped text and the direct
+change record matched 7A. The warm consumer plan reported an evicted
+Renderer input, leaving downstream keys pending.
+The 19 additional workloads (`2f3f28f40ee7`) matched all 146 warm
+keys. Median inbox total fell from 72.10 to 70.75 ms. Continuous
+wrap took 16.47 ms against 16.31 in 7A.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

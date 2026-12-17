@@ -1,8 +1,10 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 6 and 7A passed on Linux.
-Next, [Phase 7B](#7b--batch-geometry-invalidation) batches geometry
-invalidation during delivery.
+Status: active. Phases 1 through 6, 7A and 7B passed on Linux.
+Next, [Phase 7C](#7c--schedule-only-affected-layout-hooks) narrows scheduling.
+After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
+resize before changing construction and teardown. Phase numbers
+remain stable for cross-references.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -224,6 +226,11 @@ resize kept its solver lead and still lost through delivery.
 
 ### 7B — Batch geometry invalidation
 
+**Gate passed on Linux.** [Both runs](native-layout-qualification.md#batched-geometry-invalidation-on-linux)
+reduced delivery cost on the four target cases. The replay preserved
+dirty identities and reduced ancestor updates from 150,355 to 97,658.
+Live wins stayed at two of 36.
+
 Accumulate geometry changes during synchronous root delivery. Combine
 repeated [ancestor updates](../../../frameworks/ui/Sources/NucleusUI/View.swift)
 where they share a path. Preserve dirty child identities, generation order,
@@ -255,42 +262,6 @@ that editing the last sibling skips clean siblings at increasing fanout.
 Preserve both hooks while reducing the 257 visits at fanout 256.
 Keep clean calls free of solver work. Compare first and last edits,
 bar reorder, recycling and full resize through the final callback.
-
-## Phase 8 — Reduce view and hierarchy costs
-
-### 8A — Reduce ordinary view storage
-
-Measure [view construction](native-layout-qualification.md#construction-and-delivery-checks)
-separately from layout attachment. Profile eager allocations and move
-infrequent capabilities out of the common view record where the full
-operation improves. Compare contiguous fields with paged records under
-actual access patterns. Preserve stable slots and bounded capacity.
-
-**Gate.** Compare small roots, the feed and the 5,461-view mount. Report
-allocation requests, retained and peak bytes, first use of deferred state,
-first delivery and the number of resizes needed to repay preparation.
-
-### 8B — Batch hierarchy changes
-
-Reserve known child counts, compile rules once per attachment and avoid
-repeated invalidation of unmeasured ancestors. Apply bulk changes in
-native order. A query during construction must see the current hierarchy.
-Preserve identity across reorder, recycling and transfer between roots.
-
-**Gate.** Reduce construction and mutation time through first delivery
-and subsequent edits. Exercise intermediate queries, bar edits, both
-recycle directions and repeated mount cycles. Charge deferred work to
-the first operation that uses it.
-
-### 8C — Release root storage together
-
-Release the store as a unit when its last consumer goes away. Retire
-individual attachments when a detached subtree, moved view or pending
-callback survives. The store must never own the view hierarchy.
-
-**Gate.** Improve removal on all three ranked trees. Verify independent
-measurement of survivors, rejection of stale deliveries, contraction
-after partial removal and release of every root across repeated cycles.
 
 ## Phase 9 — Extend incremental solving
 
@@ -358,6 +329,42 @@ resize. A change to an unused axis must skip independent work. Verify
 percentage bases, intrinsic modes, limits, wrapping, shaped text, direction,
 environment and baselines against fresh trees. Include the cost of recording
 dependencies and the memory retained after a width sweep.
+
+## Phase 8 — Reduce view and hierarchy costs
+
+### 8A — Reduce ordinary view storage
+
+Measure [view construction](native-layout-qualification.md#construction-and-delivery-checks)
+separately from layout attachment. Profile eager allocations and move
+infrequent capabilities out of the common view record where the full
+operation improves. Compare contiguous fields with paged records under
+actual access patterns. Preserve stable slots and bounded capacity.
+
+**Gate.** Compare small roots, the feed and the 5,461-view mount. Report
+allocation requests, retained and peak bytes, first use of deferred state,
+first delivery and the number of resizes needed to repay preparation.
+
+### 8B — Batch hierarchy changes
+
+Reserve known child counts, compile rules once per attachment and avoid
+repeated invalidation of unmeasured ancestors. Apply bulk changes in
+native order. A query during construction must see the current hierarchy.
+Preserve identity across reorder, recycling and transfer between roots.
+
+**Gate.** Reduce construction and mutation time through first delivery
+and subsequent edits. Exercise intermediate queries, bar edits, both
+recycle directions and repeated mount cycles. Charge deferred work to
+the first operation that uses it.
+
+### 8C — Release root storage together
+
+Release the store as a unit when its last consumer goes away. Retire
+individual attachments when a detached subtree, moved view or pending
+callback survives. The store must never own the view hierarchy.
+
+**Gate.** Improve removal on all three ranked trees. Verify independent
+measurement of survivors, rejection of stale deliveries, contraction
+after partial removal and release of every root across repeated cycles.
 
 ## Phase 10 — Optimize measured hot paths
 

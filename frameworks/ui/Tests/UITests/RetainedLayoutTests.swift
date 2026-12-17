@@ -102,6 +102,38 @@ import UITestSupport
         #expect(b.frame == custom && b.layoutResult?.frame.x == 24)
     }
 
+    @Test func geometryIsObservableDuringDeliveryAndRequestsOneHostFrame() {
+        let root = View(flow: .column)
+        let row = View(flow: .row, alignment: .start)
+        let a = Probe()
+        let b = Probe()
+        let c = Probe()
+        root.addArrangedSubview(row)
+        row.replaceArrangedSubviews(with: [a, b, c])
+        root.arrange(in: Rect(x: 0, y: 0, width: 120, height: 20))
+        let context = root.uiContext
+        var notifications = 0
+        context.frameRequestHandler = { notifications += 1 }
+        defer { context.frameRequestHandler = nil }
+        row.dirtyChildViewIDs.removeAll()
+        root.dirtyChildViewIDs.removeAll()
+        a.onArrange = {
+            #expect(root.subtreeDirtyGenerations.geometry == a.dirtyGenerations.geometry)
+            #expect(root.dirtyChildViewIDs == [row.id])
+            #expect(row.dirtyChildViewIDs == [a.id])
+        }
+        a.desired.width += 2
+        a.invalidateIntrinsicContentSize()
+        notifications = 0
+        context.frameRequestPending = false
+        root.layoutIfNeeded()
+        #expect(notifications == 1)
+        #expect(row.dirtyChildViewIDs == [a.id, b.id, c.id])
+        #expect(root.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
+        #expect(row.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
+        #expect(c.dirtyGenerations.geometry > b.dirtyGenerations.geometry)
+    }
+
     @Test func siblingDeliveryRejectsReorderedAndTransferredAttachments() {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()
