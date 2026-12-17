@@ -160,7 +160,9 @@ extension LayoutAlignment {
 struct ChildPlan: Sendable {
     let index: Int
     var key: LayoutProposal
+    var descendants: Range<Int>?
     var singleProposal = false
+    var translate = false
     var visibility = LayoutVisibility.visible
     var position = LayoutPosition.relative
     var overflow = LayoutOverflow.visible
@@ -186,6 +188,7 @@ struct Item {
 
     mutating func request(_ key: LayoutProposal) {
         if plan.key != key {
+            plan.descendants = nil
             plan.singleProposal = false
             plan.key = key
             needsSize = true

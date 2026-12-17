@@ -53,6 +53,8 @@ struct LayoutMetrics: Equatable, Sendable {
     /// Distance from the top edge to the last baseline.
     let lastBaseline: Double?
 
+    var hasBaseline: Bool { firstBaseline != nil || lastBaseline != nil }
+
     /// Discards nonfinite baselines and bounds the remaining offsets by the height.
     init(
         size: LayoutSize = .init(), firstBaseline: Double? = nil, lastBaseline: Double? = nil
@@ -116,12 +118,30 @@ enum LayoutSpace: Equatable, Sendable {
 struct LayoutAxis: Equatable, Sendable {
     /// Lower bound in logical units.
     let minimum: Double
-    /// The available space or intrinsic query.
-    let available: LayoutSpace
-    /// A required size, if known, clamped to the offered range.
-    let definite: Double?
-    /// The reference length for a percentage, or nil while indefinite.
-    let percentageBase: Double?
+    // All lengths are finite and nonnegative after normalization. Encode
+    // modes outside that domain, retaining every bit of logical precision.
+    private let space: Double
+    private let fixed: Double
+    private let base: Double
+    var available: LayoutSpace {
+        switch space {
+        case -1: .unbounded
+        case -2: .minContent
+        case -3: .maxContent
+        default: .limited(space)
+        }
+    }
+    var definite: Double? { fixed < 0 ? nil : fixed }
+    var percentageBase: Double? { base < 0 ? nil : base }
+
+    // After percentage resolution, a definite axis fixes both bounds
+    // delivered to View.measure and the result of constrain(). Insetting
+    // it subtracts the same amount from the definite size in either case.
+    func hasSameLeafBounds(as other: Self) -> Bool {
+        if self == other { return true }
+        return fixed >= 0 && fixed == other.fixed && base < 0 && other.base < 0
+            && space >= -1 && other.space >= -1
+    }
 
     /// Normalizes a range. Positive infinity means unbounded space. Invalid
     /// maxima collapse to the minimum. Equal bounds imply a definite size.
@@ -131,20 +151,22 @@ struct LayoutAxis: Equatable, Sendable {
     ) {
         let lower = extent(minimum)
         self.minimum = lower
-        self.percentageBase = percentageBase.flatMap { $0.isFinite ? extent($0) : nil }
-        let fixed = definite.flatMap { $0.isFinite ? max(lower, $0) : nil }
-        if case .limited(let limit) = available {
-            if limit == .infinity {
-                self.available = .unbounded
-                self.definite = fixed
-            } else {
-                let upper = max(lower, extent(limit))
-                self.available = .limited(upper)
-                self.definite = lower == upper ? lower : fixed.map { min(upper, $0) }
-            }
-        } else {
-            self.available = available
-            self.definite = fixed
+        base = percentageBase.flatMap { $0.isFinite ? extent($0) : nil } ?? -1
+        let target = definite.flatMap { $0.isFinite ? max(lower, $0) : nil }
+        switch available {
+        case .limited(let limit) where limit != .infinity:
+            let upper = max(lower, extent(limit))
+            space = upper
+            fixed = lower == upper ? lower : target.map { min(upper, $0) } ?? -1
+        case .limited, .unbounded:
+            space = -1
+            fixed = target ?? -1
+        case .minContent:
+            space = -2
+            fixed = target ?? -1
+        case .maxContent:
+            space = -3
+            fixed = target ?? -1
         }
     }
 
@@ -167,6 +189,12 @@ public enum LayoutDirection: Sendable {
 
 /// All external sizing and placement inputs for a box.
 struct LayoutProposal: Equatable, Sendable {
+    func hasSameLeafInputs(as other: Self) -> Bool {
+        direction == other.direction && environmentRevision == other.environmentRevision
+            && width.hasSameLeafBounds(as: other.width)
+            && height.hasSameLeafBounds(as: other.height)
+    }
+
     /// Horizontal constraints.
     var width: LayoutAxis
     /// Vertical constraints.

@@ -267,12 +267,12 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			return fmt.Errorf("clean tree entered the solver")
 		}
 	case "root-check":
-		if v["styleReads"] != 0 || v["ruleReads"] != 1 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {
+		if v["styleReads"] != 0 || v["ruleReads"] != 0 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {
 			return fmt.Errorf("clean root revisited its subtree %v", v)
 		}
 	case "size-only", "size-repeat":
-		if v["placementVisits"] != 0 || v["changed"] != 0 || v["delivered"] != 0 {
-			return fmt.Errorf("measurement published geometry")
+		if v["plansBuilt"] != 0 || v["placementVisits"] != 0 || v["changed"] != 0 || v["delivered"] != 0 {
+			return fmt.Errorf("measurement built or published placement")
 		}
 		if e.label == "size-repeat" && (v["hits"] != 1 || v["misses"] != 0 || v["measurements"] != 0) {
 			return fmt.Errorf("repeated measurement failed to reuse the root")

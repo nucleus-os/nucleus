@@ -8,11 +8,47 @@ enum LayoutChange: Sendable {
     case children
 }
 
-// Unbounded contributions and alternate bounded proposals are uncommon.
-// Keep their payloads out of every dense record until a query needs them.
-private final class AlternateSizing: Sendable {
-    let value: Sizing
-    init(_ value: Sizing) { self.value = value }
+// A query stays read-only throughout the subtree. A provisional offer
+// can supply metrics to an assignment but cannot commit descendant work.
+enum SizingIntent {
+    case query, provisional, assignment
+}
+
+// A size query can answer another query or supply a leaf to placement.
+// It cannot publish, replace committed line data, or retain a child plan.
+struct MeasurementPayload: Sendable {
+    let key: LayoutProposal
+    let metrics: LayoutMetrics
+    private enum Kind { case container, plain, padded, singleAtOrigin }
+    private let kind: Kind
+    let mode: UInt8
+    init(_ value: Sizing, mode: UInt8) {
+        self.mode = mode
+        key = value.key
+        metrics = value.metrics
+        switch value.reuse {
+        case .plainLeaf: kind = .plain
+        case .paddedLeaf: kind = .padded
+        case .singleAtOrigin: kind = .singleAtOrigin
+        default: kind = .container
+        }
+    }
+    func match(_ proposal: LayoutProposal) -> Sizing? {
+        guard
+            key == proposal
+                || ((kind == .plain || kind == .padded) && key.hasSameLeafInputs(as: proposal))
+        else {
+            return nil
+        }
+        let reuse: Sizing.Reuse =
+            switch kind {
+            case .plain: .plainLeaf
+            case .padded: .paddedLeaf
+            case .singleAtOrigin: .singleAtOrigin
+            case .container: .none
+            }
+        return Sizing(key: proposal, metrics: metrics, reuse: reuse)
+    }
 }
 
 /// Cache and published geometry for one attachment in a root's dense store.
@@ -20,31 +56,19 @@ struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
     var result: LayoutResult?
     var dirty = true
-    // Only ordinals survive a pass. A membership edit always clears the
-    // parent's plan, so an ordinal cannot name a different attachment.
+    // Only a child placed from one proposal can start a partial update.
     var ordinal: Int?
     var pendingChild: Int?
-    // A complete placement established that the last in-flow child
-    // determines the trailing edge. A size query alone cannot establish it.
     var publishedLine = false
     var sizing: Sizing?
     var placement: PlacementKey?
-    private var contribution: AlternateSizing?
-    private var alternate: AlternateSizing?
+    private var measurements: [MeasurementPayload] = []
+    var assignedVisibility = LayoutVisibility.visible
+    var assignedOverflow = LayoutOverflow.visible
 
     #if LAYOUT_DIAGNOSTICS
-    // The box payload and its child buffers, excluding allocator headers.
     var alternateBytes: Int {
-        guard let value = alternate?.value else { return 0 }
-        var bytes =
-            MemoryLayout<Sizing>.stride + value.children.capacity * MemoryLayout<ChildPlan>.stride
-        if case .wrapping(let metrics) = value.reuse {
-            bytes += metrics.capacity * MemoryLayout<LayoutMetrics>.stride
-        }
-        if case .flexibleLine(let rules) = value.reuse {
-            bytes += rules.capacity * MemoryLayout<FlexRule>.stride
-        }
-        return bytes
+        measurements.capacity * MemoryLayout<MeasurementPayload>.stride
     }
 
     func countInvalidated(includePrimary: Bool) {
@@ -53,27 +77,29 @@ struct LayoutState: Sendable {
     }
 
     private var entryCount: Int {
-        (sizing == nil ? 0 : 1) + (contribution == nil ? 0 : 1) + (alternate == nil ? 0 : 1)
+        (sizing == nil ? 0 : 1) + measurements.count
     }
     #endif
 
     mutating func invalidate(child: inout Int?) -> Bool {
+        // A query between two edits may have repopulated contributions
+        // while delivery is still pending. Propagate through those entries.
         if dirty {
-            if pendingChild != nil { evict() }
-            return false
+            let queried = !measurements.isEmpty || (pendingChild == nil && sizing != nil)
+            if pendingChild != nil || queried { evict() }
+            child = ordinal
+            return queried
         }
         dirty = true
         publishedLine = false
         if let child, let sizing, let placement, placement.proposal == sizing.key,
-            placement.visibility != .excluded, sizing.children.indices.contains(child),
-            sizing.children[child].index == child, sizing.children[child].singleProposal
+            placement.visibility != .excluded
         {
             pendingChild = child
             #if LAYOUT_DIAGNOSTICS
             countInvalidated(includePrimary: false)
             #endif
-            contribution = nil
-            alternate = nil
+            measurements = []
         } else {
             evict()
         }
@@ -87,19 +113,18 @@ struct LayoutState: Sendable {
         case solve
     }
 
-    mutating func request(_ key: LayoutProposal) -> Request {
-        if let cached = resolved(key) { return .hit(cached.metrics) }
-        // The dimensions changed, but a clean leaf still has no children,
-        // grid or insets. The view can measure the resolved proposal directly.
+    mutating func request(_ key: LayoutProposal, intent: SizingIntent) -> Request {
+        if let cached = resolved(key, intent: intent) {
+            return .hit(cached.metrics)
+        }
         if !dirty, case .plainLeaf = sizing?.reuse { return .leaf }
         return .solve
     }
 
-    mutating func resolved(_ key: LayoutProposal) -> Sizing? {
+    mutating func resolved(_ key: LayoutProposal, intent: SizingIntent) -> Sizing? {
         if let cached = lookup(key) { return cached }
-        // The fixed line already contains the complete assignment. Update
-        // its outer size in this access without reading any more view data.
-        // A column's clamped baselines need the original contributions.
+        // An independent line keeps its local child assignments. Column
+        // baselines can clamp, so require the original contributions there.
         if let axis = sizing?.reuse.independentAxis, canResize(to: key, along: axis),
             let prior = sizing,
             axis == .row
@@ -108,9 +133,8 @@ struct LayoutState: Sendable {
             let metrics = LayoutMetrics(
                 size: key.constrain(LayoutSize()), firstBaseline: prior.metrics.firstBaseline,
                 lastBaseline: prior.metrics.lastBaseline)
-            let entry = Sizing(
-                key: key, metrics: metrics, children: prior.children, reuse: prior.reuse)
-            store(entry)
+            let entry = Sizing(key: key, metrics: metrics, reuse: prior.reuse)
+            store(entry, intent: intent)
             return entry
         }
         return nil
@@ -118,25 +142,24 @@ struct LayoutState: Sendable {
 
     func lookup(_ key: LayoutProposal) -> Sizing? {
         #if LAYOUT_DIAGNOSTICS
-        let isDirty = dirty
-        LayoutDiagnostics.record {
-            $0.lookups += 1
-            if isDirty { $0.misses += 1 }
-        }
+        LayoutDiagnostics.record { $0.lookups += 1 }
         #endif
-        if dirty { return nil }
-        if sizing?.key == key { return sizing }
-        if contribution?.value.key == key { return contribution?.value }
-        if alternate?.value.key == key { return alternate?.value }
+        if pendingChild == nil, let sizing {
+            if sizing.key == key { return sizing }
+            if sizing.reuse.isLeaf && sizing.key.hasSameLeafInputs(as: key) {
+                return Sizing(key: key, metrics: sizing.metrics, reuse: sizing.reuse)
+            }
+        }
+        for index in measurements.indices {
+            if let hit = measurements[index].match(key) { return hit }
+        }
         #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.record { $0.misses += 1 }
         #endif
         return nil
     }
 
-    mutating func store(_ entry: Sizing) {
-        if pendingChild != nil { evict() }
-        let key = entry.key
+    mutating func store(_ entry: Sizing, intent: SizingIntent) {
         #if LAYOUT_DIAGNOSTICS
         let before = entryCount
         defer {
@@ -147,21 +170,24 @@ struct LayoutState: Sendable {
             }
         }
         #endif
-        if key.width.limit == nil && key.height.limit == nil {
-            contribution = AlternateSizing(entry)
-        } else {
-            // A stretched item can alternate between a bounded probe
-            // and a definite assignment at every level of a tree. Keep
-            // both, without saving ordinary resize history.
-            if let previous = sizing,
-                (previous.key.width.definite == nil) != (key.width.definite == nil)
-                    || (previous.key.height.definite == nil) != (key.height.definite == nil)
-            {
-                alternate = AlternateSizing(previous)
-            }
+        if intent == .assignment {
+            pendingChild = nil
             sizing = entry
+        } else {
+            remember(entry, query: intent == .query)
         }
-        dirty = false
+    }
+
+    // Queries and provisional offers each keep the last bounded result
+    // per pair of definite axes. Share the one intrinsic contribution.
+    // New widths replace their slot, never the committed assignment.
+    private mutating func remember(_ entry: Sizing, query: Bool) {
+        let mode = entry.key.measurementMode(query: query)
+        for index in measurements.indices where measurements[index].mode == mode {
+            measurements[index] = MeasurementPayload(entry, mode: mode)
+            return
+        }
+        measurements.append(MeasurementPayload(entry, mode: mode))
     }
 
     /// Creates state for a new node.
@@ -174,9 +200,15 @@ struct LayoutState: Sendable {
         #endif
         pendingChild = nil
         sizing = nil
-        contribution = nil
-        alternate = nil
+        measurements = []
         placement = nil
         publishedLine = false
+    }
+}
+
+extension LayoutProposal {
+    fileprivate func measurementMode(query: Bool) -> UInt8 {
+        if width.limit == nil && height.limit == nil { return 0 }
+        return (query ? 5 : 1) + (width.definite == nil ? 0 : 1) + (height.definite == nil ? 0 : 2)
     }
 }

@@ -642,6 +642,165 @@ and 79.27–80.36 ms with scratch. Inbox size-only requests still built
 plans and made 108 allocations, down from 214. Separate measurement
 from placement next.
 
+### Separate measurement and placement on Linux
+
+Retain the assigned offer and local geometry in the child slot. A
+measurement entry holds a proposal, metrics and the kind of work that
+placement can reuse. The parent keeps line contributions and an index
+for a pending edit. Child assignments live only for one placement pass.
+The stride of a proposal fell from 120 to 80 bytes, sizing from 184 to
+144, state from 536 to 456 and a dense record from 680 to 600. A
+transient child assignment takes 128 bytes. A retained flex rule grew
+from 64 to 104 bytes because it now supplies the cross offer.
+
+Repeat the [solver tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
+with intervening queries, two consecutive edits, 80 distinct widths,
+direction and environment changes, intrinsic grid tracks and both
+baselines. Compare changed identities and geometry with fresh trees.
+Exercise eviction inside a moving suffix and resize past the last
+child's edge. A clean scheduled root must read zero rules and zero
+children. Size-only and repeated queries must build zero assignments
+and publish nothing. Require one cache hit on the repeated query.
+
+Keeping the two most recent offers of each mode reused a paragraph
+when a previous width returned. The shaping replay rejected the
+changed call count. A single offer per mode passed shaping but an inbox
+query displaced the measurements needed on restore. The median inbox
+trace took 86.43 ms. Separate the last explicit query from provisional
+layout measurements for each of four bounded axis combinations.
+Share one intrinsic entry. A continuous width sweep can populate at
+most nine entries per attachment, each 128 bytes before allocation
+overhead and spare capacity.
+
+Compare exact keys (`split04`) with ignoring redundant bounds on a
+definite leaf axis (`leaf11`). A padded leaf measured once when only
+its redundant minimum changed. A one-step change in the definite
+width, a different resolved percentage, direction or environment
+required a new measurement. The two runs had identical callback
+streams and work counts on all 904 steps. The inbox took 75.59 and
+75.48 ms. Credit no timing gain to the relaxed comparison.
+
+Linux x86_64 run `20261217T174433.540Z-826330228` passed 820 UI tests,
+including the 480 edits and the 8,193-view chain. Application, umbrella,
+shell, editing, embedder, public source, Wasm, staged SDK client
+(`f84343ede683`) and release checks (`7f772f1a4dba`) passed. The
+reviewed Linux API and ABI descriptors matched. The warm plan matched
+all 300 resolved keys, with 233 unchanged from Phase 4. NucleusApp
+compilation, the three reference binaries, bindings and shaping kept
+their keys. Chromium rebuilt against the changed diagnostic source.
+UI and test compilation took 53.4 and 49.5 seconds. The UI library
+grew from 11,760,736 to 11,889,904 bytes. The driver remained 38,768.
+
+The final diagnostic run (`e8d372fd5664`) preserved all 15 traces,
+153 change lines and every callback except measurement. All 206 fewer
+measurements came from the inbox, bringing the replay to 16,574.
+The second cycle's size query made zero leaf calls instead of 73 and
+built zero child assignments instead of 100. The mixed edit fell
+from 80 to 69 calls and each restore from 96 to 35. The shaped
+record (`4b91823ec839`) and geometry oracle matched byte for byte.
+
+On the 64-level stretched column, placement originally repeated
+flex distribution even when a child kept its initial offer. Recording
+that fact for a sole start-aligned or stretched child restored sizing
+visits from 129 to 66 and freeze rounds from 126 to 63. On the first
+edit of 256, looking up unchanged children to reconstruct the suffix
+doubled child reads to 513. Advancing from committed extents during
+placement brought reads back to 258 and rule reads from 257 to two.
+
+Mounting 5,461 views fell from 41,210 to 39,847 allocation requests
+and from 19,699,520 to 18,361,664 retained heap bytes. Active scratch
+rose from 14,792 to 712,328 bytes because the pass now owns the
+assignments previously retained in the tree. Reserving space once
+on cold mount avoided growing the buffer during traversal. Only
+17,032 spare bytes survived. The inbox mount took 1,067 allocations
+against 997 before the split. Its warmed size query fell from 108
+to five allocations and restore from 113 to 21. The mixed edit
+rose from 38 to 56. Track this cost in the batch work.
+
+#### Live comparison after separating measurement
+
+Use native release on Linux x86_64 with Swift 6.4.4, CPU 6 and
+20 matched trials per comparison. Keep the two cache trials separate
+from the two final runs. The final runs also advance fixed siblings
+during placement and skip redistribution of a sole child that kept its
+offer. The live measurements include applying frames to real views.
+The four controls deliver to retained frame storage.
+
+| Label | Measurement key | Results |
+| --- | --- | --- |
+| `split04-cpu6` | `ef31c0fdf4f0` | [Exact pairs](../../../integration-tests/layout/Reference/retained-split04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-split04-linux-x86_64.csv) |
+| `leaf11-cpu6` | `428b6e805b43` | [Definite leaf pairs](../../../integration-tests/layout/Reference/retained-leaf11-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf11-linux-x86_64.csv) |
+| `place11-cpu6` | `eba4bbb52bd3` | [Final pairs](../../../integration-tests/layout/Reference/retained-place11-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-place11-linux-x86_64.csv) |
+| `place13-cpu6` | `d48ee3a0b0ca` | [Repeat pairs](../../../integration-tests/layout/Reference/retained-place13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-place13-linux-x86_64.csv) |
+
+The repeat used `place12-cpu6` for the 19 workloads. Another build
+interrupted the live comparison under that label. Exclude its samples. The fresh
+`place13-cpu6` live comparison ran separately. In both final runs the
+42 measurement, 43 report and 112 workload keys matched their warm
+plans. All four pairs of exported reports matched the saved CSVs.
+
+Each cell gives wins / losses / unresolved. Only Taffy supports grid
+at these pins. The scorecards give both thresholds and both observed
+percentiles for every budget.
+
+| Comparison | Exact | Definite leaf | Final | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Common against unrounded Taffy | 5 / 30 / 1 | 6 / 30 / 0 | 4 / 30 / 2 | 3 / 30 / 3 |
+| Common against Taffy 1× | 9 / 26 / 1 | 9 / 26 / 1 | 9 / 26 / 1 | 9 / 26 / 1 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 | 4 / 32 / 0 | 3 / 32 / 1 |
+| Common against all four | 2 / 34 / 0 | 2 / 34 / 0 | 2 / 34 / 0 | 0 / 34 / 2 |
+| Grid against unrounded Taffy | 1 / 4 / 1 | 1 / 4 / 1 | 0 / 4 / 2 | 1 / 4 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 1 / 4 / 1 | 1 / 4 / 1 | 0 / 4 / 2 | 1 / 4 / 1 |
+| Live budgets met out of 38 | 15 | 14 | 12 | 15 |
+
+| Native p50 in µs unless marked | Exact | Definite leaf | Final | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 34,527.98 | 34,391.82 | 34,641.76 | 34,716.17 |
+| First leaf | 21.47 | 21.31 | 23.01 | 22.75 |
+| Warm leaf | 7.05 | 7.04 | 7.06 | 7.07 |
+| Resize, 341 views | 186.94 | 186.23 | 187.35 | 187.07 |
+| First of 256 | 195.13 | 193.87 | 154.18 | 155.91 |
+| Last of 256 | 14.52 | 14.49 | 14.53 | 14.59 |
+| Bar insert | 21.96 | 21.93 | 22.23 | 22.18 |
+| Bar reorder | 48.67 | 48.55 | 48.96 | 48.85 |
+| Bar detach | 48.70 | 48.59 | 48.99 | 48.85 |
+| Wrap narrowing | 140.05 | 139.12 | 137.48 | 137.24 |
+| Word resize p99 | 59.33 | 59.50 | 61.64 | 57.31 |
+| Shared tracks resize | 159.00 | 158.53 | 158.67 | 158.85 |
+| Feed, all rows | 306.29 | 305.01 | 306.28 | 306.02 |
+| Cold removal | 3,890.52 | 3,908.26 | 4,016.74 | 4,047.57 |
+
+The warm leaf and last of 256 led all four controls in the first run.
+On repeat their leads over unrounded Taffy were 3.03 and 3.18 µs.
+The allowances were 4.21 and 8.61 µs, leaving both unresolved.
+Clean spans led both grid controls only on repeat. The common median
+ratio to the fastest reference fell from 6.86 and 6.84 in Phase 4
+to 6.39 twice. In both runs 31 operations still took at least twice
+as long. Ten budgets passed in both runs, down from 15. Cold mount
+p99 rose from 34.74 and 35.97 ms to 38.78 and 39.38 ms, missing the
+37.02 ms target despite fewer allocations. Both runs also missed the
+clean shaped and wrap tails. The performance gate remains open.
+
+All 19 workloads kept preparation, delivery and removal in
+the totals. Inbox p50 per launch was 79.74 and 75.64 ms against
+80.12 and 79.69 in Phase 4. Size queries fell from 65.30 to 11.10
+and 10.82 µs. The mixed edit rose from 221.03 to 245.24 and 240.45 µs.
+Relative to `flat12`, the extra mount cost took five and four resizes
+to repay on wrap and 75 and 58 on percentages. On limits, the first
+run saved only 21 ns per resize and did not break even over 192 widths.
+The repeat repaid mount in 70 resizes.
+
+The 64-level stretch trace took 102.33 and 102.70 ms against 99.66.
+Wrapped depth 16 took 20.35 and 20.27 ms against 18.75. It kept two
+leaf measurements but reconstructed placement after provisional hits,
+raising sizing visits from 48 to 76 on an intrinsic edit. The 256-item
+freeze trace took 171.30 and 170.38 ms against 164.34. Each cascade
+still scanned 65,536 factors and active scratch rose from 102,936 to
+115,152 bytes. Mixed 128 × 128 occupancy took 1.98 ms in both runs.
+Carry the wrapped and freeze regressions into the batch work.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -1502,11 +1661,13 @@ the step. `plansBuilt` counts child records built by container completion.
 split, `styleReads` counted solver reads. Include both in `hostCalls`.
 `peakStackAndItemBytes` tracks the capacity in use by the sizing and
 placement traversals, including frames, items, lines, grid tracks,
-row baselines, occupancy words and temporary flex factors. `scratchBytes`
-reports the root's spare buffer capacity after the step, including
-the pending path. `alternateBytes`
-counts retained alternate sizing payloads and their plan and wrapping buffers. These
-exclude allocator metadata and other temporaries. Use the independent
+row baselines, occupancy words, temporary flex factors and child
+assignments. Count assignments once when placement initiates sizing.
+`scratchBytes` reports the root's spare buffer capacity after the step,
+including the pending path. `alternateBytes` counts the capacity of
+the measurement cache. Before Phase 5 it counted alternate sizing
+payloads and their plan and wrapping buffers. These counters exclude
+allocator metadata and other temporaries. Use the independent
 [memory replay](#memory-and-intrinsic-measurements) for allocation
 requests and process memory. The type CSV gives Swift size, stride and
 alignment. Multiplying reads by stride does not measure actual copies.

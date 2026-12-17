@@ -379,17 +379,21 @@ extension SizingScratch {
         }
     }
 
-    mutating func placeGrid() -> LayoutSize {
+    mutating func placeGrid(assigning: Bool) -> LayoutSize {
         for i in items.indices {
             let item = items[i]
-            let w = columns.length(item.column, item.style.gridColumn.span)
+            if !assigning && !item.metrics.hasBaseline { continue }
             let h = rows.length(item.row, item.style.gridRow.span)
-            let justify = item.style.justifySelf ?? style.justifyItems
             let align = item.style.alignSelf ?? style.alignItems
-            let inline = columns.origin(item.column) + justify.offset(w - item.outerWidth)
-            let x =
-                inner.direction == .leftToRight ? inline : columns.size - inline - item.outerWidth
-            items[i].plan.x = coordinate(x + item.style.margin.left)
+            if assigning {
+                let w = columns.length(item.column, item.style.gridColumn.span)
+                let justify = item.style.justifySelf ?? style.justifyItems
+                let inline = columns.origin(item.column) + justify.offset(w - item.outerWidth)
+                let x =
+                    inner.direction == .leftToRight
+                    ? inline : columns.size - inline - item.outerWidth
+                items[i].plan.x = coordinate(x + item.style.margin.left)
+            }
             let dy = rowBaselines[item.row].offset(item, alignment: align, height: h)
             items[i].plan.y = coordinate(rows.origin(item.row) + dy)
         }

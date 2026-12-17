@@ -84,6 +84,79 @@ import UITestSupport
         #expect(nodes[1].layoutStyle == LayoutStyle(width: .points(20)))
     }
 
+    @Test func interveningQueriesPreserveDirtyContributionsAndRecheckInputs() {
+        let nodes = mount([[1, 2], [3, 4], [], [], []])
+        nodes[0].layoutStyle.flow = .row
+        nodes[1].layoutStyle.width = .percent(0.5)
+        nodes[1].layoutStyle.alignItems = .stretch
+        nodes[1].layoutStyle.justifyContent = .spaceAround
+        nodes[3].layoutStyle.padding = LayoutInsets(top: 2, bottom: 3)
+        let initial = LayoutProposal(
+            width: LayoutAxis(definite: 160), height: LayoutAxis(definite: 104))
+        layout(nodes, proposal: initial)
+        nodes[3].desired = LayoutSize(width: 90, height: 12)
+        func check(_ proposal: LayoutProposal, commit: Bool) {
+            let before = nodes.map(\.layoutResult)
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: proposal)
+            let expected = fresh.map(\.layoutResult)
+            let metrics = LayoutSolver.measure(nodes[0], proposal: proposal)
+            #expect(metrics.size == expected[0]?.frame.size)
+            #expect(metrics.firstBaseline == expected[0]?.firstBaseline)
+            #expect(metrics.lastBaseline == expected[0]?.lastBaseline)
+            #expect(nodes.map(\.layoutResult) == before)
+            let calls = nodes.map { $0.offers.count }
+            #expect(LayoutSolver.measure(nodes[0], proposal: proposal) == metrics)
+            #expect(nodes.map { $0.offers.count } == calls)
+            if commit {
+                let changed = layout(nodes, proposal: proposal)
+                #expect(changed.sorted() == nodes.indices.filter { before[$0] != expected[$0] })
+                #expect(nodes.map(\.layoutResult) == expected)
+                #expect(nodes.map { $0.offers.count } == calls)
+            }
+        }
+        check(initial, commit: false)
+        nodes[3].desired = LayoutSize(width: 90, height: 14)
+        check(initial, commit: false)
+        nodes[4].desired = LayoutSize(width: 45, height: 23)
+        check(initial, commit: true)
+        var proposal = initial
+        proposal.environmentRevision = 1
+        check(proposal, commit: true)
+        proposal.direction = .rightToLeft
+        check(proposal, commit: true)
+        for i in 0..<80 {
+            proposal.width = LayoutAxis(definite: 91 + Double(i) / 8)
+            check(proposal, commit: i.isMultiple(of: 7))
+        }
+        check(initial, commit: true)
+    }
+
+    @Test func gridQueriesKeepIntrinsicAndAssignedBaselinesDistinct() {
+        let nodes = mount([[1, 2], [3], [], []])
+        nodes[0].layoutStyle.grid = LayoutGrid(columns: [.auto, .fraction(1)], rows: [.auto])
+        nodes[0].layoutStyle.alignItems = .stretch
+        nodes[0].layoutStyle.alignContent = .stretch
+        nodes[1].layoutStyle.alignItems = .stretch
+        nodes[1].layoutStyle.justifyContent = .end
+        nodes[2].layoutStyle.alignSelf = .lastBaseline
+        for axis in [
+            LayoutAxis(available: .minContent), .init(available: .maxContent),
+            .init(definite: 120), .init(definite: 75), .init(),
+        ] {
+            let proposal = LayoutProposal(width: axis, height: LayoutAxis(definite: 42))
+            let before = nodes.map(\.layoutResult)
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: proposal)
+            let metrics = LayoutSolver.measure(nodes[0], proposal: proposal)
+            #expect(metrics.firstBaseline == fresh[0].layoutResult?.firstBaseline)
+            #expect(metrics.lastBaseline == fresh[0].layoutResult?.lastBaseline)
+            #expect(nodes.map(\.layoutResult) == before)
+            layout(nodes, proposal: proposal)
+            #expect(nodes.map(\.layoutResult) == fresh.map(\.layoutResult))
+        }
+    }
+
     @Test func sizingIsIndependentOfPlacementAndCleanPassSkipsChildren() {
         let nodes = mount([[1], []])
         nodes[0].layoutStyle.padding = LayoutInsets(top: 3, right: 4, left: 5)
@@ -251,6 +324,37 @@ import UITestSupport
         #expect(nodes[1].offers.count == 2)
     }
 
+    @Test func definiteLeafBoundsReuseOnlyEquivalentMeasurements() {
+        let nodes = mount([[]])
+        let leaf = nodes[0]
+        leaf.layoutStyle.padding = LayoutInsets(top: 3, right: 2, bottom: 5, left: 1)
+        var offer = LayoutProposal(width: LayoutAxis(definite: 60))
+        let initial = LayoutSolver.measure(leaf, proposal: offer)
+        offer.width = LayoutAxis(minimum: 40, available: .limited(120), definite: 60)
+        #expect(LayoutSolver.measure(leaf, proposal: offer) == initial)
+        layout(nodes, proposal: offer)
+        #expect(leaf.offers.count == 1)
+        #expect(leaf.layoutResult?.lastBaseline == initial.lastBaseline)
+        offer.width = LayoutAxis(definite: 60)
+        #expect(layout(nodes, proposal: offer).isEmpty)
+        #expect(leaf.offers.count == 1)
+        offer.width = LayoutAxis(definite: 60.0.nextUp)
+        layout(nodes, proposal: offer)
+        #expect(leaf.layoutResult?.frame.size.width == 60.0.nextUp)
+        offer.direction = .rightToLeft
+        layout(nodes, proposal: offer)
+        offer.environmentRevision = 1
+        layout(nodes, proposal: offer)
+        #expect(leaf.offers.count == 4)
+        leaf.layoutStyle.width = .percent(0.5)
+        for base in [120.0, 122.0] {
+            offer.width = LayoutAxis(percentageBase: base)
+            layout(nodes, proposal: offer)
+            #expect(leaf.layoutResult?.frame.size.width == base / 2)
+        }
+        #expect(leaf.offers.count == 6)
+    }
+
     @Test func proposalsPreserveIntrinsicQueriesDefiniteBasesAndEnvironment() {
         let nodes = mount([[1], []])
         nodes[1].layoutStyle.width = .percent(0.5)
@@ -324,6 +428,32 @@ import UITestSupport
 
             #expect(layout(nodes).isEmpty)
         }
+    }
+
+    @Test func fixedSuffixRecoversAnEvictedAssignmentAndPreservesOverflowOnResize() {
+        let nodes = mount([[1, 2, 3, 4], [], [], [], []])
+        nodes[0].layoutStyle = LayoutStyle(flow: .row, gap: 0.3)
+        for node in nodes.dropFirst() {
+            node.layoutStyle = LayoutStyle(width: .points(11.1), height: .points(15))
+        }
+        nodes[4].layoutStyle.visibility = .hidden
+        func check(_ width: Double) {
+            let proposal = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 20))
+            let old = nodes.map(\.layoutResult)
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: proposal)
+            let expected = fresh.map(\.layoutResult)
+            #expect(
+                layout(nodes, proposal: proposal).sorted()
+                    == nodes.indices.filter { old[$0] != expected[$0] })
+            #expect(nodes.map(\.layoutResult) == expected)
+        }
+        check(90)
+        nodes[3].withLayoutState { $0.evict() }
+        nodes[1].layoutStyle.width = .points(33.7)
+        check(90)
+        check(48)
     }
 
     @Test func changingOnlyCrossSizeSkipsFixedLineSuffixAndStillPublishesOverflow() {

@@ -30,20 +30,26 @@ final class LayoutDiagnostics {
     // stack can itself initiate sizing of an absolutely positioned child.
     private var sizingStack = 0
     private var placement = 0
+    private var assignments = 0
     private var peak = 0
 
     func sizingBuffers(stack: Int) {
         sizingStack = stack
-        peak = max(peak, placement + sizingStack)
+        temporaryBuffer(0)
     }
 
     func placementBuffers(_ bytes: Int) {
         placement = bytes
-        peak = max(peak, placement)
+        temporaryBuffer(0)
+    }
+
+    func assignmentBuffers(_ bytes: Int) {
+        assignments = bytes
+        temporaryBuffer(0)
     }
 
     func temporaryBuffer(_ bytes: Int) {
-        peak = max(peak, placement + sizingStack + bytes)
+        peak = max(peak, placement + sizingStack + assignments + bytes)
     }
 
     var counters: [(String, Int)] {
@@ -54,7 +60,7 @@ final class LayoutDiagnostics {
             ("placementNs", placementTime.layoutNanoseconds),
         ]
         #else
-        precondition(placement == 0 && sizingStack == 0)
+        precondition(placement == 0 && sizingStack == 0 && assignments == 0)
         return [
             ("sizingVisits", sizingVisits), ("placementVisits", placementVisits),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),
@@ -80,7 +86,8 @@ final class LayoutDiagnostics {
             sizes(FlexFactor.self), sizes(FlexRule.self),
             sizes(LayoutAttachment.self), sizes(LayoutStore.Record.self),
             sizes(LayoutStore.Child.self), sizes(LayoutDelivery.self),
-            sizes(LayoutRules.self), sizes(SizingFrame.self), sizes(Placement.self),
+            sizes(LayoutRules.self), sizes(MeasurementPayload.self), sizes(SizingFrame.self),
+            sizes(Placement.self),
         ]
     }
 }

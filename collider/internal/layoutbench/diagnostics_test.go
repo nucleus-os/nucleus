@@ -45,12 +45,12 @@ func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "2,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,1"
+	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][]string{
-		{fields, strings.TrimSuffix(good, "0,1") + "1,0"},
+		{fields, "2" + strings.TrimSuffix(good[1:], "0,0") + "1,0"},
 		{fields}, {fields, good, good}, {fields, good + ",0"}, {fields, "-1" + good[1:]},
 		{fields, "3" + good[1:]}, {fields, strings.Replace(good, "0,0,42", "22,21,42", 1)},
 		{strings.Replace(fields, "solverNs", "other", 1), good},
@@ -66,7 +66,7 @@ func TestSizeQueriesCannotPublishFrames(t *testing.T) {
 	if err := checkWork(fixture{}, repeat, map[string]int{"hits": 1}); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"changed", "placementVisits", "misses"} {
+	for _, field := range []string{"changed", "placementVisits", "plansBuilt", "misses"} {
 		if err := checkWork(fixture{}, repeat, map[string]int{"hits": 1, field: 1}); err == nil {
 			t.Errorf("accepted repeated query with %s", field)
 		}

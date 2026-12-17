@@ -23,11 +23,13 @@ final class LayoutStore {
     var sizingScratch = SizingScratch()
     var placementScratch = PlacementScratch()
     var pendingPath = UniqueArray<View>()
+    var planScratch = LayoutPass()
+    var lastRootInput: (LayoutToken, LayoutProposal)?
     var sizingLimit: Int { min(256 * 1024, max(4096, count * 512)) }
     var placementLimit: Int { min(64 * 1024, max(4096, count * 512)) }
     var pathLimit: Int { min(256, max(8, count)) }
     var scratchBytes: Int {
-        sizingScratch.bufferBytes + placementScratch.bufferBytes
+        sizingScratch.bufferBytes + placementScratch.bufferBytes + planScratch.bytes
             + pendingPath.capacity * MemoryLayout<View>.stride
     }
 
@@ -139,6 +141,7 @@ final class LayoutStore {
         firstFree = token.slot
         if records.count.nonzeroBitCount <= 1 {
             if sizingScratch.bufferBytes > sizingLimit { sizingScratch = SizingScratch() }
+            if planScratch.bytes > sizingLimit { planScratch = LayoutPass() }
             if placementScratch.bufferBytes > placementLimit {
                 placementScratch = PlacementScratch()
             }

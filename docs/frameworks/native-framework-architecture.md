@@ -94,12 +94,21 @@ that applications, engine users, and third-party developers build against.
     acquire independent buffers. Keep indices across growth, restore
     parent ranges on pop and release every view reference before
     returning bounded spare capacity to the root. Trim on contraction.
-    Keep sizing queries separate from
-    published placement. Match the entire proposal on every sizing hit.
-    Keep an unbounded contribution and a bounded result. When a new
-    bounded proposal changes which axes are definite, preserve one
-    alternate result for the other pass. Discard the alternate and
-    intrinsic contributions on edits, even during partial placement.
+    Keep each child's assigned proposal and local result in its slot.
+    Keep child assignments only in the current pass. Retain line
+    contributions for refit, resizing and wrapping. Read sibling
+    extents from committed frames when a fixed line shifts.
+    A query or provisional offer computes metrics and the offsets
+    needed for baselines. Neither consumes pending delivery. Share
+    one intrinsic measurement. For each combination of definite axes,
+    keep the latest bounded query and provisional measurement separately.
+    Drop these entries on edits, even between a query and placement.
+    Resolve percentages before comparing constraints. Require an exact
+    match including direction and environment. Only leaves can reuse
+    a fixed axis with different redundant bounds, since both bounds
+    delivered to measurement equal the same definite size. Keep
+    intrinsic modes distinct. Check the root attachment, original
+    proposal and clean state before reading rules or children.
     Report style, measurement and child changes
     before a solve, including both parent paths of a move. A changed
     result includes visibility, the local frame, insets, overflow and baselines.

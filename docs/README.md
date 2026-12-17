@@ -363,7 +363,8 @@ consumer before verifying published packages.
    and retired the standalone products. Phase 3 moved state into
    [layout roots](frameworks/ui/native-layout-qualification.md#root-storage-on-linux).
    Phase 4 [compiled styles and reused scratch buffers](frameworks/ui/native-layout-qualification.md#compiled-rules-and-scratch-on-linux).
-   Redesign Phase 5 separates measurement from committed placement.
+   Phase 5 [separated measurement from placement](frameworks/ui/native-layout-qualification.md#separate-measurement-and-placement-on-linux).
+   Redesign Phase 6 resolves batches from changed contributions.
    Qualify the internal NucleusUI engine on the
    [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete

@@ -1,18 +1,42 @@
+// Only a running placement pass can own a range of child assignments.
+struct Prepared {
+    let sizing: Sizing
+    var children: Range<Int>?
+    var metrics: LayoutMetrics { sizing.metrics }
+}
+
 struct Sizing: Sendable {
     enum Reuse: Sendable {
         case none
         // Empty flow alone cannot rule out absolute children.
         case plainLeaf
+        case paddedLeaf
+
+        case singleAtOrigin
         case fixedLine
-        case independentRow
-        case independentColumn
+        case independentRow(Double)
+        case independentColumn(Double)
         case flexibleLine([FlexRule])
         case wrapping([LayoutMetrics])
+
+        var isLeaf: Bool {
+            switch self {
+            case .plainLeaf, .paddedLeaf: true
+            default: false
+            }
+        }
 
         var independentAxis: LayoutFlow? {
             switch self {
             case .independentRow: .row
             case .independentColumn: .column
+            default: nil
+            }
+        }
+
+        var trailing: Double? {
+            switch self {
+            case .independentRow(let edge), .independentColumn(let edge): edge
             default: nil
             }
         }
@@ -25,7 +49,6 @@ struct Sizing: Sendable {
 
     let key: LayoutProposal
     let metrics: LayoutMetrics
-    var children: [ChildPlan] = []
     var reuse: Reuse = .none
 
     // A resolved proposal has already consumed the percentage bases.
@@ -46,7 +69,8 @@ struct Sizing: Sendable {
             return .leaf(node.measureLeaf(proposal: proposal), key: proposal)
         }
         let measured = node.measureLeaf(proposal: proposal.inset(insets))
-        return Sizing(key: proposal, metrics: style.outer(measured, key: proposal))
+        return Sizing(
+            key: proposal, metrics: style.outer(measured, key: proposal), reuse: .paddedLeaf)
     }
 }
 
@@ -56,15 +80,15 @@ extension SizingScratch {
     @MainActor
     mutating func push(
         _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
-        _ resume: consuming LayoutState.Resume?
+        _ resume: consuming ResizedLine?, intent: SizingIntent, pass: inout LayoutPass
     ) {
         let inner = key.inset(style.insets)
         frames.append(
             SizingFrame(
-                node: node, style: style, key: key, inner: inner,
+                node: node, intent: intent, style: style, key: key, inner: inner,
                 parentItems: items.push(), parentLines: lines.push()))
-        if case .line(var line) = resume {
-            line.assign(style, key)
+        if var line = resume {
+            line.assign(style, key, pass: &pass)
             frame.resized = line
             return
         }
@@ -122,7 +146,12 @@ extension SizingScratch {
                 LayoutDiagnostics.record { $0.sizingVisits += 1 }
                 #endif
                 let leaf = Sizing.measureLeaf(identity, child, proposal)
-                identity.withLayoutState { $0.store(leaf) }
+                let provisional =
+                    intent == .assignment
+                    && !style.finalFlexOffer(child, in: inner, distributed: false)
+                identity.withLayoutState {
+                    $0.store(leaf, intent: provisional ? .provisional : intent)
+                }
                 cached = leaf.metrics
             }
             items.append(
@@ -138,7 +167,7 @@ extension SizingScratch {
         if let grid = style.grid { prepareGrid(grid) }
     }
 
-    mutating func next() -> ChildPlan? {
+    mutating func next(_ pass: borrowing LayoutPass) -> ChildPlan? {
         #if LAYOUT_DIAGNOSTICS
         defer {
             let bytes = bufferBytes
@@ -146,7 +175,8 @@ extension SizingScratch {
         }
         #endif
         if let resized = frame.resized {
-            return frame.cursor < resized.plans.count ? resized.plans[frame.cursor] : nil
+            return frame.cursor < resized.rules.count
+                ? pass.plans[resized.start + frame.cursor] : nil
         }
         while true {
             while frame.cursor < items.count {
@@ -164,12 +194,34 @@ extension SizingScratch {
         }
     }
 
-    mutating func accept(_ metrics: LayoutMetrics) {
+    // A preliminary offer may not generate descendants or replace the
+    // committed assignment. If it becomes final, placement can promote
+    // its leaf measurements or materialize just that container.
+    var childIntent: SizingIntent {
+        guard frame.intent == .assignment else { return frame.intent }
+        if frame.resized != nil || frame.phase == 2 { return .assignment }
+        let child = items[frame.cursor].style
+        let final: Bool
+        if style.isGrid {
+            final =
+                frame.phase == 1 && !child.dependsOnHeight
+                && !((child.alignSelf ?? style.alignItems) == .stretch && child.height == .auto)
+        } else {
+            final = style.finalFlexOffer(child, in: inner, distributed: frame.phase == 1)
+        }
+        return final ? .assignment : .provisional
+    }
+
+    mutating func accept(_ metrics: LayoutMetrics, descendants: Range<Int>?, pass: inout LayoutPass)
+    {
         let cursor = frame.cursor
-        if frame.resized != nil {
-            frame.resized?.accept(metrics, at: cursor)
+        if let start = frame.resized?.start {
+            let index = start + cursor
+            frame.resized?.accept(metrics, y: pass.plans[index].y)
+            pass.plans[index].descendants = descendants
         } else {
             items[cursor].metrics = metrics
+            items[cursor].plan.descendants = descendants
             items[cursor].needsSize = false
         }
         frame.cursor += 1
@@ -181,7 +233,7 @@ extension SizingScratch {
     var needsStyle: Bool { frame.resized != nil }
     var requestedStyle: LayoutRules { items[frame.cursor].style }
 
-    mutating func finish() -> Sizing {
+    mutating func finish(_ pass: inout LayoutPass) -> Prepared {
         defer {
             let completed = frames.removeLast()
             items.pop(completed.parentItems)
@@ -193,28 +245,30 @@ extension SizingScratch {
             let metrics = LayoutMetrics(
                 size: key.constrain(LayoutSize()), firstBaseline: resized.first,
                 lastBaseline: resized.last)
-            return Sizing(
-                key: key, metrics: metrics, children: resized.plans,
-                reuse: .flexibleLine(resized.rules))
+            return Prepared(
+                sizing: Sizing(key: key, metrics: metrics, reuse: .flexibleLine(resized.rules)),
+                children: resized.start..<(resized.start + resized.rules.count))
         }
-        #if LAYOUT_DIAGNOSTICS
-        let count = items.count
-        LayoutDiagnostics.record {
-            $0.plansBuilt += count
-        }
-        #endif
-        let size = !style.isGrid ? placeLines() : placeGrid()
+        let assigning = frame.intent == .assignment
+        let size = style.isGrid ? placeGrid(assigning: assigning) : placeLines(assigning: assigning)
         var first: Double?
         var last: Double?
         let edges = style.insets
-        var plans: [ChildPlan] = []
-        plans.reserveCapacity(items.count)
+        let start = pass.plans.count
+        if assigning {
+            pass.reserve(items.count)
+            #if LAYOUT_DIAGNOSTICS
+            let count = items.count
+            LayoutDiagnostics.record { $0.plansBuilt += count }
+            #endif
+        }
         for i in items.indices {
             var plan = items[i].plan
             if first == nil, let baseline = items[i].metrics.firstBaseline {
                 first = coordinate(plan.y + baseline)
             }
             if let baseline = items[i].metrics.lastBaseline { last = coordinate(plan.y + baseline) }
+            if !assigning { continue }
             plan.x = coordinate(plan.x + edges.left)
             plan.y = coordinate(plan.y + edges.top)
             if plan.position == .relative, items[i].style.hasOffsets {
@@ -229,12 +283,17 @@ extension SizingScratch {
                 plan.x = coordinate(plan.x + dx)
                 plan.y = coordinate(plan.y + dy)
             }
-            plans.append(plan)
+            pass.plans.append(plan)
         }
         let metrics = LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last)
-        let reuse = lineReuse()
-        return Sizing(
-            key: key, metrics: style.outer(metrics, key: key), children: plans, reuse: reuse)
+        #if LAYOUT_DIAGNOSTICS
+        let bytes = pass.bytes
+        LayoutDiagnostics.record { $0.assignmentBuffers(bytes) }
+        #endif
+        let sizing = Sizing(
+            key: key, metrics: style.outer(metrics, key: key),
+            reuse: assigning ? lineReuse() : contributionReuse())
+        return Prepared(sizing: sizing, children: assigning ? start..<pass.plans.count : nil)
     }
 }
 
@@ -275,14 +334,15 @@ enum LayoutSolver {
         root.ensureLayoutAttachment().store.hasQueries = true
         let style = root.layoutRules
         if style.visibility == .excluded { return LayoutMetrics() }
-        return size(root, style: style, key: style.resolve(proposal)).metrics
+        var pass = LayoutPass()
+        return size(root, style: style, key: style.resolve(proposal), pass: &pass, intent: .query)
+            .metrics
     }
 
     static func size(
-        _ root: View, style rootStyle: LayoutRules, key: LayoutProposal
-    ) -> Sizing {
-        // Keep identities out of the sizing frames. A leaf uses the style
-        // collected by its parent and never pushes a frame of its own.
+        _ root: View, style rootStyle: LayoutRules, key: LayoutProposal,
+        pass: inout LayoutPass, intent rootIntent: SizingIntent = .assignment
+    ) -> Prepared {
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         defer {
@@ -301,21 +361,28 @@ enum LayoutSolver {
         }
         var node = root
         var proposal = key
+        var intent = rootIntent
         while true {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.sizingVisits += 1 }
             #endif
-            // A parent only consumes metrics. Return the complete sizing
-            // to the root caller and leave child plans in view storage.
+            // Return metrics and, for final offers, indices into this pass.
             var metrics: LayoutMetrics
+            var descendants: Range<Int>?
             let request: LayoutState.Request
             if !work.frames.isEmpty {
                 request =
                     work.probeMiss
-                    ? .solve : node.withLayoutState { $0.request(proposal) }
+                    ? .solve
+                    : node.withLayoutState { $0.request(proposal, intent: intent) }
             } else {
-                if let cached = node.withLayoutState({ $0.resolved(proposal) }) {
-                    return cached
+                if let cached = node.withLayoutState({
+                    $0.resolved(proposal, intent: intent)
+                }),
+                    intent != .assignment || cached.reuse.isLeaf
+                {
+                    if intent == .assignment { node.withLayoutState { $0.sizing = cached } }
+                    return Prepared(sizing: cached)
                 }
                 request = .solve
             }
@@ -324,48 +391,58 @@ enum LayoutSolver {
                 metrics = cached
             case .leaf:
                 let result = Sizing.leaf(node.measureLeaf(proposal: proposal), key: proposal)
-                node.withLayoutState { $0.store(result) }
+                node.withLayoutState { $0.store(result, intent: intent) }
                 metrics = result.metrics
             case .solve:
-                let result: Sizing
+                let result: Prepared
                 let style =
                     work.frames.isEmpty
                     ? rootStyle : work.needsStyle ? node.layoutRules : work.requestedStyle
                 let count = node.layoutChildCount
                 if count == 0 && !style.isGrid {
-                    result = .measureLeaf(node, style, proposal)
+                    result = Prepared(sizing: .measureLeaf(node, style, proposal))
                 } else {
-                    let resume = node.withLayoutState {
-                        $0.resume(to: proposal, style: style)
-                    }
-                    if case .complete(let reflow) = resume {
-                        result = reflow
+                    let resume =
+                        intent == .assignment
+                        ? node.withLayoutState { $0.resume(to: proposal, style: style) } : nil
+                    if case .wrap(let prior) = resume {
+                        result = reflow(style, proposal, prior, pass: &pass)
                     } else {
-                        work.push(node, count, style, proposal, consume resume)
-                        if let plan = work.next() {
+                        let line: ResizedLine?
+                        if case .line(let value) = resume { line = value } else { line = nil }
+                        work.push(
+                            node, count, style, proposal, line, intent: intent, pass: &pass)
+                        if let plan = work.next(pass) {
+                            intent = work.childIntent
                             node = node.layoutChild(at: plan.index)
                             proposal = plan.key
                             continue
                         }
-                        result = work.finish()
+                        result = work.finish(&pass)
                     }
                 }
-                node.withLayoutState { $0.store(result) }
+                node.withLayoutState { $0.store(result.sizing, intent: intent) }
                 if work.frames.isEmpty { return result }
                 metrics = result.metrics
+                descendants = result.children
             }
             while !work.frames.isEmpty {
-                work.accept(metrics)
+                work.accept(metrics, descendants: descendants, pass: &pass)
                 let identity = work.frame.node
-                if let plan = work.next() {
+                if let plan = work.next(pass) {
+                    intent = work.childIntent
                     node = identity.layoutChild(at: plan.index)
                     proposal = plan.key
                     break
                 }
-                let result = work.finish()
-                identity.withLayoutState { $0.store(result) }
+                intent = work.frame.intent
+                let result = work.finish(&pass)
+                identity.withLayoutState {
+                    $0.store(result.sizing, intent: intent)
+                }
                 if work.frames.isEmpty { return result }
                 metrics = result.metrics
+                descendants = result.children
             }
         }
     }

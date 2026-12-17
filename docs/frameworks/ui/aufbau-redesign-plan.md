@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 4 passed on Linux. Phase 5 is next.
+Status: active. Phases 1 through 5 passed on Linux. Phase 6 is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -135,28 +135,15 @@ limit-heavy trees regressed. The performance gate remains open.
 
 ## Phase 5 — Separate contributions from committed placement
 
-Answer size queries and preliminary flex or grid offers with metrics
-and the baselines they require. Skip final origins and delivery work.
-Keep independent, bounded entries for intrinsic contributions and the
-preliminary and final bounded proposals. Store one committed placement
-per attachment. Replace the parent's full child plans with just the
-contributions and line or track boundaries needed for incremental work.
-Keep the assigned proposal and parent-local result in the child's slot.
-A query cannot replace visible geometry or consume pending layout.
-Reuse a valid measurement when placement follows.
-
-Encode exact proposal modes and logical values once. Check clean root
-inputs before reading compiled rules or children. In a separate comparison,
-ignore an input only when the computation proves it went unread.
-Include direction, percentage bases, constraints, content, environment
-and membership revisions. Fall back to exact matching on uncertainty.
-
-**Gate.** Alternate query and placement, change one input at a time and
-compare with a fresh solve. Verify width-sensitive text, both baselines,
-nested stretch, definite and intrinsic grids, and continuous new widths.
-Require bounded memory. A scheduled clean root visits no children.
-Preserve the [nested stretch bounds](native-layout-qualification.md#scoped-state-access)
-of one leaf measurement for default columns and two for wrapped rows.
+**Gate passed on Linux.** [Queries and provisional offers](native-layout-qualification.md#separate-measurement-and-placement-on-linux)
+retain metrics independently of the committed child slot. Assignment
+buffers last one pass. Proposals use 80 bytes and the measurement
+cache holds at most nine entries. Clean roots read no rules or children.
+All 904 steps preserved observable results. Alternating queries, edits
+and placements matched fresh views for both baselines, grids and a width
+sweep. Shaping counts and the [nested stretch bounds](native-layout-qualification.md#scoped-state-access)
+held. Ignoring redundant bounds on definite leaf axes saved a focused
+measurement but changed no call count in the replay.
 
 ## Phase 6 — Resolve batches from their changed contributions
 
@@ -172,8 +159,11 @@ receives its own required placement when its parent stops propagation.
 Extend retained flex rules to default shrink and stretch, then wrapping.
 Recompute coupled siblings when factors, margins, constraints or line
 breaks require it. Stop at a stable line boundary only when membership,
-remaining inputs and downstream offsets agree. Measure repeated freezes
-on 16, 64 and 256 items. Preserve violation order and fractional factors.
+remaining inputs and downstream offsets agree. Check the [Phase 5
+regressions](native-layout-qualification.md#live-comparison-after-separating-measurement)
+on wrapped depth 16 and repeated freezes on 16, 64 and 256 items.
+Track sizing visits as well as leaf calls when a provisional offer
+survives. Preserve violation order and fractional factors.
 
 Handle grid next. Reuse placement and track dependencies across edits,
 including spanning cells and width-dependent row heights. Keep extra

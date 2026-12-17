@@ -44,6 +44,7 @@ struct ScratchRange<Element>: ~Copyable {
 
 struct SizingFrame {
     let node: View
+    let intent: SizingIntent
     let style: LayoutRules
     let key: LayoutProposal
     let inner: LayoutProposal
@@ -58,6 +59,18 @@ struct SizingFrame {
     var resized: ResizedLine?
     var phase = 0
     var cursor = 0
+}
+
+// Indices into this pass are only propagated from a finished child
+// to its parent. No attachment keeps a reference into the buffer.
+struct LayoutPass: ~Copyable {
+    var plans = UniqueArray<ChildPlan>()
+    var bytes: Int { plans.capacity * MemoryLayout<ChildPlan>.stride }
+
+    mutating func reserve(_ count: Int) {
+        let end = plans.count + count
+        if end > plans.capacity { plans.reserveCapacity(max(end, plans.capacity * 2)) }
+    }
 }
 
 struct SizingScratch: ~Copyable {

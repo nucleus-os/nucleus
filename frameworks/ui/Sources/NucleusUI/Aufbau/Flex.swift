@@ -132,6 +132,20 @@ extension LayoutRules {
             && (flow == .row ? child.height : child.width) == .auto
     }
 
+    func finalFlexOffer(_ child: LayoutRules, in inner: LayoutProposal, distributed: Bool) -> Bool {
+        if !distributed {
+            if flexSizing == .equal || flexSizing == .proportional { return false }
+            let main = flow == .row ? inner.width : inner.height
+            if child.grow > 0
+                || (child.shrink > 0 && (main.limit != nil || main.available == .minContent))
+            {
+                return false
+            }
+        }
+        return !stretches(child)
+            || (wrap == .noWrap && (flow == .row ? inner.height : inner.width).definite != nil)
+    }
+
     func flexOffer(for child: LayoutRules, in inner: LayoutProposal) -> LayoutProposal {
         let horizontal = flow == .row
         var offer = inner
@@ -164,8 +178,19 @@ extension LayoutRules {
 }
 
 struct LineRefit {
-    let sizing: Sizing
+    let sizing: Prepared
     let end: Int
+    // The edited child's trailing edge starts the suffix. If its
+    // extent held, there is no suffix and the old edge still applies.
+    var edge: Double?
+    let horizontal: Bool
+    let gap: Double
+
+    var origin: Double { coordinate(edge! + gap) }
+
+    mutating func advance(_ size: LayoutSize) {
+        edge = coordinate(origin + (horizontal ? size.width : size.height))
+    }
 }
 
 // The cross-axis offer and child order survive a main-axis resize.
@@ -177,7 +202,14 @@ struct FlexRule: Sendable {
     let grow: Double
     let shrink: Double
 
-    init?(_ child: LayoutRules, parent: LayoutRules) {
+    let cross: LayoutAxis
+    let visibility: LayoutVisibility
+    let overflow: LayoutOverflow
+
+    init?(_ child: LayoutRules, parent: LayoutRules, key: LayoutProposal) {
+        cross = parent.flow == .row ? key.height : key.width
+        visibility = child.visibility
+        overflow = child.overflow
         let alignment = child.alignSelf ?? parent.alignItems
         guard child.position == .relative, child.margin == LayoutInsets(),
             child.offsets == LayoutOffsets(), child.aspectRatio == nil,
@@ -202,11 +234,13 @@ struct FlexRule: Sendable {
 
 struct ResizedLine {
     let rules: [FlexRule]
-    var plans: [ChildPlan]
+    var start = 0
     var first: Double?
     var last: Double?
 
-    mutating func assign(_ style: LayoutRules, _ key: LayoutProposal) {
+    mutating func assign(_ style: LayoutRules, _ key: LayoutProposal, pass: inout LayoutPass) {
+        start = pass.plans.count
+        pass.reserve(rules.count)
         let row = style.flow == .row
         let main = (row ? key.width : key.height).definite!
         let gap = row ? style.horizontalGap : style.verticalGap
@@ -237,20 +271,20 @@ struct ResizedLine {
                 let assigned = rule.grow > 0 || rule.shrink > 0
                 let axis = LayoutAxis(definite: assigned ? extent : nil, percentageBase: main)
                     .resolving(rule.preferred, min: rule.lower, max: rule.upper)
-                if row {
-                    plans[i].key.width = axis
-                    plans[i].x = cursor
-                } else {
-                    plans[i].key.height = axis
-                    plans[i].y = cursor
-                }
+                var proposal = key
+                proposal.width = row ? axis : rule.cross
+                proposal.height = row ? rule.cross : axis
+                pass.plans.append(
+                    ChildPlan(
+                        index: i, key: proposal, singleProposal: true, visibility: rule.visibility,
+                        position: .relative, overflow: rule.overflow, x: row ? cursor : 0,
+                        y: row ? 0 : cursor))
                 cursor = coordinate(cursor + extent + gap)
             }
         }
     }
 
-    mutating func accept(_ metrics: LayoutMetrics, at index: Int) {
-        let y = plans[index].y
+    mutating func accept(_ metrics: LayoutMetrics, y: Double) {
         if first == nil, let value = metrics.firstBaseline { first = coordinate(y + value) }
         if let value = metrics.lastBaseline { last = coordinate(y + value) }
     }
@@ -258,7 +292,7 @@ struct ResizedLine {
 
 extension LayoutState {
     enum Resume {
-        case complete(Sizing)
+        case wrap([LayoutMetrics])
         case line(ResizedLine)
     }
 
@@ -271,32 +305,38 @@ extension LayoutState {
         return flow == .row ? key.height == proposal.height : key.width == proposal.width
     }
 
-    mutating func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
+    func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
         guard canResize(to: proposal, along: style.flow) else { return nil }
-        // Both axes stay definite. This solve will replace the primary
-        // entry, so take its buffer before updating the child proposals.
         switch sizing?.reuse {
-        case .wrapping(let metrics):
-            let plans = sizing!.children
-            sizing!.children = []
-            return .complete(Sizing.reflow(style, proposal, plans, metrics))
-        case .flexibleLine(let rules):
-            let plans = sizing!.children
-            sizing!.children = []
-            return .line(ResizedLine(rules: rules, plans: plans))
+        case .wrapping(let metrics): return .wrap(metrics)
+        case .flexibleLine(let rules): return .line(ResizedLine(rules: rules))
         default: return nil
         }
     }
 }
 
-extension Sizing {
-    // Recompute breaks, origins and both baselines from independent
-    // contributions. Keep the break test and cursor additions in the same
-    // order as formLines and placeLines for fractional gaps.
+extension LayoutSolver {
+    // Independent items keep the same offer on a main-axis resize. Read
+    // that offer from the child's last placement, rebuilding it on eviction.
+    static func previousPlan(
+        _ node: View, _ index: Int, _ style: LayoutRules, _ key: LayoutProposal
+    ) -> ChildPlan {
+        let child = node.layoutChild(at: index)
+        let rules = child.layoutRules
+        let proposal =
+            child.withLayoutState { $0.placement?.proposal }
+            ?? rules.resolve(style.flexOffer(for: rules, in: key))
+        return ChildPlan(
+            index: index, key: proposal, singleProposal: true, visibility: rules.visibility,
+            position: .relative, overflow: rules.overflow)
+    }
+
     static func reflow(
-        _ style: LayoutRules, _ key: LayoutProposal, _ children: consuming [ChildPlan],
-        _ metrics: [LayoutMetrics]
-    ) -> Sizing {
+        _ style: LayoutRules, _ key: LayoutProposal, _ metrics: [LayoutMetrics],
+        edit: ChildPlan? = nil, pass: inout LayoutPass
+    ) -> Prepared {
+        let start = pass.plans.count
+        pass.reserve(metrics.count)
         let horizontal = style.flow == .row
         let size = key.constrain(LayoutSize())
         let limit = horizontal ? size.width : size.height
@@ -307,7 +347,7 @@ extension Sizing {
         var breadth = 0.0
         var first: Double?
         var last: Double?
-        for i in children.indices {
+        for i in metrics.indices {
             let item = metrics[i]
             let main = horizontal ? item.size.width : item.size.height
             if i > 0 && sum(cursor, main) > limit {
@@ -316,62 +356,57 @@ extension Sizing {
                 breadth = 0
             }
             breadth = max(breadth, horizontal ? item.size.height : item.size.width)
-            children[i].x = horizontal ? cursor : cross
+            var plan = ChildPlan(index: i, key: .init(), singleProposal: true, translate: true)
+            if let edit, edit.index == i { plan = edit }
+            plan.x = horizontal ? cursor : cross
             let y = horizontal ? cross : cursor
-            children[i].y = y
+            plan.y = y
+            pass.plans.append(plan)
             if first == nil, let baseline = item.firstBaseline { first = coordinate(y + baseline) }
             if let baseline = item.lastBaseline { last = coordinate(y + baseline) }
             cursor = coordinate(cursor + main + gap)
         }
-        return Sizing(
-            key: key, metrics: LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last),
-            children: children, reuse: .wrapping(metrics))
-    }
-
-    // Reproduce the forward cursor arithmetic, including saturation and
-    // rounding, instead of translating the suffix by an accumulated delta.
-    mutating func updateFixedLine(
-        _ index: Int, child: LayoutRules, proposal: LayoutProposal, parent: LayoutRules
-    ) -> LineRefit {
-        let old = children[index].key
-        let stable =
-            parent.flow == .row
-            ? old.width.definite == proposal.width.definite
-            : old.height.definite == proposal.height.definite
-        children[index].key = proposal
-        children[index].visibility = child.visibility
-        children[index].overflow = child.overflow
-        if child.dependsOnMainSize(parent.flow) {
-            reuse = .fixedLine
-        }
-        if stable { return LineRefit(sizing: self, end: index + 1) }
-        for i in (index + 1)..<children.count {
-            let previous = children[i - 1]
-            if parent.flow == .row {
-                children[i].x = coordinate(
-                    previous.x + previous.key.width.definite! + parent.horizontalGap)
-            } else {
-                children[i].y = coordinate(
-                    previous.y + previous.key.height.definite! + parent.verticalGap)
-            }
-        }
-        return LineRefit(sizing: self, end: children.count)
+        return Prepared(
+            sizing: Sizing(
+                key: key,
+                metrics: LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last),
+                reuse: .wrapping(metrics)), children: start..<pass.plans.count)
     }
 }
 
 extension SizingScratch {
+    // A sole in-flow child that kept its original flex offer needs no
+    // second distribution when the provisional line becomes final. Only
+    // the fact that the offer survived is retained, never its position.
+    func contributionReuse() -> Sizing.Reuse {
+        guard items.count == 1, style.forward, style.wrap == .noWrap,
+            inner.direction == .leftToRight, !frame.canResize
+        else { return .none }
+        let item = items[0]
+        let alignment = item.style.alignSelf ?? style.alignItems
+        guard item.plan.index == 0, item.plan.singleProposal, !item.deferred,
+            item.style.basis == .auto, !item.style.hasOffsets,
+            item.style.margin == LayoutInsets(), alignment == .start || alignment == .stretch
+        else { return .none }
+        return .singleAtOrigin
+    }
+
     func lineReuse() -> Sizing.Reuse {
         if frame.wrapping { return .wrapping(items.indices.map { items[$0].metrics }) }
         let fallback: Sizing.Reuse = frame.fixedLine ? .fixedLine : .none
         guard frame.canResize else { return fallback }
         if frame.fixedLine && frame.independent {
-            return style.flow == .row ? .independentRow : .independentColumn
+            guard items.count > 0 else { return fallback }
+            let last = items[items.count - 1].plan
+            return style.flow == .row
+                ? .independentRow(coordinate(last.x + last.key.width.definite!))
+                : .independentColumn(coordinate(last.y + last.key.height.definite!))
         }
         var rules = [FlexRule]()
         for i in items.indices {
             let item = items[i]
             guard item.plan.index == i, item.plan.singleProposal,
-                let rule = FlexRule(item.style, parent: style)
+                let rule = FlexRule(item.style, parent: style, key: item.plan.key)
             else { return fallback }
             if i == 0 { rules.reserveCapacity(items.count) }
             rules.append(rule)
@@ -548,7 +583,14 @@ extension SizingScratch {
         }
     }
 
-    mutating func placeLines() -> LayoutSize {
+    mutating func placeLines(assigning: Bool) -> LayoutSize {
+        let size =
+            horizontal
+            ? LayoutSize(width: frame.mainSize, height: frame.crossSize)
+            : LayoutSize(width: frame.crossSize, height: frame.mainSize)
+        if !assigning && !items.indices.contains(where: { items[$0].metrics.hasBaseline }) {
+            return size
+        }
         let total =
             lines.indices.reduce(0.0) { sum($0, lines[$1].cross) } + Double(max(0, lines.count - 1))
             * crossGap
@@ -564,7 +606,7 @@ extension SizingScratch {
             let gap = equalSpacing ? 0 : mainGap
             let distribution = equalSpacing ? LayoutDistribution.spaceBetween : style.justifyContent
             var used = 0.0
-            if distribution != .start {
+            if distribution != .start && (assigning || !horizontal) {
                 used = coordinate(Double(line.range.count - 1) * gap)
                 for i in line.range {
                     used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
@@ -574,6 +616,7 @@ extension SizingScratch {
             let origin = reverseCross ? frame.crossSize - cross - line.cross : cross
             for i in line.range {
                 let item = items[i]
+                if !assigning && horizontal && !item.metrics.hasBaseline { continue }
                 let alignment = item.style.alignSelf ?? style.alignItems
                 let outer = horizontal ? item.outerWidth : item.outerHeight
                 let main = reverseMain ? frame.mainSize - cursor - outer : cursor
@@ -581,7 +624,7 @@ extension SizingScratch {
                 let free = line.cross - (horizontal ? item.outerHeight : item.outerWidth)
                 let offset = reverseCross ? free - alignment.offset(free) : alignment.offset(free)
                 if horizontal {
-                    items[i].plan.x = coordinate(main + margin.left)
+                    if assigning { items[i].plan.x = coordinate(main + margin.left) }
                     let baseline = alignment == .firstBaseline || alignment == .lastBaseline
                     let y =
                         baseline
@@ -589,15 +632,13 @@ extension SizingScratch {
                         : margin.top + offset
                     items[i].plan.y = coordinate(origin + y)
                 } else {
-                    items[i].plan.x = coordinate(origin + margin.left + offset)
+                    if assigning { items[i].plan.x = coordinate(origin + margin.left + offset) }
                     items[i].plan.y = coordinate(main + margin.top)
                 }
                 cursor = coordinate(cursor + outer + gap + space)
             }
             cross = coordinate(cross + line.cross + crossGap + spacing)
         }
-        return horizontal
-            ? LayoutSize(width: frame.mainSize, height: frame.crossSize)
-            : LayoutSize(width: frame.crossSize, height: frame.mainSize)
+        return size
     }
 }

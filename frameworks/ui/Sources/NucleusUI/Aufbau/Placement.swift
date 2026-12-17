@@ -57,6 +57,7 @@ private struct Absolute {
 struct Placement {
     let key: PlacementKey
     let sizing: Sizing
+    let children: Range<Int>
     let count: Int
     let x: Double
     let y: Double
@@ -127,7 +128,29 @@ extension LayoutSolver {
     static func layout(
         _ root: View, proposal: LayoutProposal = .init()
     ) -> [LayoutDelivery] {
-        root.ensureLayoutAttachment().store.hasQueries = true
+        let attachment = root.ensureLayoutAttachment()
+        let store = attachment.store
+        let cold = !store.hasQueries
+        store.hasQueries = true
+        if let last = store.lastRootInput, last.0 == attachment.token, last.1 == proposal,
+            root.withLayoutState({ !$0.dirty && $0.placement != nil })
+        {
+            return []
+        }
+        store.lastRootInput = nil
+        defer { store.lastRootInput = (attachment.token, proposal) }
+        var pass = LayoutPass()
+        swap(&pass, &store.planScratch)
+        if cold && store.count > 1 && store.root === root {
+            pass.reserve(store.count - 1)
+        }
+        defer {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.assignmentBuffers(0) }
+            #endif
+            pass.plans.removeAll()
+            if pass.bytes <= store.sizingLimit { swap(&pass, &store.planScratch) }
+        }
         let style = root.layoutRules
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
         var changed: [LayoutDelivery] = []
@@ -138,9 +161,8 @@ extension LayoutSolver {
         // A single edited path may stop at a container whose contribution
         // did not change. Only follow edges that used one proposal for the
         // entire solve. A second proposal, grid track, membership edit or
-        // intervening measure forces the normal dependency walk.
-        case .follow(var edge):
-            let store = root.layoutAttachment!.store
+        // ambiguous edit forces the normal dependency walk.
+        case .follow(var index):
             var parents = UniqueArray<View>()
             swap(&parents, &store.pendingPath)
             defer {
@@ -149,51 +171,45 @@ extension LayoutSolver {
             }
             var node = root
             while true {
-                let child = node.layoutChild(at: edge.index)
-                guard
-                    let next = child.withLayoutState({
-                        $0.placement?.proposal == edge.proposal ? $0.dependency : nil
-                    })
-                else { break }
+                let child = node.layoutChild(at: index)
+                guard let next = child.withLayoutState({ $0.pendingChild }) else { break }
                 parents.append(node)
                 node = child
-                edge = next
+                index = next
             }
-            // Keep the child plan uniquely owned for in-place fixed-line edits.
             let prior = node.withLayoutState {
                 PriorLayout(
                     key: $0.placement, result: $0.result,
                     metrics: $0.sizing?.metrics, reuse: $0.sizing?.reuse)
             }
             if let key = prior.key, let previous = prior.result {
-                let index = edge.index
                 let parentStyle = parents.isEmpty ? style : node.layoutRules
-                let measured: Sizing
+                let measured: Prepared
                 let start: Int
-                var end: Int?
+                var refit: LineRefit?
                 if prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
                     let line = refitLine(
-                        node, index, key.proposal, previous, parentStyle)
+                        node, index, key.proposal, previous, parentStyle, pass: &pass)
                 {
                     measured = line.sizing
-                    end = line.end
+                    refit = line
                     start = index
                 } else if case .wrapping(let metrics) = prior.reuse,
                     let sizing = node.withLayoutState({ $0.sizing }),
-                    let reflow = rewrap(node, index, sizing, metrics, parentStyle)
+                    let reflow = rewrap(node, index, sizing, metrics, parentStyle, pass: &pass)
                 {
                     measured = reflow
-                    node.withLayoutState { $0.store(reflow) }
+                    node.withLayoutState { $0.store(reflow.sizing, intent: .assignment) }
                     start = 0
                 } else {
-                    measured = size(node, style: parentStyle, key: key.proposal)
+                    measured = size(node, style: parentStyle, key: key.proposal, pass: &pass)
                     start = 0
                 }
                 if parents.isEmpty || measured.metrics == prior.metrics {
                     place(
                         node, key, measured, parentStyle,
                         x: previous.frame.x, y: previous.frame.y, startingAt: start,
-                        endingBefore: end, changed: &changed)
+                        refit: refit, pass: &pass, changed: &changed)
                     if parents.isEmpty { return changed }
                     let stable = node.withLayoutState { $0.result == previous }
                     for parent in parents {
@@ -207,27 +223,27 @@ extension LayoutSolver {
         }
         let sizing =
             style.visibility == .excluded
-            ? Sizing(key: .init(), metrics: .init())
-            : size(root, style: style, key: rootKey.proposal)
-        place(root, rootKey, sizing, style, x: 0, y: 0, changed: &changed)
+            ? Prepared(sizing: Sizing(key: .init(), metrics: .init()))
+            : size(root, style: style, key: rootKey.proposal, pass: &pass)
+        place(root, rootKey, sizing, style, x: 0, y: 0, pass: &pass, changed: &changed)
         return changed
     }
 
     private static func rewrap(
         _ node: View, _ index: Int, _ prior: Sizing, _ metrics: [LayoutMetrics],
-        _ style: LayoutRules
-    ) -> Sizing? {
+        _ style: LayoutRules, pass: inout LayoutPass
+    ) -> Prepared? {
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
         guard style.isIndependentItem(item) else { return nil }
         let proposal = item.resolve(style.flexOffer(for: item, in: prior.key.inset(style.insets)))
         var updated = metrics
-        updated[index] = size(child, style: item, key: proposal).metrics
-        var plans = prior.children
-        plans[index].key = proposal
-        plans[index].visibility = item.visibility
-        plans[index].overflow = item.overflow
-        return Sizing.reflow(style, prior.key, plans, updated)
+        let childSize = size(child, style: item, key: proposal, pass: &pass)
+        updated[index] = childSize.metrics
+        let edit = ChildPlan(
+            index: index, key: proposal, descendants: childSize.children, singleProposal: true,
+            visibility: item.visibility, position: item.position, overflow: item.overflow)
+        return reflow(style, prior.key, updated, edit: edit, pass: &pass)
     }
 
     // A single edit to a definite, start-aligned line leaves its prefix
@@ -235,14 +251,15 @@ extension LayoutSolver {
     // contributed to it. Include the suffix only if its positions change.
     private static func refitLine(
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
-        _ style: LayoutRules
+        _ style: LayoutRules, pass: inout LayoutPass
     ) -> LineRefit? {
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
         guard style.isFixedItem(item), let old = child.withLayoutState({ $0.result })
         else { return nil }
         let proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
-        let metrics = size(child, style: item, key: proposal).metrics
+        let childSize = size(child, style: item, key: proposal, pass: &pass)
+        let metrics = childSize.metrics
         guard old.firstBaseline == metrics.firstBaseline, old.lastBaseline == metrics.lastBaseline
         else { return nil }
         // Moving a later row can move the parent's last baseline.
@@ -252,15 +269,37 @@ extension LayoutSolver {
         {
             return nil
         }
-        return node.withLayoutState {
-            $0.sizing?.updateFixedLine(index, child: item, proposal: proposal, parent: style)
+        let row = style.flow == .row
+        let stable =
+            row
+            ? old.frame.size.width == metrics.size.width
+            : old.frame.size.height == metrics.size.height
+        let end = stable ? index + 1 : node.layoutChildCount
+        let start = pass.plans.count
+        pass.plans.append(
+            ChildPlan(
+                index: index, key: proposal, descendants: childSize.children, singleProposal: true,
+                visibility: item.visibility, position: item.position, overflow: item.overflow,
+                x: old.frame.x, y: old.frame.y))
+        let edge = row ? old.frame.x + metrics.size.width : old.frame.y + metrics.size.height
+        let sizing = node.withLayoutState { state in
+            var value = state.sizing!
+            if item.dependsOnMainSize(style.flow) {
+                value.reuse = .fixedLine
+            }
+            state.store(value, intent: .assignment)
+            return value
         }
+        return LineRefit(
+            sizing: Prepared(sizing: sizing, children: start..<pass.plans.count), end: end,
+            edge: stable ? nil : coordinate(edge), horizontal: row,
+            gap: row ? style.horizontalGap : style.verticalGap)
     }
 
     private static func place(
-        _ root: View, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutRules,
-        x: Double, y: Double, startingAt start: Int = 0, endingBefore end: Int? = nil,
-        changed: inout [LayoutDelivery]
+        _ root: View, _ rootKey: PlacementKey, _ prepared: Prepared, _ style: LayoutRules,
+        x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
+        pass: inout LayoutPass, changed: inout [LayoutDelivery]
     ) {
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
@@ -284,16 +323,21 @@ extension LayoutSolver {
             assert(work.frames.isEmpty && work.nodes.isEmpty)
             if work.bufferBytes <= store.placementLimit { swap(&work, &store.placementScratch) }
         }
+        var suffix = refit
         work.nodes.append(root)
         work.frames.append(
             Placement(
-                key: rootKey, sizing: sizing, count: end ?? root.layoutChildCount,
+                key: rootKey, sizing: prepared.sizing, children: prepared.children ?? 0..<0,
+                count: refit?.end ?? root.layoutChildCount,
                 x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
-                index: start, flowIndex: start))
+                index: start))
         while !work.frames.isEmpty {
             #if LAYOUT_DIAGNOSTICS
-            let bytes = work.bufferBytes
-            LayoutDiagnostics.record { $0.placementBuffers(bytes) }
+            let bytes = work.bufferBytes, assignments = pass.bytes
+            LayoutDiagnostics.record {
+                $0.assignmentBuffers(assignments)
+                $0.placementBuffers(bytes)
+            }
             #endif
             let top = work.frames.count - 1
             let index = work.frames[top].index
@@ -301,14 +345,17 @@ extension LayoutSolver {
                 let parent = work.frames.removeLast()
                 let node = work.nodes.removeLast()
                 let result = parent.result
-                // The parent cursor advanced when this child was pushed.
-                // The root of a partial placement keeps its old ordinal.
-                let ordinal = top > 0 ? work.frames[top - 1].index - 1 : nil
                 let updated = node.withLayoutState {
-                    let changed = $0.publish(result, key: parent.key, ordinal: ordinal)
+                    let changed = $0.publish(result, key: parent.key)
+                    if top == 0, let edge = suffix?.edge,
+                        let axis = parent.sizing.reuse.independentAxis
+                    {
+                        $0.sizing?.reuse =
+                            axis == .row ? .independentRow(edge) : .independentColumn(edge)
+                    }
                     $0.publishedLine = false
                     if parent.sizing.reuse.independentAxis != nil,
-                        !parent.hasTrailingOverflow, top > 0 || (start == 0 && end == nil)
+                        !parent.hasTrailingOverflow, top > 0 || (start == 0 && refit == nil)
                     {
                         $0.publishedLine = true
                     }
@@ -322,16 +369,20 @@ extension LayoutSolver {
             LayoutDiagnostics.record { $0.placementVisits += 1 }
             #endif
             let child = work.nodes[top].layoutChild(at: index)
-            let flowIndex = work.frames[top].flowIndex
+            let range = work.frames[top].children
+            let flowIndex = range.lowerBound + work.frames[top].flowIndex
             let parentVisibility = work.frames[top].key.visibility
             work.frames[top].index += 1
             var plan: ChildPlan
             var style: LayoutRules?
-            if flowIndex < work.frames[top].sizing.children.count,
-                work.frames[top].sizing.children[flowIndex].index == index
-            {
-                plan = work.frames[top].sizing.children[flowIndex]
+            if flowIndex < range.upperBound, pass.plans[flowIndex].index == index {
+                plan = pass.plans[flowIndex]
                 work.frames[top].flowIndex += 1
+            } else if top == 0, let line = suffix {
+                // The edited child is the only new assignment. Fold the
+                // remaining fixed extents into placement in sibling order.
+                plan = ChildPlan(index: index, key: zero.key, translate: true)
+                if line.horizontal { plan.x = line.origin } else { plan.y = line.origin }
             } else {
                 let childStyle = child.layoutRules
                 style = childStyle
@@ -342,10 +393,32 @@ extension LayoutSolver {
                     let absolute = Absolute(
                         childStyle, block: work.frames[top].block,
                         proposal: work.frames[top].key.proposal)
-                    let measured = size(child, style: childStyle, key: absolute.key)
+                    let measured = size(child, style: childStyle, key: absolute.key, pass: &pass)
+                    plan.descendants = measured.children
                     (plan.x, plan.y) = absolute.position(measured.metrics.size)
                     plan.key = absolute.key
                     plan.visibility = childStyle.visibility
+                }
+            }
+            // Translated siblings keep their sizes. Reuse a child's committed
+            // assignment unless it was evicted or inherited visibility changed.
+            if plan.translate {
+                if let moved = child.withLayoutState({ $0.translate(plan, parentVisibility) }) {
+                    if top == 0 { suffix?.advance(moved.result.frame.size) }
+                    if moved.changed { changed.append(LayoutDelivery(child)) }
+                    work.frames[top].include(moved.result, propagation: moved.overflow)
+                    continue
+                }
+                let x = plan.x, y = plan.y
+                let parent = work.nodes[top]
+                plan = previousPlan(
+                    parent, index, parent.layoutRules, work.frames[top].key.proposal)
+                plan.x = x
+                plan.y = y
+                if top == 0, let line = suffix {
+                    let extent =
+                        line.horizontal ? plan.key.width.definite! : plan.key.height.definite!
+                    suffix?.edge = coordinate(line.origin + extent)
                 }
             }
             var visibility = plan.visibility
@@ -358,7 +431,10 @@ extension LayoutSolver {
                     size: block.size)
             }
             let placement = child.withLayoutState {
-                $0.place(key, ordinal: index, x: plan.x, y: plan.y)
+                $0.assignedVisibility = plan.visibility
+                $0.assignedOverflow = plan.overflow
+                return $0.place(
+                    key, ordinal: plan.singleProposal ? index : nil, x: plan.x, y: plan.y)
             }
             switch placement {
             case .placed(let result, let updated):
@@ -366,23 +442,37 @@ extension LayoutSolver {
                 work.frames[top].include(result, propagation: plan.overflow)
             case .descend(let cached):
                 let childStyle = style ?? child.layoutRules
-                let measured =
-                    visibility == .excluded
-                    ? zero : cached ?? size(child, style: childStyle, key: plan.key)
+                let measured: Prepared
+                if visibility == .excluded {
+                    measured = Prepared(sizing: zero)
+                } else if let cached, plan.descendants != nil || cached.reuse.isLeaf {
+                    measured = Prepared(sizing: cached, children: plan.descendants)
+                } else if let cached, case .singleAtOrigin = cached.reuse {
+                    let rules = child.layoutChild(at: 0).layoutRules
+                    let offer = childStyle.flexOffer(for: rules, in: plan.key)
+                    let start = pass.plans.count
+                    pass.plans.append(
+                        ChildPlan(
+                            index: 0, key: rules.resolve(offer), singleProposal: true,
+                            visibility: rules.visibility, position: rules.position,
+                            overflow: rules.overflow))
+                    #if LAYOUT_DIAGNOSTICS
+                    LayoutDiagnostics.record { $0.plansBuilt += 1 }
+                    #endif
+                    measured = Prepared(sizing: cached, children: start..<(start + 1))
+                } else {
+                    measured = size(child, style: childStyle, key: plan.key, pass: &pass)
+                }
                 work.nodes.append(child)
                 work.frames.append(
                     Placement(
-                        key: key, sizing: measured, count: child.layoutChildCount,
+                        key: key, sizing: measured.sizing, children: measured.children ?? 0..<0,
+                        count: child.layoutChildCount,
                         x: plan.x, y: plan.y, border: childStyle.border, insets: childStyle.insets,
                         propagation: plan.overflow))
             }
         }
     }
-}
-
-private struct PendingChild {
-    let index: Int
-    let proposal: LayoutProposal
 }
 
 private struct PriorLayout {
@@ -394,7 +484,7 @@ private struct PriorLayout {
 
 private enum RootAction {
     case clean, moved, solve
-    case follow(PendingChild)
+    case follow(Int)
 }
 
 private enum ChildPlacement {
@@ -403,11 +493,6 @@ private enum ChildPlacement {
 }
 
 extension LayoutState {
-    fileprivate var dependency: PendingChild? {
-        guard let index = pendingChild, let sizing else { return nil }
-        return PendingChild(index: index, proposal: sizing.children[index].key)
-    }
-
     fileprivate mutating func start(_ key: PlacementKey) -> RootAction {
         guard placement == key, let previous = result else { return .solve }
         let atOrigin = previous.frame.x == 0 && previous.frame.y == 0
@@ -416,7 +501,7 @@ extension LayoutState {
             result = previous.at(x: 0, y: 0)
             return .moved
         }
-        if atOrigin, let edge = dependency { return .follow(edge) }
+        if atOrigin, let edge = pendingChild { return .follow(edge) }
         return .solve
     }
 
@@ -426,13 +511,24 @@ extension LayoutState {
         if !reusePlacement { placement = nil }
     }
 
+    fileprivate mutating func translate(_ plan: ChildPlan, _ parent: LayoutVisibility)
+        -> (result: LayoutResult, changed: Bool, overflow: LayoutOverflow)?
+    {
+        let visibility = parent == .hidden ? .hidden : assignedVisibility
+        guard !dirty, placement?.visibility == visibility, let old = result else { return nil }
+        if old.frame.x == plan.x && old.frame.y == plan.y { return (old, false, assignedOverflow) }
+        let moved = old.at(x: plan.x, y: plan.y)
+        result = moved
+        return (moved, true, assignedOverflow)
+    }
+
     // Resolve a translated child or measured leaf in one state access.
     // End the access before descending or invoking any view callback.
     fileprivate mutating func place(
-        _ key: PlacementKey, ordinal: Int, x: Double, y: Double
+        _ key: PlacementKey, ordinal: Int?, x: Double, y: Double
     ) -> ChildPlacement {
+        self.ordinal = ordinal
         if !dirty, placement == key, let previous = result {
-            self.ordinal = ordinal
             if previous.frame.x == x && previous.frame.y == y {
                 return .placed(previous, changed: false)
             }
@@ -443,27 +539,30 @@ extension LayoutState {
         guard key.visibility != .excluded, let cached = lookup(key.proposal) else {
             return .descend(nil)
         }
+        if cached.reuse.isLeaf { sizing = cached }
+        if case .singleAtOrigin = cached.reuse { sizing = cached }
         let overflow: LayoutInsets
         if case .plainLeaf = cached.reuse {
             overflow = LayoutInsets()
         } else if publishedLine, let axis = cached.reuse.independentAxis {
             // Every child is positioned relative to this line. Its local
             // frame and the cross-axis overflow survive a main-axis resize.
-            guard let old = placement, let previous = result, let last = cached.children.last,
+            guard let old = placement, let previous = result, let edge = cached.reuse.trailing,
                 old.visibility == key.visibility,
                 old.proposal.environmentRevision == key.proposal.environmentRevision,
                 old.proposal.direction == key.proposal.direction
             else { return .descend(cached) }
+            sizing = cached
             let size = cached.metrics.size
             if axis == .row {
                 guard old.proposal.height == key.proposal.height else { return .descend(cached) }
-                let right = coordinate(last.x + last.key.width.definite! - size.width)
+                let right = coordinate(edge - size.width)
                 overflow = LayoutInsets(
                     top: previous.overflow.top, right: right,
                     bottom: previous.overflow.bottom, left: previous.overflow.left)
             } else {
                 guard old.proposal.width == key.proposal.width else { return .descend(cached) }
-                let bottom = coordinate(last.y + last.key.height.definite! - size.height)
+                let bottom = coordinate(edge - size.height)
                 overflow = LayoutInsets(
                     top: previous.overflow.top, right: previous.overflow.right,
                     bottom: bottom, left: previous.overflow.left)
@@ -477,13 +576,12 @@ extension LayoutState {
             frame: LayoutFrame(x: x, y: y, size: metrics.size),
             contentInsets: LayoutInsets(), overflow: overflow,
             firstBaseline: metrics.firstBaseline, lastBaseline: metrics.lastBaseline)
-        return .placed(box, changed: publish(box, key: key, ordinal: ordinal))
+        return .placed(box, changed: publish(box, key: key))
     }
 
-    fileprivate mutating func publish(_ result: LayoutResult, key: PlacementKey, ordinal: Int?)
+    fileprivate mutating func publish(_ result: LayoutResult, key: PlacementKey)
         -> Bool
     {
-        if let ordinal { self.ordinal = ordinal }
         placement = key
         dirty = false
         pendingChild = nil
