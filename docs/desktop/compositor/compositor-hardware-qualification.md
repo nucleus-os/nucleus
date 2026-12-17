@@ -221,6 +221,51 @@ and recovery still need device evidence.
     Replay with real overlays in display composition Phase 4. Report
     physical bandwidth limits only on hardware that exhibits them.
 
+## Scanout allocation and color
+
+Use a standalone public fixture with a neutral background, primary
+patches, a gray ramp and a small slowly moving marker. Keep the same
+content and similar brightness between frames. Never use another
+application's data as a test pattern. Coordinate display use, isolate
+the test session, restore the previous session and stop on unexpected
+pixels. Keep suspected cross-application content out of captures and
+reports. Do not deliberately replay a known unsafe allocation on a
+shared display.
+
+1. In a render-node test, compare pixel values after independent import.
+   Check lifetime with Vulkan synchronization and GPU-assisted validation
+   in separate runs. Exercise failure and release handling without a
+   monitor. In the virtual session check the eligibility decision for
+   unknown external storage, format changes, alpha and stalled fences.
+2. On physical hardware record GPU, kernel, driver, connector, mode,
+   scale, VRR, profile, allocator, usage, memory class where observable,
+   per-plane layout, synchronization path and actual KMS state. Start
+   with fixed refresh. Use the same device and mode for each pair.
+   Verify the **active** framebuffer and plane alongside client feedback
+   and compositor decisions. A held attachment can start composed and
+   promote later without another client commit.
+3. Compare composition with verified promotion of eligible storage.
+   Hold a completed image, alternate two separately initialized immutable
+   images, then animate with the normal asynchronous pool. Verify the
+   held image stays unchanged, the alternating images receive no further
+   writes and the animated case reuses buffers. Include windowed launch,
+   immediate fullscreen, exit, resize, brief occlusion and return.
+   Repeat with explicit syncobj and reservation synchronization where
+   available. Record ineligible or fallback cases as composed.
+4. Run the [output color checks](drm-color-debugging.md) with the same
+   source and display profile across the transition. Compare shader
+   conversion, identity scanout where valid and supported plane conversion.
+   Verify RGB order, alpha interpretation, neutral balance, range, LUTs,
+   matrix and restoration of color state. Record what the observer sees.
+   A pre-conversion capture cannot certify panel output. Use independent
+   writeback or measurement where available and state its position in
+   the pipeline.
+5. Record flicker, unrelated pixels, tint, resize correctness and timing
+   separately. Count zero-copy and composed presentations, discards,
+   missed deadlines and live resources. A clean validation log, stable
+   snapshot or a passing session harness alone cannot close the
+   [scanout safety plan](../../platforms/linux/linux-scanout-buffer-plan.md).
+
 ## Display composition scenarios
 
 Apply the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths)

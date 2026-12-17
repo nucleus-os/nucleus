@@ -44,6 +44,11 @@ qualified control when an optimization fails or hardware is unavailable.
 Keep unproven combinations off the production path. Remove experiments
 and keep one production policy driven by capabilities.
 
+Apply [Linux scanout buffer safety](../../platforms/linux/linux-scanout-buffer-plan.md)
+to existing and proposed planes before expanding eligibility. Carry its
+storage and color rejection reasons through the execution graph. A
+cached import cannot override either decision.
+
 ## Phase 1 — Measure the work behind each presentation
 
 Extend render Phase 1 with the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths).
@@ -135,6 +140,10 @@ follows fullscreen roots. A popup can remove a candidate. The
 sends each changed scanout tranche immediately. The native pool's layout
 includes the scanout flag and ordered modifier list, so a temporary change
 can retire a usable pool and lose its warm imports.
+
+The window pool correction owns compatibility across feedback changes.
+This phase owns when the compositor sends those changes and how long
+imports survive. Measure the corrected pool before choosing a delay.
 
 Decide promotion every frame. First compare immediate feedback with
 niri's stable same-device preference in `src/backend/tty.rs`. Prefer

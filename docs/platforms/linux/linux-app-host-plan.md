@@ -118,6 +118,12 @@ macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 
+[Linux scanout buffer safety](linux-scanout-buffer-plan.md) corrects the
+final window pool on the current host. Keep producer images independent
+of that pool. A producer's release follows its last reader even when the
+window it appears in is still on screen. Preserve the separate ownership
+prerequisite below.
+
 Use the [render and presentation owners](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
 for the shell and standalone host. Keep the main thread responsible for
 scene callbacks. The connection reactor exclusively services the Wayland

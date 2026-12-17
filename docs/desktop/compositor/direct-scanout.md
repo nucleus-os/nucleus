@@ -8,6 +8,14 @@ explicitly synchronized RGB surface on the display's own GPU. The
 [display composition plan](display-composition-plan.md) covers import reuse,
 additional planes and separate devices.
 
+**Open hardware limitation.** On affected NVIDIA systems an accepted
+client framebuffer can display unrelated pixels. Format, modifier and
+successful KMS submission alone cannot establish allocation safety.
+[Linux scanout buffer safety](../../platforms/linux/linux-scanout-buffer-plan.md)
+owns containment and the window allocator change. Use the
+[physical controls](compositor-hardware-qualification.md#scanout-allocation-and-color)
+before claiming support.
+
 A [frame copy](../screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
 keeps direct scanout active and uses a separate GPU submission. This
 creates two independent readers of one client attachment.

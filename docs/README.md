@@ -90,6 +90,10 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
+   Start [Linux scanout buffer safety](platforms/linux/linux-scanout-buffer-plan.md)
+   here on the current owners. Contain unsafe imports first. Complete
+   the window pool and color checks before expanding plane eligibility.
+   Carry the verified contracts through the later owner moves.
 3. Preserve the [runtime owners](architecture/nucleus-runtime-architecture.md#package-graph),
    [SDK audit](architecture/system-architecture-qualification.md#post-split-sdk-audit),
    [Web portability checks](#web-applications) and
@@ -211,7 +215,9 @@ and the desktop does what daily use needs first: night light as Night Shift
 does it, and screen sharing, screenshots, and calls in the applications people
 use.
 
-1. Complete the [Linux application host plan](platforms/linux/linux-app-host-plan.md):
+1. Apply [Linux scanout buffer safety](platforms/linux/linux-scanout-buffer-plan.md)
+   to the shared window host in the [display order](#compositor-responsiveness-and-display-correctness).
+   Complete the [Linux application host plan](platforms/linux/linux-app-host-plan.md):
    `App.main()` launches a standard Wayland client with input, text input,
    clipboard, and DMA-BUF external images.
 2. Follow the [shell order](#desktop-shell-parity) through Phase 1 of
