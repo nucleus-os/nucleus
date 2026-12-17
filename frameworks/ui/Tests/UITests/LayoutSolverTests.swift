@@ -695,6 +695,25 @@ import UITestSupport
         check(141)
     }
 
+    @Test func fixedSubtreeDiscardsOnlyUnusedBounds() {
+        let nodes = mount([[1], [2], []])
+        nodes[0].layoutStyle.width = .points(80)
+        nodes[1].layoutStyle.width = .percent(0.5)
+        nodes[2].layoutStyle.width = .percent(0.5)
+        for limit in [100.0, 130, 90, 50, 140] {
+            let offer = LayoutProposal(width: LayoutAxis(available: .limited(limit)))
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: offer)
+            let changed = layout(nodes, proposal: offer)
+            #expect(nodes.map(\.layoutResult) == fresh.map(\.layoutResult))
+            if limit == 130 || limit == 90 {
+                #expect(changed.isEmpty)
+                #expect(measured(nodes).isEmpty)
+            }
+            for node in nodes { node.offers = [] }
+        }
+    }
+
     @Test func fixedRowResizeSkipsChildrenUntilAnEditIntroducesAPercentage() {
         let nodes = mount([[1, 2], [], []])
         nodes[0].layoutStyle.flow = .row

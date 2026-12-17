@@ -1,8 +1,8 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phase 9B passed. Phase 9C awaits isolated timing. Continue independent
-[proposal checks](#9d--reuse-results-across-independent-proposal-changes).
+Phases 9A through 9D have Linux results. Next, [8A](#8a--reduce-ordinary-view-storage)
+reduces view storage.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -319,10 +319,10 @@ offer can still cause repeated distribution.
 
 ### 9C — Update dependent grid tracks
 
-**Linux correctness checked, cost open.** [Grid resize](native-layout-qualification.md#grid-resize-on-linux)
+**Linux results.** [Grid resize](native-layout-qualification.md#grid-resize-on-linux)
 skips 32 sizing visits in each ranked grid and avoids materializing
-uniform integer tracks. Check preparation and teardown before retaining
-the cell table.
+uniform integer tracks. The 1,024-track resize fell to 2.72 µs.
+Intrinsic edits add three allocation requests. Timing includes 9D.
 
 Keep cell placement while membership and placement rules remain valid.
 Follow changed contributions through spanned columns, new width offers,
@@ -339,6 +339,10 @@ Keep extra track storage only where it beats rebuilding with the
 including preparation and removal.
 
 ### 9D — Reuse results across independent proposal changes
+
+**Linux results.** [Resolved bounds](native-layout-qualification.md#resolved-bounds-on-linux)
+preserve exact measurement offers and skip independent root assignments.
+All 833 UI tests passed. One common live lead repeated.
 
 Track which proposal inputs a result consumed, including dependencies
 inherited from descendants. Reuse only when every relevant input still

@@ -36,12 +36,7 @@ struct MeasurementPayload: Sendable {
         }
     }
     func match(_ proposal: LayoutProposal) -> Sizing? {
-        guard
-            key == proposal
-                || ((kind == .plain || kind == .padded) && key.hasSameLeafInputs(as: proposal))
-        else {
-            return nil
-        }
+        guard key.hasSameInputs(as: proposal) else { return nil }
         let reuse: Sizing.Reuse =
             switch kind {
             case .plain: .plainLeaf
@@ -174,7 +169,7 @@ struct LayoutState: Sendable {
         #endif
         if !staleSizing, let sizing {
             if sizing.key == key { return sizing }
-            if sizing.reuse.isLeaf && sizing.key.hasSameLeafInputs(as: key) {
+            if sizing.key.hasSameInputs(as: key) {
                 return Sizing(key: key, metrics: sizing.metrics, reuse: sizing.reuse)
             }
         }

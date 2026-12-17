@@ -137,7 +137,9 @@ struct LayoutAxis: Equatable, Sendable {
     // After percentage resolution, a definite axis fixes both bounds
     // delivered to View.measure and the result of constrain(). Insetting
     // it subtracts the same amount from the definite size in either case.
-    func hasSameLeafBounds(as other: Self) -> Bool {
+    // Child offers derive their limits and percentage bases from that
+    // same definite size. Intrinsic modes still affect line breaking.
+    func hasSameBounds(as other: Self) -> Bool {
         if self == other { return true }
         return fixed >= 0 && fixed == other.fixed && base < 0 && other.base < 0
             && space >= -1 && other.space >= -1
@@ -189,10 +191,10 @@ public enum LayoutDirection: Sendable {
 
 /// All external sizing and placement inputs for a box.
 struct LayoutProposal: Equatable, Sendable {
-    func hasSameLeafInputs(as other: Self) -> Bool {
+    func hasSameInputs(as other: Self) -> Bool {
         direction == other.direction && environmentRevision == other.environmentRevision
-            && width.hasSameLeafBounds(as: other.width)
-            && height.hasSameLeafBounds(as: other.height)
+            && width.hasSameBounds(as: other.width)
+            && height.hasSameBounds(as: other.height)
     }
 
     /// Horizontal constraints.

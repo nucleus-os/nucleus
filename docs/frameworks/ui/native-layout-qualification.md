@@ -1782,7 +1782,50 @@ The Linux diagnostic replay reduced resize sizing visits from 129 to
 The explicit 1,024-track resize with no edits reduced peak sizing
 scratch from 131,968 to 936 bytes. All 832 UI tests passed, including
 [fresh grid comparisons](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift).
-All four replays matched 7A. Timing and retained memory remain open.
+All four replays matched 7A.
+
+### Resolved bounds on Linux
+
+Phase 9D compares consumed inputs for containers and leaves. Once
+a definite axis consumes its percentage base, ordinary bounds that
+resolve to the same size provide identical limits to descendants.
+Preserve intrinsic modes, direction, environment and the inherited
+containing block. Preserve the original offers too. Rewriting them
+changed 6,692 measurement records despite identical results. Comparing
+on lookup kept all four replays byte-identical. The root now consumes
+the independent line proof during placement as a nested line already
+could. No new per-node fields. LayoutState stride stayed at 464 bytes.
+All 833 UI tests passed. Rebuilding after shared cache eviction
+confirmed all 335 keys in the warm plan.
+
+Time 9C and 9D together because another build occupied the machine
+after 9C. Compare with 9B for the ranked grids and with 9A for the
+19 stock cases. The 1,024-track case took 126.56 / 2.72 / 19.77 µs
+to mount, resize and remove against 166.73 / 23.48 / 21.79 µs.
+The inbox took 71.79 ms per launch. In the first live run tracks
+retained 64 more bytes at mount and spans 400 fewer. Both added one
+allocation at mount and three per intrinsic edit. Resize allocation
+counts stayed at 13 and nine.
+
+- `offers03-cpu6` [solve](../../../integration-tests/layout/Reference/solve-offers03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-offers03-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-offers03-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-offers03-linux-x86_64.csv).
+- `offers04-cpu6` [retained](../../../integration-tests/layout/Reference/retained-offers04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-offers04-linux-x86_64.csv).
+
+Against 9B, spans resize fell from 101.63 / 101.34 to 95.76 /
+95.95 µs and tracks from 152.07 / 151.64 to 146.19 / 147.27 µs.
+Intrinsic edits rose from 143.54 / 144.31 to 145.35 / 145.11 µs
+and 193.13 / 192.96 to 194.02 / 195.30 µs respectively. Spans
+mount plus removal fell from 955 / 959 to 953 / 947 µs. Tracks
+rose on repeat from 689 to 711 µs after falling from 702 to 686 µs.
+Allow five resizes to repay the larger difference. Each grid run led
+on clean spans, tied within uncertainty on clean tracks and lost four.
+
+The live runs recorded 2 / 1 common wins, 34 losses each and 0 / 1
+unresolved at median ratios 5.29× / 5.33× to the fastest retained frame
+control. Last sibling led twice. Warm leaf p50 was 6.51 / 6.55 µs,
+but p99 rose from 6.79 to 10.44 µs. Bar removal p99 rose from 58 to
+225 µs. Recheck both tails during hierarchy work. Views met 21 / 18
+budgets, 17 twice. The solve comparison recorded three common wins,
+29 losses and one unresolved at 3.13× median. Six grid solves lost.
 
 ## Run the controls
 

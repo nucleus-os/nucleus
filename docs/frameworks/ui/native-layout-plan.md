@@ -309,7 +309,8 @@ reduced assignment from 77 to 60 µs. [Scheduling affected views](native-layout-
 reduced last-sibling time to 3.9 µs. [Flex reuse](native-layout-qualification.md#flex-line-reuse-on-linux)
 reduced freeze work. [Wrap edits](native-layout-qualification.md#wrap-convergence-on-linux)
 stop at a matching break. [Grid resize](native-layout-qualification.md#grid-resize-on-linux)
-skips clean contribution probes. Next, check [proposal reuse](aufbau-redesign-plan.md#9d--reuse-results-across-independent-proposal-changes).
+skips clean contribution probes. [Proposal reuse](native-layout-qualification.md#resolved-bounds-on-linux)
+preserves measurement inputs. Next, reduce [view storage](aufbau-redesign-plan.md#8a--reduce-ordinary-view-storage).
 Use both comparisons to improve invalidation and scheduling, then extend
 incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).

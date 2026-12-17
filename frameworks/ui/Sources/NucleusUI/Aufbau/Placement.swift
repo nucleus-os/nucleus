@@ -4,6 +4,11 @@ struct PlacementKey: Equatable, Sendable {
     var proposal: LayoutProposal
     var visibility: LayoutVisibility
     var inherited: LayoutFrame?
+
+    func matches(_ other: Self) -> Bool {
+        visibility == other.visibility && inherited == other.inherited
+            && proposal.hasSameInputs(as: other.proposal)
+    }
 }
 
 private struct Absolute {
@@ -735,7 +740,17 @@ private enum ChildPlacement {
 
 extension LayoutState {
     fileprivate mutating func start(_ key: PlacementKey) -> RootAction {
-        guard placement == key, let previous = result else { return .solve }
+        // The root has no parent placement loop to consume an independent
+        // resize. Use the same proof and overflow update as a nested line.
+        if publishedLine, !dirty, placement != key, placement?.inherited == nil,
+            let axis = sizing?.reuse.independentAxis, canResize(to: key.proposal, along: axis),
+            resolved(key.proposal, intent: .assignment)?.reuse.independentAxis == axis,
+            case .placed(_, let changed) = place(
+                key, ordinal: ordinal, singleProposal: singleProposal, x: 0, y: 0)
+        {
+            return changed ? .moved : .clean
+        }
+        guard placement?.matches(key) == true, let previous = result else { return .solve }
         let atOrigin = previous.frame.x == 0 && previous.frame.y == 0
         if !dirty {
             if atOrigin { return .clean }
@@ -764,7 +779,7 @@ extension LayoutState {
     ) -> ChildPlacement {
         self.ordinal = ordinal
         self.singleProposal = singleProposal
-        if !dirty, placement == key, let previous = result {
+        if !dirty, placement?.matches(key) == true, let previous = result {
             if previous.frame.x == x && previous.frame.y == y {
                 return .placed(previous, changed: false)
             }

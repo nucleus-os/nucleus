@@ -373,9 +373,8 @@ consumer before verifying published packages.
    Phase 9A [extended flex line reuse](frameworks/ui/native-layout-qualification.md#flex-line-reuse-on-linux).
    Phase 9B [narrowed wrap edits](frameworks/ui/native-layout-qualification.md#wrap-convergence-on-linux).
    Phase 9C [reused grid contributions](frameworks/ui/native-layout-qualification.md#grid-resize-on-linux)
-   and awaits isolated timing. Next, [9D](frameworks/ui/aufbau-redesign-plan.md#9d--reuse-results-across-independent-proposal-changes)
-   checks proposal changes.
-   Then Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
+   and Phase 9D [matched resolved bounds](frameworks/ui/native-layout-qualification.md#resolved-bounds-on-linux).
+   Next, Phase 8 [reduces view and hierarchy costs](frameworks/ui/aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs).
    Phase 10 [optimizes measured hot paths](frameworks/ui/aufbau-redesign-plan.md#phase-10--optimize-measured-hot-paths).
    Phase 11 [qualifies the integrated engine](frameworks/ui/aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
