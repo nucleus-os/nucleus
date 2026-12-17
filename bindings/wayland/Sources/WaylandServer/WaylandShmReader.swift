@@ -1,17 +1,32 @@
 import Glibc
+import NucleusSynchronization
 import WaylandSocketC
 
+/// The reader alone copies and stops. Mapping retirement may race stop.
+/// Serialize only the nonblocking drop packet with invalidation, never
+/// the copy, process wait or close. A stale mapping retains no open fd.
 private final class ShmChannel: Sendable {
-    let fd: Int32
-    init(_ fd: Int32) { self.fd = fd }
-    deinit { _ = close(fd) }
+    private let descriptor: Lock<Int32?>
+
+    init(_ fd: Int32) { descriptor = Lock(fd) }
+
+    var readerFD: Int32? { descriptor.withLock { $0 } }
+
+    func drop(_ token: UInt64) {
+        descriptor.withLock { fd in
+            if let fd { wayland_shm_drop(fd, token) }
+        }
+    }
+
+    func invalidate() {
+        if let fd = descriptor.withLock({ $0.take() }) { _ = close(fd) }
+    }
 }
 
 /// Source access is serialized per connection and destinations have one
-/// exclusive writer. The channel can outlive its reader during a nonblocking
-/// retirement, so a late drop can never target a recycled socket descriptor.
+/// exclusive writer. Retain the channel identity across reader replacement.
 final class ShmMapping: @unchecked Sendable {
-    private weak var channel: ShmChannel?
+    private var channel: ShmChannel?
     private var token: UInt64 = 0
 
     fileprivate func bind(to next: ShmChannel, sequence: inout UInt64) -> UInt64 {
@@ -25,7 +40,7 @@ final class ShmMapping: @unchecked Sendable {
     }
 
     private func retire() {
-        if let channel { wayland_shm_drop(channel.fd, token) }
+        channel?.drop(token)
     }
 
     deinit { retire() }
@@ -40,6 +55,7 @@ final class ShmReader {
 
     private func stop() {
         if pidfd >= 0 { wayland_shm_stop(pidfd) }
+        channel?.invalidate()
         channel = nil
         pidfd = -1
     }
@@ -66,7 +82,7 @@ final class ShmReader {
             guard socket >= 0 else { throw .interruptedTransfer }
             channel = ShmChannel(socket)
         }
-        guard let channel else { throw .interruptedTransfer }
+        guard let channel, let fd = channel.readerFD else { throw .interruptedTransfer }
         var job = WaylandShmRequest()
         job.source = source.bind(to: channel, sequence: &sequence)
         job.destination = destination.bind(to: channel, sequence: &sequence)
@@ -75,7 +91,7 @@ final class ShmReader {
         job.row_bytes = UInt32(layout.rowBytes)
         job.height = UInt32(layout.metadata.height)
         job.count = UInt32(bands.count)
-        guard unsafe wayland_shm_copy(channel.fd, &job, bands, input, output) != 0 else {
+        guard unsafe wayland_shm_copy(fd, &job, bands, input, output) != 0 else {
             // Do not recycle any part of the image while a writer may live.
             stop()
             throw .interruptedTransfer

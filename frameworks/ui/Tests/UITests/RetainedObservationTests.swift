@@ -33,11 +33,21 @@ private final class ObservationUpdateLatch {
 
     func wait(
         forFirst first: Int,
-        second: Int,
+        second: Int = 0,
         performing mutation: @MainActor () -> Void
     ) async {
         precondition(continuation == nil)
         expectedUpdates = (first, second)
+        let timeout = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard !Task.isCancelled, let continuation else { return }
+            Issue.record(
+                "Expected updates (\(first), \(second)), got (\(firstUpdates), \(secondUpdates))")
+            self.expectedUpdates = nil
+            self.continuation = nil
+            continuation.resume()
+        }
+        defer { timeout.cancel() }
         await withCheckedContinuation { continuation in
             self.continuation = continuation
             mutation()
@@ -243,12 +253,14 @@ struct NucleusFoundationLifecycleStressTests {
         let model = RetainedObservationModel()
         let view = View()
         var outcomes: [TransactionOutcome] = []
+        let updates = ObservationUpdateLatch()
 
         let token = view.observe(
             model,
             configuration: .animated,
             update: { view, model in
                 view.alphaValue = model.alpha
+                updates.recordFirstUpdate()
             },
             completion: { _, outcome in
                 outcomes.append(outcome)
@@ -256,8 +268,7 @@ struct NucleusFoundationLifecycleStressTests {
         _ = try publisher.publish(roots: [view])
         #expect(outcomes == [.completed])
 
-        model.alpha = 0.25
-        await settleObservationBoundary(until: { view.alphaValue == 0.25 })
+        await updates.wait(forFirst: 2) { model.alpha = 0.25 }
         #expect(view.alphaValue == 0.25, "\(token.observationState)")
         #expect(outcomes == [.completed])
 
@@ -269,8 +280,8 @@ struct NucleusFoundationLifecycleStressTests {
                     && $0.properties.actionPolicy == .default
             } == true)
 
-        model.alpha = 0.5
-        await settleObservationBoundary(until: { view.alphaValue == 0.5 })
+        await updates.wait(forFirst: 3) { model.alpha = 0.5 }
+        #expect(view.alphaValue == 0.5)
         token.cancel()
         _ = try publisher.publish(roots: [view])
         #expect(outcomes == [.completed, .completed])

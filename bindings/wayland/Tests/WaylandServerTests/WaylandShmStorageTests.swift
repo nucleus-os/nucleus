@@ -237,6 +237,24 @@ extension WaylandResourceOwnershipTests {
         }
     }
 
+    @Test func mappingsRebindAfterTheirCopierExits() throws {
+        let fd = unsafe memfd_create("shm-rebind", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        try #require(ftruncate(fd, 4) == 0)
+        let layout = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        let destination = ShmDestination(capacity: 4)
+        for seed: UInt8 in 1...8 {
+            let pixels: [UInt8] = [seed, 2, 3, 255]
+            try file.capture(layout, pixels: pixels)
+            // Keep both mappings across replacement. The old token must
+            // never retire a mapping on the new copier's socket.
+            try file.snapshot(layout, into: destination, reader: ShmReader())
+            let result = destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+            #expect(result == pixels)
+        }
+    }
+
     @Test func shmTruncationWithinPageAndPermanentWriteFailure() throws {
         let fd = unsafe memfd_create("shm-shrink", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         try #require(fd >= 0)

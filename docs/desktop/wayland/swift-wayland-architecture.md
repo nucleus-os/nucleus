@@ -81,6 +81,12 @@ token identifies each mapping within that copier. Retire it on migration
 or final release. Keep at most one source and two destinations mapped per
 copier. Remap a growing source before touching the new extent.
 
+Mappings retain their copier's channel identity. Only the reader can
+start a copy or stop the copier. On stop, take the socket out of the
+channel under the same lock used to send a nonblocking retirement packet,
+then close it outside the lock. A mapping released later cannot address
+a replacement socket. Never hold this lock while copying or reaping.
+
 The [scheduler](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 selects the first eligible job before choosing a worker. Serialize pool
 access per connection. Prefer an idle worker that last served the same
