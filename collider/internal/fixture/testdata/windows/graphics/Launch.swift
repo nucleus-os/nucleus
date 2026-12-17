@@ -225,6 +225,7 @@ private final class Panel: FrameResourceResolver {
     }
     private var pending: [Submission] = []
     private struct Prepared {
+        let binding: OutputPresentationLedger.Binding
         let plan: FramePlan
         let paints: [PaintContentHandle: PaintContentStore.Content]
         let revision: UInt64
@@ -424,7 +425,9 @@ private final class Panel: FrameResourceResolver {
             return false
         }
 
-        outputs.publish(from: store)
+        let scene = store.publish()
+        outputs.publish(scene)
+        guard let binding = outputs.entries[target.outputId]?.binding else { return false }
         let stagedResourceRevision = manager.outputRevision(target.outputId)
         let invalidation = outputs.invalidation(
             outputID: target.outputId, treeRevision: store.revision,
@@ -434,7 +437,7 @@ private final class Panel: FrameResourceResolver {
             invalidation.resourceGenerationChanged == [0, 4, 6].contains(index)
         else { return false }
         let plan = PresentationWalk.buildFramePlan(
-            tree: store.tree, damage: outputs.entries[target.outputId]?.damage, target: target,
+            tree: scene.tree, damage: outputs.entries[target.outputId]?.damage, target: target,
             frame: FrameInfo(
                 outputId: target.outputId, width: target.pixelSize.width,
                 height: target.pixelSize.height,
@@ -488,7 +491,7 @@ private final class Panel: FrameResourceResolver {
         }
         registrations = current
         planned = Prepared(
-            plan: plan, paints: paints, revision: store.revision,
+            binding: binding, plan: plan, paints: paints, revision: scene.revision,
             resourceRevision: stagedResourceRevision)
         return true
     }
@@ -590,7 +593,7 @@ private final class Panel: FrameResourceResolver {
         else { return false }
         previous = planned.plan.layerSnapshots
         outputs.acknowledge(
-            target.outputId, treeRevision: planned.revision,
+            planned.binding, treeRevision: planned.revision,
             lockGeneration: 0, resourceGeneration: planned.resourceRevision)
         pending.append(recorded)
         self.planned = nil

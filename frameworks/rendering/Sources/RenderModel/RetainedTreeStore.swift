@@ -1,17 +1,21 @@
-// The Swift `LayerTree` becomes the authoritative scene the compositor presents.
-// `RetainedTreeStore` is its live owner: it folds committed render-layer
-// `Transaction`s into the tree through `TransactionApplier.apply`, tracks a
-// monotonic revision and an aggregate present-dirty flag, and hands the current
-// tree to the `FrameDriver` walk. The producer feed writes it and the renderer
-// reads it.
-//
-// It runs on the compositor's main actor, the same executor the rest of the
-// runtime services use, so ingest (driven by the producer's commit) and the
-// per-frame read (driven by the reactor) never cross executors.
-//
-// The applier accumulates per-node invalidation. The output owner takes
-// that damage once per revision and acknowledges it per binding. Producer
-// completions remain pending until every binding has caught up.
+/// One immutable publication. The model holds semantic handles only.
+/// Client uses, callbacks and GPU resources stay with their owners.
+package struct RenderSnapshot: Sendable {
+    package let revision: UInt64
+    package let baseRevision: UInt64?
+    package let presentationNs: UInt64?
+    package let tree: LayerTree
+    package let changed: Set<UInt64>
+    package let damage: [UInt64: DamageState]
+    package let rootContexts: [UInt64: [ContextID]]
+    package let rootLayers: [UInt64: [UInt64]]
+    package let lockComposition: [UInt64: Set<ContextID>]?
+    package let lockGeneration: UInt64
+
+    package func allowedContexts(on output: UInt64) -> Set<ContextID>? {
+        lockComposition.map { $0[output] ?? [] }
+    }
+}
 
 /// Owns the authoritative `LayerTree` and the present-demand bookkeeping the
 /// frame loop reads.
@@ -33,6 +37,7 @@ package final class RetainedTreeStore {
     /// set.
     package private(set) var presentDirty = false
     private var drainedRevision: UInt64?
+    private var lastSample: (time: UInt64, revision: UInt64)?
 
     /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
     /// for the producer feed's transaction-completion matching. Drained by
@@ -90,22 +95,24 @@ package final class RetainedTreeStore {
                 }
                 continue
             }
-            var node = MutableRef(&tree.layers.values[index])
-            if !node.value.addAnimation(record, events: &lifecycleEvents) {
-                node.value.seedAnimationStartValue(record)
+            tree.layers.update(index) { node in
+                if !node.addAnimation(record, events: &lifecycleEvents) {
+                    node.seedAnimationStartValue(record)
+                }
+                node.damage.flags.property = true
             }
-            node.value.damage.flags.property = true
         }
         for removal in txn.animationsRemoved {
             guard let index = tree.layers.index(forKey: removal.layerId) else {
                 continue
             }
-            var node = MutableRef(&tree.layers.values[index])
-            node.value.removeAnimation(
-                for: removal.keyPath,
-                events: &lifecycleEvents
-            )
-            node.value.damage.flags.property = true
+            tree.layers.update(index) { node in
+                node.removeAnimation(
+                    for: removal.keyPath,
+                    events: &lifecycleEvents
+                )
+                node.damage.flags.property = true
+            }
         }
         animationEvents.append(contentsOf: lifecycleEvents)
         processAnimationLifecycle(lifecycleEvents)
@@ -153,7 +160,9 @@ package final class RetainedTreeStore {
     /// True when any retained node carries unconsumed invalidation. The aggregate
     /// the render-demand predicate reads alongside `presentDirty`.
     package var hasPendingDamage: Bool {
-        for (_, node) in tree.layers where node.damage.flags.any() { return true }
+        for id in tree.layers.changed where tree.layers[id]?.damage.flags.any() == true {
+            return true
+        }
         return false
     }
 
@@ -161,8 +170,7 @@ package final class RetainedTreeStore {
     /// animation demand drives the frame loop independently of committed-content
     /// damage. Mirrors `RenderServer.hasActiveAnimations`.
     package var hasActiveAnimations: Bool {
-        for (_, node) in tree.layers where !node.animations.isEmpty { return true }
-        return false
+        !tree.layers.animated.isEmpty
     }
 
     /// Evaluate every layer's in-flight animations at the presentation time
@@ -177,24 +185,26 @@ package final class RetainedTreeStore {
     /// true when any animation is still running.
     @discardableResult
     package func evaluateAnimations(atPresentationNs presentationNs: UInt64) -> Bool {
+        if let sample = lastSample, sample.time == presentationNs, sample.revision == revision {
+            return hasActiveAnimations
+        }
+        defer { lastSample = (presentationNs, revision) }
         let presentTimeS = Double(presentationNs) / 1_000_000_000.0
 
         var anyActive = false
         var animated = false
         let firstNewEvent = animationEvents.count
-        // Snapshot stable indices before taking exclusive MutableRefs. Iterating
-        // the dictionary directly would keep an overlapping read access alive;
-        // the index snapshot also avoids hashing every already-known key again.
-        for index in Array(tree.layers.indices) {
-            var node = MutableRef(&tree.layers.values[index])
-            guard !node.value.animations.isEmpty else { continue }
-            let active = node.value.evaluateAnimations(
-                at: presentTimeS, events: &animationEvents)
-            // Evaluation wrote presentation overrides / model values; mark the
-            // node dirty so the frame loop re-composites it.
-            node.value.damage.flags.property = true
-            animated = true
-            if active { anyActive = true }
+        // Completion can remove the current ID from the active set.
+        for index in tree.layers.animated.sorted() {
+            tree.layers.update(index) { node in
+                let active = node.evaluateAnimations(
+                    at: presentTimeS, events: &animationEvents)
+                // Evaluation wrote presentation overrides / model values; mark the
+                // node dirty so the frame loop re-composites it.
+                node.damage.flags.property = true
+                animated = true
+                if active { anyActive = true }
+            }
         }
         processAnimationLifecycle(animationEvents[firstNewEvent...])
         // Every evaluation that animated a layer presents new values, the one
@@ -215,13 +225,14 @@ package final class RetainedTreeStore {
         layerId: UInt64, _ record: AnimationRecord, seedStartValue: Bool = true
     ) {
         guard let index = tree.layers.index(forKey: layerId) else { return }
-        var node = MutableRef(&tree.layers.values[index])
         let firstNewEvent = animationEvents.count
-        let replaced = node.value.addAnimation(record, events: &animationEvents)
-        // A replacing record keeps showing the replaced one's value until its
-        // first evaluation continues from it.
-        if seedStartValue && !replaced { node.value.seedAnimationStartValue(record) }
-        node.value.damage.flags.property = true
+        tree.layers.update(index) { node in
+            let replaced = node.addAnimation(record, events: &animationEvents)
+            // A replacing record keeps showing the replaced one's value until its
+            // first evaluation continues from it.
+            if seedStartValue && !replaced { node.seedAnimationStartValue(record) }
+            node.damage.flags.property = true
+        }
         processAnimationLifecycle(animationEvents[firstNewEvent...])
         revision &+= 1
         presentDirty = true
@@ -250,31 +261,34 @@ package final class RetainedTreeStore {
         completionObservers[id] = nil
     }
 
-    /// Transfer transient flags to the output owner without completing
-    /// animations. New commits can now accrue independent local damage.
-    package func takeFrameDamage() -> [UInt64: DamageState] {
+    /// Transfer the delta once, independently of output readiness. The
+    /// published tree remains a complete baseline for a newly bound output.
+    package func publish(
+        rootContexts: [UInt64: [ContextID]] = [:],
+        rootLayers: [UInt64: [UInt64]] = [:],
+        lockComposition: [UInt64: Set<ContextID>]? = nil,
+        lockGeneration: UInt64 = 0
+    ) -> RenderSnapshot {
         var damage: [UInt64: DamageState] = [:]
-        drainDamage { damage[$0] = $1 }
-        return damage
+        let base = drainedRevision
+        let changed = drainDamage { damage[$0] = $1 }
+        return RenderSnapshot(
+            revision: revision, baseRevision: base, presentationNs: lastSample?.time,
+            tree: tree, changed: changed, damage: damage,
+            rootContexts: rootContexts, rootLayers: rootLayers,
+            lockComposition: lockComposition, lockGeneration: lockGeneration)
     }
 
-    private func drainDamage(_ consume: (UInt64, DamageState) -> Void) {
-        guard drainedRevision != revision else { return }
+    private func drainDamage(_ consume: (UInt64, DamageState) -> Void) -> Set<UInt64> {
+        guard drainedRevision != revision else { return [] }
         drainedRevision = revision
-        for index in Array(tree.layers.indices) {
-            let flags = tree.layers.values[index].damage.flags
-            guard flags.any() else { continue }
-            if flags.structure || flags.content {
-                consume(tree.layers.keys[index], tree.layers.values[index].damage)
-            }
-            tree.layers.values[index].damage = DamageState()
-        }
+        return tree.layers.drainChanges(consume)
     }
 
     /// Finish producer bookkeeping once every output has caught up.
     package func markPresented() {
         presentDirty = false
-        drainDamage { _, _ in }
+        _ = drainDamage { _, _ in }
         var completions: [PresentationCompletionEvent] = []
         for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
             guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }

@@ -4,6 +4,96 @@ import Testing
 
 @MainActor
 @Suite struct RetainedTreeStoreTests {
+    @Test func heldPublicationSurvivesSparseEditsAndRemoval() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var setup = Transaction(contextId: compositorContextId)
+        for id in UInt64(1)...2048 {
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(
+                LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: UInt32(id)))
+        }
+        try store.ingest(setup).get()
+        let first = store.publish(
+            rootLayers: [7: [1]], lockComposition: [7: [compositorContextId]], lockGeneration: 3)
+        #expect(first.allowedContexts(on: 8) == [])
+        #expect(first.allowedContexts(on: 7) == [compositorContextId])
+        #expect(first.rootLayers[7] == [1])
+        #expect(first.changed.count == 2048)
+        let opacity = first.tree.get(2)?.effectiveOpacity()
+        for i in 1...100 {
+            var edit = Transaction(contextId: compositorContextId)
+            var property = LayerPropertyUpdate(nodeId: 2)
+            property.opacity = Float(i) / 200
+            edit.propertyUpdates = [property]
+            try store.ingest(edit).get()
+        }
+        let second = store.publish()
+        #expect(second.baseRevision == first.revision)
+        #expect(second.changed == [2])
+        let detached = try #require(second.tree.layers.detachedStorage(from: first.tree.layers))
+        #expect(detached.records == 15)
+        #expect(detached.pages <= 16)
+        #expect(second.tree.get(2)?.effectiveOpacity() == 0.5)
+        #expect(first.tree.get(2)?.effectiveOpacity() == opacity)
+        #expect(store.publish().changed.isEmpty)
+        var move = Transaction(contextId: compositorContextId)
+        move.inserted = [LayerInserted(nodeId: 2, parentId: 3, index: 0)]
+        try store.ingest(move).get()
+        let third = store.publish()
+        #expect(third.changed == [1, 2, 3])
+        #expect(third.tree.get(3)?.children == [2])
+        #expect(second.tree.get(1)?.children.first == 2)
+        var remove = Transaction(contextId: compositorContextId)
+        remove.removed = [LayerRemoved(nodeId: 3)]
+        try store.ingest(remove).get()
+        let final = store.publish()
+        #expect(final.tree.get(2) == nil)
+        #expect(final.changed == [1, 2, 3])
+        #expect(third.tree.get(2)?.parent == 3)
+        #expect(first.tree.get(1)?.children.count == 2047)
+    }
+
+    @Test func sparseIDsSplitAndRejoinWithoutAliasingPublishedRecords() {
+        var table = LayerTable()
+        var keys: [UInt64] = [0, 1, 15, 16, 255, 256, UInt64.max, 1 << 63]
+        var seed: UInt64 = 0x987654321
+        for _ in 0..<1024 {
+            seed = seed &* 6364136223846793005 &+ 1
+            keys.append(seed)
+        }
+        for id in keys { table[id] = Layer(id: id, kind: .container) }
+        let original = table
+        for id in keys.reversed() {
+            #expect(table[id]?.id == id)
+            #expect(table.removeValue(forKey: id)?.id == id)
+            #expect(table[id] == nil)
+        }
+        #expect(table.isEmpty)
+        #expect(table.changed.isEmpty)
+        #expect(original.keys == keys.sorted())
+        for id in keys { #expect(original[id]?.id == id) }
+    }
+
+    @Test func pagedOrderMatchesArrayAcrossSplitsAndDeletion() {
+        var order: LayerOrder = []
+        var expected = [UInt64]()
+        var seed: UInt64 = 42
+        for id in UInt64(1)...4096 {
+            seed = seed &* 6364136223846793005 &+ 1
+            let index = Int(seed % id)
+            order.insert(id, at: index)
+            expected.insert(id, at: index)
+        }
+        let old = order
+        for divisor in UInt64(2)...19 {
+            order.removeAll { $0.isMultiple(of: divisor) }
+            expected.removeAll { $0.isMultiple(of: divisor) }
+            #expect(order.elementsEqual(expected))
+        }
+        #expect(old.count == 4096)
+        #expect(Set(old) == Set(UInt64(1)...4096))
+    }
+
     @Test func removingAnAncestorCancelsEachDescendantAnimationOnce() {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         var completions: [PresentationCompletionEvent] = []
@@ -56,8 +146,8 @@ import Testing
                     completionToken: CompletionToken(raw: token)))
         }
         store.ingest(transaction)
-        #expect(store.takeFrameDamage().count == 5)
-        #expect(store.takeFrameDamage().isEmpty)
+        #expect(store.publish().damage.count == 5)
+        #expect(store.publish().damage.isEmpty)
         #expect(store.evaluateAnimations(atPresentationNs: 1_000_000_000))
         #expect(events.isEmpty)
         store.markPresented()

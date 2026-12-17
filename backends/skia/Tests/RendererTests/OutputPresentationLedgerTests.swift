@@ -25,11 +25,12 @@ import Testing
                 Issue.record("The scene rejected a content update")
                 return
             }
-            ledger.publish(from: store)
+            ledger.publish(store.publish())
         }
         func acknowledge(_ id: UInt64) {
             ledger.acknowledge(
-                id, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+                ledger.entries[id]?.binding, treeRevision: store.revision, lockGeneration: 0,
+                resourceGeneration: 0)
         }
         change(nil)
         acknowledge(1)
@@ -40,7 +41,7 @@ import Testing
         let second = RenderRect(x: 60, y: 40, w: 10, h: 20)
         change(first)
         acknowledge(2)
-        ledger.publish(from: store)
+        ledger.publish(store.publish())
         #expect(ledger.entries[2]?.damage.isEmpty == true)
         #expect(ledger.entries[1]?.damage[7]?.localContentRect == first)
         change(second)
@@ -66,6 +67,57 @@ import Testing
         #expect(!ledger.finishPresentedRevision(store.revision, in: store))
     }
 
+    @Test @MainActor func lateAcceptanceCannotClearAReplacementOrNewerDamage() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        let stale = try #require(ledger.entries[1]?.binding)
+        ledger.detach(1)
+        ledger.attach(1)
+        let current = try #require(ledger.entries[1]?.binding)
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [LayerCreated(nodeId: 7, kind: .container)]
+        try store.ingest(create).get()
+        ledger.publish(store.publish())
+        let revision = store.revision
+        ledger.acknowledge(stale, treeRevision: revision, lockGeneration: 0, resourceGeneration: 0)
+        #expect(ledger.needsTreeRevision(revision, outputID: 1))
+        var change = Transaction(contextId: compositorContextId)
+        var property = LayerPropertyUpdate(nodeId: 7)
+        property.content = .external(ClientSurfaceID(raw: 41))
+        change.propertyUpdates = [property]
+        try store.ingest(change).get()
+        ledger.publish(store.publish())
+        ledger.acknowledge(
+            current, treeRevision: revision, lockGeneration: 0, resourceGeneration: 0)
+        #expect(ledger.entries[1]?.damage[7]?.flags.content == true)
+        #expect(!ledger.finishPresentedRevision(revision, in: store))
+        ledger.acknowledge(
+            current, treeRevision: store.revision, lockGeneration: 2, resourceGeneration: 3)
+        ledger.acknowledge(
+            current, treeRevision: store.revision, lockGeneration: 1, resourceGeneration: 2)
+        #expect(ledger.entries[1]?.lockGeneration == 2)
+        #expect(ledger.finishPresentedRevision(store.revision, in: store))
+    }
+
+    @Test @MainActor func missedDeltaRequiresRepairAndExactAcceptance() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [LayerCreated(nodeId: 7, kind: .container)]
+        try store.ingest(create).get()
+        _ = store.publish()
+        ledger.publish(store.publish())
+        let binding = try #require(ledger.entries[1]?.binding)
+        ledger.acknowledge(
+            binding, treeRevision: store.revision + 1, lockGeneration: 0, resourceGeneration: 0)
+        #expect(ledger.entries[1]?.fullRepair == true)
+        ledger.acknowledge(
+            binding, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+        #expect(ledger.entries[1]?.fullRepair == false)
+    }
+
     @Test func resourceCompletionRequiresEveryOutputToPresent() {
         var ledger = OutputPresentationLedger()
         ledger.attach(1)
@@ -76,16 +128,16 @@ import Testing
         #expect(ledger.needsResourceGeneration(1, outputID: 2))
 
         ledger.acknowledge(
-            1,
-            treeRevision: 4,
+            ledger.entries[1]?.binding,
+            treeRevision: 0,
             lockGeneration: 2,
             resourceGeneration: 1)
         #expect(!ledger.needsResourceGeneration(1, outputID: 1))
         #expect(ledger.needsResourceGeneration(1, outputID: 2))
 
         ledger.acknowledge(
-            2,
-            treeRevision: 4,
+            ledger.entries[2]?.binding,
+            treeRevision: 0,
             lockGeneration: 2,
             resourceGeneration: 1)
         #expect(!ledger.needsResourceGeneration(1, outputID: 2))
@@ -97,14 +149,14 @@ import Testing
         var ledger = OutputPresentationLedger()
         ledger.attach(7)
         ledger.acknowledge(
-            7,
-            treeRevision: 4,
+            ledger.entries[7]?.binding,
+            treeRevision: 0,
             lockGeneration: 2,
             resourceGeneration: 1)
 
         let treeOnly = ledger.invalidation(
             outputID: 7,
-            treeRevision: 5,
+            treeRevision: 1,
             lockGeneration: 2,
             resourceGeneration: 1)
         #expect(treeOnly.treeRevisionChanged)
@@ -112,7 +164,7 @@ import Testing
 
         let resource = ledger.invalidation(
             outputID: 7,
-            treeRevision: 4,
+            treeRevision: 0,
             lockGeneration: 2,
             resourceGeneration: 2)
         #expect(resource.resourceGenerationChanged)
@@ -120,7 +172,7 @@ import Testing
 
         let lock = ledger.invalidation(
             outputID: 7,
-            treeRevision: 4,
+            treeRevision: 0,
             lockGeneration: 3,
             resourceGeneration: 1)
         #expect(lock.lockGenerationChanged)
@@ -143,8 +195,10 @@ import Testing
         ledger.attach(1)
         ledger.attach(2)
         func present(_ output: UInt64) {
+            ledger.publish(store.publish())
             ledger.acknowledge(
-                output, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+                ledger.entries[output]?.binding, treeRevision: store.revision, lockGeneration: 0,
+                resourceGeneration: 0)
         }
         present(1)
         present(2)
@@ -169,6 +223,10 @@ import Testing
             store.evaluateAnimations(atPresentationNs: target)
             #expect(ledger.needsTreeRevision(store.revision, outputID: 1))
             present(1)
+            let sampled = store.revision
+            store.evaluateAnimations(atPresentationNs: target)
+            #expect(store.revision == sampled)
+            #expect(!ledger.needsTreeRevision(sampled, outputID: 1))
             #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
             present(2)
             frames += 1

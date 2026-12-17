@@ -92,7 +92,7 @@ package struct Layer: Sendable {
     package var parent: UInt64?
     /// Non-nil exactly when this layer is attached as a context root.
     package var rootContext: ContextID?
-    package var children: [UInt64] = []
+    package var children: LayerOrder = []
     package var kind: LayerKind
     package var role: LayerRole = .generic
     package var backdropAttachment: BackdropAttachment?
@@ -175,11 +175,11 @@ package enum LayerTreeError: Error, Equatable, Sendable {
 /// The retained layer tree: an id→node map plus the ordered root child list.
 /// Mirrors `RenderLayer.LayerTree`.
 package struct LayerTree: Sendable {
-    package var layers: [UInt64: Layer] = [:]
+    package var layers = LayerTable()
     /// Ordered root layers per producer context. Remote-host expansion resolves
     /// the target context here, while the compositor frame starts from
     /// `compositorContextId`.
-    package var contextRoots: [ContextID: [UInt64]] = [:]
+    package var contextRoots: [ContextID: LayerOrder] = [:]
 
     package init() {}
 
@@ -214,30 +214,34 @@ package struct LayerTree: Sendable {
 
     private mutating func detach(
         _ id: UInt64,
-        at childIndex: Dictionary<UInt64, Layer>.Index,
+        at childIndex: UInt64,
         dictionaryProbes: inout UInt64
     ) {
-        let parentID = layers.values[childIndex].parent
-        let rootContext = layers.values[childIndex].rootContext
+        let child = layers[childIndex]!
+        let parentID = child.parent
+        let rootContext = child.rootContext
+        guard parentID != nil || rootContext != nil else { return }
         if let parentID {
             dictionaryProbes &+= 1
             if let parentIndex = layers.index(forKey: parentID) {
-                var parent = MutableRef(&layers.values[parentIndex])
-                parent.value.children.removeAll { $0 == id }
+                layers.update(parentIndex) { parent in
+                    parent.children.remove(id)
+                }
             }
         }
         if let rootContext {
             dictionaryProbes &+= 1
             if let rootIndex = contextRoots.index(forKey: rootContext) {
-                contextRoots.values[rootIndex].removeAll { $0 == id }
+                contextRoots.values[rootIndex].remove(id)
                 if contextRoots.values[rootIndex].isEmpty {
                     contextRoots.remove(at: rootIndex)
                 }
             }
         }
-        var child = MutableRef(&layers.values[childIndex])
-        child.value.parent = nil
-        child.value.rootContext = nil
+        layers.update(childIndex) { child in
+            child.parent = nil
+            child.rootContext = nil
+        }
     }
 
     /// Detach `id` and remove it from the map. No-op if absent. Mirrors
@@ -278,7 +282,7 @@ package struct LayerTree: Sendable {
         for parent in parents {
             dictionaryProbes &+= 1
             guard let index = layers.index(forKey: parent) else { continue }
-            layers.values[index].children.removeAll(where: roots.contains)
+            layers.update(index) { $0.children.removeAll(where: roots.contains) }
         }
         for context in contexts {
             dictionaryProbes &+= 1
@@ -323,7 +327,7 @@ package struct LayerTree: Sendable {
 
     private mutating func attachRoot(
         _ id: UInt64,
-        at childIndex: Dictionary<UInt64, Layer>.Index,
+        at childIndex: UInt64,
         index: Int,
         contextId: ContextID,
         dictionaryProbes: inout UInt64
@@ -342,13 +346,14 @@ package struct LayerTree: Sendable {
             dictionaryProbes &+= 1
             contextRoots[contextId] = [id]
         }
-        var child = MutableRef(&layers.values[childIndex])
-        child.value.rootContext = contextId
+        layers.update(childIndex) { child in
+            child.rootContext = contextId
+        }
     }
 
     /// Ordered roots for a context.
     package func roots(for contextId: ContextID) -> [UInt64] {
-        contextRoots[contextId] ?? []
+        contextRoots[contextId].map(Array.init) ?? []
     }
 
     /// Whether `id` is attached beneath a root owned by `contextId`. Explicit
@@ -412,9 +417,9 @@ package struct LayerTree: Sendable {
 
     private mutating func attachChild(
         parentId: UInt64,
-        at parentIndex: Dictionary<UInt64, Layer>.Index,
+        at parentIndex: UInt64,
         childId: UInt64,
-        at childIndex: Dictionary<UInt64, Layer>.Index,
+        at childIndex: UInt64,
         index: Int,
         dictionaryProbes: inout UInt64
     ) {
@@ -422,14 +427,13 @@ package struct LayerTree: Sendable {
             childId,
             at: childIndex,
             dictionaryProbes: &dictionaryProbes)
-        var child = MutableRef(&layers.values[childIndex])
-        child.value.parent = parentId
-        child.value.rootContext = nil
-        let insertionIndex = min(
-            max(0, index),
-            layers.values[parentIndex].children.count)
-        var parent = MutableRef(&layers.values[parentIndex])
-        parent.value.children.insert(childId, at: insertionIndex)
+        layers.update(childIndex) { child in
+            child.parent = parentId
+            child.rootContext = nil
+        }
+        layers.update(parentIndex) { parent in
+            parent.children.insert(childId, at: min(max(0, index), parent.children.count))
+        }
     }
 
     /// True when attaching `childId` under `parentId` would form a cycle (i.e.

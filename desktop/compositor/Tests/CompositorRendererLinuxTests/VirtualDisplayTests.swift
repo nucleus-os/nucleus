@@ -93,6 +93,17 @@ import Testing
         let spare = try cancel()
         #expect(try cancel() == spare)
 
+        // Locking and unlocking before recording must still revoke the
+        // earlier plan, even when the final filter looks identical.
+        let unlocked = try requireValue(
+            presenter.core.planFrame(outputID: output.id, forceFullDamage: true), "no initial plan")
+        presenter.core.setLockComposition([:])
+        presenter.core.setLockComposition(nil)
+        let revoked = try requireValue(
+            presenter.acquireTarget(output.id), "no target for stale plan")
+        #expect(!presenter.core.recordFrame(unlocked, target: revoked))
+        presenter.discardAcquiredTarget(output.id)
+
         // Withdraw authority after the GPU and PRIME copy were submitted.
         // There is no flip to retire this frame. Even if the GPU has
         // already signaled, the presenter must observe completion first.

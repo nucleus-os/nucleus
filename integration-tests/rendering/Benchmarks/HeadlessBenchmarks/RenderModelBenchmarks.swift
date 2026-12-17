@@ -8,11 +8,69 @@ func renderModelBenchmarks() -> [BenchmarkWorkload] {
         rawImageRegistrationWorkload(width: 48, height: 48),
         rawImageRegistrationWorkload(width: 3_840, height: 2_160),
         retainedTreeWorkload(layerCount: 10_000),
+        heldPublicationWorkload(layerCount: 1_000),
+        heldPublicationWorkload(layerCount: 10_000),
         sparseTransactionValidationWorkload(layerCount: 1_000),
         sparseTransactionValidationWorkload(layerCount: 10_000),
         animationCompletionWorkload(animationCount: 1_000),
         damageRegionWorkload(rectangleCount: 256),
     ]
+}
+
+@MainActor
+private func heldPublicationWorkload(layerCount: Int) -> BenchmarkWorkload {
+    let edits = 512
+    return BenchmarkWorkload(
+        category: "render-model", name: "held-publication-\(layerCount)",
+        inputSize: UInt64(layerCount), seed: 0x5245_5649_5349_4F4E,
+        budgets: [
+            .exact("changed_records", UInt64(edits)),
+            .exact("detached_layer_slots", 15),
+            .maximum("detached_pages", 16), .exact("live_layers", UInt64(layerCount)),
+        ],
+        body: {
+            let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+            var setup = Transaction(contextId: compositorContextId)
+            for id in UInt64(1)...UInt64(layerCount) {
+                setup.created.append(LayerCreated(nodeId: id, kind: .container))
+                setup.inserted.append(
+                    LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: UInt32(id)))
+            }
+            try store.ingest(setup).get()
+            let first = store.publish()
+            var held = first
+            var times = [String: UInt64]()
+            var changed: UInt64 = 0
+            for i in 0..<edits {
+                var phases = BenchmarkPhaseRecorder()
+                var edit = Transaction(contextId: compositorContextId)
+                var value = LayerPropertyUpdate(nodeId: 2)
+                let opacity: Float = i.isMultiple(of: 2) ? 0.25 : 0.75
+                value.opacity = opacity
+                edit.propertyUpdates = [value]
+                try phases.measure("ingest") { try store.ingest(edit).get() }
+                let next = phases.measure("publish") { store.publish() }
+                guard held.tree.get(2)?.effectiveOpacity() != opacity,
+                    next.tree.get(2)?.effectiveOpacity() == opacity,
+                    next.changed.contains(2), next.baseRevision == held.revision
+                else { throw BenchmarkFailure.semantic("snapshot lost a sparse edit") }
+                changed += UInt64(next.changed.count)
+                phases.measure("replace") { held = next }
+                for (name, ns) in phases.phaseNanoseconds { times[name, default: 0] += ns }
+            }
+            guard let detached = held.tree.layers.detachedStorage(from: first.tree.layers),
+                first.tree.get(2)?.effectiveOpacity() == 1
+            else {
+                throw BenchmarkFailure.semantic("a retained reader observed a later write")
+            }
+            return BenchmarkSample(
+                metrics: [
+                    "detached_pages": detached.pages, "detached_layer_slots": detached.records,
+                    "detached_inline_bytes": detached.bytes,
+                    "changed_records": changed, "live_layers": UInt64(held.tree.layers.count),
+                ],
+                semanticChecksum: held.revision, phaseNanoseconds: times)
+        })
 }
 
 /// Registering in-memory pixels and releasing them. The store retains the

@@ -12,6 +12,8 @@ package struct PlannedOutputFrame {
     private(set) var frame: FrameDriver.PlannedFrame
     let frameSerial: UInt64
     let treeSnapshotNs: UInt64
+    let binding: OutputPresentationLedger.Binding
+    let lockGeneration: UInt64
     var prepared = ContinuousClock.now
 
     /// The colors the frame draws, which its target must hold.
@@ -41,17 +43,45 @@ package struct PlannedOutputFrame {
 
 @MainActor
 extension RenderCore {
+    /// Publish once before readiness checks, including direct and blocked
+    /// outputs. No GPU object or completion callback enters the snapshot.
+    func publishScene() -> (scene: RenderSnapshot, elapsed: UInt64) {
+        let started = telemetryClock.now
+        let scene = store.publish(
+            rootContexts: outputRootContexts, rootLayers: outputRootLayerIDs,
+            lockComposition: lockComposition, lockGeneration: lockCompositionGeneration)
+        let elapsed = elapsedNanoseconds(started, telemetryClock.now)
+        outputPresentationLedger.publish(scene)
+        for id in scene.changed where scene.tree.get(id) == nil {
+            frameDriver?.evictProducer(layerID: id)
+        }
+        if Trace.enabled {
+            Trace.plot("swift.renderer.scene.changed", UInt64(scene.changed.count))
+            Trace.plot("swift.renderer.scene.publish_ns", elapsed)
+        }
+        return (scene, elapsed)
+    }
+
     /// Plan `outputID`'s next frame: drain resource mutations, snapshot the
     /// tree, and find the colors the frame draws, before any target exists.
     package func planFrame(
         outputID: UInt64,
         forceFullDamage: Bool = false
     ) -> PlannedOutputFrame? {
-        guard let driver = frameDriver, var renderTarget = outputTargets[outputID] else {
+        planFrame(outputID: outputID, forceFullDamage: forceFullDamage, publication: publishScene())
+    }
+
+    private func planFrame(
+        outputID: UInt64, forceFullDamage: Bool,
+        publication: (scene: RenderSnapshot, elapsed: UInt64)
+    ) -> PlannedOutputFrame? {
+        let scene = publication.scene
+        guard let driver = frameDriver, var renderTarget = outputTargets[outputID],
+            let binding = outputPresentationLedger.entries[outputID]?.binding
+        else {
             return nil
         }
         renderTarget.headroom = outputHeadroom(outputID)
-        outputPresentationLedger.publish(from: store)
         let pending = outputPresentationLedger.entries[outputID]
         driver.imageResources.apply(resourceHost.images.takeMutations())
         for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
@@ -67,27 +97,21 @@ extension RenderCore {
                 || pending?.fullRepair == true
                 || outputsNeedingInitialFrame.contains(outputID))
 
-        let started = telemetryClock.now
-        let tree = store.snapshot()
-        let treeSnapshotNs = elapsedNanoseconds(started, telemetryClock.now)
-        // Session-lock choke point: while locked, restrict this output's composition
-        // to its allowed lock-surface contexts (empty/absent → fully blanked). nil is
-        // the normal, unrestricted composition.
-        let lockContexts: Set<ContextID>? = lockComposition.map { $0[outputID] ?? [] }
         let planned = driver.planFrame(
             FrameDriver.FramePlanRequest(
-                tree: tree,
+                tree: scene.tree,
                 damage: pending?.damage,
                 target: renderTarget,
                 frame: frame,
-                rootContexts: outputRootContexts[outputID] ?? [compositorContextId],
-                rootLayerIDs: outputRootLayerIDs[outputID],
-                lockContexts: lockContexts,
+                rootContexts: scene.rootContexts[outputID] ?? [compositorContextId],
+                rootLayerIDs: scene.rootLayers[outputID],
+                lockContexts: scene.allowedContexts(on: outputID),
                 colorPipeline: colorPipeline(outputID: outputID)),
             resolver: RenderCoreFrameResourceResolver(owner: self))
         return PlannedOutputFrame(
             outputID: outputID, frame: planned, frameSerial: frameSerial,
-            treeSnapshotNs: treeSnapshotNs)
+            treeSnapshotNs: publication.elapsed, binding: binding,
+            lockGeneration: scene.lockGeneration)
     }
 
     /// Record `planned` into `target`, which the backend prepared for the
@@ -120,7 +144,10 @@ extension RenderCore {
         lastFrameContributions.removeAll(keepingCapacity: true)
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
         let outputID = planned.outputID
-        guard let driver = frameDriver, planned.frameSerial == frameSerial else {
+        guard let driver = frameDriver, planned.frameSerial == frameSerial,
+            planned.lockGeneration == lockCompositionGeneration,
+            planned.binding == outputPresentationLedger.entries[outputID]?.binding
+        else {
             for copy in copies { copy.onEvent(.failed) }
             return nil
         }
@@ -337,22 +364,21 @@ extension RenderCore {
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
         frameDriver?.drainDecodedImages()
-        let targetRevision = store.revision
-        let targetLockGeneration = lockCompositionGeneration
+        let publication = publishScene()
+        let targetRevision = publication.scene.revision
+        let targetLockGeneration = publication.scene.lockGeneration
         // Force a redraw across outputs while locked (keep the blank present) and on
         // the frame a lock begins/ends (the composition-time filter is not tree
         // damage). Otherwise the damage gate decides per output as normal.
         // Locked outputs redraw continuously. The transition into or out of lock is
         // acknowledged independently by every output, so a flip-pending output can
         // never miss the one-shot composition filter change.
-        // Publish changes to every binding before any output can skip
-        // the pass, including a direct frame that needs no plan.
-        let hadDamage = store.hasPendingDamage
-        outputPresentationLedger.publish(from: store)
         var any = false
         var acknowledgedUnchanged = false
         for outputID in outputIDs {
-            guard backend.isReadyToPresent(outputID) else {
+            guard let binding = outputPresentationLedger.entries[outputID]?.binding,
+                backend.isReadyToPresent(outputID)
+            else {
                 report(outputID, .blocked, nil)
                 continue
             }
@@ -365,7 +391,7 @@ extension RenderCore {
                 lockGeneration: targetLockGeneration,
                 resourceGeneration: targetResourceGeneration)
             let forced =
-                lockComposition != nil
+                publication.scene.lockComposition != nil
                 || invalidation.forceFullDamage
             guard
                 OutputPresentationLedger.shouldRenderOutput(
@@ -383,7 +409,9 @@ extension RenderCore {
             // Direct scanout: if a fullscreen client buffer can go straight onto the
             // primary plane, present it with no composition and skip the record pass.
             // Any miss falls through to compositing this output normally.
-            if let (scannedOut, source) = scanout(outputID) {
+            if publication.scene.lockComposition == nil,
+                let (scannedOut, source) = scanout(outputID)
+            {
                 // Direct frames bypass composition. Its old snapshot
                 // cannot prove the next replacement unchanged.
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
@@ -395,7 +423,7 @@ extension RenderCore {
                     copies, outputID: outputID,
                     event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
                 outputPresentationLedger.acknowledge(
-                    outputID, treeRevision: targetRevision,
+                    binding, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
                     resourceGeneration: targetResourceGeneration)
                 outputsNeedingInitialFrame.remove(outputID)
@@ -405,7 +433,8 @@ extension RenderCore {
             }
             guard
                 var planned = planFrame(
-                    outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
+                    outputID: outputID, forceFullDamage: invalidation.forceFullDamage,
+                    publication: publication)
             else {
                 restoreFrameCopies(copies, outputID: outputID)
                 report(outputID, .failed(.planning), nil)
@@ -427,7 +456,7 @@ extension RenderCore {
                     copies.filter { !$0.request.waitsForChange }, outputID: outputID,
                     event: .unchanged(frame: shownFrameCounts[outputID] ?? 0))
                 outputPresentationLedger.acknowledge(
-                    outputID, treeRevision: targetRevision,
+                    binding, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
                     resourceGeneration: targetResourceGeneration)
                 acknowledgedUnchanged = true
@@ -513,7 +542,7 @@ extension RenderCore {
                         renderStarted, telemetryClock.now)
                 }
                 outputPresentationLedger.acknowledge(
-                    outputID, treeRevision: targetRevision,
+                    binding, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
                     resourceGeneration: targetResourceGeneration)
                 outputsNeedingInitialFrame.remove(outputID)
@@ -531,13 +560,6 @@ extension RenderCore {
             finishPresentedRevision(targetRevision)
         }
         if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
-        // Reclaim producer cache textures for layers removed from the tree this pass.
-        // Gated on pre-loop damage (a no-op when nothing was removed); uses the full
-        // tree's live-layer set so it never evicts a layer that belongs to another
-        // output not rendered this pass.
-        if hadDamage, let driver = frameDriver {
-            driver.collectProducerGarbage(liveLayerIds: store.liveLayerIDs)
-        }
         return any
     }
 

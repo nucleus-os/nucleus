@@ -314,9 +314,8 @@ struct FrameRenderResult {
         compiledEffects[handle] = nil
     }
 
-    /// Reclaim producer cache textures for layers no longer in the retained tree.
-    func collectProducerGarbage(liveLayerIds: Set<UInt64>) {
-        producer.retainOnly(liveLayerIds: liveLayerIds)
+    func evictProducer(layerID: UInt64) {
+        producer.evict(layerId: layerID)
     }
 
     func takeProducerWorkStats() -> ProducerWorkStats {

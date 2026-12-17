@@ -214,11 +214,11 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func captureSurfaceSnapshot(
         clientSurfaceID: UInt32
-    ) -> RenderSnapshot? {
+    ) -> CapturedSurfaceSnapshot? {
         guard clientSurfaceID != 0 else { return nil }
         capturedSnapshotClientSurfaceIDs.append(clientSurfaceID)
         liveSnapshotCount += 1
-        return RenderSnapshot(
+        return CapturedSurfaceSnapshot(
             handle: UInt64(clientSurfaceID) + 1_000,
             width: 10,
             height: 20,

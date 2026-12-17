@@ -24,7 +24,16 @@ struct OutputPresentationLedger {
         hasPendingDamage || forced || wantsPresent || needsInitialFrame
     }
 
+    struct Binding: Sendable, Equatable {
+        let outputID: UInt64
+        let generation: UInt64
+    }
+
+    private var generation: UInt64 = 0
+
     struct Entry: Equatable {
+        var binding: Binding?
+        var publishedRevision: UInt64 = 0
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0
         var resourceGeneration: UInt64 = 0
@@ -54,17 +63,23 @@ struct OutputPresentationLedger {
 
     /// Publish before the readiness gate. A blocked or unscheduled
     /// binding accumulates changes until its own acknowledgement.
-    @MainActor
-    mutating func publish(from store: RetainedTreeStore) {
-        let changes = store.takeFrameDamage()
-        guard !changes.isEmpty else { return }
+    mutating func publish(_ snapshot: RenderSnapshot) {
         for id in entries.keys {
-            entries[id]?.accumulate(changes, layerCount: store.tree.layers.count)
+            guard let previous = entries[id]?.publishedRevision, previous < snapshot.revision else {
+                continue
+            }
+            if let base = snapshot.baseRevision, base > previous {
+                entries[id]?.damage.removeAll()
+                entries[id]?.fullRepair = true
+            }
+            entries[id]?.publishedRevision = snapshot.revision
+            entries[id]?.accumulate(snapshot.damage, layerCount: snapshot.tree.layers.count)
         }
     }
 
     mutating func attach(_ outputID: UInt64) {
-        entries[outputID] = Entry()
+        generation += 1
+        entries[outputID] = Entry(binding: Binding(outputID: outputID, generation: generation))
     }
 
     mutating func detach(_ outputID: UInt64) {
@@ -103,13 +118,18 @@ struct OutputPresentationLedger {
     }
 
     mutating func acknowledge(
-        _ outputID: UInt64,
+        _ binding: Binding?,
         treeRevision: UInt64,
         lockGeneration: UInt64,
         resourceGeneration: UInt64
     ) {
-        guard entries[outputID] != nil else { return }
-        entries[outputID] = Entry(
+        guard let binding, let entry = entries[binding.outputID], entry.binding == binding,
+            treeRevision == entry.publishedRevision, treeRevision >= entry.treeRevision,
+            lockGeneration >= entry.lockGeneration,
+            resourceGeneration >= entry.resourceGeneration
+        else { return }
+        entries[binding.outputID] = Entry(
+            binding: binding, publishedRevision: treeRevision,
             treeRevision: treeRevision,
             lockGeneration: lockGeneration,
             resourceGeneration: resourceGeneration)

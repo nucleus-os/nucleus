@@ -248,12 +248,12 @@ extension CompositorRenderer: CompositorRenderService {
 
     package func captureSurfaceSnapshot(
         clientSurfaceID: UInt32
-    ) -> RenderSnapshot? {
+    ) -> CapturedSurfaceSnapshot? {
         guard
             let capture = captureSurfaceSnapshot(
                 clientSurfaceID: UInt64(clientSurfaceID))
         else { return nil }
-        return RenderSnapshot(
+        return CapturedSurfaceSnapshot(
             handle: capture.handle,
             width: capture.width,
             height: capture.height,

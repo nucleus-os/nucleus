@@ -1,8 +1,8 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Phase 1 is in progress. The [frame inspector](render-benchmarking.md#frame-inspector)
+Status: active. Phase 2 is in progress on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the current synchronous renderer.
-Finish the matched workload and hardware controls before changing ownership. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
+Keep the remaining Phase 1 workload and hardware controls open before changing ownership in Phase 3. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
 as each owner moves.
 Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
@@ -119,6 +119,13 @@ baseline evidence in the render benchmarking contract before changing executor
 ownership.
 
 ## Phase 2 — Publish an immutable render snapshot
+
+The [current publication](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+uses paged layers, ordered child ranges and binding-specific acceptance.
+The [held-reader control](render-benchmarking.md#held-revision-publication)
+measures sparse changes. Complete the compiled representation, retained
+visuals, storage accounting, source restoration and bounded reclamation
+before moving the executor.
 
 Complete [incremental scene compilation](incremental-scene-rendering-plan.md)
 Phase 1 and [retained visuals](visual-primitives-and-materials-plan.md)

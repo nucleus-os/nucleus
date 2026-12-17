@@ -38,7 +38,8 @@ import Testing
                 frame: FrameDriver.PlannedFrame(
                     target: target, plan: replacement ?? plan, contentRange: .standard,
                     colorPipeline: pipeline, planNs: 0),
-                frameSerial: 1, treeSnapshotNs: 0)
+                frameSerial: 1, treeSnapshotNs: 0, binding: .init(outputID: 1, generation: 1),
+                lockGeneration: 0)
         }
         plan.appendTextureQuad(TextureQuad(dst: rect, src: rect, alpha: 0.5))
         #expect(output().isOpaque)

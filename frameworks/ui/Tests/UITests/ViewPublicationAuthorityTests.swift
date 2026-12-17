@@ -633,7 +633,7 @@ private final class DamagePaintView: View {
                 publisher.visualLayer(for: $0)?.id.rawValue
             }
             #expect(
-                render?.children == semanticChildren,
+                render?.children.elementsEqual(semanticChildren) == true,
                 "sibling order mismatch at step \(step)")
         }
     }

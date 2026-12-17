@@ -242,7 +242,7 @@ package enum TransactionApplier: Sendable {
 
             diagnostics.validationNodesVisited &+= 1
             if let index = tree.layers.index(forKey: id) {
-                return .known(tree.layers.values[index].parent)
+                return .known(tree.layers[index]!.parent)
             }
             if createdIDs.contains(id) {
                 return .known(nil)
@@ -396,10 +396,6 @@ package enum TransactionApplier: Sendable {
         onRemove: (AnimationRecord) -> Void
     ) {
         // Pass 1: create or update node records (no hierarchy wiring yet).
-        if tree.layers.isEmpty && !txn.created.isEmpty {
-            // Avoid moving the entire layer payload at each growth step.
-            tree.layers.reserveCapacity(txn.created.count)
-        }
         for created in txn.created {
             applyCreated(
                 created,
@@ -442,8 +438,7 @@ package enum TransactionApplier: Sendable {
             guard let index = tree.layers.index(forKey: pu.nodeId) else {
                 continue
             }
-            var node = MutableRef(&tree.layers.values[index])
-            applyPropertyUpdate(pu, to: &node.value)
+            tree.layers.update(index) { applyPropertyUpdate(pu, to: &$0) }
         }
     }
 
@@ -464,36 +459,37 @@ package enum TransactionApplier: Sendable {
         dictionaryProbes &+= 1
         if let index = tree.layers.index(forKey: id) {
             // Existing node — update properties.
-            var node = MutableRef(&tree.layers.values[index])
-            let boundsChanged =
-                node.value.model.properties.bounds.w != created.bounds.w
-                || node.value.model.properties.bounds.h != created.bounds.h
-            node.value.kind = created.kind
-            node.value.role = created.role
-            node.value.backdropAttachment = created.backdropAttachment
-            node.value.model.properties.position = created.position
-            node.value.model.properties.anchorPoint = created.anchorPoint
-            node.value.model.properties.transform = created.transform
-            node.value.model.properties.opacity = created.opacity
-            node.value.model.properties.clip = created.clip
-            node.value.model.properties.bounds = created.bounds
-            node.value.model.visualStyle = created.visualStyle
-            if boundsChanged {
-                node.value.model.visualRevision &+= 1
-                node.value.model.compositeRevision &+= 1
-            }
-            if case .none = initialContent {
-                // No content supplied; leave existing content untouched.
-            } else {
-                node.value.model.content = initialContent
-                node.value.presentation.content = initialContent
-                node.value.damage.markContent(nil)
-            }
-            node.value.damage.flags.structure = true
-            if boundsChanged {
-                node.value.damage.flags.backingReallocate = true
-                if case .paint = node.value.model.content {
-                    node.value.damage.markContent(nil)
+            tree.layers.update(index) { node in
+                let boundsChanged =
+                    node.model.properties.bounds.w != created.bounds.w
+                    || node.model.properties.bounds.h != created.bounds.h
+                node.kind = created.kind
+                node.role = created.role
+                node.backdropAttachment = created.backdropAttachment
+                node.model.properties.position = created.position
+                node.model.properties.anchorPoint = created.anchorPoint
+                node.model.properties.transform = created.transform
+                node.model.properties.opacity = created.opacity
+                node.model.properties.clip = created.clip
+                node.model.properties.bounds = created.bounds
+                node.model.visualStyle = created.visualStyle
+                if boundsChanged {
+                    node.model.visualRevision &+= 1
+                    node.model.compositeRevision &+= 1
+                }
+                if case .none = initialContent {
+                    // No content supplied; leave existing content untouched.
+                } else {
+                    node.model.content = initialContent
+                    node.presentation.content = initialContent
+                    node.damage.markContent(nil)
+                }
+                node.damage.flags.structure = true
+                if boundsChanged {
+                    node.damage.flags.backingReallocate = true
+                    if case .paint = node.model.content {
+                        node.damage.markContent(nil)
+                    }
                 }
             }
         } else {

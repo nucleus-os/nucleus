@@ -41,9 +41,11 @@ final class RetainedPaint {
                 logicalRect: GlobalLogicalRect(width: w, height: h),
                 pixelSize: OutputPixelSize(width: UInt32(w), height: UInt32(h)), fractionalScale: 1)
         )
+        let publication = store.publish(
+            rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
         let plan = PresentationWalk.buildFramePlan(
-            tree: store.snapshot(), target: target, frame: FrameInfo(outputId: 1),
-            rootContexts: [.init(raw: Layers.ContextID.root.rawValue)])
+            tree: publication.tree, damage: publication.damage, target: target,
+            frame: FrameInfo(outputId: 1), rootContexts: publication.rootContexts[1] ?? [])
         guard !plan.ops.isEmpty else { return -2 }
         prepareImages()
         for id in store.resourceHost.runtimeEffects.takeEvictedHandles() {
@@ -94,7 +96,6 @@ final class RetainedPaint {
                 resolveImage: resolveImage, resolveEffect: { self.resolve($0, in: store) })
             unsafe canvas.restore()
         }
-        _ = store.takeFrameDamage()
         return 0
     }
 }

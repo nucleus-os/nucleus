@@ -270,6 +270,41 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
 
+### Held revision publication
+
+Run `benchmark.core.linux-x86_64` and select the two
+`held-publication` rows. Hold the initial scene and the most recent
+reader while alternating one child's opacity 512 times in a stable
+1,000 or 10,000 layer scene. Require exactly 512 changed identities,
+an unmodified initial reader and consecutive delta bases. Compare
+ingest, publication and replacement separately from setup. Replacement
+includes assignment of the new reader. ARC may move final destruction
+outside that interval. These measurements exclude planning and drawing.
+Measure physical allocations and disposal independently before accepting
+a memory budget.
+
+On Linux x86_64 with Swift 6.4.4, the release control on December 17
+reported the following medians across three batches, divided by 512.
+The workstation was shared with ordinary desktop activity. Detached
+storage compares the initial and final readers by array identity and
+counts populated slots at their Swift stride. It excludes allocator
+overhead, unused capacity, out-of-line resources and temporary copies.
+
+| Layers | Ingest µs/edit | Publish µs/edit | Replace µs/edit | Detached pages | Layer slots | Inline bytes |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1.94 | 0.192 | 0.604 | 3 | 15 | 15,200 |
+| 10,000 | 2.07 | 0.199 | 0.673 | 4 | 15 | 15,800 |
+
+The larger ID range adds one branch page. Both runs preserved the
+original opacity and reported 512 changed identities. This checks a
+single leaf in a wide group. Test late-sibling search, deep edits and
+reclamation under a stalled renderer separately. Cold construction
+still needs attention. The 10,000-layer sparse transaction case
+including setup took 9.57 ms against 6.46 ms in an earlier dictionary
+run. The measured reparent inside that case took 2.07 µs against
+10.56 µs. These development runs were unpaired. Repeat under matched
+conditions before attributing the difference to storage alone.
+
 ## Display work
 
 ### Window motion cadence

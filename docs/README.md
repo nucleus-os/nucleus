@@ -117,7 +117,8 @@ verification below.
    Phase 3 still needs physical mixed-display checks. Phase 4
    needs separate render ownership and the Phase 6 overload policy below.
    Then qualify view ownership and compositor integration in order.
-   Use the [frame inspector](graphics/render-benchmarking.md#frame-inspector)
+   Phase 2 has started on the existing executor. Before moving ownership,
+   use the [frame inspector](graphics/render-benchmarking.md#frame-inspector)
    to finish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
    and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)

@@ -364,7 +364,7 @@ owns duplication and close. A failed duplication creates no owner.
   - every client proxy retains its `WaylandClientConnectionLifetime`, and a
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
-  - a `RenderSnapshot` retains the render service that releases it.
+  - a `CapturedSurfaceSnapshot` retains the render service that releases it.
   - a [client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
     retains its lease, the Swift server's charged snapshot, until the
     transfer that reads its staging completes. Wayland translates the
@@ -536,11 +536,23 @@ output recovery can restart it. Another output can present and sleep
 independently.
 
 The [render loop](../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
-publishes each revision's transient damage to every attached output
-before checking readiness. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
+takes one checked Sendable [publication](../../frameworks/rendering/Sources/RenderModel/RetainedTreeStore.swift)
+before checking readiness. It holds the revision, sampled presentation state,
+roots, session-lock authority, changed identities and transient damage.
+[Layer pages](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift)
+share unchanged records. [Ordered child pages](../../frameworks/rendering/Sources/RenderModel/LayerOrder.swift)
+split on insertion and preserve order independently of layer identity.
+The owner tracks active animations and modified records as it writes.
+A same-target evaluation with no intervening revision preserves the sample.
+The synchronous renderer keeps GPU handles and client obligations outside
+the publication. A detached output or changed lock generation invalidates a
+prepared frame. Layer capture is unavailable while locked.
+
+Distribute damage to every output before any can skip a render. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
 unions changes in layer-local coordinates until its own acknowledgement.
 An output projects these changes through every appearance of the layer.
-History that outgrows the live tree requires full repair. Detach drops
+Missing a delta base or exceeding the live layer count requires full repair.
+An acknowledgement names the binding generation and cannot retire newer damage. Detach drops
 that history. Producer completions wait for every remaining binding.
 
 A texture holds what was recorded into it only once the recording that

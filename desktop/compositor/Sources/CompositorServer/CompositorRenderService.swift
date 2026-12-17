@@ -292,7 +292,7 @@ package struct RenderPixelCapture: Equatable, Sendable {
 /// renderer that holds the capture, so a holder may drop its snapshots in any
 /// order relative to the renderer's other owners.
 @MainActor
-package final class RenderSnapshot {
+package final class CapturedSurfaceSnapshot {
     package let handle: UInt64
     package let width: UInt32
     package let height: UInt32
@@ -403,6 +403,6 @@ package protocol CompositorRenderService: AnyObject {
     func pollGpuWork()
     func cancelCapture(_ requestID: UInt64)
 
-    func captureSurfaceSnapshot(clientSurfaceID: UInt32) -> RenderSnapshot?
+    func captureSurfaceSnapshot(clientSurfaceID: UInt32) -> CapturedSurfaceSnapshot?
     var liveSnapshotCount: Int { get }
 }

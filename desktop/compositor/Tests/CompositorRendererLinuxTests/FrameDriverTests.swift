@@ -72,26 +72,35 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 wantsPresent: false, needsInitialFrame: true))
     }
 
-    @Test func presentationRevisionsAreAcknowledgedPerOutput() {
+    @Test @MainActor func presentationRevisionsAreAcknowledgedPerOutput() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [LayerCreated(nodeId: 7, kind: .container)]
+        try store.ingest(create).get()
         var ledger = OutputPresentationLedger()
         ledger.attach(1)
         ledger.attach(2)
-        #expect(ledger.needsTreeRevision(7, outputID: 1))
-        #expect(ledger.needsTreeRevision(7, outputID: 2))
+        ledger.publish(store.publish())
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 1))
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
         #expect(ledger.needsResourceGeneration(5, outputID: 1))
         #expect(ledger.needsResourceGeneration(5, outputID: 2))
 
-        ledger.acknowledge(1, treeRevision: 7, lockGeneration: 3, resourceGeneration: 5)
-        #expect(!ledger.needsTreeRevision(7, outputID: 1))
-        #expect(ledger.needsTreeRevision(7, outputID: 2))
-        #expect(!ledger.allPresented(treeRevision: 7))
+        ledger.acknowledge(
+            ledger.entries[1]?.binding, treeRevision: store.revision, lockGeneration: 3,
+            resourceGeneration: 5)
+        #expect(!ledger.needsTreeRevision(store.revision, outputID: 1))
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
+        #expect(!ledger.allPresented(treeRevision: store.revision))
         #expect(!ledger.needsLockGeneration(3, outputID: 1))
         #expect(ledger.needsLockGeneration(3, outputID: 2))
         #expect(!ledger.needsResourceGeneration(5, outputID: 1))
         #expect(ledger.needsResourceGeneration(5, outputID: 2))
 
-        ledger.acknowledge(2, treeRevision: 7, lockGeneration: 3, resourceGeneration: 5)
-        #expect(ledger.allPresented(treeRevision: 7))
+        ledger.acknowledge(
+            ledger.entries[2]?.binding, treeRevision: store.revision, lockGeneration: 3,
+            resourceGeneration: 5)
+        #expect(ledger.allPresented(treeRevision: store.revision))
         #expect(!ledger.needsResourceGeneration(5, outputID: 2))
     }
 

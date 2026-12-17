@@ -36,7 +36,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// A closed window's scene, fading out over a snapshot of its content.
     private struct Departure {
         /// Released with the departure, after its layers are removed.
-        let snapshot: RenderSnapshot?
+        let snapshot: CapturedSurfaceSnapshot?
         let outputID: UInt64?
     }
 
@@ -56,7 +56,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     private var departedEarly: Set<UInt64> = []
     /// Snapshots covering a window's content through a resize, by root
     /// surface id, until they dissolve into the client's new content.
-    private var resizeSnapshots: [UInt32: RenderSnapshot] = [:]
+    private var resizeSnapshots: [UInt32: CapturedSurfaceSnapshot] = [:]
     /// Windows mapped since the last flush, which open with a fade.
     private var opening: Set<WindowID> = []
 

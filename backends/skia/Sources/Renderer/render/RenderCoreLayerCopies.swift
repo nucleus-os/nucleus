@@ -54,7 +54,7 @@ extension RenderCore {
         _ request: LayerCopyRequest<GPU.FrameTarget>,
         onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
     ) -> UInt64? {
-        guard !captureWorkStalled, let driver = frameDriver,
+        guard lockComposition == nil, !captureWorkStalled, let driver = frameDriver,
             outputTargets[request.outputID] != nil, request.width > 0, request.height > 0,
             request.logicalWidth > 0, request.logicalHeight > 0
         else {
@@ -82,8 +82,9 @@ extension RenderCore {
                 fractionalScale: Double(request.width) / request.logicalWidth))
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
+        let publication = publishScene()
         let plan = PresentationWalk.buildFramePlan(
-            tree: store.snapshot(), target: target,
+            tree: publication.scene.tree, target: target,
             frame: FrameInfo(
                 outputId: request.outputID, width: target.pixelSize.width,
                 height: target.pixelSize.height, scale: target.scale, frameSerial: serial,
