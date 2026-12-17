@@ -8,6 +8,15 @@ import Testing
 // per-surface eligibility checks (viewport, geometry, dmabuf, opaque format,
 // modifier). Fully hardware-independent.
 @Suite struct DrmScanoutTests {
+    @Test func clientStorageRequiresAnIdentifiedDisplayDriverWithSafeImport() {
+        #expect(ClientScanoutPolicy(driver: "nvidia-drm") == .unverifiedStorage)
+        #expect(ClientScanoutPolicy(driver: nil) == .unverifiedStorage)
+        #expect(ClientScanoutPolicy(driver: "") == .unverifiedStorage)
+        #expect(ClientScanoutPolicy(driver: "amdgpu") == .supported)
+        #expect(ClientScanoutPolicy(driver: "i915") == .supported)
+        #expect(ClientScanoutPolicy(driver: "vkms") == .supported)
+    }
+
     static func candidate() -> FullscreenCandidate {
         // A 1920×1080 output at (0,0), scale 1, layout filling it exactly.
         FullscreenCandidate(

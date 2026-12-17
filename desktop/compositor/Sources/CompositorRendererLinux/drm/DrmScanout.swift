@@ -39,6 +39,7 @@ enum DirectScanoutBlock: Sendable, Equatable {
     case missingDmabuf
     case formatNotOpaque
     case modifierUnsupported
+    case unverifiedStorage
 }
 
 /// Direct-scanout eligibility outcome. `.eligible` means the root surface passes

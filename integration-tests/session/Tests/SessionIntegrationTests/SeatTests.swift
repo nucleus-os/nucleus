@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import ControlProtocol
+import NucleusPresentation
 import CompositorDrmC
 import SessionTestSupport
 import Testing
@@ -124,6 +125,30 @@ extension SessionTests {
             }
         }
 
+        /// A storage veto must continue presenting through composition even when
+        /// the output could otherwise convert on the plane.
+        private static func directScanout(_ session: TestSession, _ output: OutputID) async throws
+            -> Bool?
+        {
+            let rejection = "output \(output.rawValue): direct-scanout surface:unverifiedStorage"
+            let scanning = try await Self.await(seconds: 5) {
+                try session.frames().first { $0.output == output }?.directScanout == true
+                    || session.log.contains(rejection)
+            }
+            if session.log.contains(rejection) {
+                let start = try #require(session.frames().first { $0.output == output })
+                #expect(!start.directScanout)
+                let progressing = try await Self.await(seconds: 3) {
+                    let next = try #require(session.frames().first { $0.output == output })
+                    #expect(!next.directScanout)
+                    return next.presentedFrames >= start.presentedFrames + 5
+                }
+                #expect(progressing)
+                return nil
+            }
+            return scanning
+        }
+
         /// A fullscreen kitty allocates from its surface's scanout tranche, and
         /// its output scans its buffers out without composing them, when the
         /// output shows sRGB as it is or its primary plane converts; on a
@@ -146,9 +171,7 @@ extension SessionTests {
                     $0.title == "seat-scanout" && $0.fullscreen && !$0.animating
                 }
                 let output = try #require(window.output)
-                let scanning = try await Self.await(seconds: 5) {
-                    try session.frames().first { $0.output == output }?.directScanout == true
-                }
+                guard let scanning = try await Self.directScanout(session, output) else { return }
                 let frames = try session.frames().first { $0.output == output }
                 let attached = session.log.split(separator: "\n").first {
                     $0.contains("[renderer-drm]") && $0.contains(": attached ")
@@ -199,9 +222,7 @@ extension SessionTests {
                     $0.title == "seat-plane-color" && $0.fullscreen && !$0.animating
                 }
                 let output = try #require(window.output)
-                let scanning = try await Self.await(seconds: 5) {
-                    try session.frames().first { $0.output == output }?.directScanout == true
-                }
+                guard let scanning = try await Self.directScanout(session, output) else { return }
                 #expect(
                     scanning,
                     "\(output) composed kitty under night light: \(Self.scanoutLines(session.log))")

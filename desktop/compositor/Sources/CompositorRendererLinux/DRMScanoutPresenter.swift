@@ -120,6 +120,7 @@ internal import VulkanC
     /// Refcounts GEM handles imported for client-buffer scanout, so two
     /// buffers sharing an underlying dmabuf don't close each other's handle.
     let gemHandleTable: GemHandleTable
+    let clientScanoutPolicy: ClientScanoutPolicy
 
     // Direct-scanout. The primary plane's advertised (format, modifier) set per
     // output, cached at attach — the last check the per-surface evaluator runs.
@@ -198,6 +199,7 @@ internal import VulkanC
         self.presentationClock = DrmPresentationClock(
             kernelUsesMonotonic: drmCaps.timestampMonotonic)
         self.gemHandleTable = GemHandleTable(device: display)
+        self.clientScanoutPolicy = ClientScanoutPolicy(display: display)
     }
 
     /// Suspend the session on VT-switch-away. This never blocks the main actor.

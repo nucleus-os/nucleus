@@ -24,6 +24,37 @@ import CompositorDrmC
 internal import Renderer
 internal import RendererVulkan
 
+/// Applies to imported storage only. The compositor allocates its own
+/// primary buffers with GBM scanout usage. NVIDIA's DRM PRIME import and
+/// framebuffer creation accept memory without proving physical contiguity.
+/// Even the GEM object type does not distinguish safe allocations.
+enum ClientScanoutPolicy: Equatable {
+    case supported
+    case unverifiedStorage
+
+    init(driver: String?) {
+        guard let driver, !driver.isEmpty, driver != "nvidia-drm" else {
+            self = .unverifiedStorage
+            return
+        }
+        self = .supported
+    }
+
+    init(display: DrmDeviceLifetime) {
+        guard let version = unsafe drmGetVersion(display.fileDescriptor) else {
+            self = .unverifiedStorage
+            return
+        }
+        defer { unsafe drmFreeVersion(version) }
+        // libdrm owns the terminated driver name until drmFreeVersion.
+        guard let name = unsafe version.pointee.name else {
+            self = .unverifiedStorage
+            return
+        }
+        unsafe self.init(driver: String(validatingCString: name))
+    }
+}
+
 /// Per-device GEM-handle refcount. `drmPrimeFDToHandle` returns the SAME handle for
 /// the same underlying dmabuf on one device fd, and handles are not refcounted across
 /// imports — so two `ClientScanoutBuffer`s importing the same buffer (a shared

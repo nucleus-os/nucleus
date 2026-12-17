@@ -1,6 +1,6 @@
 # Linux scanout buffer safety
 
-Status: active. Phase 1 is open. The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
+Status: active. Phase 1 is complete. Phase 2 is open. The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
 places this correction on the current presentation owners.
 
 ## Invariant
@@ -57,6 +57,10 @@ if a future plane path can display it directly. Leave other platforms
 and public graphics interfaces unchanged.
 
 ## Phase 1 — Contain unsafe promotion
+
+The display driver gate excludes unverified imports from feedback, KMS
+import and submission. Renderer tests and the physical third-party
+terminal passed at scales 1 and 1.75 on NVIDIA with continued composition.
 
 Map each path from storage creation to KMS, including client imports
 that bypass the SDK. In the [plane decision](../../desktop/compositor/direct-scanout.md),

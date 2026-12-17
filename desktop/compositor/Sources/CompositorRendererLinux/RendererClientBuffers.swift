@@ -15,7 +15,7 @@ extension DRMScanoutPresenter: RendererPresenter {
         // An output offers its planes' layouts when a buffer can go to its
         // screen: it shows some client space as it is, or its primary plane
         // converts.
-        guard let plane = primaryPlaneFormats[outputID],
+        guard clientScanoutPolicy == .supported, let plane = primaryPlaneFormats[outputID],
             core.outputScanoutSpace(outputID) != nil
                 || bindings[outputID]?.drm.colorPipelines != nil
         else { return nil }
@@ -32,7 +32,7 @@ extension DRMScanoutPresenter: RendererPresenter {
         _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
     ) {
         clientScanoutBuffers.removeValue(forKey: buffer.clientSurfaceID)
-        guard !scanoutAllocation.crossesDevices,
+        guard clientScanoutPolicy == .supported, !scanoutAllocation.crossesDevices,
             let scanoutFormat = opaqueScanoutFormat(buffer.drmFormat)
         else {
             if acquireFenceFD >= 0 { close(acquireFenceFD) }

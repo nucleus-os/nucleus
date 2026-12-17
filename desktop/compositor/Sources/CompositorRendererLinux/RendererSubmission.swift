@@ -99,6 +99,9 @@ extension DRMScanoutPresenter {
         guard let candidate = currentCandidate(outputID),
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
+        guard clientScanoutPolicy == .supported else {
+            return .blockedSurface(.unverifiedStorage)
+        }
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
