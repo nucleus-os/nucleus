@@ -1016,7 +1016,7 @@ worker slice occupied a CPU for 150 ms. Filling the array directly with
 1.194 ms and peak ready delay 3.438 ms. Over 750 jobs, median read,
 invalid-header validation and total worker duration were 7.815 ms, 0.988 µs
 and 8.855 ms. The longest worker still took 96.152 ms. Both traces
-reported zero data loss. The deadline gate remains open. Query with
+reported zero data loss. These controls left deadline variance unresolved. Query with
 
 ```sql
 SELECT t.name, count(*), max(c.value)
@@ -1057,8 +1057,108 @@ command 8.058 ms, flush 0.015 ms and actor delivery 0.375 ms. For these
 counters use the same query with `t.name GLOB 'Xwayland *'`. File jobs
 peaked at one with 32 MiB reserved. Peak Wayland service was 3.108 ms
 under protocol pressure and 1.097 ms in the combined session. No trace
-loss was reported. Recheck deadline and tail variance before closing
-client isolation.
+loss was reported.
+
+#### Client isolation and frame timing
+
+Swift 6.4.4 on the same virtual 60 Hz display, with the RTX 4090 shared
+with the desktop and no concurrent build, reproduced occasional misses
+on both sides. Trace `20261217T053857.068Z` showed a 3.70 ms render turn
+against 3.69 ms lead. The longest Wayland service in the preceding 40 ms
+was below 0.20 ms. In `20261217T054337.809Z`, all three controls missed
+one target idle and none loaded. Keep the variation visible.
+
+Reducing the request quantum from 128 to 32 in `20261217T054529.108Z`
+cut combined loaded completion-drain p99 from 569 to 299 µs. Total
+drain time rose from 440 to 465 ms over 250 cycles. Three loaded
+frames missed their targets. Their scheduled-to-ready costs exceeded
+the previous 64-frame maximum by 1.21, 1.41 and 1.07 ms. Adding the
+recent cost range to the wake lead still missed one target in
+`20261217T054837.550Z`. Reject that estimator. The 2.21 ms render turn
+included 1.48 ms of backend finalization.
+
+In that trace, number the measured presentations from one in each session.
+Finalization exceeded 0.5 ms at 88, 216, 344 and 472 under the combined
+protocol and at 106, 234, 362 and 490 in the profile session. Both series
+include idle samples. The trace identifies the interval around target
+finalization, without isolating a driver call. Wake for pending fixed-grid
+work using two windows of 64 costs. Only the latest window selects a
+target. Check both the first spike and the next three on replay.
+
+Match the `Response` log's monotonic start and end to trace intervals.
+Count one press, matching presentation and checked capture per cycle.
+Use `runtime.completion_drain` for the actor's completion batch and
+`Wayland service (ns)` for individual turns. Compare the same pair
+index and load across revisions. A 25-sample nearest-rank p99 is its
+maximum. Keep idle and loaded populations distinct. Inspect finalization
+in order with
+
+```sql
+WITH frames AS (
+  SELECT track_id, ts, value, row_number() OVER
+    (PARTITION BY track_id ORDER BY ts) AS frame
+  FROM counter JOIN counter_track t ON t.id = track_id
+  WHERE t.name = 'swift.renderer.frame.fence_export_ns'
+)
+SELECT track_id, frame, ts, value FROM frames WHERE value > 500000;
+```
+
+For the measured ordinals above, filter timestamps to measured intervals
+inside the CTE before numbering.
+
+In `20261217T055222.346Z` (task `9e9ef0bdcc74`) all 2,000 foreground
+cycles passed with no missed targets or trace data loss. Combined
+finalization still reached 1.27–1.50 ms at the same four ordinals.
+The following table reports milliseconds, with response measured
+directly from key injection to the matching presentation.
+
+| Workload | Count | Key p50 / p95 / p99 / max | Response p50 / p95 / p99 / max |
+| --- | ---: | ---: | ---: |
+| Protocol idle | 500 | 0.124 / 0.167 / 0.212 / 1.064 | 11.824 / 15.600 / 31.634 / 32.171 |
+| Protocol pressure | 500 | 0.212 / 0.269 / 0.318 / 0.676 | 13.163 / 31.957 / 32.082 / 32.132 |
+| Profile idle | 250 | 0.126 / 0.164 / 0.202 / 0.240 | 15.246 / 15.743 / 15.817 / 16.529 |
+| Profile pressure | 250 | 0.171 / 0.258 / 0.301 / 0.307 | 15.497 / 18.479 / 26.346 / 27.958 |
+| Combined idle | 250 | 0.129 / 0.167 / 0.216 / 0.275 | 10.742 / 14.725 / 14.894 / 14.939 |
+| Combined pressure | 250 | 0.287 / 0.426 / 0.681 / 0.808 | 11.204 / 14.947 / 15.132 / 23.393 |
+
+Against `20261217T054337.809Z`, median paired p99 changes for loaded
+key, response and completion-drain duration were −5%, −4% and −18%
+for profile and −51%, −40% and −48% for combined. The combined
+completion batch peaked at 0.647 ms, down from 2.304 ms. Total time in
+those batches rose from 440 to 451 ms over 250 cycles. This measures
+elapsed occupation, not CPU time. Pooled profile response p99 rose from
+20.314 ms despite the improved median pair. A profile's completion
+changes the injection phase of the next cycle. Preserve those tails when
+testing service classes. No pre-migration X stall distribution exists.
+These comparisons use the same loaded controls and do not reset the
+protocol allowances.
+
+The first 37 protocol-pressure responses exceeded 21 ms. The startup
+composition estimate reached 15.96 ms. Selecting a later target can
+lengthen a response without missing that target. Keep the cold responses
+in the distribution. Check the admission cutoff and the start of the
+cost window separately from steady-state throughput.
+
+Two more ten-pair replays, `20261217T055412.654Z` and
+`20261217T055445.189Z`, gave combined loaded key p99 of 0.523 and
+0.408 ms. Across all three combined sessions, 750 cycles per side
+completed without a missed target, lost key, changed X server during
+a stall or incorrect capture. Profile-only loaded p99 was 0.290 and
+0.243 ms. That control missed one target across 750 loaded cycles and
+none idle. In the last loaded pair of the second replay the reactor
+reported 2.192 ms to resume the actor, an empty 0.36 µs completion drain,
+a 0.644 ms render turn and 2.768 ms lead. Retain this case for
+[desktop scheduling](../desktop/desktop-concurrency-plan.md#phase-3--schedule-competing-work).
+There is no zero-miss guarantee for the executor. These measurements
+cover virtual KMS and do not establish physical display latency.
+
+The untraced full session lane `20261217T055712.618Z`, key
+`6e6b868f9fa3`, passed 75 tests across 17 suites. Idle / loaded misses
+were 0 / 1 for protocol, 0 / 0 for profile and 1 / 0 for combined.
+Both 4K full-image and changed-row runs missed one target each in
+delivery and again in composition. The 4K phase sweeps missed two
+and one for full images without and with keys, and one and zero for
+changed rows. Keep these output costs separate from peer service.
 
 The original delivery session runs three warmup cycles, then ten pairs of 25 cycles per side.
 The original workload measures an evdev key strike to receipt of the corresponding

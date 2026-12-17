@@ -405,6 +405,24 @@ struct ColorManagementTests {
         }
     }
 
+    @Test func maximumICCProfile() throws {
+        let size = 32 << 20
+        var usage = rusage()
+        _ = unsafe getrusage(Int32(RUSAGE_SELF.rawValue), &usage)
+        let before = usage.ru_maxrss
+        let header = Self.displayProfile()
+        var profile = [UInt8](repeating: 0, count: size)
+        profile.replaceSubrange(header.indices, with: header)
+        profile[0] = UInt8(size >> 24)
+        profile[1] = 0
+        profile[2] = 0
+        profile[3] = 0
+        let prepared = try #require(SurfaceColorSpace.icc(profile).preparedForRendering())
+        #expect(prepared == SurfaceColorSpace.icc(header).preparedForRendering())
+        _ = unsafe getrusage(Int32(RUSAGE_SELF.rawValue), &usage)
+        print("ICC bytes=\(size) peakKiB=\(before)/\(usage.ru_maxrss)")
+    }
+
     @Test func preparingAnICCProfileDropsTheSourceBytes() throws {
         let source = SurfaceColorSpace.icc(Self.displayProfile())
         let prepared = try #require(source.preparedForRendering())

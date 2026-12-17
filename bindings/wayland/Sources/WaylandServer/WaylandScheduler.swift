@@ -5,7 +5,7 @@ import Glibc
 @MainActor
 final class WaylandScheduler {
     struct Limits {
-        var requests = 128
+        var requests = 32
         var readBytes = 16 * 1024
         var writeBytes = 16 * 1024
         var rights = 32

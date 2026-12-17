@@ -3,7 +3,7 @@
 Status: active. Phases 1 and 2 are complete for the current handoffs.
 Keep the [boundary inventory](desktop-handoff-qualification.md#boundary-review)
 and [regression checks](desktop-handoff-qualification.md#regression-checks)
-current during client isolation. Phase 3 lands with
+current as scheduling and render ownership change. Phase 3 lands with
 [desktop concurrency](desktop-concurrency-plan.md) Phase 6.
 
 ## Invariant

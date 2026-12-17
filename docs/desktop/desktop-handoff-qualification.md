@@ -11,7 +11,7 @@ and [responsiveness procedure](../graphics/render-benchmarking.md#desktop-respon
 | Route | Owner and current synchronous work | Outstanding work and migration |
 |---|---|---|
 | Pointer and key | LinuxHostReactor owns the compositor's polls and timer. InputHost dispatches libinput, seat policy chooses focus and the Wayland server queues the event on the main actor. The application connection dispatches input before drawing. | Rendering and external I/O can delay acquisition. Separate render ownership in render concurrency Phase 3, then bound input in desktop Phase 4 and cursor service in Phase 5. |
-| Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 128 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and 2 ms round are cooperative checks between operations. | The actor can still wait inside a handler. Client isolation owns client files and X replies. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
+| Surface commit | WaylandScheduler owns one epoll registration per token and one ready entry per source. Service is ordered per connection. A round gives a source one turn, up to 32 requests, 16 KiB each way, 32 rights and 256 operations. A 500 µs turn and 2 ms round are cooperative checks between operations. | Blocking file work and XCB calls run on separate workers. A runnable tail self-signals. Input, write capacity, storage and acquire waits depend on actual readiness. |
 | Render demand | A decode worker publishes under its condition, unlocks, then sets one pending bit. No bytes or rights travel with the bit. The main actor claims it on an explicit reactor wake. A frame drains up to 16 completions and uploads up to four, allowing one oversized upload to progress. | Remaining ready or deferred work requests a turn. Running jobs alone do not. The queue limits generations and bytes through recording submission. Render ownership must still account for decoder scratch, retained source descriptions and shutdown joins. |
 | Output change | The reactor delivers hotplug to the actor. OutputTopology reconciles connector state and DRM retains accepted work through the flip or device close. | Enumeration, modesetting, GPU submission and driver waits still share the actor. Render concurrency Phase 3 owns device separation. |
 | Frame copy | The actor admits a copy against a shown frame. GPU retirement precedes delivery. SHM workers own file access, while the actor owns the ticket, release and reply. | Include copies accepted after replacement in the last reader. Test revocation independently of completion through desktop Phase 6. |
@@ -60,10 +60,25 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   checks a regular file against three channels of 16-bit samples.
   All three use the [file reservations](wayland/swift-wayland-architecture.md#limits-and-scheduling)
   through delivery. Run ColorManagementTests, VirtualKeymapTests,
-  GammaControlTests and the stalled and disconnected file cases in
-  WaylandResourceOwnershipTests. Replay the
+  GammaControlTests, WaylandProtocolConformanceTests and
+  WaylandResourceOwnershipTests.
+  Hold the descriptor through timeout, disconnect and reactor teardown.
+  Check credit before unblocking the worker and after its result retires.
+  Preempt a gamma controller in the request batch or remove and restore
+  its output. Revoke a keyboard or cross both lock boundaries during map
+  preparation. Reuse a resource ID before consuming the original result.
+  Replay the
   [profile workload](../graphics/render-benchmarking.md#wayland-session-delivery)
   after changing scheduling or storage.
+- In the optimized Swift 6.4.4 suites, run `20261217T055024.481Z`, a
+  32 MiB matrix profile raised process peak RSS from 52,096 to 85,376 KiB
+  and produced the same compact transform as its unpadded equivalent.
+  A 16 MiB whitespace-padded keymap raised peak RSS from 27,272 to
+  43,912 KiB and produced a 35,412-byte sealed map. Run the maximum
+  fixtures separately for attribution if another test sets a larger peak.
+  These are process high-water marks including fixture and parser, not
+  limits on parser scratch or adversarial grammar expansion. Only the
+  trusted synthetic input connection can submit a keymap.
 - [PipelineWarmup](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
   transfers one worker retain on successful creation. It records through
   a private recorder, joins before disposal and shares the native context.
@@ -82,6 +97,11 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
   has no delivery slot or command queue in common with its predecessor.
   The readiness pipe and diagnostic sink stay with XwaylandProcess.
   Its detached reaper escalates from SIGTERM to SIGKILL.
+  Withhold setup and atom replies, then overflow the command queue. Also
+  fill the send socket before setup and require the watchdog to interrupt
+  the blocked writer without draining its peer. Run SurfacePairingsTests
+  for reused identities and the session Xwayland tests for restart, focus,
+  mapping and bidirectional clipboard transfer.
 - [XwaylandPropertyIO](../../desktop/compositor/Sources/CompositorXwayland/XwaylandPropertyIO.swift)
   batches fourteen cookies on creation, each at most 64 KiB, or fetches
   one tracked property. Skip missing and incomplete replies. The worker

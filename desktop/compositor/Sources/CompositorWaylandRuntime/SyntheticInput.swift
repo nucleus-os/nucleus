@@ -67,12 +67,19 @@ import WaylandServerDispatch
             request.postError(.noKeymap, message: "a non-empty XKB_V1 keymap is required")
             return
         }
+        let generation = input.model.sessionLockGate.generation
         guard
             request.readFile(
                 fd, reserving: Int(size) + PreparedKeymap.maximumSize,
                 work: { PreparedKeymap.read(descriptor: $0, size: size) },
                 finish: { [weak self, weak input] handle, map, storage in
                     guard let self, !self.retired, let input, self.manager.input === input else {
+                        return
+                    }
+                    guard input.model.sessionLockGate.generation == generation else {
+                        handle.postError(
+                            code: ZwpVirtualKeyboardV1Error.noKeymap.rawValue,
+                            message: "session lock changed during keymap preparation")
                         return
                     }
                     guard let map, input.installVirtualKeymap(map, storage: storage) else {

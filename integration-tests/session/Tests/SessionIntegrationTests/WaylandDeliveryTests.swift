@@ -491,13 +491,19 @@ extension SessionTests {
                 let output = try #require(window.output)
                 for pair in 0..<10 {
                     for loaded in [pair.isMultiple(of: 2), !pair.isMultiple(of: 2)] {
-                        if combined && loaded { try session.signal("Xwayland", SIGSTOP) }
+                        let server = combined ? session.processID(of: "Xwayland") : nil
+                        if combined {
+                            try #require(server != nil)
+                            if loaded { try session.signal("Xwayland", SIGSTOP) }
+                        }
                         defer {
                             if combined && loaded { _ = try? session.signal("Xwayland", SIGCONT) }
                         }
                         let before = try #require(
                             try session.frames().first { $0.output == output })
                         var inputs = [UInt64]()
+                        var responses = [UInt64]()
+                        let start = monotonicNS()
                         for _ in 0..<25 {
                             if loaded {
                                 try pressure?.begin()
@@ -505,6 +511,7 @@ extension SessionTests {
                             }
                             inputs.append(try client.input(session))
                             _ = try client.present()
+                            responses.append(client.lastPresentation - client.lastInputStart)
                             _ = try client.capture(window.frame, fullOutput: false)
                             if loaded {
                                 try pressure?.finish()
@@ -514,8 +521,11 @@ extension SessionTests {
                         }
                         let after = try #require(try session.frames().first { $0.output == output })
                         let missed = after.missedDeadlines - before.missedDeadlines
-                        if combined { try #require(session.processID(of: "Xwayland") != nil) }
+                        if combined { try #require(session.processID(of: "Xwayland") == server) }
                         let label = combined ? "Combined" : "Profile"
+                        print(
+                            "Response \(label) pair=\(pair) loaded=\(loaded) start=\(start) end=\(monotonicNS()) ns=\(responses)"
+                        )
                         print(
                             "\(label) pair=\(pair) loaded=\(loaded) missed=\(missed) ns=\(inputs)")
                     }

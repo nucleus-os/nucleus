@@ -157,6 +157,19 @@ import Testing
         _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank, readyNs: next + 1_000_000, nowNs: vblank)
         #expect(clock.compositionCostNs == 1_000_000)
+        #expect(clock.targetLeadNs == 1_000_000)
+        // Wake early enough for the recurring slow frame, while still
+        // admitting late arrivals. Expire the spike after the second window.
+        for _ in 0..<PresentationClock.costWindow {
+            #expect(clock.leadNs == 6_000_000 + Self.margin)
+            clock.request(.surfaceDamage, nowNs: vblank)
+            vblank += Self.refresh
+            let tick = clock.nextTickNs!
+            _ = clock.tick(nowNs: tick)
+            _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
+            clock.presented(atNs: vblank, readyNs: tick + 1_000_000, nowNs: vblank)
+        }
+        #expect(clock.leadNs == 1_000_000 + Self.margin)
     }
 
     @Test func anOverrunUsesAvailableTimeWithoutSkippingTheNextVblank() {

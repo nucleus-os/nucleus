@@ -108,6 +108,10 @@ package struct PresentationClock: Sendable {
     package static let costWindow = 64
     /// The recent frames' deadline-to-flip-ready times, oldest overwritten.
     private var recentCostsNs: [UInt64] = []
+    /// Finalization spikes can recur 128 presentations apart. Keep the
+    /// preceding window for wake-up only. It cannot defer newly ready work
+    /// to another vblank, or delay a variable-refresh presentation.
+    private var previousCostsNs: [UInt64] = []
     /// Where the next cost is written in `recentCostsNs`.
     private var nextCostIndex = 0
     /// The longest deadline-to-flip-ready time among the last `costWindow`
@@ -185,7 +189,8 @@ package struct PresentationClock: Sendable {
     /// already needs that time. VRR and unphased outputs have no such grid.
     package var leadNs: UInt64 {
         if variableRefresh || lastFlipNs == nil { return targetLeadNs }
-        return min(desiredLeadNs, refreshNs)
+        let cost = min(refreshNs, max(compositionCostNs, previousCostsNs.max() ?? 0))
+        return cost + min(Self.commitMarginNs, refreshNs - cost)
     }
 
     func schedule(composingNoEarlierThan earliest: UInt64) -> (targetNs: UInt64, tickNs: UInt64) {
@@ -383,6 +388,12 @@ package struct PresentationClock: Sendable {
             if recentCostsNs.count < Self.costWindow {
                 recentCostsNs.append(costNs)
             } else {
+                let retiring = recentCostsNs[nextCostIndex]
+                if previousCostsNs.count < Self.costWindow {
+                    previousCostsNs.append(retiring)
+                } else {
+                    previousCostsNs[nextCostIndex] = retiring
+                }
                 recentCostsNs[nextCostIndex] = costNs
             }
             nextCostIndex = (nextCostIndex + 1) % Self.costWindow

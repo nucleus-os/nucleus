@@ -59,6 +59,33 @@ struct XwaylandProcessSecurityTests {
         #expect(unsafe recv(pair[1], &request, request.count, Int32(MSG_DONTWAIT)) == 0)
     }
 
+    @MainActor @Test func watchdogInterruptsBlockedSetupWrite() async throws {
+        var pair: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue), 0, &pair) == 0)
+        defer { close(pair[1]) }
+        // Fill the send queue before transferring the endpoint. The peer
+        // never consumes a byte, even while XCB attempts the setup write.
+        var byte: UInt8 = 0
+        while unsafe send(pair[0], &byte, 1, Int32(MSG_DONTWAIT)) == 1 {}
+        let blocked = errno
+        let io = try #require(XIO(pair[0]))
+        #expect(blocked == EAGAIN)
+        io.ready = { _ in Issue.record("unexpected connection") }
+        let start = ContinuousClock.now
+        var alive = io.dispatch()
+        #expect(alive)
+        while alive && start.duration(to: .now) < .seconds(8) {
+            try await Task.sleep(for: .milliseconds(20))
+            alive = io.dispatch()
+        }
+        #expect(!alive)
+        #expect(start.duration(to: .now) >= .seconds(4))
+        var status = pollfd(fd: pair[1], events: Int16(POLLRDHUP), revents: 0)
+        #expect(unsafe poll(&status, 1, 0) == 1)
+    }
+
     @Test func displayReadinessRequiresTheTerminatingNewline() throws {
         var ends: [Int32] = [-1, -1]
         try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)

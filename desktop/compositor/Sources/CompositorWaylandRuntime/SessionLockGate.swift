@@ -9,7 +9,9 @@ final class SessionLockGate {
     private let server: NucleusCompositorServer
     private var active = false
     private var lockedSent = false
-    private var generation: UInt64 = 0
+    /// Deferred input prepared on either side of a lock transition cannot
+    /// change seat state after the transition, even across a full cycle.
+    private(set) var generation: UInt64 = 0
     var activeGeneration: UInt64? { active ? generation : nil }
     // nil until the backend has confirmed its first inventory. An empty
     // confirmed set is a headless session.
@@ -34,6 +36,7 @@ final class SessionLockGate {
     func end() -> Bool {
         guard active else { return false }
         active = false
+        generation &+= 1
         lockedSent = false
         invalidateCoverage()
         requestFrameOnEveryOutput()

@@ -175,10 +175,13 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.fileBytes] == 0)
     }
 
-    @Test func disconnectInvalidatesDeliveryWithoutRecyclingWorkerCredit() async throws {
-        let scheduler = try scheduler()
+    enum Cancellation: CaseIterable { case disconnect, expiry, shutdown }
+
+    @Test(arguments: Cancellation.allCases)
+    func cancellationDoesNotRecycleWorkerCredit(_ reason: Cancellation) async throws {
+        var reactor: WaylandScheduler? = try scheduler()
         let display = WaylandAccounts()
-        let client = try Client(scheduler, display: display)
+        let client = try Client(#require(reactor), display: display)
         var pipeFDs: [Int32] = [-1, -1]
         try #require(unsafe pipe(&pipeFDs) == 0)
         defer { _ = close(pipeFDs[1]) }
@@ -192,17 +195,32 @@ extension WaylandResourceOwnershipTests {
             #expect(accepted)
         }
         try client.send(messages(2))
-        try scheduler.dispatch()
-        try #require(shutdown(client.peer.rawValue, Int32(SHUT_RDWR)) == 0)
-        try scheduler.dispatch()
-        #expect(client.connection.end == .peer)
+        try reactor?.dispatch()
+        switch reason {
+        case .disconnect:
+            try #require(shutdown(client.peer.rawValue, Int32(SHUT_RDWR)) == 0)
+            try reactor?.dispatch()
+            #expect(client.connection.end == .peer)
+        case .expiry:
+            // Exercise the actual timerfd with the read still blocked.
+            let limit = ContinuousClock.now + .seconds(8)
+            while client.connection.end == nil && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(20))
+                try reactor?.dispatch()
+            }
+            #expect(client.connection.end == .capacity)
+        case .shutdown:
+            weak let released = reactor
+            reactor = nil
+            #expect(released == nil)
+        }
         #expect(display.used[.fileJobs] == 1)
         #expect(display.used[.fileBytes] == 4)
         var byte: UInt8 = 1
         try #require(unsafe write(pipeFDs[1], &byte, 1) == 1)
         let deadline = ContinuousClock.now + .seconds(3)
         while display.used[.fileJobs] > 0 && ContinuousClock.now < deadline {
-            try scheduler.dispatch()
+            try reactor?.dispatch()
             await Task.yield()
         }
         #expect(client.handler.received == [0])

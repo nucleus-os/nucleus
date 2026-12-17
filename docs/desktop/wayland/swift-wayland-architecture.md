@@ -298,7 +298,9 @@ the previous map remains installed. A profile reserves its declared
 length up to 32 MiB. A keymap reserves its input plus the 16 MiB maximum
 for sealed output. A gamma operation reserves twelve bytes per sample
 position for raw and split channels. These are payload bounds. Native
-parser scratch and compiled XKB state require separate measurement.
+parser scratch and compiled XKB state are additional to these reservations.
+Recheck their [memory cost](../desktop-handoff-qualification.md#callback-ownership-and-failure-checks)
+when changing the parser or the limits.
 
 Only the submitting connection pauses request dispatch for a profile or
 map. Keep hangup and output interest while paused. Publish the result
@@ -309,6 +311,18 @@ close even after timeout or display teardown. Resolve the original object
 identity before applying a result. Gamma stays unordered so preemption can
 run, with one read per controller and a fresh output ownership check.
 Keep adopted ramp and keymap credit until replacement or destruction.
+A keymap prepared for a different input owner or across a session lock
+transition cannot replace the seat's map.
+
+[Xwayland I/O](../../../desktop/compositor/Sources/CompositorXwayland/XwaylandIO.swift)
+uses a separate blocking worker and one XCB connection per server.
+The actor queues at most 256 commands and acknowledges each event or
+result before the worker takes the next one. A property refresh observes
+the window instance that requested it. A clipboard conversion observes
+its owner revision. Keep policy on the actor and transfer only owned
+replies. Timeout, overflow and teardown interrupt the connection through
+a duplicate socket without waiting for XCB. A replacement server gets a
+fresh queue and delivery slot. See the [handoff checks](../desktop-handoff-qualification.md#callback-ownership-and-failure-checks).
 
 The 24 KiB reply burst needs the 32 KiB queue. The snapshot budget holds
 two concurrent 7680 × 4320 images. A pool's declared size is the client's
@@ -322,7 +336,7 @@ Descriptors held in pools, jobs, listeners and other protocol resources
 count against a process-wide budget that keeps 256 slots below the soft
 file limit for other work.
 
-A round has 2 ms. Each source takes at most one turn in it: 128 requests,
+A round has 2 ms. Each source takes at most one turn in it: 32 requests,
 16 KiB in each direction and 32 rights, yielding after 500 µs even with
 credit left. A round accepts at most 16 connections across all listeners.
 One unloaded turn admits the 65-request region workload, and a

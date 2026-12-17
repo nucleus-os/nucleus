@@ -45,7 +45,10 @@ private func bindGammaGlobal(
 @MainActor
 @Suite(.serialized)
 struct GammaControlTests {
-    @Test func rampReadCompletesOffActorAndAppliesOnActor() async throws {
+    enum Transition: CaseIterable { case unchanged, replace, removeOutput }
+
+    @Test(arguments: Transition.allCases)
+    func rampDeliveryRequiresCurrentControl(_ transition: Transition) async throws {
         let router = try #require(NucleusWaylandRouter())
         let delegate = GammaControlTestDelegate()
         let output = WlOutput(
@@ -93,28 +96,43 @@ struct GammaControlTests {
         }
         #expect(written == values.count * MemoryLayout<UInt16>.stride)
         let ownedDescriptor = OwnedTestFD(descriptor)
+        func replace(_ request: inout WireBuilder) {
+            request.message(object: managerID, opcode: 0) {
+                $0.newId(6)
+                $0.object(outputID)
+            }
+        }
         var request = WireBuilder()
         request.message(object: controlID, opcode: 0) { _ in }
+        if transition == .replace { replace(&request) }
         try client.send(request, fds: ownedDescriptor)
 
         // The first reactor turn can only submit. A later turn owns delivery.
         client.pump(1)
         #expect(delegate.applied == nil)
-        client.pump()
-        let applied = try #require(delegate.applied)
-        #expect(applied.0 == channel)
-        #expect(applied.1 == channel)
-        #expect(applied.2 == channel)
-
-        var replacement = WireBuilder()
-        replacement.message(object: managerID, opcode: 0) {
-            $0.newId(6)
-            $0.object(outputID)
+        if transition == .removeOutput {
+            manager.outputRemoved(output)
+            manager.outputRestored(output)
         }
-        try #require(client.send(replacement))
         client.pump()
+        if transition != .unchanged {
+            #expect(delegate.applied == nil)
+        } else {
+            let applied = try #require(delegate.applied)
+            #expect(applied.0 == channel)
+            #expect(applied.1 == channel)
+            #expect(applied.2 == channel)
+            var replacement = WireBuilder()
+            replace(&replacement)
+            try #require(client.send(replacement))
+            client.pump()
+        }
         let events = client.drainEvents()
         #expect(events.filter { $0.objectId == controlID }.map(\.opcode) == [1])
+        if transition == .removeOutput {
+            #expect(delegate.clearCount == 1)
+            return
+        }
         let next = try #require(WireMessage.first(events, object: 6, opcode: 0))
         #expect(next.u32(0) == 16)
     }

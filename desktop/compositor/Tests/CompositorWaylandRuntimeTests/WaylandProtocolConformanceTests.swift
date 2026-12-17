@@ -3,6 +3,7 @@ import CompositorWindowManager
 // Connection, input and shell cases extend this suite in separate files.
 
 import Glibc
+import LinuxPrimitives
 import CompositorServer
 import CompositorServerTypes
 import CompositorWindowScene
@@ -14,6 +15,7 @@ import WaylandServer
 import WaylandServerDispatch
 import WaylandTestSupport
 
+@testable import CompositorInput
 @testable import CompositorWaylandRuntime
 
 private let testDrmFormatXrgb8888: UInt32 = 0x3432_5258
@@ -245,6 +247,65 @@ struct WaylandProtocolConformanceTests {
         #expect(actual["xwayland_shell_v1"] == nil)
         #expect(actual["zwp_virtual_keyboard_manager_v1"] == nil)
         #expect(actual["zwlr_virtual_pointer_manager_v1"] == nil)
+    }
+
+    enum KeymapTransition: CaseIterable { case unchanged, lockCycle, revoke }
+
+    @Test(arguments: KeymapTransition.allCases)
+    func pendingKeymapRequiresOriginalAuthority(_ transition: KeymapTransition) throws {
+        let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let keyboard = try #require(XkbKeyboard())
+        graph.host.attach(input: InputDispatch(xkb: keyboard, graph: runtime))
+        let trusted = try #require(
+            WaylandTestClient(
+                display: runtime.router.display,
+                adoptServerEndpoint: { (endpoint: consuming WaylandOwnedFileDescriptor) in
+                    graph.host.installTrustedSyntheticInputClient(fileDescriptor: endpoint.take())
+                }))
+        let globals = trusted.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_seat", 3, globals)
+        try bind(&setup, "zwp_virtual_keyboard_manager_v1", 4, globals)
+        setup.message(object: 4, opcode: 0) {
+            $0.object(3)
+            $0.newId(5)
+        }
+        try #require(trusted.send(setup))
+        trusted.pump()
+        guard let source = keyboard.duplicateKeymapDescriptor() else {
+            Issue.record("missing keymap")
+            return
+        }
+        let fd = source.withBorrowedDescriptor { dup($0.rawValue) }
+        try #require(fd >= 0)
+        keyboard.updateKey(evdevKeycode: 42, pressed: true, seatKeyCount: nil)
+        var request = WireBuilder()
+        request.message(object: 5, opcode: 0) {
+            $0.uint(1)
+            $0.uint(keyboard.keymapSize)
+        }
+        try trusted.send(request, fds: OwnedTestFD(fd))
+        trusted.pump(1)
+        try #require(runtime.hasPendingStorage)
+        switch transition {
+        case .unchanged: break
+        case .lockCycle:
+            graph.model.sessionLockGate.begin()
+            #expect(graph.model.sessionLockGate.end())
+        case .revoke:
+            graph.host.revokeTrustedSyntheticInputClient()
+        }
+        trusted.pump()
+        #expect(!runtime.hasPendingStorage)
+        // Installation creates fresh keyboard state. Stale work must leave
+        // the original state intact even if the session is unlocked again.
+        #expect(keyboard.pressedEvdevKeys().isEmpty == (transition == .unchanged))
+        if transition == .lockCycle {
+            let error = try #require(WireError.first(trusted.drainEvents()))
+            #expect(error.objectID == 5)
+            #expect(error.code == ZwpVirtualKeyboardV1Error.noKeymap.rawValue)
+        }
     }
 
     @Test func syntheticInputGlobalsAreVisibleOnlyOnTheSupervisorCapability() throws {

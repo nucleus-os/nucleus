@@ -788,8 +788,11 @@ everything in the frame is sampled at that presentation's time.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the
-  last 64 frames, from deadline to ready, and a 1 ms commit margin. On a
-  fixed grid ready work arriving inside the wake-up margin starts immediately
+  last 64 frames, from deadline to ready, and a 1 ms commit margin.
+  For a phased fixed grid, include the preceding 64 costs when waking for
+  pending work, up to the preceding flip. This covers periodic backend
+  stalls without moving the cutoff for new damage. Ready work arriving
+  inside the wake-up margin starts immediately
   if the time left covers the larger of the measured cost and the minimum
   commit margin. The clock allows a margin after the preceding flip when
   choosing a target, so a late wakeup need not skip a refresh. Expensive

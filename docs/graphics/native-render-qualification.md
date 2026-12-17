@@ -1025,8 +1025,8 @@ median and nearest-rank p99 in ms.
 The preceding target cutoff fell during the snapshot in 151 mapped
 and 470 positional cycles. Median completion to arming was 0.06 ms
 on both sides. The median selection lead moved from 11.48 to 10.13 ms
-between sessions. The clock covers the slowest of the last 64 frames
-plus a margin, subject to the refresh cap. Keep the lead and actual
+between sessions. In this run the clock covered the slowest of the last
+64 frames plus a margin, subject to the refresh cap. Keep the lead and actual
 flip in the comparison. Snapshot duration alone cannot predict which
 refresh a commit reaches.
 
@@ -1156,8 +1156,8 @@ met the previous target. The query and checks are in the local report
 `.nucleus/wayland-reference/host-import-1/perfetto_analysis_report.md`.
 
 The [frame clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-sets its lead from the maximum of the last 64 scheduled-start-to-ready
-costs plus 1 ms. Recover the nominal start from flip minus signed target
+now uses 128 scheduled-start-to-ready costs plus 1 ms for the phased
+fixed wake, retaining 64 for admission. This run used 64 for both. Recover the nominal start from flip minus signed target
 error minus the lead sampled at submission. Recording began within 1 ms
 of this estimate in 499/500 frames. The slowest 50 had a median 15.335 ms
 from registration to nominal start. Check the target choice before

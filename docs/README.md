@@ -107,8 +107,8 @@ verification below.
    and [desktop memory safety](desktop/desktop-memory-safety-plan.md) are complete
    for the current handoffs. Preserve the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
    when introducing owners.
-5. Complete [compositor client isolation](desktop/compositor/compositor-client-isolation-plan.md).
-   Bound file work, protocol completions and Xwayland replies.
+5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+   is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
 6. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
 7. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).

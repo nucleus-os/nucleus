@@ -1,12 +1,11 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phases 1 and 2 are complete for the current owners. Continue with
-[compositor client isolation](compositor/compositor-client-isolation-plan.md)
-before Phase 3. Preserve the [baseline](desktop-handoff-qualification.md)
+Phases 1 and 2 and [client isolation](../graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+are complete. Continue with Phase 3. Preserve the [baseline](desktop-handoff-qualification.md)
 and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
-interleaves this plan with client isolation and rendering. Complete
+interleaves this plan with rendering. Complete
 [desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
 with Phases 1, 2 and 6 here, respectively. Each intervening migration
 updates its safety contract and regression coverage before use.
@@ -111,7 +110,8 @@ Complete for render wake, server service, SHM and decode admission.
 [Regression checks](desktop-handoff-qualification.md#regression-checks)
 cover publication during drain, close and late completion, notification
 failure, exhaustion, cancellation and authority after output replacement.
-External work started by a handler still needs client isolation.
+Client file jobs and XCB now have [separate owners](desktop-handoff-qualification.md#callback-ownership-and-failure-checks)
+and bounded delivery. Three combined virtual KMS runs missed no targets.
 
 Implement each channel with its first real producer and consumer. Start
 with the compositor wake and server service records. Apply these same
@@ -166,7 +166,7 @@ for the same descriptor.
 before sleep, simultaneous close and enqueue, full queues, receiver failure,
 late completion and recycled descriptors. Verify no lost wake, double
 disposal, busy loop or leaked charge. Run ThreadSanitizer and owner-thread
-assertions on real handoffs. Carry this contract into [client isolation](compositor/compositor-client-isolation-plan.md).
+assertions on real handoffs.
 
 ## Phase 3 — Schedule competing work
 
@@ -180,7 +180,10 @@ and commit atomicity. Schedule fair work between turns. Test slow callbacks,
 a self-replenishing queue and runtime failure under supervision. Record
 same-actor stalls separately from independent compositor progress.
 
-After client isolation, derive an execution budget from the measured service
+Replay [client pressure](../graphics/render-benchmarking.md#client-isolation-and-frame-timing).
+Account separately for the 2.192 ms executor resume, the startup responses
+that waited a second refresh and the periodic backend finalization spikes.
+Derive an execution budget from the measured service
 costs, the process's allowed CPUs and quota, current refresh intervals and
 observed scheduling delay. Include Graphite, decoding, process services
 and driver workers in the thread inventory. Reserve CPU headroom for input,
