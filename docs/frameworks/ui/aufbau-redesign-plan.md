@@ -1,7 +1,7 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 6, 7A and 7B passed on Linux.
-Next, [Phase 7C](#7c--schedule-only-affected-layout-hooks) narrows scheduling.
+Status: active. Phases 1 through 7 passed on Linux.
+Next, [Phase 9A](#9a--reuse-default-flex-lines) extends flex line reuse.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -250,6 +250,11 @@ accessibility, hit testing and scroll anchors with shaped text in the
 application and shell.
 
 ### 7C — Schedule only affected layout hooks
+
+**Gate passed on Linux.** The [scheduler replay](native-layout-qualification.md#scheduling-pending-layout-hooks-on-linux)
+preserved both hooks in 256-sibling edits and reduced visits from 257
+to two. Last-sibling time fell from 14.6 to 3.9 µs. Track dense
+scheduling overhead on the 341-view resize and the mixed feed.
 
 Use pending layout requests to reach dirty branches directly in
 [`layoutIfNeeded()`](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift).

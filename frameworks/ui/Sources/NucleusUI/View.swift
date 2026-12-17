@@ -46,7 +46,8 @@ open class View: Responder, Accessible, ~Sendable {
     package var displayNeedsUpdate: Bool
     /// Whether some descendant needs layout, even if this view does not. Without
     /// it `layoutIfNeeded` has to walk every view on every pass to find out.
-    package var subtreeLayoutNeedsUpdate: Bool
+    var pendingLayoutChildren = LayoutChildren()
+    package var subtreeLayoutNeedsUpdate: Bool { !pendingLayoutChildren.isEmpty }
     package var subtreeDisplayNeedsUpdate: Bool
     package var cachedRecording: PaintRecording
     package var cachedPaintDamage: Rect?
@@ -124,7 +125,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.intrinsicContentSizeNeedsUpdate = false
         self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeLayoutNeedsUpdate = false
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
         self.cachedPaintDamage = nil
@@ -172,7 +172,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.intrinsicContentSizeNeedsUpdate = false
         self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeLayoutNeedsUpdate = false
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
         self.cachedPaintDamage = nil
@@ -259,7 +258,6 @@ open class View: Responder, Accessible, ~Sendable {
             childViews.insert(child, at: index)
             reindexChildren(startingAt: min(currentIndex, index))
             layoutMembershipChanged()
-            markSubtreeNeedsLayout()
             markSubtreeNeedsDisplay()
             recordMutation(.structure)
             return
@@ -291,7 +289,9 @@ open class View: Responder, Accessible, ~Sendable {
         }
         // The new child carries its own dirty state; the ancestors that will run
         // the next pass have to learn there is now work under them.
-        markSubtreeNeedsLayout()
+        if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
+            scheduleLayoutChild(child.id)
+        }
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
@@ -340,7 +340,6 @@ open class View: Responder, Accessible, ~Sendable {
         layoutMembershipChanged()
         childViewIndices.removeAll(keepingCapacity: true)
         reindexChildren(startingAt: 0)
-        markSubtreeNeedsLayout()
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
@@ -915,7 +914,7 @@ open class View: Responder, Accessible, ~Sendable {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
         uiContext.requestFrame()
-        parentView?.markSubtreeNeedsLayout()
+        if !subtreeLayoutNeedsUpdate { parentView?.scheduleLayoutChild(id) }
     }
 
     open func setNeedsDisplay() {

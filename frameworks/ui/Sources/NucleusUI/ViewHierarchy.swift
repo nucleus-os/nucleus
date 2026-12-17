@@ -100,7 +100,6 @@ extension View {
             childSlot = .ordinary
             parentView.layoutMembershipChanged()
             parentView.recordMutation(.structure)
-            parentView.markSubtreeNeedsLayout()
             parentView.markSubtreeNeedsDisplay()
         }
         parentWindow?.releaseRoot(self)

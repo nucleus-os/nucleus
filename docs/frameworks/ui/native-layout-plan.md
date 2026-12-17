@@ -305,7 +305,8 @@ operations requiring layout. On 24, layout alone already exceeded the
 fastest control's solve. [Grouped publication](native-layout-qualification.md#committed-geometry-on-linux)
 reduced first-of-256 allocation requests from eleven to two.
 [Batched geometry invalidation](native-layout-qualification.md#batched-geometry-invalidation-on-linux)
-reduced assignment from 77 to 60 µs. Next, [schedule affected views](aufbau-redesign-plan.md#7c--schedule-only-affected-layout-hooks).
+reduced assignment from 77 to 60 µs. [Scheduling affected views](native-layout-qualification.md#scheduling-pending-layout-hooks-on-linux)
+reduced last-sibling time to 3.9 µs. Next, [reuse default flex lines](aufbau-redesign-plan.md#9a--reuse-default-flex-lines).
 Use both comparisons to improve invalidation and scheduling, then extend
 incremental solving before optimizing view lifetime. Follow the [redesign order](../../README.md#nitroui-sdk)
 through [integrated qualification](aufbau-redesign-plan.md#phase-11--qualify-the-integrated-engine).

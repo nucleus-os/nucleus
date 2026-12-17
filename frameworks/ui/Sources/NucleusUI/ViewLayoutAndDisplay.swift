@@ -1,3 +1,55 @@
+// Store identities, never children. Resolve order at drain time so edits
+// before a flush can reorder or remove a pending branch. Dense batches
+// use native order directly instead of building and sorting a second list.
+@MainActor
+struct LayoutChildren {
+    private var first: ViewID?
+    private var others: [ViewID] = []
+    private var dense = false
+    var isEmpty: Bool { first == nil }
+
+    mutating func insert(_ id: ViewID, count: Int) {
+        guard let first else {
+            self.first = id
+            return
+        }
+        guard !dense, first != id else { return }
+        if (others.count + 2) * 8 >= count {
+            dense = true
+        } else {
+            others.append(id)
+        }
+    }
+
+    mutating func drain(_ parent: View, into work: inout [(View, UInt64)]) {
+        guard let first else { return }
+        if dense {
+            for child in parent.childViews.reversed()
+            where child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
+                work.append((child, child.attachmentGeneration))
+            }
+        } else if others.isEmpty {
+            if let child = parent.childViewsByID[first] {
+                work.append((child, child.attachmentGeneration))
+            }
+        } else {
+            others.append(first)
+            let order = parent.childViewIndices
+            others.sort { order[$0, default: -1] > order[$1, default: -1] }
+            var previous: ViewID?
+            for id in others where id != previous {
+                if let child = parent.childViewsByID[id] {
+                    work.append((child, child.attachmentGeneration))
+                }
+                previous = id
+            }
+        }
+        self.first = nil
+        dense = false
+        others.removeAll(keepingCapacity: others.capacity <= parent.childViews.count)
+    }
+}
+
 extension View {
     public var needsIntrinsicContentSizeUpdate: Bool {
         intrinsicContentSizeNeedsUpdate
@@ -6,10 +58,14 @@ extension View {
     public var needsLayout: Bool { layoutNeedsUpdate }
     public var needsDisplay: Bool { displayNeedsUpdate }
 
-    package func markSubtreeNeedsLayout() {
+    func scheduleLayoutChild(_ id: ViewID) {
         var node: View? = self
-        while let current = node, !current.subtreeLayoutNeedsUpdate {
-            current.subtreeLayoutNeedsUpdate = true
+        var branch = id
+        while let current = node {
+            let queued = current.subtreeLayoutNeedsUpdate || current.layoutNeedsUpdate
+            current.pendingLayoutChildren.insert(branch, count: current.childViews.count)
+            if queued { return }
+            branch = current.id
             node = current.parentView
         }
     }
@@ -66,8 +122,12 @@ extension View {
         guard !uiContext.deferringLayoutChanges else { return }
         let root = layoutRoot
         guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
-        var work: [View] = [root]
-        while let view = work.popLast() {
+        var work = [(root, root.attachmentGeneration)]
+        while !work.isEmpty || root.subtreeLayoutNeedsUpdate {
+            // A hook may have scheduled a branch after its parent drained.
+            if work.isEmpty { work.append((root, root.attachmentGeneration)) }
+            let (view, generation) = work.removeLast()
+            guard view.attachmentGeneration == generation else { continue }
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.schedulerVisits += 1
             #endif
@@ -81,7 +141,7 @@ extension View {
                     view.solveLayout()
                     // A callback can queue edits that schedule another solve.
                     if view.layoutNeedsUpdate {
-                        work.append(view)
+                        work.append((view, generation))
                         continue
                     }
                 }
@@ -95,9 +155,8 @@ extension View {
                 ViewLayoutDiagnostics.current.layout(view)
                 #endif
             }
-            if view.subtreeLayoutNeedsUpdate {
-                view.subtreeLayoutNeedsUpdate = false
-                work.append(contentsOf: view.childViews.reversed())
+            if view.subtreeLayoutNeedsUpdate, view.attachmentGeneration == generation {
+                view.pendingLayoutChildren.drain(view, into: &work)
             }
         }
     }

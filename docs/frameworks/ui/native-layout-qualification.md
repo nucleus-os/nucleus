@@ -1634,6 +1634,56 @@ The 19 additional workloads (`2f3f28f40ee7`) matched all 146 warm
 keys. Median inbox total fell from 72.10 to 70.75 ms. Continuous
 wrap took 16.47 ms against 16.31 in 7A.
 
+### Scheduling pending layout hooks on Linux
+
+The [scheduler](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift)
+records the first pending child's identity inline. Sparse queues use
+current child indices to order pending work. At one eighth of the
+children with at least two requests, scan in native order. Check the
+attachment again before executing a queued hook. The [callback test](../../../frameworks/ui/Tests/UITests/LayoutTests.swift)
+reorders siblings, transfers a queued child and requests an earlier
+sibling during a later hook.
+
+All 829 UI tests and Linux consumers passed. The warm plan matched
+335 keys. Chromium, shaping, direct changes and all 921 replay steps
+matched 7B. The only counter change was scheduler visits, from 27,827
+to 22,369 across 225 affected steps. The replay kept all 21,957 hooks.
+
+| Operation | Visits before / after | Live p50 in µs | Live p99 in µs |
+| --- | ---: | ---: | ---: |
+| First of 256 | 257 / 2 | 96.31 / 96.17 | 102.51 / 102.88 |
+| Last of 256 | 257 / 2 | 3.90 / 3.88 | 4.65 / 4.24 |
+| Warm leaf | 25 / 7 | 6.52 / 6.52 | 6.77 / 6.78 |
+| Resize, 341 views | 85 / 85 | 170.66 / 170.14 | 190.82 / 189.20 |
+| All feed rows | 193 / 97 | 302.24 / 301.93 | 340.40 / 335.47 |
+
+Both 256-sibling edits used zero allocation requests. One first-sibling
+edit exceeded 174,895 ns in launch 5, with none on repeat. On the
+341-view resize all scheduled branches still needed visits. Time after
+delivery rose from 6.98 to 9.20 µs on the first run. Check dense
+queue overhead in Phase 10. The 5,461-view mount used 33,022 requests
+and 18,232,624 bytes of heap growth. Check the extra 174,720 bytes
+against sparse storage in 8A.
+
+Both Linux runs met 22 of 38 budgets. Each had 2 wins, 33 losses
+and one unresolved live comparison against all controls. Median live
+p50 ratios were 5.30× and 5.29×. Warm leaf and last of 256 led.
+First cold leaf stayed unresolved. Through placement, shaped resize
+also led. Three of 33 solves won twice, with one unresolved in the
+first run and none on repeat. Median solve ratios were 3.06× twice.
+Against both Taffy modes, clean spans won live, clean tracks remained
+unresolved and all four edits lost. All six grid solves lost.
+References use retained frame storage. Live uses real views.
+
+- `hooks01-cpu6` [solve](../../../integration-tests/layout/Reference/solve-hooks01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-hooks01-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-hooks01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-hooks01-linux-x86_64.csv).
+- `hooks02-cpu6` [solve](../../../integration-tests/layout/Reference/solve-hooks02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-hooks02-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-hooks02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-hooks02-linux-x86_64.csv).
+
+All eight reports match the timed outputs byte for byte. Rebuilding
+evicted Skia before the repeat changed the shaping task key. Its output
+digest stayed identical. On the 19 additional workloads (`52ce9b43eb84`),
+median inbox time rose from 70.75 to 71.63 ms with 52 requests per
+mixed edit against 48 previously. Wrap fell from 16.47 to 16.25 ms.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

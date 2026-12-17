@@ -84,10 +84,39 @@ import Testing
 
     final class LayoutCountingView: View {
         var layoutCount = 0
+        var onLayout: (() -> Void)?
 
         override func layout() {
             layoutCount += 1
+            let action = onLayout
+            onLayout = nil
+            action?()
         }
+    }
+
+    @Test func sparseHooksFollowCurrentOrderAndRejectTransferredWork() {
+        let root = View()
+        let other = View()
+        let nodes = (0..<64).map { _ in LayoutCountingView() }
+        for node in nodes { root.addSubview(node) }
+        root.layoutIfNeeded()
+        var calls: [Int] = []
+        for i in [40, 24, 8] {
+            nodes[i].onLayout = { calls.append(i) }
+            nodes[i].setNeedsLayout()
+        }
+        root.insertSubview(nodes[40], at: 0)
+        nodes[40].onLayout = {
+            calls.append(40)
+            other.addSubview(nodes[24])
+            nodes[2].onLayout = { calls.append(2) }
+            nodes[2].setNeedsLayout()
+        }
+        root.layoutIfNeeded()
+        #expect(calls == [40, 8, 2])
+        #expect(nodes[24].needsLayout)
+        other.layoutIfNeeded()
+        #expect(calls == [40, 8, 2, 24])
     }
 
     final class BaselineView: View, LayoutBaselineProviding {

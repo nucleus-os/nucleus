@@ -190,6 +190,12 @@ siblings share propagation of the latest geometry generation up their
 ancestor path. A read of subtree generations during arrangement sees all
 preceding writes. The host can observe a frame request during delivery.
 Active text input follows its view synchronously. Hit testing uses fractional bounds.
+
+Layout requests follow the current hierarchy. A dirty child can request
+a hook without changing geometry. Run pending hooks in parent-before-child
+order, skip detached recipients and revisit branches scheduled during a
+hook before displaying the result.
+
 Pixel alignment belongs to publication. Setting `isHidden` collapses an
 arranged view. Style visibility `.hidden` reserves space and `.excluded`
 zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll
