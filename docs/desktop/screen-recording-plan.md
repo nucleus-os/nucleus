@@ -54,10 +54,10 @@ presentation's sequence and time. The Skia readback of the last composed
 image, the screencopy wait for a later submission, and the main-thread memfd
 copy are deleted.
 
-Gate evidence: `gpuDRM_frameCopiesCostAt4KLessThanARefresh` on the RTX 4070 Ti
-renders 3840×2160 frames with and without a shared-memory copy; each copy adds
-less than one 120 Hz refresh to the frame's main-thread time and holds that
-frame's pixels. The same test copies a directly scanned-out client buffer and
+Gate evidence: `gpuDRM_frameCopiesMatchPresentedPixelsAt4K` on the RTX 4070 Ti
+rendered 3840×2160 frames with and without a shared-memory copy. Each copy
+held the frame's pixels and added less than one 120 Hz refresh of main-thread
+time in that [measurement](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling). The same test copies a directly scanned-out client buffer and
 matches its color, and copies an unchanged frame without presenting one.
 `FrameCopySchedulerTests` covers the pairing in both report orders, a late
 submission report, unchanged and discarded frames, cancellation, and output
@@ -95,7 +95,7 @@ removal, duplicate frames, window sessions that copy their layers and wait
 for their own window, and a closing window. `ExtForeignToplevelListTests`
 covers shared identifiers, titles, closing, and stopping.
 `FrameCopySchedulerTests` covers waiting copies and damage across frames. On
-the RTX 4070 Ti, `gpuDRM_frameCopiesCostAt4KLessThanARefresh` shows a waiting
+the RTX 4070 Ti, `gpuDRM_frameCopiesMatchPresentedPixelsAt4K` shows a waiting
 copy draws no frame of its own, takes the next changed frame with that frame's
 damage, and that a layer copy holds its subtree over transparency.
 

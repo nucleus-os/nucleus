@@ -766,7 +766,8 @@ cross-module optimization flag. The probe omits optional telemetry.
 Retain the cost check when changing the walk. Array capacity measures
 retained storage and gives no count of transient heap allocations.
 
-Repeat `gpuDRM_frameCopiesCostAt4KLessThanARefresh` on the RTX 4090.
+Repeat the [frame copy benchmark](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling)
+on the RTX 4090.
 After three warmups the test times five full repaints followed by five
 with a BGRA copy. Measure the host call to `renderWithScanout`. Waiting
 for GPU idle and observing the copy receipt occur outside that interval.
@@ -776,7 +777,7 @@ for GPU idle and observing the copy receipt occur outside that interval.
 | Phase 1 `6ed5556a` | 97 µs | 157 µs | 2.89 ms |
 | Extracted planner | 119 µs | 171 µs | 4.22 ms |
 
-Both runs stayed within the 8.33 ms added cost gate, including the
+Both runs stayed within the 8.33 ms added cost budget, including the
 slower first copy. Five samples cannot establish a tail distribution.
 Both used two 3840 by 2160 GBM buffers and one 33,177,600 byte destination
 with one mapping per copy. Verify the center pixel, presentation before

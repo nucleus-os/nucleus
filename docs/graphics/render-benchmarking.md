@@ -305,6 +305,38 @@ run. The measured reparent inside that case took 2.07 µs against
 10.56 µs. These development runs were unpaired. Repeat under matched
 conditions before attributing the difference to storage alone.
 
+### Frame copies and live scheduling
+
+Keep wall-clock budgets in performance qualification. In correctness tests
+use bounded waits to catch stalls, count observations and assert causal
+ordering, exact pixels and clock rules. A busy host can pause a process
+between any two timestamps. Test exact target selection and skipped
+refreshes with injected times in `PresentationGridTests`.
+
+Use the same GPU fixtures for focused measurements. Run each separately
+on the same device and display configuration for both builds. Confirm the
+test actually executed and retain the task logs from the Collider run.
+
+```sh
+collider test gpu-drm.linux-x86_64 --filter frameCopiesMatchPresentedPixelsAt4K
+collider test gpu-drm.linux-x86_64 --filter framesSampleAtPresentationsOnTheFeedbackGrid
+```
+
+For `4K frame copy host durations`, compare each of five copied frames
+with the median of the five plain frames after warmup. Report the first
+copy separately, the median and the maximum added time. Investigate added
+cost above one 120 Hz refresh (8.33 ms) with matched repetitions and a
+trace. Preserve outliers. Verify pixels, delivery order and memory release
+on every run regardless of speed.
+
+For `feedback grid`, record the latest target's lead over the last virtual
+clock reading in refresh intervals. Investigate leads beyond two intervals
+against polling gaps and callback timestamps. The client runs on real time
+and the virtual compositor stops advancing when the fixture stops serving.
+Each target must still lie on the selected output's grid. Compare visible
+frame counts with presentations and inspect the separate target, callback
+and flip medians across mode changes.
+
 ## Display work
 
 ### Window motion cadence
