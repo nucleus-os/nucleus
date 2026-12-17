@@ -1,0 +1,88 @@
+package catalog
+
+import (
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/wasm"
+)
+
+// The targets the catalog verifies and delivers for: an operating system and
+// architecture, and for Wasm the runtime too.
+const (
+	LinuxTarget   = "linux-x86_64"
+	MacOSTarget   = "macos-arm64"
+	AndroidTarget = "android-arm64"
+	WasmTarget    = wasm.Target
+)
+
+// Hosts names, for each target, the role whose hosted runners verify it.
+// Linux x86_64 hosts Android and Wasm work beside its own. A role is where
+// a task runs and a target is what the task is for, so hosted CI can stop
+// verifying Android while the Linux role keeps running everything else.
+var Hosts = map[string]string{
+	LinuxTarget:   role.Linux,
+	MacOSTarget:   role.MacOS,
+	AndroidTarget: role.Linux,
+	WasmTarget:    role.Linux,
+}
+
+// native is the target a role's own machine is.
+var native = map[string]string{role.Linux: LinuxTarget, role.MacOS: MacOSTarget}
+
+var (
+	everyTarget = task.Scope{Shared: true}
+	forLinux    = task.Scope{Targets: []string{LinuxTarget}}
+	forMacOS    = task.Scope{Targets: []string{MacOSTarget}}
+	forAndroid  = task.Scope{Targets: []string{AndroidTarget}}
+	// forRelease is what one SDK version for every native target needs.
+	forRelease = task.Scope{Targets: []string{LinuxTarget, MacOSTarget}}
+)
+
+// scopes declares the tasks that are not for the machine they run on, and
+// the tasks that run on any. Every other task builds or runs code for its
+// role's own machine and is for that target.
+var scopes = map[string]task.Scope{
+	// The Linux role cross-compiles Android and generates its bindings.
+	"skia.prebuilt.android-arm64": forAndroid,
+	"android.generator":           forAndroid,
+	"android.bindings":            forAndroid,
+	"android.host":                forAndroid,
+	"android.project":             forAndroid,
+	// A generator's check compares the tree the checkout commits, which
+	// every target's builds read, on whichever role runs the generator.
+	"vulkan.generate":                   everyTarget,
+	"vulkan.generated-check":            everyTarget,
+	"wayland.generate":                  everyTarget,
+	"wayland.generated-check":           everyTarget,
+	"swift-cxx-interop.generate":        everyTarget,
+	"swift-cxx-interop.generated-check": everyTarget,
+	// The packages every target's frameworks compile.
+	"package.swift-argument-parser": everyTarget,
+	"package.swift-binary-parsing":  everyTarget,
+	"package.swift-collections":     everyTarget,
+	"package.swift-system":          everyTarget,
+	// Each slice is one target's, wherever its portable assembly runs.
+	"slang.linux-x86_64": forLinux,
+	"sdk.slice.linux":    forLinux,
+	"sdk.slice.macos":    forMacOS,
+	// The documentation is the unified release's, though a Mac builds it.
+	"sdk.documentation-sources": forRelease,
+	"sdk.docs":                  forRelease,
+	sdkRelease:                  forRelease,
+}
+
+// scope is what a task verifies or delivers. A task the catalog declares no
+// scope for and that runs on any role has none, which the catalog's tests
+// refuse.
+func scope(t task.Task) task.Scope {
+	if declared, ok := scopes[t.Name]; ok {
+		return declared
+	}
+	if t.Target == WasmTarget {
+		return task.Scope{Targets: []string{WasmTarget}}
+	}
+	if target, ok := native[t.Role]; ok {
+		return task.Scope{Targets: []string{target}}
+	}
+	return task.Scope{}
+}

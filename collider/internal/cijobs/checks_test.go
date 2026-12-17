@@ -20,6 +20,7 @@ func TestCheckScope(t *testing.T) {
 		{".swift-format", "swift,licenses,docs"},
 		{"collider/internal/plan/plan_test.go", "Linux Go race suite,Linux Catalog race tests,Linux Launcher and setup,macOS Go race suite,macOS Catalog race tests,macOS Launcher and setup,go,skills,licenses,docs"},
 		{"collider/roles.json", "all"},
+		{"collider/hosted-availability.json", "all"},
 		{"collider/toolchain/toolchain-inputs.json", "all"},
 		{"collider/toolchain/pkgconfig/nucleus-compositor-drm.pc", "all"},
 		{"collider/cmd/collider/jobs.go", "all"},

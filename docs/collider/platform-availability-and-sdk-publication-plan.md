@@ -1,8 +1,7 @@
 # Hosted platform availability and independent SDK publication
 
-Status: active. Start Phase 1 after the
-[account cache trial](collider-build-qualification.md#shared-account-cache-contention)
-in the [developer workflow sequence](../README.md#developer-workflows).
+Status: active. Phase 1 is complete. Resume at Phase 2 in the
+[developer workflow sequence](../README.md#developer-workflows).
 
 ## Invariant
 
@@ -21,32 +20,29 @@ in force until the corresponding gates below pass.
 
 ## Phase 1 — Separate target support, execution and availability
 
-Give each verification root and deliverable in Collider's catalog an explicit
-target set or shared scope. Use OS and architecture plus a variant where the
-runtime requires one. A task's role identifies the machine that can execute it.
-Linux x86_64 hosts both Linux and Android arm64 work. Keep opted-in Wasm work
-under its existing entry points. Build groups only partition jobs.
+Complete. [Hosted availability](ci-architecture.md#hosted-availability) owns
+the rules. Every catalog task declares the targets it is for, or a shared
+scope, apart from the role that executes it. One reviewed policy,
+`collider/hosted-availability.json`, suspends a target or a runner role with
+an owner, a reason and a condition for resuming. It stays outside
+`collider/roles.json` and every product input. `collider ci jobs` validates
+the full graph, reports each hosted task as selected, suspended or blocked
+with its path and reason, and divides the misses of the selected closures,
+each once, among available roles.
 
-Declare temporary hosted suspensions in one reviewed CI policy outside
-`collider/roles.json` and product inputs. Each entry names a target or runner
-role, owner, reason and observable condition for resuming. Reject unknown,
-duplicate and incomplete entries. An empty policy enables all supported
-hosted checks. A failed job never changes policy. Preserve local planning,
-hardware requirements and toolchain validation.
+The policy is empty and the workflow still reads only the job lists. Until
+Phase 2 schedules from the selection and holds the combined SDK, a
+suspension would let `sdk-bundle` assemble a release from stored products
+whose target checks the run left outstanding. Declare none before then.
 
-Have `collider ci jobs` validate the full graph, then report each root as
-selected, suspended or blocked, with the dependency path and reason. Select
-the union of the eligible closures. Assign each miss once, including shared
-generators. Place portable tasks on an eligible host. If a role is unavailable,
-another target may reuse an exact, attested input from the store. A missing
-producer blocks its consumers. Keep the suspended target's own verification
-visibly outstanding even on a warm store.
-
-**Gate.** Compare the full plan, resolved keys and run records against the
-[build qualification](collider-build-qualification.md#invalidation-matrix).
-With all roles available, preserve coverage. Changing availability alone
-changes no product key. Exercise cold, partial and fully populated stores,
-a shared prerequisite, invalid policy and a dependency cycle behind a pause.
+**Gate evidence.** The [availability selection](collider-build-qualification.md#availability-selection)
+record holds it. With nothing suspended the selection equals the division
+it replaced over 254 store states. A trial suspension of the macOS role and
+Android changed none of 1,505 keys and scheduled no suspended work. The
+[invalidation matrix](collider-build-qualification.md#invalidation-matrix)
+carries the policy and scope row. The `collider/internal/cijobs` tests hold
+cold, partial and full stores, a shared prerequisite, invalid policies and a
+cycle behind a suspension. The race suite passed on both roles.
 
 ## Phase 2 — Schedule the available checks and recover coverage
 

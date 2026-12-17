@@ -13,6 +13,51 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
+// unsuspended selects graph with every target and role available. A graph a
+// test writes says where a task runs and not what it is for, so each task is
+// for its role's own machine, or shared when it runs anywhere.
+func unsuspended(graph []task.Task, results []plan.Result) (*Selection, error) {
+	return Select(scoped(graph), results, Availability{Hosts: catalog.Hosts})
+}
+
+func scoped(graph []task.Task) []task.Task {
+	graph = slices.Clone(graph)
+	for index, declared := range graph {
+		switch {
+		case declared.Scope.Shared || len(declared.Scope.Targets) > 0:
+		case declared.Role == "":
+			graph[index].Scope = task.Scope{Shared: true}
+		default:
+			graph[index].Scope = task.Scope{Targets: []string{declared.Role}}
+		}
+	}
+	return graph
+}
+
+func divided(graph []task.Task, results []plan.Result) ([]Job, error) {
+	selection, err := unsuspended(graph, results)
+	if err != nil {
+		return nil, err
+	}
+	return selection.Divide()
+}
+
+func reproduced(graph []task.Task, results []plan.Result, releases []string) ([]Job, error) {
+	selection, err := unsuspended(graph, results)
+	if err != nil {
+		return nil, err
+	}
+	return selection.Reproduce(releases)
+}
+
+func swept(graph []task.Task, results []plan.Result) ([]Job, error) {
+	selection, err := unsuspended(graph, results)
+	if err != nil {
+		return nil, err
+	}
+	return selection.Sweep()
+}
+
 func byName(jobs []Job) map[string]Job {
 	out := make(map[string]Job)
 	for _, job := range jobs {
@@ -40,7 +85,7 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 		{Task: "tests.linux", State: plan.StateWaiting}, {Task: "docs.macos", State: plan.StateHit},
 		{Task: "release", State: plan.StateWaiting},
 	}
-	jobs, err := Divide(graph, results)
+	jobs, err := divided(graph, results)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +106,13 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	for index := range results {
 		results[index].State = plan.StateHit
 	}
-	if jobs, err := Divide(graph, results); err != nil || len(jobs) != 0 {
+	if jobs, err := divided(graph, results); err != nil || len(jobs) != 0 {
 		t.Fatalf("an unchanged graph ran %+v, %v", jobs, err)
 	}
 	// Even when other tasks in its group have been verified, a leaf
 	// miss needs a runner. Only the leaf's own closure is read again.
 	results[3].State = plan.StatePending
-	jobs, err = Divide(graph, results)
+	jobs, err = divided(graph, results)
 	if err != nil || len(jobs) != 1 || jobs[0].Tasks != "consumer.linux" {
 		t.Fatalf("one leaf ran %+v, %v", jobs, err)
 	}
@@ -92,7 +137,7 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 		{Task: "tests.linux", State: plan.StateWaiting}, {Task: "library.macos", State: plan.StatePending},
 		{Task: "docs.macos", State: plan.StateWaiting}, {Task: "release", State: plan.StateWaiting},
 	}
-	jobs, err := Reproduce(graph, results, []string{"release"})
+	jobs, err := reproduced(graph, results, []string{"release"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,15 +151,15 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 	for index := range results {
 		results[index].State = plan.StateHit
 	}
-	if jobs, err := Reproduce(graph, results, []string{"release"}); err != nil || len(jobs) != 0 {
+	if jobs, err := reproduced(graph, results, []string{"release"}); err != nil || len(jobs) != 0 {
 		t.Fatalf("a run that built nothing repeats %+v, %v", jobs, err)
 	}
-	if _, err := Reproduce(graph, results, []string{"absent"}); err == nil {
+	if _, err := reproduced(graph, results, []string{"absent"}); err == nil {
 		t.Fatal("a release the catalog lacks divided into jobs")
 	}
 	// What ships follows its key all the way down.
 	graph[0].Measures = true
-	if _, err := Reproduce(graph, results, []string{"release"}); err == nil {
+	if _, err := reproduced(graph, results, []string{"release"}); err == nil {
 		t.Fatal("a release that reads a measurement divided into jobs")
 	}
 }
@@ -138,7 +183,7 @@ func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
 		{Task: "seat.linux", State: plan.StateHit}, {Task: "library.macos", State: plan.StateHit},
 		{Task: "unbuilt.macos", State: plan.StatePending},
 	}
-	jobs, err := Sweep(graph, results)
+	jobs, err := swept(graph, results)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +201,7 @@ func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
 // hosted runner of each role.
 func TestTheReleaseDividesIntoReproductions(t *testing.T) {
 	tasks := catalog.Tasks(framework.Release)
-	jobs, err := Reproduce(tasks, nil, catalog.Releases)
+	jobs, err := reproduced(tasks, nil, catalog.Releases)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +247,7 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 	for _, t := range tasks {
 		results = append(results, plan.Result{Task: t.Name, State: plan.StatePending})
 	}
-	jobs, err := Divide(tasks, results)
+	jobs, err := divided(tasks, results)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +277,7 @@ func TestTheCatalogDividesIntoASweep(t *testing.T) {
 		results = append(results, plan.Result{Task: t.Name, State: plan.StateHit})
 		measures[t.Name] = t.Measures
 	}
-	jobs, err := Sweep(tasks, results)
+	jobs, err := swept(tasks, results)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +310,7 @@ func TestRuntimeAssemblesBesideItsTrees(t *testing.T) {
 		t.Run(config.Name, func(t *testing.T) {
 			tasks := catalog.Tasks(config)
 			selection := devruntime.Selection{Debug: config.Name == framework.Debug.Name}
-			jobs, err := Divide(tasks, nil)
+			jobs, err := divided(tasks, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -294,7 +339,7 @@ func TestRuntimeAssemblesBesideItsTrees(t *testing.T) {
 					}
 					hits = append(hits, plan.Result{Task: task.Name, State: plan.StateHit})
 				}
-				jobs, err = Divide(tasks, hits)
+				jobs, err = divided(tasks, hits)
 				if err != nil || len(jobs) != 1 || jobs[0].Tasks != runtime {
 					t.Fatalf("assembly alone scheduled %+v, %v", jobs, err)
 				}
@@ -304,7 +349,7 @@ func TestRuntimeAssemblesBesideItsTrees(t *testing.T) {
 }
 
 func TestBroadPublicationBudget(t *testing.T) {
-	jobs, err := Divide(catalog.Tasks(framework.Release), nil)
+	jobs, err := divided(catalog.Tasks(framework.Release), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +380,7 @@ func TestBroadPublicationBudget(t *testing.T) {
 func TestBenchmarkProgramsStayWithMeasurements(t *testing.T) {
 	for _, config := range []framework.Configuration{framework.Release, framework.Debug} {
 		tasks := catalog.Tasks(config)
-		jobs, err := Divide(tasks, nil)
+		jobs, err := divided(tasks, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -362,7 +407,7 @@ func TestBenchmarkProgramsStayWithMeasurements(t *testing.T) {
 				hits = append(hits, plan.Result{Task: item.Name, State: plan.StateHit})
 			}
 		}
-		jobs, err = Divide(tasks, hits)
+		jobs, err = divided(tasks, hits)
 		if err != nil || len(jobs) != 1 || jobs[0].Tasks != leaf || jobs[0].Name != job.Name {
 			t.Fatalf("measurement alone scheduled %v: %v", jobs, err)
 		}

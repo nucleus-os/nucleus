@@ -33,14 +33,22 @@ func jobsCommand() *cobra.Command {
 			"have work, each with its runner and its tasks, with the key of every task " +
 			"this host derived, the jobs that repeat what the run builds of what it " +
 			"releases, and the jobs of a sweep, which repeat every product the store " +
-			"holds. With --github-output, write them as the step outputs jobs, " +
-			"reproduce, sweep and keys.",
+			"holds. The hosted availability policy, " + cijobs.PolicyPath + ", suspends " +
+			"targets and runner roles: coverage reports each hosted task the run " +
+			"leaves outstanding, suspended by the policy or blocked on a product no " +
+			"available role produces. With --github-output, write the step outputs " +
+			"jobs, reproduce, sweep and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.HostedPlan()
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
-			var err error
+			// A policy the run cannot act on exactly stops it before it plans.
+			policy, err := cijobs.LoadPolicy(options.Workspace, catalog.Hosts)
+			if err != nil {
+				return err
+			}
+			availability := cijobs.Availability{Hosts: catalog.Hosts, Policy: policy}
 			if options.Repository, err = productRepository("ghcr.io/nucleus-os/products"); err != nil {
 				return err
 			}
@@ -94,18 +102,24 @@ func jobsCommand() *cobra.Command {
 			}
 			defer session.Close()
 			results := session.Results()
-			jobs, err := cijobs.Divide(tasks, results)
+			selection, err := cijobs.Select(tasks, results, availability)
+			if err != nil {
+				return err
+			}
+			coverage := selection.Coverage()
+			reportCoverage(cmd.ErrOrStderr(), coverage)
+			jobs, err := selection.Divide()
 			if err != nil {
 				return err
 			}
 			if err := cijobs.Budget(jobs, tasks); err != nil {
 				return err
 			}
-			reproduce, err := cijobs.Reproduce(tasks, results, catalog.Releases)
+			reproduce, err := selection.Reproduce(catalog.Releases)
 			if err != nil {
 				return err
 			}
-			sweep, err := cijobs.Sweep(tasks, results)
+			sweep, err := selection.Sweep()
 			if err != nil {
 				return err
 			}
@@ -120,7 +134,18 @@ func jobsCommand() *cobra.Command {
 				encoder.SetIndent("", "  ")
 				return encoder.Encode(map[string]any{
 					"jobs": listed(jobs), "reproduce": listed(reproduce), "sweep": listed(sweep), "keys": keys,
+					"coverage": coverage,
 				})
+			}
+			if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" && len(coverage.Suspended)+len(coverage.Blocked) > 0 {
+				file, err := os.OpenFile(summary, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					return fmt.Errorf("open GITHUB_STEP_SUMMARY: %w", err)
+				}
+				reportCoverage(file, coverage)
+				if err := file.Close(); err != nil {
+					return err
+				}
 			}
 			file, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_WRONLY|os.O_APPEND, 0)
 			if err != nil {
@@ -134,6 +159,55 @@ func jobsCommand() *cobra.Command {
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Write the plan as this step's outputs")
 	return command
+}
+
+// reportCoverage writes what the run verifies of the hosted catalog and what
+// it leaves outstanding: each suspension with what it takes out, and each
+// blocked task with the path to the producer the run cannot have.
+func reportCoverage(w io.Writer, coverage cijobs.Coverage) {
+	outstanding := len(coverage.Suspended) + len(coverage.Blocked)
+	if outstanding == 0 {
+		fmt.Fprintf(w, "Hosted coverage: all %d hosted tasks are selected.\n", coverage.Selected)
+		return
+	}
+	fmt.Fprintf(w, "### Partial hosted coverage\n\n%d of %d hosted tasks are selected; %d are suspended and %d blocked.\n\n",
+		coverage.Selected, coverage.Selected+outstanding, len(coverage.Suspended), len(coverage.Blocked))
+	suspended := map[string]int{}
+	for _, root := range coverage.Suspended {
+		suspended[root.Reason]++
+	}
+	for _, entry := range coverage.Suspensions {
+		fmt.Fprintf(w, "- %s (%d tasks outstanding). Owner: %s. Resumes when: %s\n",
+			entry.Statement(), suspended[entry.Statement()], entry.Owner, entry.Resume)
+	}
+	// One line for each producer the run cannot have, with the tasks that
+	// wait on it and the path of the first.
+	type stop struct {
+		producer string
+		first    cijobs.Root
+		count    int
+	}
+	var stops []*stop
+	byProducer := map[string]*stop{}
+	for _, root := range coverage.Blocked {
+		producer := root.Path[len(root.Path)-1]
+		found, ok := byProducer[producer]
+		if !ok {
+			found = &stop{producer: producer, first: root}
+			byProducer[producer] = found
+			stops = append(stops, found)
+		}
+		found.count++
+	}
+	const shown = 20
+	for index, found := range stops {
+		if index == shown {
+			fmt.Fprintf(w, "- and %d more missing producers\n", len(stops)-shown)
+			break
+		}
+		fmt.Fprintf(w, "- blocked: %s (%d tasks, such as %s). %s\n", found.producer, found.count, strings.Join(found.first.Path, " → "), found.first.Reason)
+	}
+	fmt.Fprintln(w)
 }
 
 // listed is jobs as a list a workflow can read: it tells an empty matrix

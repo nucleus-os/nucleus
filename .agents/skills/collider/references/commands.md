@@ -110,7 +110,7 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. With --github-output, write them as the step outputs jobs, reproduce, sweep and keys.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces. With --github-output, write the step outputs jobs, reproduce, sweep and keys.
 
 Usage: `collider ci jobs [flags]`
 

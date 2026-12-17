@@ -272,6 +272,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
 		}
+		tasks[index].Scope = scope(tasks[index])
 	}
 	// Only the measured programs and their own objects move. Libraries
 	// also consumed by tests remain in their configuration's job.

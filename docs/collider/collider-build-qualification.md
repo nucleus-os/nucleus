@@ -43,6 +43,7 @@ requires each task's key and its run to read one description on both roles.
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
 | Framework compiler sandbox policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
 | Planner, catalog, command and declaration sources | Nothing | Every key |
+| Hosted availability policy, or the targets a task is for | Nothing | Every key |
 | Checkout layout: the directory a task executes in, or the one a tree is extracted to | Every key | Nothing |
 | Toolchain | The role that builds with it | The other role |
 | Configuration flags | That configuration's tasks | Other configurations |
@@ -1879,6 +1880,47 @@ queue and setup time, runner minutes, planner overhead and end-to-end
 duration on matched repetitions. Retain selection reasons, missed work
 and unnecessary work separately. Repeat this matrix before enabling
 omissions or changing selection policy.
+
+### Availability selection
+
+[Hosted availability](ci-architecture.md#hosted-availability) changes what a
+run schedules and no key. Suspend a target or a role in a working copy of
+[`collider/hosted-availability.json`](../../collider/hosted-availability.json)
+and run `collider ci jobs`. Every key the empty policy also derives is
+equal. Only the suspended work leaves `jobs`, `reproduce` and `sweep`, and
+each remaining job finds every input in a job or in the store. `coverage`
+accounts for every hosted task as selected, suspended or blocked, and a
+blocked task names the path to its missing producer. An entry the policy
+cannot act on exactly fails the command before it plans. The tests in
+`collider/internal/cijobs` hold cold, partial and full stores, a shared
+prerequisite, each invalid policy, a cycle behind a suspension and every
+single suspension of the real catalog.
+
+With nothing suspended the selection matched the division it replaced over
+254 store states of the release and debug catalogs: cold, full, and 5 to 95
+percent held at random or as a prefix. Jobs, sweep jobs and reproduction
+jobs were identical in all 762 comparisons. Each single suspension of the
+cold release catalog blocked nothing:
+
+| Suspension | Selected | Suspended | Jobs |
+| --- | ---: | ---: | --- |
+| None | 1,650 | 0 | Eight Linux jobs and one macOS job of 302 tasks |
+| macOS role | 1,348 | 302 | The eight Linux jobs, unchanged |
+| Linux role | 305 | 1,345 | One macOS job of 305 tasks, with the portable work |
+| `linux-x86_64` | 356 | 1,294 | macOS, Android, and 103 Linux tasks: shared work, Wasm, and 51 suspended Linux tasks they read |
+| `macos-arm64` | 1,350 | 300 | The eight Linux jobs and two shared tasks on the Mac |
+| `android-arm64` | 1,645 | 5 | No Android job |
+| `wasm32-unknown-wasip1` | 1,606 | 44 | 573 of 617 tasks in the Linux tests job |
+
+On the tree after `fab05250` the empty policy selected all 1,650 hosted
+tasks against the protected store. A trial policy suspending the macOS role
+and `android-arm64` left 1,343 selected, 302 and 5 suspended, none blocked,
+no build or reproduction job, and seven Linux sweep jobs without the Android
+or macOS ones. All 1,505 keys the empty policy derived were unchanged. A
+hosted macOS job published between the plans, which added keys and changed
+none. Removing an entry's condition for resuming failed the command with
+that entry named. Repeat after changing scopes, the policy format or the
+selection.
 
 ## Revision isolation
 

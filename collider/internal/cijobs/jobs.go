@@ -4,7 +4,6 @@ package cijobs
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
@@ -25,137 +24,6 @@ type Job struct {
 	Tasks             string `json:"tasks"`
 	Shared            string `json:"shared"`
 	RequestsPerMinute int    `json:"requestsPerMinute"`
-}
-
-// Divide names only work remaining after the full verified plan. Each
-// job resolves the named tasks' dependencies again, without querying
-// unrelated hits from the same group. A portable task belongs
-// to the job of its first need that has a role, and every other job awaits
-// it; one that reads no such task runs in the Linux role's main job, whose
-// runners cost least.
-func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
-	state := states(results)
-	tasks, err := index(catalog)
-	if err != nil {
-		return nil, err
-	}
-	return tasks.divide(catalog, "", func(t task.Task) bool { return state[t.Name] != plan.StateHit })
-}
-
-// Sweep names every hosted product the store holds that claims to follow
-// its key, in the jobs that build its tree. Each job executes its tasks
-// again from stored inputs and compares what it wrote. A push repeats only
-// what it builds, so only a sweep rebuilds a product long after its inputs
-// were fixed and finds an input its key does not name. A task with no
-// stored product has nothing to compare, and a measurement follows no key.
-func Sweep(catalog []task.Task, results []plan.Result) ([]Job, error) {
-	state := states(results)
-	tasks, err := index(catalog)
-	if err != nil {
-		return nil, err
-	}
-	return tasks.divide(catalog, "reproduce-", func(t task.Task) bool {
-		return state[t.Name] == plan.StateHit && !t.Measures
-	})
-}
-
-// divide gathers the hosted tasks include accepts into one job for each
-// role and group, named prefix and then both.
-func (tasks graph) divide(catalog []task.Task, prefix string, include func(task.Task) bool) ([]Job, error) {
-	jobs := make(map[string]*Job)
-	var order []string
-	for _, t := range catalog {
-		if t.Hardware != "" {
-			continue
-		}
-		owner := tasks.home(t)
-		runner, ok := Runners[owner.Role]
-		if !ok {
-			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner.Role)
-		}
-		if !include(t) {
-			continue
-		}
-		name := prefix + owner.Role
-		// A release and its tests share one macOS toolchain. Keep them
-		// on one runner so neither waits in a second capacity queue.
-		if owner.Group != "" && !(owner.Role == role.MacOS && owner.Group == "tests") {
-			name += "-" + owner.Group
-		}
-		job, ok := jobs[name]
-		if !ok {
-			job = &Job{
-				Name: name, Role: owner.Role, Runner: runner,
-			}
-			jobs[name] = job
-			order = append(order, name)
-		}
-		job.Tasks = strings.TrimSpace(job.Tasks + " " + t.Name)
-	}
-	var out []Job
-	for _, name := range order {
-		out = append(out, *jobs[name])
-	}
-	return out, nil
-}
-
-// Reproduce names what a run repeats before anything it releases is
-// published: on each role, the tasks the releases read that the run builds.
-// A reproduction job executes them again on another runner, in another
-// directory, and requires every output to match the product the run
-// published. A hit was repeated by the run that built it. A portable task
-// repeats on the role that built it.
-func Reproduce(catalog []task.Task, results []plan.Result, releases []string) ([]Job, error) {
-	state := states(results)
-	tasks, err := index(catalog)
-	if err != nil {
-		return nil, err
-	}
-	read := map[string]string{}
-	var visit func(name, release string)
-	visit = func(name, release string) {
-		if read[name] != "" {
-			return
-		}
-		read[name] = release
-		for _, need := range tasks[name].Needs {
-			visit(need, release)
-		}
-	}
-	for _, release := range releases {
-		if _, ok := tasks[release]; !ok {
-			return nil, fmt.Errorf("the catalog declares no %s", release)
-		}
-		visit(release, release)
-	}
-	var jobs []Job
-	for _, t := range catalog {
-		release := read[t.Name]
-		if release == "" {
-			continue
-		}
-		// What ships follows its key all the way down.
-		if t.Hardware != "" {
-			return nil, fmt.Errorf("%s reads %s, which needs %s", release, t.Name, t.Hardware)
-		}
-		if t.Measures {
-			return nil, fmt.Errorf("%s reads %s, which is a measurement", release, t.Name)
-		}
-		if state[t.Name] == plan.StateHit {
-			continue
-		}
-		owner := tasks.home(t).Role
-		runner, ok := Runners[owner]
-		if !ok {
-			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner)
-		}
-		at := slices.IndexFunc(jobs, func(job Job) bool { return job.Role == owner })
-		if at < 0 {
-			at, jobs = len(jobs), append(jobs, Job{Name: "reproduce-" + owner, Role: owner, Runner: runner})
-		}
-		jobs[at].Tasks = strings.TrimSpace(jobs[at].Tasks + " " + t.Name)
-	}
-	return jobs, nil
 }
 
 // states are the planned states of a run's tasks.
@@ -187,21 +55,6 @@ func index(catalog []task.Task) (graph, error) {
 		}
 	}
 	return tasks, nil
-}
-
-// home is the task whose role t runs on: t itself, or for a portable task
-// its first need that resolves to a role. A portable task that reads no
-// such task runs on the Linux role.
-func (tasks graph) home(t task.Task) task.Task {
-	if t.Role != "" {
-		return t
-	}
-	for _, need := range t.Needs {
-		if found := tasks.home(tasks[need]); found.Name != "" {
-			return found
-		}
-	}
-	return task.Task{Role: role.Linux}
 }
 
 // Budget estimates starts from the job's distinct reads and writes. The

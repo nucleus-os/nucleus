@@ -10,9 +10,11 @@ cache entries that save compile time without ever deciding whether a task is
 current. [Collider's architecture](collider-architecture.md) defines keys,
 the store, and execution.
 
-The [platform availability and SDK publication plan](platform-availability-and-sdk-publication-plan.md)
-defines how to suspend hosted work, report partial coverage and recover
-missing checks before promoting a unified SDK.
+[Hosted availability](#hosted-availability) defines how a reviewed policy
+suspends hosted work and what a run then reports as outstanding. The
+[platform availability and SDK publication plan](platform-availability-and-sdk-publication-plan.md)
+defines how the workflow schedules that selection, recovers missing checks
+and promotes a unified SDK.
 
 ## Build roles
 
@@ -52,8 +54,8 @@ for this invocation. Unrelated repositories on the runner do not
 participate. A failed Ubuntu index fetch or missing candidate still
 blocks installation.
 
-Tasks without a role run in the job of their first need with a role, or in
-the Linux role's main job. A task's key names its toolchains by their
+Tasks without a role run in the job of their first need with an available
+role, or in the Linux role's main job. A task's key names its toolchains by their
 declared versions, never by where it ran, so the same revision has the same
 keys on every runner and developer machine of a role.
 
@@ -127,8 +129,10 @@ with its reason. A retried attempt waits afresh.
   The docs section checks local inline links and headings, domain paths,
   unique names, index coverage and opening plan statuses. The pre-push
   hook also checks these on Markdown-only changes.
-- `plan` runs `collider ci jobs`: it derives every key without building and
-  assigns each unresolved task to one job by role and build group.
+- `plan` runs `collider ci jobs`: it derives every key without building,
+  applies the [hosted availability](#hosted-availability) policy and
+  assigns each unresolved task the selection reads to one job by role and
+  build group.
   Every job resolves its selected tasks and verifies their prerequisites.
   Unrelated hits in the same group need no further lookups. An
   empty matrix skips `build`. The `collider` and `hygiene` jobs run
@@ -174,6 +178,59 @@ in the benchmark job so no compiler, linker or second measurement runs
 during a trial. Publication and staging can overlap. The
 [placement checks](collider-build-qualification.md#runtime-assembly)
 cover cold, assembly-only and measurement-only selections.
+
+### Hosted availability
+
+The targets Nucleus supports, the machine that executes a task and the
+hosted work available today are three separate facts. A hosted outage
+changes only the last: it limits what a run verifies and leaves supported
+targets, local builds, hardware lanes, toolchain validation and every
+product key as they were.
+
+Every catalog task declares its [scope](../../collider/internal/catalog/scopes.go):
+the targets it verifies or delivers, or shared when it serves every target
+alike, as a source generator does. Its role still names the machine that
+executes it. The Linux role hosts `linux-x86_64`, `android-arm64` and
+`wasm32-unknown-wasip1`. The macOS role hosts `macos-arm64`. A task for
+several targets needs each of them: `sdk.release` and the documentation it
+carries are for both native targets. Build groups only partition jobs.
+
+[`collider/hosted-availability.json`](../../collider/hosted-availability.json)
+alone suspends hosted work. Each entry names a target or a runner role, an
+owner, a reason and the observable condition for resuming. An empty list
+enables every hosted check. `collider ci jobs` reads the policy before it
+plans and refuses one it cannot act on exactly: an unknown field, target or
+role, an entry naming both or neither, a missing owner, reason or
+condition, a repeated entry, or a target whose role is already suspended.
+A failed job never changes the policy. Only a reviewed change to the file
+does, and the [check selection](#check-selection-trial) requires every
+check for it.
+
+`plan` validates the whole graph before any suspension applies, so a cycle
+or a hosted task that needs hardware behind a suspension still fails the
+plan. It then decides each hosted task on its own:
+
+- **Selected.** The run verifies it, from the store or by producing it.
+- **Suspended.** The policy suspends its role or one of its targets. A
+  suspended role suspends the targets it hosts. The task stays outstanding
+  however warm the store is: a stored product was verified for its key and
+  is not this run's check of the target.
+- **Blocked.** It reads a product the store lacks and no available role
+  produces. The report names the path to that producer and the reason.
+
+The jobs hold the misses in the union of the selected tasks' closures, each
+assigned once. A suspended target's task leaves the run unless a selected
+task of another scope reads it. Then the run produces it as that task's
+input: with `linux-x86_64` suspended, the Wasm tests still build the Linux
+frameworks they read. A stored product serves whoever reads it,
+whatever is suspended, because every reader verifies its proof by key. A
+portable task moves to an available role. The reproduction jobs cover only
+releases the run selects, and a sweep repeats only selected products.
+
+The plan prints the coverage: the suspensions, the count of selected tasks
+and every suspended or blocked task with its reason. `collider ci jobs`
+carries it as `coverage` in its JSON, and the planning step writes it to the
+job summary when anything is outstanding.
 
 ### Check selection trial
 

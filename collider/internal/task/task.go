@@ -82,6 +82,20 @@ type Task struct {
 	// the task and enter no key.
 	Configuration string
 	Target        string
+	// Scope says what the task verifies or delivers, which is not where it
+	// runs: the Linux role runs Android's tasks. Hosted CI leaves a task of
+	// a suspended target out of a run unless a task of another scope reads
+	// it. It is scheduling, not identity, so it enters no key.
+	Scope Scope
+}
+
+// Scope is the targets a task verifies or delivers, each an operating system
+// and architecture, with the runtime where one architecture has several, or
+// Shared for a task that serves every target alike, such as a generator's
+// check. A task for several targets needs all of them.
+type Scope struct {
+	Targets []string
+	Shared  bool
 }
 
 // Env is what the planner gives a task while it resolves and runs.

@@ -9,7 +9,49 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 )
+
+// The report names every suspension with its owner and condition, counts
+// what each leaves outstanding, and gives one line for each missing producer
+// with a path to it, however many tasks wait on it.
+func TestTheCoverageReportNamesWhatIsOutstandingAndWhy(t *testing.T) {
+	var full strings.Builder
+	reportCoverage(&full, cijobs.Coverage{Selected: 7})
+	if full.String() != "Hosted coverage: all 7 hosted tasks are selected.\n" {
+		t.Fatalf("full coverage reports %q", full.String())
+	}
+	paused := cijobs.Suspension{Role: "macos-arm64", Owner: "an owner", Reason: "the image lacks the compiler", Resume: "the image carries it"}
+	missing := "the store lacks generate and its role macos-arm64 is suspended: the image lacks the compiler"
+	coverage := cijobs.Coverage{
+		Suspensions: []cijobs.Suspension{paused},
+		Selected:    3,
+		Suspended: []cijobs.Root{
+			{Task: "generate", State: cijobs.Suspended, Reason: paused.Statement()},
+			{Task: "tests.macos", State: cijobs.Suspended, Reason: paused.Statement()},
+		},
+		Blocked: []cijobs.Root{
+			{Task: "library.linux", State: cijobs.Blocked, Path: []string{"library.linux", "generate"}, Reason: missing},
+			{Task: "tests.linux", State: cijobs.Blocked, Path: []string{"tests.linux", "library.linux", "generate"}, Reason: missing},
+		},
+	}
+	var partial strings.Builder
+	reportCoverage(&partial, coverage)
+	report := partial.String()
+	for _, want := range []string{
+		"3 of 7 hosted tasks are selected; 2 are suspended and 2 blocked.",
+		"- the macos-arm64 role is suspended: the image lacks the compiler (2 tasks outstanding). Owner: an owner. Resumes when: the image carries it\n",
+		"- blocked: generate (2 tasks, such as library.linux → generate). " + missing + "\n",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report lacks %q:\n%s", want, report)
+		}
+	}
+	if strings.Count(report, "- blocked:") != 1 {
+		t.Errorf("one missing producer has several lines:\n%s", report)
+	}
+}
 
 func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	keys := make(map[string]string)
