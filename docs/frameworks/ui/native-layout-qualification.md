@@ -335,6 +335,151 @@ there was no additional mount cost to recover. Wrapping still exceeds
 the earlier 92.97 µs control. All measurement and report keys matched
 their warm plans. Both report exports matched the saved CSVs byte for byte.
 
+### Root storage on Linux
+
+The [retained checks](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+run reorder, rejected moves, dense compaction, reuse of the same slot
+by the same and different views, detached measurement and a move
+requested by a measurement callback. They retain a queued delivery
+across recycling and require it to resolve to no result. They also
+release the last external root owner inside measurement and reuse the
+surviving branch. Run these alongside the seeded edits and deep chain.
+
+Linux x86_64 run `20261217T082746.727Z-3751078785` passed all 814 UI
+tests, shell product, app, umbrella, editing, embedder, public source,
+Wasm application and staged SDK checks. The Linux API and ABI descriptors
+matched the reviewed exports. The staged client key was `a2d1d0e2ff42`
+and release verification used `99683ac777f1`. All 300 resolved keys
+matched the warm plan. Of those, 233 matched the integration baseline.
+NucleusUI compiled in 49.9 seconds and UITests in 47.0 seconds. The
+application framework reused its compile. The release UI library grew
+from 11,401,728 to 11,548,432 bytes. The driver stayed at 38,768 bytes.
+
+The diagnostic replay (`557f2ab3c85f`) matched the complete callback
+stream and the 153-line change record. Shaping (`e8e57241499d`) and
+Chromium geometry were byte-identical to the integrated run. Across
+904 steps, mounts skipped 14,157 invalidation visits and state accesses
+before the first attachment. In each bar cycle one entry was discarded
+at detach instead of reinsertion. All other deterministic counters
+matched, including peak scratch.
+
+| Storage measured with Swift 6.4.4 | Bytes |
+| --- | ---: |
+| Previous inline state | 712 |
+| State in the store, including inline geometry | 536 |
+| Dense record including state, range, revision and token | 568 |
+| Attachment in the view | 24 |
+| Entry in a mixed parent range | 24 |
+| Pending delivery | 24 |
+
+The large removal test grows a column to 4,097 live views before
+solving, retains its first child and grows it again after compaction.
+Sum the capacities of the record buffers, page directory, slot map
+and child ranges. This excludes allocator headers, objects, per-view
+attachments and buffers created during solving. A single doubling
+array reserved 4,816,888 bytes at peak and 37,344 after shrinking.
+The [paged store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+reserved 2,406,776 bytes (587.4 per live view) and 2,320 after shrinking
+to two. A surviving high slot can retain the integer mapping up to
+that slot. The dense records still release whole pages.
+
+Keep pages as independent owners. In a discarded trial forwarding a
+borrow through nested `UniqueArray` values triggered a Swift 6.4.4
+SIL verifier failure in `OwnershipModelEliminator` in both Wasm and
+the staged client. Native release replay aborted on a double free
+during growth. Recheck all three paths before revisiting that representation.
+
+The first paged trial indexed every child twice. The optimized binary
+showed dynamic exclusivity checks and retains in child lookup and
+state access. The two measurements (`ead30b81fcbe`, `2bc50452b442`)
+met nine budgets each. The 341-view resize took 204.25 and 204.58 µs.
+Wrapping took 175.62 and 174.88 µs. The final implementation reads
+the native prefix directly, builds ranges only for mixed order and
+resolves slots and records in one scoped access. The page directory
+owns independent Swift arrays. The Linux release `withState` entry
+point now performs one dynamic exclusivity check and one uniqueness
+check. The earlier page-owner implementation performed three dynamic
+exclusivity checks and retained the page.
+
+#### Live comparison with root storage
+
+Both Linux x86_64 runs used Swift 6.4.4, release builds pinned to CPU 6
+and 20 matched trials. Discard attempts interrupted by other work.
+All 42 measurement keys and 43 report keys matched their warm plans.
+The reference binaries, shaping and Chromium retained their integration
+keys. Each saved report matched Collider's exported bytes. The scorecards
+include both percentiles and the frozen limits for each budget miss.
+
+| Label | Measurement key | Results | Live budgets met |
+| --- | --- | --- | ---: |
+| `dense12-cpu6` | `2d33c9a92cb4` | [Pairs](../../../integration-tests/layout/Reference/retained-dense12-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-dense12-linux-x86_64.csv) | 14 / 38 |
+| `dense13-cpu6` | `f2d07813c454` | [Pairs](../../../integration-tests/layout/Reference/retained-dense13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-dense13-linux-x86_64.csv) | 12 / 38 |
+
+Each cell gives wins / losses / unresolved. The live path delivers
+to views. References deliver to frame storage. Neither Starlight nor
+Yoga supports the grid comparison at these pins.
+
+| Comparison | First | Repeat |
+| --- | ---: | ---: |
+| Common against unrounded Taffy | 6 / 29 / 1 | 4 / 29 / 3 |
+| Common against Taffy 1× | 9 / 27 / 0 | 9 / 27 / 0 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 2 / 33 / 1 | 2 / 33 / 1 |
+| Grid against unrounded Taffy | 1 / 4 / 1 | 1 / 4 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 1 / 4 / 1 | 1 / 4 / 1 |
+
+Warm leaf and last of 256 led every control twice. The first leaf
+remained unresolved. The clean spans pass took 158 and 157 ns against
+188 ns for unrounded Taffy, the first repeatable combined grid win.
+On 31 of 36 common operations the live median was at least twice the
+fastest reference in both runs. The median ratio was 7.53 and 7.48.
+
+| Native p50 in µs unless marked | Integration repeat | First | Repeat |
+| --- | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 36,798 | 34,823 | 34,889 |
+| First leaf | 20.22 | 16.94 | 17.27 |
+| Warm leaf | 7.01 | 6.94 | 6.96 |
+| Cold removal | 3,172 | 3,562 | 3,597 |
+| Resize, 341 views | 187.30 | 191.78 | 191.94 |
+| First of 256 | 166.23 | 174.77 | 175.42 |
+| Last of 256 | 14.29 | 14.39 | 14.40 |
+| Bar reorder | 54.85 | 56.42 | 56.47 |
+| Bar detach | 54.41 | 56.30 | 56.35 |
+| Bar insert | 29.39 | 29.60 | 29.55 |
+| Wrap resize | 148.20 | 156.60 | 156.91 |
+| Shared tracks resize | 186.62 | 188.06 | 188.18 |
+| Word resize p99 | 67.06 | 71.19 | 71.45 |
+
+Twelve budgets passed both times. Word resize exceeded its 71.044 µs
+tail limit in both trials. The changes relative to
+[integration](#live-comparison-after-integration) are unpaired.
+Cold construction fell from 19.84 to 18.15 ms in the repeat. On the
+retained tree, mount requests rose from 45,172 to 45,303 and the warm
+edit still made eight requests. The heap delta fell from 19,540,752
+to 19,069,840 bytes (3,492 per live view including the hierarchy).
+After removal it rose from 161,664 to 165,936 bytes. Peak RSS was
+43.68 and 43.36 MB.
+
+The default-view workloads (`dense11-cpu6`, key `8780c7218e0b`)
+matched all 112 warm keys. Excluding warmups, median total inbox time
+per launch rose from 94.43 to 95.70 ms. The mixed and restore steps
+accounted for most of the increase. Their p50 rose from 242 to 248 µs
+and 282 to 287 µs. Narrowing limits, percentages and wrapping took
+6.55, 10.80 and 98.83 µs. Neither limits nor percentages repaid the
+extra mount time. Alternating wrap medians imply about 186 resizes
+to recover the 31.83 µs mount increase, before teardown. The actual
+full wrap trace rose from 21.73 to 21.85 ms. Treat the small difference
+in resize medians as inconclusive.
+
+Removal regressed on all 19 workloads. The release binary copies records
+while filling holes and trims buffers during destruction. The same
+path preserves surviving branches and releases vacant pages. Measure
+bulk root retirement separately from individual detach before changing
+that tradeoff. Keep the word tail, wrapping, first sibling, teardown
+and total inbox time visible when measuring compiled rules.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

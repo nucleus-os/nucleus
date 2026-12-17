@@ -74,9 +74,17 @@ that applications, engine users, and third-party developers build against.
     Engine-specific code stays outside the platform SDK.
   - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
     is internal to NucleusUI. The main-actor solver walks participating
-    views using explicit stacks. Each view owns its style, state and
-    geometry. Index mixed child slots once per membership edit.
-    End exclusive state access before measuring or descending. Keep sizing queries separate from
+    views using explicit stacks. Each view owns its style. Its connected
+    root owns the [dense store](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+    of caches and logical geometry. Resolve stable slots through the
+    current dense index. Validate the attachment generation before
+    delivering a changed result. Keep native order authoritative and
+    maintain child ranges at membership edits. Use native child slots
+    directly when all participants precede manual children. Index only
+    mixed ranges and rebuild them if their membership revision differs.
+    Leave manual children and scroll documents outside the enclosing layout.
+    End exclusive state access before measuring or descending.
+    Keep sizing queries separate from
     published placement. Match the entire proposal on every sizing hit.
     Keep an unbounded contribution and a bounded result. When a new
     bounded proposal changes which axes are definite, preserve one

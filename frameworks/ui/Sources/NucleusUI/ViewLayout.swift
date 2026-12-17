@@ -48,14 +48,8 @@ extension View {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.childReads += 1
         #endif
-        if layoutMemberCount == childViews.count { return childViews[index] }
-        // Mixed containers index the native slots once per membership edit.
-        if mixedLayoutIndices == nil {
-            mixedLayoutIndices = childViews.indices.filter {
-                childViews[$0].childSlot.participates
-            }
-        }
-        return childViews[mixedLayoutIndices![index]]
+        if layoutUsesNativePrefix { return childViews[index] }
+        return layoutAttachment!.store.child(of: self, at: index)
     }
 
     var effectiveLayoutStyle: LayoutStyle {
@@ -84,7 +78,8 @@ extension View {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.stateAccesses += 1
         #endif
-        return body(&layoutState)
+        let attachment = ensureLayoutAttachment()
+        return attachment.store.withState(attachment.token, body)
     }
 }
 
@@ -148,7 +143,10 @@ extension View {
     }
 
     /// Most recent logical geometry, including baselines, insets and overflow.
-    public var layoutResult: LayoutResult? { layoutState.result }
+    public var layoutResult: LayoutResult? {
+        guard let attachment = layoutAttachment else { return nil }
+        return attachment.store.withState(attachment.token) { $0.result }
+    }
 
     /// Swift-managed layout members in native child order.
     public var arrangedSubviews: [View] { children(in: .arranged) }
@@ -168,8 +166,10 @@ extension View {
     package func replaceForeignSubviews(with views: [View]) { replaceChildren(views, in: .foreign) }
 
     var layoutRoot: View {
+        if let root = layoutAttachment?.store.root { return root }
         var root = self
         while root.childSlot.participates, let parent = root.parentView { root = parent }
+        root.restoreOrphanedLayout()
         return root
     }
 
@@ -178,8 +178,8 @@ extension View {
         layoutRoot.setNeedsLayout()
     }
 
-    func layoutMembershipChanged() {
-        mixedLayoutIndices = nil
+    func layoutMembershipChanged(appending child: View? = nil) {
+        layoutAttachment?.store.updateChildren(of: self, appending: child)
         invalidateLayout(.children)
     }
 
@@ -188,7 +188,10 @@ extension View {
         measuringLayout = true
         let nested = uiContext.deferringLayoutChanges
         var proposal = constraints.proposal
-        proposal.direction = layoutRoot.layoutDirection
+        let root = layoutRoot
+        // A nested size query can be the last owner of the connected root.
+        defer { withExtendedLifetime(root) {} }
+        proposal.direction = root.layoutDirection
         uiContext.deferringLayoutChanges = true
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
@@ -215,8 +218,9 @@ extension View {
         #elseif LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.changed += changed.count
         #endif
-        for node in changed where node !== self {
-            guard let frame = node.layoutState.result?.frame,
+        for delivery in changed where delivery.view !== self {
+            let node = delivery.view
+            guard let frame = delivery.result?.frame,
                 node.parentView?.isArrangedSubviewExiting(node) != true
             else { continue }
             uiContext.arrangingView = node

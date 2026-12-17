@@ -49,14 +49,14 @@ import UITestSupport
         let frame = root.layoutResult?.frame
         #expect(root.layoutResult?.overflow.right == 20)
         group.layoutStyle.padding = LayoutInsets(right: 2)
-        #expect(LayoutSolver.layout(root).map(\.id) == [group.id])
+        #expect(LayoutSolver.layout(root).map(\.view.id) == [group.id])
         leaf.first = 12
         leaf.invalidateIntrinsicContentSize()
-        #expect(Set(LayoutSolver.layout(root).map(\.id)) == [root.id, group.id, leaf.id])
+        #expect(Set(LayoutSolver.layout(root).map(\.view.id)) == [root.id, group.id, leaf.id])
         #expect(root.layoutResult?.firstBaseline == 12)
         leaf.preferredWidth = 60
         leaf.invalidateIntrinsicContentSize()
-        #expect(Set(LayoutSolver.layout(root).map(\.id)) == [root.id, group.id, leaf.id])
+        #expect(Set(LayoutSolver.layout(root).map(\.view.id)) == [root.id, group.id, leaf.id])
         #expect(root.layoutResult?.overflow.right == 30)
         #expect(root.layoutResult?.frame == frame)
         LayoutSolver.layout(root, proposal: LayoutProposal(direction: .rightToLeft))

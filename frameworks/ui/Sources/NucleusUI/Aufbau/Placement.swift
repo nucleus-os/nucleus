@@ -103,19 +103,37 @@ private struct Placement {
     }
 }
 
+/// Keep the identity alive through delivery without borrowing a store buffer.
+@MainActor
+struct LayoutDelivery {
+    let view: View
+    private let token: LayoutToken
+
+    init(_ view: View) {
+        self.view = view
+        token = view.layoutAttachment!.token
+    }
+
+    var result: LayoutResult? {
+        guard let current = view.layoutAttachment, current.token == token else { return nil }
+        return current.store.withState(token) { $0.result }
+    }
+}
+
 extension LayoutSolver {
     /// Publishes parent-local results and returns each changed identity once.
     /// First placement reports the entire tree. A clean pass skips all children.
     @discardableResult
     static func layout(
         _ root: View, proposal: LayoutProposal = .init()
-    ) -> [View] {
+    ) -> [LayoutDelivery] {
+        root.ensureLayoutAttachment().store.hasQueries = true
         let style = root.effectiveLayoutStyle
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
-        var changed: [View] = []
+        var changed: [LayoutDelivery] = []
         switch root.withLayoutState({ $0.start(rootKey) }) {
         case .clean: return []
-        case .moved: return [root]
+        case .moved: return [LayoutDelivery(root)]
         case .solve: break
         // A single edited path may stop at a container whose contribution
         // did not change. Only follow edges that used one proposal for the
@@ -236,7 +254,7 @@ extension LayoutSolver {
     private static func place(
         _ root: View, _ rootKey: PlacementKey, _ sizing: Sizing, _ style: LayoutStyle,
         x: Double, y: Double, startingAt start: Int = 0, endingBefore end: Int? = nil,
-        changed: inout [View]
+        changed: inout [LayoutDelivery]
     ) {
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
@@ -286,7 +304,7 @@ extension LayoutSolver {
                     }
                     return changed
                 }
-                if updated { changed.append(node) }
+                if updated { changed.append(LayoutDelivery(node)) }
                 if top > 0 { stack[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
@@ -333,7 +351,7 @@ extension LayoutSolver {
             }
             switch placement {
             case .placed(let result, let updated):
-                if updated { changed.append(child) }
+                if updated { changed.append(LayoutDelivery(child)) }
                 stack[top].include(result, propagation: plan.overflow)
             case .descend(let cached):
                 let childStyle = style ?? child.effectiveLayoutStyle

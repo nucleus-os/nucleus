@@ -8,21 +8,17 @@ enum LayoutChange: Sendable {
     case children
 }
 
-// Allocate the extra entry only for nodes queried with different definite
-// axes.
+// Unbounded contributions and alternate bounded proposals are uncommon.
+// Keep their payloads out of every dense record until a query needs them.
 private final class AlternateSizing: Sendable {
     let value: Sizing
     init(_ value: Sizing) { self.value = value }
 }
 
-/// View-owned cache and published geometry for a single identity.
+/// Cache and published geometry for one attachment in a root's dense store.
 struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
     var result: LayoutResult?
-    var sizing: Sizing?
-    var contribution: Sizing?
-    private var alternate: AlternateSizing?
-    var placement: PlacementKey?
     var dirty = true
     // Only ordinals survive a pass. A membership edit always clears the
     // parent's plan, so an ordinal cannot name a different attachment.
@@ -31,6 +27,10 @@ struct LayoutState: Sendable {
     // A complete placement established that the last in-flow child
     // determines the trailing edge. A size query alone cannot establish it.
     var publishedLine = false
+    var sizing: Sizing?
+    var placement: PlacementKey?
+    private var contribution: AlternateSizing?
+    private var alternate: AlternateSizing?
 
     #if LAYOUT_DIAGNOSTICS
     // The box payload and its child buffers, excluding allocator headers.
@@ -47,7 +47,7 @@ struct LayoutState: Sendable {
         return bytes
     }
 
-    private func countInvalidated(includePrimary: Bool) {
+    func countInvalidated(includePrimary: Bool) {
         let count = entryCount - (!includePrimary && sizing != nil ? 1 : 0)
         LayoutDiagnostics.record { $0.invalidatedEntries += count }
     }
@@ -126,7 +126,7 @@ struct LayoutState: Sendable {
         #endif
         if dirty { return nil }
         if sizing?.key == key { return sizing }
-        if contribution?.key == key { return contribution }
+        if contribution?.value.key == key { return contribution?.value }
         if alternate?.value.key == key { return alternate?.value }
         #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.record { $0.misses += 1 }
@@ -148,7 +148,7 @@ struct LayoutState: Sendable {
         }
         #endif
         if key.width.limit == nil && key.height.limit == nil {
-            contribution = entry
+            contribution = AlternateSizing(entry)
         } else {
             // A stretched item can alternate between a bounded probe
             // and a definite assignment at every level of a tree. Keep

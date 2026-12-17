@@ -267,6 +267,7 @@ enum LayoutSolver {
     static func invalidate(
         _ node: View, _ change: LayoutChange
     ) {
+        guard node.layoutAttachment != nil else { return }
         // Every kind of edit can affect both intrinsic contributions and
         // final placement. Coalesce overlapping paths until measured again.
         #if LAYOUT_PHASES
@@ -292,6 +293,7 @@ enum LayoutSolver {
     static func measure(
         _ root: View, proposal: LayoutProposal = .init()
     ) -> LayoutMetrics {
+        root.ensureLayoutAttachment().store.hasQueries = true
         let style = root.effectiveLayoutStyle
         if style.visibility == .excluded { return LayoutMetrics() }
         return size(root, style: style, key: style.resolve(proposal)).metrics

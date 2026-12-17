@@ -155,7 +155,11 @@ defined by NucleusUI. [Aufbau](../../../frameworks/ui/Sources/NucleusUI/Aufbau/L
 is internal. `measure(_:)` returns a size without changing geometry.
 `arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
 minimums, maximums and invalid proposals. Each view stores its own
-[`LayoutStyle`, measurement cache and logical result](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
+[`LayoutStyle`](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
+The connected layout root stores measurement caches and logical
+results. Reordering preserves identity. Moving to another root retires
+the old attachment and preserves the last published geometry for
+comparison. A detached subtree can measure independently.
 `View(flow:)` configures flex and `View(grid:)` configures grid. A view's
 style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines

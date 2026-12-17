@@ -71,7 +71,13 @@ package final class ViewLayoutDiagnostics {
             ("stateAccesses", stateAccesses),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),
             ("changed", changed), ("delivered", delivered.count), ("hookCalls", hookCalls),
-            ("alternateBytes", views.reduce(0) { $0 + $1.layoutState.alternateBytes }),
+            (
+                "alternateBytes",
+                views.reduce(0) { sum, view in
+                    guard let attachment = view.layoutAttachment else { return sum }
+                    return sum + attachment.store.withState(attachment.token) { $0.alternateBytes }
+                }
+            ),
         ]
         #endif
     }

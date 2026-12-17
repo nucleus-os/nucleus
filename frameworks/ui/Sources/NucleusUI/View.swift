@@ -82,10 +82,11 @@ open class View: Responder, Accessible, ~Sendable {
     private var storedShadow: Shadow
     private var storedIsHitTestingEnabled: Bool
     var storedLayoutStyle = LayoutStyle.viewDefault
-    var layoutState = LayoutState()
+    final var layoutAttachment: LayoutAttachment?
     var measuringLayout = false
-    var layoutMemberCount = 0
-    var mixedLayoutIndices: [Int]?
+    final var layoutMemberCount = 0
+    final var layoutRevision: UInt64 = 0
+    final var layoutUsesNativePrefix = true
     var explicitSize: Size?
     var removalTransaction: LayoutRemovalTransaction?
     var storedLayoutDirection = LayoutDirection.leftToRight
@@ -218,6 +219,13 @@ open class View: Responder, Accessible, ~Sendable {
         uiContext.cancelAnimations(owner: self)
         uiContext.cancelFrameCallbacks(owner: self)
         cancelOwnedAnimationHandles()
+        if let attachment = layoutAttachment {
+            attachment.store.remove(attachment.token)
+            for child in childViews where child.childSlot.participates {
+                child.childSlot = .ordinary
+                if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
+            }
+        }
     }
 
     public func addSubview(_ child: View) {
@@ -269,7 +277,9 @@ open class View: Responder, Accessible, ~Sendable {
         childViewsByID[child.id] = child
         reindexChildren(startingAt: index)
         child.parentView = self
-        mixedLayoutIndices = nil
+        if index + 1 < childViews.count, layoutMemberCount > 0 {
+            layoutAttachment!.store.updateChildren(of: self)
+        }
         // Controls can resolve their colors before entering the hierarchy.
         if let (appearance, palette) = previous,
             appearance != child.effectiveAppearance || palette != child.effectivePalette
@@ -315,7 +325,7 @@ open class View: Responder, Accessible, ~Sendable {
             {
                 owningViewController.clearLoadedView()
             }
-            if child.childSlot.participates { layoutMemberCount -= 1 }
+            if child.childSlot.participates { detachLayoutChild(child) }
             child.parentView = nil
             child.childSlot = .ordinary
             child.parentWindow = nil

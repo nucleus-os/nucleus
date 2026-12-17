@@ -56,6 +56,121 @@ import UITestSupport
         #expect(!LayoutScheduler.hasPendingWork(roots: [row]))
     }
 
+    @Test func compactionPreservesIdentityAndRejectsRecycledDeliveries() throws {
+        let row = View(flow: .row, alignment: .start)
+        let a = Probe()
+        let b = Probe()
+        let c = Probe()
+        row.replaceArrangedSubviews(with: [a, b, c])
+        row.arrange(in: Rect(x: 0, y: 0, width: 200, height: 30))
+        let store = try #require(row.layoutAttachment?.store)
+        let first = try #require(a.layoutAttachment?.token)
+        let last = try #require(c.layoutAttachment?.token)
+        let queued = LayoutDelivery(a)
+        let retained = LayoutDelivery(c)
+        let hole = store.denseIndex(first)
+        row.replaceArrangedSubviews(with: [c, b, a])
+        row.replaceArrangedSubviews(with: [c, b, b])
+        b.addArrangedSubview(row)
+        row.insertSubview(a, at: -1)
+        #expect(row.arrangedSubviews.map(\.id) == [c.id, b.id, a.id])
+        #expect(a.layoutAttachment?.token == first && c.layoutAttachment?.token == last)
+        row.removeArrangedSubview(a)
+        #expect(store.denseIndex(last) == hole)
+        #expect(store.denseIndex(first) == nil && queued.result == nil)
+        #expect(retained.result == c.layoutResult)
+        row.addArrangedSubview(a)
+        let recycled = try #require(a.layoutAttachment?.token)
+        #expect(recycled.slot == first.slot && recycled.generation != first.generation)
+        #expect(queued.result == nil && store.denseIndex(first) == nil)
+        row.layoutIfNeeded()
+        #expect(c.frame.origin.x == 0 && a.frame.origin.x == 32)
+        #expect(c.placements == 2 && a.placements == 2 && b.placements == 1)
+        let d = Probe()
+        row.removeArrangedSubview(a)
+        row.addArrangedSubview(d)
+        row.layoutIfNeeded()
+        #expect(d.layoutAttachment?.token.slot == first.slot)
+        #expect(queued.result == nil && d.placements == 1 && a.placements == 2)
+    }
+
+    @Test func detachedQueriesAndReentrantTransfersUseTheNewRoot() throws {
+        let first = View(flow: .row)
+        let second = View(flow: .row)
+        let branch = View(flow: .column)
+        let leaf = Probe()
+        branch.addArrangedSubview(leaf)
+        first.addArrangedSubview(branch)
+        first.arrange(in: Rect(x: 0, y: 0, width: 100, height: 20))
+        let published = try #require(leaf.layoutResult)
+        let delivery = LayoutDelivery(leaf)
+        branch.removeFromSuperview()
+        #expect(branch.layoutRoot === branch && leaf.layoutRoot === branch)
+        #expect(branch.measure(.unconstrained) == leaf.desired)
+        #expect(leaf.layoutResult == published && delivery.result == nil)
+        first.addArrangedSubview(branch)
+        second.frame = Rect(x: 0, y: 0, width: 100, height: 50)
+        leaf.onMeasure = {
+            second.addArrangedSubview(branch)
+            #expect(leaf.layoutRoot === first)
+            #expect(branch.superview === first)
+        }
+        leaf.invalidateIntrinsicContentSize()
+        first.layoutIfNeeded()
+        #expect(leaf.layoutRoot === second)
+        #expect(first.layoutAttachment?.store.count == 1)
+        #expect(second.layoutAttachment?.store.count == 3)
+        second.layoutIfNeeded()
+        #expect(branch.frame.size.height == 50)
+        #expect(leaf.layoutResult != nil && delivery.result == nil)
+    }
+
+    @Test func releasingTheLastRootOwnerDuringMeasurementLeavesAUsableSubtree() {
+        var owner: View? = View(flow: .column)
+        let branch = View(flow: .row)
+        let leaf = Probe()
+        owner!.addArrangedSubview(branch)
+        branch.addArrangedSubview(leaf)
+        weak let previousRoot = owner
+        weak let previousStore = owner!.layoutAttachment?.store
+        leaf.onMeasure = {
+            owner = nil
+            #expect(previousRoot != nil)
+        }
+        #expect(branch.measure(.unconstrained) == leaf.desired)
+        #expect(previousRoot == nil && branch.superview == nil)
+        #expect(branch.layoutRoot === branch && leaf.layoutRoot === branch)
+        #expect(previousStore == nil)
+        branch.arrange(in: Rect(x: 0, y: 0, width: 120, height: 32))
+        #expect(leaf.frame.size.height == 32)
+    }
+
+    @Test func storeReclaimsCapacityAfterLargeBatchRemoval() throws {
+        let root = View(flow: .column)
+        weak var released: View?
+        for _ in 0..<4096 {
+            let view = View()
+            root.addArrangedSubview(view)
+            released = view
+        }
+        let store = try #require(root.layoutAttachment?.store)
+        let peak = store.capacityBytes
+        let count = store.count
+        #expect(peak < count * MemoryLayout<LayoutState>.stride * 3 / 2)
+        let survivor = root.subviews[0]
+        let token = try #require(survivor.layoutAttachment?.token)
+        root.replaceArrangedSubviews(with: [survivor])
+        #expect(released == nil && store.count == 2)
+        #expect(store.capacityBytes < peak / 32)
+        #expect(survivor.layoutAttachment?.token == token)
+        print(
+            "Layout store \(count) views \(peak) bytes, \(store.count) views \(store.capacityBytes) bytes"
+        )
+        for _ in 0..<128 { root.addArrangedSubview(View()) }
+        root.arrange(in: Rect(x: 0, y: 0, width: 80, height: 100))
+        #expect(store.count == 130 && survivor.frame.size.width == 80)
+    }
+
     @Test func mixedSlotsPreserveOrderAndManualContainersOwnTheirChildren() {
         let row = View(flow: .row, alignment: .start)
         let first = Probe()
@@ -74,6 +189,8 @@ import UITestSupport
         row.replaceForeignSubviews(with: [first])
         row.insertSubview(overlay, at: -1)
         row.insertSubview(first, at: Int.max)
+        // Exercise recovery when the derived order needs refreshing.
+        row.layoutRevision += 1
         row.arrange(in: Rect(x: 5, y: 7, width: 100, height: 24))
         #expect(row.subviews.map(\.id) == [last.id, overlay.id, foreign.id, first.id])
         #expect(row.arrangedSubviews.map(\.id) == [last.id, first.id])

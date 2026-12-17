@@ -288,13 +288,14 @@ recorded one and two live wins on 36 common operations across two runs.
 Direct storage met 7 and 10 of 38 live targets. Wrap narrowing remained
 slower. [Redesign Phase 2](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
 moved the same algorithms into NucleusUI. The [integrated runs](native-layout-qualification.md#live-comparison-after-integration)
-met 14 and 12 of the 38 budgets. Continue with
-[root-owned storage](aufbau-redesign-plan.md#phase-3--give-each-root-dense-retained-storage).
+met 14 and 12 of the 38 budgets. [Root-owned storage](aufbau-redesign-plan.md#phase-3--give-each-root-dense-retained-storage)
+passed the [Linux lifetime checks](native-layout-qualification.md#root-storage-on-linux).
+Continue with [compiled style rules](aufbau-redesign-plan.md#phase-4--compile-styles-and-reuse-scratch-space).
 Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
-and original budgets before Phase 5. Requalify the ownership and lifetime
-cases with root-owned storage. Carry forward the application, shell,
+and original budgets before Phase 5. Repeat the ownership and lifetime
+checks at each phase. Carry forward the application, shell,
 SDK and browser checks.
 
 ## Phase 5 — Bind NitroUI to the same views

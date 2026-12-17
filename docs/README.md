@@ -360,7 +360,9 @@ consumer before verifying published packages.
    shell to styled views. Complete the [Aufbau redesign](frameworks/ui/aufbau-redesign-plan.md)
    within Phase 4. The [Linux baseline](frameworks/ui/native-layout-qualification.md#linux-baseline-before-integration)
    preserves the controls. Redesign Phase 2 moved the solver into NucleusUI
-   and retired the standalone products. Phase 3 moves storage to layout roots.
+   and retired the standalone products. Phase 3 moved state into
+   [layout roots](frameworks/ui/native-layout-qualification.md#root-storage-on-linux).
+   Phase 4 compiles styles and reuses scratch buffers.
    Qualify the internal NucleusUI engine on the
    [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete

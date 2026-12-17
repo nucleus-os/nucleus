@@ -22,10 +22,10 @@ extension View {
         guard child.parentView === self else { return }
         child.childSlot = slot
         if slot.participates {
-            layoutMemberCount += 1
-            child.layoutState.evict()
+            attachLayoutChild(child)
+        } else {
+            layoutMembershipChanged()
         }
-        layoutMembershipChanged()
     }
 
     func removeChild(_ child: View, from slot: ChildSlot) {
@@ -96,9 +96,9 @@ extension View {
             parentView.childViewsByID[id] = nil
             parentView.childViewIndices[id] = nil
             parentView.reindexChildren(startingAt: index)
-            if childSlot.participates { parentView.layoutMemberCount -= 1 }
-            parentView.layoutMembershipChanged()
+            if childSlot.participates { parentView.detachLayoutChild(self) }
             childSlot = .ordinary
+            parentView.layoutMembershipChanged()
             parentView.recordMutation(.structure)
             parentView.markSubtreeNeedsLayout()
             parentView.markSubtreeNeedsDisplay()

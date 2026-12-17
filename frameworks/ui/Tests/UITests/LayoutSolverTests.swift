@@ -49,7 +49,7 @@ import UITestSupport
 
     @discardableResult
     private func layout(_ nodes: [Probe], proposal: LayoutProposal = .init()) -> [Int] {
-        LayoutSolver.layout(nodes[0], proposal: proposal).map { ($0 as! Probe).index }
+        LayoutSolver.layout(nodes[0], proposal: proposal).map { ($0.view as! Probe).index }
     }
 
     private func measured(_ nodes: [Probe]) -> [Int] {
@@ -77,7 +77,7 @@ import UITestSupport
         #expect(nodes[1].offers.count == 2)
         #expect(layout(nodes, proposal: narrow).count == 2)
         #expect(nodes[1].offers.count == 2)
-        for index in nodes.indices { nodes[index].layoutState.evict() }
+        for index in nodes.indices { nodes[index].withLayoutState { $0.evict() } }
         #expect(layout(nodes, proposal: narrow).isEmpty)
         #expect(nodes[1].offers.count == 3)
     }
@@ -178,7 +178,7 @@ import UITestSupport
         nodes[3].layoutStyle.width = .points(25)
         #expect(layout(nodes) == [3])
         let results = nodes.map(\.layoutResult)
-        for node in nodes { node.layoutState = LayoutState() }
+        for node in nodes { node.withLayoutState { $0 = LayoutState() } }
         layout(nodes)
         #expect(nodes.map(\.layoutResult) == results)
     }
@@ -243,7 +243,7 @@ import UITestSupport
         #expect(nodes[1].layoutResult?.frame.x == 70)
         offer.environmentRevision += 1
         #expect(layout(nodes, proposal: offer).isEmpty)
-        #expect(nodes[1].layoutState.sizing?.key.environmentRevision == 1)
+        #expect(nodes[1].withLayoutState { $0.sizing?.key.environmentRevision } == 1)
         #expect(nodes[1].offers.count == 6)
     }
 
@@ -265,7 +265,7 @@ import UITestSupport
         check()
         nodes[2].replaceArrangedSubviews(with: [nodes[4], nodes[5]])
         check()
-        nodes[4].layoutState.evict()
+        nodes[4].withLayoutState { $0.evict() }
         nodes[4].desired = LayoutSize(width: 70, height: 28)
         check()
         nodes[1].layoutStyle.padding = LayoutInsets(top: 5, left: 3)
@@ -313,7 +313,7 @@ import UITestSupport
         #expect(layout(nodes).sorted() == [0, 1])
         #expect(nodes[0].layoutResult?.overflow == LayoutInsets())
         let results = nodes.map(\.layoutResult)
-        for node in nodes { node.layoutState = LayoutState() }
+        for node in nodes { node.withLayoutState { $0 = LayoutState() } }
         layout(nodes)
         #expect(nodes.map(\.layoutResult) == results)
     }
@@ -463,7 +463,7 @@ import UITestSupport
         check(132)
         nodes[0].replaceArrangedSubviews(with: [nodes[2], nodes[1], nodes[3]])
         check(151)
-        nodes[3].layoutState.evict()
+        nodes[3].withLayoutState { $0.evict() }
         check(143)
         offer.environmentRevision += 1
         check(115)

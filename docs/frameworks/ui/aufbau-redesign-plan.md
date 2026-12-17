@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 and 2 passed on Linux. Phase 3 is next.
+Status: active. Phases 1 through 3 passed on Linux. Phase 4 is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -76,38 +76,45 @@ macOS descriptors and run the staged client and DocC during macOS qualification.
 
 ## Phase 3 — Give each root dense retained storage
 
-Move per-view solver state to a main-actor store owned by the layout
-root. A participating view carries a root identity, slot and generation.
-Keep the slot stable across reorder. Map it to a movable dense index so
-removal can fill a hole without invalidating other attachments. Keep
-hot flags, revisions and geometry contiguous. Allocate variable-size
-line, track and measurement data only for views that use them.
+The [root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+packs records into 64-entry pages. The first page grows on demand.
+A participating view carries the store identity, slot and generation.
+Removal moves the final record into the hole and updates one slot.
+Reordering keeps the slot. Pages empty from the end. Allocate intrinsic
+contributions and alternate offers only on demand.
 
-Update derived child ranges during the existing validated hierarchy
-mutation. Store stable slot identifiers in those ranges. Resolve dense
-indices for a pass without copying the hierarchy each frame. On a
-revision mismatch, rebuild the affected range from native child order.
-Use the same participation rules for mixed slots, collapsed and exiting
-children, manual layout, scroll documents and prepared cells. A detached
-subtree can answer a size query without a window. Joining another root
-retires old slots, invalidates both paths and rebuilds root-dependent
-state. A queued entry can never address a recycled slot.
+Validated hierarchy edits maintain each container's child range.
+Use the native prefix directly when it already lists all participants.
+Mixed ranges store native indices and stable tokens. A revision
+mismatch rebuilds just that range.
+Manual children and scroll documents keep their own layout roots.
+Visibility, exit and prepared-cell behavior stay with the existing
+view owners. A fresh parent can adopt an unqueried store while building
+a tree from the leaves. Transfers between roots retire the old slots,
+preserve published geometry for comparison and rebuild the derived
+state. A detached subtree can answer a size query without a window.
 
-Keep ownership acyclic. Hold views through active callbacks, release
-exclusive access to buffers before calling view code and defer structural
-edits until the pass ends. Revalidate attachment before delivery. Reclaim
-vacant storage after churn and release root resources at teardown.
+The store has a weak root and owns no child views. Keep the connected
+root alive across callbacks, end buffer accesses before calling view
+code and defer structural edits through delivery. Check the generation
+before reading the result for each changed view.
 
-**Gate.** Stress detach, reattach, failed moves, slot reuse, compaction,
-destruction during measurement and reentrant edits. Verify stable view
-identity and zero stale writes. Charge range maintenance to mutations.
-Measure bytes per live view, high-water usage and recovery after shrinking
-a large root as well as first mount and teardown.
+**Gate passed on Linux.** The [lifetime checks](native-layout-qualification.md#root-storage-on-linux)
+preserved identity and rejected stale deliveries through failed moves,
+compaction, slot reuse and reentrant edits. The 4,097-view store
+released all but 2,320 bytes of buffer capacity after shrinking to two.
+Both [live comparisons](native-layout-qualification.md#live-comparison-with-root-storage)
+led on two common and one grid operation. Mount and first edit improved.
+Removal, wrapping and the word-resize tail regressed. The cost gate
+remains open.
 
 ## Phase 4 — Compile styles and reuse scratch space
 
-Compile layout-relevant inputs at attachment and style change. Store
-only the required axis rules, factors, resolved constants and dependency
+Compile layout-relevant inputs at attachment and style change. Use
+the root's slot map for identity and move rules with the dense record.
+Measure the added bytes per live view and repeat the large removal
+check after adding rules. Store only the required axis rules, factors,
+resolved constants and dependency
 flags in hot records. Keep unresolved percentages and intrinsic modes
 distinct. Put grid definitions and uncommon fields in cold storage.
 Update environment-dependent values when their inputs change. Retain
@@ -115,13 +122,17 @@ the authored style for reads. A clean child needs no style fetch.
 
 Measure that change before replacing per-container objects and temporary
 arrays with reusable flat traversal frames and contiguous scratch ranges.
-Nest ranges by depth and release them on pop. Use Swift 6.4 uniquely
-owned buffers and scoped borrows where they reduce allocations. Carry
+Nest ranges by depth and release them on pop. Use independent Swift 6.4
+buffers and scoped borrows where they reduce allocations. Repeat the
+[ownership checks](native-layout-qualification.md#root-storage-on-linux)
+on native, Wasm and staged clients after any buffer change. Carry
 indices across buffer growth and end borrows before callbacks. Bound
 retained spare capacity. Preserve the iterative traversal for deep trees.
 
 **Gate.** Compare type strides, allocation requests, style reads, peak
 scratch, mount and time to repay preparation on repeated resizes.
+Track whole-root teardown separately from a live detach. Verify that
+any bulk retirement preserves surviving branches and releases storage.
 Maintain exact logical precision, deep-tree safety and the existing
 flex freeze and grid bitmap gains. Reject a faster resize that raises
 the total cost of the mixed inbox trace beyond noise.

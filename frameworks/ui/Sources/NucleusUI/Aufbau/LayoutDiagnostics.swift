@@ -80,6 +80,8 @@ final class LayoutDiagnostics {
             sizes(LayoutState.self), sizes(Sizing.self), sizes(Optional<Sizing>.self),
             sizes(ChildPlan.self), sizes(Item.self), sizes(LayoutMetrics.self),
             sizes(FlexFactor.self), sizes(FlexRule.self),
+            sizes(LayoutAttachment.self), sizes(LayoutStore.Record.self),
+            sizes(LayoutStore.Child.self), sizes(LayoutDelivery.self),
         ]
     }
 }
