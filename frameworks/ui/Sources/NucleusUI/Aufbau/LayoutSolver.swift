@@ -305,9 +305,7 @@ enum LayoutSolver {
     static func invalidate(
         _ node: View, _ change: LayoutChange
     ) {
-        guard node.layoutAttachment != nil else { return }
-        // Every kind of edit can affect both intrinsic contributions and
-        // final placement. Coalesce overlapping paths until measured again.
+        guard let attachment = node.layoutAttachment else { return }
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         defer {
@@ -315,23 +313,16 @@ enum LayoutSolver {
             LayoutDiagnostics.record { $0.invalidationTime += elapsed }
         }
         #endif
-        var current: View? = node
-        var child: Int?
-        while let next = current {
-            #if LAYOUT_DIAGNOSTICS
-            LayoutDiagnostics.record { $0.invalidationVisits += 1 }
-            #endif
-            let propagate = next.withLayoutState { $0.invalidate(child: &child) }
-            if !propagate { break }
-            current = next.layoutParent
-        }
+        attachment.store.enqueue(attachment.token, change)
     }
 
     /// Queries the outer size and baselines without changing published results.
     static func measure(
         _ root: View, proposal: LayoutProposal = .init()
     ) -> LayoutMetrics {
-        root.ensureLayoutAttachment().store.hasQueries = true
+        let store = root.ensureLayoutAttachment().store
+        store.hasQueries = true
+        store.flushEdits()
         let style = root.layoutRules
         if style.visibility == .excluded { return LayoutMetrics() }
         var pass = LayoutPass()

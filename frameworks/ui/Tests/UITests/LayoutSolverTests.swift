@@ -56,6 +56,25 @@ import UITestSupport
         nodes.filter { !$0.offers.isEmpty }.map(\.index)
     }
 
+    @Test func anExcludedChildCanReturnBetweenSizeQueries() {
+        for placed in [false, true] {
+            let nodes = mount([[1], []])
+            if placed { layout(nodes) }
+            let previous = nodes.map(\.layoutResult)
+            nodes[1].layoutStyle.visibility = .excluded
+            #expect(LayoutSolver.measure(nodes[0], proposal: .init()).size == LayoutSize())
+            nodes[1].layoutStyle.visibility = .visible
+            nodes[1].desired = LayoutSize(width: 57, height: 12)
+            let fresh = rebuild(nodes)
+            let expected = LayoutSolver.measure(fresh[0], proposal: .init())
+            #expect(LayoutSolver.measure(nodes[0], proposal: .init()) == expected)
+            #expect(nodes.map(\.layoutResult) == previous)
+            layout(nodes)
+            layout(fresh)
+            #expect(nodes.map(\.layoutResult) == fresh.map(\.layoutResult))
+        }
+    }
+
     @Test func attachedStyleEditsUseCurrentPercentageBasesAndReleaseOldLimits() {
         let nodes = mount([[1, 2], [], []])
         let row = nodes[0]

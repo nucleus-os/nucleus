@@ -132,6 +132,7 @@ extension LayoutSolver {
         let store = attachment.store
         let cold = !store.hasQueries
         store.hasQueries = true
+        store.flushEdits()
         if let last = store.lastRootInput, last.0 == attachment.token, last.1 == proposal,
             root.withLayoutState({ !$0.dirty && $0.placement != nil })
         {
@@ -158,10 +159,8 @@ extension LayoutSolver {
         case .clean: return []
         case .moved: return [LayoutDelivery(root)]
         case .solve: break
-        // A single edited path may stop at a container whose contribution
-        // did not change. Only follow edges that used one proposal for the
-        // entire solve. A second proposal, grid track, membership edit or
-        // ambiguous edit forces the normal dependency walk.
+        // Follow a shared path only while there is exactly one affected
+        // branch and it used a single offer. At a fork solve that container.
         case .follow(var index):
             var parents = UniqueArray<View>()
             swap(&parents, &store.pendingPath)
@@ -170,9 +169,14 @@ extension LayoutSolver {
                 if parents.capacity <= store.pathLimit { swap(&parents, &store.pendingPath) }
             }
             var node = root
+            var isolated = true
             while true {
                 let child = node.layoutChild(at: index)
-                guard let next = child.withLayoutState({ $0.pendingChild }) else { break }
+                let next = child.withLayoutState { state in
+                    isolated = state.nextAffected < 0 && state.singleProposal
+                    return state.affectedChild
+                }
+                guard isolated, let next else { break }
                 parents.append(node)
                 node = child
                 index = next
@@ -187,14 +191,14 @@ extension LayoutSolver {
                 let measured: Prepared
                 let start: Int
                 var refit: LineRefit?
-                if prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
+                if isolated, prior.reuse?.allowsRefit == true, previous.overflow == LayoutInsets(),
                     let line = refitLine(
                         node, index, key.proposal, previous, parentStyle, pass: &pass)
                 {
                     measured = line.sizing
                     refit = line
                     start = index
-                } else if case .wrapping(let metrics) = prior.reuse,
+                } else if isolated, case .wrapping(let metrics) = prior.reuse,
                     let sizing = node.withLayoutState({ $0.sizing }),
                     let reflow = rewrap(node, index, sizing, metrics, parentStyle, pass: &pass)
                 {
@@ -434,7 +438,7 @@ extension LayoutSolver {
                 $0.assignedVisibility = plan.visibility
                 $0.assignedOverflow = plan.overflow
                 return $0.place(
-                    key, ordinal: plan.singleProposal ? index : nil, x: plan.x, y: plan.y)
+                    key, ordinal: index, singleProposal: plan.singleProposal, x: plan.x, y: plan.y)
             }
             switch placement {
             case .placed(let result, let updated):
@@ -501,13 +505,12 @@ extension LayoutState {
             result = previous.at(x: 0, y: 0)
             return .moved
         }
-        if atOrigin, let edge = pendingChild { return .follow(edge) }
+        if atOrigin, let edge = affectedChild { return .follow(edge) }
         return .solve
     }
 
     fileprivate mutating func restoreSizing(reusePlacement: Bool) {
-        pendingChild = nil
-        dirty = false
+        finishAssignment()
         if !reusePlacement { placement = nil }
     }
 
@@ -525,9 +528,10 @@ extension LayoutState {
     // Resolve a translated child or measured leaf in one state access.
     // End the access before descending or invoking any view callback.
     fileprivate mutating func place(
-        _ key: PlacementKey, ordinal: Int?, x: Double, y: Double
+        _ key: PlacementKey, ordinal: Int, singleProposal: Bool, x: Double, y: Double
     ) -> ChildPlacement {
         self.ordinal = ordinal
+        self.singleProposal = singleProposal
         if !dirty, placement == key, let previous = result {
             if previous.frame.x == x && previous.frame.y == y {
                 return .placed(previous, changed: false)
@@ -583,8 +587,7 @@ extension LayoutState {
         -> Bool
     {
         placement = key
-        dirty = false
-        pendingChild = nil
+        finishAssignment()
         guard self.result != result else { return false }
         self.result = result
         return true

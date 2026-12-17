@@ -3,7 +3,6 @@
 @MainActor
 package final class ViewLayoutDiagnostics {
     static var current = ViewLayoutDiagnostics()
-    var parentReads = 0
     var countReads = 0
     var childReads = 0
     var styleReads = 0
@@ -65,10 +64,10 @@ package final class ViewLayoutDiagnostics {
         ]
         #else
         let calls =
-            parentReads + countReads + childReads + styleReads + ruleReads + stateAccesses
+            countReads + childReads + styleReads + ruleReads + stateAccesses
             + measurements
         return LayoutDiagnostics.current.counters + [
-            ("hostCalls", calls), ("parentReads", parentReads), ("countReads", countReads),
+            ("hostCalls", calls), ("countReads", countReads),
             ("childReads", childReads), ("styleReads", styleReads),
             ("stateAccesses", stateAccesses),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),

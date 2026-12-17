@@ -50,6 +50,40 @@ import UITestSupport
         return view.deliveries.count == (!root && previous != expected ? 1 : 0) ? nil : .delivery
     }
 
+    @Test func removingPendingSiblingsPreservesEditsAfterReorderAndSlotReuse() throws {
+        let row = View(flow: .row, alignment: .start)
+        let first = Probe()
+        let middle = Probe()
+        let last = Probe()
+        row.replaceArrangedSubviews(with: [first, middle, last])
+        row.arrange(in: Rect(x: 0, y: 0, width: 160, height: 32))
+        let retired = try #require(middle.layoutAttachment?.token)
+        for leaf in [first, middle, last] {
+            leaf.deliveries = []
+            leaf.width = 30
+            leaf.invalidateIntrinsicContentSize()
+        }
+        row.removeArrangedSubview(middle)
+        let replacement = Probe()
+        row.addArrangedSubview(replacement)
+        let reused = try #require(replacement.layoutAttachment?.token)
+        #expect(retired.slot == reused.slot && retired.generation != reused.generation)
+        last.width = 41
+        last.invalidateIntrinsicContentSize()
+        row.removeArrangedSubview(first)
+        #expect(row.measure(.unconstrained).width == 61)
+        row.replaceArrangedSubviews(with: [replacement, last])
+        last.width = 44
+        last.invalidateIntrinsicContentSize()
+        #expect(row.measure(.unconstrained).width == 64)
+        #expect(last.deliveries.isEmpty && replacement.deliveries.isEmpty)
+        LayoutScheduler.run(roots: [row])
+        #expect(first.deliveries.isEmpty && middle.deliveries.isEmpty)
+        #expect(replacement.deliveries.count == 1 && last.deliveries.count == 1)
+        #expect(last.frame.origin.x == 20 && last.frame.size.width == 44)
+        #expect(!LayoutScheduler.hasPendingWork(roots: [row]))
+    }
+
     @Test func batchesAndMovesBetweenDirtyRoots() throws {
         // Keep stock shrink and stretch, including after the cross-root move.
         var widths = [18.0, 24, 42, 45, 50]

@@ -18,6 +18,11 @@ final class LayoutDiagnostics {
     var sizingVisits = 0
     var placementVisits = 0
     var invalidationVisits = 0
+    var enqueueAttempts = 0
+    var queuedEdits = 0
+    var drainedEdits = 0
+    var queueGrowths = 0
+    var dirtyBranches = 0
     var freezeRounds = 0
     var factorScans = 0
     var occupiedCells = 0
@@ -25,6 +30,7 @@ final class LayoutDiagnostics {
     var sizingTime = Duration.zero
     var placementTime = Duration.zero
     var invalidationTime = Duration.zero
+    var drainTime = Duration.zero
 
     // Live array capacity, including unfinished ancestors. The placement
     // stack can itself initiate sizing of an absolutely positioned child.
@@ -56,6 +62,7 @@ final class LayoutDiagnostics {
         #if LAYOUT_PHASES
         return [
             ("invalidationNs", invalidationTime.layoutNanoseconds),
+            ("drainNs", drainTime.layoutNanoseconds),
             ("sizingNs", sizingTime.layoutNanoseconds),
             ("placementNs", placementTime.layoutNanoseconds),
         ]
@@ -68,6 +75,9 @@ final class LayoutDiagnostics {
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),
             ("factorScans", factorScans), ("peakStackAndItemBytes", peak),
             ("occupiedCells", occupiedCells), ("plansBuilt", plansBuilt),
+            ("enqueueAttempts", enqueueAttempts), ("queuedEdits", queuedEdits),
+            ("drainedEdits", drainedEdits),
+            ("queueGrowths", queueGrowths), ("dirtyBranches", dirtyBranches),
         ]
         #endif
     }

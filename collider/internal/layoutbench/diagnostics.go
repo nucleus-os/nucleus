@@ -59,7 +59,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			}
 			var evidence viewEvidence
 			types := filepath.Join(dir, "types.csv")
-			for group, fixtures := range [][]fixture{workloads(), viewWorkloads()} {
+			for group, fixtures := range [][]fixture{workloads(), append(viewWorkloads(), editBatch())} {
 				for _, f := range fixtures {
 					module := modules[group]
 					replay := slices.Clone(drivers[module])
@@ -209,6 +209,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 		*header = lines[0]
 		columns := strings.Split(*header, ",")
 		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
+			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs",
 			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
@@ -242,10 +243,35 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 }
 
 func checkWork(f fixture, e edit, v map[string]int) error {
-	calls := v["parentReads"] + v["countReads"] + v["childReads"] + v["styleReads"] + v["ruleReads"] + v["stateAccesses"] + v["measurements"]
+	calls := v["countReads"] + v["childReads"] + v["styleReads"] + v["ruleReads"] + v["stateAccesses"] + v["measurements"]
 	if v["hostCalls"] != calls || v["measurements"] < v["remeasurements"] || v["changed"] < v["delivered"] ||
-		v["solverNs"] < v["sizingNs"]+v["placementNs"] || v["displacements"] > v["stores"] {
+		v["solverNs"] < v["sizingNs"]+v["placementNs"]+v["drainNs"] || v["displacements"] > v["stores"] ||
+		v["queuedEdits"] > v["enqueueAttempts"] || v["dirtyBranches"] > v["invalidationVisits"] {
 		return fmt.Errorf("inconsistent counters %v", v)
+	}
+	if f.name == "edit-batch" {
+		// Each path contains a leaf, its column and the shared root. The
+		// size-only step leaves the root dirty for the following edit.
+		distinct, branches, visits := len(e.changes), 0, 0
+		switch e.label {
+		case "repeat":
+			distinct = 1
+			fallthrough
+		case "one", "size-only":
+			branches, visits = 3, 3
+		case "siblings":
+			branches, visits = 4, 5
+		case "branches":
+			branches, visits = 5, 6
+		case "after-query":
+			branches, visits = 2, 3
+		}
+		if v["enqueueAttempts"] != len(e.changes) || v["queuedEdits"] != distinct || v["drainedEdits"] != distinct ||
+			v["dirtyBranches"] != branches || v["invalidationVisits"] > visits ||
+			(e.label != "mount" && v["measurements"] != distinct) ||
+			v["queueGrowths"] > 1 || (e.label != "siblings" && v["queueGrowths"] != 0) {
+			return fmt.Errorf("unexpected edit batch work %v", v)
+		}
 	}
 	switch e.label {
 	case "mount":

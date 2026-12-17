@@ -30,13 +30,6 @@ extension LayoutConstraints {
 }
 
 extension View {
-    var layoutParent: View? {
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.parentReads += 1
-        #endif
-        return childSlot.participates ? parentView : nil
-    }
-
     var layoutChildCount: Int {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.countReads += 1
@@ -149,7 +142,7 @@ extension View {
             }
             guard storedLayoutDirection != newValue else { return }
             storedLayoutDirection = newValue
-            invalidateLayout(.style)
+            invalidateLayout(.environment)
         }
     }
 

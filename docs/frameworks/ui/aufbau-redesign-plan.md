@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 5 passed on Linux. Phase 6A is next.
+Status: active. Phases 1 through 5 and 6A passed on Linux. Phase 6B is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -159,31 +159,24 @@ with the ordinary algorithm.
 
 ### 6A — Coalesce edits at the root
 
-First measure the current solver on repeated edits to one attachment,
-edits to siblings and edits in separate branches. Replace the single
-`pendingChild` in [layout state](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
-with a sparse queue in the [root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
-Keep the first pending edit inline. Use reusable `UniqueArray` buffers
-for additional work. Queue stable attachment tokens. Resolve dense
-indices only while accessing the store and reject stale generations.
-Drain the queue inside the existing [layout pass](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift).
-Keep the native hierarchy authoritative for parentage and order.
+**Gate passed on Linux.** The [root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+merges edit reasons by attachment, keeps the first edit inline and reuses
+a bounded buffer for batches. A query drains invalidations and leaves
+affected branches pending for assignment. Reorder discards old ordinals.
+Detach retires queued work before slot reuse. Tests covered moves between
+dirty roots, intervening queries, visibility changes and deferred edits.
 
-Record intrinsic, style, membership, environment and assignment changes
-at their sources. Merge reasons per attachment and collect the affected
-child indices at each shared ancestor. A reorder invalidates indices from
-the old membership revision. A move invalidates both parent paths.
-Invalidate dependent measurements before a query can read them, including
-after a second edit in the same batch. Queries leave placement pending.
-Keep edits deferred by measurement or delivery out of the active batch.
-
-**Gate.** Enqueue each affected branch once per pass. Drain and clear
-only touched entries. Preserve the clean root check and the single-edit
-path without a queue allocation. Show that slot reuse, queries between
-edits and moves between dirty roots preserve the right work.
+The [289-view replay](native-layout-qualification.md#root-edit-queue-on-linux)
+recorded one queue entry and one measurement for three edits to a leaf.
+Sibling placement fell from 41 visits to nine. Edits in separate branches
+still took 49 visits because the shared path ended at the root.
+In [two comparisons](native-layout-qualification.md#live-comparison-with-the-root-queue)
+the warm leaf and last of 256 led all controls. Each run met 16 of
+38 budgets. The performance gate remains open.
 
 ### 6B — Stop at unchanged parent inputs
 
+Follow the affected child lists in [layout state](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift).
 Process dirty contributions deepest first with an explicit stack. Merge
 changed children before evaluating their shared parent. Compare the inputs
 the parent consumed under the relevant offer. These include intrinsic
@@ -245,6 +238,8 @@ order or spans invalidate it.
 
 **Gate.** Measure grid separately from flex. Compare fixed, intrinsic,
 fractional and spanning tracks through edits and continuous resize.
+Isolate the [1,024-track resize regression](native-layout-qualification.md#live-comparison-with-the-root-queue)
+with an empty edit queue.
 Keep extra track storage only where it beats rebuilding with the
 [existing bitmap](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Grid.swift),
 including preparation and removal.

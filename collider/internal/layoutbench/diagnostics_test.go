@@ -39,13 +39,13 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 }
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
-	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,styleReads,ruleReads"
+	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,styleReads,ruleReads"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0"
+	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,0"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,31 @@ func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
 			t.Errorf("accepted bad observations %v", bad)
 		}
 	}
+}
+
+func TestEditBatchRejectsRepeatedWork(t *testing.T) {
+	f := editBatch()
+	for _, e := range f.initial {
+		if e.label != "repeat" {
+			continue
+		}
+		work := map[string]int{
+			"hostCalls": 1, "measurements": 1, "enqueueAttempts": 3, "queuedEdits": 1,
+			"drainedEdits": 1, "dirtyBranches": 3, "invalidationVisits": 3,
+		}
+		if err := checkWork(f, e, work); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{"queuedEdits", "drainedEdits", "queueGrowths", "dirtyBranches", "invalidationVisits"} {
+			work[field]++
+			if err := checkWork(f, e, work); err == nil {
+				t.Errorf("accepted excessive %s", field)
+			}
+			work[field]--
+		}
+		return
+	}
+	t.Fatal("missing repeat edit")
 }
 
 func TestSizeQueriesCannotPublishFrames(t *testing.T) {

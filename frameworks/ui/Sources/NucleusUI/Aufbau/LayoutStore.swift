@@ -11,6 +11,47 @@ struct LayoutAttachment {
     let token: LayoutToken
 }
 
+// One pending edit fits in the root. Further edits share a reusable
+// buffer. A live record points back to its entry so repeats merge in
+// constant time and detaching can retire work before a slot is reused.
+private struct LayoutQueue: ~Copyable {
+    struct Entry {
+        let token: LayoutToken
+        var changes: LayoutChange
+    }
+
+    private var first: Entry?
+    private var rest = UniqueArray<Entry>()
+    var count: Int { first == nil ? 0 : 1 + rest.count }
+    var bytes: Int { rest.capacity * MemoryLayout<Entry>.stride }
+
+    subscript(index: Int) -> Entry {
+        get { index == 0 ? first! : rest[index - 1] }
+        _modify {
+            if index == 0 { yield &first! } else { yield &rest[index - 1] }
+        }
+    }
+
+    mutating func append(_ entry: Entry) {
+        if first == nil { first = entry } else { rest.append(entry) }
+    }
+
+    mutating func remove(at index: Int) -> LayoutToken? {
+        if rest.isEmpty {
+            first = nil
+            return nil
+        }
+        let last = rest.removeLast()
+        if index == count { return nil }
+        self[index] = last
+        return last.token
+    }
+
+    mutating func trim(to limit: Int) {
+        if rest.capacity > limit { rest.setCapacity(max(limit, rest.count)) }
+    }
+}
+
 /// The native hierarchy owns the views. This index owns only derived data.
 @MainActor
 final class LayoutStore {
@@ -22,6 +63,7 @@ final class LayoutStore {
     // both the live tree size and a fixed ceiling for exceptional depths.
     var sizingScratch = SizingScratch()
     var placementScratch = PlacementScratch()
+    private var queue = LayoutQueue()
     var pendingPath = UniqueArray<View>()
     var planScratch = LayoutPass()
     var lastRootInput: (LayoutToken, LayoutProposal)?
@@ -30,7 +72,7 @@ final class LayoutStore {
     var pathLimit: Int { min(256, max(8, count)) }
     var scratchBytes: Int {
         sizingScratch.bufferBytes + placementScratch.bufferBytes + planScratch.bytes
-            + pendingPath.capacity * MemoryLayout<View>.stride
+            + queue.bytes + pendingPath.capacity * MemoryLayout<View>.stride
     }
 
     struct Child {
@@ -40,6 +82,8 @@ final class LayoutStore {
 
     struct Record {
         let token: LayoutToken
+        var parent: LayoutToken?
+        var queued = -1
         var rules: LayoutRules
         var revision: UInt64 = 0
         var children: [Child] = []
@@ -113,7 +157,87 @@ final class LayoutStore {
         self.root = root
     }
 
-    func insert(_ view: View, result: LayoutResult? = nil, rules: LayoutRules? = nil) {
+    func enqueue(_ token: LayoutToken, _ change: LayoutChange) {
+        // Until the first query or layout there are no derived values
+        // to invalidate. Initial assignment already visits the whole root.
+        guard hasQueries else { return }
+        let index = records.slots[token.slot]
+        assert(records[index].token == token)
+        let pending = records[index].queued
+        #if LAYOUT_DIAGNOSTICS
+        let growth = queue.bytes
+        LayoutDiagnostics.record { $0.enqueueAttempts += 1 }
+        #endif
+        if pending >= 0 {
+            queue[pending].changes.formUnion(change)
+            return
+        }
+        records[index].queued = queue.count
+        queue.append(.init(token: token, changes: change))
+        #if LAYOUT_DIAGNOSTICS
+        let grew = queue.bytes > growth
+        LayoutDiagnostics.record {
+            $0.queuedEdits += 1
+            if grew { $0.queueGrowths += 1 }
+        }
+        #endif
+    }
+
+    // Flush before either read of the measurement cache. No callbacks run
+    // here. A query consumes invalidations but leaves every branch marked
+    // for assignment, so the next flush can merge or extend that path.
+    func flushEdits() {
+        guard queue.count != 0 else { return }
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer {
+            let elapsed = start.duration(to: .now)
+            LayoutDiagnostics.record { $0.drainTime += elapsed }
+        }
+        #endif
+        while queue.count > 0 {
+            let last = queue.count - 1
+            let entry = queue[last]
+            _ = queue.remove(at: last)
+            guard let index = denseIndex(entry.token) else { continue }
+            records[index].queued = -1
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.drainedEdits += 1 }
+            #endif
+            invalidateBranch(at: index, change: entry.changes)
+        }
+        queue.trim(to: pathLimit)
+    }
+
+    private func invalidateBranch(at index: Int, change: LayoutChange) {
+        var current = index
+        var reason = change
+        var child = -1
+        while true {
+            let fresh = !records[current].state.dirty
+            let ordinal = child < 0 ? -1 : records[child].state.ordinal
+            if ordinal >= 0 {
+                records[child].state.nextAffected = records[current].state.firstAffected
+            }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record {
+                $0.invalidationVisits += 1
+                if fresh { $0.dirtyBranches += 1 }
+            }
+            #endif
+            guard records[current].state.invalidate(reason, child: ordinal),
+                let parent = records[current].parent, let next = denseIndex(parent)
+            else { break }
+            child = fresh ? current : -1
+            current = next
+            reason = .descendant
+        }
+    }
+
+    func insert(
+        _ view: View, parent: LayoutToken? = nil, result: LayoutResult? = nil,
+        rules: LayoutRules? = nil
+    ) {
         let slot = firstFree
         if slot == records.slots.count {
             firstFree += 1
@@ -124,14 +248,22 @@ final class LayoutStore {
         }
         let token = LayoutToken(slot: slot, generation: view.uiContext.allocateGeneration())
         let rules = rules ?? view.compileLayoutRules()
-        records.append(Record(token: token, rules: rules))
+        records.append(Record(token: token, parent: parent, rules: rules))
         records[records.count - 1].state.result = result
         view.layoutAttachment = LayoutAttachment(store: self, token: token)
+    }
+
+    fileprivate func attachRoot(_ child: LayoutToken, to parent: LayoutToken) {
+        records[records.slots[child.slot]].parent = parent
     }
 
     func remove(_ token: LayoutToken) {
         let index = records.slots[token.slot]
         precondition(records[index].token == token)
+        let pending = records[index].queued
+        if pending >= 0, let moved = queue.remove(at: pending) {
+            records[records.slots[moved.slot]].queued = pending
+        }
         let last = records.removeLast()
         if index != records.count {
             records.slots[last.token.slot] = index
@@ -145,6 +277,7 @@ final class LayoutStore {
             if placementScratch.bufferBytes > placementLimit {
                 placementScratch = PlacementScratch()
             }
+            queue.trim(to: pathLimit)
             if pendingPath.capacity > pathLimit { pendingPath = UniqueArray() }
         }
         if records.slots.capacity > 16, records.count <= records.slots.capacity / 4,
@@ -260,8 +393,10 @@ extension View {
         {
             existing.store.root = self
             existing.store.insert(self)
+            existing.store.attachRoot(existing.token, to: layoutAttachment!.token)
         } else {
-            child.moveLayout(to: ensureLayoutAttachment().store)
+            let attachment = ensureLayoutAttachment()
+            child.moveLayout(to: attachment.store, parent: attachment.token)
         }
         layoutMemberCount += 1
         layoutMembershipChanged(appending: child)
@@ -276,23 +411,23 @@ extension View {
 
     /// Preserve the last published geometry for comparison. All other
     /// data depends on the old root, including ordinals and pending work.
-    private func moveLayout(to destination: LayoutStore) {
+    private func moveLayout(to destination: LayoutStore, parent: LayoutToken? = nil) {
         if layoutMemberCount == 0 {
-            transferRecord(to: destination)
+            transferRecord(to: destination, parent: parent)
             return
         }
         var stack = [self]
-        transferRecord(to: destination)
+        transferRecord(to: destination, parent: parent)
         while let parent = stack.popLast() {
             for child in parent.childViews where child.childSlot.participates {
-                child.transferRecord(to: destination)
+                child.transferRecord(to: destination, parent: parent.layoutAttachment!.token)
                 if child.layoutMemberCount > 0 { stack.append(child) }
             }
             destination.updateChildren(of: parent)
         }
     }
 
-    private func transferRecord(to destination: LayoutStore) {
+    private func transferRecord(to destination: LayoutStore, parent: LayoutToken?) {
         let result = layoutResult
         var rules: LayoutRules?
         if let old = layoutAttachment {
@@ -302,7 +437,7 @@ extension View {
             #endif
             old.store.remove(old.token)
         }
-        destination.insert(self, result: result, rules: rules)
+        destination.insert(self, parent: parent, result: result, rules: rules)
     }
 
     /// A surviving child of a destroyed root has no owning parent. Its

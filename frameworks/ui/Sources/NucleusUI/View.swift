@@ -384,7 +384,7 @@ open class View: Responder, Accessible, ~Sendable {
             storedFrame = newValue
             if sizeChanged && uiContext.arrangingView !== self {
                 explicitSize = newValue.size
-                if childSlot.participates { invalidateLayout(.intrinsic) }
+                if childSlot.participates { invalidateLayout(.assignment) }
             }
             recordMutation(.geometry)
             if sizeChanged {

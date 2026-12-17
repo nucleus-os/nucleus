@@ -1,11 +1,13 @@
-/// Changes that invalidate a node's contributions to its ancestors.
-enum LayoutChange: Sendable {
-    /// Box dimensions or placement rules changed.
-    case style
-    /// Measured content or its baselines changed.
-    case intrinsic
-    /// Children were inserted, removed or reordered. Report both parents of a move.
-    case children
+/// Reasons for revisiting an attachment in the next layout pass.
+struct LayoutChange: OptionSet, Sendable {
+    let rawValue: UInt8
+
+    static let style = Self(rawValue: 1 << 0)
+    static let intrinsic = Self(rawValue: 1 << 1)
+    static let children = Self(rawValue: 1 << 2)
+    static let environment = Self(rawValue: 1 << 3)
+    static let assignment = Self(rawValue: 1 << 4)
+    static let descendant = Self(rawValue: 1 << 5)
 }
 
 // A query stays read-only throughout the subtree. A provisional offer
@@ -55,10 +57,15 @@ struct MeasurementPayload: Sendable {
 struct LayoutState: Sendable {
     /// The most recent placement, preserved across invalidation and sizing queries.
     var result: LayoutResult?
-    var dirty = true
-    // Only a child placed from one proposal can start a partial update.
-    var ordinal: Int?
-    var pendingChild: Int?
+    private(set) var changes: LayoutChange = .assignment
+    var dirty: Bool { !changes.isEmpty }
+    // Ordinals belong to the parent's committed membership. Its children
+    // edit clears the list before the new order can be used.
+    var ordinal = -1
+    var singleProposal = false
+    private(set) var firstAffected = -1
+    var nextAffected = -1
+    private var staleSizing = false
     var publishedLine = false
     var sizing: Sizing?
     var placement: PlacementKey?
@@ -81,21 +88,26 @@ struct LayoutState: Sendable {
     }
     #endif
 
-    mutating func invalidate(child: inout Int?) -> Bool {
-        // A query between two edits may have repopulated contributions
-        // while delivery is still pending. Propagate through those entries.
-        if dirty {
-            let queried = !measurements.isEmpty || (pendingChild == nil && sizing != nil)
-            if pendingChild != nil || queried { evict() }
-            child = ordinal
-            return queried
-        }
-        dirty = true
+    // Link a newly dirty branch once. Repeated invalidation after a
+    // query still has to drop any measurements made since the last edit.
+    mutating func invalidate(_ change: LayoutChange, child: Int) -> Bool {
+        // A parent can cache a query that skipped this child entirely
+        // (for example while excluded). Always reach the parent of an
+        // edited attachment. Only merge on an already invalid ancestor.
+        let propagate =
+            change != .descendant || !dirty || !measurements.isEmpty
+            || (!staleSizing && sizing != nil)
+        changes.formUnion(change)
         publishedLine = false
-        if let child, let sizing, let placement, placement.proposal == sizing.key,
+        if changes.contains(.children) {
+            firstAffected = -1
+        } else if child >= 0 {
+            firstAffected = child
+        }
+        if changes == .descendant, let sizing, let placement, placement.proposal == sizing.key,
             placement.visibility != .excluded
         {
-            pendingChild = child
+            staleSizing = true
             #if LAYOUT_DIAGNOSTICS
             countInvalidated(includePrimary: false)
             #endif
@@ -103,8 +115,18 @@ struct LayoutState: Sendable {
         } else {
             evict()
         }
-        child = ordinal
-        return true
+        return propagate
+    }
+
+    var affectedChild: Int? {
+        changes == .descendant && staleSizing && firstAffected >= 0 ? firstAffected : nil
+    }
+
+    mutating func finishAssignment() {
+        changes = []
+        firstAffected = -1
+        nextAffected = -1
+        staleSizing = false
     }
 
     enum Request {
@@ -144,7 +166,7 @@ struct LayoutState: Sendable {
         #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.record { $0.lookups += 1 }
         #endif
-        if pendingChild == nil, let sizing {
+        if !staleSizing, let sizing {
             if sizing.key == key { return sizing }
             if sizing.reuse.isLeaf && sizing.key.hasSameLeafInputs(as: key) {
                 return Sizing(key: key, metrics: sizing.metrics, reuse: sizing.reuse)
@@ -171,7 +193,7 @@ struct LayoutState: Sendable {
         }
         #endif
         if intent == .assignment {
-            pendingChild = nil
+            staleSizing = false
             sizing = entry
         } else {
             remember(entry, query: intent == .query)
@@ -198,7 +220,7 @@ struct LayoutState: Sendable {
         #if LAYOUT_DIAGNOSTICS
         countInvalidated(includePrimary: true)
         #endif
-        pendingChild = nil
+        staleSizing = false
         sizing = nil
         measurements = []
         placement = nil

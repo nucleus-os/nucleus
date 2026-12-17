@@ -65,6 +65,31 @@ func viewWorkloads() []fixture {
 	return append(fixtures, grid, inbox(), drag(wrap, 960), drag(bounded(), 416), drag(percentages(), 448))
 }
 
+// Replay only. Width edits are absorbed by stretch. A height edit after
+// a query changes the contribution of a different branch before delivery.
+func editBatch() fixture {
+	f := fixture{name: "edit-batch", nodes: []box{{0, 320, 4096, column}}}
+	for range 32 {
+		branch := len(f.nodes)
+		f.nodes = append(f.nodes, box{0, 0, 0, column})
+		for range 8 {
+			f.nodes = append(f.nodes, box{branch, 20, 12, measured})
+		}
+	}
+	last := len(f.nodes) - 1
+	f.initial = []edit{
+		{label: "mount", viewport: 320},
+		{label: "one", viewport: 320, changes: []change{{2, 24, 12}}},
+		{label: "repeat", viewport: 320, changes: []change{{2, 25, 12}, {2, 26, 12}, {2, 27, 12}}},
+		{label: "siblings", viewport: 320, changes: []change{{2, 30, 12}, {3, 30, 12}}},
+		{label: "branches", viewport: 320, changes: []change{{2, 31, 12}, {last, 31, 12}}},
+		{label: "size-only", viewport: 320, changes: []change{{2, 32, 14}}},
+		{label: "after-query", viewport: 320, changes: []change{{last, 32, 15}}},
+		{label: "clean", viewport: 320},
+	}
+	return f
+}
+
 func nested(name string, kind, depth int) fixture {
 	f := fixture{name: fmt.Sprintf("nested-%s-%d", name, depth),
 		initial: []edit{{label: "mount", viewport: 120}}}

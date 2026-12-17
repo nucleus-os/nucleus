@@ -109,9 +109,19 @@ that applications, engine users, and third-party developers build against.
     delivered to measurement equal the same definite size. Keep
     intrinsic modes distinct. Check the root attachment, original
     proposal and clean state before reading rules or children.
-    Report style, measurement and child changes
-    before a solve, including both parent paths of a move. A changed
-    result includes visibility, the local frame, insets, overflow and baselines.
+    Queue intrinsic, style, membership, environment and assignment edits
+    by attachment in the root store. Merge reasons in place. Keep one
+    entry inline and reuse bounded capacity for batches. Retire queued
+    entries before a slot can be reused. Invalidate both parents on a move.
+    Drain before a query or placement, validating generations and following
+    parent tokens. A direct edit must reach its parent even if the last
+    query skipped the child. Merge paths at an already invalid ancestor
+    once its dependent measurements are gone. Link affected children by
+    committed ordinal and discard that list on membership changes.
+    Follow a shared path while each edge used a single proposal. At a
+    fork solve the whole container. Only completed assignment can clear
+    a pending branch. A changed result includes visibility, the local
+    frame, insets, overflow and baselines.
     [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) resolves
     each line before cross-axis alignment. When a single line has a
     definite cross size, measure automatic stretched children with that
