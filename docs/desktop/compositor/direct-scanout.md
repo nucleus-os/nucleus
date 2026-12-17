@@ -64,7 +64,7 @@ Surface DMA-BUF feedback advertises an opportunity. Only a presentation
 outcome establishes which attachment reached the primary plane.
 
 [Eligibility](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmScanout.swift)
-requires coverage at rest, no remapping or alpha modifier, an opaque
+requires qualified storage, coverage at rest, no remapping or alpha modifier, an opaque
 scanout format and a supported modifier. A whole-point buffer can extend
 past the last pixel at fractional scale. The plane crops that overhang.
 The [presenter](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererSubmission.swift)
@@ -77,8 +77,8 @@ It logs eligibility changes separately from kernel acceptance.
 On attachment [CompositorRenderer](../../../desktop/compositor/Sources/CompositorRendererLinux/CompositorRenderer.swift)
 registers the image with Vulkan before the display decision. On the same
 device [clientBufferImported](../../../desktop/compositor/Sources/CompositorRendererLinux/RendererClientBuffers.swift)
-also retains a new scanout reference when the format has an opaque
-equivalent and the attachment provides explicit synchronization.
+also retains a new scanout reference where storage qualifies, the format
+has an opaque equivalent and the attachment provides explicit synchronization.
 This duplicates descriptors even for windowed content.
 
 - `ClientScanoutBuffer` retains one duplicate per distinct source fd and

@@ -44,7 +44,7 @@ qualified control when an optimization fails or hardware is unavailable.
 Keep unproven combinations off the production path. Remove experiments
 and keep one production policy driven by capabilities.
 
-Apply [Linux scanout buffer safety](../../platforms/linux/linux-scanout-buffer-plan.md)
+Apply [storage eligibility](direct-scanout.md)
 to existing and proposed planes before expanding eligibility. Carry its
 storage and color rejection reasons through the execution graph. A
 cached import cannot override either decision.

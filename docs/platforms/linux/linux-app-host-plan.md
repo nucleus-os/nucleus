@@ -118,8 +118,8 @@ macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 
-[Linux scanout buffer safety](linux-scanout-buffer-plan.md) corrects the
-final window pool on the current host. Keep producer images independent
+The [Linux presentation contract](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+owns the GBM window pool. Keep producer images independent
 of that pool. A producer's release follows its last reader even when the
 window it appears in is still on screen. Preserve the separate ownership
 prerequisite below.

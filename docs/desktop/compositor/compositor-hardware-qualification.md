@@ -263,8 +263,87 @@ shared display.
 5. Record flicker, unrelated pixels, tint, resize correctness and timing
    separately. Count zero-copy and composed presentations, discards,
    missed deadlines and live resources. A clean validation log, stable
-   snapshot or a passing session harness alone cannot close the
-   [scanout safety plan](../../platforms/linux/linux-scanout-buffer-plan.md).
+   snapshot or a passing session harness alone cannot certify physical
+   presentation.
+
+### Linux storage investigation
+
+On Linux 7.3.0-15 and NVIDIA 620.73.04, a 3840 × 2160 HDMI display
+at 120 Hz showed unrelated pixels when switching Vulkan-exported
+framebuffers. Enforcing GPU completion did not prevent it. Two immutable
+chart buffers reproduced the flicker without further writes. The same
+chart and motion were stable with GBM rendering and scanout allocations
+imported by Vulkan. XR24, pitch 15,360 and modifier `0x300000000606014`
+matched. A green cast remained under the test ICC profile with primary
+plane conversion. Treat storage and conversion as independent gates.
+
+NVIDIA's [scanout allocator](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L821-L838)
+requests contiguous video memory. Its [surface validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.73.04/src/nvidia-modeset/src/nvkms-surface.c#L369-L428)
+checks size and address space. An [independent report](https://forums.developer.nvidia.com/t/295314/27)
+measured scattered memory. Placement here remains unmeasured.
+The GEM object class does not establish contiguity. Reopen imported
+scanout with a reliable kernel guarantee or verifiable per-object check
+and the physical controls above. Reopen plane conversion with verified
+neutral ramps and primaries across the same profile and transitions.
+
+### Linux qualification on 2026-12-16
+
+On the same RTX 4090, the DRM lane at `f415a334` passed 17 renderer
+and 43 Linux host tests. These include virtual KMS writeback against
+the color reference, Graphite readback and a second import for both
+ARGB8888 and ABGR16161616F, client pixels, held releases, scaling,
+range changes and teardown. The application and shell graphs reach
+the system GBM binding. Android Vulkan and standalone NucleusGPU
+do not. The Linux SDK release and consumer checks passed.
+
+Run `GbmRenderTargetTests` in the DRM lane for the offscreen comparison.
+On the shared desktop, run `20261217T004956.076Z-1094107791` measured
+33,423,360 bytes per 4K ARGB8888 allocation and 8,847,360 at 1080p.
+Three 4K slots account for 100,270,080 bytes of DMA-BUF storage.
+Count imported memory once. This excludes intermediate images and
+storage retained by GPU submissions or other processes. The first
+three 4K allocations including import took 488–594 µs each, then
+329–335 µs after cycling through 1080p. The matching offscreen Vulkan
+exports took 179–259 µs and 65–73 µs respectively. The fixture checks
+descriptor closure on replacement. These are creation costs only.
+
+The physical terminal checks passed at 1× and 1.75×. With an independent
+application built from the Linux SDK slice, the Nucleus compositor
+reported `surface:unverifiedStorage` and used the shader under the
+sRGB gamma 2.2 test profile. At scale 1.5 the root declared 800 × 600,
+2560 × 1440 and 800 × 600 logical regions for the matching viewports.
+The shell and application used GBM. All 16 fullscreen hardware samples
+were AB30, pitch 15,360 and modifier `0x300000000606014`. The observer
+saw stable motion with normal colors. The client submitted 627 fullscreen
+attachments with explicit synchronization and no discards. Across ten
+one-second samples the compositor presented 541 more frames with no
+increment in its missed deadline counter. Median client interval was
+16.67 ms at a fixed 120 Hz. Check acquisition and latch timing separately
+from compositor deadline counters before claiming full-rate composition.
+
+On Niri with reservation synchronization the same application entered
+fullscreen and returned to its window. KMS changed from AB30 to XR24.
+Feedback recorded 1,405 zero-copy and 484 composed presentations, zero
+discards. The 1,404 consecutive zero-copy intervals had median 8.333 ms,
+p95 8.418 ms, p99 8.480 ms and maximum 8.566 ms. The observer reported
+stable motion and normal colors. This qualifies that device and allocation.
+It does not establish the cause of the earlier cast or validate NVIDIA
+plane conversion, other drivers, physical HDR or cross-device promotion.
+
+The [published SDK 0.24.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.24.0)
+passed [clean consumer checks](https://github.com/nucleus-os/nucleus/actions/runs/49946042318)
+and [independent builds](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49948499503).
+Repeating the physical checks with that SDK gave 631 fullscreen attachments
+on Nucleus with two GBM buffers and a median interval of 16.668 ms. All 16
+hardware samples were AB30. Niri recorded 1,407 zero-copy and 496 composed
+presentations with a median direct interval of 8.333 ms. Neither run
+discarded frames. The observer saw normal colors and no corruption in both.
+
+On Nucleus alone the observer saw a brief shift down and right on fullscreen
+entry. The client answered the single fullscreen configure in 8.7 ms.
+The compositor stayed in composition throughout the resize and snapshot
+fade. To isolate the shift, track a centered mark in the snapshot and live
+content against the presented window bounds on every transition frame.
 
 ## Display composition scenarios
 

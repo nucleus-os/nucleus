@@ -69,3 +69,11 @@ An advertised layout alone cannot prove that this buffer's conversion
 fits. When the conversion needs the shader the client composites. Direct
 scanout bypasses shader dithering. Check the actual plane state alongside
 writeback when comparing the two paths.
+
+On NVIDIA, verify that the log reports unqualified primary-plane
+conversion. The primary plane should bypass its pipeline on every
+commit, including the first after a VT switch. A shader conversion
+into the compositor's GBM buffer remains available. Check the
+[physical controls](compositor-hardware-qualification.md#scanout-allocation-and-color)
+before enabling a pipeline. Acceptance of a LUT or matrix only
+establishes that the driver took the program.
