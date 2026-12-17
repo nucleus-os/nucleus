@@ -104,6 +104,10 @@ implementation and qualification records.
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
+- The Nucleus SDK requires Swift 6.4 or later. On macOS, use the macOS 27
+  SDK or later and set the minimum deployment target to macOS 27. Keep
+  framework builds, SwiftPM manifests, documentation hosts and consumer
+  fixtures aligned with these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
   application frameworks, then account for Linux constraints.
 - Internal contracts whose producer and consumer ship from the same build carry

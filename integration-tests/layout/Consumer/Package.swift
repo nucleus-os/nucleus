@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LayoutConsumer",
+    platforms: [.macOS("27")],
     dependencies: [.package(path: "../Aufbau")],
     targets: [
         .executableTarget(

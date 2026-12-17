@@ -37,8 +37,8 @@ func LayoutPackage(graph framework.Graph) task.Task {
 			}
 			shared = part
 		}
-		manifest := "// swift-tools-version: 6.4\nimport PackageDescription\n" + shared +
-			"let package = Package(name: \"Aufbau\", products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6])\n"
+		manifest := manifestHeader + shared +
+			"let package = Package(name: \"Aufbau\", " + nativePlatforms + ", products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6])\n"
 		source, err := ResolveSourcePackage(ctx, env.Workspace, graph, framework.Linux, roots, nil)
 		return source, manifest, err
 	}
