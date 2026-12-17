@@ -46,18 +46,33 @@ package struct SnapshotEntry: Equatable, Sendable {
 /// The last reference can belong to either a layer or the renderer.
 /// Keep the retirement with the registration, never with its caller.
 package final class SnapshotService: Sendable {
-    @MainActor private final class Retirement {
+    // The browser uses one executor and unshared memory. Its snapshots
+    // retire inline. Native workers must hand retirement to the main actor.
+    #if arch(wasm32)
+    package typealias Retire = @Sendable (TextureHandle) -> Void
+    #else
+    package typealias Retire = @MainActor @Sendable (TextureHandle) -> Void
+    #endif
+
+    #if !arch(wasm32)
+    @MainActor
+    #endif
+    private final class Retirement: Sendable {
         let texture: TextureHandle
-        let retire: @MainActor @Sendable (TextureHandle) -> Void
+        let retire: Retire
 
         nonisolated init(
-            texture: TextureHandle, retire: @escaping @MainActor @Sendable (TextureHandle) -> Void
+            texture: TextureHandle, retire: @escaping Retire
         ) {
             self.texture = texture
             self.retire = retire
         }
 
+        #if arch(wasm32)
+        deinit { retire(texture) }
+        #else
         isolated deinit { retire(texture) }
+        #endif
     }
 
     private struct State {
@@ -119,7 +134,7 @@ package final class SnapshotService: Sendable {
 
     package func registerTextureHandle(
         _ texture: TextureHandle, size: Bounds, provenance: SnapshotProvenance = .unknown,
-        retire: @escaping @MainActor @Sendable (TextureHandle) -> Void
+        retire: @escaping Retire
     ) -> SnapshotHandle {
         let retirement = Retirement(texture: texture, retire: retire)
         return state.withLock { state in
