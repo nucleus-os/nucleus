@@ -357,9 +357,11 @@ consumer before verifying published packages.
    Phase 3 implemented flex, grid and positioning and
    [compared both products](frameworks/ui/native-layout-qualification.md#standalone-swift-comparison)
    with Taffy, Starlight and Yoga. Phase 4 migrated NucleusUI and the
-   shell to styled views. Finish qualifying the cost of
-   [direct use of retained views](frameworks/ui/native-layout-qualification.md#retained-integration)
-   through `AufbauCore` alone. In platform Phase 2, complete
+   shell to styled views. Complete the [Aufbau redesign](frameworks/ui/aufbau-redesign-plan.md)
+   within Phase 4. Preserve the controls, retire the standalone products
+   and qualify the internal NucleusUI engine on the
+   [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
+   Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and

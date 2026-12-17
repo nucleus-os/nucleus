@@ -72,9 +72,10 @@ on both roles. Cover re-export-only facades, generic constraints, default
 arguments, conformances and serialized bodies. Audit exposed dependencies
 separately from the implementation modules the compiler needs to load.
 
-Exercise ordinary external imports for the five common products and both
-Linux additions. Require a removed declaration, a missing re-export and
-a leaked implementation type to fail with the responsible module named.
+Exercise ordinary external imports for every supported product in the
+graph under review, including both Linux additions. Require a removed
+declaration, a missing re-export and a leaked implementation type to
+fail with the responsible module named.
 Keep deliberate source changes subject to review and migration notes.
 Check that external callers cannot use package declarations.
 
@@ -91,8 +92,11 @@ Generate the macOS Swift targets from the graph already used by
 the SDK. Keep the verified Skia XCFramework, Linux native artifacts,
 tools, headers, resources and notices. Verify shared paths are identical
 when joining the slices. Keep the [published package](../distribution/swift-sdk-distribution.md)
-identity, supported imports and independent downstream pins. Verify
-standalone Aufbau and its integration with NucleusUI use one solver.
+identity, supported imports and independent downstream pins. Qualify
+the graph in effect at the time of the compiler change. The
+[Aufbau redesign](../frameworks/ui/aufbau-redesign-plan.md) owns the
+separate removal of the two standalone products and the migration of
+the layout consumer to `Nucleus`.
 
 Build the staged package with stock SwiftPM in debug and release on both
 hosts and check a macOS application in Xcode. Require no Nucleus checkout,
@@ -109,7 +113,7 @@ Exercise the current fixtures separately so new APIs need no historical
 counterpart. Check documented migrations for intentional breaks.
 
 **Gate.** Pass staged consumer checks on both roles, including UI, GPU,
-Foundation, layout and Linux desktop and session clients.
+Foundation, retained layout and Linux desktop and session clients.
 At the source transition retire Swift XCFramework packaging, its dedicated
 shipping configuration, the swap and cross-release Swift ABI descriptors
 together. Preserve source baselines, native binary checksums, earlier
@@ -156,14 +160,14 @@ for cold builds, warm hits, edits, restoration and remote reuse.
 | --- | --- |
 | Application source only | Rebuild the application and its checks. Reuse framework compiles. |
 | Private body with identical imported module bytes | Rebuild the producer, relink affected clients and rerun their lanes. Reuse client objects. |
-| Body embedded in a client | Repeat the [layout edit](collider-build-qualification.md#incremental-build-check). Recompile consumers of the changed module and verify NucleusUI receives the new implementation. |
+| Body embedded in a client | Repeat the [layout edit](collider-build-qualification.md#incremental-build-check) while the solver crosses modules. After integration, verify an embedded body across an active import such as NucleusApp importing NucleusUI. Recompile affected consumers and verify the changed behavior. |
 | Package or public declaration | Recheck affected importers and the relevant source reports. Preserve independent branches. |
 | Compiler or SDK change | Reject mismatched Swift artifacts. Restore the original inputs and recover the original keys and outputs. |
 
 **Gate.** Run Collider's Go tests, both native role selections, staged SDK
 checks and the desktop generation tests. Check Android and Wasm for changes
 in shared inputs. Repeat Phase 1 on the final graph. Compare Aufbau with
-Taffy, Starlight and Yoga under the [layout protocol](../frameworks/ui/native-layout-qualification.md#standalone-swift-comparison)
+Taffy, Starlight and Yoga under the [live layout protocol](../frameworks/ui/native-layout-qualification.md#integrated-redesign-checks)
 separately from compiler effects. Report workload regressions, build cost
 and storage alongside gains. Resolve correctness or unexplained performance
 regressions before switching defaults. Keep one build policy. Move the

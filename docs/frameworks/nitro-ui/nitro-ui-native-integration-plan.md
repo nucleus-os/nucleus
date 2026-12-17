@@ -8,11 +8,11 @@ Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
 
 ## Invariant
 
-Swift and React compose the same native NucleusUI controls. Each participating
-view owns its layout state. Each parent owns one ordered set of children.
-Each connected layout root has one authority for solving and applying
-frames. An application can use NucleusUI alone without linking Hermes,
-React or Nitro. Only the host adapter knows how React reached a view.
+Swift and React compose the same native NucleusUI controls. Each parent
+owns one ordered set of children. Each connected layout root owns solver
+state and applies frames for its participating views. An application can
+use NucleusUI alone without linking Hermes, React or Nitro. Only the
+host adapter knows how React reached a view.
 
 Use the [upstream review baseline](nitro-ui-upstream-compatibility-plan.md)
 to distinguish behavior that must match from implementation details that
@@ -23,14 +23,13 @@ moved and destroyed entirely from Swift.
 
 ## Phase 1 — Establish native ownership
 
-In [native layout Phase 4](../ui/native-layout-plan.md), NucleusUI imports
-`AufbauCore` directly and implements its public host interface over
-participating children and per-view layout state. The
-[retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-borrows native order and the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
-exercise mixed slots, reentrant edits and destruction during measurement.
-Keep the `Aufbau`
-owned tree out of the NitroUI adapter and NucleusUI.
+The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+passed the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+with per-view state. Repeat them during the [Aufbau redesign](../ui/aufbau-redesign-plan.md)
+in native layout Phase 4. Exercise mixed slots, reentrant edits and
+destruction during measurement with root-owned state. Bind foreign
+handles to checked view identities. Keep storage slots and indices
+private to NucleusUI even when a view moves between roots.
 
 One main-actor operation validates the parent, index, cycle freedom and root
 ownership before changing native order. Reordering preserves identity.

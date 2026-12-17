@@ -1,39 +1,27 @@
 # Aufbau native Swift layout plan
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
-Phase 4 has passed the native behavior checks. Its cost gate remains open.
-Run optimization trials on Linux x86_64. Resume macOS qualification once
-Aufbau leads the Linux comparisons. Keep the final budgets for both hosts
-and record each host's results independently.
-Complete Phase 4 against the
-[frozen controls](native-layout-qualification.md#swift-solver-targets) in
-[platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
+Phase 4 passed the native behavior checks with the original two modules.
+Its cost gate remains open. Complete the [Aufbau redesign](aufbau-redesign-plan.md)
+inside Phase 4. Optimize on Linux x86_64, then confirm on macOS once
+the live engine leads the Linux comparisons. Keep the [frozen budgets](native-layout-qualification.md#swift-solver-targets)
+for both hosts. This work belongs to [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
 of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
 Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
 
 ## Invariant
 
-Aufbau is one Swift package with two public modules, one version and
-one solver. Standalone clients use `import Aufbau` for a ready-to-use
-tree. Frameworks with their own hierarchy use `import AufbauCore` to
-solve directly against their storage.
+NucleusUI owns one ordered [view hierarchy](../../../frameworks/ui/Sources/NucleusUI/ViewHierarchy.swift)
+per connected root. Each child has one placement owner and one set
+of results. Swift and React edits reach the same scheduler, measurement
+and publication path. Swift applications use it without Nitro, Hermes
+or Lynx. Keep Taffy, Starlight and Yoga in validation executables.
+Starlight supplies reference behavior for shared NitroUI properties.
 
-In Phase 4, NucleusUI adopts `AufbauCore` directly for Swift and React views.
-Each connected root has one ordered native hierarchy, one owner for each
-child's placement and one coherent set of frames before display. A Swift
-application uses the same layout without linking Nitro, Hermes or Lynx.
-Benchmark the Swift engine against Taffy, Starlight and Yoga. Keep all
-three in separate validation executables. Starlight also supplies the
-reference behavior for shared NitroUI properties.
-
-Follow [Taffy's low-level design](https://docs.rs/taffy/latest/taffy/#low-level-api)
-for the separation of algorithms from storage. `AufbauCore` owns sizing,
-placement and the rules for reusing work. The host owns identity, child
-order, style, measurement resources and storage for caches and results.
-NucleusUI supplies its [retained hierarchy](../../../frameworks/ui/Sources/NucleusUI/ViewHierarchy.swift)
-directly. Each attached child has one parent, one position in sibling
-order and one set of layout results. Keep the separate tree comparison
-in the benchmark executable.
+Phase 4 brings Aufbau inside NucleusUI and retires the standalone
+products verified in Phases 2 and 3. Keep the numerical algorithms
+testable independently of views. Expose the view-facing contract through
+`Nucleus`. Judge performance through delivery to live views.
 
 ## Phase 1 — Establish expected behavior and cost
 
@@ -81,7 +69,7 @@ for Taffy, generated headers, compiler flags and enabled features. Keep
 reference engines and their toolchains out of applications, SDK slices
 and browser payloads.
 
-| Comparison | Participants | Work timed |
+| Comparison | Original participants | Work timed |
 | --- | --- | --- |
 | Native flexbox | `AufbauCore` with a fixture host, `Aufbau` with its owned tree, Taffy, Starlight, Yoga | Nested rows and columns, wrapping, grow and shrink limits, gaps, percentage sizes and measured leaves |
 | Native grid | Both Swift modules, Taffy and any other pin supporting the same case | Intrinsic and fractional tracks, spans, auto-placement and nested flex content |
@@ -138,64 +126,25 @@ Measure the two Swift consumers against these controls in the next phases.
 
 ## Phase 2 — Separate the solver from tree storage
 
-Declare both public model frameworks in
-[Collider](../../../collider/internal/modules/frameworks.go). Under
-`frameworks/layout/`, give each module its own `Sources/<Module>`
-directory and `Tests/<Module>Tests` suite. Build `AufbauCore` first,
-then use its public API to implement `Aufbau`.
+Phase 2 established two public modules under `frameworks/layout/`.
+The [redesign](aufbau-redesign-plan.md#phase-2--make-the-view-the-only-client)
+replaces this initial distribution and host boundary in Phase 4.
 
 ### Public library
 
-| Public module | Direct dependency | Responsibility |
-| --- | --- | --- |
-| `AufbauCore` | Swift standard library | Style and layout values, host protocols, sizing, placement, cache policy, invalidation and changed results |
-| `Aufbau` | `AufbauCore` | Owned tree, stable node handles, ordered edits, measurement callbacks, automatic cache management and result lookup |
-
-Expose a synchronous generic host interface in `AufbauCore` for borrowing
-children in order, reading style, measuring leaves and accessing cached
-and final results by host identity. Express proposals, metrics, offsets
-and extents in logical units. Scope storage access to the solve. Never
-retain a host reference or child iterator in a cache. The host controls
-isolation, text shaping, geometry conversion and display policy.
-
-Implement the owned tree in `Aufbau` using that same public interface.
-Use `@_exported import AufbauCore` so one import gives standalone clients
-the shared style and result types. Reject stale handles and cycles.
-Manage cache storage and report edits to the solver automatically.
-Expose iteration over changed results for incremental renderers.
-Both the owned tree and third-party hosts must work through public
-declarations alone.
-
-Keep all layout algorithms and reuse decisions in `AufbauCore`.
-Supply typed changes for style, intrinsic metrics and membership.
-Invalidate both parent paths on a move. After a successful
-pass, expose changed frames, insets and overflow, including changes that
-leave the outer rectangle untouched. Let hosts store an opaque cache
-value per node. Keep its representation and scratch storage internal.
-Require no Nucleus-specific solver entry point.
+`AufbauCore` supplied layout values, a synchronous generic host,
+sizing, placement, invalidation and cache policy. `Aufbau` re-exported
+the core and supplied a tree with stable handles, ordered edits,
+measurement and automatic invalidation. Both storage arrangements
+used the same solver. NucleusUI adopted only the core.
 
 ### Independent consumption
 
-Have Collider stage one SwiftPM package with two selectable library
-products named `AufbauCore` and `Aufbau`. Use the same module declarations
-and sources for the minimal source export and the SDK. Version the two
-products together. Verify with separate consumer targets outside the
-package that each selection works without the application SDK, a
-platform host, native bindings or Collider in the consumer environment.
-
-- Select only `AufbauCore`. Implement a custom host and solve a measured
-  tree. Verify the compiler and linker never require `Aufbau`.
-- Select only `Aufbau`. Build and edit the owned tree, set a core style
-  and read changed frames with just `import Aufbau`.
-
-Review the [product declaration](../../../collider/internal/modules/modules.go),
-[SDK distribution](../../distribution/swift-sdk-distribution.md#decisions),
-public API and ABI descriptors, DocC, SDK skill and supported product
-list together. Give each public declaration a doc comment. In the
-generated SDK, keep both layout products selectable independently of
-`Nucleus`. Check that selecting both resolves one copy of `AufbauCore`.
-Independent publication and repository hosting can follow the staged
-consumer proof.
+Collider staged a SwiftPM package from the same sources as the SDK.
+External consumers selected the core, the owned tree and both together.
+They exercised a custom host, owned edits and shared type identity with
+one linked solver. Keep the [original checks](native-layout-qualification.md#public-module-boundaries)
+until the live replay and SDK consumer cover the retained use case.
 
 ### Solve and reuse
 
@@ -239,7 +188,7 @@ Flex, grid, positioning and comparative timing start in Phase 3.
 
 ## Phase 3 — Implement flex, grid and positioning
 
-Implement both algorithms in `AufbauCore` over one typed box model.
+Both algorithms share one typed box model.
 Resolve points, percentages, automatic and intrinsic sizes, minimum and
 maximum constraints, aspect ratio, margins,
 padding, borders, gaps, alignment and overflow. Support left-to-right and
@@ -260,10 +209,9 @@ Define termination for cyclic intrinsic and percentage dependencies using
 the sizing rules for each algorithm. Keep CSS parsing, the cascade and
 text shaping outside the engine.
 
-Give the `AufbauCore` fixture host and the `Aufbau` owned tree separate
-benchmark executables and measurement keys. Share the fixture generator
-and verification rules with the retained benchmark. Keep NucleusUI and
-its runtime libraries out of both tasks. Compare results after measurement.
+The `AufbauCore` fixture host and `Aufbau` owned tree had separate
+benchmark executables and measurement keys. They shared the fixture
+generator and verification rules with the retained benchmark.
 
 ### CPU and GPU experiments
 
@@ -275,7 +223,7 @@ code before trying Swift SIMD on contiguous, independent dimensions or
 bounds. Include packing, partial vectors and small groups in the comparison.
 Preserve logical precision, ordering, line breaks and changed sets.
 
-Keep both products independent of [Highway](https://github.com/google/highway).
+Keep Aufbau independent of [Highway](https://github.com/google/highway).
 Reopen that choice only for a measured bottleneck that remains after the
 Swift experiment. Compare one batched C++ call with the same Swift kernel
 on both native hosts. Require a repeatable gain through frame delivery
@@ -300,10 +248,10 @@ reads and width-sensitive grid measurements from changed-frame delivery.
 
 ## Phase 4 — Move NucleusUI and its consumers together
 
-The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-implements [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md).
-Every NucleusUI target uses `AufbauCore`. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
-keeps identity, style, cache and geometry on the view. Manual children,
+The original [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+passed [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md)
+with `AufbauCore` and per-view state. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+keeps identity, style and observable geometry on the view. Manual children,
 scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.
 [Labels](../../../frameworks/ui/Sources/NucleusUI/Label.swift) retain the
@@ -318,136 +266,34 @@ Styled views replaced `StackView`, `FlexView`, `Spacer`, `GridView` and
 including interruption and reduced motion, and the
 [staged SDK checks](../../collider/collider-build-qualification.md#native-sdk-delivery)
 after the [source and ABI break](../../architecture/system-architecture-qualification.md#baseline-review).
-Only the combined client linked the owned tree. Standalone consumption
-still requires no UI framework. Linux shell panel tests and the native
-and Chromium [application replay](../../platforms/web/web-platform-qualification.md#browser-application-host)
+Only the combined UI client linked the owned tree. Linux shell panel
+tests and the native and Chromium [application replay](../../platforms/web/web-platform-qualification.md#browser-application-host)
 passed. Native tests cover scroll anchors, accessibility order, focus,
 hit targets and shared layer edges across resize and scale changes.
 
-**Cost gate open.** The initial [standalone and retained comparisons](native-layout-qualification.md#phase-4-measurements)
-ran on Linux and macOS. The solver reuses child metrics during the initial
-scan and stops an isolated edit at a stable contribution. Direct storage
-beat the separate tree on 36 of 42 comparisons per host. Only 7 of 38
-operations met both original live-view targets on each host.
-
-The [Linux profile](native-layout-qualification.md#linux-solver-profile)
-identified reference management and copying as major costs. Borrowing
-view identities failed to show a benefit on macOS. Keep strong references
-through measurement and delivery. The [first optimization](native-layout-qualification.md#fixed-lines-and-owned-storage)
-reuses the prefix of a fixed flex line when a single edit leaves it
-independent. The standalone tree validates handle identity once per
-operation and uses slot indices inside the solver. Both changes preserve
-the public host contract and the 15 geometry and change traces.
-
-Both standalone paths beat unrounded Taffy on warm leaf and final sibling
-edits on Linux and macOS. Direct storage met both original live targets
-on 9 of 38 operations per host. It beat the improved separate tree on
-22 of 42 comparisons on Linux and 26 on macOS. The separate tree won
-warm leaf edits and bar insertion on both hosts.
-
-The [second comparison](native-layout-qualification.md#leaf-placement-and-line-reflow)
-covers direct publication of measured leaves, automatic grid placement
-and reuse of independent child sizes on wrapping lines. Compact wrap
-resize took about a third of its previous time. Live warm leaf edits
-and spanning grid resize regressed on both hosts. The live path met
-both original targets on 7 of 38 Linux operations and 12 on macOS.
-
-The [state access comparison](native-layout-qualification.md#scoped-state-access)
-replaces whole-state transfers with one synchronous borrow at a time.
-The solver updates fixed lines in place. A definite single flex line
-supplies stretched children with their final cross size immediately.
-Six nested default columns now measure the leaf once on mount and skip
-it on a sibling edit. Previously each operation measured it 64 times.
-An alternate bounded result keeps the preliminary and final offers for
-wrapped stretch. Eight nested rows measure twice instead of 256 times.
-Resolved grid spans skip unnecessary probes and a cross-size edit in
-an eligible fixed line skips unchanged siblings.
-
-The compact host beat all four controls on 4 of 36 common operations
-per platform. Direct view storage beat the separate tree on 26 of 42
-operations on each host. It met both original targets on 8 of 38 Linux
-and 16 of 38 macOS operations. Recheck first edits, teardown and Linux
-recycling tails alongside the faster warm edits and grid resizes.
-
 ### Retain layout rules across proposals
 
-Test whether a container can resolve its styles once and reuse a compact
-description of its children across sizes. The existing placement plan
-records the outcome for one proposal. Keep the rules independent of that
-outcome. Use one solver and host-owned storage throughout.
+**Cost gate open.** The [initial comparison](native-layout-qualification.md#phase-4-measurements)
+met both original live targets on 7 of 38 operations per host. The
+[profile](native-layout-qualification.md#linux-solver-profile) identified
+reference management and copying. [Scoped state access](native-layout-qualification.md#scoped-state-access)
+and separate bounded offers stopped repeated subtree measurements.
+[Reusable flex factors and grid bitmaps](native-layout-qualification.md#flex-and-grid-scratch-storage)
+reduced the largest scans. Retained rules now reuse definite flex lines
+across new main sizes.
 
-The [live workload baseline](native-layout-qualification.md#live-view-workloads)
-now separates a clean flush, a scheduled clean root, a new size query and
-a repeated query. All 904 steps agreed on work counts across hosts.
-On 167 of 192 wrap resizes the solver rebuilt all 128 plans without
-measuring a leaf or delivering a child frame. The first inbox size query
-built 100 child plans without publishing any geometry.
+The [latest Linux comparison](native-layout-qualification.md#retained-flex-rules-on-linux)
+shows a compact solver win on 341-node resize while live NucleusUI
+leads on only two of 36 common operations. Direct storage met 9 of 38
+live targets. Wrap narrowing regressed. Complete the [redesign](aufbau-redesign-plan.md)
+to address work across the entire view update, from invalidation through
+publication. Keep compiler experiments separate from representation and
+algorithm changes.
 
-The [specialization experiment](native-layout-qualification.md#host-specialization-experiment)
-confirmed concrete calls for the compact and live hosts in private binary
-builds. Against the matched generic binary, specialization improved 17
-of 42 compact operations on Linux and 30 on macOS. Live gains covered
-5 and 12 respectively. Hold compiler settings fixed when comparing solver
-changes. Qualify the [native Swift deployment change](../../collider/native-swift-deployment-plan.md)
-separately. Keep identities and callbacks in a narrow host adapter and
-run repeated arithmetic over plain values. The compiler experiment left
-the largest grid and flex scans virtually unchanged.
-
-The [scratch storage comparison](native-layout-qualification.md#flex-and-grid-scratch-storage)
-isolated those scans before retaining any new state. A compact factor
-buffer and ordered accumulation during freezing roughly halved the
-256-item cascade time. A row bitmap reduced the mixed 128 × 128 resize
-from 626 to 8 µs on Linux and 757 to 10 µs on macOS. Neither change
-affects the number of host calls or retained plans.
-
-1. The first implementation covers the three-item flex limits and nested
-   percentages in the [fixture set](../../../collider/internal/layoutbench/fixture.go).
-   Forward, definite lines keep the unresolved basis, bounds and factors
-   in child order. Resizing reuses the freeze algorithm and the existing
-   placement buffer. An independent fixed line needs no extra rule array.
-   A complete placement can also establish that its trailing edge comes
-   from the last child. Recheck descendants when that proof expires.
-2. The [solver tests](../../../frameworks/layout/Tests/AufbauCoreTests/LayoutSolverTests.swift)
-   compare fresh and retained results, measured proposals and change sets
-   across sizes, edits, reorders, queries and environment changes. Keep
-   identities out of the rules. The first implementation conservatively
-   rebuilds rules after invalidation. Separate intrinsic changes from
-   style and membership changes before widening reuse to mixed edits.
-3. The [Linux flex comparison](native-layout-qualification.md#retained-flex-rules-on-linux)
-   improved both targeted resizes. The compact solver now wins the
-   341-node resize against all four controls. The live inbox total is
-   within the practical threshold. Live wrap narrowing and compact
-   wrap edits still take longer. Isolate the repeated child lookups
-   and line formation costs before widening eligibility. Repeat the
-   comparison with matched release builds. Charge preparation to mount
-   and track the number of resizes that repay it. Require a clear gain on
-   both targeted cases with no reproducible regression in mount, first
-   edit, clean pass, bar edits or teardown. Reject the design if the
-   total cost rises on the mixed trace.
-4. If that passes, extend retained rules to wrapped lines. Check the
-   [reference engines' sizing strategies](native-layout-qualification.md#what-the-reference-engines-skip)
-   against a metrics-only request that preserves baselines and can
-   subsequently produce a complete placement. Measure retained bytes,
-   plans built and time across the whole inbox sequence. Preserve the
-   two bounded proposals used by nested wrapped stretch.
-5. Reduce repeated scans during successive flex freezes. Preserve
-   violation order, fractional factors and opposing constraints. Check
-   the 16, 64 and 256 item cases against ordinary shrink and grow.
-   Check whether retaining track dependencies and occupied spans still
-   pays for grid after the bitmap improvement. Measure both
-   mixed placement and a fully explicit maximum span.
-   Stop upward propagation at the first stable ancestor and reuse
-   unchanged wrapping lines. Check overflow and baseline propagation
-   against full placement before skipping any output.
-
-Preserve the original targets. Count a common-operation win only when
-the entire paired interval clears the thresholds against both Taffy
-modes, Starlight and Yoga. Track grid separately against Taffy. Confirm
-the Linux gains on macOS before closing the cost gate.
-Repeat the paired measurements, the 15 geometry and change traces, the
-19 live workloads, the coupled and independent edit checks and the
-native, SDK and browser checks.
-Keep Phase 5 blocked until the native budget passes.
+**Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
+and original budgets before Phase 5. Requalify the ownership and lifetime
+cases with root-owned storage. Carry forward the application, shell,
+SDK and browser checks.
 
 ## Phase 5 — Bind NitroUI to the same views
 
@@ -502,15 +348,9 @@ Separate shaping, adapter and solver costs. Require the agreed budgets,
 bounded memory through repeated resize and no retained root resources
 after teardown. Investigate reproducible regressions before acceptance.
 
-**Gate.** Repeat the [build comparison](../../collider/collider-build-qualification.md#invalidation-matrix)
-with target graphs, plans, resolved keys and run records. An `AufbauCore`
-interface edit reaches both public clients, NucleusUI and their tests.
-An owned-tree edit reaches `Aufbau` clients and the separate-tree control
-while preserving the core benchmark and direct NucleusUI integration.
-A NucleusUI-only edit preserves both standalone clients and benchmarks.
-A reference-only edit reruns comparisons and leaves shipping products
-reusable. An adapter edit
-leaves Swift-only clients reusable. Verify a warm repeat and inspect the
-staged packages for a single solver. Carry the fixtures into upstream
-upgrade and external embedding checks. Move lasting rules to the UI
-contract and repeatable evidence to qualification when closing the plan.
+**Gate.** Repeat the [module and consumer checks](native-layout-qualification.md#module-and-consumer-checks)
+on the final graph. Verify one internal solver across mixed roots and
+no NitroUI dependency in Swift-only clients. Carry the fixtures into
+upstream upgrade and external embedding checks. Move lasting rules to
+the UI contract and repeatable evidence to qualification when closing
+the plan.

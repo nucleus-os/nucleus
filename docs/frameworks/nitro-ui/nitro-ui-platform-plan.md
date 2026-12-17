@@ -37,9 +37,9 @@ hierarchy exists.
   and a gesture recognizer calls its JavaScript callback synchronously. An
   application's main runtime is one Hermes runtime whose event loop is the
   main actor's.
-- **One native hierarchy per connected root.** Each NucleusUI view owns
-  its layout state. A hybrid host instance borrows a checked identity
-  for that view. An embedded Swift or React subtree joins the same
+- **One native hierarchy per connected root.** The root owns retained
+  state for its views. A hybrid host instance borrows a checked identity
+  for its view. An embedded Swift or React subtree joins the same
   layout. Detached portals and separately hosted surfaces can solve
   independently. Match upstream frames under equivalent constraints.
 - **Bindings.** Nitro binds hybrid objects, services and native views.
@@ -94,14 +94,13 @@ hierarchy exists.
   (Phase 5 of the
   [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** NucleusUI imports
-  [`AufbauCore`](../ui/native-layout-plan.md#public-library) and supplies
-  native child order, control measurements, baselines and per-view caches.
+- **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/aufbau-redesign-plan.md)
+  uses native child order, control measurements and baselines.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
   to those same views. Compare shared behavior with NitroUI's default
-  Starlight provider in a separate validation executable. Keep the
-  standalone `Aufbau` tree out of the NitroUI runtime.
+  Starlight provider in a separate validation executable. Route each
+  mutation through NucleusUI once.
 - **Input waits for the main actor.** AppKit delivers events only on the main
   thread, so on every host input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
@@ -122,7 +121,8 @@ one package. Native layout Phase 3 implemented flex, grid and positioning
 and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views. [Native integration Phase 1](nitro-ui-native-integration-plan.md)
-passed its ownership checks. Close the [retained cost gap](../ui/native-layout-qualification.md#phase-4-measurements)
+passed its initial ownership checks. Complete the [Aufbau redesign](../ui/aufbau-redesign-plan.md)
+and [integrated checks](../ui/native-layout-qualification.md#integrated-redesign-checks)
 before starting the runtime.
 
 **Gate.** Pass the native layout and ownership checks on macOS and Linux,

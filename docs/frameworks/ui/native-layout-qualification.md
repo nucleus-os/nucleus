@@ -4,6 +4,128 @@ Compare engines only on traces that produce the same geometry. Keep the
 cost of a logical solve separate from pixel alignment and from applying
 frames to live views. Use each host's own results to budget Swift layout.
 
+## Integrated redesign checks
+
+Use the live NucleusUI path to judge the [Aufbau redesign](aufbau-redesign-plan.md).
+The [Linux baseline](#retained-flex-rules-on-linux) met 9 of 38 live
+budgets. Compact won 6 of 36 and the owned tree won 4. Keep those solver
+scores as historical diagnostics. The separate tree comparison (26 of
+42 live wins) isolates a different question. Retiring that control
+cannot count as an improvement.
+
+### Linux scorecard
+
+Run on Linux x86_64 with the [control conditions](#run-the-controls).
+Keep the fixture revision, release flags, Swift toolchain, CPU affinity
+and timing boundaries fixed across a change. Repeat a baseline after
+any toolchain or [deployment policy](../../collider/native-swift-deployment-plan.md)
+change. Record the original baseline too. Run only with the machine free
+of other builds and measurements. Resume macOS runs once Linux clears
+both cross-engine targets below.
+
+| Measure | Decision |
+| --- | --- |
+| 36 common operations | Target 36 wins. For each operation compare live `native` with `native` for Taffy unrounded, Taffy 1×, Starlight and Yoga. Require a lead against all four. |
+| Six grid operations | Target six wins against both Taffy modes. List unsupported providers separately. |
+| 38 original live budgets | Report how many meet both [p50 and p99](#swift-solver-targets) and the gap for every miss. Require all 38 on each host to close the cost gate. |
+| 19 [live workloads](#live-view-workloads) | Guard defaults, cold costs, queries, repeated edits, resizes and teardown. Compare the total native inbox time per launch and the number of resizes needed to repay mount. Keep these workloads outside the engine ranking. |
+
+Use the [timing boundaries](#timing-boundaries). Charge allocation and
+rule compilation to mount, eager updates to edits and cleanup to removal.
+Live `native` includes real views. The reference drivers deliver to
+retained frame storage. Report that difference with the score. Use
+unrounded Taffy `solve` for logical solver diagnostics only. Keep the
+ten NitroUI operations, cold launches, clean passes and first versus
+sustained edits distinct. No averages across operations or hosts.
+
+Apply the [paired analysis](#standalone-swift-comparison) to the live
+driver and its own controls. Use 20 matched trials, 5,000 bootstrap
+resamples and the full 95% interval against the largest of 5%, both
+same-build allowances and the frozen allowance where available.
+Report unresolved comparisons and losses separately. Keep every row.
+An invalid geometry result blocks qualification. Repeat close results
+with fresh pairs. Compare versions in independently matched runs.
+Historical runs and frozen budgets are unpaired observations.
+
+For every phase record wins, losses, unresolved rows and budget misses,
+plus absolute times for the affected workloads. Track the 5,461-view
+mount and first and warm edits, 341-view resize, first and last of 256,
+bar edits, wrap narrowing, word-resize p99 and shared tracks throughout.
+Investigate repeated regressions in tails, peak or retained memory and
+mixed traces before accepting a change.
+
+The `rules11-cpu6` retained report (key `ea407e6f0a2e` for the live
+measurements) gives the following baseline. Count a combined loss when
+any reference wins. A combined result is unresolved when no reference
+wins and at least one comparison remains unresolved. Exclude rows marked
+diagnostic from these counts and show their timings separately.
+
+| Operations | Reference | Live wins | Live losses | Unresolved |
+| --- | --- | ---: | ---: | ---: |
+| Common | Taffy unrounded | 4 | 31 | 1 |
+| Common | Taffy 1× | 9 | 27 | 0 |
+| Common | Starlight | 4 | 32 | 0 |
+| Common | Yoga | 4 | 32 | 0 |
+| Common | All four | 2 | 34 | 0 |
+| Grid | Taffy unrounded | 0 | 5 | 1 |
+| Grid | Taffy 1× | 2 | 4 | 0 |
+| Grid | Both modes | 0 | 5 | 1 |
+
+### Replay and attribution
+
+Before retiring any driver, run the [standalone](#standalone-swift-comparison),
+[retained](#retained-integration) and [live](#live-view-workloads) checks.
+Preserve raw samples, results, compiler flags, seeds and run keys. Check
+the replacement report against the same samples. Migrate these procedures
+and the links to their inputs when the module graph changes.
+
+- Require all 15 geometry traces and the 153-line change record. Keep
+  Chromium and the [geometry oracle](#geometry) independent of Swift.
+  Check the 904 live steps plus new batch cases against fresh views.
+  Repeat the 480 seeded edits and 8,193-node depth check through UI.
+  Compare complete results and delivered identities. Size queries must
+  preserve prior results, pending work and frames.
+- Keep [shaped text and allocation replay](#memory-and-intrinsic-measurements)
+  separate from release timings. Verify width-sensitive measurements
+  and shaping counts. Trace measurement proposals to explain changed
+  call counts. Require unchanged externally observable behavior.
+- In diagnostic builds separate invalidation, scheduling, sizing,
+  placement, callbacks and frame delivery. Count touched views, rules
+  compiled, dirty paths merged, cache hits and evictions, leaf calls,
+  copied or rebuilt plans and actual frame writes. Attribute work with
+  optimized code and profiles. Record measured strides, allocations,
+  retained store and scratch capacities, peak memory and teardown.
+  Verify diagnostic and uninstrumented builds agree on results.
+  Measure logical work on the real store before frame delivery.
+  Give this series a new identity when its timing boundary differs
+  from the historical compact driver.
+
+### Module and consumer checks
+
+Run [Collider's invalidation matrix](../../collider/collider-build-qualification.md#invalidation-matrix)
+on the graph before and after the move. Compare target paths, plans,
+resolved keys and run records for a warm repeat, each edit and restoration.
+Record build time and executable size. Today `NucleusUI` reaches
+`AufbauCore` directly and has no path to `Aufbau` on Linux.
+
+| Edit after the move | Expected effect |
+| --- | --- |
+| Internal solver body | Rebuild NucleusUI. Relink and rerun affected UI, shell, app and layout clients. Check importer reuse against the actual serialized module inputs. Preserve independent reference binaries. |
+| Public style or result | Check affected importers, SDK staging, public surface, documentation, browser and platform consumers. Preserve unrelated frameworks. |
+| Reference engine or report | Rerun the affected comparisons. A report-only edit can reuse raw samples. Preserve shipping products. |
+| NitroUI adapter after binding | Recheck mixed consumers. Preserve Swift-only clients. |
+
+Run the [application lifetime cases](../../architecture/system-architecture-qualification.md#application-lifetime-and-native-layout),
+Linux shell panel tests, [browser replay](../../platforms/web/web-platform-qualification.md#browser-application-host)
+and affected Android checks. Review source and any required ABI descriptors
+under the [current policy](../../architecture/system-architecture-qualification.md#baseline-review).
+Verify [staged consumers](../../collider/collider-build-qualification.md#native-sdk-delivery)
+and linker inputs. A Swift application using `Nucleus` must see the
+documented view values and one solver in NucleusUI. Neither retired
+product, a reference engine nor NitroUI belongs in that application.
+After binding, verify the same solver in a mixed application. Record
+macOS checks as outstanding until they run on that host.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
