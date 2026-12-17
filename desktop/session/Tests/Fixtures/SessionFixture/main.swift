@@ -419,7 +419,7 @@ private func serveFixtureControl(
                     let pixels = [UInt8](repeating: UInt8(frame * 10), count: 16)
                     _ = pixels.withUnsafeBytes {
                         unsafe pwrite(
-                            memory, $0.baseAddress, 16, off_t(recording.offset(ofSlot: slot)))
+                            memory, $0.baseAddress, 16, off_t(ring.offset(ofSlot: slot)))
                     }
                     send(
                         .recordedFrame(

@@ -143,7 +143,7 @@ final class OutputRecording {
                 outputID: recording.output.rawValue, width: recording.width,
                 height: recording.height,
                 destination: .memory(
-                    fd: descriptor, offset: recording.offset(ofSlot: slot),
+                    fd: descriptor, offset: ring.offset(ofSlot: slot),
                     stride: Int(recording.stride)),
                 waitsForChange: waitsForChange),
             taken: { [weak self] in self?.taken() }
@@ -202,7 +202,9 @@ final class OutputRecording {
         let count = ring.recording.slots
         for step in 0..<count {
             let slot = (nextSlot + step) % count
-            if ring.isFree(slot) {
+            // The reader can change the shared word while a copy is still
+            // writing. Only our completion can relinquish a writer's slot.
+            if !inFlight.values.contains(slot), ring.isFree(slot) {
                 nextSlot = (slot + 1) % count
                 return slot
             }

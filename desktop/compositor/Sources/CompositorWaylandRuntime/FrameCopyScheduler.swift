@@ -59,7 +59,8 @@ package final class FrameCopyScheduler {
         var cursor: (@MainActor () -> OutputCursor?)?
         var image: OutputCursor?
         /// Called at the end of the render pass whose frame took the copy.
-        let taken: (@MainActor () -> Void)?
+        var taken: (@MainActor () -> Void)?
+        var awaiting: SubmissionKey?
         var id: UInt64 = 0
         /// Whether the copy still waits for a frame that changes the output.
         var waitsForChange: Bool
@@ -102,7 +103,7 @@ package final class FrameCopyScheduler {
     private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
     private var latest: [UInt64: FrameCopyPresentation] = [:]
     /// Copies a frame took this pass whose `taken` runs at its end.
-    private var takenCallbacks: [@MainActor () -> Void] = []
+    private var takenCallbacks: [Copy] = []
     /// Runs at the end of every render pass, after the copies taken in it
     /// are paired with their submissions.
     package var afterRenderPass: (@MainActor () -> Void)?
@@ -214,9 +215,9 @@ package final class FrameCopyScheduler {
     /// Drop the copy `id`: its completion is not called.
     package func cancel(_ id: UInt64) {
         guard let copy = copies.removeValue(forKey: id) else { return }
+        forget(copy)
         copy.cancelWrite?()
         server.renderService?.cancelFrameCopy(id)
-        forget(copy)
     }
 
     // MARK: Render pass and presentation reports
@@ -232,9 +233,9 @@ package final class FrameCopyScheduler {
         var unmatched: [Copy] = []
         for (outputID, taken) in takenThisPass {
             if let submissionID = submittedThisPass[outputID] {
-                awaitingPresentation[
-                    SubmissionKey(outputID: outputID, submissionID: submissionID), default: []
-                ].append(contentsOf: taken)
+                let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
+                for copy in taken { copy.awaiting = key }
+                awaitingPresentation[key, default: []].append(contentsOf: taken)
             } else {
                 // Reports are synchronous. A future submission could show
                 // entirely different pixels and cannot time this copy.
@@ -246,7 +247,12 @@ package final class FrameCopyScheduler {
         let callbacks = takenCallbacks
         takenCallbacks.removeAll()
         for copy in unmatched { fail(copy) }
-        for callback in callbacks { callback() }
+        // A failure or an earlier callback can revoke the next one in this batch.
+        for copy in callbacks {
+            let callback = copy.taken
+            copy.taken = nil
+            callback?()
+        }
         afterRenderPass?()
     }
 
@@ -268,7 +274,9 @@ package final class FrameCopyScheduler {
     /// `outputID` is gone: its copies fail.
     package func outputRemoved(_ outputID: UInt64) {
         latest[outputID] = nil
+        submittedThisPass[outputID] = nil
         for copy in Array(copies.values) where copy.outputID == outputID {
+            guard copies[copy.id] === copy else { continue }
             server.renderService?.cancelFrameCopy(copy.id)
             fail(copy)
         }
@@ -286,13 +294,13 @@ package final class FrameCopyScheduler {
             copy.frame = frame
             copy.frameDamage = damage
             takenThisPass[copy.outputID, default: []].append(copy)
-            if let taken = copy.taken { takenCallbacks.append(taken) }
+            if copy.taken != nil { takenCallbacks.append(copy) }
         case .unchanged(let frame):
             copy.cursor = nil
             copy.waitsForChange = false
             copy.frame = frame
             copy.presentation = .some(latest[copy.outputID])
-            if let taken = copy.taken { takenCallbacks.append(taken) }
+            if copy.taken != nil { takenCallbacks.append(copy) }
         case .copied(let pixels):
             guard !copy.copied, copy.cancelWrite == nil else { return }
             if let destination = copy.writeTo {
@@ -322,6 +330,7 @@ package final class FrameCopyScheduler {
 
     private func settle(_ key: SubmissionKey, _ presentation: FrameCopyPresentation?) {
         for copy in awaitingPresentation.removeValue(forKey: key) ?? [] {
+            copy.awaiting = nil
             copy.presentation = .some(presentation)
             deliverIfDone(copy)
         }
@@ -345,22 +354,26 @@ package final class FrameCopyScheduler {
 
     private func fail(_ copy: Copy) {
         guard copies[copy.id] === copy else { return }
+        forget(copy)
         if let cancel = copy.cancelWrite {
             // A failure also hands the buffer back. Wait until active I/O retires.
             cancel()
             return
         }
         copies[copy.id] = nil
-        forget(copy)
         copy.completion(nil)
     }
 
     /// Remove `copy` from every list that waits on a report.
     private func forget(_ copy: Copy) {
+        copy.taken = nil
         let outputID = copy.outputID
         takenThisPass[outputID]?.removeAll { $0 === copy }
-        for key in awaitingPresentation.keys where key.outputID == outputID {
+        if takenThisPass[outputID]?.isEmpty == true { takenThisPass[outputID] = nil }
+        if let key = copy.awaiting {
+            copy.awaiting = nil
             awaitingPresentation[key]?.removeAll { $0 === copy }
+            if awaitingPresentation[key]?.isEmpty == true { awaitingPresentation[key] = nil }
         }
     }
 }

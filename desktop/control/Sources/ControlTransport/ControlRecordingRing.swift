@@ -10,6 +10,7 @@ import IPCTransportC
     package let recording: ControlRecording
     private let base: UnsafeMutableRawPointer
     private let length: Int
+    package let slotBytes: Int
 
     private static let free: UInt32 = 0
     private static let claimed: UInt32 = 1
@@ -17,20 +18,23 @@ import IPCTransportC
     /// Map `descriptor`, which holds `recording`'s ring; nil when it does
     /// not. The caller keeps the descriptor.
     package init?(recording: ControlRecording, descriptor: Int32) {
-        guard recording.slots > 0, recording.slots <= ControlRecordRequest.maximumSlots
+        // Check seals before size. A client shrinking an existing mapping
+        // could otherwise fault the compositor on its next slot access.
+        guard let layout = recording.layout, nucleus_ipc_has_fixed_size(descriptor) != 0
         else { return nil }
         var metadata = stat()
         guard unsafe fstat(descriptor, &metadata) == 0,
-            Int(metadata.st_size) >= recording.ringBytes
+            Int(metadata.st_size) == layout.ringBytes
         else { return nil }
         let result: UnsafeMutableRawPointer? = unsafe mmap(
-            nil, recording.ringBytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
+            nil, layout.ringBytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
         guard let mapped = unsafe result,
             unsafe mapped != UnsafeMutableRawPointer(bitPattern: -1)
         else { return nil }
         self.recording = recording
         unsafe self.base = mapped
-        self.length = recording.ringBytes
+        self.length = layout.ringBytes
+        self.slotBytes = layout.slotBytes
     }
 
     deinit {
@@ -42,11 +46,11 @@ import IPCTransportC
     package static func create(
         _ recording: ControlRecording
     ) -> (ring: ControlRecordingRing, descriptor: Int32)? {
-        let descriptor = unsafe nucleus_ipc_memfd("nucleus-recording")
+        guard let layout = recording.layout else { return nil }
+        let descriptor = unsafe nucleus_ipc_fixed_memfd(
+            "nucleus-recording", Int64(layout.ringBytes))
         guard descriptor >= 0 else { return nil }
-        guard ftruncate(descriptor, off_t(recording.ringBytes)) == 0,
-            let ring = ControlRecordingRing(recording: recording, descriptor: descriptor)
-        else {
+        guard let ring = ControlRecordingRing(recording: recording, descriptor: descriptor) else {
             close(descriptor)
             return nil
         }
@@ -69,11 +73,15 @@ import IPCTransportC
         unsafe nucleus_ipc_store_release_u32(state(slot), Self.free)
     }
 
+    package func offset(ofSlot slot: UInt32) -> Int {
+        precondition(slot < recording.slots)
+        return ControlRecording.headerBytes + Int(slot) * slotBytes
+    }
+
     /// The rows of the frame in `slot`, for the reader that holds it.
     package func rows(_ slot: UInt32) -> UnsafeRawBufferPointer {
-        precondition(slot < recording.slots)
         return unsafe UnsafeRawBufferPointer(
-            start: base + recording.offset(ofSlot: slot),
+            start: base + offset(ofSlot: slot),
             count: Int(recording.stride) * Int(recording.height))
     }
 

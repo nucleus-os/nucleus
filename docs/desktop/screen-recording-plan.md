@@ -104,10 +104,12 @@ damage, and that a layer copy holds its subtree over transparency.
 Complete. The control socket's `record` copies every frame an output shows,
 scaled on the GPU (960 pixels wide by default, even dimensions at the output's
 aspect), into a ring of shared-memory slots: one memfd the response carries,
-a header page of one state word per slot, then the slots. The compositor
-claims a free slot before a copy writes it and the reader releases it once
-read, each with release and acquire ordering, so neither touches rows the
-other owns.
+a header page of one state word per slot, then the slots. Validate the
+format, stride and complete page-rounded extent before mapping. Seal the
+size before sharing and verify those seals before checking the length.
+Each peer uses release and acquire ordering to hand off a slot. The
+compositor also excludes outstanding writers from its own records.
+A reader changing a shared word cannot authorize a second writer.
 
 A recording keeps one frame copy waiting for the output's next changed frame;
 the render pass whose frame takes it queues the next, so every frame the

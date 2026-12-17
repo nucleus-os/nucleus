@@ -28,12 +28,13 @@ private final class CopyScene {
     }
 
     /// Ask for a copy of the output's next frame; returns its id.
-    func copy() -> UInt64 {
+    func copy(taken: (@MainActor () -> Void)? = nil) -> UInt64 {
         // The spy numbers copies from 1 in order.
         let id = UInt64(service.frameCopies.count + 1)
         let returned = scheduler.copy(
             RenderFrameCopy(
-                outputID: Self.output, width: 640, height: 480, destination: .pixels)
+                outputID: Self.output, width: 640, height: 480, destination: .pixels),
+            taken: taken
         ) { [unowned self] delivered in
             self.delivered[id] = .some(delivered)
         }
@@ -49,6 +50,38 @@ private final class CopyScene {
 
 @MainActor
 @Suite struct FrameCopySchedulerTests {
+    @Test func aTakenCallbackCanCancelTheNextCopyInItsBatch() {
+        let scene = CopyScene()
+        var calls = [Int]()
+        let second = scene.copy { calls.append(2) }
+        let first = scene.copy {
+            calls.append(1)
+            scene.scheduler.cancel(second)
+        }
+        for id in [first, second] {
+            scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
+        }
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
+        scene.scheduler.renderPassEnded()
+        #expect(calls == [1])
+        scene.scheduler.cancel(first)
+    }
+
+    @Test func aReplacementOutputCannotInheritASubmission() {
+        let scene = CopyScene()
+        var calls = 0
+        let old = scene.copy { calls += 1 }
+        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: old)
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
+        scene.scheduler.outputRemoved(CopyScene.output)
+        let next = scene.copy { calls += 1 }
+        scene.event(.presented(directScanout: false, frame: 2, damage: nil), for: next)
+        scene.scheduler.renderPassEnded()
+        #expect(scene.delivered[old].map { $0 == nil } == true)
+        #expect(scene.delivered[next].map { $0 == nil } == true)
+        #expect(calls == 0)
+    }
+
     /// The backend reports the frame's submission inside the pass, before or
     /// after the renderer reports the copy as taken: either way the copy
     /// carries that submission's presentation.

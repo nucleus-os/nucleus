@@ -38,6 +38,10 @@ int nucleus_ipc_receive(
 /* An anonymous file in memory, closed on exec: memfd_create(2). */
 int nucleus_ipc_memfd(const char *name);
 
+/* Writable shared storage whose extent is fixed before either peer maps it. */
+int nucleus_ipc_fixed_memfd(const char *name, int64_t bytes);
+int nucleus_ipc_has_fixed_size(int fd);
+
 /* A 32-bit word in memory shared between processes, read with acquire and
  * written with release ordering: what one process wrote before a release
  * store is visible to another after the acquire load that sees it. */

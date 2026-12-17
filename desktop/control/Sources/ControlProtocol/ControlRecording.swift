@@ -51,19 +51,17 @@ package struct ControlRecording: Codable, Equatable, Sendable {
         self.slots = slots
     }
 
-    /// The bytes each slot takes in the ring.
-    package var slotBytes: Int {
-        let rows = Int(stride) * Int(height)
+    /// Validate the entire layout before either peer sizes or maps the file.
+    package var layout: (slotBytes: Int, ringBytes: Int)? {
+        guard slots > 0, slots <= ControlRecordRequest.maximumSlots,
+            format == "ARGB8888", width > 0, height > 0, width <= stride / 4
+        else { return nil }
         let page = Self.headerBytes
-        return (rows + page - 1) / page * page
-    }
-
-    /// The ring's whole length.
-    package var ringBytes: Int { Self.headerBytes + Int(slots) * slotBytes }
-
-    /// Where slot `slot`'s rows start in the ring.
-    package func offset(ofSlot slot: UInt32) -> Int {
-        Self.headerBytes + Int(slot) * slotBytes
+        let maxPages = (Int.max - page) / Int(slots) / page
+        guard Int(height) <= maxPages * page / Int(stride) else { return nil }
+        let rows = Int(stride) * Int(height)
+        let slotBytes = (rows + page - 1) / page * page
+        return (slotBytes, page + Int(slots) * slotBytes)
     }
 }
 

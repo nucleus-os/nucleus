@@ -226,3 +226,22 @@ void nucleus_ipc_store_release_u32(uint32_t *address, uint32_t value) {
 int nucleus_ipc_memfd(const char *name) {
     return memfd_create(name, MFD_CLOEXEC);
 }
+
+static const int size_seals = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
+
+int nucleus_ipc_fixed_memfd(const char *name, int64_t bytes) {
+    int fd = memfd_create(name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0) return -1;
+    if (ftruncate(fd, bytes) || fcntl(fd, F_ADD_SEALS, size_seals)) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+        return -1;
+    }
+    return fd;
+}
+
+int nucleus_ipc_has_fixed_size(int fd) {
+    int seals = fcntl(fd, F_GET_SEALS);
+    return seals >= 0 && (seals & size_seals) == size_seals;
+}
