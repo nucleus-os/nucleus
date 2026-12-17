@@ -17,8 +17,10 @@
 #include "modules/skparagraph/include/ParagraphBuilder.h"
 #include "modules/skparagraph/include/ParagraphStyle.h"
 #include "modules/skparagraph/include/TextStyle.h"
+// Skia's own ICU, which the prebuilt links without renamed symbols. The
+// build puts its headers ahead of any ICU the platform installs.
 #define U_DISABLE_RENAMING 1
-#include "third_party/externals/icu/source/common/unicode/uchar.h"
+#include "unicode/uchar.h"
 
 #include <algorithm>
 #include <cmath>

@@ -313,6 +313,11 @@ repository as macOS.
   and Vulkan Memory Allocator, in the monorepo's Linux order; one list drives
   both the discovery pass and the bundle's `headerPaths`, so a consumer
   compiles the bridges against the directories their headers were found in.
+  Skia's ICU headers sit at the top of the tree, where they include one
+  another as `unicode/NAME`. The archive links that ICU, and the top comes
+  ahead of any ICU a platform installs, so a consumer needs no ICU package
+  and never compiles against one ICU while linking another. The macOS
+  XCFramework's headers carry them the same way.
   The tree carries the toolchain's `<swift/bridging>` as well, at its
   toolchain-relative path, because a stock Linux toolchain's clang does not
   search the toolchain's own `usr/include`. Each binary ships zipped as its

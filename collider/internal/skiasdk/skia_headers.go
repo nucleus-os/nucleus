@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 )
 
 // compiler starts the role's C++ compiler with arguments.
@@ -19,6 +21,11 @@ type compiler func(ctx context.Context, args ...string) *exec.Cmd
 // copied into the same include tree SwiftPM uses. includes are other
 // header directories the bridges reach, whose headers stay out of the
 // export.
+//
+// Skia's ICU headers are exported at the top of that tree, where they
+// include one another as unicode/NAME: every consumer searches the top, on
+// macOS nothing else, and it comes ahead of the ICU headers a platform
+// installs, which belong to another ICU than the one the archive links.
 func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string, skia, swiftInclude, destination string, bridges, includes []string, diagnostics io.Writer) error {
 	if len(bridges) == 0 {
 		return fmt.Errorf("at least one Skia bridge source is required")
@@ -27,7 +34,8 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 	if err != nil {
 		return err
 	}
-	roots := []string{skia}
+	icu := filepath.Join(skia, filepath.FromSlash(skiainclude.ICU))
+	roots := []string{icu, skia}
 	if swiftInclude != "" {
 		if swiftInclude, err = filepath.Abs(swiftInclude); err != nil {
 			return err
@@ -46,7 +54,7 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 			return err
 		}
 		args := append([]string{"-std=c++20"}, defines...)
-		args = append(args, "-MM", "-MT", "bridge", "-I", filepath.Join(filepath.Dir(bridge), "include"))
+		args = append(args, "-MM", "-MT", "bridge", "-I", filepath.Join(filepath.Dir(bridge), "include"), "-I", icu)
 		if swiftInclude != "" {
 			args = append(args, "-I", swiftInclude)
 		}

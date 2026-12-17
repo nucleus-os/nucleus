@@ -7,11 +7,17 @@ import (
 	"path/filepath"
 )
 
+// ICU is the directory of Skia's ICU headers under a prebuilt's Skia root.
+// They include one another as unicode/NAME.
+const ICU = "third_party/externals/icu/source/common"
+
 // Flags returns the -Xcc search-path arguments for the prebuilt tree at
-// tree, in the order Skia's own build resolves them: the root, which the
-// text backend's third_party/externals includes are relative to, then src,
-// then Skia's vendored Vulkan headers ahead of the memory allocator's. A
-// directory a platform's prebuilt does not carry is left out.
+// tree, in the order Skia's own build resolves them: the root, then src,
+// then Skia's vendored Vulkan headers ahead of the memory allocator's, then
+// Skia's ICU. The prebuilt links that ICU, so its headers come ahead of the
+// ones a platform installs: a consumer that found the platform's would
+// compile against one ICU and link another, and fail where none is
+// installed. A directory a platform's prebuilt does not carry is left out.
 func Flags(tree string) []string {
 	root := filepath.Join(tree, "include", "skia")
 	var flags []string
@@ -21,6 +27,7 @@ func Flags(tree string) []string {
 		filepath.Join(root, "include", "third_party", "vulkan"),
 		filepath.Join(root, "src", "gpu", "vk", "vulkanmemoryallocator"),
 		filepath.Join(root, "third_party", "externals", "vulkanmemoryallocator", "include"),
+		filepath.Join(root, filepath.FromSlash(ICU)),
 	} {
 		if info, err := os.Stat(directory); err == nil && info.IsDir() {
 			flags = append(flags, "-Xcc", "-isystem", "-Xcc", directory)
