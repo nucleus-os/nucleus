@@ -1,10 +1,10 @@
 # Desktop concurrency and scheduling
 
 Status: active. The [ownership audit](../architecture/system-architecture-qualification.md#post-split-sdk-audit) is complete.
-Phase 1 has [virtual and physical timing evidence](desktop-handoff-qualification.md).
-Phase 2 bounds decode admission through upload and recovers failed SHM
-notifications through the existing scheduler.
-Complete the remaining attribution and memory review before client isolation.
+Phases 1 and 2 are complete for the current owners. Continue with
+[compositor client isolation](compositor/compositor-client-isolation-plan.md)
+before Phase 3. Preserve the [baseline](desktop-handoff-qualification.md)
+and extend the handoff checks with each migration.
 The [execution order](../README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with client isolation and rendering. Complete
 [desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
@@ -59,6 +59,12 @@ No owner blocks waiting for a reply along a return edge.
 
 ## Phase 1 — Map ownership and establish the baseline
 
+Complete. The route inventory records synchronous waits and migration
+owners. Idle wake accounting, virtual queue peaks, the physical phase
+sweep, [500 matched presentations](desktop-handoff-qualification.md#matching-an-input-to-gpu-work)
+and the 4K storage review establish the baseline. Physical cursor timing
+and contention qualification remain with their respective migrations.
+
 Start with the accepted domain ownership map. Revalidate every handoff
 against the current graph, including native callbacks and service edges.
 Measure the post-restructuring baseline before changing execution. Compare
@@ -100,6 +106,12 @@ marks for each route. Give every synchronous edge an owner and a migration
 phase. Confirm the idle desktop sleeps and record wakeups by source.
 
 ## Phase 2 — Establish bounded handoffs and executor rules
+
+Complete for render wake, server service, SHM and decode admission.
+[Regression checks](desktop-handoff-qualification.md#regression-checks)
+cover publication during drain, close and late completion, notification
+failure, exhaustion, cancellation and authority after output replacement.
+External work started by a handler still needs client isolation.
 
 Implement each channel with its first real producer and consumer. Start
 with the compositor wake and server service records. Apply these same

@@ -44,6 +44,57 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
 
 ### Callback ownership and failure checks
 
+- [ControlRecordingRing](../../desktop/control/Sources/ControlTransport/ControlRecordingRing.swift)
+  checks dimensions, stride, page rounding, slot count and total size.
+  Require fixed-size seals before checking the exact extent. Only aligned
+  header words carry atomic state. The server excludes its own in-flight
+  writes independently of those words. The reader checks frame indices
+  before exposing rows. ControlTransportTests covers shrink, growth,
+  substitute storage, invalid geometry and the normal writable mapping.
+- [ColorManagement](../../desktop/compositor/Sources/CompositorWaylandRuntime/ColorManagement.swift)
+  checks a readable seekable profile range up to 32 MiB. [InputXkb](../../desktop/compositor/Sources/CompositorInput/InputXkb.swift)
+  accepts at most 16 MiB for a virtual keymap. Both require complete reads
+  into private bytes before native parsing. Recheck stalled and changing
+  files in client isolation. [GammaRampReader](../../desktop/compositor/Sources/CompositorWaylandRuntime/Gamma.swift)
+  accepts four concurrent reads, checks the regular file against three
+  channels of 16-bit samples and closes the descriptor before delivery.
+  This limit ends before actor delivery. Include undelivered results in
+  client isolation. Run ColorManagementTests, WaylandInputProtocolTests
+  and GammaControlTests on changes.
+- [PipelineWarmup](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
+  transfers one worker retain on successful creation. It records through
+  a private recorder, joins before disposal and shares the native context.
+  Verify GPU teardown and failed start on recorder changes. [VulkanRenderGPU](../../backends/vulkan/Sources/RendererVulkan/VulkanRenderGPU.swift)
+  lends extension strings only during context creation. Its retained
+  device owner survives all Graphite users. VulkanPresentation's raw
+  instance and physical device identities convey no independent ownership.
+  Rerun GPUReleaseOrderTests before changing either lifetime.
+- [XwaylandPropertyIO](../../desktop/compositor/Sources/CompositorXwayland/XwaylandPropertyIO.swift)
+  batches one cookie per tracked atom or requests a single refresh. Request
+  at most 64 KiB each. Skip missing replies and any with bytes remaining.
+  The property parser borrows the XCB allocation only until the caller
+  frees the reply, including on rejection. XCB supplies the allocation
+  size. Client isolation must preserve the request's window identity across
+  an asynchronous reply and discharge discarded cookies on teardown.
+- [ClientTransfers](../../backends/vulkan/Sources/RendererVulkan/ClientTransfers.swift)
+  keeps staging storage with the submission until its fence signals.
+  Retiring a surface moves its texture out of the live table. Require
+  both zero outstanding writers and the last sampling serial before
+  disposal. The teardown fence wait follows Graphite teardown and can
+  block indefinitely. Render concurrency Phase 3 owns that device wait.
+- [OutputRecording](../../desktop/compositor/Sources/RenderServerRuntime/CompositorRuntime+Recording.swift)
+  claims a ring slot before asking for a copy. If no slot is free it
+  retries after a render pass. A delivery carries a slot, frame and
+  presentation. Watch overflow stops the recording. Never infer GPU
+  retirement from loss of the control socket. Check recording while
+  tiling and revocation in FrameCopySchedulerTests.
+- [Render demand](../../desktop/compositor/Sources/RenderServerRuntime/CompositorRenderWakeSink.swift)
+  has one pending bit across all workers and no payload. The lock covers
+  only its three-state transition. Release it before reactor notification.
+  The actor claims demand before draining work. Exercise publication
+  between that claim and eventfd consumption in the thread harness.
+  Check actor isolation after resumption. This channel requires no stable
+  OS thread. Keep thread affinity checks with adapters that require one.
 - [SeatSession](../../desktop/compositor/Sources/CompositorInput/InputSeatSession.swift)
   lends its address to libseat with a heap listener. Test failed open,
   deferred disable and exactly one release. [Libinput](../../desktop/compositor/Sources/CompositorInput/InputLibinput.swift)
@@ -97,9 +148,34 @@ verified lock and output removal, control observation, malformed peer
 rejection and keyed presentation under pressure on virtual KMS.
 
 The [physical 120 Hz baseline](compositor/compositor-hardware-qualification.md#wayland-phase-sweep-at-120-hz)
-complements the virtual data below. The per-adapter proof of every
-escaped pointer and uninstrumented dependency remains open. Check actual
-queue peaks and retained backing during interactive workloads.
+complements the virtual data below. Recheck escaped pointers at each
+adapter change. The sanitizer results do not cover driver internals,
+native codec internals or memory access by another process.
+
+### Regression checks
+
+On the RTX 4090 host set `NUCLEUS_TEST_DRM_RENDER_NODE=/dev/dri/renderD128`.
+Run the following with Collider. Use each machine's own role for shared
+rendering changes.
+
+| Check | Result |
+|---|---|
+| RenderModelTests, RuntimeGraphTests and RendererTests | Linux `20261217T042849.980Z-3256962124` and macOS `20261217T042853.460Z-3741937048` passed. Both last-owner orders and an off-actor final release ran through the production service. |
+| FrameCopySchedulerTests | `20261217T042214.370Z-3799789877` failed three assertions on the original scheduler. The Linux suite above passed after tying callbacks to copies and clearing removed submissions. |
+| ControlProtocolTests, ControlTransportTests, RenderServerRuntimeTests and LinuxSessionTests | `20261217T043241.040Z-1537759210` passed. The ring tests exercised resize refusal with writable slots and rejected a resizable substitute of the right length. |
+| WaylandWireTests with `--seed 202612170433` | Rotating 32,768-case replay `86fffec8adb2` passed. |
+| Thread harnesses, ASan Wayland resource failure and compositor lifetime, UBSan compositor release | `20261217T043312.179Z-2381374380` passed, including publication while the first wake was still unread. |
+| Virtual KMS | `20261217T043241.465Z-760355254` passed all seven tests covering recording during tiling, grim capture, lock, drag, output removal, rejection and keyed presentation with and without pressure. |
+| GPU DRM | `20261217T043557.011Z-2266549713` passed 17 compositor renderer and 44 Linux host tests. A concurrent layout benchmark prevents timing comparisons. |
+
+The recording change adds two IPCTransportC operations for creation and
+verification of fixed-size storage. ControlTransport retains its one
+unchecked mapping owner. The compositor now obtains slot offsets from that
+validated mapping. No new unchecked sendability is required in RenderModel,
+Layers, AppHostBundle, Renderer or the compositor. Strict diagnostics
+checked their Swift callers. A successful mapping does not guarantee system
+memory under exhaustion. Retain the [failure checks](desktop-memory-safety-plan.md#phase-3--qualify-the-integrated-desktop)
+for process-wide limits and prolonged stalls.
 
 ## Virtual KMS measurements
 
@@ -209,6 +285,195 @@ where p.pid=1783578 and s.name='runtime.ioring_wait';
 select name,value from stats where severity='data_loss' and value>0;
 ```
 
-Keep open the attribution from kernel sample through the matching GPU
-and KMS work, physical cursor and cross-display evidence, and peak
-retained storage and oldest age for queues outside the Wayland accounts.
+## Workload attribution
+
+Run the same virtual KMS trace command with the filter
+`inputPresentationAndCapture|footScrollsAndResizesThroughItsSparsePools|aTitlebarDragMovesTheWindowAndTheCursorPlaneFollows|aConnectorThatGoesAwayHandsItsWindowsToTheOther|swaylockHoldsTheSessionThroughAnOutputGoing`.
+Which owners accumulate work during input, resize and removal?
+Trace `20261217T041011.351Z/test.session-kms.linux-x86_64.pftrace`
+on the shared RTX 4090 at virtual 60 Hz gave these compositor peaks.
+Match process IDs to the session log on each replay.
+
+| Session | PID | Runnable after service | Rights | Commits | Charged snapshot bytes |
+|---|---:|---:|---:|---:|---:|
+| Lock across output removal | 2095104 | 3 | 12 | 4 | 6,525,712 |
+| Scroll and resize | 2095532 | 2 | 7 | 2 | 5,732,352 |
+| Pointer drag | 2095903 | 2 | 6 | 2 | 0 |
+| Connector removal | 2096330 | 2 | 12 | 3 | 0 |
+| Key and capture | 2097311 | 1 | 7 | 1 | 1,859,584 |
+| Key and capture under pressure | 2097665 | 3 | 7 | 1 | 1,859,584 |
+
+All six peaked at eight SHM operations. No turn reported exhausting
+the completion budget. Main actor resume reached 2.748 ms during resize.
+Shell decoding peaked at one job, 6,291,504 reserved bytes and 30.319 ms
+oldest observed age. Age samples at drain can miss a stall between drains.
+Capture peaked at one waiting and one in flight in the delivery sessions.
+These are separate maxima.
+
+| Observed interval, p99 µs | Key and capture | Under pressure |
+|---|---:|---:|
+| Wayland ready delay | 188 | 229 |
+| Wayland service | 110 | 81 |
+| SHM commit to pixels | 302 | 586 |
+| GPU elapsed when available | 91 | 91 |
+| Atomic commit | 188 | 150 |
+| Frame copy | 996 | 510 |
+
+The 500-key runs missed zero and one output targets respectively.
+Counters cover different populations and overlap. They cannot attribute
+that miss to a stage. The trace had DRM vblank events and no kernel
+input events. No positive data-loss statistic appeared. Perfetto skipped
+85 perf samples. Use the separate client timing run to join individual
+presentations. Preserve physical cursor and cross-display checks for the
+input and display migrations.
+
+```sql
+select pid,t.name,count(*) n,round(percentile(c.value,99)) p99,max(c.value) peak
+from counter c join process_counter_track t on c.track_id=t.id join process using(upid)
+where t.name glob 'Wayland display peak *' or t.name glob 'swift.renderer.decode.*'
+or t.name glob 'swift.nucleus.renderer.capture.*'
+or t.name in ('Wayland runnable','Wayland service (ns)','Wayland ready delay (ns)',
+  'Wayland SHM commit to pixels (ns)','swift.renderer.frame.gpu_execution_ns',
+  'swift.renderer.frame.atomic_commit_ns','swift.runtime.loop.main_actor_resume_ns',
+  'swift.runtime.loop.completion_budget_exhausted')
+group by 1,2 order by 1,2;
+```
+
+### Matching an input to GPU work
+
+Run `collider test session-kms.linux-x86_64 --trace --filter fullImageComposition`.
+In `20261217T044004.567Z/test.session-kms.linux-x86_64.pftrace`, which
+work missed a target? This 3840×2160 virtual 60 Hz run with capture
+checks every response and includes client pixel preparation. Keep it
+separate from the physical phase sweep and unloaded latency series.
+
+Use the `Wayland input` rows in run `20261217T044004.618Z-2830616962`.
+Each reports flip, injection, event milliseconds, press receipt, client
+commit start and feedback receipt. All except the event use monotonic
+nanoseconds. Unwrap the event milliseconds to the epoch nearest injection.
+All 500 libinput millisecond intervals intersected injection through
+receipt. The rounded sample alone has up to one millisecond uncertainty.
+Use injection as the origin. No kernel tracepoint or external light
+measurement is implied.
+
+Join to selection and composition by flip timestamp on the one output.
+Match the same timestamp to the DRM report below. Use its serial for
+the accepted frame. The two queries rely on the counter order in
+[DRMOutputBackend](../../desktop/compositor/Sources/CompositorRenderRuntime/DRMOutputBackend.swift)
+within each filtered set. Require unique matches and check counter order
+on changes. All 500 timestamps matched distinct frame serials on output
+58 with GPU times. Exclude the other 43 flips. There was no positive
+data-loss statistic. Perfetto skipped 14 perf samples.
+
+| Interval, ms | Median | p99 |
+|---|---:|---:|
+| Injection to client press receipt | 0.174 | 0.385 |
+| Receipt to commit start | 6.230 | 11.629 |
+| Commit start to redraw request | 2.150 | 4.921 |
+| Commit start to composition start | 10.754 | 14.546 |
+| Scheduled start to actual start | 0.053 | 0.158 |
+| Start to scene publication | 0.022 | 0.062 |
+| Scene to display commit | 0.693 | 1.896 |
+| Recording | 0.397 | 1.221 |
+| Submission | 0.147 | 0.422 |
+| Atomic commit | 0.126 | 0.344 |
+| GPU elapsed | 0.336 | 0.401 |
+| Display commit to ready | 2.957 | 5.868 |
+| Ready to flip | 3.949 | 6.191 |
+| Flip to feedback receipt | 0.191 | 0.538 |
+| Injection to matching flip | 26.041 | 26.486 |
+
+The two missed frames, serials 479 and 851, became ready 0.265 and
+0.828 ms past target. Display commit to ready took 6.582 and 6.735 ms.
+GPU elapsed was 0.337 and 0.375 ms respectively. Readiness includes
+fence timing. The intervals overlap. Separate waits for earlier queue
+work, transfers and signaling before changing the scheduling margin.
+
+```sql
+with events as (
+  select p.pid,c.ts,c.id,t.name,cast(c.value as int) v
+  from counter c join process_counter_track t on c.track_id=t.id join process p using(upid)
+  where t.name in ('swift.renderer.pageflip.timestamp_ns','swift.renderer.pageflip.frame_serial',
+    'swift.renderer.pageflip.output_id','swift.renderer.frame.gpu_execution_ns')
+), flips as (
+  select pid,name,v stamp,lag(v,2) over w output,lag(v) over w serial,
+    case when lead(name) over w='swift.renderer.frame.gpu_execution_ns' then lead(v) over w end gpu
+  from events window w as (partition by pid order by ts,id)
+)
+select stamp,output,serial,gpu from flips where name='swift.renderer.pageflip.timestamp_ns' order by stamp;
+
+with events as (
+  select p.pid,c.ts,c.id,t.name,cast(c.value as int) v
+  from counter c join process_counter_track t on c.track_id=t.id join process p using(upid)
+  where t.name in ('swift.renderer.frame.serial','swift.renderer.frame.record_total_ns',
+    'swift.renderer.frame.submit_ns','swift.renderer.frame.atomic_commit_ns')
+), frames as (
+  select pid,name,v serial,lead(v) over w submit,lead(v,2) over w record,lead(v,3) over w atomic
+  from events window w as (partition by pid order by ts,id)
+)
+select serial,submit,record,atomic from frames where name='swift.renderer.frame.serial' order by serial;
+```
+
+## Retained storage after window close
+
+The transition and [layer content](../../frameworks/composition/Sources/Layers/Content.swift)
+each acquire their own reference. [SnapshotService](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
+holds the retirement with the registration. Detach the last reference
+under the lock and release outside it. Main actor disposal checks the
+originating driver before touching its registry. A delayed callback from a
+replaced device cannot evict a new texture with the same number.
+RenderSnapshotTests covers worker release, reentry and teardown.
+RuntimeGraphIsolationTests covers both release orders through the host.
+
+To diagnose growth, exercise one virtual 3840×2160 output at scale one,
+60 Hz on the RTX 4090. In one TestSession, create a fresh 3840×2160
+DeliveryClient, wait for focus and the opening animation, then inject
+one key, present and verify full-output capture six times. Drop the client,
+wait for a quiet output and confirm its window is absent. Repeat 32 times
+in that session. Sample before opening, on the first and last presents,
+after each close and after ten idle seconds. This used temporary sampling
+in WaylandDeliveryTests. Starting a fresh compositor per cycle hides the leak.
+
+Runs `20261217T041316.684Z-841990372` and
+`20261217T042835.465Z-142919359` each checked 192 captures. Sample
+`nvidia-smi` by compositor PID about every 0.8 s. Read process
+`smaps_rollup` and count session DMA-BUF descriptors with exporter
+metadata in `fdinfo`, summing size once per inode. Report maxima over
+samples, which can miss transients. Other builds and desktop apps shared
+the machine. The final run also traced scheduling. Use these observations
+for lifetime diagnosis, not throughput comparison.
+
+| Measure | Original peak / idle | Fixed peak / idle |
+|---|---:|---:|
+| NVIDIA process memory, MiB | 3,752 / 2,606 | 1,904 / 552 |
+| Compositor RSS, KiB | 457,612 / 392,468 | 458,832 / 393,244 |
+| Compositor PSS, KiB | 324,500 / 259,399 | 315,409 / 249,448 |
+| Session PSS, KiB | 535,720 / 438,060 | 517,887 / 419,037 |
+| Session shared-memory PSS, KiB | 32,676 / 276 | 32,676 / 276 |
+| Compositor descriptors | 124 / 118 | 125 / 119 |
+| Distinct session DMA-BUF sizes summed, KiB | 195,916 / 131,116 | 195,916 / 131,116 |
+
+Both GPU series started near 335 MiB. Idle session shared-memory PSS
+returned to its initial 276 KiB. Nine visible DMA-BUFs remained, up one
+512 KiB object from startup in both runs. These views overlap and cannot
+be summed. Neither RSS nor descriptor counts exposed the GPU growth.
+
+Without capture, run `20261217T041922.073Z-4069380308` still grew
+from 599,458,736 to 1,306,166,192 bytes used by Graphite's Vulkan
+allocator between the first and twelfth close. Context budgeted bytes
+held at 37,337,516 at those two samples. Temporary image lifetime logging
+showed one additional 3840×2160 image per close. The layer could drop the
+final texture handle without retiring it. In trace
+`20261217T042356.591Z/test.session-kms.linux-x86_64.pftrace` six captures
+had no retirement reports. In `20261217T042835.415Z/test.session-kms.linux-x86_64.pftrace`
+each of 32 captures had a retirement and the live count returned to zero
+after each close. The final trace reported no positive data-loss statistic.
+Check counts separately from GPU completion. A registry release does
+not imply that the driver has freed all cached allocations.
+
+```sql
+select pid,t.name,group_concat(cast(c.value as int) order by c.ts) vals
+from counter c join process_counter_track t on c.track_id=t.id join process using(upid)
+where t.name glob '*renderer.live_snapshots' or t.name glob '*renderer.snapshot_captures'
+or t.name glob '*renderer.snapshot_retirements' group by 1,2;
+```

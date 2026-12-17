@@ -27,6 +27,8 @@ private final class DeliveryClient {
     private var band: Range<Int>?
     private(set) var lastPresentation: UInt64 = 0
     private(set) var lastInputStart: UInt64 = 0
+    private(set) var lastKeyMilliseconds: UInt32 = 0
+    private(set) var lastFeedbackReceipt: UInt64 = 0
     private let width: Int
     private let height: Int
     private var stride: Int { width * 4 }
@@ -199,6 +201,7 @@ private final class DeliveryClient {
         let start = monotonicNS()
         try send(commit)
         let feedback = try event(16, 1)
+        lastFeedbackReceipt = monotonicNS()
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
         let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
         _ = try event(15, 0)
@@ -213,8 +216,9 @@ private final class DeliveryClient {
         let start = monotonicNS()
         lastInputStart = start
         session.keyboard.strike(30)
-        _ = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 1 }
+        let press = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 1 }
         let elapsed = monotonicNS() - start
+        lastKeyMilliseconds = press.u32(4)
         _ = try event(13, 3) { $0.u32(8) == 30 && $0.u32(12) == 0 }
         return elapsed
     }
@@ -545,6 +549,7 @@ extension SessionTests {
                 let recorder = recordTiming ? TestEventRecorder(session.client) : nil
                 try await recorder?.awaitWatching()
                 var presentations: [UInt64] = []
+                var inputs: [[UInt64]] = []
                 let before = try #require(try session.frames().first { $0.output == output })
                 let pairs = 10
                 let perSide = 25
@@ -584,7 +589,18 @@ extension SessionTests {
                             let capture = try client.capture(window.frame, fullOutput: fullOutput)
                             try pressure?.finish()
                             samples.append([key, present, capture])
-                            if recordTiming { presentations.append(client.lastPresentation) }
+                            if recordTiming {
+                                let stamp = client.lastPresentation
+                                presentations.append(stamp)
+                                // The wire carries the low 32 bits of monotonic
+                                // milliseconds. Keep that precision explicit.
+                                inputs.append([
+                                    stamp, client.lastInputStart,
+                                    UInt64(client.lastKeyMilliseconds),
+                                    client.lastInputStart + key, stamp - present,
+                                    client.lastFeedbackReceipt,
+                                ])
+                            }
                         }
                         print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
                         if !responses.isEmpty {
@@ -607,6 +623,9 @@ extension SessionTests {
                         if let shown = event.presentation, let composition = shown.composition {
                             timings[shown.presentationNanoseconds] = composition
                         }
+                    }
+                    for input in inputs {
+                        print("Wayland input flip-inject-keyMs-receipt-commit-feedback=\(input)")
                     }
                     for stamp in presentations {
                         let frame = try #require(timings[stamp])

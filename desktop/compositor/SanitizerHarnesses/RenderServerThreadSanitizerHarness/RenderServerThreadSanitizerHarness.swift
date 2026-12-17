@@ -32,6 +32,16 @@ struct NucleusRenderServerThreadSanitizerHarness {
         }
         precondition(reactor.metrics.explicitWakeRequests == 64)
 
+        // A turn already in progress can claim demand before the reactor
+        // reads its wake. A publication during service must survive that read.
+        sink.signalRenderWork()
+        precondition(sink.drain())
+        await Task.detached { sink.signalRenderWork() }.value
+        let next = try await reactor.wait(interests: [], timeoutNanoseconds: 1_000_000_000)
+        MainActor.preconditionIsolated()
+        precondition(next.wasExplicitlyWoken && sink.drain())
+        precondition(!sink.drain() && reactor.metrics.explicitWakeRequests == 66)
+
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<8 {
                 group.addTask {

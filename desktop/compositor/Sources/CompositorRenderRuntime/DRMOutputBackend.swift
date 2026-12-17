@@ -304,6 +304,9 @@ package final class DRMOutputBackend: OutputBackend {
             ? presented.pageflipNs - presented.atomicCommitAcceptedNs : 0
         Trace.plot("swift.renderer.pageflip.output_id", presented.frame.outputID)
         Trace.plot("swift.renderer.pageflip.frame_serial", presented.frame.frameSerial)
+        // Join the reported display time to presentation feedback. The
+        // trace event itself is stamped later, when the actor drains DRM.
+        Trace.plot("swift.renderer.pageflip.timestamp_ns", presented.pageflipNs)
         plotNanoseconds("swift.renderer.frame.submit_to_pageflip_ns", submitToPageflipNs)
         let fences = presented.fenceTelemetry
         Trace.plot(

@@ -103,10 +103,10 @@ verification below.
    [Swift Vulkan Phases 1 and 2](graphics/swift-vulkan-bindings-plan.md)
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
-4. Continue [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
-   Phases 1 and 2 establish the responsiveness baseline, ownership and
-   bounded handoff rules. Complete the matching phases of
-   [desktop memory safety](desktop/desktop-memory-safety-plan.md) with them.
+4. Phases 1 and 2 of [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md)
+   and [desktop memory safety](desktop/desktop-memory-safety-plan.md) are complete
+   for the current handoffs. Preserve the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
+   when introducing owners.
 5. Complete [compositor client isolation](desktop/compositor/compositor-client-isolation-plan.md).
    Bound file work, protocol completions and Xwayland replies.
 6. Complete desktop concurrency Phase 3. Establish service classes, CPU

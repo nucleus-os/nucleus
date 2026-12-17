@@ -1,6 +1,8 @@
 # Compositor client isolation
 
-Status: active. Start after Phase 2 of [desktop concurrency](../desktop-concurrency-plan.md). Its Phase 3 follows this plan.
+Status: active. Phase 1 is next. Extend the [desktop baseline](../desktop-handoff-qualification.md)
+from the first two [desktop concurrency](../desktop-concurrency-plan.md)
+phases. Desktop concurrency Phase 3 follows this plan.
 
 ## Invariant
 

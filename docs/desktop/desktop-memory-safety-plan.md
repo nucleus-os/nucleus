@@ -1,10 +1,10 @@
 # Desktop memory safety qualification
 
-Status: active. Phase 1 has an initial [boundary inventory](desktop-handoff-qualification.md#boundary-review).
-Phase 2 has wire mutation replay, a live rejection fixture, decode
-capacity and notification failure checks and targeted sanitizer coverage.
-The three phases below land with
-[desktop concurrency](desktop-concurrency-plan.md) Phases 1, 2 and 6 in order.
+Status: active. Phases 1 and 2 are complete for the current handoffs.
+Keep the [boundary inventory](desktop-handoff-qualification.md#boundary-review)
+and [regression checks](desktop-handoff-qualification.md#regression-checks)
+current during client isolation. Phase 3 lands with
+[desktop concurrency](desktop-concurrency-plan.md) Phase 6.
 
 ## Invariant
 
@@ -22,6 +22,11 @@ the point where Nucleus can enforce it. Record dependencies on kernel,
 driver and library behavior explicitly.
 
 ## Phase 1 — Account for unsafe boundaries
+
+Complete. The inventory follows client data, descriptors and callbacks
+through their adapters and names the last-use barriers. Reviewing the
+control ring and transition lifetime exposed mutable backing and a lost
+texture retirement. Both have regression coverage in Phase 2.
 
 Extend the desktop ownership map with a reviewable inventory maintained
 beside each owning module. Start at external inputs and follow the data
@@ -48,6 +53,12 @@ assumption a named adapter and a verification or removal step in Phase 2.
 An acknowledged diagnostic alone supplies no evidence of correctness.
 
 ## Phase 2 — Enforce contracts and exercise failures continuously
+
+Complete for the first channels. The rotating wire run, rejection and
+continued presentation, sanitizer checks and [window churn](desktop-handoff-qualification.md#retained-storage-after-window-close)
+passed. Keep the same checks on each new owner. Client isolation owns
+stalled external reads, reply handling and charging results through delivery.
+System-wide resource pressure and teardown remain Phase 3 work.
 
 Keep parsing, state transitions and policy in checked Swift. Prefer scoped
 borrows and spans for synchronous access. Transfer owned values or explicit
