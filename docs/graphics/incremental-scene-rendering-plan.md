@@ -66,6 +66,34 @@ At fixed depth and dependency count, increase unrelated elements tenfold.
 Require flat copied payload and no whole-scene walk for one leaf edit or
 one group translation. Report index updates separately from visible draws.
 
+### Example — Moving a toggle thumb
+
+Consider one step of a switch animation in a long settings list. Only
+the thumb moves. Its shape, the track color and the surrounding labels
+stay fixed. This example follows the target design across phases.
+
+1. **Publish.** With [independent visuals](visual-primitives-and-materials-plan.md#phase-1--retain-independently-changing-visuals),
+   the control keeps stable identities for the track and thumb. Publish
+   the new thumb position with the revision it changed from. An older
+   reader still sees the previous position and shares the same geometry.
+2. **Compile.** In Phase 1, update the thumb's transform and affected
+   bounds in the spatial index. Reuse the track's drawing commands and
+   shaped labels. If the compiler missed a revision, recover the intervening
+   changes before using its cached bounds.
+3. **Find damage.** In [Phase 2](#phase-2--derive-visible-work-and-sparse-damage),
+   include the old and new thumb footprints, antialiased edges and shadow.
+   The old position exposes part of the track. Replay the retained track
+   there even though the control issued no new track commands. A later
+   backdrop that samples those pixels can expand the affected area.
+4. **Draw and present.** Repair the acquired buffer from its own history.
+   A fresh buffer may need a full draw even for this small edit. A second
+   output that missed the previous frame still needs its accumulated damage.
+   Follow the [frame through presentation and retirement](render-concurrency-and-presentation-pipeline-plan.md#overlapping-frames).
+
+Compare the result with a full redraw at the same animation time. Check
+the exposed track for a stale thumb or shadow and verify that adding
+unrelated rows causes no extra label shaping or track recording.
+
 ## Phase 2 — Derive visible work and sparse damage
 
 Start from the [mixed-refresh and rejected composition cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).

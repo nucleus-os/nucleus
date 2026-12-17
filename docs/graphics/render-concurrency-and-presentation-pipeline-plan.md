@@ -58,6 +58,60 @@ as ownership moves. A parent outlives its children and final native disposal
 runs on its owner. Use the same scheduling model on the neutral render core
 with platform-specific presentation adapters.
 
+## Target ownership on Linux
+
+[Phase 2](#phase-2--publish-an-immutable-render-snapshot) builds the
+[compiled scene](incremental-scene-rendering-plan.md#example--moving-a-toggle-thumb)
+on the current executor. [Phase 3](#phase-3--separate-rendering-gpu-submission-and-display-ownership)
+moves that work and the CPU side of GPU submission off the main actor.
+The arrows show handoffs for a composed frame. Each owner can service
+other work while it awaits a result.
+
+```mermaid
+flowchart TD
+    Scene["Main actor · input, policy and scene transactions"]
+    Render["Render executor · scheduling, compilation and serial recording"]
+    GPU["GPU hardware · command execution"]
+    Display["Display owner · DRM events, cursor and atomic commits"]
+    Scene -->|Immutable revision| Render
+    Display -->|Output target| Scene
+    Display -->|Deadline and available capacity| Render
+    Render -->|Commands| GPU
+    GPU -->|Completion| Render
+    Render -->|Image and synchronization| Display
+    Display -->|Presentation outcome| Scene
+    Display -->|Scanout retirement| Render
+```
+
+The render executor owns Graphite and serializes queue access per render
+device. Each DRM device has a separate event loop so a slow recording
+cannot delay a page flip or hardware cursor update. Phase 4 adds parallel
+CPU preparation. Phase 5 moves animation sampling and scroll momentum.
+Phase 8 adds parallel recording only if measurements justify it.
+
+## Overlapping frames
+
+One possible [presentation sequence](#present-one-frame) for two composed
+frames follows. Columns show event order. Their widths imply no duration
+or required queue depth.
+
+```text
+Time moves right   1          2          3          4          5          6
+Scene owner        Publish A  Publish B
+Render executor               Submit A   Submit B
+GPU                                      Finish A   Run B      Finish B
+Display owner                 Accept A              Show A     Accept B   Show B
+Scanout                                             Read A     Read A     Retire A
+```
+
+The GPU can finish B while the display still reads A. The display owner
+can commit A before its rendering finishes when the display can wait on
+the supplied fence. Kernel acceptance obliges the owner to keep A alive.
+The page flip confirms when A actually appears. The flip to B ends A's
+scanout use on that output. If a capture still reads A, its completion
+must arrive before the buffer can be reused. Direct scanout can skip
+the compositor's GPU submission altogether.
+
 ## Phase 1 — Establish complete frame-stage evidence
 
 Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
