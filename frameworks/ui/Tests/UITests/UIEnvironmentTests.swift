@@ -9,6 +9,7 @@ import Testing
     private final class EnvironmentProbe: View {
         let dependencies: UIEnvironmentChanges
         var received: [UIEnvironmentChanges] = []
+        var onUpdate: (() -> Void)?
 
         init(dependencies: UIEnvironmentChanges) {
             self.dependencies = dependencies
@@ -23,6 +24,7 @@ import Testing
             _ changes: UIEnvironmentChanges
         ) {
             received.append(changes)
+            onUpdate?()
             super.environmentDidChange(changes)
         }
     }
@@ -46,6 +48,24 @@ import Testing
             visualContext: visual
         ) {
             try body(semantic)
+        }
+    }
+
+    @Test func replacementDuringNotificationWaitsForNextUpdate() throws {
+        try withContext { context in
+            let first = EnvironmentProbe(dependencies: .reducedMotion)
+            var second: EnvironmentProbe? = EnvironmentProbe(dependencies: .reducedMotion)
+            weak let original = second
+            first.onUpdate = {
+                second = nil
+                second = EnvironmentProbe(dependencies: .reducedMotion)
+            }
+            context.updateEnvironment(UIEnvironment(reducesMotion: true))
+            #expect(original == nil)
+            #expect(second?.received == [])
+            first.onUpdate = nil
+            context.updateEnvironment(UIEnvironment(reducesMotion: false))
+            #expect(second?.received == [.reducedMotion])
         }
     }
 

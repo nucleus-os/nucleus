@@ -8,6 +8,7 @@ open class View: Responder, Accessible, ~Sendable {
     public let id: ViewID
     public let accessibilityID: AccessibilityID
     public let uiContext: UIContext
+    private var environmentIndex = -1
     /// Distinguish work for an earlier attachment of the same view.
     var attachmentGeneration: UInt64 = 0
     package let semanticLayerKind: Layers.LayerKind
@@ -53,7 +54,19 @@ open class View: Responder, Accessible, ~Sendable {
     package var cachedPaintDamage: Rect?
     package var pendingDisplayDamage: Rect?
     package var storedStyle: ViewStyle
-    package var storedAccessibilityProperties: AccessibilityProperties
+    // Read default properties without allocating. The first mutation
+    // installs the record and subsequent field edits borrow it in place.
+    private final class AccessibilityStorage {
+        var properties = AccessibilityProperties()
+    }
+    private var accessibilityStorage: AccessibilityStorage?
+    var storedAccessibilityProperties: AccessibilityProperties {
+        get { accessibilityStorage?.properties ?? AccessibilityProperties() }
+        _modify {
+            if accessibilityStorage == nil { accessibilityStorage = AccessibilityStorage() }
+            yield &accessibilityStorage!.properties
+        }
+    }
     package var storedAccessibilityChildren: [any Accessible]?
     package var storedAccessibilityVirtualChildrenProvider:
         (@MainActor () -> [AccessibilityVirtualElement])?
@@ -130,7 +143,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.cachedPaintDamage = nil
         self.pendingDisplayDamage = nil
         self.storedStyle = .none
-        self.storedAccessibilityProperties = AccessibilityProperties()
         self.storedAccessibilityChildren = nil
         self.storedAccessibilityVirtualChildrenProvider = nil
         self.storedAccessibilityActions = [:]
@@ -155,7 +167,7 @@ open class View: Responder, Accessible, ~Sendable {
         self.storedShadow = .none
         self.storedIsHitTestingEnabled = true
         super.init()
-        uiContext.registerEnvironmentConsumer(self)
+        environmentIndex = uiContext.registerEnvironmentConsumer(self)
     }
 
     init(layerDescriptor: LayerDescriptor) {
@@ -177,7 +189,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.cachedPaintDamage = nil
         self.pendingDisplayDamage = nil
         self.storedStyle = .none
-        self.storedAccessibilityProperties = AccessibilityProperties()
         self.storedAccessibilityChildren = nil
         self.storedAccessibilityVirtualChildrenProvider = nil
         self.storedAccessibilityActions = [:]
@@ -207,7 +218,7 @@ open class View: Responder, Accessible, ~Sendable {
         self.storedShadow = layerDescriptor.shadow
         self.storedIsHitTestingEnabled = true
         super.init()
-        uiContext.registerEnvironmentConsumer(self)
+        environmentIndex = uiContext.registerEnvironmentConsumer(self)
     }
 
     // Every public subclass declares `isolated deinit {}`, even an empty one:
@@ -217,7 +228,7 @@ open class View: Responder, Accessible, ~Sendable {
     isolated deinit {
         removalTransaction?.cancel()
         cancelOwnedObservations()
-        uiContext.unregisterEnvironmentConsumer(id)
+        uiContext.unregisterEnvironmentConsumer(environmentIndex)
         uiContext.cancelAnimations(owner: self)
         uiContext.cancelFrameCallbacks(owner: self)
         cancelOwnedAnimationHandles()

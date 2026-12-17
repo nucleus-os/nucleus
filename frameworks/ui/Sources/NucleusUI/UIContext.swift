@@ -131,15 +131,14 @@ public final class UIContext: ~Sendable {
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 
-    private final class WeakEnvironmentConsumer {
+    private struct WeakEnvironmentConsumer {
         weak var view: View?
-
-        init(_ view: View) {
-            self.view = view
-        }
+        var nextFree = -1
     }
 
-    private var environmentConsumers: [ViewID: WeakEnvironmentConsumer] = [:]
+    private var environmentConsumers: [WeakEnvironmentConsumer] = []
+    private var firstFreeConsumer = -1
+    private var consumerCount = 0
     private var glyphConsumers: [ViewID: WeakGlyphConsumer] = [:]
 
     public let services: UIHostServices
@@ -347,29 +346,41 @@ public final class UIContext: ~Sendable {
             finishMotionScaledValueAnimationsForReducedMotion()
         }
 
-        var dead: [ViewID] = []
-        for (id, consumer) in environmentConsumers {
-            guard let view = consumer.view else {
-                dead.append(id)
-                continue
-            }
+        // Array iteration snapshots the weak entries. A callback can
+        // release another view and reuse its slot without notifying the
+        // replacement until the next update.
+        for consumer in environmentConsumers {
+            guard let view = consumer.view else { continue }
             let relevant = view.environmentDependencies
                 .intersection(changes)
             if !relevant.isEmpty {
                 view.environmentDidChange(relevant)
             }
         }
-        for id in dead {
-            environmentConsumers[id] = nil
+    }
+
+    func registerEnvironmentConsumer(_ view: View) -> Int {
+        consumerCount += 1
+        if firstFreeConsumer >= 0 {
+            let index = firstFreeConsumer
+            firstFreeConsumer = environmentConsumers[index].nextFree
+            environmentConsumers[index] = WeakEnvironmentConsumer(view: view)
+            return index
         }
+        environmentConsumers.append(WeakEnvironmentConsumer(view: view))
+        return environmentConsumers.count - 1
     }
 
-    package func registerEnvironmentConsumer(_ view: View) {
-        environmentConsumers[view.id] = WeakEnvironmentConsumer(view)
-    }
-
-    package func unregisterEnvironmentConsumer(_ id: ViewID) {
-        environmentConsumers[id] = nil
+    func unregisterEnvironmentConsumer(_ index: Int) {
+        consumerCount -= 1
+        if consumerCount == 0 {
+            environmentConsumers = []
+            firstFreeConsumer = -1
+        } else {
+            environmentConsumers[index] = WeakEnvironmentConsumer(
+                view: nil, nextFree: firstFreeConsumer)
+            firstFreeConsumer = index
+        }
     }
 
     package var currentActionPolicy: ActionPolicy {

@@ -1827,6 +1827,34 @@ but p99 rose from 6.79 to 10.44 µs. Bar removal p99 rose from 58 to
 budgets, 17 twice. The solve comparison recorded three common wins,
 29 losses and one unresolved at 3.13× median. Six grid solves lost.
 
+### View storage on Linux
+
+The first trial stored weak registrations directly in the dictionary
+and moved accessibility properties into a per-view record on first
+mutation. Default reads need no heap record. The initial write now
+allocates one, and further writes reuse it. Linux cold mount dropped
+from 33,021 requests to 27,564, from 18,232,800 bytes to 17,184,192
+heap growth and from 43,151,360 to 42,110,976 bytes peak RSS. Cold
+mount rose from 30.44 / 30.53 to 31.53 / 31.57 ms, including 18.30 ms
+construction and 13.02 ms first arrangement in the first trial. Feed
+mount stayed near 831 µs and nested stretch at depth four moved from
+160 to 154 µs. The inbox took 71.65 ms per launch.
+
+Both live runs won two common operations and lost 34 against retained
+frame controls. Median ratios were 5.29× / 5.25×. Views met 17 / 19
+budgets. Both grid comparisons won clean spans, lost four operations
+and left clean tracks unresolved. Warm leaf p99 recovered to 7.73 /
+7.17 µs. Bar removal took 78 / 64 µs at p99.
+
+The second trial replaces the dictionary with weak reusable slots.
+Iteration snapshots the current registrations. The last unregister
+releases the array. Until then capacity tracks peak registrations in
+that context. All 834 tests passed including replacement during
+notification. All four replays matched. Isolated timing remains open.
+
+- `viewcost01-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost01-linux-x86_64.csv).
+- `viewcost02-cpu6` [retained](../../../integration-tests/layout/Reference/retained-viewcost02-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-viewcost02-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The

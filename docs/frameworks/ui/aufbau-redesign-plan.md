@@ -1,8 +1,7 @@
 # Aufbau inside NucleusUI
 
 Status: active. Phases 1 through 7 passed on Linux.
-Phases 9A through 9D have Linux results. Next, [8A](#8a--reduce-ordinary-view-storage)
-reduces view storage.
+Phase 8A has Linux results. Continue with Phase 8B.
 After 7C, run 9A–9D before 8A–8C to isolate sustained edits and
 resize before changing construction and teardown. Phase numbers
 remain stable for cross-references.
@@ -358,6 +357,9 @@ dependencies and the memory retained after a width sweep.
 ## Phase 8 — Reduce view and hierarchy costs
 
 ### 8A — Reduce ordinary view storage
+
+**Linux results.** [View storage on Linux](native-layout-qualification.md#view-storage-on-linux)
+moves accessibility storage to first mutation. Registry timing remains open.
 
 Measure [view construction](native-layout-qualification.md#construction-and-delivery-checks)
 separately from layout attachment. Profile eager allocations and move
