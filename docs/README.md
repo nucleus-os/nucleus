@@ -451,6 +451,9 @@ and the following work independent of the build environment migration.
 - Resume [product-store collection](collider/product-store-collection-plan.md)
   only if measured growth and reclaimable bytes justify it after the Linux
   migration. Recording retention roots and measuring usage stay active.
+- Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) once
+  hermetic Linux builds passes its Phase 3 gate. Its confinement of Mac
+  actions lands after the Linux replacement in Phase 4.
 
 ## Deferred product plans
 

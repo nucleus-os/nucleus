@@ -70,7 +70,9 @@ reproduction refuse a host that differs from its role.
 
 The [hermetic Linux build plan](hermetic-linux-builds-plan.md) qualifies
 an alternative to the host package survey using verified system and tool
-inputs mounted by Collider.
+inputs mounted by Collider. The [hermetic macOS build plan](hermetic-macos-builds-plan.md)
+confines a Mac action to the selected Xcode, the system volume and its
+declared inputs.
 
 ### Mac release frameworks on a newer Xcode
 
