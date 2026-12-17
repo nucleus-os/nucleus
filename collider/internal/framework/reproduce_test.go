@@ -28,17 +28,11 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 	owner, configurations := role.Linux, []Configuration{Release, Address, Undefined}
 	switch runtime.GOOS {
 	case "linux":
-		baseline, err := role.Load("../../..")
-		if err != nil {
-			t.Fatal(err)
-		}
-		chain, err := role.FindLinuxToolchain(t.Context())
-		if err != nil {
-			t.Skip(err)
-		}
-		if chain.Release != baseline.SwiftLinux {
-			t.Skipf("requires %s, found %s", baseline.SwiftLinux, chain.Release)
-		}
+		// A Linux build runs in a root of the environment's trees, which
+		// a cold cache would acquire and assemble again for each of the
+		// test's checkouts. The gate's cold roots compare these bytes
+		// until this test takes its trees from the account.
+		t.Skip("the Linux environment's trees are not available to a cold test cache")
 	case "darwin":
 		symbols := Release
 		symbols.Name = "symbols"

@@ -2,6 +2,7 @@ package framework_test
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -177,7 +178,9 @@ func environmentTasks() []task.Task {
 		environment.Task(linuxroot.Runtime, "runtime"),
 		environment.Task(linuxroot.Compiler, "compiler"),
 		environment.Task(linuxroot.Native, "native"),
+		environment.Task(linuxroot.LLVM, "llvm"),
 		environment.Task(linuxroot.Tools, "tools"),
+		environment.Task(linuxroot.Test, "test"),
 		environment.Swift(linuxroot.Swift),
 	}
 }
@@ -382,16 +385,25 @@ func TestInvalidationMatrix(t *testing.T) {
 			reaches: everything,
 		},
 		{
-			// A toolchain reaches the role that builds with it.
+			// A toolchain reaches the role that builds with it: the Linux
+			// role's is the pinned archive's bytes.
 			name: "toolchain",
 			change: func(f *fixture) {
 				data, err := os.ReadFile(filepath.Join(f.root, role.ToolchainInputs))
 				if err != nil {
 					f.t.Fatal(err)
 				}
-				f.write(role.ToolchainInputs, strings.Replace(string(data), "RELEASE", "RELEASE-next", 1))
+				var inputs map[string]any
+				if err := json.Unmarshal(data, &inputs); err != nil {
+					f.t.Fatal(err)
+				}
+				inputs["linuxToolchain"].(map[string]any)["sha256"] = strings.Repeat("0", 64)
+				if data, err = json.Marshal(inputs); err != nil {
+					f.t.Fatal(err)
+				}
+				f.write(role.ToolchainInputs, string(data))
 			},
-			reaches:   []string{"*linux*"},
+			reaches:   []string{linuxroot.Swift, "*linux*"},
 			preserves: []string{"*macos*"},
 		},
 		{
