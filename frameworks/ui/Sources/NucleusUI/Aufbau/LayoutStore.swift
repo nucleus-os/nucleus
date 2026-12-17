@@ -17,6 +17,20 @@ final class LayoutStore {
     weak var root: View?
     var hasQueries = false
 
+    // A traversal takes its buffers out of the store before any callbacks.
+    // Nested work sees empty buffers. Returned capacities are bounded by
+    // both the live tree size and a fixed ceiling for exceptional depths.
+    var sizingScratch = SizingScratch()
+    var placementScratch = PlacementScratch()
+    var pendingPath = UniqueArray<View>()
+    var sizingLimit: Int { min(256 * 1024, max(4096, count * 512)) }
+    var placementLimit: Int { min(64 * 1024, max(4096, count * 512)) }
+    var pathLimit: Int { min(256, max(8, count)) }
+    var scratchBytes: Int {
+        sizingScratch.bufferBytes + placementScratch.bufferBytes
+            + pendingPath.capacity * MemoryLayout<View>.stride
+    }
+
     struct Child {
         let nativeIndex: Int
         let token: LayoutToken
@@ -24,6 +38,7 @@ final class LayoutStore {
 
     struct Record {
         let token: LayoutToken
+        var rules: LayoutRules
         var revision: UInt64 = 0
         var children: [Child] = []
         var state = LayoutState()
@@ -96,7 +111,7 @@ final class LayoutStore {
         self.root = root
     }
 
-    func insert(_ view: View, result: LayoutResult? = nil) {
+    func insert(_ view: View, result: LayoutResult? = nil, rules: LayoutRules? = nil) {
         let slot = firstFree
         if slot == records.slots.count {
             firstFree += 1
@@ -106,7 +121,8 @@ final class LayoutStore {
             records.slots[slot] = records.count
         }
         let token = LayoutToken(slot: slot, generation: view.uiContext.allocateGeneration())
-        records.append(Record(token: token))
+        let rules = rules ?? view.compileLayoutRules()
+        records.append(Record(token: token, rules: rules))
         records[records.count - 1].state.result = result
         view.layoutAttachment = LayoutAttachment(store: self, token: token)
     }
@@ -121,6 +137,13 @@ final class LayoutStore {
         }
         records.slots[token.slot] = ~firstFree
         firstFree = token.slot
+        if records.count.nonzeroBitCount <= 1 {
+            if sizingScratch.bufferBytes > sizingLimit { sizingScratch = SizingScratch() }
+            if placementScratch.bufferBytes > placementLimit {
+                placementScratch = PlacementScratch()
+            }
+            if pendingPath.capacity > pathLimit { pendingPath = UniqueArray() }
+        }
         if records.slots.capacity > 16, records.count <= records.slots.capacity / 4,
             records.count.nonzeroBitCount <= 1, records.slots[records.slots.count - 1] < 0
         {
@@ -142,6 +165,18 @@ final class LayoutStore {
         guard records.slots.indices.contains(token.slot) else { return nil }
         let index = records.slots[token.slot]
         return index >= 0 && records[index].token == token ? index : nil
+    }
+
+    func rules(_ token: LayoutToken) -> LayoutRules {
+        let index = records.slots[token.slot]
+        assert(records[index].token == token)
+        return records[index].rules
+    }
+
+    func updateRules(_ token: LayoutToken, _ rules: LayoutRules) {
+        let index = records.slots[token.slot]
+        assert(records[index].token == token)
+        records[index].rules = rules
     }
 
     func withState<Result>(_ token: LayoutToken, _ body: (inout LayoutState) -> Result) -> Result {
@@ -256,13 +291,15 @@ extension View {
 
     private func transferRecord(to destination: LayoutStore) {
         let result = layoutResult
+        var rules: LayoutRules?
         if let old = layoutAttachment {
+            rules = old.store.rules(old.token)
             #if LAYOUT_DIAGNOSTICS
             old.store.withState(old.token) { $0.countInvalidated(includePrimary: true) }
             #endif
             old.store.remove(old.token)
         }
-        destination.insert(self, result: result)
+        destination.insert(self, result: result, rules: rules)
     }
 
     /// A surviving child of a destroyed root has no owning parent. Its

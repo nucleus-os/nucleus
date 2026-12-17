@@ -290,7 +290,9 @@ slower. [Redesign Phase 2](aufbau-redesign-plan.md#phase-2--make-the-view-the-on
 moved the same algorithms into NucleusUI. The [integrated runs](native-layout-qualification.md#live-comparison-after-integration)
 met 14 and 12 of the 38 budgets. [Root-owned storage](aufbau-redesign-plan.md#phase-3--give-each-root-dense-retained-storage)
 passed the [Linux lifetime checks](native-layout-qualification.md#root-storage-on-linux).
-Continue with [compiled style rules](aufbau-redesign-plan.md#phase-4--compile-styles-and-reuse-scratch-space).
+[Compiled rules and scratch](native-layout-qualification.md#compiled-rules-and-scratch-on-linux)
+reduced the mixed inbox trace by 16–17% and met 16 and 17 live budgets.
+Continue with [separate measurement and placement](aufbau-redesign-plan.md#phase-5--separate-contributions-from-committed-placement).
 Keep compiler experiments separate from representation and algorithm changes.
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)

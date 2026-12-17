@@ -28,15 +28,13 @@ final class LayoutDiagnostics {
 
     // Live array capacity, including unfinished ancestors. The placement
     // stack can itself initiate sizing of an absolutely positioned child.
-    private var containers = 0
     private var sizingStack = 0
     private var placement = 0
     private var peak = 0
 
-    func sizingBuffers(delta: Int = 0, stack: Int? = nil) {
-        containers += delta
-        if let stack { sizingStack = stack }
-        peak = max(peak, placement + containers + sizingStack)
+    func sizingBuffers(stack: Int) {
+        sizingStack = stack
+        peak = max(peak, placement + sizingStack)
     }
 
     func placementBuffers(_ bytes: Int) {
@@ -45,7 +43,7 @@ final class LayoutDiagnostics {
     }
 
     func temporaryBuffer(_ bytes: Int) {
-        peak = max(peak, placement + containers + sizingStack + bytes)
+        peak = max(peak, placement + sizingStack + bytes)
     }
 
     var counters: [(String, Int)] {
@@ -56,7 +54,7 @@ final class LayoutDiagnostics {
             ("placementNs", placementTime.layoutNanoseconds),
         ]
         #else
-        precondition(containers == 0 && placement == 0 && sizingStack == 0)
+        precondition(placement == 0 && sizingStack == 0)
         return [
             ("sizingVisits", sizingVisits), ("placementVisits", placementVisits),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),
@@ -82,6 +80,7 @@ final class LayoutDiagnostics {
             sizes(FlexFactor.self), sizes(FlexRule.self),
             sizes(LayoutAttachment.self), sizes(LayoutStore.Record.self),
             sizes(LayoutStore.Child.self), sizes(LayoutDelivery.self),
+            sizes(LayoutRules.self), sizes(SizingFrame.self), sizes(Placement.self),
         ]
     }
 }
@@ -92,12 +91,4 @@ extension Duration {
     }
 }
 
-#if LAYOUT_DIAGNOSTICS
-extension Container {
-    var bufferBytes: Int {
-        items.capacity * MemoryLayout<Item>.stride + lines.capacity * MemoryLayout<FlexLine>.stride
-            + rowBaselines.capacity * MemoryLayout<Baselines>.stride + rows.bytes + columns.bytes
-    }
-}
-#endif
 #endif

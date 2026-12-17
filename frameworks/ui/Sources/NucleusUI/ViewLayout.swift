@@ -52,13 +52,21 @@ extension View {
         return layoutAttachment!.store.child(of: self, at: index)
     }
 
-    var effectiveLayoutStyle: LayoutStyle {
+    func compileLayoutRules() -> LayoutRules {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.styleReads += 1
         #endif
-        var style = storedLayoutStyle
-        if collapsesLayout { style.visibility = .excluded }
-        return style
+        return LayoutRules(storedLayoutStyle)
+    }
+
+    var layoutRules: LayoutRules {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.ruleReads += 1
+        #endif
+        let attachment = layoutAttachment!
+        var rules = attachment.store.rules(attachment.token)
+        if collapsesLayout { rules.visibility = .excluded }
+        return rules
     }
 
     func measureLeaf(proposal: LayoutProposal) -> LayoutMetrics {
@@ -115,6 +123,9 @@ extension View {
             let old = storedLayoutStyle
             guard old != newValue else { return }
             storedLayoutStyle = newValue
+            if let attachment = layoutAttachment {
+                attachment.store.updateRules(attachment.token, compileLayoutRules())
+            }
             if old.visibility != newValue.visibility { recordMutation(.visibility) }
             if old.overflow != newValue.overflow { clipsToBounds = newValue.overflow != .visible }
             if old.flow != newValue.flow {

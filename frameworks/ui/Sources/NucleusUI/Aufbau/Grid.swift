@@ -1,4 +1,5 @@
-private struct Track {
+// The cross-file scratch owner needs module-visible element metadata.
+struct GridTrack {
     var size = 0.0
     var maximum = Double.greatestFiniteMagnitude
     var fraction = 0.0
@@ -27,23 +28,35 @@ private struct Track {
     }
 }
 
-struct Tracks {
-    private var tracks: [Track] = []
-    #if LAYOUT_DIAGNOSTICS
-    var bytes: Int { tracks.capacity * MemoryLayout<Track>.stride }
-    #endif
+struct Tracks: ~Copyable {
+    struct Mark {
+        let base: Int
+        let size: Double
+        let gap: Double
+    }
+    private var tracks = ScratchRange<GridTrack>()
+    var bytes: Int { tracks.bytes }
     var size = 0.0
     var gap = 0.0
 
-    init() {}
-
-    init(
+    mutating func push(
         _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double
-    ) {
-        tracks = (0..<count).map {
-            Track($0 < explicit.count ? explicit[$0] : implicit, definite: axis.definite)
+    ) -> Mark {
+        let mark = Mark(base: tracks.push(), size: size, gap: self.gap)
+        tracks.reserveCapacity(count)
+        for i in 0..<count {
+            tracks.append(
+                GridTrack(i < explicit.count ? explicit[i] : implicit, definite: axis.definite))
         }
+        size = 0
         self.gap = gap
+        return mark
+    }
+
+    mutating func pop(_ mark: Mark) {
+        tracks.pop(mark.base)
+        size = mark.size
+        gap = mark.gap
     }
 
     func origin(_ index: Int) -> Double { tracks[index].offset }
@@ -80,7 +93,7 @@ struct Tracks {
     }
 
     mutating func finish(axis: LayoutAxis, distribution: LayoutDistribution) {
-        if tracks.isEmpty {
+        if tracks.count == 0 {
             size = axis.constrain(0)
             return
         }
@@ -88,7 +101,8 @@ struct Tracks {
         // satisfying every intrinsic contribution.
         if axis.definite == nil {
             var unit = 0.0
-            for track in tracks where track.fraction > 0 {
+            for index in tracks.indices where tracks[index].fraction > 0 {
+                let track = tracks[index]
                 unit = max(unit, coordinate(track.size / track.fraction))
             }
             for i in tracks.indices where tracks[i].fraction > 0 {
@@ -98,13 +112,13 @@ struct Tracks {
         let used = length(0, tracks.count)
         size = axis.constrain(used)
         let free = max(0, size - used)
-        let weights = tracks.reduce(0.0) { sum($0, $1.fraction) }
+        let weights = tracks.indices.reduce(0.0) { sum($0, tracks[$1].fraction) }
         if weights > 0 {
             for i in tracks.indices where tracks[i].fraction > 0 {
                 tracks[i].size = sum(tracks[i].size, free * (tracks[i].fraction / max(1, weights)))
             }
         } else if distribution == .stretch {
-            let share = free / Double(max(1, tracks.count { $0.stretch }))
+            let share = free / Double(max(1, tracks.indices.count { tracks[$0].stretch }))
             for i in tracks.indices where tracks[i].stretch {
                 tracks[i].size = sum(tracks[i].size, share)
             }
@@ -207,9 +221,23 @@ private struct Cells: ~Copyable {
     }
 }
 
-extension Container {
-    func prepareGrid(_ grid: LayoutGrid) {
+struct GridMark {
+    let columns: Tracks.Mark
+    let rows: Tracks.Mark
+    let baselines: Int
+}
+
+extension SizingScratch {
+    mutating func popGrid() {
+        let mark = grids.removeLast()
+        columns.pop(mark.columns)
+        rows.pop(mark.rows)
+        rowBaselines.pop(mark.baselines)
+    }
+
+    mutating func prepareGrid(_ grid: LayoutGrid) {
         var cells = Cells(columns: grid.columns.count, rows: grid.rows.count)
+        swap(&cells.occupied, &occupancy)
         // With automatic placement and one-row spans, every occupied
         // cell is behind the cursor. Column spans still wrap normally.
         var trackOccupancy = false
@@ -239,19 +267,19 @@ extension Container {
         #if LAYOUT_DIAGNOSTICS
         var occupied = 0
         for word in cells.occupied { occupied += word.nonzeroBitCount }
-        let bytes = bufferBytes + cells.occupied.capacity * MemoryLayout<UInt64>.stride
-        LayoutDiagnostics.record {
-            $0.occupiedCells += occupied
-            $0.temporaryBuffer(bytes)
-        }
+        LayoutDiagnostics.record { $0.occupiedCells += occupied }
         #endif
-        columns = Tracks(
+        cells.occupied.removeAll()
+        swap(&cells.occupied, &occupancy)
+        let columnMark = columns.push(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,
             axis: inner.width, gap: style.horizontalGap)
-        rows = Tracks(
+        let rowMark = rows.push(
             grid.rows, implicit: grid.autoRow, count: cells.rows,
             axis: inner.height, gap: style.verticalGap)
-        rowBaselines = Array(repeating: Baselines(), count: cells.rows)
+        grids.append(GridMark(columns: columnMark, rows: rowMark, baselines: rowBaselines.push()))
+        rowBaselines.reserveCapacity(cells.rows)
+        for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
         for i in items.indices {
             let item = items[i]
             if !columns.needsContribution(item.column, item.style.gridColumn.span) {
@@ -282,7 +310,7 @@ extension Container {
         return nil
     }
 
-    func sizeColumns() {
+    mutating func sizeColumns() {
         let order = contributionOrder { $0.style.gridColumn.span }
         for index in items.indices {
             let i = order?[index] ?? index
@@ -319,7 +347,7 @@ extension Container {
         }
     }
 
-    func sizeRows() {
+    mutating func sizeRows() {
         let order = contributionOrder { $0.style.gridRow.span }
         for index in items.indices {
             let i = order?[index] ?? index
@@ -342,12 +370,7 @@ extension Container {
                 (item.style.alignSelf ?? style.alignItems) == .stretch && item.style.height == .auto
             // Resolve percentage limits only after intrinsic contributions
             // have fixed the row area, including for non-stretched items.
-            if !stretch {
-                switch (item.style.height, item.style.minHeight, item.style.maxHeight) {
-                case (.percent, _, _), (_, .percent, _), (_, _, .percent): break
-                default: continue
-                }
-            }
+            if !stretch && !item.style.dependsOnHeight { continue }
             var offer = item.plan.key
             offer.height = LayoutAxis(
                 definite: stretch ? area - item.style.margin.vertical : nil, percentageBase: area)
@@ -356,7 +379,7 @@ extension Container {
         }
     }
 
-    func placeGrid() -> LayoutSize {
+    mutating func placeGrid() -> LayoutSize {
         for i in items.indices {
             let item = items[i]
             let w = columns.length(item.column, item.style.gridColumn.span)

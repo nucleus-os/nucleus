@@ -1,6 +1,6 @@
 # Aufbau inside NucleusUI
 
-Status: active. Phases 1 through 3 passed on Linux. Phase 4 is next.
+Status: active. Phases 1 through 4 passed on Linux. Phase 5 is next.
 This plan completes the cost work in
 [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together).
 Run optimization trials on Linux x86_64. Resume macOS qualification after
@@ -110,32 +110,28 @@ remains open.
 
 ## Phase 4 — Compile styles and reuse scratch space
 
-Compile layout-relevant inputs at attachment and style change. Use
-the root's slot map for identity and move rules with the dense record.
-Measure the added bytes per live view and repeat the large removal
-check after adding rules. Store only the required axis rules, factors,
-resolved constants and dependency
-flags in hot records. Keep unresolved percentages and intrinsic modes
-distinct. Put grid definitions and uncommon fields in cold storage.
-Update environment-dependent values when their inputs change. Retain
-the authored style for reads. A clean child needs no style fetch.
+The root compiles [rules](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutRules.swift)
+at first attachment and authored style changes. Dense compaction
+and transfers preserve them. Resolve percentages, intrinsic modes,
+direction and visibility against the current inputs. Keep the author's
+style on the view and uncommon box and grid fields in immutable storage.
 
-Measure that change before replacing per-container objects and temporary
-arrays with reusable flat traversal frames and contiguous scratch ranges.
-Nest ranges by depth and release them on pop. Use independent Swift 6.4
-buffers and scoped borrows where they reduce allocations. Repeat the
-[ownership checks](native-layout-qualification.md#root-storage-on-linux)
-on native, Wasm and staged clients after any buffer change. Carry
-indices across buffer growth and end borrows before callbacks. Bound
-retained spare capacity. Preserve the iterative traversal for deep trees.
+The solver takes independent [scratch buffers](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutScratch.swift)
+from the store. Flat frames use indices into contiguous ranges.
+Popping a frame releases its contents and restores its parent's ranges.
+Nested queries use separate storage. Trim capacity on return and as
+the tree shrinks. Keep per-record retirement for surviving branches.
 
-**Gate.** Compare type strides, allocation requests, style reads, peak
-scratch, mount and time to repay preparation on repeated resizes.
-Track whole-root teardown separately from a live detach. Verify that
-any bulk retirement preserves surviving branches and releases storage.
-Maintain exact logical precision, deep-tree safety and the existing
-flex freeze and grid bitmap gains. Reject a faster resize that raises
-the total cost of the mixed inbox trace beyond noise.
+**Gate passed on Linux.** The [two measurements](native-layout-qualification.md#compiled-rules-and-scratch-on-linux)
+isolated compilation from scratch reuse. Items shrank from 720 to 344
+bytes and the live record grew by 112 bytes. The 4,097-view store
+shrank to 2,768 bytes of buffer capacity with two survivors. The
+[default inbox](native-layout-qualification.md#default-views-and-preparation-cost)
+fell from 95.70 to 87.05 ms with rules and 80.12 and 79.69 ms with
+scratch. All three drag workloads repaid preparation at mount.
+The [live runs](native-layout-qualification.md#live-comparison-with-compiled-rules-and-scratch)
+met 16 and 17 of 38 budgets. Small-root teardown and memory for
+limit-heavy trees regressed. The performance gate remains open.
 
 ## Phase 5 — Separate contributions from committed placement
 
@@ -150,7 +146,7 @@ A query cannot replace visible geometry or consume pending layout.
 Reuse a valid measurement when placement follows.
 
 Encode exact proposal modes and logical values once. Check clean root
-inputs before touching styles or children. In a separate comparison,
+inputs before reading compiled rules or children. In a separate comparison,
 ignore an input only when the computation proves it went unread.
 Include direction, percentage bases, constraints, content, environment
 and membership revisions. Fall back to exact matching on uncertainty.
@@ -188,8 +184,8 @@ affected container.
 **Gate.** Show reduced visits on independent batches and unchanged
 contributions, including a fixed ancestor absorbing an edit. Compare
 coupled edits, redistribution, reorder, reverse direction, span changes,
-and shrinking and widening against full results. Resolve the live wrap
-regression. Measure flex and grid changes independently.
+and shrinking and widening against full results. Preserve the live wrap gains
+while avoiding unnecessary line rebuilds. Measure flex and grid changes independently.
 
 ## Phase 7 — Deliver changes in view order
 

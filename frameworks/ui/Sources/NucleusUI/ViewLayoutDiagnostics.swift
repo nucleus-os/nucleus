@@ -7,6 +7,7 @@ package final class ViewLayoutDiagnostics {
     var countReads = 0
     var childReads = 0
     var styleReads = 0
+    var ruleReads = 0
     var stateAccesses = 0
     var measurements = 0
     var measured: Set<ObjectIdentifier> = []
@@ -64,7 +65,8 @@ package final class ViewLayoutDiagnostics {
         ]
         #else
         let calls =
-            parentReads + countReads + childReads + styleReads + stateAccesses + measurements
+            parentReads + countReads + childReads + styleReads + ruleReads + stateAccesses
+            + measurements
         return LayoutDiagnostics.current.counters + [
             ("hostCalls", calls), ("parentReads", parentReads), ("countReads", countReads),
             ("childReads", childReads), ("styleReads", styleReads),
@@ -78,6 +80,8 @@ package final class ViewLayoutDiagnostics {
                     return sum + attachment.store.withState(attachment.token) { $0.alternateBytes }
                 }
             ),
+            ("ruleReads", ruleReads),
+            ("scratchBytes", views.first?.layoutAttachment?.store.scratchBytes ?? 0),
         ]
         #endif
     }

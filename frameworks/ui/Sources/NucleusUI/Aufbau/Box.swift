@@ -99,16 +99,7 @@ extension LayoutProposal {
     }
 }
 
-extension LayoutStyle {
-    var insets: LayoutInsets {
-        LayoutInsets(
-            top: sum(border.top, padding.top), right: sum(border.right, padding.right),
-            bottom: sum(border.bottom, padding.bottom), left: sum(border.left, padding.left))
-    }
-
-    var horizontalGap: Double { extent(columnGap ?? gap) }
-    var verticalGap: Double { extent(rowGap ?? gap) }
-
+extension LayoutRules {
     func resolve(_ proposal: LayoutProposal) -> LayoutProposal {
         var result = proposal
         result.width = proposal.width.resolving(width, min: minWidth, max: maxWidth)
@@ -179,7 +170,7 @@ struct ChildPlan: Sendable {
 
 struct Item {
     var plan: ChildPlan
-    let style: LayoutStyle
+    let style: LayoutRules
     var metrics = LayoutMetrics()
     var needsSize = true
     var deferred = false

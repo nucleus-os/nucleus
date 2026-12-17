@@ -102,17 +102,14 @@ extension LayoutProposal {
     }
 }
 
-extension LayoutStyle {
-    private func isSimpleItem(_ child: LayoutStyle) -> Bool {
-        child.visibility != .excluded && child.position == .relative
-            && child.grow == 0 && child.shrink == 0 && child.basis == .auto
-            && (child.alignSelf ?? alignItems) == .start
-            && child.margin == LayoutInsets() && child.offsets == LayoutOffsets()
+extension LayoutRules {
+    private func isSimpleItem(_ child: LayoutRules) -> Bool {
+        child.visibility != .excluded && child.simple && (child.alignSelf ?? alignItems) == .start
     }
 
     // A fixed item cannot change the space assigned to an earlier sibling.
     // Its resolved main extent is available directly from its proposal.
-    func isFixedItem(_ child: LayoutStyle) -> Bool {
+    func isFixedItem(_ child: LayoutRules) -> Bool {
         guard isSimpleItem(child) else { return false }
         switch flow == .row ? child.width : child.height {
         case .points, .percent: return true
@@ -122,27 +119,20 @@ extension LayoutStyle {
 
     // A wrapping item gets unbounded space along the main axis. Only
     // percentages on that axis can read the changing line length.
-    func isIndependentItem(_ child: LayoutStyle) -> Bool {
+    func isIndependentItem(_ child: LayoutRules) -> Bool {
         isSimpleItem(child) && !child.dependsOnMainSize(flow)
     }
 
     func dependsOnMainSize(_ flow: LayoutFlow) -> Bool {
-        let lengths =
-            flow == .row
-            ? (width, minWidth, maxWidth)
-            : (height, minHeight, maxHeight)
-        switch lengths {
-        case (.percent, _, _), (_, .percent, _), (_, _, .percent): return true
-        default: return false
-        }
+        flow == .row ? dependsOnWidth : dependsOnHeight
     }
 
-    func stretches(_ child: LayoutStyle) -> Bool {
+    func stretches(_ child: LayoutRules) -> Bool {
         (child.alignSelf ?? alignItems) == .stretch
             && (flow == .row ? child.height : child.width) == .auto
     }
 
-    func flexOffer(for child: LayoutStyle, in inner: LayoutProposal) -> LayoutProposal {
+    func flexOffer(for child: LayoutRules, in inner: LayoutProposal) -> LayoutProposal {
         let horizontal = flow == .row
         var offer = inner
         offer.width = inner.width.child(
@@ -187,7 +177,7 @@ struct FlexRule: Sendable {
     let grow: Double
     let shrink: Double
 
-    init?(_ child: LayoutStyle, parent: LayoutStyle) {
+    init?(_ child: LayoutRules, parent: LayoutRules) {
         let alignment = child.alignSelf ?? parent.alignItems
         guard child.position == .relative, child.margin == LayoutInsets(),
             child.offsets == LayoutOffsets(), child.aspectRatio == nil,
@@ -216,7 +206,7 @@ struct ResizedLine {
     var first: Double?
     var last: Double?
 
-    mutating func assign(_ style: LayoutStyle, _ key: LayoutProposal) {
+    mutating func assign(_ style: LayoutRules, _ key: LayoutProposal) {
         let row = style.flow == .row
         let main = (row ? key.width : key.height).definite!
         let gap = row ? style.horizontalGap : style.verticalGap
@@ -281,7 +271,7 @@ extension LayoutState {
         return flow == .row ? key.height == proposal.height : key.width == proposal.width
     }
 
-    mutating func resume(to proposal: LayoutProposal, style: LayoutStyle) -> Resume? {
+    mutating func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
         guard canResize(to: proposal, along: style.flow) else { return nil }
         // Both axes stay definite. This solve will replace the primary
         // entry, so take its buffer before updating the child proposals.
@@ -304,7 +294,7 @@ extension Sizing {
     // contributions. Keep the break test and cursor additions in the same
     // order as formLines and placeLines for fractional gaps.
     static func reflow(
-        _ style: LayoutStyle, _ key: LayoutProposal, _ children: consuming [ChildPlan],
+        _ style: LayoutRules, _ key: LayoutProposal, _ children: consuming [ChildPlan],
         _ metrics: [LayoutMetrics]
     ) -> Sizing {
         let horizontal = style.flow == .row
@@ -341,7 +331,7 @@ extension Sizing {
     // Reproduce the forward cursor arithmetic, including saturation and
     // rounding, instead of translating the suffix by an accumulated delta.
     mutating func updateFixedLine(
-        _ index: Int, child: LayoutStyle, proposal: LayoutProposal, parent: LayoutStyle
+        _ index: Int, child: LayoutRules, proposal: LayoutProposal, parent: LayoutRules
     ) -> LineRefit {
         let old = children[index].key
         let stable =
@@ -369,12 +359,12 @@ extension Sizing {
     }
 }
 
-extension Container {
+extension SizingScratch {
     func lineReuse() -> Sizing.Reuse {
-        if wrapping { return .wrapping(items.map(\.metrics)) }
-        let fallback: Sizing.Reuse = fixedLine ? .fixedLine : .none
-        guard canResize else { return fallback }
-        if fixedLine && independent {
+        if frame.wrapping { return .wrapping(items.indices.map { items[$0].metrics }) }
+        let fallback: Sizing.Reuse = frame.fixedLine ? .fixedLine : .none
+        guard frame.canResize else { return fallback }
+        if frame.fixedLine && frame.independent {
             return style.flow == .row ? .independentRow : .independentColumn
         }
         var rules = [FlexRule]()
@@ -397,7 +387,7 @@ extension Container {
         horizontal ? item.style.margin.horizontal : item.style.margin.vertical
     }
 
-    private func clamp(_ value: Double, _ child: LayoutStyle) -> Double {
+    private func clamp(_ value: Double, _ child: LayoutRules) -> Double {
         let base = horizontal ? inner.width.definite : inner.height.definite
         let minimum = (horizontal ? child.minWidth : child.minHeight).length(base) ?? 0
         let maximum =
@@ -405,7 +395,7 @@ extension Container {
         return max(minimum, min(maximum, value))
     }
 
-    func formLines() {
+    mutating func formLines() {
         let main = horizontal ? inner.width : inner.height
         let limit = main.available == .minContent ? 0 : main.limit ?? Double.greatestFiniteMagnitude
         var start = 0
@@ -438,16 +428,16 @@ extension Container {
             used = sum(sum(used, i == start ? 0 : mainGap), outer)
         }
         if start < items.count { lines.append(FlexLine(range: start..<items.count)) }
-        mainSize = main.constrain(max(used, longest))
+        frame.mainSize = main.constrain(max(used, longest))
         if needsDistribution {
-            for line in lines { distribute(line.range) }
+            for i in lines.indices { distribute(lines[i].range) }
         }
     }
 
-    private func distribute(_ range: Range<Int>) {
+    private mutating func distribute(_ range: Range<Int>) {
         let mode = style.flexSizing
         let gaps = mode == .equalSpacing ? 0 : coordinate(Double(range.count - 1) * mainGap)
-        var target = mainSize - gaps
+        var target = frame.mainSize - gaps
         for i in range { target = coordinate(target - margin(items[i])) }
         if mode == .equal || mode == .proportional {
             let total = range.reduce(0.0) { sum($0, items[$1].target) }
@@ -484,15 +474,18 @@ extension Container {
         }
     }
 
-    private func resolveFactors(_ range: Range<Int>, target: Double) {
+    private mutating func resolveFactors(_ range: Range<Int>, target: Double) {
         let growing = range.reduce(0.0) { sum($0, items[$1].target) } < target
         if growing && style.flexSizing == .equalSpacing { return }
         let row = horizontal
         let base = row ? inner.width.definite : inner.height.definite
         withTemporaryAllocation(of: FlexFactor.self, capacity: range.count) { line in
             #if LAYOUT_DIAGNOSTICS
-            let bytes = bufferBytes - recordedBytes + range.count * MemoryLayout<FlexFactor>.stride
-            LayoutDiagnostics.record { $0.temporaryBuffer(bytes) }
+            let bytes = range.count * MemoryLayout<FlexFactor>.stride
+            let buffers = bufferBytes
+            LayoutDiagnostics.record {
+                $0.sizingBuffers(stack: buffers); $0.temporaryBuffer(bytes)
+            }
             #endif
             for i in range {
                 let child = items[i].style
@@ -510,7 +503,7 @@ extension Container {
         }
     }
 
-    func sizeLines() {
+    mutating func sizeLines() {
         var total = 0.0
         for l in lines.indices {
             var line = lines[l]
@@ -527,11 +520,11 @@ extension Container {
             lines[l] = line
         }
         let axis = horizontal ? inner.height : inner.width
-        crossSize = axis.constrain(total)
-        let extra = max(0, crossSize - total) / Double(max(1, lines.count))
+        frame.crossSize = axis.constrain(total)
+        let extra = max(0, frame.crossSize - total) / Double(max(1, lines.count))
         for l in lines.indices {
             if style.wrap == .noWrap {
-                lines[l].cross = crossSize
+                lines[l].cross = frame.crossSize
                 if axis.definite != nil { continue }
             } else if style.alignContent == .stretch {
                 lines[l].cross = sum(lines[l].cross, extra)
@@ -555,16 +548,18 @@ extension Container {
         }
     }
 
-    func placeLines() -> LayoutSize {
+    mutating func placeLines() -> LayoutSize {
         let total =
-            lines.reduce(0.0) { sum($0, $1.cross) } + Double(max(0, lines.count - 1)) * crossGap
+            lines.indices.reduce(0.0) { sum($0, lines[$1].cross) } + Double(max(0, lines.count - 1))
+            * crossGap
         let (start, spacing) = style.alignContent.distribute(
-            crossSize - coordinate(total), lines.count)
+            frame.crossSize - coordinate(total), lines.count)
         let rtl = inner.direction == .rightToLeft
         let reverseMain = style.reverse != (horizontal && rtl)
         let reverseCross = (style.wrap == .wrapReverse) != (!horizontal && rtl)
         var cross = start
-        for line in lines {
+        for i in lines.indices {
+            let line = lines[i]
             let equalSpacing = style.flexSizing == .equalSpacing
             let gap = equalSpacing ? 0 : mainGap
             let distribution = equalSpacing ? LayoutDistribution.spaceBetween : style.justifyContent
@@ -575,13 +570,13 @@ extension Container {
                     used = sum(used, horizontal ? items[i].outerWidth : items[i].outerHeight)
                 }
             }
-            var (cursor, space) = distribution.distribute(mainSize - used, line.range.count)
-            let origin = reverseCross ? crossSize - cross - line.cross : cross
+            var (cursor, space) = distribution.distribute(frame.mainSize - used, line.range.count)
+            let origin = reverseCross ? frame.crossSize - cross - line.cross : cross
             for i in line.range {
                 let item = items[i]
                 let alignment = item.style.alignSelf ?? style.alignItems
                 let outer = horizontal ? item.outerWidth : item.outerHeight
-                let main = reverseMain ? mainSize - cursor - outer : cursor
+                let main = reverseMain ? frame.mainSize - cursor - outer : cursor
                 let margin = item.style.margin
                 let free = line.cross - (horizontal ? item.outerHeight : item.outerWidth)
                 let offset = reverseCross ? free - alignment.offset(free) : alignment.offset(free)
@@ -602,7 +597,7 @@ extension Container {
             cross = coordinate(cross + line.cross + crossGap + spacing)
         }
         return horizontal
-            ? LayoutSize(width: mainSize, height: crossSize)
-            : LayoutSize(width: crossSize, height: mainSize)
+            ? LayoutSize(width: frame.mainSize, height: frame.crossSize)
+            : LayoutSize(width: frame.crossSize, height: frame.mainSize)
     }
 }

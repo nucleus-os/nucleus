@@ -76,7 +76,12 @@ that applications, engine users, and third-party developers build against.
     is internal to NucleusUI. The main-actor solver walks participating
     views using explicit stacks. Each view owns its style. Its connected
     root owns the [dense store](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
-    of caches and logical geometry. Resolve stable slots through the
+    of rules, caches and logical geometry. Compile [rules](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutRules.swift)
+    on first attachment and each authored style change. Move rules with
+    the record. Resolve percentages and direction against each offer
+    and apply hidden-member exclusion at lookup. Keep grid definitions,
+    constraints and box edges off the common path.
+    Resolve stable slots through the
     current dense index. Validate the attachment generation before
     delivering a changed result. Keep native order authoritative and
     maintain child ranges at membership edits. Use native child slots
@@ -84,6 +89,11 @@ that applications, engine users, and third-party developers build against.
     mixed ranges and rebuild them if their membership revision differs.
     Leave manual children and scroll documents outside the enclosing layout.
     End exclusive state access before measuring or descending.
+    Take [scratch buffers](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutScratch.swift)
+    out of the store for the duration of each traversal. Nested queries
+    acquire independent buffers. Keep indices across growth, restore
+    parent ranges on pop and release every view reference before
+    returning bounded spare capacity to the root. Trim on contraction.
     Keep sizing queries separate from
     published placement. Match the entire proposal on every sizing hit.
     Keep an unbounded contribution and a bounded result. When a new

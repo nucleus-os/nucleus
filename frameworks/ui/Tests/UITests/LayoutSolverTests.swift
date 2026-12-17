@@ -56,6 +56,34 @@ import UITestSupport
         nodes.filter { !$0.offers.isEmpty }.map(\.index)
     }
 
+    @Test func attachedStyleEditsUseCurrentPercentageBasesAndReleaseOldLimits() {
+        let nodes = mount([[1, 2], [], []])
+        let row = nodes[0]
+        row.layoutStyle = LayoutStyle(flow: .row, padding: LayoutInsets(right: 5, left: 5), gap: 1)
+        row.layoutStyle.columnGap = 7
+        nodes[1].layoutStyle.width = .percent(0.75)
+        nodes[1].layoutStyle.maxWidth = .percent(0.5)
+        nodes[1].layoutStyle.aspectRatio = 2
+        nodes[1].layoutStyle.offsets.left = .points(3)
+        for width in [110.0, 210.0] {
+            layout(nodes, proposal: LayoutProposal(width: LayoutAxis(definite: width)))
+            let half = (width - 10) / 2
+            #expect(nodes[1].layoutResult?.frame.x == 8)
+            #expect(nodes[1].layoutResult?.frame.size == LayoutSize(width: half, height: half / 2))
+            #expect(nodes[2].layoutResult?.frame.x == 5 + half + 7)
+        }
+        nodes[1].isHidden = true
+        nodes[1].layoutStyle = LayoutStyle(width: .points(20))
+        row.layoutStyle = LayoutStyle(flow: .row)
+        layout(nodes)
+        #expect(nodes[2].layoutResult?.frame.x == 0)
+        nodes[1].isHidden = false
+        layout(nodes)
+        #expect(nodes[1].layoutResult?.frame.x == 0)
+        #expect(nodes[2].layoutResult?.frame.x == 20)
+        #expect(nodes[1].layoutStyle == LayoutStyle(width: .points(20)))
+    }
+
     @Test func sizingIsIndependentOfPlacementAndCleanPassSkipsChildren() {
         let nodes = mount([[1], []])
         nodes[0].layoutStyle.padding = LayoutInsets(top: 3, right: 4, left: 5)

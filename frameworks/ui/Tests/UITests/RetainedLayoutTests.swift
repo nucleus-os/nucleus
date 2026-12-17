@@ -145,6 +145,33 @@ import UITestSupport
         #expect(leaf.frame.size.height == 32)
     }
 
+    @Test func measurementCanQueryAnotherBranchWhileSizingFramesAreSuspended() throws {
+        let root = View(flow: .column, alignment: .start)
+        let row = View(flow: .row, alignment: .start)
+        let other = View(flow: .row, alignment: .start)
+        let first = Probe()
+        let last = Probe()
+        row.addArrangedSubview(first)
+        row.addArrangedSubview(last)
+        for _ in 0..<80 { other.addArrangedSubview(Probe()) }
+        root.addArrangedSubview(row)
+        root.addArrangedSubview(other)
+        let store = try #require(root.layoutAttachment?.store)
+        first.onMeasure = {
+            #expect(other.measure(.unconstrained) == Size(width: 1280, height: 12))
+            #expect(other.layoutResult == nil)
+        }
+        root.arrange(in: Rect(x: 0, y: 0, width: 1500, height: 100))
+        #expect(first.measurements > 0 && last.frame.origin.x == 16)
+        #expect(other.frame.origin.y == 12 && other.frame.size.width == 1280)
+        let reserved = store.scratchBytes
+        #expect(reserved > 0)
+        root.replaceArrangedSubviews(with: [row])
+        #expect(store.scratchBytes < reserved)
+        root.arrange(in: Rect(x: 0, y: 0, width: 100, height: 24))
+        #expect(last.frame.origin.x == 16)
+    }
+
     @Test func storeReclaimsCapacityAfterLargeBatchRemoval() throws {
         let root = View(flow: .column)
         weak var released: View?

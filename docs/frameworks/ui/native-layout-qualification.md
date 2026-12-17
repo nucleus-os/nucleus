@@ -480,6 +480,168 @@ bulk root retirement separately from individual detach before changing
 that tradeoff. Keep the word tail, wrapping, first sibling, teardown
 and total inbox time visible when measuring compiled rules.
 
+### Compiled rules and scratch on Linux
+
+Compare the [root storage runs](#live-comparison-with-root-storage)
+with two separate changes. First compile rules and keep the old
+container allocations. Then reuse scratch. Charge preparation to
+attachment and style edits, including cold fields. The retained
+NucleusUI path delivers frames to views. The references deliver to
+frame storage. Cross-version differences are unpaired.
+
+Across 904 steps the previous 49,442 solver style reads became 49,442
+compiled rule reads. Of 14,042 compilations, 180 occurred outside
+mount. A 341-view resize read 42 compiled rules and no authored styles.
+The mixed inbox edit compiled one input and read 140 rules. All three
+implementations recorded 71,919 cache hits, 44,000 plans, 16,780 leaf
+measurements, 2,540 freeze rounds, 214,265 factor scans and 87,050
+occupied cells. Fully explicit 1,024 × 1,024 placement marked none.
+
+| Stride or capacity in bytes | Phase 3 | Rules | Rules and scratch |
+| --- | ---: | ---: | ---: |
+| Authored style | 488 | 488 | 488 |
+| Dense record | 568 | 680 | 680 |
+| Item | 720 | 344 | 344 |
+| Store at 4,097 views before solve | 2,406,776 | 2,872,696 | 2,872,696 |
+| Store after shrinking to two views | 2,320 | 2,768 | 2,768 |
+| Active buffers at 5,461-view mount | 17,464 | 8,440 | 14,792 |
+| Active buffers at 256-sibling mount | 187,992 | 88,136 | 88,600 |
+| Active buffers at depth 64, stretch | 47,936 | 33,272 | 87,368 |
+| Largest active buffers across diagnostic steps | 202,328 | 131,432 | 131,936 |
+
+Each rule adds 112 inline bytes. The store figures exclude cold
+allocations and traversal buffers. The original peak counters omitted
+heap container objects. The new ones include the 464-byte sizing frame
+and the 504-byte placement frame at reserved capacity. The deep stretch
+case releases both stacks on return. The 5,461-view root kept 18,888
+bytes after mount. The largest retained scratch was 90,336 bytes.
+Check both deep and wide trees. Trim large buffers as the store shrinks
+and drop all view references when the traversal finishes.
+
+#### Ownership and build checks
+
+Linux x86_64 run `20261217T091110.116Z-1386556127` passed all 816 UI
+tests, including a leaf querying a wide sibling while both ancestors
+have unfinished work. The test then removes that branch and verifies
+capacity falls and the surviving branch lays out correctly. Repeat
+the [lifetime cases](#root-storage-on-linux), 480 edits and 8,193-view
+chain with the attached percentage and hidden style replacement test.
+
+The application, umbrella, shell, editing, embedder, public source,
+Wasm application, staged SDK client (`c55300f0d42b`) and release check
+(`3c4fe0495d61`) passed. Both builds matched all 300 warm keys and
+retained 233 from Phase 3, including the application framework compile.
+The final NucleusUI and UITests compiles took 49.6 and 44.1 seconds.
+The UI library grew from 11,548,432 to 11,610,200, then 11,760,736
+bytes. The driver remained 38,768 bytes. The reviewed Linux API and
+ABI descriptors matched. The diagnostic run (`a4553d2437ef`) and shaped
+replay (`51e28b5e83e0`) preserved the callback stream, all 15 geometry
+traces and 153 change lines. The three reference binaries kept their
+keys. Chromium keyed on the changed Go diagnostic source but produced
+identical geometry.
+
+Keep the track element visible inside NucleusUI. With a file-private
+element in the cross-file scratch type, Swift 6.4.4 passed native
+release and Wasm but the staged client failed LLVM verification. The
+generated module referenced private track metadata with invalid linkage.
+Changing the element's visibility to internal passed all three builds.
+
+#### Live comparison with compiled rules and scratch
+
+Each Linux x86_64 release run used Swift 6.4.4 on CPU 6 with 20
+matched trials. The 42 measurement, 43 report and 112 workload keys
+matched the warm plans. All three report exports matched the saved
+files byte for byte.
+
+| Label | Measurement key | Results | Live budgets met |
+| --- | --- | --- | ---: |
+| `compile01-cpu6` | `61fbb746f45c` | [Rules pairs](../../../integration-tests/layout/Reference/retained-compile01-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-compile01-linux-x86_64.csv) | 17 / 38 |
+| `flat12-cpu6` | `79c3f962e9d2` | [Scratch pairs](../../../integration-tests/layout/Reference/retained-flat12-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-flat12-linux-x86_64.csv) | 16 / 38 |
+| `flat13-cpu6` | `6a6752313d8c` | [Repeat pairs](../../../integration-tests/layout/Reference/retained-flat13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-flat13-linux-x86_64.csv) | 17 / 38 |
+
+Cells give wins / losses / unresolved. Only Taffy supports grid at
+these pins. Fifteen budgets passed in both scratch runs.
+
+| Comparison | Rules | Scratch | Repeat |
+| --- | ---: | ---: | ---: |
+| Common against unrounded Taffy | 5 / 29 / 2 | 5 / 29 / 2 | 5 / 29 / 2 |
+| Common against Taffy 1× | 9 / 27 / 0 | 9 / 27 / 0 | 9 / 27 / 0 |
+| Common against Starlight | 4 / 32 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against Yoga | 4 / 32 / 0 | 4 / 32 / 0 | 4 / 32 / 0 |
+| Common against all four | 2 / 33 / 1 | 2 / 33 / 1 | 2 / 33 / 1 |
+| Grid against unrounded Taffy | 0 / 4 / 2 | 0 / 4 / 2 | 1 / 4 / 1 |
+| Grid against Taffy 1× | 2 / 4 / 0 | 2 / 4 / 0 | 2 / 4 / 0 |
+| Grid against both modes | 0 / 4 / 2 | 0 / 4 / 2 | 1 / 4 / 1 |
+
+The warm leaf and last of 256 led every engine. The first leaf
+remained unresolved. The clean spans pass took 156 ns against 188 ns
+for unrounded Taffy in both scratch runs. The allowance fell from
+36 to 10 ns on repeat. Only the repeat cleared it. The median ratio
+to the fastest common reference fell from 7.48 in the Phase 3 repeat
+to 7.11 with rules and 6.86 and 6.84 with scratch. On 31 common
+operations the live path still took at least twice the reference time.
+
+| Native p50 in µs unless marked | Phase 3 repeat | Rules | Scratch | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Cold mount, 5,461 views | 34,889 | 34,350 | 33,765 | 33,807 |
+| First leaf | 17.27 | 15.20 | 16.71 | 16.52 |
+| Warm leaf | 6.96 | 6.60 | 6.76 | 6.80 |
+| Cold removal | 3,597 | 3,572 | 3,564 | 3,595 |
+| 341-view resize | 191.94 | 188.92 | 189.29 | 188.47 |
+| First of 256 | 175.42 | 172.11 | 171.74 | 172.43 |
+| Last of 256 | 14.40 | 14.38 | 14.45 | 14.47 |
+| Feed, all rows | 365.96 | 345.90 | 317.90 | 316.80 |
+| Bar reorder | 56.47 | 52.57 | 50.26 | 50.39 |
+| Bar detach | 56.35 | 52.55 | 50.33 | 50.44 |
+| Bar insert | 29.55 | 25.79 | 23.61 | 23.77 |
+| Wrap resize | 156.91 | 148.15 | 148.34 | 153.45 |
+| Shared tracks resize | 188.18 | 168.33 | 152.07 | 152.69 |
+| Word resize p99 | 71.45 | 69.37 | 69.85 | 70.11 |
+| Feed, all rows p99 | 400.93 | 361.29 | 431.71 | 340.24 |
+
+The feed tail met its budget only on repeat. The word tail passed
+both times. The 341-view resize p99 rose from 197.26 to 208.72 and
+208.48 µs, within budget. Whole-root teardown still retires individual
+records so surviving branches retain their geometry. The four-sibling
+teardown regressed from 22.94 to 24.84 and 24.18 µs with unchanged
+allocation count. Small roots now release scratch too. Treat teardown
+as open even though live bar detach improved.
+
+The 5,461-view tree requested 45,303 allocations with rules alone
+and 41,210 with scratch. Warm leaf requests fell from eight to three,
+341-view resize from 42 to 11 and full feed from 280 to 76. Tree heap
+delta rose from 19,069,840 to 19,687,120 to 19,699,520 bytes, then fell
+to 161,040 after removal. Peak RSS reached 44.17 MB on repeat. The
+256-item freeze fixture exposes the higher cost of cold fields. Its
+limits added 256 mount requests. With scratch it used 2,229 requests
+and 1,158,112 bytes against 1,980 and 935,840 before Phase 4. Recheck
+this case before adding per-child storage.
+
+#### Default views and preparation cost
+
+Compare the 19 workloads using keys `26c8ba55ba43`, `72ad5aec0c1f`
+and `1b673bd64e16`. Sum native time by launch after excluding warmups,
+then take the median of 20 launches. Include removal in these totals.
+
+| Trace in ms | Phase 3 | Rules | Scratch | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed inbox | 95.70 | 87.05 | 80.12 | 79.69 |
+| 192 alternating widths, wrapping | 21.85 | 19.71 | 17.62 | 17.61 |
+| 192 alternating widths, limits | 1.537 | 1.512 | 1.516 | 1.513 |
+| 192 alternating widths, percentages | 2.277 | 2.241 | 2.232 | 2.238 |
+| Successive freezes, 256 items | 180.95 | 170.82 | 164.34 | 164.83 |
+| Mixed occupancy, 128 × 128 | 2.213 | 2.124 | 1.987 | 2.058 |
+
+All three drag fixtures mounted faster in both scratch runs than
+in Phase 3, so there was no extra preparation cost to repay. With
+rules alone the limits mount increase and saving per resize were
+both about 0.08 µs, too small for a reliable break-even estimate.
+Wrapping narrow fell from 98.83 to 77.64 and 77.42 µs. The inbox
+interquartile ranges were 95.58–96.06 ms in Phase 3 and 79.68–80.67
+and 79.27–80.36 ms with scratch. Inbox size-only requests still built
+plans and made 108 allocations, down from 214. Separate measurement
+from placement next.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress. The
@@ -1335,9 +1497,14 @@ the step. `plansBuilt` counts child records built by container completion.
 `factorScans` adds the line length once per redistribution round.
 `occupiedCells` sums the bits set in each grid occupancy map.
 
-`peakStackAndItemBytes` tracks active traversal arrays, items, lines,
-tracks and row baselines by capacity. Include the temporary flex factor
-buffer and grid occupancy words while each is live. `alternateBytes`
+`styleReads` counts authored inputs compiled on attachment and edits.
+`ruleReads` counts solver reads of the compiled record. Before the
+split, `styleReads` counted solver reads. Include both in `hostCalls`.
+`peakStackAndItemBytes` tracks the capacity in use by the sizing and
+placement traversals, including frames, items, lines, grid tracks,
+row baselines, occupancy words and temporary flex factors. `scratchBytes`
+reports the root's spare buffer capacity after the step, including
+the pending path. `alternateBytes`
 counts retained alternate sizing payloads and their plan and wrapping buffers. These
 exclude allocator metadata and other temporaries. Use the independent
 [memory replay](#memory-and-intrinsic-measurements) for allocation

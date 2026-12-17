@@ -362,7 +362,8 @@ consumer before verifying published packages.
    preserves the controls. Redesign Phase 2 moved the solver into NucleusUI
    and retired the standalone products. Phase 3 moved state into
    [layout roots](frameworks/ui/native-layout-qualification.md#root-storage-on-linux).
-   Phase 4 compiles styles and reuses scratch buffers.
+   Phase 4 [compiled styles and reused scratch buffers](frameworks/ui/native-layout-qualification.md#compiled-rules-and-scratch-on-linux).
+   Redesign Phase 5 separates measurement from committed placement.
    Qualify the internal NucleusUI engine on the
    [live scorecard](frameworks/ui/native-layout-qualification.md#integrated-redesign-checks).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete

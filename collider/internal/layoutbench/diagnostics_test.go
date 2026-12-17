@@ -39,17 +39,18 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 }
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
-	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,styleReads"
+	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,styleReads,ruleReads"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "2,1,0,0,0,0,0,0,0,0,0,42,0,0,10,1"
+	good := "2,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,1"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][]string{
+		{fields, strings.TrimSuffix(good, "0,1") + "1,0"},
 		{fields}, {fields, good, good}, {fields, good + ",0"}, {fields, "-1" + good[1:]},
 		{fields, "3" + good[1:]}, {fields, strings.Replace(good, "0,0,42", "22,21,42", 1)},
 		{strings.Replace(fields, "solverNs", "other", 1), good},

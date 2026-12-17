@@ -208,7 +208,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 	if *header == "" {
 		*header = lines[0]
 		columns := strings.Split(*header, ",")
-		for _, field := range []string{"hostCalls", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
+		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
 			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
@@ -242,7 +242,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 }
 
 func checkWork(f fixture, e edit, v map[string]int) error {
-	calls := v["parentReads"] + v["countReads"] + v["childReads"] + v["styleReads"] + v["stateAccesses"] + v["measurements"]
+	calls := v["parentReads"] + v["countReads"] + v["childReads"] + v["styleReads"] + v["ruleReads"] + v["stateAccesses"] + v["measurements"]
 	if v["hostCalls"] != calls || v["measurements"] < v["remeasurements"] || v["changed"] < v["delivered"] ||
 		v["solverNs"] < v["sizingNs"]+v["placementNs"] || v["displacements"] > v["stores"] {
 		return fmt.Errorf("inconsistent counters %v", v)
@@ -267,7 +267,7 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			return fmt.Errorf("clean tree entered the solver")
 		}
 	case "root-check":
-		if v["styleReads"] != 1 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {
+		if v["styleReads"] != 0 || v["ruleReads"] != 1 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {
 			return fmt.Errorf("clean root revisited its subtree %v", v)
 		}
 	case "size-only", "size-repeat":
