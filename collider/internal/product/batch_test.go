@@ -32,7 +32,8 @@ func TestProofCoversOnlyNamedManifestDigests(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifier := Verifier{sigstore: trust, identity: who}
-	statement, err := new(Signer).statement([]proofSubject{
+	built := &Signer{job: job{server: "https://github.com", repository: "example/build", runID: "7", attempt: "2"}}
+	statement, err := built.statement([]proofSubject{
 		{"first", digest.FromString("one")},
 		{"second", digest.FromString("two")},
 	})
@@ -46,9 +47,14 @@ func TestProofCoversOnlyNamedManifestDigests(t *testing.T) {
 		}
 		for _, manifest := range []string{"one", "two", "unrelated"} {
 			sum := sha256.Sum256([]byte(manifest))
-			err := verifier.accepts(proof, sum[:])
+			invocation, err := verifier.accepts(proof, sum[:])
 			if (err == nil) != (signer == identity && manifest != "unrelated") {
 				t.Errorf("%s signing %s: %v", signer, manifest, err)
+			}
+			// An accepted proof names the run attempt that signed it, and a
+			// rejected one names nothing.
+			if want := "https://github.com/example/build/actions/runs/7/attempts/2"; (invocation == want) != (err == nil) {
+				t.Errorf("%s signing %s: invocation %q", signer, manifest, invocation)
 			}
 		}
 	}

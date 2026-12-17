@@ -95,24 +95,58 @@ func (v *Verifier) Resolve(ctx context.Context, repo *remote.Repository, referen
 }
 
 func (v *Verifier) checkBundle(data []byte, subject digest.Digest) error {
-	return v.checkBundleOf(v.identity, data, subject)
+	_, err := v.checkBundleOf(v.identity, data, subject)
+	return err
 }
 
 // checkSweepBundle accepts the sweep workflow's proof of subject.
 func (v *Verifier) checkSweepBundle(data []byte, subject digest.Digest) error {
-	return v.checkBundleOf(v.sweeper, data, subject)
+	_, err := v.checkBundleOf(v.sweeper, data, subject)
+	return err
 }
 
-func (v *Verifier) checkBundleOf(identity verify.CertificateIdentity, data []byte, subject digest.Digest) error {
+// checkBundleOf accepts identity's proof of subject and returns the
+// invocation its provenance names.
+func (v *Verifier) checkBundleOf(identity verify.CertificateIdentity, data []byte, subject digest.Digest) (string, error) {
 	var proof bundle.Bundle
 	if err := json.Unmarshal(data, &proof); err != nil {
-		return err
+		return "", err
 	}
 	sum, err := hex.DecodeString(subject.Encoded())
 	if err != nil {
-		return err
+		return "", err
 	}
 	return v.acceptsFrom(identity, &proof, sum)
+}
+
+// Producer verifies the product stored under key and returns the invocation
+// its accepted provenance names: the address of the hosted run attempt that
+// built it. The answer says where the product came from and grants nothing.
+func (v *Verifier) Producer(ctx context.Context, repository *remote.Repository, key string) (string, error) {
+	tag, err := taskTag(key)
+	if err != nil {
+		return "", err
+	}
+	subject, data, err := fetchManifest(ctx, repository, tag)
+	if err != nil {
+		return "", err
+	}
+	metadata, err := v.Verify(ctx, repository, subject, data, key)
+	if err != nil {
+		return "", err
+	}
+	var manifest oci.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return "", err
+	}
+	if manifest.ArtifactType != signedType {
+		return v.prove(ctx, repository, subject)
+	}
+	signed, err := metadata.subject()
+	if err != nil {
+		return "", err
+	}
+	return v.checkBundleOf(v.identity, []byte(manifest.Annotations[bundleAnnotation]), signed)
 }
 
 // The descriptor remains untrusted until its provenance verifies.
@@ -130,35 +164,36 @@ func manifestDescriptor(subject oci.Descriptor, err error) (oci.Descriptor, erro
 }
 
 // prove requires an attached provenance bundle that verifies for exactly
-// subject's digest.
-func (verifier *Verifier) prove(ctx context.Context, repository *remote.Repository, subject oci.Descriptor) error {
+// subject's digest, and returns the invocation it names.
+func (verifier *Verifier) prove(ctx context.Context, repository *remote.Repository, subject oci.Descriptor) (string, error) {
 	referrers, err := registry.Referrers(ctx, repository, subject, "")
 	if err != nil {
-		return fmt.Errorf("discover proofs for %s: %w", subject.Digest, err)
+		return "", fmt.Errorf("discover proofs for %s: %w", subject.Digest, err)
 	}
 
 	var rejected []error
 	for _, referrer := range referrers {
-		if err := verifier.verifyReferrer(ctx, repository, subject, referrer); err != nil {
+		invocation, err := verifier.verifyReferrer(ctx, repository, subject, referrer)
+		if err != nil {
 			rejected = append(rejected, fmt.Errorf("proof %s: %w", referrer.Digest, err))
 			continue
 		}
-		return nil
+		return invocation, nil
 	}
-	return errors.Join(append([]error{fmt.Errorf("%w: no verified provenance for %s", ErrUnproven, subject.Digest)}, rejected...)...)
+	return "", errors.Join(append([]error{fmt.Errorf("%w: no verified provenance for %s", ErrUnproven, subject.Digest)}, rejected...)...)
 }
 
-func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote.Repository, subject, referrer oci.Descriptor) error {
+func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote.Repository, subject, referrer oci.Descriptor) (string, error) {
 	var manifest oci.Manifest
 	if err := fetchProofJSON(ctx, repository, referrer, &manifest); err != nil {
-		return err
+		return "", err
 	}
 	if manifest.Subject == nil || manifest.Subject.Digest != subject.Digest {
-		return fmt.Errorf("referrer does not name %s", subject.Digest)
+		return "", fmt.Errorf("referrer does not name %s", subject.Digest)
 	}
 	digest, err := hex.DecodeString(subject.Digest.Encoded())
 	if err != nil {
-		return err
+		return "", err
 	}
 	var rejected []error
 	for _, layer := range manifest.Layers {
@@ -167,35 +202,38 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 			rejected = append(rejected, err)
 			continue
 		}
-		if err := verifier.accepts(&proof, digest); err != nil {
+		invocation, err := verifier.accepts(&proof, digest)
+		if err != nil {
 			rejected = append(rejected, err)
 			continue
 		}
-		return nil
+		return invocation, nil
 	}
-	return errors.Join(append([]error{fmt.Errorf("referrer has no accepted provenance bundle")}, rejected...)...)
+	return "", errors.Join(append([]error{fmt.Errorf("referrer has no accepted provenance bundle")}, rejected...)...)
 }
 
 // accepts verifies that proof is protected main's SLSA build provenance of
-// the manifest whose SHA-256 is digest.
-func (verifier *Verifier) accepts(proof verify.SignedEntity, digest []byte) error {
+// the manifest whose SHA-256 is digest, and returns the invocation it names.
+func (verifier *Verifier) accepts(proof verify.SignedEntity, digest []byte) (string, error) {
 	return verifier.acceptsFrom(verifier.identity, proof, digest)
 }
 
 // acceptsFrom verifies that proof is identity's SLSA build provenance of the
-// manifest whose SHA-256 is digest.
-func (verifier *Verifier) acceptsFrom(identity verify.CertificateIdentity, proof verify.SignedEntity, digest []byte) error {
+// manifest whose SHA-256 is digest, and returns the invocation the
+// provenance names: the hosted run attempt that signed it.
+func (verifier *Verifier) acceptsFrom(identity verify.CertificateIdentity, proof verify.SignedEntity, digest []byte) (string, error) {
 	result, err := verifier.sigstore.Verify(proof, verify.NewPolicy(
 		verify.WithArtifactDigest("sha256", digest),
 		verify.WithCertificateIdentity(identity),
 	))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if result.Statement == nil || result.Statement.GetPredicateType() != "https://slsa.dev/provenance/v1" {
-		return fmt.Errorf("bundle lacks SLSA build provenance")
+		return "", fmt.Errorf("bundle lacks SLSA build provenance")
 	}
-	return nil
+	metadata := result.Statement.GetPredicate().GetFields()["runDetails"].GetStructValue().GetFields()["metadata"]
+	return metadata.GetStructValue().GetFields()["invocationId"].GetStringValue(), nil
 }
 
 func proofBytes(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor) ([]byte, error) {

@@ -694,3 +694,16 @@ Every build job uploads its run records, whatever its outcome. Each failure
 appears in the job summary with the end of its log, and compiler errors
 become annotations on the changed files. Failure diagnostics follow the
 [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md).
+
+A lane that fails and passes under one key is reported as two executions
+of that lane, never as one result. The sweep's `lanes` job runs the
+[lane comparison](ci-diagnostic-artifacts-contract.md#lane-comparison)
+over the branch's retained runs once its reproduction jobs have ended,
+its own among them, and follows each failure with no pass there to the run
+the product store names as the builder of its key. It writes the
+comparison to its summary and keeps the JSON as `lane-comparison`. The job
+reads this repository's runs with `actions: read` and the store as anyone
+reads it. It retries nothing and gates nothing: no job needs it, the
+inventory does not wait for it, and it succeeds whatever it finds. A
+rerun's pass still stores the lane's result as before; the comparison is
+how the earlier failure stays visible beside it.

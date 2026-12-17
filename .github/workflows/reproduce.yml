@@ -242,6 +242,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The sweep reads what this branch's retained runs hold about their lanes:
+  # each lane whose tests failed, beside every other execution of its key.
+  # The sweep's own lanes are among them, so a lane that failed here and
+  # passed where its product was built shows as two executions of one key.
+  # The comparison reads run records and the store's proofs. It retries
+  # nothing and gates nothing: the inventory does not wait for it, and it
+  # succeeds whatever it finds.
+  lanes:
+    needs: [plan, reproduce]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Compare the lanes of the retained runs
+        env:
+          # The token reads this repository's runs and their artifacts. The
+          # product store is read as anyone reads it.
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # The comparison also goes to this job's summary.
+          tools/collider report --lanes --json \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$BRANCH" > "$RUNNER_TEMP/lanes.json"
+      - name: Keep the comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: lane-comparison
+          path: ${{ runner.temp }}/lanes.json
+          if-no-files-found: error
+          retention-days: 90
+
   # A sweep of protected main that rebuilt everything alike records what it
   # rebuilt: the swept inventory names every product the store held at this
   # revision, with its layers and what it reads. The record is signed with

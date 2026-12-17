@@ -101,6 +101,15 @@ type Header struct {
 	// Mode says how the run resolves: publish, share, fetch-only, reproduce.
 	Mode []string `json:"mode,omitempty"`
 	CPUs int      `json:"cpus"`
+	// OS and Kernel are the machine's system and kernel releases, and Image
+	// a hosted runner's image with its version. No key reads them: they
+	// tell two executions of one key apart.
+	OS     string `json:"os,omitempty"`
+	Kernel string `json:"kernel,omitempty"`
+	Image  string `json:"image,omitempty"`
+	// Seed is the test seed the run gave its lanes; zero keeps each
+	// suite's default.
+	Seed uint64 `json:"seed,omitempty"`
 }
 
 // Usage is what an action's processes consumed.

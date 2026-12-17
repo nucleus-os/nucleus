@@ -2653,6 +2653,69 @@ observations before and after Linux environment migration, separating
 one-time replacement from ongoing growth. Record whether the recoverable
 space justifies [collection](product-store-collection-plan.md).
 
+### Lane comparison
+
+Use the [lane comparison contract](ci-diagnostic-artifacts-contract.md#lane-comparison).
+A comparison holds when a failure and a pass of one key appear once, each
+with its own result and log, and when nothing but a recorded execution of
+the same lane, key, role and trust domain is compared with a failure.
+
+Collider's tests hold each rule on a fixture lane whose tests fail the
+first time they run and pass every time after, with nothing its key reads
+changed between the two. The fixture runs through the planner, and the
+comparison reads the run records the runs leave.
+
+| Rule | Fixture | Result |
+| --- | --- | --- |
+| A failure and its next execution are one comparison | two attempts of one hosted run, and two runs | one match with the failure, the pass and each one's log; a third run that reuses the pass adds `reused` and no observation |
+| Another key is another lane | an edited source; another test filter | no match; `another key` |
+| Another trust domain is another lane | the pass read under a pull request's domain | no match; `another trust domain` |
+| Another role is another lane | the pass settled on the other role | no match; `another role` |
+| A reused result is no execution | the pass in no record read, and a run that takes it from the cache; a hit; a handed-off result | no match; `reused` |
+| An interrupted run is no execution | a run cancelled inside the tests; a run killed inside them | no match; `cancelled`; `incomplete` |
+| A failure outside the tests is no observation | a program that never started, an input that never arrived, a pass that was not stored | no match; `runner`, `transfer`, `publication` |
+| The lane appears once in every form | the text, the JSON and the job summary of one comparison | one heading each, with `assertion: exit status 1` beside the pass |
+| Two jobs of one name stay distinct | the same job name in two attempts; two jobs of one name in one attempt | each observation keeps its own job ID; the ambiguous pair gets none and stays two observations |
+| Missing evidence is never a pass | an expired artifact, a record never uploaded, an archive holding no record, an altered archive, an oversized one, a record under another job, a record with no log | each listed as unavailable; the failure stays unmatched; the log reads as not retained |
+| GitHub places a record, not the record | a fork's branch named `main`; a pull request from the repository; `pull_request_target` | `pull request HEAD:BRANCH` in each |
+| A branch is read where a lane can have failed | five runs: passed once, cancelled, a fork's on a branch of the same name, failed then rerun, failed | the two with a failed job read, the passed and the cancelled counted, the fork's left out; a budget of three requests leaves the oldest unread and says so; the race detector holds the runs asked about at once |
+| The store selects records and stands for no pass | a producer whose record ran the tests; one whose record reused them; an absent key; a producer elsewhere | a match only for the first; a note for each |
+| A branch reading takes the records of failed jobs | a sweep that failed the lane, and the push that passed it in one job while another of its jobs failed | neither passing job's record is taken from the branch; the store leads to the push's, each archive asked for once; a budget spent on the branch leaves the failure unmatched and says which run is unread |
+
+The comparison changes no key and no decision. `collider ci jobs` with the
+comparison in the tree resolved the 1,652 hosted keys of `480da913`
+unchanged, selected the same nine sweep jobs and held no release, and
+`collider report --lanes` exits zero with a match.
+
+Hosted records gave the same result. Reading every attempt of
+[run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+shows `test.UITests.linux-x86_64` under key `9e8a8f70e54b…` failing in
+attempt 1 as job 154247775577 and executing to a pass in attempt 2 as job
+154271854977, both named `linux-x86_64-tests`, each with its own log
+address. Reading the branch over a window that held only the
+[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
+found `test.CompositorWaylandRuntimeTests.linux-x86_64` failing in both
+sweep attempts under key `ebeac2d7d9c1…` with no pass among the failed
+job's records. The store named attempt 1 of run 50036436783 as that key's
+builder, and its record holds the executed pass: 12 records of 4 attempts
+in 22 requests.
+
+Reading fourteen days of `main` on 2026-12-17 listed 693 runs. 197 passed
+in their only attempt and 105 ended with no failed job. The reading took
+the failed jobs' records of 95 more, 37 records from 108 attempts, and
+left the 296 oldest unread once the branch's runs had made their 500 of
+its 600 requests. It reported 4 lanes that failed and passed under one key
+and 13 that failed with no pass, for each of which the store held nothing.
+Of 229 failed jobs without evidence, 152 had listed records holding none
+of their attempt, all from runs older than the record's current form, 76
+had none listed and one archive weighed 84 MiB. Asked about eight runs at
+once, the reading took 1m56s from a workstation. Asked about one run at a
+time it took 5m29s for 2.5 seconds of processor time: GitHub answers each
+job listing in one to three seconds.
+
+The sweep's `lanes` job has yet to run. Read its summary and its
+`lane-comparison` record from the first sweep after this change.
+
 ## Open
 
 - **External inputs and other hosts.** The pinned libwayland fixture's
@@ -2686,8 +2749,11 @@ space justifies [collection](product-store-collection-plan.md).
   finish, and a later revision that assembles the same release. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
-- **[Lane diagnostics](collider-lane-diagnostics-plan.md).** Qualify
-  execution comparisons in both reports and sweep summaries.
+- **[Lane comparison](#lane-comparison) in a sweep.** The report holds on
+  fixtures and on retained hosted records. Read the sweep's `lanes` job
+  from the first sweep that runs it: its summary, its `lane-comparison`
+  record, and that the hosted token read the runs within its request
+  budget.
 - **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
   in `UITests` lost an observed update twice on hosted Linux: the test
   yielded on the main actor and the write never reached the view. Each
@@ -2700,7 +2766,13 @@ space justifies [collection](product-store-collection-plan.md).
   lost one in another test of the suite,
   `sharedModelKeepsContextMutationAndTeardownIsolated`, which waited five
   seconds three times and reported `Expected updates (2, 2), got (1, 1)`.
-  That test's latch prints no token progress.
+  That test's latch prints no token progress. The
+  [lane comparison](#lane-comparison) shows that failure and the rerun's
+  pass under one key, `9e8a8f70e54b…`, so no change separates them.
+  Identify the last completed callback, notification or scheduled update
+  before changing NucleusUI. If it implicates the hand-written scheduling
+  loop, evaluate Swift's `Observations` against the retained UI tests for
+  update timing, coalescing, cancellation and transaction completion.
 - **A file job's charge after its client is revoked.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
@@ -2715,4 +2787,9 @@ space justifies [collection](product-store-collection-plan.md).
   after the revocation would leave the charge counted until the test
   returns. That cause is unconfirmed. Print which side released the
   mailbox last from the next failure before any fix, and check that the
-  compositor's loop runs main-actor jobs.
+  compositor's loop runs main-actor jobs. The
+  [lane comparison](#lane-comparison) places both failures beside an
+  executed pass of the same key, `ebeac2d7d9c1…`, in the protected run
+  that built it, and shows the lane failing once and passing in the next
+  run under another key, `4a178ba0caee…`, on 17 December: the failure
+  follows no change to the lane's inputs.

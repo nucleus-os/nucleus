@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
 type Plan struct {
@@ -84,6 +85,49 @@ func history(root string) ([]RunInfo, error) {
 		runs = append(runs, RunInfo{ID: entry.Name(), State: summary.State, Outcomes: summary.Outcomes})
 	}
 	return runs, nil
+}
+
+// Records reads the run record in directory, or every run record among the
+// directories it holds, as a lane comparison reads them: each run's trace,
+// and where each action's log is, for the logs that are still beside it.
+// domain is the trust domain the caller reads the records under.
+func Records(directory, domain string) ([]trace.Record, error) {
+	read := func(directory string) (trace.Record, error) {
+		run, err := trace.Load(directory)
+		if err != nil {
+			return trace.Record{}, err
+		}
+		record := trace.Record{Run: run, Domain: domain, Source: directory, Logs: map[string]string{}}
+		var plan Plan
+		if readJSON(filepath.Join(directory, "plan.json"), &plan) == nil {
+			for action, log := range plan.Logs {
+				// Only a log that is there is a log to read.
+				location := filepath.Join(directory, filepath.Base(log))
+				if info, err := os.Stat(location); err == nil && info.Mode().IsRegular() {
+					record.Logs[action] = location
+				}
+			}
+		}
+		return record, nil
+	}
+	if _, err := os.Stat(filepath.Join(directory, trace.File)); err == nil {
+		record, err := read(directory)
+		return []trace.Record{record}, err
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, fmt.Errorf("no run %s: %w", directory, err)
+	}
+	var records []trace.Record
+	for _, entry := range entries {
+		if record, err := read(filepath.Join(directory, entry.Name())); err == nil {
+			records = append(records, record)
+		}
+	}
+	if len(records) == 0 {
+		return nil, fmt.Errorf("%s holds no run trace", directory)
+	}
+	return records, nil
 }
 
 // runSummary is a finished run's summary, or the state of one that has none:

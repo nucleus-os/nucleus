@@ -114,6 +114,11 @@ func resolveCommand(mode mode) *cobra.Command {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
 		}
 		options.Job = os.Getenv("COLLIDER_JOB")
+		// A hosted runner names its image; a run's record keeps it beside
+		// the machine's own description.
+		if image := os.Getenv("ImageOS"); image != "" {
+			options.Image = strings.TrimSuffix(image+" "+os.Getenv("ImageVersion"), " ")
+		}
 		options.Shared = strings.Fields(os.Getenv("COLLIDER_SHARED_TASKS"))
 		if expectPath != "" {
 			data, err := os.ReadFile(expectPath)

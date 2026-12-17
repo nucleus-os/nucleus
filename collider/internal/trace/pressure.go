@@ -34,6 +34,32 @@ func Sample(checkout, cache string) Pressure {
 	return pressure
 }
 
+// Machine names the system and kernel a run executes on, as the machine
+// reports them: Linux in its os-release file, macOS in its system version.
+// What a platform does not report stays empty.
+func Machine() (system, kernel string) {
+	var name unix.Utsname
+	if unix.Uname(&name) == nil {
+		kernel = unix.ByteSliceToString(name.Sysname[:]) + " " + unix.ByteSliceToString(name.Release[:])
+	}
+	if data, err := os.ReadFile("/etc/os-release"); err == nil {
+		for line := range strings.Lines(string(data)) {
+			if value, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
+				system = strings.Trim(strings.TrimSpace(value), `"`)
+			}
+		}
+	}
+	if data, err := os.ReadFile("/System/Library/CoreServices/SystemVersion.plist"); err == nil {
+		if _, rest, ok := strings.Cut(string(data), "<key>ProductVersion</key>"); ok {
+			if _, rest, ok = strings.Cut(rest, "<string>"); ok {
+				version, _, _ := strings.Cut(rest, "</string>")
+				system = "macOS " + strings.TrimSpace(version)
+			}
+		}
+	}
+	return system, kernel
+}
+
 // stall is the share of the last ten seconds in which some task waited on
 // the resource, from the kernel's pressure stall information.
 func stall(path string) float64 {

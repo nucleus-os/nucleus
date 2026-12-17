@@ -70,7 +70,7 @@ func (v *Verifier) Verify(ctx context.Context, repo *remote.Repository, desc oci
 	}
 	switch manifest.ArtifactType {
 	case productType:
-		if err := v.prove(ctx, repo, desc); err != nil {
+		if _, err := v.prove(ctx, repo, desc); err != nil {
 			return Metadata{}, err
 		}
 		return readMetadata(ctx, repo, data, key)

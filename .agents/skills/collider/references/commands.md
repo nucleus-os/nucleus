@@ -311,12 +311,17 @@ Flags:
 
 Read the traces of the named runs, by default this checkout's newest, and report the wall time, the time of each kind of work summed over the tasks that resolved at once, the actions by class with their processor time, and the critical path: the chain of waits and work that decided when the last task settled. Executed time is divided into reusable, duplicate, failed, cancelled, and abandoned. An interrupted run reports the spans it never ended as unknown. Several runs are joined as the jobs of one attempt, by the keys they exchanged: the path crosses from a job that awaited a product into the job that produced it. A RUN is an ID from collider runs, a run directory, or a directory of run directories such as a job's downloaded run records. Alternatively, pass one GitHub Actions run URL with optional /attempts/N to read available Collider traces. Authentication uses GH_TOKEN, GITHUB_TOKEN or an existing gh login.
 
+With --lanes, compare test lanes across the selected runs instead: each lane whose tests failed is shown with every other execution of the same lane under the same key, on the same role and in the same trust domain, so a failure and a pass of one key read as two observations of one lane. Only an execution of the tests counts: a reused result, a cancelled, blocked or interrupted lane, and a failure outside the tests are listed with why they are no observation. Each observation keeps its own result, conditions and log. Here a RUN may also be any number of run URLs, each selecting every attempt of its run unless it names one, or one https://github.com/OWNER/REPO/tree/BRANCH, which selects each retained run of that branch in which a job failed, reads the records of the jobs that failed from every attempt of it, and reads beside them the run the product store names as the builder of each key that failed with no pass among them. Records read from disk form one trust domain of their own; records read from GitHub take theirs from GitHub's description of the run. Evidence that cannot be read, such as an expired record, is listed as unavailable and never counts as a pass. Without a RUN it compares every run this checkout retains. In a hosted job the comparison is also written to the job's summary. It retries nothing, qualifies nothing, and succeeds whatever it finds.
+
 Usage: `collider report [RUN...] [flags]`
 
 Flags:
 
 - `--jobs` `<string>`: Match GitHub Actions Collider job names with a shell pattern (default `*`)
 - `--json`: Print the report as JSON
+- `--lanes`: Compare test lanes across the runs instead: each lane that failed, beside the other executions of its key
+- `--requests` `<int>`: With --lanes and a branch, open no further run once the reading has made this many GitHub requests: the branch's runs stop at five sixths, leaving the older ones unread, and the runs the product store names take the rest (default `600`)
+- `--since` `<duration>`: With --lanes and a branch, read the runs created within this long; hosted run records are kept fourteen days (default `336h0m0s`)
 - `--trials`: Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on
 
 ## `collider run`

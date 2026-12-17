@@ -89,6 +89,9 @@ type Options struct {
 	Attempt string
 	// Job names this run among the attempt's jobs, in its record.
 	Job string
+	// Image names a hosted runner's image and its version, in the run's
+	// record. It enters no key.
+	Image string
 	// Shared names products this job exchanges with another scheduled job.
 	Shared []string
 	// Expect holds each task's key as another host derived it, which this
@@ -434,7 +437,8 @@ func (p *planner) trace() *trace.Recorder {
 
 // header describes this run for its trace.
 func (p *planner) header(ctx context.Context) trace.Header {
-	header := trace.Header{Host: p.host, Attempt: p.Attempt, Job: p.Job}
+	header := trace.Header{Host: p.host, Attempt: p.Attempt, Job: p.Job, Image: p.Image, Seed: p.Test.Seed}
+	header.OS, header.Kernel = trace.Machine()
 	git := func(args ...string) (string, error) {
 		output, err := exec.CommandContext(ctx, "git", append([]string{"-C", p.Workspace}, args...)...).Output()
 		return strings.TrimSpace(string(output)), err

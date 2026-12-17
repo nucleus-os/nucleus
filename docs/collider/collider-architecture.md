@@ -853,9 +853,11 @@ resolution does, from waiting for prerequisites to publication, and each
 action by class; `collider report` totals it, reconstructs the critical
 path, and joins several jobs' records by the products they exchanged;
 `collider report --trials` reads repeated runs of one selection as samples
-and prints each measure's median, range, and spread. The
-[diagnostic contract](ci-diagnostic-artifacts-contract.md) defines the
-record. None of it enters a key: a task's `Configuration`, an action's
+and prints each measure's median, range, and spread; `collider report
+--lanes` shows each test lane that failed beside every other execution of
+its key, so a failure and a pass under one key read as two executions of
+one lane. The [diagnostic contract](ci-diagnostic-artifacts-contract.md)
+defines the record. None of it enters a key: a task's `Configuration`, an action's
 `Class`, and the job's name describe work and identify nothing.
 
 ## Engineering rules

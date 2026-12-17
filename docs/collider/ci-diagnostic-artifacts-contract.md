@@ -40,7 +40,10 @@ result before it counts.
 The first event describes the run: its ID, its start by the wall clock, its
 host role, the source revision (`+changes` when the checkout differs from
 it), the Actions run and attempt, the job name from `COLLIDER_JOB`, and
-the modes the command ran in. Every later event carries `at`, nanoseconds
+the modes the command ran in. It also holds what tells two executions of
+one key apart and enters no key: the processor count, the machine's system
+and kernel release, a hosted runner's image and its version, and the test
+seed the run gave its lanes. Every later event carries `at`, nanoseconds
 since that start on the monotonic clock, so durations never follow a
 wall-clock adjustment.
 
@@ -103,8 +106,8 @@ closes the trace with the run's state.
 
 ### Reports
 
-The [lane diagnostics plan](collider-lane-diagnostics-plan.md) defines
-the proposed comparison of failures and later passes across attempts.
+The report of one attempt follows. The [lane comparison](#lane-comparison)
+reads several attempts and leaves this report unchanged.
 
 Pass an explicit GitHub Actions run URL to read one hosted attempt.
 Append `/attempts/N` to select an earlier attempt. Otherwise Collider
@@ -203,15 +206,134 @@ Crashes are recorded in the logs that already exist:
 The job summary lists each failure with the end of its log, and compiler
 errors become annotations on the changed files.
 
+### Lane comparison
+
+A failure and a pass of one lane under one key are two observations of
+that lane. `collider report --lanes RUN...` shows each lane whose tests
+failed beside every other execution of it under the same full key, on the
+same role and in the same trust domain. Those executions read the same
+sources, products and test selection, so differing outcomes are evidence
+about the lane or the machine and never about a change. A match warrants
+investigation and establishes no cause. The comparison reads records: it
+retries no lane, qualifies no product, enters no key, and exits zero
+whatever it finds.
+
+A lane is a task whose record holds a `test` action. An observation is a
+record in which the lane's test actions ran to their end:
+
+- a pass, when the task settled `executed` or `reproduced` and every test
+  action succeeded;
+- a failure, when a test action's program reported one. Its kind is read
+  from what the action recorded: `assertion` for a nonzero exit, `crash`
+  for a signal, which a sandbox reports as exit status 128 plus the
+  signal's number, and `timeout` for the lane's silence bound.
+
+Each observation keeps its own outcome, revision, run record, hosted
+attempt and job, the address of each test action's log, and its
+conditions: host role, modes, processor count, system, kernel, runner
+image, test seed, whether the host's own toolchains keyed it, the tasks
+executing when it began and the last pressure sample before its tests.
+The report names each condition the observations do not share. Their
+order decides nothing: a failure before a pass, as in a rerun, and a
+failure after one, as in a sweep that repeats a stored pass, are both
+reported, earliest first.
+
+Everything else the records hold of the lane is listed as no observation,
+with the reason:
+
+| Reason | The record |
+| --- | --- |
+| `reused` | took the result as a hit, from the cache or from another job |
+| `cancelled` | was interrupted while the lane ran |
+| `blocked` | never ran the lane, because a prerequisite failed |
+| `runner` | failed before a test program reported |
+| `transfer` | failed to receive an input |
+| `publication` | failed after the tests passed |
+| `incomplete` | ends before the lane settled, or holds no ended test action |
+| `another key`, `another role`, `another trust domain` | settled the lane under what makes it another lane to compare |
+
+An edited source, another test filter, repetition count or trace directory
+each change the key, because the test selection enters it. A settlement
+under another key is `another key` however it settled there. The text and
+the summary print several exclusions that share a reason as their number
+and the latest of them; the JSON keeps each.
+
+A RUN selects records and fixes their trust domain. A record never names
+its own.
+
+- A run ID, a run directory or a directory of run directories is read from
+  disk, and by default every run the checkout retains. These records form
+  the domain `local records`: whoever names a directory vouches for it.
+- A GitHub Actions run URL selects every attempt of that run, or the one
+  `/attempts/N` names. Any number may be given.
+- One `https://github.com/OWNER/REPO/tree/BRANCH` selects the branch's
+  retained history: its runs created within `--since`, by default the
+  fourteen days records are kept, newest first. A run that passed in its
+  only attempt holds no failed lane and is counted without being opened. A
+  lane that fails fails its job, so of a run with a failed job the reading
+  takes the records of the jobs that failed, from every attempt. It asks
+  GitHub about eight runs at once, because GitHub takes a second or more
+  to list one run's jobs. The reading opens no further run once it has
+  made `--requests` GitHub requests, 600 by default. The branch's runs
+  stop at five sixths of them and the older runs left unread are counted.
+  The rest are kept for the runs the product store names.
+
+A hosted record's domain comes from GitHub's description of its run:
+`OWNER/REPO@BRANCH` for a run of the repository's own branch, and
+`pull request HEAD:BRANCH` for a pull request event or a head in another
+repository, whatever the branch is called. A record is accepted only from
+the artifact named for its job, for the run and attempt its header names.
+Its job ID and address come from the one job of that attempt with its
+name. Two jobs of one attempt that share a name are given neither, and
+their records stay separate observations.
+
+A lane that passed in a job that never failed, or in a run that passed, is
+in none of those records. For each key that failed on a branch with no pass
+among them, the comparison asks the product store which run attempt built
+the product under that key, which is the invocation its verified provenance
+names, and reads that run's records, those of every job. The answer selects
+records and stands for no pass: only a record of the tests is an
+observation. The report says what the store answered, and names a run it
+had no requests left to read. An archive is asked for once in a reading.
+
+Evidence that cannot be read is listed as unavailable and never counts as
+a pass: an expired artifact, an archive over the size limit or unlike its
+digest, a record filed under another job, a failed job whose listed
+records hold none of its attempt, as an archive written before the
+record's current form does, and a failed job with no record when its name
+leaves records elsewhere in the reading. A job that records nothing by
+design holds no lane. A log the record no longer holds reads as not
+retained, and the observation stays what its trace says.
+
+The hosted reading holds each archive to 64 MiB, one run's expanded traces
+to 128 MiB and a record's plan to 8 MiB. It reduces each record to what it
+settled before reading the next few archives, and never copies a log: the
+report gives each log's artifact and path, and the log stays with its run.
+
+`--json` prints `records`, `matches`, `unmatched` and, for hosted readings,
+`hosted` with the attempts read, the unavailable evidence and the branch
+window. The text prints what was read, the lanes, and the unavailable
+evidence last. In a hosted job the comparison is also appended to the
+job's summary in the same order, where lanes that failed and passed come
+first. GitHub drops a step's summary over a mebibyte, so lanes past
+768 KiB and unavailable evidence past 200 pieces are counted and left to
+the JSON.
+
+The [sweep](ci-architecture.md#diagnostics) runs the branch comparison
+after its reproduction jobs and keeps the JSON as `lane-comparison` for
+ninety days.
+
 ## Boundaries
 
 Build credentials reach Collider only through its environment. An explicit
-Actions report uses `GH_TOKEN`, then `GITHUB_TOKEN`, then an existing
-`gh` login for github.com when available. Otherwise it attempts anonymous
-reads. Artifact downloads may require Actions read access. Send the token
-only to the GitHub API and remove it on redirects. Never write credentials
-into command arguments or logs. Free-form text in a trace or a result, such as an
-error, passes through the report's redaction first: registered secrets are
+Actions report or lane comparison uses `GH_TOKEN`, then `GITHUB_TOKEN`,
+then an existing `gh` login for github.com when available. Otherwise it
+attempts anonymous reads. Artifact downloads may require Actions read
+access. Send the token only to the GitHub API and remove it on redirects.
+The lane comparison reads the product store without a credential. Never
+write credentials into command arguments or logs. Free-form text in a
+trace or a result, such as an error, passes through the report's
+redaction first: registered secrets are
 removed, the checkout's path becomes `.`, and the user's home becomes `~`,
 so a record names no host-specific path. Task logs are the tools' own
 output and are not rewritten. A runner that is terminated before the upload

@@ -50,6 +50,17 @@ func Load(ctx context.Context, address, jobPattern string) (*Attempt, error) {
 	if _, err := path.Match(jobPattern, ""); err != nil {
 		return nil, err
 	}
+	s := source{newClient(), "https://api.github.com/repos/" + parts[1] + "/actions/", credential(ctx)}
+	return s.load(ctx, parts[1], parts[2], parts[3], jobPattern)
+}
+
+func newClient() *http.Client {
+	return &http.Client{Timeout: 60 * time.Second, CheckRedirect: followDownload}
+}
+
+// credential is the token a reading presents to GitHub, or none: GH_TOKEN,
+// then GITHUB_TOKEN, then an existing gh login.
+func credential(ctx context.Context) string {
 	token := os.Getenv("GH_TOKEN")
 	if token == "" {
 		token = os.Getenv("GITHUB_TOKEN")
@@ -61,9 +72,7 @@ func Load(ctx context.Context, address, jobPattern string) (*Attempt, error) {
 			token = strings.TrimSpace(string(data))
 		}
 	}
-	client := &http.Client{Timeout: 60 * time.Second, CheckRedirect: followDownload}
-	s := source{client, "https://api.github.com/repos/" + parts[1] + "/actions/", token}
-	return s.load(ctx, parts[1], parts[2], parts[3], jobPattern)
+	return token
 }
 
 func followDownload(req *http.Request, via []*http.Request) error {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/spf13/cobra"
@@ -246,8 +247,10 @@ func (w reportText) Write(p []byte) (int, error) {
 
 // reportCommand accounts for the time of recorded runs.
 func reportCommand() *cobra.Command {
-	var asJSON, trials bool
+	var asJSON, trials, lanes bool
 	var jobs string
+	var since time.Duration
+	var requests int
 	command := &cobra.Command{
 		Use:   "report [RUN...]",
 		Short: "Account for a run's time: its work by kind, its critical path, and what it left unknown",
@@ -262,8 +265,36 @@ func reportCommand() *cobra.Command {
 			"that awaited a product into the job that produced it. A RUN is an ID from " +
 			"collider runs, a run directory, or a directory of run directories such as " +
 			"a job's downloaded run records. Alternatively, pass one GitHub Actions run URL " +
-			"with optional /attempts/N to read available Collider traces. Authentication uses GH_TOKEN, GITHUB_TOKEN or an existing gh login.",
+			"with optional /attempts/N to read available Collider traces. Authentication uses GH_TOKEN, GITHUB_TOKEN or an existing gh login.\n\n" +
+			"With --lanes, compare test lanes across the selected runs instead: each lane " +
+			"whose tests failed is shown with every other execution of the same lane under " +
+			"the same key, on the same role and in the same trust domain, so a failure and " +
+			"a pass of one key read as two observations of one lane. Only an execution of " +
+			"the tests counts: a reused result, a cancelled, blocked or interrupted lane, " +
+			"and a failure outside the tests are listed with why they are no observation. " +
+			"Each observation keeps its own result, conditions and log. Here a RUN may " +
+			"also be any number of run URLs, each selecting every attempt of its run " +
+			"unless it names one, or one https://github.com/OWNER/REPO/tree/BRANCH, which " +
+			"selects each retained run of that branch in which a job failed, reads the " +
+			"records of the jobs that failed from every attempt of it, and reads beside " +
+			"them the run the product store names as the builder of each key that failed " +
+			"with no pass among them. Records read from disk form " +
+			"one trust domain of their own; records read from GitHub take theirs from " +
+			"GitHub's description of the run. Evidence that cannot be read, such as an " +
+			"expired record, is listed as unavailable and never counts as a pass. Without " +
+			"a RUN it compares every run this checkout retains. In a hosted job the " +
+			"comparison is also written to the job's summary. It retries nothing, " +
+			"qualifies nothing, and succeeds whatever it finds.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if lanes {
+				if trials || cmd.Flags().Changed("jobs") {
+					return errors.New("--lanes compares lanes: give it without --trials and --jobs")
+				}
+				return reportLanes(cmd, args, since, requests, asJSON)
+			}
+			if cmd.Flags().Changed("since") || cmd.Flags().Changed("requests") {
+				return errors.New("--since and --requests bound a lane comparison: give them with --lanes")
+			}
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			if len(args) == 0 {
 				history, err := execution.History(workspace)
@@ -354,5 +385,8 @@ func reportCommand() *cobra.Command {
 	command.Flags().StringVar(&jobs, "jobs", "*", "Match GitHub Actions Collider job names with a shell pattern")
 	command.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON")
 	command.Flags().BoolVar(&trials, "trials", false, "Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on")
+	command.Flags().BoolVar(&lanes, "lanes", false, "Compare test lanes across the runs instead: each lane that failed, beside the other executions of its key")
+	command.Flags().DurationVar(&since, "since", 14*24*time.Hour, "With --lanes and a branch, read the runs created within this long; hosted run records are kept fourteen days")
+	command.Flags().IntVar(&requests, "requests", 600, "With --lanes and a branch, open no further run once the reading has made this many GitHub requests: the branch's runs stop at five sixths, leaving the older ones unread, and the runs the product store names take the rest")
 	return command
 }

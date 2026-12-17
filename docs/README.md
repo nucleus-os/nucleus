@@ -405,9 +405,7 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Add [lane diagnostics](collider/collider-lane-diagnostics-plan.md) to
-   compare actual executions across attempts in reports and sweeps.
-2. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
+1. Resume [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
    at Phase 2, after its [cache qualification](collider/collider-build-qualification.md#shared-account-cache-contention).
    Qualify pinned inputs before replacing the hosted and local
    build environment. Repeat the storage measurements after the change.
