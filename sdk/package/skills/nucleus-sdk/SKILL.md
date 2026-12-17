@@ -90,6 +90,11 @@ let package = Package(
 - Depend with `from:`, not `exact:`. Versions are `0.N.0` tags, one per protected-main revision
   that changed the SDK. Ship the matching runtime from the resolved SDK.
   Use Swift availability for OS APIs. It cannot check a Nucleus version.
+- One platform's package is published ahead of the version for both, under the tag
+  `platform/<target>/<package digest>` (`linux-x86_64` or `macos-arm64`). Only an app for that one
+  platform that needs a change before its version pins the tag's commit with `revision:`. The
+  products and imports are the same, and the package fails to load on the other platform. Go back
+  to `from:` and `swift package update` once a version carries the change.
 - Developing against a local Nucleus checkout: its local SDK exports are versioned `0.9999.<n>`,
   above every published version, and a SwiftPM mirror points the package URL at the export.
   `swift package update` picks up a new export.

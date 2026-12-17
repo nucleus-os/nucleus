@@ -16,6 +16,21 @@ tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 Build and distribute the app with the runtime from the same resolved SDK.
 The package does not check the version of a separately installed runtime.
 
+Each platform's package is also published on its own, as soon as that
+platform's checks pass and before the version that serves both. Its commit
+carries the tag `platform/<target>/<package digest>` for `linux-x86_64` or
+`macos-arm64`, and the tag's message names the Nucleus revision it was built
+from. An app for that one platform can pin the commit:
+
+```swift
+.package(url: "https://github.com/nucleus-os/nucleus-sdk", revision: "<commit>")
+```
+
+The package identity, products and imports are the same, and the package
+fails to load on any other platform, naming the one it supports. A pinned
+revision never updates. Replace it with `from: "0.N.0"` once a version
+carries the change, and run `swift package update`.
+
 Products:
 
 - `Nucleus`: NucleusUI and the app model.

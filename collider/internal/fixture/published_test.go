@@ -70,6 +70,126 @@ func TestPublishedSDK(t *testing.T) {
 	}
 }
 
+// TestPublishedPlatformSDK resolves one platform's published package as an
+// application for that platform pins it, by revision, in a fresh copy of the
+// consumer. On a host of that platform the lockfile must hold the revision
+// and no version, and the clients must build and run. On any other host the
+// package must say which platform it supports.
+func TestPublishedPlatformSDK(t *testing.T) {
+	revision, target := os.Getenv("NUCLEUS_SDK_REVISION"), os.Getenv("NUCLEUS_SDK_TARGET")
+	if revision == "" {
+		t.Skip("requires a published platform package revision")
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revision) {
+		t.Fatal("invalid SDK revision")
+	}
+	platform, known := map[string]struct{ goos, name string }{
+		"linux-x86_64": {"linux", "Linux"}, "macos-arm64": {"darwin", "macOS"},
+	}[target]
+	if !known {
+		t.Fatalf("no platform package is published for %q", target)
+	}
+	source, err := filepath.Abs(filepath.Join("../../..", consumer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	dir := filepath.Join(state, "consumer")
+	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "Package.swift")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versioned := `.package(url: "` + sdkURL + `", from: "0.1.0")`
+	if strings.Count(string(data), versioned) != 1 {
+		t.Fatalf("the consumer does not declare %s once", versioned)
+	}
+	pinned := `.package(url: "` + sdkURL + `", revision: "` + revision + `")`
+	if err := os.WriteFile(manifest, []byte(strings.Replace(string(data), versioned, pinned, 1)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	command := func(op string, args ...string) *exec.Cmd {
+		return isolatedSwift(t, state, dir, op, args...)
+	}
+	swift := func(op string, args ...string) ([]byte, error) {
+		out, err := command(op, args...).CombinedOutput()
+		os.Stdout.Write(out)
+		return out, err
+	}
+	if runtime.GOOS != platform.goos {
+		want := "This Nucleus SDK supports " + platform.name
+		if out, err := swift("package", "resolve"); err == nil || !strings.Contains(string(out), want) {
+			t.Fatalf("resolving the %s package here did not say %q: %v", target, want, err)
+		}
+		return
+	}
+	if _, err := swift("package", "resolve"); err != nil {
+		t.Fatalf("swift package resolve: %v", err)
+	}
+	checkSDKRevision(t, dir, revision)
+	if _, err := swift("build", "--disable-automatic-resolution"); err != nil {
+		t.Fatalf("swift build: %v", err)
+	}
+	located := command("build", "--show-bin-path", "--disable-automatic-resolution")
+	located.Stderr = os.Stderr
+	out, err := located.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := strings.TrimSpace(string(out))
+	clients := []string{"GPUConsumer", "FoundationConsumer"}
+	if runtime.GOOS == "linux" {
+		clients = append(clients, "DesktopConsumer")
+	}
+	for _, name := range clients {
+		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
+		cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+// checkSDKRevision requires the lockfile to pin the SDK to a revision alone.
+func checkSDKRevision(t *testing.T, dir, want string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Pins []struct {
+			Identity string
+			State    struct{ Revision, Version, Branch string }
+		}
+	}
+	if err := json.Unmarshal(data, &lock); err != nil {
+		t.Fatal(err)
+	}
+	for _, pin := range lock.Pins {
+		if pin.Identity == "nucleus-sdk" {
+			if pin.State.Revision != want || pin.State.Version != "" || pin.State.Branch != "" {
+				t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the revision %s alone", pin.State, want)
+			}
+			return
+		}
+	}
+	t.Fatal("Package.resolved pins no nucleus-sdk")
+}
+
+// isolatedSwift is a SwiftPM command in dir whose build, cache, security and
+// configuration directories are all under state, so it resolves as a
+// machine that has never seen the SDK does.
+func isolatedSwift(t *testing.T, state, dir, op string, args ...string) *exec.Cmd {
+	opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", filepath.Join(state, "cache"), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
+	cmd := exec.CommandContext(t.Context(), "swift", append(opts, args...)...)
+	cmd.Dir = dir
+	return cmd
+}
+
 func buildPublishedClient(t *testing.T, source, version string, products ...string) string {
 	t.Helper()
 	state := t.TempDir()
@@ -78,9 +198,8 @@ func buildPublishedClient(t *testing.T, source, version string, products ...stri
 		t.Fatal(err)
 	}
 	command := func(op string, args ...string) *exec.Cmd {
-		opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", filepath.Join(state, "cache"), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
-		cmd := exec.CommandContext(t.Context(), "swift", append(opts, args...)...)
-		cmd.Dir, cmd.Stderr = dir, os.Stderr
+		cmd := isolatedSwift(t, state, dir, op, args...)
+		cmd.Stderr = os.Stderr
 		return cmd
 	}
 	swift := func(op string, args ...string) {

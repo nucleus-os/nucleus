@@ -25,6 +25,27 @@ cannot resolve:
    identical to the latest version's re-checks its documentation, so a
    publication whose pages push failed is repaired by the next run.
 
+With `--platform TARGET --package-digest sha256:HEX` the bundle is instead the
+archive `collider build sdk.package.<os>` exports for one target, and it is
+published as that target's own package, apart from every version:
+
+1. The archive must be the bytes the digest names.
+2. Each asset gets its checksum-addressed release and is verified through its
+   public URL, as above.
+3. Only then is the annotated tag `platform/TARGET/HEX` pushed. It points at
+   a commit that holds the package tree alone, and its message names the
+   target, the package digest and the source revision. An application for
+   that one platform pins the commit by revision. The commit's parent is the
+   tip of `main`, which it never joins: the publisher's token cannot create
+   or change a workflow, and the package's workflow file is new in a commit
+   without a parent, where a child of `main` leaves it as it found it.
+4. A tag that already exists is never moved. One that holds the same tree is
+   the publication, so a retry and a later revision that assembles the same
+   bytes publish nothing. One that holds another tree fails the publication.
+
+A platform package touches no branch, no version tag and no documentation,
+so version resolution and the default branch stay with the versions.
+
 Git and the GitHub CLI authenticate with GH_TOKEN, a token scoped to the SDK
 repository. The token never enters a URL, the git configuration on disk, or
 the log.
@@ -45,6 +66,8 @@ import urllib.request
 from pathlib import Path
 
 VERSION_TAG = re.compile(r"^0\.(\d+)\.0$")
+PLATFORM_TARGETS = ("linux-x86_64", "macos-arm64")
+PACKAGE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
 DOCS_KEPT = 5
 COMMITTER = {
@@ -134,17 +157,34 @@ def gh(*args, token, capture=False, check=True):
 
 
 def ensure_assets(record, bundle, target, token):
+    """Gives each asset its checksum-addressed release and verifies its download.
+
+    `target` is the commit a new release's tag points at; without one it is
+    the default branch. A platform's publisher and the versions' publisher
+    may reach the same asset at once: whichever creates the release, both
+    then read the same bytes back, and the downloaded checksum decides.
+    """
     repository = record["repository"]
     for asset in record["assets"]:
         name, tag = asset["name"], asset["tag"]
-        result = gh("release", "view", tag, "--repo", repository,
-                    "--json", "assets", token=token, capture=True, check=False)
-        if result.returncode:
-            gh("release", "create", tag, str(bundle / name), "--repo", repository,
-               "--target", target, "--title", name, "--latest=false",
-               "--notes", f"SHA-256 {asset['checksum']}", token=token)
-        elif name not in {a["name"] for a in json.loads(result.stdout)["assets"]}:
-            gh("release", "upload", tag, str(bundle / name), "--repo", repository, token=token)
+
+        def held():
+            result = gh("release", "view", tag, "--repo", repository,
+                        "--json", "assets", token=token, capture=True, check=False)
+            return None if result.returncode else {a["name"] for a in json.loads(result.stdout)["assets"]}
+
+        names = held()
+        if names is None:
+            created = gh("release", "create", tag, str(bundle / name), "--repo", repository,
+                         *(("--target", target) if target else ()), "--title", name, "--latest=false",
+                         "--notes", f"SHA-256 {asset['checksum']}", token=token, check=False)
+            if created.returncode:
+                names = held()
+                if names is None:
+                    sys.stderr.write(created.stderr)
+                    raise subprocess.CalledProcessError(created.returncode, ("gh", "release", "create", tag))
+        if names is not None and name not in names:
+            gh("release", "upload", tag, str(bundle / name), "--repo", repository, token=token, check=False)
         url = f"https://github.com/{repository}/releases/download/{tag}/{name}"
         with urllib.request.urlopen(url, timeout=600) as response:
             digest = hashlib.file_digest(response, "sha256").hexdigest()
@@ -158,9 +198,9 @@ def version_key(name):
     return int(match.group(1)) if match else -1
 
 
-def unpack_site(archive_path, destination):
-    """Unpacks the site, accepting only plain files and directories inside it."""
-    with tarfile.open(archive_path, "r:gz") as archive:
+def unpack(archive_path, destination, mode):
+    """Unpacks an archive, accepting only plain files and directories inside it."""
+    with tarfile.open(archive_path, mode) as archive:
         members = archive.getmembers()
         for member in members:
             path = Path(member.name)
@@ -241,49 +281,120 @@ def publish_docs(record, docs, version, remote, token):
         print(f"published documentation for {', '.join(kept)}")
 
 
+def load_record(bundle):
+    """Reads an unpacked bundle's record and checks the bundle against it."""
+    record = json.loads((bundle / "release.json").read_text())
+    if record["repository"] != "nucleus-os/nucleus-sdk":
+        raise SystemExit("unexpected SDK repository")
+    package = bundle / "package"
+    # Artifact transport has dropped hidden files before; the assembler
+    # recorded what the package root holds, so a lost entry stops publication.
+    missing = [name for name in record["packageEntries"] if not (package / name).exists()]
+    if missing:
+        raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
+    for asset in record["assets"]:
+        if not re.fullmatch(r"[A-Za-z0-9_]+\.(xcframework|artifactbundle)\.zip", asset["name"]):
+            raise SystemExit("unexpected release asset name")
+        if not re.fullmatch(r"[a-z0-9-]+", asset["tag"]):
+            raise SystemExit("unexpected release asset tag")
+        path = bundle / asset["name"]
+        with path.open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest() != asset["checksum"]:
+                raise SystemExit(f"{path} does not match release.json")
+    return record
+
+
+def publish_platform(options, token):
+    """Publishes one target's package as `platform/TARGET/HEX`, never moving it."""
+    target = options.platform
+    if target not in PLATFORM_TARGETS:
+        raise SystemExit(f"no platform package is published for {target}")
+    named = PACKAGE_DIGEST.fullmatch(options.package_digest or "")
+    if not named:
+        raise SystemExit("--package-digest must be sha256: and 64 hexadecimal digits")
+    if not options.bundle.is_file():
+        raise SystemExit("a platform package is published from the archive Collider exported")
+    with options.bundle.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != named.group(1):
+            raise SystemExit(f"{options.bundle} is not the package {options.package_digest}")
+    tag = f"platform/{target}/{named.group(1)}"
+    source = f"nucleus-os/nucleus@{options.revision}"
+    with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
+        bundle = Path(unpacked)
+        unpack(options.bundle, bundle, "r:")
+        record = load_record(bundle)
+        remote = options.remote or f"https://github.com/{record['repository']}.git"
+        repository = Repository(Path(work), remote, token)
+        tags = repository.fetch()
+        repository.replace_tree(bundle / "package")
+        tree = repository.git("write-tree", capture=True)
+
+        def published():
+            """The commit the public tag names, once it holds this tree."""
+            if repository.git("rev-parse", f"{tag}^{{tree}}", capture=True) != tree:
+                raise SystemExit(f"{tag} is published with another tree; a published reference never moves")
+            return repository.git("rev-parse", f"{tag}^{{commit}}", capture=True)
+
+        # A new tag's assets resolve before the tag exists, and an existing
+        # tag's are verified again: its publisher may have stopped between.
+        if not options.skip_releases:
+            ensure_assets(record, bundle, None, token)
+        if tag in tags:
+            commit, state = published(), "already published"
+        else:
+            message = f"Nucleus SDK for {target}\n\nTarget: {target}\nPackage: {options.package_digest}\nSource: {source}"
+            main = repository.git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin/main", capture=True)
+            commit = repository.git("commit-tree", tree, *(("-p", main) if main else ()), "-m", message, capture=True)
+            repository.git("tag", "--annotate", tag, commit, "-m", message)
+            try:
+                repository.git("push", "--quiet", "origin", f"refs/tags/{tag}")
+                state = "published"
+            except subprocess.CalledProcessError:
+                # Another publisher exposed the tag first. Theirs stands, and
+                # it is this publication only when it holds the same tree.
+                repository.git("tag", "--delete", tag)
+                repository.git("fetch", "--quiet", "origin", f"+refs/tags/{tag}:refs/tags/{tag}")
+                commit, state = published(), "already published"
+        print(f"{state} {tag} at {commit} from {source}")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a") as handle:
+                handle.write(f"commit={commit}\ntag={tag}\n")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a") as handle:
+                handle.write(
+                    f"The Nucleus SDK package for `{target}` is {state} as `{tag}` from `{options.revision}`. "
+                    f"Pin it with `.package(url: \"https://github.com/{record['repository']}\", revision: \"{commit}\")`.\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("bundle", type=Path, help="unpacked sdk.release output")
+    parser.add_argument("bundle", type=Path, help="unpacked sdk.release output, or with --platform a package archive")
     parser.add_argument("--revision", required=True, help="the monorepo revision the bundle came from")
+    parser.add_argument("--platform", default=None, help="publish this target's package and no version")
+    parser.add_argument("--package-digest", default=None, help="with --platform, the digest the package archive must have")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
     options = parser.parse_args()
 
     if not re.fullmatch(r"[0-9a-f]{40}", options.revision):
         raise SystemExit("--revision must be a full commit hash")
-    record = json.loads((options.bundle / "release.json").read_text())
-    if record["repository"] != "nucleus-os/nucleus-sdk":
-        raise SystemExit("unexpected SDK repository")
     if options.skip_releases != bool(options.remote) or (options.remote and not Path(options.remote).is_absolute()):
         raise SystemExit("git-only tests require an absolute local repository")
-    package = options.bundle / "package"
-    # Artifact transport has dropped hidden files before; the assembler
-    # recorded what the package root holds, so a lost entry stops publication.
-    missing = [name for name in record["packageEntries"] if not (package / name).exists()]
-    if missing:
-        raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
-    docs_archive = options.bundle / "docs.tar.gz"
-    for asset in record["assets"]:
-        if not re.fullmatch(r"[A-Za-z0-9_]+\.(xcframework|artifactbundle)\.zip", asset["name"]):
-            raise SystemExit("unexpected release asset name")
-        if not re.fullmatch(r"[a-z0-9-]+", asset["tag"]):
-            raise SystemExit("unexpected release asset tag")
-        path = options.bundle / asset["name"]
-        with path.open("rb") as file:
-            digest = hashlib.sha256()
-            for block in iter(lambda: file.read(1024 * 1024), b""):
-                digest.update(block)
-            if digest.hexdigest() != asset["checksum"]:
-                raise SystemExit(f"{path} does not match release.json")
     token = "" if options.skip_releases else os.environ.get("GH_TOKEN", "")
     if not options.skip_releases and not token:
         raise SystemExit("GH_TOKEN is required")
+    if options.platform or options.package_digest:
+        publish_platform(options, token)
+        return
+    record = load_record(options.bundle)
+    package = options.bundle / "package"
+    docs_archive = options.bundle / "docs.tar.gz"
     remote = options.remote or f"https://github.com/{record['repository']}.git"
 
     with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
         docs = Path(unpacked) / "site"
         docs.mkdir()
-        unpack_site(docs_archive, docs)
+        unpack(docs_archive, docs, "r:gz")
         if not (docs / "documentation").is_dir():
             raise SystemExit(f"{docs_archive} holds no documentation site")
         repository = Repository(Path(work), remote, token)
