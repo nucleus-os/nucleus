@@ -1,6 +1,6 @@
-# Aufbau inside NucleusUI
+# Aufbau retained computation plan
 
-Status: active. Phases 1–25 have Linux results. Phase 26 is next.
+Status: active. Phase 0 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -58,51 +58,45 @@ and observation order are proven.
    attachment. Leave layer consumption to the
    [publication plan](incremental-ui-layer-publication-plan.md).
 
-## Completed work on Linux
+## Execution order
 
-| Phases | Achieved state and evidence |
-| --- | --- |
-| 1–2 | [Frozen replay](native-layout-qualification.md#linux-baseline-before-integration) survived [integration](native-layout-qualification.md#integration-on-linux). NucleusUI replaced both standalone products and passed Linux SDK checks. |
-| 3–5 | [Root storage](native-layout-qualification.md#root-storage-on-linux) rejected stale deliveries. [Compiled rules](native-layout-qualification.md#compiled-rules-and-scratch-on-linux) reduced inbox time. [Query isolation](native-layout-qualification.md#separate-measurement-and-placement-on-linux) preserved committed placement. |
-| 6–7 | [Merged edits](native-layout-qualification.md#changed-contributions-on-linux) stopped at unchanged parent inputs. [Ordered delivery](native-layout-qualification.md#committed-geometry-on-linux), batched damage and [sparse scheduling](native-layout-qualification.md#scheduling-pending-layout-hooks-on-linux) reduced frame work. |
-| 9 then 8 | [Flex](native-layout-qualification.md#flex-line-reuse-on-linux), [wrap](native-layout-qualification.md#wrap-convergence-on-linux), [grid](native-layout-qualification.md#grid-resize-on-linux) and [resolved bounds](native-layout-qualification.md#resolved-bounds-on-linux) reused independent work before [hierarchy](native-layout-qualification.md#hierarchy-changes-on-linux) and [retirement](native-layout-qualification.md#root-retirement-on-linux) changes. |
-| 10–11 | [Damage handling](native-layout-qualification.md#display-damage-on-linux) reduced delivery costs. The [integrated baseline](native-layout-qualification.md#integrated-qualification-on-linux) met 28/38 budgets twice. |
-| 13 then 12 | [Compiled lines](native-layout-qualification.md#compiled-lines-on-linux) specialized fixed and equal shares. [Attribution](native-layout-qualification.md#execution-costs-on-linux) separated first use, solving and delivery. |
-| 14–16 | [Constraint reuse](native-layout-qualification.md#constraint-reuse-on-linux), [membership repair](native-layout-qualification.md#hierarchy-repair-on-linux) and [wrap and grid repair](native-layout-qualification.md#wrap-and-grid-repair-on-linux) preserved unaffected assignments. |
-| 17–20 | [Geometry transactions](native-layout-qualification.md#geometry-transactions-on-linux), [short paths](native-layout-qualification.md#first-use-and-small-layouts-on-linux), [dense access](native-layout-qualification.md#dense-record-traversal-on-linux) and [in-place commits](native-layout-qualification.md#in-place-frame-commits-on-linux) reduced delivery and allocation costs. |
-| 21–23 | [View lifetime](native-layout-qualification.md#view-construction-and-retirement-on-linux) changes cut mounted cold heap by 36%. [Retained programs](native-layout-qualification.md#container-programs-on-linux) and [direct leaf assignment](native-layout-qualification.md#direct-leaf-lines-on-linux) reduced repeated layout work. |
-| 24–25 | [Translations](native-layout-qualification.md#sibling-translations-on-linux) finish before observers. [Dependency checks](native-layout-qualification.md#dependencies-across-edits-on-linux) removed 64 measurements per track resize with unchanged frame writes across 931 steps. |
+Use the [integrated engine baseline](native-layout-qualification.md#aufbau-redesign-results-on-linux)
+to judge cumulative progress. Target 30/36 repeated same-view wins
+before kernel tuning. Five common clean calls bypass both engines.
+Reaching the checkpoint without relying on those calls requires 12
+more wins among the 13 remaining operations that exercise an engine
+or its integration.
 
-## Execution order after Phase 25
-
-Phase 25 led 18/36 common operations on identical views, 11/33 in
-the solver and 3/36 against retained frames. It met 33/38 live budgets
-twice. Five common clean calls skip both engines. Reaching 30/36
-without relying on those calls requires 12 more wins among the
-13 remaining operations that exercise an engine or its integration.
-
-| Order | First workload | Work to eliminate |
+| Phase | First workload | Decision |
 | --- | --- | --- |
-| 26 | Cold first edit, 341-view tails, returning widths | Separate first-use costs from repeated computation and recoverable misses. |
-| 27 | Four siblings and three limits edits | Fuse final evaluation with geometry commitment. |
-| 28 | Nested percentages, continuous resize | Evaluate a retained region across container boundaries. |
-| 29 | Broad solves and mount | Shrink plain leaves and the records visited together. |
-| 30 | Cold, 341-view and feed mount and removal | Initialize, transfer and retire groups of attachments. |
-| 31A then 31B | Full and partial feed changes, wrap and grid | Track individual values, then repair affected regions in place. |
-| 32A then 32B | Shaping, inbox, short dirty layouts and clean calls | Address proven cache misses, then remaining entry costs. |
-| 33–35 | All comparisons | Reassess gaps, specialize justified kernels and qualify the result. |
+| 0 | Cold first edit, 341-view tails, returning widths | Separate first use, repeated computation and recoverable misses. |
+| 1 | Four siblings and three limits edits | Fuse final evaluation with geometry commitment. |
+| 2 | Nested percentages, continuous resize | Evaluate a retained region across container boundaries. |
+| 3 | Broad solves and mount | Shrink plain leaves and the records visited together. |
+| 4 | Cold, 341-view and feed mount and removal | Initialize, transfer and retire groups of attachments. |
+| 5 | Full feed changes, shared tracks and wraps | Track dependencies on individual values. |
+| 6 | Partial feed changes and hierarchy edits | Repair affected regions in place. |
+| 7 | Shaping and inbox restore | Address expensive measurement misses where justified. |
+| 8 | Short dirty layouts and clean calls | Eliminate residual entry work. |
+| 9 | All comparisons | Reassess competitive gaps before tuning kernels. |
+| 10 | Measured numerical bottlenecks | Specialize only where the whole operation benefits. |
+| 11 | All comparisons and consumers | Qualify the complete engine. |
 
 At each step follow the [competitive gap review](native-layout-qualification.md#competitive-gap-review)
 and [incremental checks](native-layout-qualification.md#incremental-layout-checks).
 Name the predicted work reduction and regression risk before implementation.
-Compare against the last accepted design and Phase 25. Require the predicted
-counter change and a repeated end-to-end gain on the target for production
+Compare against the last accepted design and the integrated engine baseline.
+Require the predicted counter change and a repeated end-to-end gain on the target for production
 changes. Investigate lost leads, budgets, tails and memory growth. Reject
 work shifted to preparation, another client or a later frame. Record
 negative results and reopening conditions, remove failed experiments
 and revise downstream assumptions before continuing.
 
-## Phase 26 — Attribute execution and measurement costs
+## Phase 0 — Establish the baseline and attribute execution costs
+
+Verify the [reference runs](native-layout-qualification.md#dependencies-across-edits-on-linux)
+against the current fixtures, toolchain and timing boundaries. Repeat
+any affected controls before attributing differences to the new design.
 
 1. Reproduce the [cold first-edit regression](native-layout-qualification.md#container-programs-on-linux)
    in fresh launches. Compare with the second edit on the same path.
@@ -123,10 +117,10 @@ and revise downstream assumptions before continuing.
 
 **Gate.** Publish a cost breakdown and a removable-work bound for each
 target family. Record unexplained costs and the next diagnostic. Verify
-diagnostic and release results agree. Carry cache evidence to Phase 32A
+diagnostic and release results agree. Carry cache evidence to Phase 7
 and remeasure after regions change the request stream.
 
-## Phase 27 — Evaluate directly into geometry
+## Phase 1 — Evaluate directly into geometry
 
 Start with [direct leaf lines](native-layout-qualification.md#direct-leaf-lines-on-linux).
 Today [assignment](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
@@ -148,7 +142,7 @@ Check both sides of the direct assignment limit, hidden and translated
 children, overrides, moves during callbacks and unchanged geometry.
 Verify observer order and the next clean pass.
 
-## Phase 28 — Compile regions across containers
+## Phase 2 — Compile regions across containers
 
 1. Compile a nested percentage row into an ordered evaluation over
    the root width and intermediate parent widths. Resolve each child
@@ -171,7 +165,7 @@ changes, mixed strategies and a deep chain. Measure compilation bytes,
 mount plus first edit and the resize count needed to repay compilation
 against real drag and inbox traces.
 
-## Phase 29 — Give simple leaves compact storage
+## Phase 3 — Give simple leaves compact storage
 
 For a definite, unmeasured leaf without independent baseline, inset,
 overflow or descendant work, let its region own the assignment. Retain
@@ -192,7 +186,7 @@ Verify promotion and demotion, baseline providers, detached frame reads,
 slot reuse and mixed subtrees. Report allocations, peak and retained
 bytes on tiny, wide and deep roots before and after repeated shrinking.
 
-## Phase 30 — Manage attachment storage by subtree
+## Phase 4 — Manage attachment storage by subtree
 
 Extend existing page retirement and list reservation to groups with
 compatible lifetimes. Reserve destinations and initialize final records
@@ -211,9 +205,7 @@ destruction. Check first edit and combined lifetime totals. Exercise
 partial moves, repeated recycling, surviving branches, intervening
 queries, focus, accessibility, observation and layer ownership.
 
-## Phase 31 — Update only dependent values
-
-### 31A — Track value dependencies
+## Phase 5 — Track value dependencies
 
 Distinguish changed width, height, intrinsic contributions, baselines,
 positions, overflow and visibility. Record which inputs each operation
@@ -226,7 +218,7 @@ stay untouched. Change only a baseline or overflow and verify dependent
 work still runs. Trace full feed edits, shared tracks, spans and wraps.
 Charge dependency maintenance and protect single edits and grid leads.
 
-### 31B — Repair regions in place
+## Phase 6 — Repair regions in place
 
 Merge compatible edits until a query or layout needs them. Patch
 operands by current attachment. Repair inserted, removed and reordered
@@ -241,11 +233,9 @@ disjoint, repeated and cancelling edits, queries between edits and
 unchanged contributions with changed content. Compare every result
 and delivered change with fresh evaluation.
 
-## Phase 32 — Address residual measurement and entry costs
+## Phase 7 — Adapt measurement caching where justified
 
-### 32A — Adapt measurement caching where justified
-
-Repeat Phase 26 attribution. Skip replacement changes if recoverable
+Repeat Phase 0 attribution. Skip replacement changes if recoverable
 misses cannot repay lookup and storage. Test compact keys separately
 from admission and eviction. Preserve exact input equality, full
 precision, axis modes, percentage bases, direction and environment.
@@ -260,7 +250,7 @@ Preserve the [shaping replay](native-layout-qualification.md#separate-measuremen
 Review any proposed change to expected calls independently against
 fresh measurement semantics before accepting it.
 
-### 32B — Reduce setup for small edits and clean passes
+## Phase 8 — Reduce setup for small edits and clean passes
 
 Profile scheduling, proposal resolution, scratch acquisition and
 strategy selection before further specialization. Delay general setup
@@ -272,7 +262,7 @@ entries. Verify dirty state after a query, environment change, pending
 delivery, move and reentrant edit. Seek repeated gains on four siblings,
 limits and cold first edit. Keep ranked timing boundaries unchanged.
 
-## Phase 33 — Review remaining competitive gaps
+## Phase 9 — Review remaining competitive gaps
 
 Repeat the [competitive gap review](native-layout-qualification.md#competitive-gap-review)
 on the complete surviving implementation. For each remaining row,
@@ -285,16 +275,16 @@ before dedicated kernel tuning. Also report the 31 common and four
 grid operations that exercise an engine or its integration. Aim to lead
 all of them. Keep the five common and two grid clean calls in the full
 scorecards and check for regressions separately. Report all other
-intermediate targets alongside these counts. Below 30, identify the missing wins and revise this plan
-before proceeding. At any score, schedule further structural work first
+intermediate targets alongside these counts. Below 30, identify the
+missing wins and revise this plan before proceeding. At any score, schedule further structural work first
 when a measured opportunity can close a gap. If only unavoidable work
 or measurement noise remains, document the evidence and leave the
 affected rows open. Send independent layer costs to the
 [publication plan](incremental-ui-layer-publication-plan.md).
 
-## Phase 34 — Specialize measured numerical kernels
+## Phase 10 — Specialize measured numerical kernels
 
-Select candidates from the Phase 33 profiles. Estimate the best possible
+Select candidates from the Phase 9 profiles. Estimate the best possible
 whole-operation gain by removing the measured kernel time. Skip a trial
 when even that bound cannot move the targeted result beyond noise.
 
@@ -317,9 +307,9 @@ actor. Retain the [Highway and GPU criteria](native-layout-plan.md#cpu-and-gpu-e
 precision and callback order. Record code size, memory, small cases
 and tail latency. Drop unsuccessful variants and record the evidence.
 
-## Phase 35 — Final qualification
+## Phase 11 — Final qualification
 
-Compare the complete engine with the Phase 11 baseline and report the
+Compare the complete engine with the [original integrated baseline](native-layout-qualification.md#integrated-qualification-on-linux) and report the
 [intermediate and final targets](native-layout-qualification.md#execution-cost-checks).
 Repeat the [module and consumer checks](native-layout-qualification.md#module-and-consumer-checks)
 including the staged client, macOS descriptors and DocC. Repeat all

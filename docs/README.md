@@ -351,14 +351,14 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. The [completed redesign phases](frameworks/ui/aufbau-redesign-plan.md#completed-work-on-linux)
+   through 4. The [completed redesign phases](frameworks/ui/native-layout-qualification.md#aufbau-redesign-results-on-linux)
    integrated Aufbau into NucleusUI. Finish the cost gate in native
-   layout Phase 4. Follow the [retained region plan](frameworks/ui/aufbau-redesign-plan.md#execution-order-after-phase-25).
+   layout Phase 4. Follow the [Aufbau retained computation plan](frameworks/ui/aufbau-retained-computation-plan.md#execution-order).
    Attribute execution costs, evaluate geometry across containers,
    compact leaf storage and manage attachments by subtree. Track value
    dependencies and repair affected regions before revisiting caching
-   and entry costs. Run the [Phase 33 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
-   before conditional kernel work and [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-35--final-qualification).
+   and entry costs. Run the [retained computation Phase 9 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
+   before conditional kernel work and [final qualification](frameworks/ui/aufbau-retained-computation-plan.md#phase-11--final-qualification).
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.

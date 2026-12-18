@@ -25,7 +25,7 @@ moved and destroyed entirely from Swift.
 
 The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
 passed the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
-with per-view state. Repeat them during the [Aufbau redesign](../ui/aufbau-redesign-plan.md)
+with per-view state. Repeat them during [Aufbau retained computation](../ui/aufbau-retained-computation-plan.md)
 in native layout Phase 4. Exercise mixed slots, reentrant edits and
 destruction during measurement with root-owned state. Bind foreign
 handles to checked view identities. Keep storage slots and indices

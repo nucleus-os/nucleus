@@ -94,7 +94,7 @@ tools, headers, resources and notices. Verify shared paths are identical
 when joining the slices. Keep the [published package](../distribution/swift-sdk-distribution.md)
 identity, supported imports and independent downstream pins. Qualify
 the graph in effect at the time of the compiler change. The
-[Aufbau redesign](../frameworks/ui/aufbau-redesign-plan.md) moved the layout consumer
+[Aufbau integration](../frameworks/ui/native-layout-qualification.md#integration-on-linux) moved the layout consumer
 to `Nucleus`. Include its live workloads when measuring compiler changes.
 
 Build the staged package with stock SwiftPM in debug and release on both

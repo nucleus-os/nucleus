@@ -6,7 +6,8 @@ frames to live views. Use each host's own results to budget Swift layout.
 
 ## Integrated redesign checks
 
-Use the live NucleusUI path to judge the [Aufbau redesign](aufbau-redesign-plan.md).
+Use the live NucleusUI path to judge the
+[Aufbau retained computation plan](aufbau-retained-computation-plan.md).
 The [pre-redesign trials](#linux-baseline-before-integration) establish
 the comparison for moving the solver. The earlier
 [retained rules run](#retained-flex-rules-on-linux) met 9 of 38 live
@@ -221,13 +222,13 @@ attachment's delivery at the same geometry.
 
 ### Execution cost checks
 
-For [redesign Phases 12 through 35](aufbau-redesign-plan.md)
-preserve the [Phase 11 observations](#integrated-qualification-on-linux).
+Preserve the [redesign Phase 11 observations](#integrated-qualification-on-linux)
+for the historical redesign trials and retained computation Phases 0–11.
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
 and repeat its baseline before attributing a difference to Aufbau.
 
-| Linux measure | Phase 11 repeated passes | Intermediate target | Final target |
+| Linux measure | Redesign Phase 11 repeated passes | Intermediate target | Final target |
 | --- | ---: | ---: | ---: |
 | Same views, common | 10/36 | 30/36 | 36/36 |
 | Solver only, common | 3/33 | 24/33 | 33/33 |
@@ -266,9 +267,9 @@ original live budgets on each host.
 
 ### Competitive gap review
 
-For [Phases 26 through 35](aufbau-redesign-plan.md#execution-order-after-phase-25)
-use the [Phase 25 runs](#dependencies-across-edits-on-linux) as the
-cumulative control. Preserve the Phase 11 comparison for qualification.
+For [retained computation Phases 0–11](aufbau-retained-computation-plan.md#execution-order)
+use the [redesign Phase 25 runs](#dependencies-across-edits-on-linux) as the
+cumulative control. Preserve the redesign Phase 11 comparison for qualification.
 Compare each candidate with the last accepted design on Linux x86_64.
 Keep controls and candidates on the same toolchain and machine under
 the [control conditions](#run-the-controls).
@@ -325,7 +326,7 @@ Additionally partition the [same-view trials](#reference-engines-on-the-same-vie
 by whether they exercise the engine or its integration. Use the same
 paired decisions, supported providers and intersection across runs.
 
-| Group | Operations | Phase 25 repeated leads | Objective |
+| Group | Operations | Redesign Phase 25 repeated leads | Objective |
 | --- | ---: | ---: | --- |
 | Common edits, mount and removal | 31 | 18 | 31 leads |
 | Grid edits | 4 | 2 | 4 leads |
@@ -339,7 +340,7 @@ this partition if scheduling, adapter behavior or fixtures change.
 Keep teardown in the integration group even though solver timing
 excludes it. Never apply this partition to the original live gate.
 
-At the [Phase 33 review](aufbau-redesign-plan.md#phase-33--review-remaining-competitive-gaps)
+At the [retained computation Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
 publish the row-level findings with all intermediate targets and
 the remaining work needed to meet the original live gate. Keep the
 30/36 same-view checkpoint separate from Linux leadership and macOS
@@ -558,6 +559,29 @@ documented view values and one solver in NucleusUI. Neither retired
 product, a reference engine nor NitroUI belongs in that application.
 After binding, verify the same solver in a mixed application. Record
 macOS checks as outstanding until they run on that host.
+
+### Aufbau redesign results on Linux
+
+The original redesign used Phases 1–25. The following integration
+records retain those identifiers. The [retained computation plan](aufbau-retained-computation-plan.md)
+starts at Phase 0 with the final redesign results as its baseline.
+
+In [redesign Phase 25](#dependencies-across-edits-on-linux) Aufbau
+led 18/36 common operations on identical views, 11/33 in the solver
+and 3/36 against retained frames. It met 33/38 live budgets twice.
+
+| Phases | Achieved state and evidence |
+| --- | --- |
+| 1–2 | [Frozen replay](#linux-baseline-before-integration) survived [integration](#integration-on-linux). NucleusUI replaced both standalone products and passed Linux SDK checks. |
+| 3–5 | [Root storage](#root-storage-on-linux) rejected stale deliveries. [Compiled rules](#compiled-rules-and-scratch-on-linux) reduced inbox time. [Query isolation](#separate-measurement-and-placement-on-linux) preserved committed placement. |
+| 6–7 | [Merged edits](#changed-contributions-on-linux) stopped at unchanged parent inputs. [Ordered delivery](#committed-geometry-on-linux), batched damage and [sparse scheduling](#scheduling-pending-layout-hooks-on-linux) reduced frame work. |
+| 9 then 8 | [Flex](#flex-line-reuse-on-linux), [wrap](#wrap-convergence-on-linux), [grid](#grid-resize-on-linux) and [resolved bounds](#resolved-bounds-on-linux) reused independent work before [hierarchy](#hierarchy-changes-on-linux) and [retirement](#root-retirement-on-linux) changes. |
+| 10–11 | [Damage handling](#display-damage-on-linux) reduced delivery costs. The [integrated baseline](#integrated-qualification-on-linux) met 28/38 budgets twice. |
+| 13 then 12 | [Compiled lines](#compiled-lines-on-linux) specialized fixed and equal shares. [Attribution](#execution-costs-on-linux) separated first use, solving and delivery. |
+| 14–16 | [Constraint reuse](#constraint-reuse-on-linux), [membership repair](#hierarchy-repair-on-linux) and [wrap and grid repair](#wrap-and-grid-repair-on-linux) preserved unaffected assignments. |
+| 17–20 | [Geometry transactions](#geometry-transactions-on-linux), [short paths](#first-use-and-small-layouts-on-linux), [dense access](#dense-record-traversal-on-linux) and [in-place commits](#in-place-frame-commits-on-linux) reduced delivery and allocation costs. |
+| 21–23 | [View lifetime](#view-construction-and-retirement-on-linux) changes cut mounted cold heap by 36%. [Retained programs](#container-programs-on-linux) and [direct leaf assignment](#direct-leaf-lines-on-linux) reduced repeated layout work. |
+| 24–25 | [Translations](#sibling-translations-on-linux) finish before observers. [Dependency checks](#dependencies-across-edits-on-linux) removed 64 measurements per track resize with unchanged frame writes across 931 steps. |
 
 ### Integration on Linux
 
@@ -2856,7 +2880,7 @@ and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-sh
 ### Remaining costs after Phase 18
 
 The [Phase 18 runs](#first-use-and-small-layouts-on-linux) informed
-the order of [Phases 19–25](aufbau-redesign-plan.md#completed-work-on-linux).
+the order of [Phases 19–25](#aufbau-redesign-results-on-linux).
 For each of `short18` and `short18b`, take the 36 common and six grid
 operations in the live scorecard. Exclude the three removals, which
 have no layout interval. Group non-warmup `RetainedSolve` samples by
@@ -3632,7 +3656,7 @@ from 19.39 to 20.64 µs. The 341-view tails recovered, while first
 and last of four missed p99 at 5.40 and 4.60 µs against 4.90 and
 4.13. The control passed 37 budgets and the confirmation passed 35.
 These checks leave the original pair intact. Recheck cold costs
-and tail variability in Phase 26.
+and tail variability in [retained computation Phase 0](aufbau-retained-computation-plan.md#phase-0--establish-the-baseline-and-attribute-execution-costs).
 
 - `inputs25-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25-linux-x86_64.csv).
 - `inputs25b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25b-linux-x86_64.csv).

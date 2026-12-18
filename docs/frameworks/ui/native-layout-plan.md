@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
 Phase 4 passed the native behavior checks with the original two modules.
-Its cost gate remains open. Complete the [Aufbau redesign](aufbau-redesign-plan.md)
+Its cost gate remains open. Complete the [Aufbau retained computation plan](aufbau-retained-computation-plan.md)
 inside Phase 4. Optimize on Linux x86_64, then confirm on macOS once
 the live engine leads the Linux comparisons. Keep the [frozen budgets](native-layout-qualification.md#swift-solver-targets)
 for both hosts. This work belongs to [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
@@ -121,20 +121,20 @@ hit targets and shared layer edges across resize and scale changes.
 
 ### Retain layout computations across edits
 
-**Cost gate open.** The [completed redesign phases](aufbau-redesign-plan.md#completed-work-on-linux)
+**Cost gate open.** The [completed redesign phases](native-layout-qualification.md#aufbau-redesign-results-on-linux)
 integrated Aufbau into NucleusUI and retained container rules inside
-each root. The [Phase 25 comparison](native-layout-qualification.md#dependencies-across-edits-on-linux)
+each root. The [redesign Phase 25 comparison](native-layout-qualification.md#dependencies-across-edits-on-linux)
 met 33 of 38 live budgets twice.
 
-Follow the [redesign order](aufbau-redesign-plan.md#execution-order-after-phase-25).
+Follow the [retained computation order](aufbau-retained-computation-plan.md#execution-order).
 Compile relationships across eligible containers into
-[retained regions](aufbau-redesign-plan.md#retained-regions) that write
+[retained regions](aufbau-retained-computation-plan.md#retained-regions) that write
 geometry directly. Compact simple leaves, manage attachment storage by
 subtree and update only dependent values. Reassess cache policy and
 entry costs after the request stream stabilizes. Use the
-[Phase 33 review](aufbau-redesign-plan.md#phase-33--review-remaining-competitive-gaps)
+[retained computation Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
 to select further structural work before kernel tuning. Keep Phase 4
-open through [final qualification](aufbau-redesign-plan.md#phase-35--final-qualification).
+open through [final qualification](aufbau-retained-computation-plan.md#phase-11--final-qualification).
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
 and original budgets before Phase 5. Repeat the ownership and lifetime

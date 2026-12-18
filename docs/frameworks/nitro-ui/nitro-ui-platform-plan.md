@@ -94,7 +94,7 @@ hierarchy exists.
   (Phase 5 of the
   [render concurrency plan](../../graphics/render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/aufbau-redesign-plan.md)
+- **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/aufbau-retained-computation-plan.md)
   uses native child order, control measurements and baselines.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
@@ -122,7 +122,7 @@ and [measured both storage paths](../ui/native-layout-qualification.md#standalon
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.
 [Native integration Phase 1](nitro-ui-native-integration-plan.md)
-passed its initial ownership checks. Complete the [Aufbau redesign](../ui/aufbau-redesign-plan.md)
+passed its initial ownership checks. Complete the [Aufbau retained computation plan](../ui/aufbau-retained-computation-plan.md)
 and [integrated checks](../ui/native-layout-qualification.md#integrated-redesign-checks)
 before starting the runtime.
 
