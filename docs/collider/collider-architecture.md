@@ -147,17 +147,22 @@ address and SHA-256. `collider environment pin` reads each suite's index
 and accepts it only under a signature of the checked-in keyring, resolves
 every tree's packages and their dependencies without what the trees
 beneath it hold, assembles every tree, and writes
-`linux-environment.lock.json`: each package's version, path and SHA-256,
-and for each tree a digest of its pins beside the digest of its bytes.
-Review the lock's change as a dependency update.
+`linux-environment.lock.json`: what the declaration asked of the archive,
+each package's version, path and SHA-256, and for each tree a digest of its
+pins beside the digest of its bytes. Pinning an unchanged declaration
+writes the same lock. Review the lock's change as a dependency update, by
+the [update procedure](collider-build-qualification.md#linux-environment-updates).
 
 A task that reads a tree consumes the digest the lock declares of it.
 Every role reads that digest from the lock, so a Mac derives a Linux
 task's key without the tree's bytes and no run looks a tree up in the
-product store. A lock written for other pins than the checkout holds
-declares nothing: planning refuses it until `collider environment pin`
-has run. A tree's pins therefore reach exactly the tasks whose roots hold
-that tree, on every role alike.
+product store. A lock answers only the checkout it was written for, and
+planning refuses any other until `collider environment pin` has run. A
+declaration that asks the archive for another snapshot, suite, package or
+layering has no lock at all. A tree whose upstream pin, Maven pins, links
+or files changed has no declared digest, and only the tasks that read it
+are refused. A tree's pins therefore reach exactly the tasks whose roots
+hold that tree, on every role alike.
 
 No tree is published, because [their terms](../distribution/source-and-product-licensing.md#build-inputs)
 forbid or leave unreviewed the redistribution of what they hold. Each host

@@ -2664,11 +2664,96 @@ build tools, Gradle's 134 MiB and the Maven repository's 337 MiB. The
 sixteen trees extract to 9.5 GiB, the toolchain 3,591 MiB and the NDK
 2,239 MiB of it. A host that has assembled a tree holds it once.
 
-Unmeasured: the hosted restoration of the fetched files against the
-1,189,452,898 bytes and 74 seconds of the [baseline](#linux-environment-baseline),
-a hosted job's Gradle action and a hosted runner's free disk. No hosted
-job had read the trees. The Windows Dispatch products were not built: no
-host here holds a Windows SDK.
+[Run 50200751203](https://github.com/nucleus-os/nucleus/actions/runs/50200751203)
+at `40c62af9` was the first hosted run to read the trees, and every Linux
+key had changed, so it rebuilt the role.
+
+| Measure | Hosted | [Baseline](#linux-environment-baseline) |
+| --- | --- | --- |
+| Preparation on a miss | 3 m 08 s. `collider environment verify` fetched every file from its origin and matched sixteen trees with the lock in 2 m 27 s. | |
+| The role's caches | 3,009,216,330 bytes of fetched files and 50,369,114 bytes of host packages | 1,189,452,898 bytes |
+| Restoration in a job | 50 s: 33 s for the fetched files, 2 s for the packages and 15 s to activate them | 74 s, 38 s of it restoring |
+| `android.project.verify` | 1 m 00 s from an empty Gradle home, offline | 71.8 s and 93.7 s in the [Android chain's](#android-chain) runs, with a workflow cache of Gradle's home |
+| Assembling all sixteen trees | 64 s, before the Collider check's tests | |
+| Free disk after a job, of 145 GB | 73 GB after the Android job, which held 7.5 GB of trees. 74 GB with every tree, 77 GB after the build job and 81 GB after Tracy's. | |
+| Jobs | The build job took 20 m 35 s, the test lanes 17 m 41 s, the sanitizers 14 m 33 s to 15 m 56 s, Android 11 m 31 s, the benchmarks 7 m 28 s and Tracy 3 m 19 s. | |
+
+The run failed in two places a workstation had hidden. The suite that
+starts sessions runs on the host, and its supervisor reads AT-SPI's bus
+configuration from `at-spi2-core`, which the role had dropped with the
+packages the test tree now holds and which a desktop installs: every
+supervised session ended in an internal failure. The role declares the
+package and the lane names it. The Collider check had each test assemble
+the trees it read, to spare a disk this run shows 73 GB free on. A test
+runs under the race detector, where unpacking the toolchain outlasted the
+navigation test's two minutes and the `framework` and `release` packages
+took 285 s and 252 s. The check assembles the trees first.
+[Run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
+at `bbde6657` passed both: the Collider check in 3 m 28 s and the session
+lane in a job of 2 m 21 s.
+
+Check a lane that runs on the host for the programs it starts and the
+files it reads there, not only for the libraries its program loads.
+
+The Windows Dispatch products were not built: no host here holds a Windows
+SDK.
+
+### Linux environment updates
+
+A change to what a Linux build reads is a change to a pin. Review it as a
+dependency update.
+
+| Pin | Change |
+| --- | --- |
+| The Ubuntu snapshot, a tree's packages or its layering | Edit `collider/toolchain/linux-environment.json`: the `archive` date for newer versions, a tree's `packages`, `over`, `links` or `files` for what it holds. |
+| The Swift toolchain, the Android NDK, platform and build tools, or Gradle | Edit the entry's address and SHA-256 in `collider/toolchain/toolchain-inputs.json`, with the digest its publisher states. |
+| The Android project's plugins and dependencies | Change the versions in `platforms/android/gradle/gradle/libs.versions.toml`. Remove `verification-metadata.xml` beside it, so components the project no longer resolves leave it, and run the project's `verifyDebug` online from an empty Gradle home with `--write-verification-metadata sha256`, a JDK 17, the Android SDK and the properties the [`android.project` recipe](../../collider/internal/android/project.go) passes, which name the NDK and an `android.host` product's libraries and Java sources. |
+
+1. Run `collider environment pin` on a Linux host. It writes no lock when
+   an index is not signed by the keyring, a package list is not the one
+   the signed index records, or an origin serves other bytes than a pin
+   names.
+2. Read the lock's change: each package with its old and new version, each
+   package that entered or left a tree, and each tree whose digest changed.
+   Check a new package's terms against the [build inputs](../distribution/source-and-product-licensing.md#build-inputs).
+3. Plan the hosted Linux selection and read the reach. A tree's digest
+   reaches the tasks whose roots hold it. The runtime tree is in every
+   root, so a snapshot that changes one of its packages rebuilds the role.
+4. Run the [replacement's checks](#linux-environment-replacement) and push.
+   CI's preparation then fetches every file of the new lock from its
+   origin and verifies every tree before any job reads one.
+
+Take a security update by moving the snapshot's date. Take first the
+packages whose bytes enter a product: the compiler tree's start files and
+C++ library, the native tree's static libraries and the font the Web
+application distributes. Then take the tools an acquisition step runs with
+the network. The rest run offline on declared inputs.
+
+No store retains a pin set's inputs. A pin set assembles while its origins
+serve its pins, and restoring the previous one is a revert of the
+declaration and the lock. A package the archive has superseded comes from
+the dated snapshot, a Maven artifact from the first declared repository
+that serves it, and an upstream archive from its one address.
+
+On 2026-12-17 the workstation exercised each case.
+
+| Case | Result |
+| --- | --- |
+| The snapshot moved from 2026-12-15 to 2026-12-17 | Seven packages changed in two trees: `patch` in the runtime tree, and four of Perl's packages and two of Python's in the tools tree. Fourteen trees kept their digests. Pinning took 60 s. 1,339 of the 1,346 hosted Linux tasks changed key. The seven that kept theirs read no tree. |
+| The unchanged declaration pinned again | The same lock, in 39 s. |
+| The previous pin set restored | From an empty cache, `collider environment verify` fetched the two trees' 120 packages and matched the lock in 8.3 s. The archive answered 404 for the superseded `patch` and the dated snapshot served it. |
+| A declaration edited and not pinned | Nothing refused it: the lock still pinned the old request, and planning reported hits. The lock now records what the declaration asked of the archive, and every task's plan fails with the command to run. |
+| A tool pin the lock was not written for | `android.project` alone was refused, naming `environment.gradle`. The tasks beside it planned. |
+| A digest no origin serves | Pinning ended on `download does not match` and wrote no lock. |
+| A fetched file damaged in the cache | The next verification fetched it again and matched. |
+| No network, the fetched files held | Verification passed. |
+| No network, nothing held | Verification failed after six attempts at each origin, in 78 s, naming the package and both addresses. |
+| Gradle's verification metadata written from nothing | The same file, 320 components, in 1 m 07 s. |
+
+Collider's tests hold the cases no live archive can stage: an index the
+keyring did not sign, a package list the signed index does not record, a
+Maven artifact no origin serves and an assembly that differs from the
+lock.
 
 ## Reliability controls
 
