@@ -2865,7 +2865,9 @@ generation:
 4. Read one linked program and one library with `readelf -n`, and count
    the level's instructions in a Swift library against the previous
    build's.
-5. Compare the hosted render benchmarks of the revisions before and after.
+5. Build the render benchmarks at both levels and measure them on one
+   machine while nothing else builds. One hosted run against another
+   differs by more than a level changes.
 
 On 2026-12-18 the workstation moved the level from the baseline to
 x86-64-v3 on the snapshot of 2026-12-15. Its processor has AVX2 and no
@@ -2882,8 +2884,11 @@ AVX-512, and its own `libc6-dev` is the baseline's.
 | The refusal | A program the linker marked `x86-64-v4` ended with `CPU ISA level is lower than required` and status 127. A program that loads a library marked so ended the same way and named the library. No processor below x86-64-v3 was at hand. |
 | LLD | A program LLD 21 linked carried no level, not even the start files'. |
 | Keys | Of the 1,343 Linux tasks, 201 resolved to another key and 1,142 wait on a producer that did. 300 of the 302 macOS tasks changed with them, because the same change edited files of the framework and Skia recipes, which their keys cover. The two Vulkan generation tasks kept theirs. |
+| Products | The hosted run below published 1,004 Linux products of other bytes and 332 of the same bytes under new keys. On macOS 296 products kept their bytes under new keys, and the consumer check's record alone differs, for the package it names. |
 | The workstation's lanes | 67 isolated native test lanes, the consumer check and `android.project` passed, and `collider environment verify` matched the sixteen trees in 1 m 4 s. The GPU, session, Wayland fixture and Wasm lanes did not run there. |
-| Render benchmarks | Unmeasured on the workstation, where another track was measuring. |
+| The hosted run | [Run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500) at `172c0ac1` passed on both roles: the builds and tests, the three sanitizers, Android, the headless GPU, loader, Wayland fixture and Wasm lanes the workstation left out, both reproductions and both platform packages. It published SDK `0.33.0`, and an external application resolved it on each role. |
+| Lanes that need hardware | `test.gpu-drm` and `test.session-kms` have not run at the level: no hosted runner has their hardware, and the workstation's display was in use. |
+| Render benchmarks | Unmeasured on the workstation, where another track was measuring. The hosted records below decide nothing. |
 
 Three inputs surfaced.
 
@@ -2892,6 +2897,32 @@ Three inputs surfaced.
 | The Swift driver's `-target-cpu` | `unknown target CPU 'x86-64-v3'` from the Clang importer, which takes the name as a processor to tune for. | Swift follows the importer's `-march`, which the compile passes with `-Xcc`. |
 | libstdc++'s `std` module with SSE3 | `cyclic dependency in module 'std': std -> _Builtin_intrinsics -> std` in the two Swift modules that import C++ and were built first: `<random>` includes `<pmmintrin.h>`, and Clang's `mm_malloc.h` includes `<stdlib.h>`, which libstdc++ wraps. | The Swift compile names `mm_malloc.h`'s guard, so Swift imports neither `_mm_malloc` nor `_mm_free`. Remove it when a toolchain's `std` module builds with the level alone. |
 | Skia's raster pipeline | 1,242 `-Wpsabi` warnings for its 512-bit vectors without `-Wno-psabi`. | The flag stays: the vectors pass between static inline helpers and no call crosses that ABI. |
+
+The hosted `benchmark.core` and `benchmark.linux` lanes ran at the level in
+[run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500)
+and at the baseline in runs 50136122942 and 50200751203. Each records the
+median of three iterations of 28 workloads, on a shared runner whose
+processor no record names. The table gives geometric means of the ratios of
+those medians.
+
+| Workloads | One baseline run to the other | The level to the slower baseline run |
+| --- | --- | --- |
+| The eight raw pixel conversions | 1.16 | 0.83 |
+| The other twenty | 1.32 | 1.02 |
+
+The two baseline runs differ by more than the level does, by one factor
+across workloads that share no code, as two runners of different speed do.
+Against the slower baseline the icon and medium straight RGBA conversions
+took 0.50 and 0.60 of the time and the other six between 0.86 and 1.09.
+Fourteen of the other twenty lie between 0.98 and 1.12. Of the six
+outside, two reactor workloads took 0.51 and 0.59, the virtualized list
+0.87, the two coalescing workloads under a millisecond 1.36 and 1.37, and
+`deep-localized-dirty-4096` 1.77, which the faster baseline runner ran
+slower than the slower one. No record compares `benchmark.shm` or
+`benchmark.wayland`, the lanes that draw through Skia: neither had a
+published result at the baseline. These records decide neither condition of
+the [processor's rule](collider-architecture.md#linux-processor), and the
+[matched measurement](#open) stays open.
 
 ### macOS environment baseline
 
@@ -3561,6 +3592,12 @@ passed the lane on both.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
+- **[The processor's gain](#linux-processor).** Hosted benchmark runs
+  differ from each other by more than the level changes them, and none
+  compares the lanes that draw through Skia. Build the render benchmarks
+  at x86-64-v2 and at x86-64-v3 and measure both on one machine while
+  nothing else builds. The [processor's rule](collider-architecture.md#linux-processor)
+  lowers the level if they show no gain.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep records its inventory. A partial, a
   running, an interrupted, a complete and a swept attempt are read, and

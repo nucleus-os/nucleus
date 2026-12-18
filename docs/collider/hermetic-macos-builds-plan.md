@@ -14,6 +14,15 @@ directory and reaches no network. Native execution, Metal qualification
 and external consumers still exercise the environments where the products
 run.
 
+A developer's Mac that selects the role's Xcode therefore builds nothing
+that protected main already built. A first clone of an unedited revision
+resolves by fetching the published products, and an edit builds only the
+tasks whose inputs it changes. Homebrew, the Command Line Tools, another
+Xcode beside the role's and the caller's environment change no key and no
+product, so they cost no fetch. A Linux host has had this since its
+[environment](collider-architecture.md#roles) replaced the host's packages
+in every key.
+
 Today the [macOS role](collider-architecture.md#roles) compares the selected
 Xcode's version and build with its declaration, and a Mac action runs as an
 ordinary process of the caller. The [sandbox](../../collider/internal/process/command.go)
@@ -244,7 +253,12 @@ changes separately from these subsequent edits.
 
 Run setup on a clean hosted runner and on a developer's Mac whose Xcode
 matches the role. Resolve the same unedited revision on both by fetch
-alone. Rebuild a representative task locally and match its stored digest.
+alone, from a first clone with an empty account cache: no task executes
+except those keyed on the host itself. Record the tasks fetched, the bytes
+transferred and the elapsed time beside the cold build they replace. Edit
+one framework source and require that only its task and the tasks that
+consume it execute. Rebuild a representative task locally and match its
+stored digest.
 Run protected and contributor verification, the sanitizers and the
 reproduction sweep. Check native application loading, the external SDK and
 [hardware qualification](hosted-ci-plan.md) separately.

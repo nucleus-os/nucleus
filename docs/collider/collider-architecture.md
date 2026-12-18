@@ -53,6 +53,11 @@ own toolchain and keeps those results in its local cache. Its other tasks
 still fetch published products, because their keys are the declared ones.
 Publication and reproduction refuse a host that differs from its role.
 
+A host that derives the declared keys builds nothing protected main has
+published: it fetches each product by its key, and executes only the tasks
+its own edits change and the few keyed on the host itself. A first clone of
+an unedited revision therefore compiles nothing.
+
 A Linux build's key names no fact of its host. Its actions see the trees of
 their root and the inputs they declare, so every Linux x86_64 host that can
 start a root derives the declared keys and writes the declared bytes,
