@@ -58,12 +58,14 @@ their root and the inputs they declare, so every Linux x86_64 host that can
 start a root derives the declared keys and writes the declared bytes,
 whatever its distribution installs. The role declares host packages only
 for what it starts on the host itself: the lanes that need a display, a
-seat or a GPU's own driver, the SDK consumer check, which builds as an
-application developer does, and the Wayland benchmarks, which measure the
-host beside its own input and X11 libraries. A hosted runner holds the
-declared packages and none of the development packages, so a task hosted
-CI runs on the host names every package its programs load beyond the base
-system. Such a task keys on the declared version of
+seat or a GPU's own driver, the suite that starts sessions, whose
+supervisor starts the host's bus daemon and reads its AT-SPI
+configuration, the SDK consumer check, which builds as an application
+developer does, and the Wayland benchmarks, which measure the host beside
+its own input and X11 libraries. A hosted runner holds the declared
+packages and none of the development packages, so a task hosted CI runs on
+the host names every package its programs load, start or read beyond the
+base system. Such a task keys on the declared version of
 each package it names, and a host whose package differs runs it under a key
 of its own. A package declared without a Debian revision names a
 compatibility baseline: every revision of that upstream version matches, so

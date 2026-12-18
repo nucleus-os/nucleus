@@ -351,6 +351,13 @@ var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewport
 // declares the tiers it runs on, so both lanes run the whole suite.
 var sessionTests = []string{"SessionIntegrationTests"}
 
+// sessionPackages are what a session starts and reads on the host itself:
+// the bus daemon behind its session bus and its accessibility bus, and
+// AT-SPI's configuration of that bus with the registry it activates. A
+// suite that starts sessions runs on the host, where the user's service
+// manager starts their applications, so its lane names them.
+var sessionPackages = []string{"at-spi2-core", "dbus-daemon"}
+
 // The deliverables: each native platform's own SDK package, complete for
 // that platform and built from nothing of the other, and the SDK release
 // that joins them under one version with the documentation.
@@ -411,10 +418,14 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		if suite == "WaylandLoopbackTests" {
 			skips = append(skips, "(baseline|surfaceRelease|current)LibraryNegotiation")
 		}
-		lanes = append(lanes, testlane.Lane{
+		lane := testlane.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: skips},
-		})
+		}
+		if graph.Module(suite).StartsSessions {
+			lane.Tools = sessionPackages
+		}
+		lanes = append(lanes, lane)
 	}
 	lanes = append(lanes,
 		// The Vulkan loader, linked and dispatching without a device.
@@ -447,7 +458,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Shell:    devruntime.Selection{Debug: test.Name == framework.Debug.Name}.ShellName(),
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
-			Tools:    []string{"mesa-vulkan-drivers", "kitty", "dbus-daemon", "xwayland"},
+			Tools:    slices.Concat(sessionPackages, []string{"mesa-vulkan-drivers", "kitty", "xwayland"}),
 		},
 		// The same session on this machine's own GPU, connectors, and seat0,
 		// from a VT with a logind session: the suites that make sense on real
@@ -459,7 +470,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Shell:    devruntime.Selection{Debug: test.Name == framework.Debug.Name}.ShellName(),
 			Hardware: "this machine's own GPU, connectors, and seat",
-			Tools:    []string{"kitty", "dbus-daemon", "xwayland"},
+			Tools:    slices.Concat(sessionPackages, []string{"kitty", "xwayland"}),
 		},
 		// Only the client loopback and independent C oracle load libwayland.
 		// Each pin runs the same binaries with its own negotiation assertion.

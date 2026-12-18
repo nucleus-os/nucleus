@@ -1,6 +1,7 @@
 {
   "linux-x86_64": {
     "packages": {
+      "at-spi2-core": "2.60.4",
       "dbus-daemon": "1.16.2",
       "kitty": "0.45.0",
       "libdrm-dev": "2.4.134",

@@ -234,9 +234,10 @@ read-only, and keep their opt-in scope. Sixteen trees serve all of it.
 
 No Linux key names a fact of its host. The distribution, Swift and NDK
 facts are gone, and with them the package survey, Debian revision matching
-for builds and the toolchain installer. The role declares 22 host packages
-for the five tasks that start programs on the host itself: the three
-device lanes, the SDK consumer check and the Wayland benchmarks. Setup
+for builds and the toolchain installer. The role declares 23 host packages
+for the six tasks that start programs on the host itself: the three
+device lanes, the suite that starts sessions, the SDK consumer check and
+the Wayland benchmarks. Setup
 checks bubblewrap, its AppArmor profile, user namespaces and the user
 service manager, and the first Linux task a command executes checks the
 first three again. A lane on the host, the language server, `collider run`
@@ -266,9 +267,12 @@ isolated test loaded the host's copies of the libraries its program links:
 its root now layers the native tree, so it loads the ones it was linked
 against. The Wayland benchmarks load the host's libinput, libseat and XCB
 libraries, which a hosted runner held only because the old role installed
-every development package, and the role now declares them. No host here
-holds a Windows SDK, so the Windows Dispatch products are compiled for
-their keys and not built.
+every development package, and the role now declares them. The suite that
+starts sessions runs on the host, and its supervisor reads the AT-SPI
+configuration of `at-spi2-core`, which the first hosted run lacked: the
+role declares it again and the lane names it beside the bus daemon. No
+host here holds a Windows SDK, so the Windows Dispatch products are
+compiled for their keys and not built.
 
 **Gate.** Passed on 2026-12-17. The [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
 holds each edit on its fixture product and on the real catalog, and
@@ -307,7 +311,9 @@ Document how to refresh the signed snapshot, individual tool pins and
 Gradle's verification metadata, review the resolved dependency and license
 changes, and prioritize security updates. Exercise an update, stale or
 damaged archive metadata, loss of a mirror and restoration of the previous
-pin set. Retain inputs for supported releases and rollback cohorts.
+pin set. No store retains a pin set's inputs: a pin set assembles while
+its origins serve its pins, which CI's preparation checks whenever the
+lock changes, and restoring the previous one is a revert of the lock.
 
 **Gate.** Record fresh-host results, update reach, missing capabilities,
 reproduction and the final cost comparison, with a hosted job's

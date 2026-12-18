@@ -404,10 +404,11 @@ host: bubblewrap, unprivileged user namespaces and, where AppArmor restricts
 those, a profile that grants them to bubblewrap; and the user's service
 manager, which the tests that start sessions run in. It then compares the
 host's own packages: the ones the role declares, which the tests on the
-host's devices, the Wayland benchmarks and the SDK's consumer check load,
-and the development packages the editor's compiler reads beside the pinned
-Swift toolchain. A task that names a declared package this host has at
-another version runs under this host's key.
+host's devices, the tests that start sessions, the Wayland benchmarks and
+the SDK's consumer check load or start, and the development packages the
+editor's compiler reads beside the pinned Swift toolchain. A task that
+names a declared package this host has at another version runs under this
+host's key.
 With --install, setup initializes missing Tracy and Swift Java submodules,
 installs the collider command in ~/.local/bin, and on Linux installs the
 packages that are missing through apt and, with sudo, the test seat the GPU
