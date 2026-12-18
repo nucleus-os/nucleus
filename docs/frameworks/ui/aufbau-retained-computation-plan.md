@@ -55,7 +55,8 @@ and observation order are proven.
    [view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity),
    including sibling order, subclass arrangement and reentrant edits.
    Hold the root alive through callbacks. Deliver only to the current
-   attachment. Leave layer consumption to the
+   attachment. Follow the [ordered delivery plan](ordered-frame-delivery-plan.md)
+   for committing live frames. Leave layer consumption to the
    [publication plan](incremental-ui-layer-publication-plan.md).
 
 ## Execution order
@@ -216,6 +217,13 @@ solver work, adapter overhead and downstream layer publication.
 Start from 18/31 same-view common wins and 3/4 grid wins on operations
 that exercise an engine or its integration. Recheck cold first-use
 tails, one-item insertion, inbox and the 341-view resize.
+
+Run [ordered frame delivery](ordered-frame-delivery-plan.md) Phase 1
+as part of this review. Separate callback and frame costs from scheduling
+and cleanup before choosing changes. Execute the supported delivery
+phases in order, then repeat the review with the same-view controls
+using the improved commit operation. Count shared savings in live time
+and check separately whether Aufbau closed any same-view gaps.
 
 **Gate.** Aim for at least 30 of 36 repeated same-view common wins
 before dedicated kernel tuning. Also report the 31 common and four

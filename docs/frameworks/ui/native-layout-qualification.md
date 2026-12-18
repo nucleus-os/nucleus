@@ -710,6 +710,32 @@ generations, damage, animation policy and text input geometry after
 batched changes. Schedule a manual hook without moving its view. Vary
 fanout with one dirty child and with every sibling moving.
 
+### Frame delivery attribution
+
+For [ordered frame delivery](ordered-frame-delivery-plan.md), pair the
+split solve samples with the live comparison from the same run. Select
+ranked fixture and operation pairs from the live scorecard. Exclude
+diagnostic rows, seven clean calls and three removals. For each remaining
+pair take the median of non-warmup `RetainedSolve` samples for `apply`.
+Compare with the smallest applicable `referenceP50NS` for `native` in
+the retained report. The [driver](../../../collider/internal/layoutbench/benchmark.go)
+adds delivery and the rest of the flush within each sample. Never sum
+phase medians or subtract independent percentiles.
+
+In each [accepted Phase 8 run](#latest-accepted-results), `entrypath78`
+and `entrypath78b`, that interval exceeded the entire fastest reference
+median on 24 of 32 rows. For example, in the second run, first of 256
+took 38.93 µs after placement against 17.97 µs for the full reference
+operation. Wrap resize took 36.63 versus 23.69 µs. The raw split samples
+are local run artifacts. Regenerate them with the split driver.
+
+This comparison locates work. It includes cleanup and scheduling, uses
+extra timing boundaries and compares live callbacks to retained frame
+storage. Use uninstrumented live and same-view runs for ranking. Trace
+the path from delivery entry through scratch recycling, deferred edits
+and the final scheduler visit. Keep changed-list construction in solve
+and charge any work moved across that boundary to the full operation.
+
 ### View construction and retirement on Linux
 
 Keep every ranked View and charge destruction in the removal step.

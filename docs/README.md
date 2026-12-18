@@ -358,6 +358,8 @@ consumer before verifying published packages.
    Phases 7 and 8 retained the measurement policy and reduced entry
    costs. The same-view comparison remains at 18 of 36. Run the
    [retained computation Phase 9 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
+   with [ordered frame delivery](frameworks/ui/ordered-frame-delivery-plan.md)
+   Phase 1. Finish measured structural changes and reassess the gaps
    before conditional kernel work and [final qualification](frameworks/ui/aufbau-retained-computation-plan.md#phase-11--final-qualification).
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)

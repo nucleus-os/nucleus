@@ -130,10 +130,11 @@ Follow the [retained computation order](aufbau-retained-computation-plan.md#exec
 Compile relationships across eligible containers into
 [retained regions](aufbau-retained-computation-plan.md#retained-regions) that write
 geometry directly. Compact simple leaves, manage attachment storage by
-subtree and update only dependent values. Reassess cache policy and
-entry costs after the request stream stabilizes. Use the
+subtree and update only dependent values. Phases 7 and 8 retained the
+measurement policy and reduced entry costs. Start [ordered frame
+delivery](ordered-frame-delivery-plan.md) attribution in the
 [retained computation Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
-to select further structural work before kernel tuning. Keep Phase 4
+and select further structural work before kernel tuning. Keep Phase 4
 open through [final qualification](aufbau-retained-computation-plan.md#phase-11--final-qualification).
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
