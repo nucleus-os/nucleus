@@ -178,8 +178,8 @@ struct LayoutState: Sendable {
     // query still has to drop any measurements made since the last edit.
     mutating func invalidate(_ change: LayoutChange, child: Int) -> Bool {
         // A parent can cache a query that skipped this child entirely
-        // (for example while excluded). Always reach the parent of an
-        // edited attachment. Only merge on an already invalid ancestor.
+        // (for example while excluded). Reach its parent unless that
+        // parent's queued style replacement already discards the query.
         let propagate =
             change != .descendant || !dirty || !measurements.isEmpty
             || (!staleSizing && sizing != nil)

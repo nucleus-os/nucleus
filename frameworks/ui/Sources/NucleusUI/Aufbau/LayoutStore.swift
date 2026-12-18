@@ -347,6 +347,10 @@ final class LayoutStore {
             guard records[current].state.invalidate(reason, child: ordinal),
                 let parent = records[current].parent, let next = denseIndex(parent)
             else { break }
+            // A queued style replacement discards the entire parent
+            // program. Its own entry propagates before the next read.
+            let pending = records[next].queued
+            if pending >= 0, queue[pending].changes.contains(.style) { break }
             child = fresh ? current : -1
             current = next
             reason = .descendant

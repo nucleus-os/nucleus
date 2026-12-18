@@ -44,6 +44,75 @@ import UITestSupport
         return child
     }
 
+    @Test func stableEdgeStopsTranslationButLaterOverflowStillEscapes() {
+        let root = View(flow: .row, alignment: .start)
+        let items = (0..<8).map { _ in item(10) }
+        root.replaceArrangedSubviews(with: items)
+        let key = LayoutProposal(
+            width: LayoutAxis(definite: 100), height: LayoutAxis(definite: 20))
+        _ = LayoutSolver.layout(root, proposal: key)
+        items[5].layoutStyle.height = .points(27)
+        items[1].layoutStyle.width = .points(15)
+        items[2].layoutStyle.width = .points(5)
+        var delivered = [ViewID]()
+        LayoutSolver.layout(root, proposal: key).forEach { view, _, _ in
+            delivered.append(view.id)
+        }
+        #expect(delivered == [items[1].id, items[2].id, items[5].id, root.id])
+        #expect(items[2].layoutResult?.frame.x == 25)
+        #expect(items[3].layoutResult?.frame.x == 30)
+        #expect(root.layoutResult?.overflow.bottom == 7)
+        items[5].layoutStyle.height = .points(12)
+        _ = LayoutSolver.layout(root, proposal: key)
+        #expect(root.layoutResult?.overflow.bottom == 0)
+    }
+
+    @Test func independentEditsMatchFreshGeometryAndDeliveryAtEveryDensity() {
+        for flow in [LayoutFlow.row, .column] {
+            let root = View(flow: flow, gap: 0.25, alignment: .start)
+            let items = (0..<32).map { _ in item(12) }
+            root.replaceArrangedSubviews(with: items)
+            let key = LayoutProposal(
+                width: LayoutAxis(definite: 480), height: LayoutAxis(definite: 480))
+            _ = LayoutSolver.layout(root, proposal: key)
+            for count in 1...items.count {
+                let previous = items.map(\.layoutResult)
+                for index in (0..<count).reversed() {
+                    let i = index * 13 % items.count
+                    let leaf = items[i]
+                    let old = leaf.layoutStyle
+                    leaf.layoutStyle.width = .points(90)
+                    if index == 0 { _ = LayoutSolver.measure(root, proposal: key) }
+                    leaf.layoutStyle = old
+                    if index % 3 != 0 {
+                        leaf.layoutStyle.width = .points(Double(9 + count % 6))
+                        leaf.layoutStyle.height = .points(Double(9 + i % 6))
+                    }
+                }
+                let fresh = View(flow: flow, gap: 0.25, alignment: .start)
+                let copies = items.map { leaf in
+                    let copy = Probe()
+                    copy.layoutStyle = leaf.layoutStyle
+                    return copy
+                }
+                fresh.replaceArrangedSubviews(with: copies)
+                _ = LayoutSolver.layout(fresh, proposal: key)
+                let expected = copies.map(\.layoutResult)
+                var delivered = [ViewID]()
+                LayoutSolver.layout(root, proposal: key).forEach { view, _, _ in
+                    delivered.append(view.id)
+                }
+                #expect(root.layoutResult == fresh.layoutResult)
+                #expect(items.map(\.layoutResult) == expected)
+                let edits = items.indices.filter { previous[$0] != expected[$0] }
+                #expect(delivered == edits.map { items[$0].id })
+                LayoutSolver.layout(root, proposal: key).forEach { _, _, _ in
+                    Issue.record("clean pass delivered a second change")
+                }
+            }
+        }
+    }
+
     @Test func tightGridCellsFollowChangedAreasUntilTheyReadContent() {
         let grid = View(grid: LayoutGrid(columns: [.percent(0.25), .fraction(1)]))
         let label = Probe()

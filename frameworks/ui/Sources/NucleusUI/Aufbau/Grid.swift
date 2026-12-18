@@ -251,6 +251,7 @@ private struct Cells: ~Copyable {
 
 struct GridInputs {
     let program: GridProgram
+    let sameRowOffers: Bool
     var cells: [GridCell] { program.cells }
     let dirty: Bool
     let sameOrder: Bool
@@ -317,6 +318,7 @@ struct GridMark {
     var cells: [GridCell]?
     var topology: GridTopology?
     var bases: [Double]?
+    var unchanged: GridProgram?
 }
 
 extension SizingScratch {
@@ -372,6 +374,8 @@ extension SizingScratch {
     ) {
         var cells = (columns: grid.columns.count, rows: grid.rows.count)
         var placed = prior?.sameOrder == true && prior?.cells.count == items.count
+        // Only contributors can invalidate intrinsic column bases.
+        var bases = topology == nil ? nil : prior?.program.bases
         if let prior, placed, let first = prior.firstAffected,
             node.layoutChildCount == items.count
         {
@@ -385,10 +389,12 @@ extension SizingScratch {
                     ($0.nextAffected, $0.changes)
                 }
                 if changes.contains(.style) { placed = false }
+                if prior.cells[index].contribution != nil { bases = nil }
                 items[index].priorCell = -1
                 index = next
             }
         } else if let prior, prior.dirty {
+            bases = nil
             for i in items.indices {
                 let child = node.layoutChild(at: items[i].plan.index)
                 let (ordinal, changes) = child.withLayoutState { ($0.ordinal, $0.changes) }
@@ -411,7 +417,8 @@ extension SizingScratch {
         } else {
             cells = placeCells(grid)
         }
-        let bases = topology != nil && prior?.dirty == false ? prior?.program.bases : nil
+        let unchanged =
+            bases != nil && prior?.sameRowOffers == true ? prior?.program : nil
         let columnMark = columns.push(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,
             axis: inner.width, gap: style.horizontalGap, distribution: style.justifyContent,
@@ -422,7 +429,7 @@ extension SizingScratch {
         grids.append(
             GridMark(
                 columns: columnMark, rows: rowMark, baselines: rowBaselines.push(),
-                prior: prior?.cells, topology: topology, bases: bases))
+                prior: prior?.cells, topology: topology, bases: bases, unchanged: unchanged))
         for i in items.indices {
             let item = items[i]
             let align = item.style.alignSelf ?? style.alignItems
@@ -490,7 +497,7 @@ extension SizingScratch {
             // A bounded track may have filled to its maximum. Restore
             // the original contributions too, for the next dirty pass.
             let cells = grids[current].prior
-            grids[current].cells = cells
+            if grids[current].unchanged == nil { grids[current].cells = cells }
         } else {
             contributeColumns()
         }

@@ -177,6 +177,13 @@ extension LayoutSolver {
             changed.append(root)
             return changed
         case .solve: break
+        case .repair(let ends, let prior):
+            if sameRoot,
+                repairLine(
+                    root, rootKey, style, prior, membership: ends, changed: &changed)
+            {
+                return changed
+            }
         case .line(let reuse, let prior):
             #if LAYOUT_PHASES
             let started = ContinuousClock.now
@@ -241,6 +248,167 @@ extension LayoutSolver {
             : size(root, style: style, key: rootKey.proposal, pass: &pass)
         place(root, rootKey, sizing, style, x: 0, y: 0, pass: &pass, changed: &changed)
         return changed
+    }
+
+    // A start-aligned independent line reads only the preceding main
+    // edge for position. Cross extents affect overflow, and baselines
+    // can escape the line. Require an empty old fold and no baselines
+    // before omitting any siblings. Use a bounded mask in native order
+    // so a reorder never follows the previous membership's dirty links.
+    private static func repairLine(
+        _ node: View, _ key: PlacementKey, _ style: LayoutRules, _ prior: Sizing,
+        membership: (start: Int, tail: Int)?, firstAffected: Int? = nil,
+        changed: inout LayoutChanges
+    ) -> Bool {
+        let count = node.layoutChildCount
+        let start = membership?.start ?? 0
+        guard node.layoutUsesNativePrefix, count > start, count - start <= UInt64.bitWidth,
+            prior.reuse.canRepairMembership, !prior.metrics.hasBaseline,
+            style.wrap == .noWrap
+        else { return false }
+        let store = node.layoutAttachment!.store
+        var dirty: UInt64 = 0
+        if var i = firstAffected {
+            while i >= 0 {
+                guard i < count, dirty & (1 << i) == 0 else { return false }
+                dirty |= 1 << i
+                guard dirty.nonzeroBitCount * 2 <= count else { return false }
+                let child = node.childViews[i]
+                guard child.layoutChildCount == 0 else { return false }
+                let next = child.withLayoutState { state -> Int? in
+                    guard state.ordinal == i, state.committedFrame != nil else { return nil }
+                    return state.nextAffected
+                }
+                guard let next else { return false }
+                i = next
+            }
+        } else {
+            guard count - start > 1 else { return false }
+            store.visitNativeStates(of: node, in: start..<count) { i, state in
+                if state.dirty { dirty |= 1 << (i - start) }
+                return true
+            }
+        }
+        // Dense edits already need every offer. Let normal distribution
+        // handle those, and all changes involving a new container.
+        guard dirty.nonzeroBitCount * 2 <= count - start,
+            membership != nil || dirty != 0
+        else { return false }
+        var fixed = prior.reuse.independentAxis != nil
+        var pending = dirty
+        while pending != 0 {
+            let child = node.childViews[start + pending.trailingZeroBitCount]
+            pending &= pending - 1
+            let item = child.layoutRules
+            guard firstAffected != nil || child.layoutChildCount == 0,
+                !item.isGrid, item.insets == LayoutInsets()
+            else { return false }
+            if !style.isFixedItem(item) || item.dependsOnMainSize(style.flow) {
+                guard style.isIndependentItem(item) else { return false }
+                fixed = false
+            }
+            let offer = item.resolve(style.flexOffer(for: item, in: key.proposal))
+            let leaf: Sizing
+            if let hit = child.withLayoutState({ $0.lookup(offer) }) {
+                leaf = hit
+            } else {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.current.sizingVisits += 1
+                #endif
+                leaf = Sizing.measureLeaf(child, item, offer)
+            }
+            child.withLayoutState {
+                $0.store(leaf, intent: .assignment)
+                $0.assignedVisibility = item.visibility
+                $0.assignedOverflow = item.overflow
+            }
+            guard !leaf.metrics.hasBaseline else { return false }
+        }
+
+        // All callbacks are finished. A stable main edge terminates
+        // translation, but another dirty operand can restart it later.
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        var frame = Placement(
+            key: key, sizing: prior, children: 0..<0, count: count, x: 0, y: 0,
+            border: style.border, insets: style.insets, propagation: style.overflow)
+        var edge = 0.0
+        if start > 0 {
+            guard let previous = node.childViews[start - 1].layoutResult?.frame else {
+                return false
+            }
+            edge = row ? previous.x + previous.size.width : previous.y + previous.size.height
+        }
+        let tail = count - (membership?.tail ?? count)
+        var moving = membership != nil
+        var cursor = moving ? start : dirty.trailingZeroBitCount
+        var visited = 0
+        while cursor < count {
+            store.visitNativeStates(of: node, in: cursor..<count) { i, state in
+                let old = state.committedFrame
+                let sameOrdinal = state.ordinal == i
+                let origin: Double
+                if moving {
+                    origin = i == 0 ? 0 : coordinate(edge + gap)
+                } else {
+                    origin = row ? old!.x : old!.y
+                }
+                let x = row ? origin : 0
+                let y = row ? 0 : origin
+                let result: LayoutResult
+                let updated: Bool
+                if state.dirty {
+                    dirty &= ~(1 << (i - start))
+                    let leaf = state.sizing!
+                    let visibility = key.visibility == .hidden ? .hidden : state.assignedVisibility
+                    result = LayoutResult(
+                        visibility: visibility,
+                        frame: LayoutFrame(x: x, y: y, size: leaf.metrics.size),
+                        contentInsets: LayoutInsets(), overflow: LayoutInsets(),
+                        firstBaseline: nil, lastBaseline: nil)
+                    state.ordinal = Int32(i)
+                    state.singleProposal = true
+                    updated = state.publish(
+                        result, key: PlacementKey(proposal: leaf.key, visibility: visibility))
+                } else {
+                    let previous = state.result!
+                    state.ordinal = Int32(i)
+                    result = previous.at(x: x, y: y)
+                    updated = previous.frame != result.frame
+                    if updated { state.translateFrame(to: result.frame) }
+                }
+                if updated { changed.appendNative(node, at: i, run: &frame.deliveryIndex) }
+                frame.include(result, propagation: state.assignedOverflow)
+                visited += 1
+                edge = coordinate(
+                    origin + (row ? result.frame.size.width : result.frame.size.height))
+                cursor = i + 1
+                if i >= tail, sameOrdinal, let old,
+                    edge == coordinate(row ? old.x + old.size.width : old.y + old.size.height)
+                {
+                    moving = false
+                    cursor = dirty == 0 ? count : start + dirty.trailingZeroBitCount
+                    if cursor == count { edge = prior.reuse.trailing ?? edge }
+                    return false
+                }
+                moving = true
+                return true
+            }
+        }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record {
+            $0.placementVisits += visited + 1
+            $0.skippedMembers += count - visited
+            if membership != nil { $0.membershipRepairs += 1 } else { $0.refitItems += visited }
+        }
+        #endif
+        let updated = node.withLayoutState { state in
+            state.keepContribution()
+            if !fixed { state.sizing?.reuse = .measuredLine }
+            return state.finish(frame, edge: fixed ? edge : nil, full: false)
+        }
+        if updated { changed.append(node) }
+        return true
     }
 
     // Descend only through unedited items whose committed assignment
@@ -477,6 +645,15 @@ extension LayoutSolver {
                 }
                 let measured: Prepared
                 let child = branches[index].first
+                if parent < 0, !isolated, branches[index].children.isEmpty,
+                    prior.reuse.canRepairMembership, style.wrap == .noWrap,
+                    previous.overflow == LayoutInsets(),
+                    repairLine(
+                        node, key, style, prior, membership: nil, firstAffected: child,
+                        changed: &changed)
+                {
+                    return
+                }
                 if case .none = prior.reuse, branches[index].children.isEmpty,
                     contributionsHold(node, first: child)
                 {
@@ -1228,6 +1405,7 @@ extension LayoutSolver {
 
 private enum RootAction {
     case clean, moved, solve
+    case repair((start: Int, tail: Int), Sizing)
     case follow(Int)
     case line(Sizing.Reuse, LayoutState.Region)
 }
@@ -1290,6 +1468,12 @@ extension LayoutState {
                 key, ordinal: Int(ordinal), singleProposal: singleProposal, x: 0, y: 0)
         {
             return changed ? .moved : .clean
+        }
+        if let ends = unchangedEnds, let sizing, sizing.key == key.proposal,
+            placement == key, result?.overflow == LayoutInsets(),
+            result?.frame.x == 0, result?.frame.y == 0
+        {
+            return .repair(ends, sizing)
         }
         guard placement?.matches(key) == true, let previous = result else { return .solve }
         let atOrigin = previous.frame.x == 0 && previous.frame.y == 0

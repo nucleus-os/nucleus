@@ -803,6 +803,47 @@ import UITestSupport
         #expect(layout(nodes, proposal: offer).isEmpty)
     }
 
+    @Test func retainedColumnsStillStretchCellsToANewRowHeight() {
+        let nodes = mount([[1, 2], [], []])
+        nodes[0].layoutStyle.grid = LayoutGrid(
+            columns: [.maxContent, .fraction(1)], rows: [.fraction(1)])
+        nodes[0].layoutStyle.alignItems = .stretch
+        var key = LayoutProposal(width: LayoutAxis(definite: 240), height: LayoutAxis(definite: 80))
+        checkBatch(nodes, offer: key)
+        let width = nodes[1].layoutResult?.frame.size.width
+        nodes[1].offers = []
+        key.height = LayoutAxis(definite: 160)
+        checkBatch(nodes, offer: key)
+        #expect(nodes[1].layoutResult?.frame.size.width == width)
+        #expect(nodes[1].layoutResult?.frame.size.height == 160)
+        #expect(nodes[1].offers.allSatisfy { $0.maxWidth == width })
+    }
+
+    @Test func heightAndBaselineEditsRespectGridColumnDependencies() {
+        let nodes = mount([[1, 2, 3, 4], [], [], [], []])
+        let root = nodes[0]
+        root.layoutStyle.grid = LayoutGrid(
+            columns: [.maxContent, .fraction(1)], rows: [.auto, .fraction(1)])
+        root.layoutStyle.alignItems = .firstBaseline
+        nodes[3].layoutStyle.gridColumn = LayoutPlacement(span: 2)
+        var key = LayoutProposal(width: LayoutAxis(definite: 240), height: LayoutAxis(definite: 80))
+        checkBatch(nodes, offer: key)
+        let width = nodes[1].layoutResult?.frame.size.width
+        for node in nodes { node.offers = [] }
+        key.height = LayoutAxis(definite: 160)
+        checkBatch(nodes, offer: key)
+        #expect(measured(nodes).isEmpty)
+        nodes[2].baseline = 11
+        checkBatch(nodes, offer: key)
+        #expect(measured(nodes) == [2])
+        #expect(nodes[1].layoutResult?.frame.size.width == width)
+        nodes[3].desired = LayoutSize(width: 180, height: 21)
+        checkBatch(nodes, offer: key)
+        nodes[1].desired = LayoutSize(width: 90, height: 12)
+        checkBatch(nodes, offer: key)
+        #expect(nodes[1].layoutResult?.frame.size.width != width)
+    }
+
     @Test func fixedBranchesPassBaselineChangesAndOnlyVisibleOverflow() {
         let nodes = mount([[1], [2, 3, 4], [5], [6], [7], [], [], []])
         for i in 0...4 {

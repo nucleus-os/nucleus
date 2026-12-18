@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 4 passed on Linux. Phase 5 is next.
+Status: active. Phases 5 and 6 passed together on Linux. Phase 7 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -63,9 +63,8 @@ and observation order are proven.
 Use the [integrated engine baseline](native-layout-qualification.md#aufbau-redesign-results-on-linux)
 to judge cumulative progress. Target 30/36 repeated same-view wins
 before kernel tuning. Five common clean calls bypass both engines.
-Reaching the checkpoint without relying on those calls requires 12
-more wins among the 13 remaining operations that exercise an engine
-or its integration.
+Without those calls, the checkpoint requires 30 wins among the 31
+operations that exercise an engine or its integration.
 
 | Phase | First workload | Decision |
 | --- | --- | --- |
@@ -160,31 +159,32 @@ Recheck first edits in Phase 8 and revisit lifetime gaps in Phase 9.
 
 ## Phase 5 — Track value dependencies
 
-Distinguish changed width, height, intrinsic contributions, baselines,
-positions, overflow and visibility. Record which inputs each operation
-reads. Propagate a changed value until all parent inputs hold. Preserve
-outstanding descendant delivery. Invalidate conservatively on unknown
-style, membership, environment or measurement dependencies.
+Grid retains intrinsic column bases across edits outside contributing
+cells. A definite height change at fixed width can reuse the cell
+program while rows still resolve stretch and baselines. Style, order
+and environment changes require fresh proof. Independent lines stop
+translation at an unchanged trailing edge and still fold overflow and
+deliver later edits. Wrap keeps its existing break checks.
 
-**Gate.** With width fixed, change height and verify independent widths
-stay untouched. Change only a baseline or overflow and verify dependent
-work still runs. Trace full feed edits, shared tracks, spans and wraps.
-Charge dependency maintenance and protect single edits and grid leads.
+**Gate.** Height, baseline, span and overflow cases agree with fresh
+layout. Queued parent style changes subsume descendant invalidation,
+halving full-feed visits from 256 to 128.
 
 ## Phase 6 — Repair regions in place
 
-Merge compatible edits until a query or layout needs them. Patch
-operands by current attachment. Repair inserted, removed and reordered
-ranges, then follow dependent assignments until the retained tail agrees.
-Invalidate stale ordinals before following dirty links. Repair both
-roots after a move. Choose sparse repair or full evaluation from the
-measured affected work, including bookkeeping.
+Repair independent root lines in native order. Follow dirty links only
+under stable membership. After structural edits inspect the current
+suffix and restore ordinals even at coincident positions. Finish leaf
+callbacks before publishing. Use ordinary evaluation beyond 64 slots,
+above half dirty, or when baseline or overflow dependencies escape.
 
-**Gate.** Reduce copied elements, evaluated operands and ancestors
-visited. Sweep edit density through all rows changing. Check adjacent,
-disjoint, repeated and cancelling edits, queries between edits and
-unchanged contributions with changed content. Compare every result
-and delivered change with fresh evaluation.
+**Gate.** Rows and columns match fresh geometry and ordered delivery
+at every density from 1 to 32 edits, including cancellation across
+queries. Reorder, detach and window recycling build zero child plans,
+down from 48, 47 and 24 respectively. Live medians fell 20–22%
+twice. [Qualification](native-layout-qualification.md#latest-accepted-results)
+records the smaller feed gain and lost clean grid leads. Recheck both
+clean grid calls and the one-item insert in Phase 8.
 
 ## Phase 7 — Adapt measurement caching where justified
 

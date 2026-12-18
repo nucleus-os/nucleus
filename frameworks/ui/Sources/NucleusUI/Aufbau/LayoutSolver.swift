@@ -169,8 +169,13 @@ extension SizingScratch {
                     old.key.environmentRevision == key.environmentRevision,
                     case .grid(let program) = old.reuse
                 else { return nil }
+                // Row contributions read the column area. Definite row
+                // heights affect stretch after the contribution pass.
+                let sameRowOffers =
+                    !state.dirty && old.key.width == key.width
+                    && old.key.height.definite != nil && key.height.definite != nil
                 return GridInputs(
-                    program: program, dirty: state.dirty,
+                    program: program, sameRowOffers: sameRowOffers, dirty: state.dirty,
                     sameOrder: !state.changes.contains(.children),
                     firstAffected: state.affectedChild)
             } : nil
@@ -399,7 +404,9 @@ extension SizingScratch {
         LayoutDiagnostics.record { $0.assignmentBuffers(bytes) }
         #endif
         let reuse: Sizing.Reuse
-        if style.isGrid, let cells = grids[grids.count - 1].cells,
+        if style.isGrid, let program = grids[grids.count - 1].unchanged {
+            reuse = .grid(program)
+        } else if style.isGrid, let cells = grids[grids.count - 1].cells,
             let topology = grids[grids.count - 1].topology
         {
             reuse = .grid(

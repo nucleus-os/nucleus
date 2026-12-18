@@ -355,9 +355,9 @@ consumer before verifying published packages.
    integrated Aufbau into NucleusUI. Finish the cost gate in native
    layout Phase 4. Follow the [Aufbau retained computation plan](frameworks/ui/aufbau-retained-computation-plan.md#execution-order).
    Check the [latest accepted results](frameworks/ui/native-layout-qualification.md#latest-accepted-results).
-   Phase 4 grouped attachment storage. Track value dependencies in
-   Phase 5 and repair affected regions in Phase 6
-   before revisiting caching and entry costs. Run the
+   Phases 5 and 6 added value dependencies and in-place line repair.
+   Check measurement misses in Phase 7 and entry costs in Phase 8,
+   including the clean grid regressions. Run the
    [retained computation Phase 9 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
    before conditional kernel work and [final qualification](frameworks/ui/aufbau-retained-computation-plan.md#phase-11--final-qualification).
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
