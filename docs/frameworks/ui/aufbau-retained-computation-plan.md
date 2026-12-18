@@ -103,7 +103,7 @@ cache policy after the request stream changes.
 
 ## Phase 1 — Evaluate directly into geometry
 
-**Complete on Linux.** [Direct evaluation](native-layout-qualification.md#retained-computation-phase-1-on-linux)
+**Complete on Linux.** [Direct evaluation](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
 retains eligibility after a complete native leaf publication. Edits,
 eviction and new assignment revoke it. On a compatible root resize,
 finish measuring before committing geometry in order. Keep nested

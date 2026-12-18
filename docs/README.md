@@ -354,7 +354,7 @@ consumer before verifying published packages.
    through 4. The [completed redesign phases](frameworks/ui/native-layout-qualification.md#aufbau-redesign-results-on-linux)
    integrated Aufbau into NucleusUI. Finish the cost gate in native
    layout Phase 4. Follow the [Aufbau retained computation plan](frameworks/ui/aufbau-retained-computation-plan.md#execution-order).
-   [Phase 1 reduced direct leaf work](frameworks/ui/native-layout-qualification.md#retained-computation-phase-1-on-linux).
+   Check the [latest accepted results](frameworks/ui/native-layout-qualification.md#latest-accepted-results).
    Extend evaluation across containers in Phase 2, then
    compact leaf storage and manage attachments by subtree. Track value
    dependencies and repair affected regions before revisiting caching
