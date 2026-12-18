@@ -387,7 +387,10 @@ consumer before verifying published packages.
    Phase 17 [batched geometry damage](frameworks/ui/native-layout-qualification.md#geometry-transactions-on-linux).
    Phase 18 [removed short-path allocations](frameworks/ui/native-layout-qualification.md#first-use-and-small-layouts-on-linux).
    Phase 19 [batched dense record access](frameworks/ui/native-layout-qualification.md#dense-record-traversal-on-linux).
-   Phase 20 [committed frames in place](frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux).
+   Phase 20 [committed frames in place](frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux).
+   Start [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
+   Phases 1–3 alongside Aufbau Phase 21. Coordinate publication Phase 4
+   with Aufbau Phase 24, then finish publication Phases 5–6 separately.
    Follow the [impact order](frameworks/ui/aufbau-redesign-plan.md#impact-order-after-phase-18).
    Reduce view lifetime costs in Phase 21.
    Retain container programs, execute small lines directly,

@@ -1,0 +1,143 @@
+# Incremental UI layer publication
+
+Status: active. Phase 1 is next. The [Phase 20 measurement](native-layout-qualification.md#in-place-frame-commits-on-linux)
+establishes the starting workload. Attribution remains open.
+
+## Invariant
+
+Publish the smallest change that preserves every observable effect of
+the committed views. A rejected transaction leaves the last accepted
+visual state intact and the pending changes available for retry.
+Keep [ViewLayerPublisher](../../../frameworks/ui/Sources/NucleusUI/ViewLayerPublisher.swift)
+as the sole authority for the accepted UI cache. Keep stable layer
+identities, exact fractional frames, native order, per-view policies,
+resource lifetimes and completion semantics. Follow the
+[structural performance contract](nucleus-ui-api-contract.md#structural-performance-contract).
+
+## Scope and order
+
+Start on Linux alongside Aufbau Phase 21. Run the six phases below
+in order. Phases 1–3 use existing committed frames. Coordinate Phase 4
+with [Aufbau Phase 24](aufbau-redesign-plan.md#phase-24--retain-sibling-translations).
+Aufbau owns the meaning and observation of a translation. This plan
+owns how the publisher consumes it. Neither requires a change to the
+public View API.
+
+End at transaction acceptance, local layer updates, cache application
+and acknowledgement of the published generations. Check the resulting
+transaction against the real render model. Share that boundary with
+[incremental scene rendering Phase 1](../../graphics/incremental-scene-rendering-plan.md#phase-1--compile-immutable-revisions-incrementally).
+That plan owns persistent compilation and downstream work. Keep UI
+publication independent of render executor migration and GPU timing.
+
+## Phase 1 — Attribute publication cost
+
+Run the [arranged publication workload](../../graphics/render-benchmarking.md#arranged-geometry)
+through `collider build benchmark.core.linux-x86_64`. Widening the
+first of 256 children produced one resize and 255 translations. Phase 20
+measured 55 µs for layout and 918 µs for changed publication in a
+three-iteration headless run. The latter includes the scheduler inside
+`publish` and the [in-memory sink](../../../frameworks/composition/Sources/Layers/LayerTransaction.swift).
+It excludes the separate first reads, layer readback, render-model
+application and presentation. Use those medians to choose the first
+probe. Establish repeatability before setting numeric budgets.
+
+Measure disjoint intervals for scheduling and display, dirty traversal,
+snapshot construction, topology, property comparison, paint and external
+resources, animation and completion binding, transaction construction,
+validation, sink calls, accepted mutations, cache application and cleanup.
+Count identities visited, full snapshots, property updates, cache lookups
+and writes, allocations, copied bytes and retained capacity. Keep probes
+outside ranked samples. Reconcile intervals with the uninstrumented total.
+Repeat with a sink that lowers and applies transactions as in the
+[publication tests](../../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift).
+
+**Gate.** Record fresh paired Linux baselines, run keys, sample counts,
+p50 and p99 by stage and total. Vary changed count at fixed tree size
+and unrelated siblings at fixed changed count. Separate fixed cost,
+per-change work and any whole-tree cost. Set regression limits from
+repeat runs and identify the largest removable cost before Phase 2.
+
+## Phase 2 — Publish geometry-only changes directly
+
+Use dirty generations and accepted identity to recognize an existing
+layer with stable parent, sibling order, content and presentation.
+Read the frame accepted by the view after arrangement. Capture only
+the geometry, generation and policy needed to produce the same update.
+Preserve clip changes on resize. Use complete snapshots when topology,
+drawing, external content, custom properties or animations require them.
+Keep one implementation of property semantics for both cases.
+
+**Gate.** The eligible translated siblings require no full snapshots,
+paint registrations or topology changes. Replace the benchmark's
+historical full-snapshot expectation with separate counts for each
+representation in the same change. Still verify all 256 frames and
+identities, the resized child's display work and the clean pass.
+Exercise held frames, clipping, scrolling, hidden views, custom content,
+mixed dirty domains and publication during an arrangement callback.
+
+## Phase 3 — Batch adjacent property updates
+
+Consume the [Phase 17 damage intervals](native-layout-qualification.md#geometry-transactions-on-linux)
+in native order. Merge sparse overlaps once. Reserve mutation and cache
+storage once per batch and write compatible changes directly into it.
+Split at changes in parent, attachment, ordering, policy or required
+side effects. Preserve generation order across property domains and
+transaction boundaries. Start with the existing layer transaction format.
+
+**Gate.** Compare contiguous, alternating and disjoint edits with the
+same changed count. Include one leaf, first and last of 256, full feed,
+341-view resize, wrap and reorder. Require less temporary work and lower
+total publication cost for dense changes without scanning clean siblings
+on isolated edits. Verify completion order and action cancellation.
+
+## Phase 4 — Consume retained sibling translations
+
+Use the uniform shifts proven by Aufbau Phase 24. Compare consuming a
+range once with expanding it directly into the Phase 3 batch. Preserve
+individual view and layer identity, coordinates, clips and animation
+targets. Split at independently observable changes. Invalidate a pending
+range on reorder, transfer or removal. Keep the batch if a shared offset
+would require a synthetic hierarchy or merely defer equivalent work.
+
+**Gate.** Compare first of 256, wrap, bar reorder and window recycling
+with zero, sparse and complete reads. Include reversal, nested scrolling,
+hit testing, accessibility, exits and interrupted animation. Charge
+expansion, transaction lowering, all layer reads, the next edit and the
+next clean pass. Record a negative result if no range survives observation.
+
+## Phase 5 — Reduce validation and acceptance work
+
+Use Phase 1 measurements to remove repeated validation, lookup and
+copying of the same affected identities. Stage only the pending changes
+until the sink accepts. Validate topology and resource references before
+exposing mutations. Apply accepted changes once. Acknowledge only
+generations included in the transaction. Preserve newer edits queued
+during publication and bound scratch storage after large removals.
+
+**Gate.** Inject failures during resource preparation, validation and
+sink commit. Compare the previous accepted tree and registrations after
+each failure, then retry with a newer edit. Check that provisional
+layers are released, completions settle exactly once with the correct
+outcome, and no stale animation or damage is replayed. Hold an older
+render revision throughout. Require a measured reduction in acceptance
+work with the same validation coverage.
+
+## Phase 6 — Qualify the complete path
+
+Repeat Phase 1 with matched builds and fresh samples. For each change
+measure the complete interval from mutation through layout, display,
+publication and acceptance. Report end-to-end percentiles from individual
+samples separately from stage medians. Include first publication, first
+reads, full layer consumption, clean publication, retry and teardown.
+Compare the accepted topology, frames, resource bindings, animation
+effects and rendered output against an independently rebuilt scene.
+Keep these results separate from the [layout scorecard](native-layout-qualification.md#linux-scorecard).
+
+**Gate.** Require repeatable improvement on contiguous translations,
+resize and wrapping within the Phase 1 regression limits for sparse
+edits, mount, tails and memory. Require zero clean transactions, stable
+unrelated work as the tree grows and return to the resource baseline
+after teardown. Record results and rejected experiments in
+[render benchmarking](../../graphics/render-benchmarking.md#arranged-geometry).
+Carry the durable rules into the UI contract and retire this plan.

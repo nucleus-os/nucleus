@@ -41,6 +41,10 @@ Keep four distinct responsibilities within the existing owners.
 | Compiled scene | Renderer updates persistent indices, dependency edges, ordered drawing ranges and reusable preparation |
 | Frame execution graph | Scheduler selects work for one target, sample and destination. Device owner binds physical resources |
 
+The [UI layer publication plan](../frameworks/ui/incremental-ui-layer-publication-plan.md)
+measures the cost of producing and accepting the transaction. Share
+the render-model checks and report compilation costs separately.
+
 Build the compiled scene first on the existing executor. Move it with
 render ownership in render concurrency Phase 3. Keep native handles out
 of pure compilation. Use the existing transaction lowering and semantic

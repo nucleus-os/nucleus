@@ -11,7 +11,7 @@ Phase 16 [retained line breaks and grid contributions](native-layout-qualificati
 Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
 Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
 Phase 19 [batched dense record access](native-layout-qualification.md#dense-record-traversal-on-linux).
-Phase 20 [committed frames in place](native-layout-qualification.md#committed-geometry-on-linux).
+Phase 20 [committed frames in place](native-layout-qualification.md#in-place-frame-commits-on-linux).
 Phase 21 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
@@ -617,7 +617,7 @@ overrides and exiting frames. Publication takes a canonical Rect snapshot
 and retains the previous accepted layer state until the transaction succeeds.
 Keep the Phase 17 damage intervals and per-view callbacks.
 
-The [Linux comparison](native-layout-qualification.md#committed-geometry-on-linux)
+The [Linux comparison](native-layout-qualification.md#in-place-frame-commits-on-linux)
 preserved all 28,374 deliveries and avoided rewriting dimensions for
 7,057 translations. First of 256, wrapping and 341-view resize improved
 in both live runs. The headless publication workload charges first reads,
@@ -689,6 +689,9 @@ baseline changes, a query before placement and a child becoming a
 container. Reject extra allocations or duplicated distribution logic.
 
 ## Phase 24 — Retain sibling translations
+
+Coordinate with [UI layer publication Phase 4](incremental-ui-layer-publication-plan.md#phase-4--consume-retained-sibling-translations).
+Prove the shift here and measure its consumption there.
 
 Distinguish Phase 17's damage intervals from the geometry operation
 itself. For a proven uniform shift, compare one line offset with a

@@ -297,8 +297,10 @@ frame. Measure publication and reading back all 256 layer frames
 separately. Require agreement with the actual views and expected
 positions, 256 changed snapshots and property updates, no snapshots
 or commits on the next clean pass and no retained layers after teardown.
-The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux)
+The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux)
 separates the in-memory publisher from the competitive layout samples.
+Use the [UI layer publication plan](../frameworks/ui/incremental-ui-layer-publication-plan.md)
+to attribute that interval and check the real render model separately.
 
 ### Held revision publication
 

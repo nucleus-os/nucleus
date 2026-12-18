@@ -328,7 +328,7 @@ batched geometry damage.
 removed short-path allocations.
 [Phase 19](native-layout-qualification.md#dense-record-traversal-on-linux)
 batched dense record access.
-[Phase 20](native-layout-qualification.md#committed-geometry-on-linux)
+[Phase 20](native-layout-qualification.md#in-place-frame-commits-on-linux)
 committed frames in place. Continue with
 [view lifetime costs](aufbau-redesign-plan.md#phase-21--reduce-view-construction-and-retirement)
 and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)

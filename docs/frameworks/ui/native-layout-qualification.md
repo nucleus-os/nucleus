@@ -2927,7 +2927,7 @@ repetition. See the
 [scorecard](../../../integration-tests/layout/Reference/views-scorecard-dense19v-linux-x86_64.csv)
 and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-dense19v-linux-x86_64.csv).
 
-### Committed geometry on Linux
+### In-place frame commits on Linux
 
 The logical result can precede arrangement or differ from a custom,
 manual or exiting frame. Keep the committed Rect on the view so that
@@ -2975,8 +2975,9 @@ all committed frames. Neither sample measures GPU presentation.
 
 Both authored 257 initial snapshots and 256 changed snapshots and
 property updates. Neither emitted another snapshot or transaction on
-the clean pass. All layers were released. Investigate changed-layer
-publication separately before projecting layout savings onto rendering.
+the clean pass. All layers were released. Follow the
+[incremental UI layer publication plan](incremental-ui-layer-publication-plan.md)
+before projecting layout savings onto rendering.
 
 - `frame20-cpu6` [solve](../../../integration-tests/layout/Reference/solve-frame20-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-frame20-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-frame20-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-frame20-linux-x86_64.csv).
 - `frame20b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-frame20b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-frame20b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-frame20b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-frame20b-linux-x86_64.csv).
