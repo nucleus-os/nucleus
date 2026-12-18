@@ -483,10 +483,23 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		},
 	)
 	// Benchmarks: each run is recorded against the products it measured.
-	for _, benchmark := range [][2]string{{"core", "HeadlessBenchmarks"}, {"linux", "LinuxBenchmarks"}, {"wayland", "WaylandBenchmarks"}} {
+	// A measurement runs on the host itself, beside the host's own
+	// libraries. The Wayland benchmarks link the compositor's input and X11
+	// bindings, whose libraries no base system holds, so the lane names
+	// their packages and a host installs them with its role.
+	for _, benchmark := range []struct {
+		name, executable string
+		tools            []string
+	}{
+		{name: "core", executable: "HeadlessBenchmarks"},
+		{name: "linux", executable: "LinuxBenchmarks"},
+		{name: "wayland", executable: "WaylandBenchmarks", tools: []string{
+			"libinput10", "libseat1", "libxcb-composite0", "libxcb-ewmh2", "libxcb-icccm4", "libxcb-res0", "libxcb-xfixes0", "libxkbcommon-dev",
+		}},
+	} {
 		lanes = append(lanes, testlane.Lane{
-			Name: "benchmark." + benchmark[0] + "." + role.Linux, Build: linux(framework.Release),
-			Executables: []string{benchmark[1]}, Measure: true,
+			Name: "benchmark." + benchmark.name + "." + role.Linux, Build: linux(framework.Release),
+			Executables: []string{benchmark.executable}, Measure: true, Tools: benchmark.tools,
 		})
 	}
 	lanes = append(lanes, testlane.Lane{

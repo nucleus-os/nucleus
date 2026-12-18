@@ -155,6 +155,15 @@ runs:
         # shellcheck disable=SC2086
         tools/collider build --share-with-run --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
+    # A Linux job assembles the environment trees its tasks read on the
+    # runner's own disk: report what it left free and what the account's
+    # cache holds.
+    - name: Report the runner's disk
+      if: ${{ always() && runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        df -h / "$HOME"
+        du -sh "$HOME"/.cache/nucleus/collider/* 2>/dev/null || true
     # Every action's complete log, beyond the end of a long success the
     # console shows.
     - name: Keep the run's logs

@@ -141,6 +141,42 @@ func (f *fixture) edit(path, addition string) {
 	f.write(path, string(data)+addition)
 }
 
+// read decodes a JSON file of the checkout.
+func (f *fixture) read(path string, value any) {
+	f.t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.root, path))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, value); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// store writes a JSON file of the checkout.
+func (f *fixture) store(path string, value any) {
+	f.t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(path, string(data))
+}
+
+// repin declares other bytes of an environment tree, as the lock does
+// once the tree's pins change.
+func (f *fixture) repin(tree string) {
+	f.t.Helper()
+	var lock map[string]any
+	f.read(environment.LockFile, &lock)
+	assembled, ok := lock["assembled"].(map[string]any)[tree].(map[string]any)
+	if !ok {
+		f.t.Fatalf("the lock declares no %s", tree)
+	}
+	assembled["digest"] = "sha256:" + strings.Repeat("0", 64)
+	f.store(environment.LockFile, lock)
+}
+
 func (f *fixture) git(args ...string) {
 	f.t.Helper()
 	command := exec.Command("git", args...)
@@ -373,24 +409,61 @@ func TestInvalidationMatrix(t *testing.T) {
 		{
 			// A toolchain reaches the role that builds with it: the Linux
 			// role's is the tree the lock declares.
-			name: "toolchain",
-			change: func(f *fixture) {
-				data, err := os.ReadFile(filepath.Join(f.root, environment.LockFile))
-				if err != nil {
-					f.t.Fatal(err)
-				}
-				var lock map[string]any
-				if err := json.Unmarshal(data, &lock); err != nil {
-					f.t.Fatal(err)
-				}
-				lock["assembled"].(map[string]any)[linuxroot.Swift].(map[string]any)["digest"] = "sha256:" + strings.Repeat("0", 64)
-				if data, err = json.Marshal(lock); err != nil {
-					f.t.Fatal(err)
-				}
-				f.write(environment.LockFile, string(data))
-			},
+			name:      "toolchain",
+			change:    func(f *fixture) { f.repin(linuxroot.Swift) },
 			reaches:   []string{"*linux*"},
 			preserves: []string{"*macos*"},
+		},
+		{
+			// A system header reaches every Linux task that can read it,
+			// and what consumes those.
+			name:      "native headers",
+			change:    func(f *fixture) { f.repin(linuxroot.Native) },
+			reaches:   []string{"*linux*"},
+			preserves: []string{"*macos*"},
+		},
+		{
+			// A tree reaches the tasks whose roots hold it: what a test
+			// starts and loads is in no compiler's root.
+			name:      "the tree a test runs in",
+			change:    func(f *fixture) { f.repin(linuxroot.Test) },
+			reaches:   []string{"test.*.linux", "sanitize.*"},
+			preserves: []string{"framework.*", "*macos*"},
+		},
+		{
+			// Nothing the product builds or tests runs under Node, the JDK
+			// or an Android SDK component.
+			name: "trees no task reads",
+			change: func(f *fixture) {
+				for _, tree := range []string{linuxroot.Node, linuxroot.Java, linuxroot.AndroidSDK, linuxroot.NDK} {
+					f.repin(tree)
+				}
+			},
+		},
+		{
+			// A root holds no package of the host, so the version the role
+			// declares of one reaches only what runs on the host and names
+			// it, and the product has no such lane.
+			name: "host package",
+			change: func(f *fixture) {
+				var roles map[string]map[string]any
+				f.read("collider/roles.json", &roles)
+				packages := roles[role.Linux]["packages"].(map[string]any)
+				if len(packages) == 0 {
+					f.t.Fatal("the role declares no host package")
+				}
+				for name := range packages {
+					packages[name] = "0"
+				}
+				f.store("collider/roles.json", roles)
+			},
+		},
+		{
+			// What an environment's roots hold is the code that names it,
+			// which every recipe that builds a root imports.
+			name:    "mount policy",
+			change:  func(f *fixture) { f.edit("collider/internal/linuxroot/root.go", "\n// Edited.\n") },
+			reaches: everything,
 		},
 		{
 			name:      "configuration flags",

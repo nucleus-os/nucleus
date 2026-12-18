@@ -151,6 +151,9 @@ func TestCatalogKeys(t *testing.T) {
 	t.Run("IndependentEdits", func(t *testing.T) {
 		checkIndependentEdits(t, derived)
 	})
+	t.Run("Environment", func(t *testing.T) {
+		checkEnvironment(t, derived)
+	})
 	t.Run("ShippingPolicy", func(t *testing.T) {
 		workspace, err := filepath.Abs("../../..")
 		if err != nil {

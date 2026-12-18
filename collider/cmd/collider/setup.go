@@ -59,10 +59,10 @@ func setupCommand() *cobra.Command {
 			"those, a profile that grants them to bubblewrap; and the user's service\n" +
 			"manager, which the tests that start sessions run in. It then compares the\n" +
 			"host's own packages: the ones the role declares, which the tests on the\n" +
-			"host's devices and the SDK's consumer check load, and the development\n" +
-			"packages the editor's compiler reads beside the pinned Swift toolchain. A\n" +
-			"task that names a declared package this host has at another version runs\n" +
-			"under this host's key.\n" +
+			"host's devices, the Wayland benchmarks and the SDK's consumer check load,\n" +
+			"and the development packages the editor's compiler reads beside the pinned\n" +
+			"Swift toolchain. A task that names a declared package this host has at\n" +
+			"another version runs under this host's key.\n" +
 			"With --install, setup initializes missing Tracy and Swift Java submodules,\n" +
 			"installs the collider command in ~/.local/bin, and on Linux installs the\n" +
 			"packages that are missing through apt and, with sudo, the test seat the GPU\n" +

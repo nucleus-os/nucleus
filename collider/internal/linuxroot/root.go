@@ -23,7 +23,8 @@ const (
 	// and start files every Clang uses.
 	Compiler = "environment.compiler"
 	// Native holds the headers and libraries of the system packages the
-	// frameworks compile and link against.
+	// frameworks compile and link against, which the programs they make
+	// load when they run.
 	Native = "environment.native"
 	// LLVM holds the distribution's Clang, LLD and LLVM tools.
 	LLVM = "environment.llvm"
@@ -35,8 +36,9 @@ const (
 	// Tools holds the build tools: CMake, Ninja, Meson, pkg-config, Git
 	// and Python.
 	Tools = "environment.tools"
-	// Test holds what an isolated test starts and loads: the message bus,
-	// the accessibility registry, Xwayland and Mesa's software drivers.
+	// Test holds what an isolated test starts and what it loads beyond the
+	// libraries it links: the message bus, the accessibility registry,
+	// Xwayland and Mesa's software drivers.
 	Test = "environment.test"
 	// Java holds the JDK that compiles the Android project and runs Gradle.
 	Java = "environment.java"
@@ -151,9 +153,12 @@ var WebRuntime = Environment{Layers: []string{Runtime, Compiler, LLVMDevelopment
 var System = Environment{Layers: []string{Runtime, Compiler, Native, LLVM, Tools}}
 
 // TestRun is the environment of a test that needs nothing of the host: the
-// Swift runtime it loads, and the services and software drivers it starts.
+// Swift runtime and the system libraries it loads, which are the ones its
+// program was linked against, and the services and software drivers it
+// starts. The native tree holds those libraries beside their headers, over
+// the compiler tree as it is declared.
 var TestRun = Environment{
-	Layers: []string{Runtime, Test},
+	Layers: []string{Runtime, Compiler, Native, Test},
 	Mounts: []Mount{{Tree: Swift, Target: SwiftRoot}},
 }
 

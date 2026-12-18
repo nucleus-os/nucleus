@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/environment"
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
@@ -26,13 +32,22 @@ import (
 // both write the bytes the first wrote.
 func TestReproduceFrameworkObjects(t *testing.T) {
 	owner, configurations := role.Linux, []Configuration{Release, Address, Undefined}
+	// trees is where a cold account finds the environment's trees.
+	var trees string
 	switch runtime.GOOS {
 	case "linux":
-		// A Linux build runs in a root of the environment's trees, which
-		// a cold cache would acquire and assemble again for each of the
-		// test's checkouts. The gate's cold roots compare these bytes
-		// until this test takes its trees from the account.
-		t.Skip("the Linux environment's trees are not available to a cold test cache")
+		// A Linux build runs in a root of the environment's trees. Each
+		// cold account below takes them from this one, which holds them
+		// until the test ends: nothing but the trees is shared, and a
+		// test acquires none.
+		for _, tree := range slices.Concat(linuxroot.Compile.Trees(), linuxroot.TestRun.Trees()) {
+			environmenttest.Tree(t, tree)
+		}
+		account, err := cache.Root()
+		if err != nil {
+			t.Fatal(err)
+		}
+		trees = filepath.Join(account, environment.Section)
 	case "darwin":
 		symbols := Release
 		symbols.Name = "symbols"
@@ -73,9 +88,17 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository.PlainHTTP = true
-	build := func(f *fixture, cache string) map[string]string {
+	build := func(f *fixture, account string) map[string]string {
 		t.Helper()
-		t.Setenv("COLLIDER_CACHE", cache)
+		if trees != "" {
+			if err := os.MkdirAll(account, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(trees, filepath.Join(account, environment.Section)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv(cache.Isolated, account)
 		var log bytes.Buffer
 		options := plan.Options{Workspace: f.root, Log: &log, Repository: repository}
 		graph, err := NewGraph(f.declared)
@@ -111,6 +134,9 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 	}
 	f := checkout()
 	want := build(f, t.TempDir())
+	if len(want) == 0 {
+		t.Fatal("the build produced nothing to compare")
+	}
 	for _, root := range []*fixture{f, checkout()} {
 		got := build(root, filepath.Join(t.TempDir(), "cold"))
 		if len(got) != len(want) {
