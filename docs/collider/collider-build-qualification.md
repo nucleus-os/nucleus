@@ -2076,16 +2076,17 @@ attempt ended 6m55s after it was created.
 That attempt failed once. The eleven AddressSanitizer lanes became
 runnable together, and with three other sanitized suites running beside
 it `sanitize.address.compositor-wayland-lifetime` failed
-`pendingKeymapRequiresOriginalAuthority`: storage was still pending
-after the three seconds its
-[test peer](../../desktop/compositor/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)
-waits, in a case that took most of 6.8 s where the suite's other tests
-took under 0.6 s. The second attempt ran that lane alone from the same
-programs and passed. A change to the lane recipe alone starts every lane
-of a job at once, with nothing left to compile between them, so a wait
-bounded in wall-clock time fails there first. Read such a failure
-against the lanes that ran beside it before treating it as a regression
-of the code under test.
+`pendingKeymapRequiresOriginalAuthority` in its `unchanged` case: the
+display still reported pending storage when the
+[test peer](../../desktop/compositor/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)'s
+three-second pump ended. The case's next expectation held, so the keymap
+had been installed: the file job had delivered its result and only its
+charge was still counted. The second attempt ran that lane alone from
+the same programs and passed. This is the
+[open failure](#open) of the same test, now without a revocation. A
+change to the lane recipe alone starts every lane of a job at once, with
+nothing left to compile between them, which is where a result that
+depends on which thread finishes last shows first.
 
 ### Hosted check selection
 
@@ -3577,11 +3578,6 @@ passed the lane on both.
   jobs began starting with the product jobs. Read the first that does:
   each reproduction job's start, its `await` spans and its end against
   its role's last publication.
-- **[A bounded wait under sanitized load](#hosted-job-selection).** The
-  Wayland test peer stops waiting for pending storage after three
-  seconds, which one AddressSanitizer lane exceeded when every lane of
-  its job started together. Make the peer wait on the storage itself, or
-  bound it by what the lane's slowest supported runner needs.
 - **[The processor's gain](#linux-processor).** The hosted benchmark runs
   differed from each other by more than the level changed them, and none
   compared the lanes that draw through Skia. Build the render benchmarks
@@ -3604,7 +3600,7 @@ passed the lane on both.
   finish, and a later revision that assembles the same release. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
-- **A file job's charge after its client is revoked.** The
+- **A file job's charge after its job ends.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
   `CompositorWaylandRuntimeTests` in both attempts, in the `revoke` case
@@ -3627,4 +3623,9 @@ passed the lane on both.
   passed the case under key `3a67c1b7d8fa…`: both of the
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491)
   of `e8556bd0` and the [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
-  of `b9c1227c`.
+  of `b9c1227c`. The [run of `752d4c74`](#hosted-job-selection) then
+  failed the `unchanged` case under AddressSanitizer with the keymap
+  already installed, and passed it alone from the same programs: the
+  charge outlived a job that had completed, with no revocation. The
+  deinitializer would explain that, the cause stays unconfirmed, and the
+  failure is not particular to the `revoke` case.
