@@ -179,6 +179,7 @@ struct Item {
     var metrics = LayoutMetrics()
     var needsSize = true
     var deferred = false
+    var priorCell: Int32 = -1
     var column = 0
     var row = 0
     var basis = 0.0

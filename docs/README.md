@@ -383,8 +383,9 @@ consumer before verifying published packages.
    after the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux).
    Phase 14 [reused flex constraints](frameworks/ui/native-layout-qualification.md#constraint-reuse-on-linux).
    Phase 15 [repaired hierarchy edits](frameworks/ui/native-layout-qualification.md#hierarchy-repair-on-linux).
-   Repair [wrapping lines and grid tracks](frameworks/ui/aufbau-redesign-plan.md#phase-16--repair-wrapping-lines-and-grid-tracks)
-   in Phase 16. Publish geometry in transactions in Phase 17, reduce
+   Phase 16 [repaired wrapping lines and grid tracks](frameworks/ui/native-layout-qualification.md#wrap-and-grid-repair-on-linux).
+   [Publish geometry in transactions](frameworks/ui/aufbau-redesign-plan.md#phase-17--publish-geometry-in-transactions)
+   in Phase 17, reduce
    first-use costs in Phase 18 and specialize measured kernels in Phase 19.
    Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).

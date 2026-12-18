@@ -62,7 +62,20 @@ func viewWorkloads() []fixture {
 	for i := range 128 {
 		wrap.nodes = append(wrap.nodes, box{0, 48 + i%7*8, 20, measured})
 	}
-	return append(fixtures, grid, inbox(), drag(wrap, 960), drag(bounded(), 416), drag(percentages(), 448))
+	// The ninth line changes width without changing its break, then
+	// changes height, then spills into every following line.
+	local := fixture{name: "local-wrap", wrap: true, nodes: []box{{0, 256, 320, row}},
+		initial: []edit{{label: "mount", viewport: 256}}}
+	for range 256 {
+		local.nodes = append(local.nodes, box{0, 16, 16, measured})
+	}
+	local.cycle = []edit{
+		{label: "local", viewport: 256, changes: []change{{129, 12, 16}}},
+		{label: "translate", viewport: 256, changes: []change{{129, 16, 20}}},
+		{label: "spill", viewport: 256, changes: []change{{129, 32, 16}}},
+		{label: "restore", viewport: 256, changes: []change{{129, 16, 16}}},
+	}
+	return append(fixtures, grid, inbox(), drag(wrap, 960), drag(bounded(), 416), drag(percentages(), 448), local)
 }
 
 // Replay only. Width edits are absorbed by stretch. A height edit after

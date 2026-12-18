@@ -886,6 +886,48 @@ import UITestSupport
         #expect(nodes[0].layoutResult?.overflow.right == 10)
     }
 
+    @Test func gridEditsRevalidateSpansAutoPlacementAndBaselines() {
+        let nodes = mount([[1, 2, 3, 4, 5, 6], [], [], [], [], [], []])
+        let root = nodes[0]
+        root.layoutStyle.grid = LayoutGrid(
+            columns: [.maxContent, .fraction(1), .auto],
+            rows: [.auto], autoRow: .minContent)
+        root.layoutStyle.alignItems = .firstBaseline
+        root.layoutStyle.justifyItems = .stretch
+        nodes[1].layoutStyle.gridColumn = LayoutPlacement(start: 0)
+        nodes[1].layoutStyle.gridRow = LayoutPlacement(start: 0)
+        nodes[3].layoutStyle.gridColumn = LayoutPlacement(span: 2)
+        nodes[4].layoutStyle.gridRow = LayoutPlacement(span: 2)
+        nodes[5].layoutStyle.alignSelf = .stretch
+        nodes[6].layoutStyle.minHeight = .percent(0.75)
+        func check(_ width: Double = 160) {
+            let offer = LayoutProposal(width: LayoutAxis(definite: width))
+            let before = nodes.map(\.layoutResult)
+            let changed = layout(nodes, proposal: offer)
+            let fresh = rebuild(nodes)
+            layout(fresh, proposal: offer)
+            let expected = fresh.map(\.layoutResult)
+            #expect(nodes.map(\.layoutResult) == expected)
+            #expect(changed.sorted() == before.indices.filter { before[$0] != expected[$0] })
+        }
+        check()
+        nodes[2].baseline = 3
+        check()
+        nodes[1].desired = LayoutSize(width: 90, height: 20)
+        check()
+        check(110)
+        nodes[3].layoutStyle.gridColumn = LayoutPlacement(start: 0, span: 2)
+        nodes[3].layoutStyle.gridRow = LayoutPlacement(start: 2)
+        check()
+        root.insertSubview(nodes[6], at: 1)
+        nodes[2].desired = LayoutSize(width: 110, height: 16)
+        check()
+        nodes[4].layoutStyle.visibility = .excluded
+        check()
+        nodes[4].layoutStyle.visibility = .visible
+        check()
+    }
+
     @Test func sharedTracksReuseContributionsButRemeasureReflowingCells() {
         let count = 32
         let nodes = mount([Array(1...(count * 3))] + Array(repeating: [], count: count * 3))

@@ -38,7 +38,7 @@ private func symbol(_ name: String) -> UnsafeMutableRawPointer {
 
 package final class Trace {
     package let specs: [Spec]
-    let wrap: Bool
+    package let wrap: Bool
     package let edits: [Edit]
     private let shape: Shape?
     private let diagnostic: Bool

@@ -73,6 +73,44 @@ import UITestSupport
         #expect([b, a, d, e].map { $0.frame.origin.x } == [0, 7, 17, 31])
     }
 
+    @Test func wrapRepairsMatchFreshLinesAcrossMembershipAndZeroBreadthBreaks() {
+        let row = View(flow: .row, alignment: .start, wrap: .wrap)
+        let children = (0..<12).map { _ in item(10) }
+        for child in children.prefix(6) { child.layoutStyle.height = .points(0) }
+        row.replaceArrangedSubviews(with: children)
+        func check(_ width: Double = 30) {
+            let rect = Rect(x: 0, y: 0, width: width, height: 100)
+            row.arrange(in: rect)
+            let fresh = View(flow: .row, alignment: .start, wrap: .wrap)
+            for child in row.arrangedSubviews {
+                let copy = Probe()
+                copy.layoutStyle = child.layoutStyle
+                fresh.addArrangedSubview(copy)
+            }
+            fresh.arrange(in: rect)
+            #expect(row.layoutResult == fresh.layoutResult)
+            #expect(
+                row.arrangedSubviews.map(\.layoutResult)
+                    == fresh.arrangedSubviews.map(\.layoutResult))
+        }
+        check()
+        children[3].layoutStyle.width = .points(0)
+        check()
+        children[2].layoutStyle.height = .points(5)
+        check()
+        row.removeArrangedSubview(children[3])
+        check()
+        row.addArrangedSubview(children[3])
+        row.insertSubview(children[8], at: 2)
+        check()
+        children[7].layoutStyle.width = .points(22)
+        row.insertSubview(children[7], at: 0)
+        check()
+        check(31)
+        check(18)
+        check(30)
+    }
+
     @Test func membershipRepairDefersReentrantEditsAndRedistributesDependentItems() {
         let row = View(flow: .row, alignment: .start)
         let a = item(10), b = item(20), c = item(12)

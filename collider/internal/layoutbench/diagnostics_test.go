@@ -40,12 +40,13 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
 	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,rootDistributions,schedulerVisits,frameWrites,ancestorMarks,frameRequests,hookCalls,styleReads,ruleReads"
+	fields += ",wrapLines,reusedBreaks,columnProbes,rowProbes"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0"
+	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}

@@ -220,6 +220,7 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
 			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs", "rootDistributions",
 			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs",
+			"wrapLines", "reusedBreaks", "columnProbes", "rowProbes",
 			"schedulerVisits", "frameWrites", "ancestorMarks", "frameRequests", "hookCalls"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
@@ -259,6 +260,14 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 		v["solverNs"] < v["sizingNs"]+v["placementNs"]+v["drainNs"] || v["displacements"] > v["stores"] ||
 		v["queuedEdits"] > v["enqueueAttempts"] || v["dirtyBranches"] > v["invalidationVisits"] {
 		return fmt.Errorf("inconsistent counters %v", v)
+	}
+	if f.name == "local-wrap" && e.label == "local" {
+		if v["wrapLines"] != 1 || v["reusedBreaks"] != 15 || v["placementVisits"] != 17 || v["measurements"] != 1 {
+			return fmt.Errorf("local edit escaped its line %v", v)
+		}
+	}
+	if f.name == "content-rows" && e.label == "text" && (v["columnProbes"] != 0 || v["rowProbes"] != 1) {
+		return fmt.Errorf("text edit reprobed unrelated cells %v", v)
 	}
 	if f.name == "edit-batch" {
 		// Each path contains a leaf, its column and the shared root. The

@@ -58,7 +58,9 @@ private enum Workloads {
             let view: View
             switch spec.kind {
             case .column: view = View(flow: .column)
-            case .row: view = View(flow: .row)
+            case .row:
+                view =
+                    trace.wrap ? View(flow: .row, alignment: .start, wrap: .wrap) : View(flow: .row)
             case .fixedRow:
                 view = View(flow: .row, alignment: .start)
                 update(view, spec.kind, size, index)
@@ -98,6 +100,7 @@ private enum Workloads {
             case .measured, .basis, .paragraph:
                 let content = spec.kind == .basis ? spec.size : size
                 view = Leaf(content, paragraph: spec.kind == .paragraph, counter: counter)
+                if trace.wrap { view.layoutStyle.shrink = 0 }
                 if spec.kind == .basis { update(view, spec.kind, size, index) }
             default: preconditionFailure()
             }

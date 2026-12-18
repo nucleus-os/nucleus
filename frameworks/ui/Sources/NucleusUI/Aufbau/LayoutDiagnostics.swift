@@ -41,6 +41,10 @@ final class LayoutDiagnostics {
     var refitItems = 0
     var membershipRepairs = 0
     var skippedMembers = 0
+    var wrapLines = 0
+    var reusedBreaks = 0
+    var columnProbes = 0
+    var rowProbes = 0
     var reorderedBranches = 0
     var selectionTime = Duration.zero
     var prefixTime = Duration.zero
@@ -137,6 +141,8 @@ final class LayoutDiagnostics {
             ("generalLines", generalLines), ("wrapContainers", wrapped), ("grids", grids),
             ("flexibleResumes", flexibleResumes), ("refitItems", refitItems),
             ("membershipRepairs", membershipRepairs), ("skippedMembers", skippedMembers),
+            ("wrapLines", wrapLines), ("reusedBreaks", reusedBreaks),
+            ("columnProbes", columnProbes), ("rowProbes", rowProbes),
             ("reorderedBranches", reorderedBranches), ("selectedItems", selectedItems),
             ("selectionNs", selectionTime.layoutNanoseconds),
             ("prefixNs", prefixTime.layoutNanoseconds),

@@ -7,7 +7,8 @@ Phase 13 has [Linux results](native-layout-qualification.md#compiled-lines-on-li
 Phase 12 [attributed the remaining costs](native-layout-qualification.md#execution-costs-on-linux).
 Phase 14 [reused flex constraints](native-layout-qualification.md#constraint-reuse-on-linux).
 Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-repair-on-linux).
-Phase 16 is next. Phase 20 owns final qualification.
+Phase 16 [retained line breaks and grid contributions](native-layout-qualification.md#wrap-and-grid-repair-on-linux).
+Phase 17 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -512,19 +513,19 @@ reentrant callbacks and stale deliveries.
 
 ## Phase 16 — Repair wrapping lines and grid tracks
 
-Apply the edit ranges to the line breaks and grid contributions retained
-in Phase 9. Keep the inputs that determine each break, occupied range,
-span and baseline. Restart at the earliest affected dependency. Reuse a
-suffix only when its incoming state and remaining membership agree.
-Record a common translation when only positions change. Rebuild the
-affected axis when an intrinsic contribution or auto-placement change
-can propagate across tracks.
+**Complete on Linux.** Independent wrapping retains ranges, occupied
+extents and cross origins. A surviving break can move a line as a unit.
+Placement still emits individual child translations for Phase 17.
+Intrinsic grids retain column contributions and row metrics at the
+resolved area width. Rebuild placement after order or placement edits
+and redistribute coupled tracks in span order.
 
-**Gate.** Measure local edits and full cascades separately. Cover wrap
-narrowing and widening, shaped reflow, explicit and implicit placement,
-spanning items and shared tracks. Count recomputed lines, probes and
-changed frames. Preserve shaping and bound occupancy storage. Compare
-all six grid operations against both Taffy modes.
+**Gate.** [Wrap and grid repair](native-layout-qualification.md#wrap-and-grid-repair-on-linux)
+recomputed one of 16 lines on a local edit and nine on a spill. A local
+paragraph edit requested one row probe. Fresh-tree tests covered
+implicit and explicit placement, spans, baseline groups and transfers.
+Shaping and occupancy checks passed. Both Taffy modes remain ahead on
+all four dirty grid operations.
 
 ## Phase 17 — Publish geometry in transactions
 

@@ -241,18 +241,28 @@ private struct Cells: ~Copyable {
     }
 }
 
-// Valid only while the grid and its descendants are clean. Intrinsic
-// column offers replace both axes, so viewport changes cannot affect them.
+struct GridInputs {
+    let cells: [GridCell]
+    let dirty: Bool
+    let sameOrder: Bool
+    let firstAffected: Int?
+}
+
+// Both intrinsic offers replace the viewport axes. The row probe also
+// reads the resolved column area. Keep its baseline before row stretch.
 struct GridCell: Sendable {
     let column: UInt16
     let row: UInt16
-    let contribution: Double
+    let contribution: Double?
+    var rowWidth: Double?
+    var rowMetrics = LayoutMetrics()
 }
 
 struct GridMark {
     let columns: Tracks.Mark
     let rows: Tracks.Mark
     let baselines: Int
+    let prior: [GridCell]?
     var cells: [GridCell]?
 }
 
@@ -303,11 +313,40 @@ extension SizingScratch {
         return (cells.columns, cells.rows)
     }
 
-    mutating func prepareGrid(_ grid: LayoutGrid, prior: [GridCell]?) {
+    @MainActor
+    mutating func prepareGrid(_ grid: LayoutGrid, node: View, prior: GridInputs?) {
         var cells = (columns: grid.columns.count, rows: grid.rows.count)
-        if let prior {
+        var placed = prior?.sameOrder == true && prior?.cells.count == items.count
+        if let prior, placed, let first = prior.firstAffected,
+            node.layoutChildCount == items.count
+        {
+            // Dense, unchanged membership gives the dirty list and the
+            // contribution table the same index space. A changed span
+            // can still invalidate placement for every following cell.
+            for i in items.indices { items[i].priorCell = Int32(i) }
+            var index = first
+            while index >= 0 {
+                let (next, changes) = node.layoutChild(at: index).withLayoutState {
+                    ($0.nextAffected, $0.changes)
+                }
+                if changes.contains(.style) { placed = false }
+                items[index].priorCell = -1
+                index = next
+            }
+        } else if let prior, prior.dirty {
             for i in items.indices {
-                let cell = prior[i]
+                let child = node.layoutChild(at: items[i].plan.index)
+                let (ordinal, changes) = child.withLayoutState { ($0.ordinal, $0.changes) }
+                if ordinal != i || changes.contains(.style) { placed = false }
+                if changes.isEmpty && ordinal >= 0 && ordinal < prior.cells.count {
+                    items[i].priorCell = ordinal
+                }
+            }
+        }
+        if let prior, placed {
+            for i in items.indices {
+                let cell = prior.cells[i]
+                if !prior.dirty { items[i].priorCell = Int32(i) }
                 items[i].column = Int(cell.column)
                 items[i].row = Int(cell.row)
                 cells.columns = max(
@@ -325,7 +364,8 @@ extension SizingScratch {
             axis: inner.height, gap: style.verticalGap, distribution: style.alignContent)
         grids.append(
             GridMark(
-                columns: columnMark, rows: rowMark, baselines: rowBaselines.push(), cells: prior))
+                columns: columnMark, rows: rowMark, baselines: rowBaselines.push(),
+                prior: prior?.cells))
         for i in items.indices {
             let item = items[i]
             let align = item.style.alignSelf ?? style.alignItems
@@ -333,15 +373,18 @@ extension SizingScratch {
                 rowBaselines.reserveCapacity(cells.rows)
                 for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
             }
-            if prior != nil {
-                items[i].needsSize = false
-                continue
-            }
             if !columns.needsContribution(item.column, item.style.gridColumn.span) {
                 items[i].deferred = true
                 items[i].needsSize = false
                 continue
             }
+            if let cell = priorCell(item), cell.column == item.column, cell.contribution != nil {
+                items[i].needsSize = false
+                continue
+            }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.columnProbes += 1 }
+            #endif
             let rule =
                 item.column < grid.columns.count ? grid.columns[item.column] : grid.autoColumn
             var offer = inner
@@ -349,6 +392,20 @@ extension SizingScratch {
             offer.height = LayoutAxis()
             items[i].request(item.style.resolve(offer))
         }
+    }
+
+    private func priorCell(_ item: borrowing Item) -> GridCell? {
+        guard item.priorCell >= 0 else { return nil }
+        return grids[grids.count - 1].prior?[Int(item.priorCell)]
+    }
+
+    private func columnContribution(_ item: borrowing Item) -> Double {
+        if let cell = priorCell(item), cell.column == item.column,
+            let width = cell.contribution
+        {
+            return width
+        }
+        return item.outerWidth
     }
 
     // Equal spans contribute in source order. Allocate a permutation only
@@ -366,7 +423,6 @@ extension SizingScratch {
     }
 
     mutating func sizeColumns() {
-        let prior = grids[grids.count - 1].cells
         let order = contributionOrder { $0.style.gridColumn.span }
         var intrinsic = false
         for index in items.indices {
@@ -375,14 +431,16 @@ extension SizingScratch {
             if item.deferred { continue }
             intrinsic = true
             columns.contribute(
-                prior?[i].contribution ?? item.outerWidth, start: item.column,
+                columnContribution(item), start: item.column,
                 span: item.style.gridColumn.span)
         }
-        if intrinsic, prior == nil, frame.intent == .assignment, inner.width.definite != nil {
+        if intrinsic, frame.intent == .assignment, inner.width.definite != nil,
+            items.indices.allSatisfy({ items[$0].plan.index == $0 })
+        {
             grids[grids.count - 1].cells = items.indices.map { i in
                 GridCell(
                     column: UInt16(items[i].column), row: UInt16(items[i].row),
-                    contribution: items[i].deferred ? 0 : items[i].outerWidth)
+                    contribution: items[i].deferred ? nil : columnContribution(items[i]))
             }
         }
         columns.finish(axis: inner.width, distribution: style.justifyContent)
@@ -407,8 +465,20 @@ extension SizingScratch {
                 && item.style.height == .auto
                 && !rows.needsContribution(item.row, item.style.gridRow.span)
             items[i].request(item.style.resolve(offer))
-            if item.deferred || prior != nil { items[i].needsSize = true }
-            if deferRow { items[i].needsSize = false }
+            if deferRow {
+                items[i].needsSize = false
+            } else {
+                grids[grids.count - 1].cells?[i].rowWidth = area
+                if let cell = priorCell(item), cell.row == item.row, cell.rowWidth == area {
+                    items[i].metrics = cell.rowMetrics
+                    items[i].needsSize = false
+                } else {
+                    items[i].needsSize = true
+                    #if LAYOUT_DIAGNOSTICS
+                    LayoutDiagnostics.record { $0.rowProbes += 1 }
+                    #endif
+                }
+            }
             items[i].deferred = deferRow
         }
     }
@@ -419,6 +489,7 @@ extension SizingScratch {
             let i = order?[index] ?? index
             let item = items[i]
             if item.deferred { continue }
+            grids[grids.count - 1].cells?[i].rowMetrics = item.metrics
             let span = item.style.gridRow.span
             var height = item.outerHeight
             if span == 1, rowBaselines.count > 0 {

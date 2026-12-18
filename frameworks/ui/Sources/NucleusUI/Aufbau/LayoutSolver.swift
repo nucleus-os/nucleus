@@ -21,7 +21,7 @@ struct Sizing: Sendable {
         case percentageLine([FlexRule])
         case balancedLine([FlexRule])
         case flexibleLine([FlexRule])
-        case wrapping([LayoutMetrics])
+        case wrapping(WrapLayout)
         case grid([GridCell])
 
         var isLeaf: Bool {
@@ -48,7 +48,13 @@ struct Sizing: Sendable {
 
         var canRepairMembership: Bool {
             if case .measuredLine = self { return true }
+            if case .wrapping = self { return true }
             return independentAxis != nil
+        }
+
+        var keepsMembershipInputs: Bool {
+            if case .grid = self { return true }
+            return canRepairMembership
         }
 
         var allowsRefit: Bool {
@@ -200,15 +206,22 @@ extension SizingScratch {
                     needsSize: !deferSize && cached == nil, deferred: deferSize))
         }
         if let grid = style.grid {
-            let prior: [GridCell]? = node.withLayoutState { state in
-                guard intent == .assignment, !state.dirty, inner.width.definite != nil,
+            let prior: GridInputs? = node.withLayoutState { state in
+                // A grid can receive two assignments before placement.
+                // Only the committed cells match the children's published
+                // ordinals. A new sizing already follows the edited order.
+                guard intent == .assignment, inner.width.definite != nil,
+                    !state.dirty || state.staleSizing,
                     let old = state.sizing, old.key.direction == key.direction,
                     old.key.environmentRevision == key.environmentRevision,
-                    case .grid(let cells) = old.reuse, cells.count == items.count
+                    case .grid(let cells) = old.reuse
                 else { return nil }
-                return cells
+                return GridInputs(
+                    cells: cells, dirty: state.dirty,
+                    sameOrder: !state.changes.contains(.children),
+                    firstAffected: state.affectedChild)
             }
-            prepareGrid(grid, prior: prior)
+            prepareGrid(grid, node: node, prior: prior)
         }
     }
 
@@ -460,7 +473,9 @@ enum LayoutSolver {
                         intent == .assignment
                         ? node.withLayoutState { $0.resume(to: proposal, style: style) } : nil
                     if case .wrap(let prior) = resume {
-                        result = reflow(style, proposal, prior, pass: &pass)
+                        result = reflow(
+                            style, proposal, prior, metrics: prior.metrics,
+                            prefix: prior.metrics.count, tail: 0, pass: &pass)
                     } else if case .membership(let start, let tail, let reuse) = resume,
                         let repaired = repairMembership(
                             node, count, style, proposal, start: start, tail: tail,

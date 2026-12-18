@@ -169,6 +169,17 @@ struct FlexFactor: BitwiseCopyable {
     }
 }
 
+struct WrapLayout: Sendable {
+    struct Line: Sendable {
+        let range: Range<Int>
+        let cross: Double
+        let breadth: Double
+        let used: Double
+    }
+    let metrics: [LayoutMetrics]
+    let lines: [Line]
+}
+
 struct FlexLine {
     let range: Range<Int>
     var cross = 0.0
@@ -669,7 +680,7 @@ struct AssignedLine {
 
 extension LayoutState {
     enum Resume {
-        case wrap([LayoutMetrics])
+        case wrap(WrapLayout)
         case line(Sizing.Reuse)
         case membership(Int, Int, Sizing.Reuse)
     }
@@ -709,6 +720,9 @@ extension LayoutSolver {
         _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
         start: Int, tail: Int, reuse: Sizing.Reuse, pass: inout LayoutPass
     ) -> Prepared? {
+        if case .wrapping(let prior) = reuse {
+            return repairWrap(node, count, style, key, prior, start: start, tail: tail, pass: &pass)
+        }
         let row = style.flow == .row
         let gap = row ? style.horizontalGap : style.verticalGap
         let base = pass.plans.count
@@ -807,46 +821,154 @@ extension LayoutSolver {
             position: .relative, overflow: rules.overflow)
     }
 
+    // Rebuild the changed membership from attachment identities. A shifted
+    // suffix keeps its metrics, but placement must update every ordinal.
+    private static func repairWrap(
+        _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        _ prior: WrapLayout, start: Int, tail: Int, pass: inout LayoutPass
+    ) -> Prepared? {
+        guard start + tail <= min(count, prior.metrics.count) else { return nil }
+        var metrics = Array(prior.metrics.prefix(start))
+        metrics.reserveCapacity(count)
+        var edits = [ChildPlan]()
+        for index in start..<(count - tail) {
+            let child = node.layoutChild(at: index)
+            let ordinal = child.withLayoutState { $0.dirty ? -1 : Int($0.ordinal) }
+            if prior.metrics.indices.contains(ordinal) {
+                metrics.append(prior.metrics[ordinal])
+                continue
+            }
+            let rule = child.layoutRules
+            guard style.isIndependentItem(rule), !rule.isGrid, child.layoutChildCount == 0
+            else { return nil }
+            let offer = rule.resolve(style.flexOffer(for: rule, in: key))
+            let value = size(child, style: rule, key: offer, pass: &pass)
+            guard !value.metrics.hasBaseline else { return nil }
+            metrics.append(value.metrics)
+            edits.append(
+                ChildPlan(
+                    index: index, key: offer, singleProposal: true,
+                    visibility: rule.visibility, overflow: rule.overflow))
+        }
+        metrics.append(contentsOf: prior.metrics.suffix(tail))
+        return reflow(
+            style, key, prior, metrics: metrics, prefix: start, tail: tail,
+            partial: true, edits: edits, pass: &pass)
+    }
+
+    // A break survives if its last item still fits (or stands alone)
+    // and the following item still overflows. Reuse the whole line even
+    // when an earlier change translates its cross origin.
     static func reflow(
-        _ style: LayoutRules, _ key: LayoutProposal, _ metrics: [LayoutMetrics],
-        edit: ChildPlan? = nil, pass: inout LayoutPass
+        _ style: LayoutRules, _ key: LayoutProposal, _ prior: WrapLayout,
+        metrics: [LayoutMetrics], prefix: Int, tail: Int, partial: Bool = false,
+        edit: ChildPlan? = nil, edits: [ChildPlan] = [], pass: inout LayoutPass
     ) -> Prepared {
         let start = pass.plans.count
-        pass.reserve(metrics.count)
         let horizontal = style.flow == .row
         let size = key.constrain(LayoutSize())
         let limit = horizontal ? size.width : size.height
         let gap = horizontal ? style.horizontalGap : style.verticalGap
         let lineGap = horizontal ? style.verticalGap : style.horizontalGap
-        var cursor = 0.0
+        let delta = metrics.count - prior.metrics.count
+        var lines = [WrapLayout.Line]()
+        lines.reserveCapacity(prior.lines.count)
+        var old = 0
+        var begin = 0
         var cross = 0.0
-        var breadth = 0.0
         var first: Double?
         var last: Double?
-        for i in metrics.indices {
-            let item = metrics[i]
-            let main = horizontal ? item.size.width : item.size.height
-            if i > 0 && sum(cursor, main) > limit {
-                cross = coordinate(cross + breadth + lineGap)
-                cursor = 0
-                breadth = 0
-            }
-            breadth = max(breadth, horizontal ? item.size.height : item.size.width)
-            var plan = ChildPlan(index: i, key: .init(), singleProposal: true, translate: true)
-            if let edit, edit.index == i { plan = edit }
-            plan.x = horizontal ? cursor : cross
-            let y = horizontal ? cross : cursor
-            plan.y = y
-            pass.plans.append(plan)
-            if first == nil, let baseline = item.firstBaseline { first = coordinate(y + baseline) }
-            if let baseline = item.lastBaseline { last = coordinate(y + baseline) }
-            cursor = coordinate(cursor + main + gap)
+        var nextEdit = 0
+        func main(_ index: Int) -> Double {
+            horizontal ? metrics[index].size.width : metrics[index].size.height
         }
+        while begin < metrics.count {
+            let suffix = begin >= metrics.count - tail
+            let shift = suffix ? delta : 0
+            while old < prior.lines.count && prior.lines[old].range.lowerBound < begin - shift {
+                old += 1
+            }
+            var end = begin
+            var breadth = 0.0
+            var used = 0.0
+            var skip = false
+            if old < prior.lines.count {
+                let line = prior.lines[old]
+                let upper = line.range.upperBound + shift
+                if line.range.lowerBound + shift == begin, suffix || upper <= prefix,
+                    line.range.count == 1 || line.used <= limit,
+                    upper == metrics.count || sum(sum(line.used, gap), main(upper)) > limit
+                {
+                    // The remaining order and offer agree. Cross equality
+                    // proves that even zero-height lines can be omitted.
+                    if partial, suffix, delta == 0, line.cross == cross {
+                        lines.append(contentsOf: prior.lines[old...])
+                        #if LAYOUT_DIAGNOSTICS
+                        LayoutDiagnostics.record { $0.reusedBreaks += prior.lines.count - old }
+                        #endif
+                        break
+                    }
+                    end = upper
+                    breadth = line.breadth
+                    used = line.used
+                    skip = partial && !suffix
+                    #if LAYOUT_DIAGNOSTICS
+                    LayoutDiagnostics.record { $0.reusedBreaks += 1 }
+                    #endif
+                }
+            }
+            if end == begin {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.record { $0.wrapLines += 1 }
+                #endif
+                while end < metrics.count {
+                    let extent = sum(end == begin ? 0 : sum(used, gap), main(end))
+                    if end > begin && extent > limit { break }
+                    used = extent
+                    let item = metrics[end].size
+                    breadth = max(breadth, horizontal ? item.height : item.width)
+                    end += 1
+                }
+            }
+            lines.append(.init(range: begin..<end, cross: cross, breadth: breadth, used: used))
+            if !skip {
+                var cursor = 0.0
+                for i in begin..<end {
+                    var plan = ChildPlan(
+                        index: i, key: .init(), singleProposal: true, translate: true)
+                    if let edit, edit.index == i {
+                        plan = edit
+                    } else if nextEdit < edits.count, edits[nextEdit].index == i {
+                        plan = edits[nextEdit]
+                        nextEdit += 1
+                    }
+                    plan.x = horizontal ? cursor : cross
+                    plan.y = horizontal ? cross : cursor
+                    pass.plans.append(plan)
+                    if first == nil, let baseline = metrics[i].firstBaseline {
+                        first = coordinate(plan.y + baseline)
+                    }
+                    if let baseline = metrics[i].lastBaseline {
+                        last = coordinate(plan.y + baseline)
+                    }
+                    cursor = coordinate(cursor + main(i) + gap)
+                }
+            }
+            begin = end
+            cross = coordinate(cross + breadth + lineGap)
+        }
+        let range = start..<pass.plans.count
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record {
+            $0.plansBuilt += range.count
+            $0.skippedMembers += metrics.count - range.count
+        }
+        #endif
         return Prepared(
             sizing: Sizing(
                 key: key,
                 metrics: LayoutMetrics(size: size, firstBaseline: first, lastBaseline: last),
-                reuse: .wrapping(metrics)), children: start..<pass.plans.count)
+                reuse: .wrapping(WrapLayout(metrics: metrics, lines: lines))), children: range)
     }
 }
 
@@ -868,7 +990,21 @@ extension SizingScratch {
     }
 
     func lineReuse() -> Sizing.Reuse {
-        if frame.wrapping { return .wrapping(items.indices.map { items[$0].metrics }) }
+        if frame.wrapping {
+            let breaks = lines.indices.map { i in
+                let line = lines[i]
+                let end = items[line.range.upperBound - 1]
+                return WrapLayout.Line(
+                    range: line.range,
+                    cross: horizontal ? end.plan.y : end.plan.x, breadth: line.cross,
+                    used: coordinate(horizontal ? end.plan.x + end.width : end.plan.y + end.height))
+            }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.wrapLines += breaks.count }
+            #endif
+            return .wrapping(
+                WrapLayout(metrics: items.indices.map { items[$0].metrics }, lines: breaks))
+        }
         let fallback: Sizing.Reuse = frame.fixedLine ? .fixedLine : .none
         guard frame.canResize else { return fallback }
         if frame.fixedLine && frame.independent {

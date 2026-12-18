@@ -2510,6 +2510,102 @@ at 3.61 µs against unrounded Taffy at 8.82 µs, rounded Taffy at
 both recycling directions were unresolved. Detach lost. Keep this
 single substitution check separate from the paired live results.
 
+### Wrap and grid repair on Linux
+
+Independent wrapping retains each line's range, occupied length,
+breadth and cross origin. A surviving line must still fit or have just
+one item. The next item must still overflow. An edit can pull the first
+changed item onto the preceding line. Stop at a preserved suffix only
+when the ordinal and cross origin also match. Recheck the full placement
+for changes that can affect baselines or prior overflow. Translating a
+line keeps its break but still delivers individual changed frames.
+
+Intrinsic grids retain column contributions and pre-stretch row metrics
+for dense in-flow membership. Follow the dirty list only in unchanged
+dense order. Rebuild occupancy after placement or membership changes.
+Read clean contributions by committed ordinal and require the same
+column for a width contribution or the same row and area width for a
+row probe. Recompute spans, baseline groups and coupled track sizes.
+Never index a second sizing by old ordinals before the first assignment
+publishes. The seeded transfer replay caught a stale 58-point width
+where a fresh grid gave 43 points.
+
+| Independent wrap edit | Recomputed lines | Retained breaks | Placements including root | Changed frames |
+| --- | ---: | ---: | ---: | ---: |
+| Local width | 1 | 15 | 17 | 16 |
+| Translate following lines | 1 | 15 | 129 | 128 |
+| Spill | 9 | 8 | 129 | 128 |
+| Restore | 8 | 8 | 129 | 128 |
+| First item in ranked wrap | 17 | 0 | 257 | 256 |
+
+Each edit measured one item. Narrowing the ranked wrap to 240 points
+recomputed 18 lines and changed 242 frames without measuring a child.
+The shaped text edit measured one label, recomputed 18 lines and changed
+96 frames. Explicit 1,024 × 1,024 occupancy stayed at zero bits.
+
+All 846 UI tests and Collider's Go tests passed. The subsequent plan
+matched all 178 keys. Chromium geometry, direct records, shaping and
+the original replay matched byte for byte after separating the ten
+new local-wrap steps. All 921 earlier steps kept their measurements,
+placement visits, changed results, deliveries and frame writes.
+
+| Grid edit | Sizing visits before → after | Column probes | Row probes | Changed results |
+| --- | ---: | ---: | ---: | ---: |
+| Content text | 161 → 66 | 0 | 1 | 64 |
+| Tracks intrinsic | 129 → 98 | 1 | 96 | 96 |
+| Tracks resize | 97 → 65 | 0 | 64 | 65 |
+| Spans intrinsic | 97 → 66 | 1 | 64 | 64 |
+| Spans resize | 65 → 33 | 0 | 32 | 33 |
+
+The [native samples summary](../../../integration-tests/layout/Reference/repair-linux-x86_64.csv)
+uses nearest ranks over non-warmup native samples. Compare Phase 15
+(`test15-cpu6`), checking every cell (`cells16-cpu6`) and following
+the dirty list (`range16-cpu6`). Tracks intrinsic went from 849 host
+calls to 979 then 790. Content text went from 102.25 to 92.47 then
+87.63 µs. The local edit took 8.96 µs, translation 49.05 µs and spill
+49.36 µs. Both latter edits move 128 frames. The 96-step default wrap
+drag took 66.98 µs narrowing and 66.90 µs widening. All 20 workloads
+passed with 146 matching keys.
+
+Live mount heap deltas against `member15b-cpu6` grew by 6,912 bytes
+for tracks, 4,608 for spans and 688 for wrap. Grid retained an extra
+72 bytes per cell in these controls. Wrap used two additional allocation
+requests. The 632-byte view record and 320-byte scratch item held.
+
+- `range16-cpu6` [solve](../../../integration-tests/layout/Reference/solve-range16-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-range16-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-range16-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-range16-linux-x86_64.csv).
+- `range16b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-range16b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-range16b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-range16b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-range16b-linux-x86_64.csv).
+
+Both runs pinned the Linux release drivers to CPU 6. Each report
+matched all 43 keys. Compare live medians in µs against Phase 15's
+`member15b-cpu6`. The last two columns use the second run's reference
+medians. Both Taffy modes support grid. The other pins do not.
+
+| Operation | Prior live | Live pair | Solve pair | Taffy rounded | Taffy unrounded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tracks intrinsic | 136.02 | 130.86 / 130.72 | 67.98 / 67.95 | 34.57 | 31.32 |
+| Tracks resize | 106.51 | 103.19 / 102.69 | 56.35 / 56.37 | 33.35 | 30.13 |
+| Tracks clean | 0.165 | 0.168 / 0.169 | 0.169 / 0.171 | 3.416 | 0.162 |
+| Spans intrinsic | 105.02 | 99.11 / 99.61 | 57.02 / 56.88 | 43.03 | 38.75 |
+| Spans resize | 75.38 | 70.88 / 71.35 | 45.20 / 45.28 | 41.66 | 37.38 |
+| Spans clean | 0.165 | 0.165 / 0.167 | 0.168 / 0.167 | 4.487 | 0.188 |
+
+Wrap leaf p50 held near 97.5 µs. Resize took 90.77 / 91.08 µs
+against 91.77 µs. Leaf p99 rose from 102.65 to 116.06 / 113.50 µs
+and resize from 97.68 to 107.51 / 103.18 µs. Shaped text edits took
+39.19 / 39.31 µs against 40.48 µs. Recheck tails after Phase 17.
+
+Both live runs led two of 36 common operations, lost 32 and left two
+unresolved at 4.62× / 4.60× median. Both lost four grid operations.
+Clean spans led only in the repeat and clean tracks stayed unresolved.
+Live budgets passed 29 / 28 of 38 and 27 twice against 30 previously.
+Bar clean took 156 ns against 155 ns twice. The second run missed
+feed mount and cold teardown at p99 by 1.86 and 562 µs respectively.
+
+Common solves led four of 33 twice, lost 27 and left two unresolved
+at 2.66× / 2.67× median. Shaped resize kept its lead. All six grid
+solves lost to unrounded Taffy. The median grid ratio narrowed from
+2.15× to 2.03× / 2.02×.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
@@ -3313,9 +3409,10 @@ Its p99 reached 44.23 / 44.28 µs for back / front against 36.87 / 39.42 µs.
 
 Use these local release tasks to attribute work in the retained host.
 Keep the 15 cross-engine controls and their win counts fixed. The
-[additional 19 workloads](../../../collider/internal/layoutbench/workloads.go)
+[additional 20 workloads](../../../collider/internal/layoutbench/workloads.go)
 use the [native constructors](../../../integration-tests/layout/Benchmarks/LayoutWorkloads/Workloads.swift)
-and preserve default shrink and stretch. Their timings include the
+and preserve default shrink and stretch except where the trace specifies
+independent wrapping. Their timings include the
 cost of the live hierarchy. They carry no competitor ranking.
 
 Use the [control conditions](#run-the-controls), including CPU affinity
@@ -3354,6 +3451,7 @@ times and platform-dependent buffer capacities.
 | Deferred shrink and content-sized grid rows | Change a definite basis or a width-sensitive paragraph, then change the viewport. |
 | Inbox | Mix a toolbar style edit, two synthetic text edits, resize and reorder across 101 live views. Compare a new size query with its immediate repeat. |
 | Wrap, three flex limits and nested percentages | Narrow through 96 even widths and widen through 96 odd widths. Every offer is new since mount. |
+| Independent wrapping | Give 256 items zero shrink and start alignment. Change item 129 to edit one line, shift later lines together, spill into subsequent lines and restore. |
 | Successive flex freezes | Alternate one relaxed cap with a geometric series of binding caps for 16, 64 and 256 items. Verify the resulting widths. |
 | Grid occupancy | Compare mixed placement after a 32 × 32 or 128 × 128 span with a fully explicit 1,024 × 1,024 span. |
 | Diagnostic batches | Change siblings and separate columns, then labels in three fixed rows. Include row growth, a query between edits and a resize with edits. |
@@ -3367,7 +3465,11 @@ for the connected root, including during a query. Cache counts include prelimina
 dirty misses and placement lookups. Displacements count stores that
 replace a retained entry. Invalidation discards are separate.
 Remeasurements count calls after the first for a given identity within
-the step. `plansBuilt` counts child records built by container completion.
+the step. `plansBuilt` includes assignments emitted by wrap repair.
+`wrapLines` counts recomputed independent lines and `reusedBreaks`
+counts preserved breaks including translated lines. `columnProbes` and
+`rowProbes` count grid contribution requests before the child cache.
+Compare measurements separately, including final stretch offers.
 `factorScans` adds the line length once per redistribution round.
 `occupiedCells` sums the bits set in each grid occupancy map.
 

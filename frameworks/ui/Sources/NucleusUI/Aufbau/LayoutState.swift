@@ -63,7 +63,7 @@ struct LayoutState: Sendable {
     var singleProposal = false
     private(set) var firstAffected = -1
     var nextAffected = -1
-    private var staleSizing = false
+    private(set) var staleSizing = false
     var publishedLine = false
     var sizing: Sizing?
     var placement: PlacementKey?
@@ -117,7 +117,7 @@ struct LayoutState: Sendable {
         }
         let membership =
             changes.contains(.children) && changes.isSubset(of: [.children, .descendant])
-            && sizing?.reuse.canRepairMembership == true
+            && sizing?.reuse.keepsMembershipInputs == true
         if changes == .descendant || membership,
             let sizing, let placement, placement.proposal == sizing.key,
             placement.visibility != .excluded
