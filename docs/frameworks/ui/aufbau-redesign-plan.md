@@ -10,7 +10,8 @@ Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-r
 Phase 16 [retained line breaks and grid contributions](native-layout-qualification.md#wrap-and-grid-repair-on-linux).
 Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
 Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
-Phase 19 is next. Phase 20 owns final qualification.
+Phase 19 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -554,7 +555,185 @@ children, depth, pre-placement measurement and first accessibility
 mutation. The first leaf edit dropped from seven allocation requests
 to zero. Keep its latency open through final qualification.
 
-## Phase 19 — Specialize measured numerical kernels
+## Impact order after Phase 18
+
+Prioritize expected savings through display readiness across operations.
+Use the [Phase 18 cost breakdown](native-layout-qualification.md#remaining-costs-after-phase-18)
+to distinguish large costs from work we can plausibly remove. The figures
+below describe measured work or gaps. They overlap and cannot be added
+as predicted savings. Revise later priorities after each accepted change.
+
+| Phase | Estimated impact | Reason for this position |
+| --- | --- | --- |
+| 19. Dense solver access | Very high, broad | Both placement and sizing repeatedly resolve the same views. Establish safe access for geometry and retained container data first. |
+| 20. Shared geometry | Very high, broad | Applying the result costs 45 µs on first of 256 and 58 µs on 341-view resize. Preserve callbacks while removing duplicate writes. |
+| 21. View storage and lifetime | Very high on mount and removal | Construction alone costs 17.2 ms on cold mount. Establish geometry ownership before shrinking views. |
+| 22. Persistent container programs | High on repeated distribution | Layout costs 113 µs on all feed rows and 57 µs on track resize. Retain only work that survives input changes. |
+| 23. Direct small layouts | High for six same-view losses | Four-child, limits and percentage operations need roughly 17–32% lower medians to match. Reuse the programs from Phase 22. |
+| 24. Retained translations | High on long runs, conditional | Shifting siblings touches 256 views. Savings depend on how many positions must be observed individually. |
+| 25. Dependency tracking | Potentially high, lower confidence | Known single-edit paths already win. Target residual work on batches and resize once range costs are visible. |
+| 26. Numerical kernels and parallel batches | Conditional | Optimize only the remaining measured work on the final storage layout. |
+
+Use [execution cost checks](native-layout-qualification.md#execution-cost-checks)
+for each phase. Start with the smallest representative workload named
+in its gate. Record the proposed mechanism, expected counter change and
+comparison before implementation. Compare against the last accepted
+implementation and Phase 18. Require the predicted reduction in work
+and a repeatable end-to-end gain on the target. Investigate any lost
+lead, budget, tail regression or increase in retained memory. Reject
+changes that only move work to another stage, client or later frame.
+Record rejected experiments and their reopening conditions. A later
+phase uses the surviving design, even if its planned prerequisite failed.
+
+The first competitive milestone is leadership on the same NucleusUI
+views across 36 common and six supported grid operations. Repeat that
+comparison before claiming a lead. Report the solver and original live
+comparisons independently throughout. Reaching this milestone leaves the
+[final gate](#phase-27--final-qualification) in force.
+
+## Phase 19 — Traverse dense layout records
+
+Start with first of 256 and all feed rows. Count token resolutions,
+page lookups, view loads, ARC operations and bytes copied per placed
+child. Separate direct native prefixes from mixed children. Inspect
+optimized Swift at the access sites before changing storage.
+
+Resolve the root and validate attachments once per stable traversal
+segment. Carry dense record indices through the sizing and placement
+stacks. Borrow a page for a bounded run of rule reads or state updates.
+Keep view identity and the native hierarchy authoritative. End every
+borrow before measurement, arrangement or any other call into view
+code. Revalidate after callbacks, moves and compaction. Never persist
+a dense index as identity or retain a second owning hierarchy.
+
+**Gate.** Show fewer repeated resolutions and lower solve and live costs
+on sibling shifts and feed edits. Check mixed slots, nested measurement,
+transfer, retirement, stale deliveries, deep trees and page boundaries.
+Check the warm leaf and last sibling for added setup. Reject a projection
+that needs a full-tree scan or rebuild on sparse edits.
+
+## Phase 20 — Share committed geometry
+
+Trace one translated child and one resized row from placement through
+layer publication. Count rectangle reads, copies, writes and callbacks.
+Prototype one committed frame per eligible attachment. Let view reads
+and layer publication consume it directly. Keep proposed logical results
+separate until each arrangement callback commits its frame. A callback
+can see the complete logical result and only the committed frame prefix.
+Represent a custom override, manual frame or exiting child explicitly.
+Preserve the last frame when detaching or losing the root.
+
+Use Phase 17 damage intervals to notify consumers. Preserve per-view
+action policy, clipping, text input, hit testing and accessibility.
+Do not bypass an override, expose a future sibling frame or make a
+rejected layer commit visible. Charge first reads and the next clean pass.
+
+**Gate.** Reduce duplicate writes and total time for first of 256,
+341-view resize and wrapping. Exercise overrides that keep a different
+frame, reentrant edits, scrolling, animation and rejection followed by
+retry. Include first snapshot and full layer consumption. Reject a win
+that depends on leaving observable geometry stale.
+
+## Phase 21 — Reduce view construction and retirement
+
+Attribute allocation, initialization, environment registration, style
+compilation, attachment, removal and final release separately. Compare
+the empty view cost with an arranged view. Move rarely used interaction,
+presentation and animation state out of the common record in measured
+groups. Test compact default style storage separately. Charge the first
+use of every moved capability and release unused storage.
+
+Then batch attachment and retirement for known child lists. Reserve
+capacity once, compile final inputs once and coalesce shared invalidation
+where callbacks cannot observe intermediate edits. Preserve weak parent
+links, environment notifications, focus, cancellation, surviving
+subtrees and immediate release of unowned views.
+
+Evaluate lightweight structural elements for generated NitroUI content
+as a separate feasibility study. Compare the potential saving with the
+remaining cost of ordinary views. Inventory identity, subclassing,
+accessibility, lifecycle and foreign slot requirements. Any proposal to
+omit a public view needs a separate contract decision and consumer review.
+Keep the ranked hierarchy and the NitroUI binding prerequisite unchanged.
+
+**Gate.** Lower combined mount, first edit and removal cost on cold,
+341-view and feed trees. Report each interval, allocation count, peak
+and retained bytes, first capability access and total inbox cost.
+Reject deferred destruction, retained empty pages and regressions on
+surviving branches or interactive edits.
+
+## Phase 22 — Retain container programs
+
+Extend the existing compiled lines, wrap breaks and grid contributions.
+Give each eligible container one retained description of its computation
+and the inputs that invalidate it. Begin with fixed, equal, percentage
+and constrained lines. Then cover wrapping and resolved grid tracks.
+Keep general distribution for interacting constraints. Compare compact
+records and contiguous columns for the extents, origins and limits
+actually read. Use one source for the arithmetic and placement rules.
+
+On a new viewport, update variable inputs and execute the affected
+parts. Patch an edited child's operands when the strategy still holds.
+Recompile on incompatible membership, direction, visibility, style,
+measurement or environment changes. Bound retained capacity on shrink.
+
+**Gate.** Reduce rebuilt plans, rule reads and repeated track work
+through delivery on feed batches, resize, wrapping and grid edits.
+Compare first use, repeated drags and total inbox time. Show where
+preparation pays back. Test changes into and out of each strategy,
+spans, baselines and width-sensitive text against fresh layout.
+
+## Phase 23 — Execute small leaf containers directly
+
+Use the retained program to resolve a leaf-only line into bounded
+local storage and pass final assignments directly to publication.
+Avoid building a general traversal stack and intermediate child plans.
+Determine the useful size limit from a fanout sweep and generated code.
+Use the iterative solver beyond it or when a dependency requires
+another pass. Select by capability and measured cost, never fixture name.
+
+**Gate.** Reduce setup and per-child work on first and last of four,
+grow, shrink, restore and percentage resize. Sweep either side of the
+limit. Include intrinsic children, overflow, fractional rounding,
+baseline changes, a query before placement and a child becoming a
+container. Reject extra allocations or duplicated distribution logic.
+
+## Phase 24 — Retain sibling translations
+
+Distinguish Phase 17's damage intervals from the geometry operation
+itself. For a proven uniform shift, compare one line offset with a
+range delta over retained origins. Consider prefix sums only where
+overlapping edits justify their lookup and maintenance costs. Preserve
+native order and split at observable callbacks or incompatible policy.
+Resolve positions exactly for reads, coordinate conversion, input,
+accessibility, clipping and publication. Bound pending deltas and fold
+them before edits invalidate their indices.
+
+**Gate.** Show reduced materialization on first of 256, bar reorder,
+window recycling and wrap translations. Measure no reads, sparse reads,
+all frames read, full layer consumption and the next edit. Include
+reversals, detach, resize and nested scroll origins. Keep eager placement
+where callback requirements consume the entire run. Reject savings that
+disappear once consumers observe the frames.
+
+## Phase 25 — Track dependencies across edits
+
+Trace unnecessary work left after Phase 22. Start with one concrete
+chain such as column width, wrapped text height, row extent and later
+origins. Record only inputs read by that program. Propagate changes
+bottom up until size, baseline and overflow contributions hold, then
+assign affected outputs in native order. Merge overlapping dirty paths.
+Use conservative invalidation for uncertain dependencies. Introduce
+explicit cross-item edges only if a compact per-container mask fails.
+
+**Gate.** Reduce visits and measurements for distributed batches,
+text reflow, feed rows and track changes. Verify unaffected siblings,
+changed percentage bases, environment revisions, stale edges after
+reorder and reentrant queries. Compare graph maintenance, memory,
+single edits and full rebuilds. Reject any stale hit or unbounded
+work on deep or densely coupled trees.
+
+## Phase 26 — Specialize measured numerical kernels
 
 Use optimized Swift output and profiles to locate remaining dispatch,
 copies, reference traffic and bounds checks. Test borrowing and
@@ -565,14 +744,17 @@ Rebaseline each build policy separately.
 
 Compare scalar code, compiler vectorization and explicit SIMD on
 independent contiguous calculations. Include packing, short runs,
-partial vectors and publication. Keep GPU and parallel execution
-deferred under the [CPU and GPU criteria](native-layout-plan.md#cpu-and-gpu-experiments).
+partial vectors and publication. If sufficiently large independent
+batches remain, compare serial and bounded parallel execution of pure
+value calculations. Charge partitioning, synchronization and merging.
+Keep view access, measurement callbacks and publication on the main
+actor. Retain the [Highway and GPU criteria](native-layout-plan.md#cpu-and-gpu-experiments).
 
 **Gate.** Require a repeatable gain through delivery with unchanged
 precision and callback order. Record code size, memory, small cases
 and tail latency. Drop unsuccessful variants and record the evidence.
 
-## Phase 20 — Final qualification
+## Phase 27 — Final qualification
 
 Compare the complete engine with the Phase 11 baseline and report the
 [intermediate and final targets](native-layout-qualification.md#execution-cost-checks).

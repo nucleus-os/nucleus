@@ -386,9 +386,12 @@ consumer before verifying published packages.
    Phase 16 [repaired wrapping lines and grid tracks](frameworks/ui/native-layout-qualification.md#wrap-and-grid-repair-on-linux).
    Phase 17 [batched geometry damage](frameworks/ui/native-layout-qualification.md#geometry-transactions-on-linux).
    Phase 18 [removed short-path allocations](frameworks/ui/native-layout-qualification.md#first-use-and-small-layouts-on-linux).
-   [Specialize measured kernels](frameworks/ui/aufbau-redesign-plan.md#phase-19--specialize-measured-numerical-kernels)
-   in Phase 19.
-   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)
+   Follow the [impact order](frameworks/ui/aufbau-redesign-plan.md#impact-order-after-phase-18).
+   Traverse dense records, share geometry and reduce view lifetime costs
+   in Phases 19–21. Retain container programs, execute small lines directly,
+   retain translations and track dependencies in Phases 22–25.
+   Specialize measured kernels in Phase 26.
+   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-27--final-qualification)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

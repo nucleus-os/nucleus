@@ -326,8 +326,10 @@ retained wrapping breaks and grid contributions.
 batched geometry damage.
 [Phase 18](native-layout-qualification.md#first-use-and-small-layouts-on-linux)
 removed short-path allocations. Continue with
-[measured kernels](aufbau-redesign-plan.md#phase-19--specialize-measured-numerical-kernels)
-and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
+[dense record traversal](aufbau-redesign-plan.md#phase-19--traverse-dense-layout-records)
+and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
+through measured kernels. Keep Phase 4 open through
+[final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the
 [redesign order](../../README.md#nitroui-sdk).

@@ -221,7 +221,7 @@ attachment's delivery at the same geometry.
 
 ### Execution cost checks
 
-For [Phases 12 through 20](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+For [Phases 12 through 27](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
 preserve the [Phase 11 observations](#integrated-qualification-on-linux).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
@@ -2771,6 +2771,53 @@ the repeated live results. See the
 [comparisons](../../../integration-tests/layout/Reference/views-short18v-linux-x86_64.csv),
 [scorecard](../../../integration-tests/layout/Reference/views-scorecard-short18v-linux-x86_64.csv)
 and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-short18v-linux-x86_64.csv).
+
+### Remaining costs after Phase 18
+
+Use the [Phase 18 runs](#first-use-and-small-layouts-on-linux) to
+prioritize the [next experiments](aufbau-redesign-plan.md#impact-order-after-phase-18).
+For each of `short18` and `short18b`, take the 36 common and six grid
+operations in the live scorecard. Exclude the three removals, which
+have no layout interval. Group non-warmup `RetainedSolve` samples by
+fixture, operation, launch and step. For each sample sum the retained
+stages below, using zero construction outside mount. Take the median
+of those sums per operation. Compare it with the lowest supported
+reference `native` median in that run's live comparisons.
+
+| Stages retained | Operations still at or above the reference median in each run |
+| --- | ---: |
+| Construction, mutation and apply | 28/39 |
+| Construction, mutation and layout | 31/39 |
+| Construction and apply | 24/39 |
+
+`apply` includes delivery and the rest of the flush. The same 28
+operations exceeded the reference in both of the first two scenarios
+in both runs. This arithmetic holds every other cost fixed. It estimates
+where work must change and cannot establish wins or predict the cost
+of a fused implementation. Use the original independent trials and
+paired decision rule for all rankings.
+
+Selected p50s in µs from `short18b` show where to start. Each stage
+has its own median. The last column includes the entire fastest
+standalone operation.
+
+| Operation | Construct | Mutation | Layout | Apply | Reference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold mount | 17,223.07 | 8.03 | 4,091.42 | 4,042.41 | 2,832.55 |
+| All feed rows | — | 40.14 | 113.34 | 74.26 | 48.49 |
+| Resize 341 | — | 0.38 | 46.05 | 58.20 | 44.40 |
+| First of 256 | — | 0.47 | 35.92 | 45.12 | 17.78 |
+| Grow with limits | — | 0.35 | 2.51 | 2.26 | 0.58 |
+
+For the separate `short18v` comparison, calculate the fraction of
+Aufbau time needed to match the fastest same-view median as
+`1 - fastest / Aufbau`. The 12 common losses group into six small
+operations (17–32%), three mounts (9–16%), two removals (9–10%)
+and all feed rows (25%). The three grid losses need 10–23%.
+These rounded estimates omit the margin needed for a classified lead.
+Repeat both baseline and candidate on the same views before attributing
+new leads to the engine. Keep adapter cost visible when shared view
+improvements benefit all engines.
 
 ## Run the controls
 
