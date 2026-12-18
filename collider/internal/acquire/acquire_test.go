@@ -150,10 +150,15 @@ func TestEachFetchesEveryItemAndEndsAtTheFirstFailure(t *testing.T) {
 		if item == 10 {
 			return refused
 		}
+		// A later fetch is under way when the failure arrives, however
+		// the fetches are scheduled.
+		if item > 10 {
+			<-ctx.Done()
+		}
 		return record(ctx, item)
 	})
 	// The fetches under way when one fails may finish, and no more start.
-	if !errors.Is(err, refused) || len(fetched) > 10+atOnce {
+	if !errors.Is(err, refused) || len(fetched) > 10+atOnce-1 {
 		t.Fatalf("after a failure at the eleventh item, fetched %d: %v", len(fetched), err)
 	}
 }

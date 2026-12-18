@@ -101,6 +101,18 @@ def run(*args, cwd=None, env=None, capture=False):
     return result.stdout.strip() if capture else None
 
 
+def sha256(stream):
+    """Returns the hex SHA-256 of what remains of a binary stream.
+
+    Collider's tests run this script on a Mac under Xcode's Python, which
+    is older than `hashlib.file_digest`.
+    """
+    digest = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
 def next_version(tags):
     numbers = [int(m.group(1)) for t in tags if (m := VERSION_TAG.match(t))]
     return f"0.{max(numbers, default=0) + 1}.0"
@@ -198,7 +210,7 @@ def ensure_assets(record, bundle, target, token):
             gh("release", "upload", tag, str(bundle / name), "--repo", repository, token=token, check=False)
         url = f"https://github.com/{repository}/releases/download/{tag}/{name}"
         with urllib.request.urlopen(url, timeout=600) as response:
-            digest = hashlib.file_digest(response, "sha256").hexdigest()
+            digest = sha256(response)
         if digest != asset["checksum"]:
             raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
         print(f"verified {name}")
@@ -310,7 +322,7 @@ def load_record(bundle):
             raise SystemExit("unexpected release asset tag")
         path = bundle / asset["name"]
         with path.open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != asset["checksum"]:
+            if sha256(file) != asset["checksum"]:
                 raise SystemExit(f"{path} does not match release.json")
     return record
 
@@ -323,7 +335,7 @@ def named_archive(options):
     if not options.bundle.is_file():
         raise SystemExit("a release is published from the archive Collider exported")
     with options.bundle.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != named.group(1):
+        if sha256(file) != named.group(1):
             raise SystemExit(f"{options.bundle} is not the archive {options.digest}")
     return named.group(1)
 
