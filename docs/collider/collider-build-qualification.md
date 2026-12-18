@@ -598,8 +598,18 @@ procedure and no binary change. `TestPublishedSDK` resolved `0.33.0` at
 `03ddcf1d7462fb64c1ec25ddcf8a1b662f2fc9bc` on the workstation in 7 seconds
 and downloaded the Skia and Slang bundles. `collider ci publication sdk.release`
 at `172c0ac1` and at `752d4c74` read the release complete on its
-publication, with each package consumed on its own role. A version
-promoted through the changed jobs stays [open](#open).
+publication, with each package consumed on its own role.
+
+[Run 50331752118](https://github.com/nucleus-os/nucleus/actions/runs/50331752118)
+at `e74a4d5b` carried the change and rebuilt nothing. Both package jobs
+qualified their packages at the revision and found them public and
+consumed, so no platform publisher or consumer ran. `qualify` qualified
+`sdk.release`, and `sdk-bundle` read it published as `0.33.0` with nothing
+missing and no consumption of its own. The candidates, the publisher and
+`sdk-publication` were skipped, and the SDK repository's newest version
+stayed `0.33.0`. The run took 17 minutes 16 seconds, 10 of them waiting
+for a macOS runner for the Collider check. A version promoted through the
+changed jobs stays [open](#open).
 
 #### First binary release
 
@@ -3639,25 +3649,23 @@ passed the lane on both.
   a Mac job that fails while Linux publishes, a tip that advances before a
   publisher starts, a publisher that stops before its tag, and a public
   consumer that fails. Under [unified promotion](#unified-promotion): a
-  candidate that fails, a package whose publisher or consumer did not
-  finish, and a later revision that assembles the same release. Fixtures
+  candidate that fails and a package whose publisher or consumer did not
+  finish. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
 - **A version promoted without its public rebuild.** No protected run has
   promoted a version since `sdk-consumer` was removed. The first that
   does shows the first row of [unified promotion](#unified-promotion): the
   macOS candidate running the preceding version's executables beside a
-  candidate that differs from it, `sdk-publication` resolving the version
-  before it records, and a second attempt finding the release complete on
-  its publication alone. Record the elapsed time from `sdk-bundle` to the
-  recorded promotion beside
+  candidate that differs from it, and `sdk-publication` resolving the
+  version before it records. Record the elapsed time from `sdk-bundle` to
+  the recorded promotion beside
   [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
   which took 11 minutes 10 seconds from `sdk-bundle` to its last consumer,
   4 minutes 3 seconds of them after the promotion. Three failure rows stay
-  open after that, and only a run
-  shows them: executables that fail beside the candidate, a version that
-  does not resolve, and a job that stops between the promotion and the
-  publication.
+  open after that, and only a run shows them: executables that fail beside
+  the candidate, a version that does not resolve, and a job that stops
+  between the promotion and the publication.
 - **A file job's charge after its job ends.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
