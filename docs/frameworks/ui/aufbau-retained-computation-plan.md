@@ -78,7 +78,7 @@ operations that exercise an engine or its integration.
 | 6 | Partial feed changes and hierarchy edits | Repair affected regions in place. |
 | 7 | Shaping and inbox restore | Address expensive measurement misses where justified. |
 | 8 | Short dirty layouts and clean calls | Eliminate residual entry work. |
-| 9 | All comparisons | Reassess competitive gaps before tuning kernels. |
+| 9 | All comparisons | Attribute losses, improve delivery, lifetime, handoff and clean entry, then reassess. |
 | 10 | Measured numerical bottlenecks | Specialize only where the whole operation benefits. |
 | 11 | All comparisons and consumers | Qualify the complete engine. |
 
@@ -218,12 +218,25 @@ Start from 18/31 same-view common wins and 3/4 grid wins on operations
 that exercise an engine or its integration. Recheck cold first-use
 tails, one-item insertion, inbox and the 341-view resize.
 
-Run [ordered frame delivery](ordered-frame-delivery-plan.md) Phase 1
-as part of this review. Separate callback and frame costs from scheduling
-and cleanup before choosing changes. Execute the supported delivery
-phases in order, then repeat the review with the same-view controls
-using the improved commit operation. Count shared savings in live time
-and check separately whether Aufbau closed any same-view gaps.
+Use this order within Phase 9. Rebaseline after each accepted change.
+
+1. Build the [Collider opportunity report](../../collider/layout-opportunity-report-plan.md)
+   alongside [delivery attribution](ordered-frame-delivery-plan.md#phase-1--locate-the-work-after-placement).
+   Separate callback and frame costs from scheduling and cleanup.
+2. Complete [ordered frame delivery](ordered-frame-delivery-plan.md)
+   through whole-operation qualification. Give same-view controls the
+   same improved commit operation.
+3. Complete [View storage and lifecycle](view-storage-and-layout-plan.md)
+   Phases 1–3. Account for initialization, optional state, attachment
+   groups and retirement before changing how destinations are bound.
+4. Evaluate [direct layout handoff](view-storage-and-layout-plan.md#phase-4--connect-retained-layout-directly-to-delivery)
+   against the surviving storage and callback contract.
+5. Address [clean entry and scheduling](view-storage-and-layout-plan.md#phase-5--minimize-clean-entry-and-scheduling-costs)
+   with the settled dirty paths and full ranked calls.
+6. [Repeat the structural review](view-storage-and-layout-plan.md#phase-6--reassess-structural-gaps).
+   Count shared savings in live time and check separately whether
+   Aufbau closed any same-view gaps. Revisit solver losses that remain
+   independent of the View changes.
 
 **Gate.** Aim for at least 30 of 36 repeated same-view common wins
 before dedicated kernel tuning. Also report the 31 common and four
@@ -231,7 +244,8 @@ grid operations that exercise an engine or its integration. Aim to lead
 all of them. Keep the five common and two grid clean calls in the full
 scorecards and check for regressions separately. Report all other
 intermediate targets alongside these counts. Below 30, identify the
-missing wins and revise this plan before proceeding. At any score, schedule further structural work first
+missing wins and revise this plan before proceeding. At any score,
+schedule further structural work first
 when a measured opportunity can close a gap. If only unavoidable work
 or measurement noise remains, document the evidence and leave the
 affected rows open. Send independent layer costs to the

@@ -50,7 +50,8 @@ last write or reconstructing frames on first read breaks this contract.
 ## Phase 1 — Locate the work after placement
 
 Extend the [attribution procedure](native-layout-qualification.md#frame-delivery-attribution)
-through Collider's generated reports. Separate resolving recipients,
+through the [Collider opportunity report](../../collider/layout-opportunity-report-plan.md).
+Separate resolving recipients,
 entering overrides, committing frames, propagating damage, draining edits
 and running manual layout. Use diagnostic counters and sampled profiles
 for inner loops. Keep clocks outside individual setters in ranked runs.
@@ -180,6 +181,7 @@ that fail their gates and record the limiting observable work.
 
 **Gate.** Require repeatable improvement on the selected live rows
 without a material regression on sparse edits, clean calls, mount,
-teardown or publication. Return remaining losses to the
-[competitive review](native-layout-qualification.md#competitive-gap-review).
+teardown or publication. Use the surviving cursor and commit operation as
+the baseline for [View storage and layout integration](view-storage-and-layout-plan.md).
+Carry remaining losses into the [competitive review](native-layout-qualification.md#competitive-gap-review).
 Keep the 30/36 same-view checkpoint and original live budgets independent.

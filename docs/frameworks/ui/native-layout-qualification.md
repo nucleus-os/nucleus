@@ -605,6 +605,14 @@ stages or subtract independent percentiles. Measure [layer publication](incremen
 separately. At the [Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
 record the next experiment or reopening condition for each gap.
 
+Use the [planned Collider opportunity report](../../collider/layout-opportunity-report-plan.md)
+to compare predicted savings with accepted changes. Preserve measured
+scorecards independently of estimates. For [View storage and layout
+integration](view-storage-and-layout-plan.md), include the lifetime of
+surviving branches, binding repair after membership changes and a dirty
+flush through a clean member. Report the cost shared by all View drivers
+separately from any change in relative engine performance.
+
 For retained regions count compilations, invalidations by reason,
 cross-container evaluations, changed operands, full container solves
 and writes per destination. Compare returning widths with unseen ones.
