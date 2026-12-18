@@ -315,7 +315,8 @@ preserves measurement inputs. [View storage on Linux](native-layout-qualificatio
 [Root retirement on Linux](native-layout-qualification.md#root-retirement-on-linux) records Phase 8C.
 [Display damage](native-layout-qualification.md#display-damage-on-linux) reduced
 frame delivery cost. [Phase 11](native-layout-qualification.md#integrated-qualification-on-linux)
-established the Linux baseline. Start with
+established the Linux baseline. [Phase 13](native-layout-qualification.md#compiled-lines-on-linux)
+specialized fixed and equal-share lines. Finish attributing
 [execution costs](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
 and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)

@@ -69,6 +69,86 @@ import UITestSupport
         #expect(root.layoutResult?.overflow.right == 0)
     }
 
+    @Test func equalSharesMatchFreshDistributionAcrossResizesAndEdits() {
+        for flow in [LayoutFlow.row, .column] {
+            let row = flow == .row
+            let style = LayoutStyle(flow: flow, gap: 2.5)
+            var share = row ? fixed(0, 16) : fixed(16, 0)
+            share.grow = 1
+            let root = add(nil, style)
+            let children = (0..<3).map { _ in add(root, share, TextProbe()) }
+            for (step, length) in [106.0, 105, 4, 80, 98, 103, 130, 91, 99].enumerated() {
+                switch step {
+                case 3: children[1].layoutStyle.grow = 2
+                case 4: children[1].layoutStyle = share
+                case 5: children[0].layoutStyle.visibility = .excluded
+                case 6: children[0].layoutStyle = share
+                case 7: root.insertSubview(children[2], at: 0)
+                default: break
+                }
+                let offer = LayoutProposal(
+                    width: LayoutAxis(definite: row ? length : 20),
+                    height: LayoutAxis(definite: row ? 20 : length),
+                    direction: step == 8 ? .rightToLeft : .leftToRight)
+                let fresh = add(nil, style)
+                for child in root.arrangedSubviews {
+                    var limited = child.layoutStyle
+                    // An explicit zero floor is equivalent but takes the general path.
+                    limited.minWidth = .points(0)
+                    add(fresh, limited, TextProbe())
+                }
+                LayoutSolver.layout(root, proposal: offer)
+                LayoutSolver.layout(fresh, proposal: offer)
+                #expect(root.layoutResult == fresh.layoutResult)
+                #expect(
+                    root.arrangedSubviews.map(\.layoutResult)
+                        == fresh.arrangedSubviews.map(\.layoutResult))
+            }
+        }
+    }
+
+    @Test func fixedLinePreservesManualSlotsAndFallsBackAfterPartialPrefix() {
+        let root = add(nil, LayoutStyle(flow: .row, gap: 1.5))
+        let first = add(root, fixed(11, 14), TextProbe())
+        let manual = View()
+        root.addSubview(manual)
+        let last = add(root, fixed(20, 12), TextProbe())
+        let offer = LayoutProposal(
+            width: LayoutAxis(definite: 30), height: LayoutAxis(definite: 20))
+        LayoutSolver.layout(root, proposal: offer)
+        #expect(last.layoutResult?.frame.x == 12.5)
+        #expect(root.layoutResult?.overflow.right == 2.5)
+        #expect(root.layoutResult?.firstBaseline == 10)
+        #expect(root.layoutResult?.lastBaseline == 6)
+        last.layoutStyle.margin = LayoutInsets(left: 3)
+        LayoutSolver.layout(root, proposal: offer)
+        #expect(last.layoutResult?.frame.x == 15.5)
+        last.layoutStyle.margin = LayoutInsets()
+        first.layoutStyle.width = .points(7)
+        LayoutSolver.layout(root, proposal: offer)
+        #expect(last.layoutResult?.frame.x == 8.5)
+        #expect(root.layoutResult?.overflow.right == 0)
+        #expect(manual.layoutResult == nil)
+    }
+
+    @Test func mixedFixedLineChoosesBaselinesInChildOrderAfterPartialInvalidation() {
+        let root = add(nil, fixed(40, 60))
+        let group = add(root, fixed(20, 20))
+        let nested = TextProbe()
+        nested.first = 7
+        add(group, fixed(20, 20), nested)
+        let leaf = add(root, fixed(20, 18), TextProbe())
+        LayoutSolver.layout(root)
+        #expect(root.layoutResult?.firstBaseline == 7)
+        #expect(root.layoutResult?.lastBaseline == 32)
+        root.insertSubview(leaf, at: 0)
+        nested.descent = 3
+        nested.invalidateIntrinsicContentSize()
+        LayoutSolver.layout(root)
+        #expect(root.layoutResult?.firstBaseline == 10)
+        #expect(root.layoutResult?.lastBaseline == 35)
+    }
+
     @Test func scaledShrinkLimitsAndFractionalGrowFreeze() {
         let root = add(nil, LayoutStyle(flow: .row, gap: 5))
         var first = fixed(100, 20)

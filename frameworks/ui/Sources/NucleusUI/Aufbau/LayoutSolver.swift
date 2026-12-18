@@ -16,6 +16,7 @@ struct Sizing: Sendable {
         case fixedLine
         case independentRow(Double)
         case independentColumn(Double)
+        case equalShares(Double)
         case flexibleLine([FlexRule])
         case wrapping([LayoutMetrics])
         case grid([GridCell])
@@ -82,7 +83,7 @@ extension SizingScratch {
     @MainActor
     mutating func push(
         _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
-        _ resume: consuming ResizedLine?, intent: SizingIntent, pass: inout LayoutPass
+        _ resume: Sizing.Reuse?, intent: SizingIntent, pass: inout LayoutPass
     ) {
         #if LAYOUT_DIAGNOSTICS
         if node.layoutAttachment?.store.root === node {
@@ -94,9 +95,8 @@ extension SizingScratch {
             SizingFrame(
                 node: node, intent: intent, style: style, key: key, inner: inner,
                 parentItems: items.push(), parentLines: lines.push()))
-        if var line = resume {
-            line.assign(style, key, pass: &pass)
-            frame.resized = line
+        if let resume {
+            frame.assigned = AssignedLine.resume(resume, count, style, key, pass: &pass)
             return
         }
         let forward =
@@ -104,6 +104,14 @@ extension SizingScratch {
             && inner.width.definite != nil && inner.height.definite != nil
         frame.fixedLine = forward && style.wrap == .noWrap
         frame.canResize = frame.fixedLine && key.permitsReflow(style.flow)
+        if intent == .assignment, frame.canResize,
+            key.permitsReflow(style.flow == .row ? .column : .row),
+            let line = AssignedLine.compile(node, count, style, key, pass: &pass)
+        {
+            frame.assigned = line
+            frame.cursor = line.cursor
+            return
+        }
         frame.wrapping =
             forward && style.wrap == .wrap && style.alignContent == .start
             && key.permitsReflow(style.flow)
@@ -191,9 +199,13 @@ extension SizingScratch {
             LayoutDiagnostics.record { $0.sizingBuffers(stack: bytes) }
         }
         #endif
-        if let resized = frame.resized {
-            return frame.cursor < resized.rules.count
-                ? pass.plans[resized.start + frame.cursor] : nil
+        if let line = frame.assigned {
+            while frame.cursor < line.count {
+                let index = line.start + frame.cursor
+                if !pass.plans[index].measured { return pass.plans[index] }
+                frame.cursor += 1
+            }
+            return nil
         }
         while true {
             while frame.cursor < items.count {
@@ -216,7 +228,7 @@ extension SizingScratch {
     // its leaf measurements or materialize just that container.
     var childIntent: SizingIntent {
         guard frame.intent == .assignment else { return frame.intent }
-        if frame.resized != nil || frame.phase == 2 { return .assignment }
+        if frame.assigned != nil || frame.phase == 2 { return .assignment }
         let child = items[frame.cursor].style
         let final: Bool
         if style.isGrid {
@@ -232,9 +244,9 @@ extension SizingScratch {
     mutating func accept(_ metrics: LayoutMetrics, descendants: Range<Int>?, pass: inout LayoutPass)
     {
         let cursor = frame.cursor
-        if let start = frame.resized?.start {
+        if let start = frame.assigned?.start {
             let index = start + cursor
-            frame.resized?.accept(metrics, y: pass.plans[index].y)
+            frame.assigned?.accept(metrics, index: cursor, y: pass.plans[index].y)
             pass.plans[index].descendants = descendants
         } else {
             items[cursor].metrics = metrics
@@ -246,8 +258,11 @@ extension SizingScratch {
 
     // In the initial flex scan, next() only returns children whose exact
     // proposal already missed on the view. Subsequent offers need a lookup.
-    var probeMiss: Bool { frame.phase == 0 && frame.resized == nil && !style.isGrid }
-    var needsStyle: Bool { frame.resized != nil }
+    var probeMiss: Bool {
+        if let line = frame.assigned { return line.reuse.independentAxis != nil }
+        return frame.phase == 0 && !style.isGrid
+    }
+    var needsStyle: Bool { frame.assigned != nil }
     var requestedStyle: LayoutRules { items[frame.cursor].style }
 
     mutating func finish(_ pass: inout LayoutPass) -> Prepared {
@@ -258,13 +273,20 @@ extension SizingScratch {
             if completed.style.isGrid { popGrid() }
         }
         let key = frame.key
-        if let resized = frame.resized {
+        if let line = frame.assigned {
             let metrics = LayoutMetrics(
-                size: key.constrain(LayoutSize()), firstBaseline: resized.first,
-                lastBaseline: resized.last)
+                size: key.constrain(LayoutSize()), firstBaseline: line.first,
+                lastBaseline: line.last)
+            #if LAYOUT_DIAGNOSTICS
+            let bytes = pass.bytes
+            LayoutDiagnostics.record {
+                $0.plansBuilt += line.count
+                $0.assignmentBuffers(bytes)
+            }
+            #endif
             return Prepared(
-                sizing: Sizing(key: key, metrics: metrics, reuse: .flexibleLine(resized.rules)),
-                children: resized.start..<(resized.start + resized.rules.count))
+                sizing: Sizing(key: key, metrics: metrics, reuse: line.reuse),
+                children: line.start..<(line.start + line.count))
         }
         let assigning = frame.intent == .assignment
         let size = style.isGrid ? placeGrid(assigning: assigning) : placeLines(assigning: assigning)
@@ -420,7 +442,7 @@ enum LayoutSolver {
                     if case .wrap(let prior) = resume {
                         result = reflow(style, proposal, prior, pass: &pass)
                     } else {
-                        let line: ResizedLine?
+                        let line: Sizing.Reuse?
                         if case .line(let value) = resume { line = value } else { line = nil }
                         work.push(
                             node, count, style, proposal, line, intent: intent, pass: &pass)

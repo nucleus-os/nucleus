@@ -2115,6 +2115,93 @@ An adapter that exports changed subtrees could narrow this gap.
 These figures characterize the tested integrations. Continue to use
 the original release scorecard for Linux leadership and frozen budgets.
 
+### Compiled lines on Linux
+
+Phase 13 compared the rebased baseline with two runs of the same
+implementation on CPU 6. Live includes mutation and frame delivery.
+Solve stops before delivery. Use each run's paired references for
+leadership. The separate diagnostic replay explains the work.
+
+- `linebase13-cpu6` [solve](../../../integration-tests/layout/Reference/solve-linebase13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-linebase13-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-linebase13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-linebase13-linux-x86_64.csv).
+- `mixed13-cpu6` [solve](../../../integration-tests/layout/Reference/solve-mixed13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-mixed13-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-mixed13-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-mixed13-linux-x86_64.csv).
+- `mixed13b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-mixed13b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-mixed13b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-mixed13b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-mixed13b-linux-x86_64.csv).
+
+A fixed line writes prefix positions into 128-byte child plans without
+building 320-byte items. A late incompatible child discards provisional
+positions and keeps exact measurements. The bar still read 49 rules
+and delivered one frame on insertion. Peak diagnostic scratch fell
+from 22,480 to 7,072 bytes. A leaf-only trial took 252 µs for the full
+feed. Handling nested children in the same line covered 33 containers
+and cut peak scratch from 55,600 to 35,832 bytes. Host calls rose from
+1,644 to 1,772 because descent reads the unresolved container rules again.
+
+For visible zero bases with unit growth and identical fixed cross sizes,
+one cross extent replaces the retained 104-byte rule per child.
+On 341-view resize, 21 lines resumed without the previous 84 factor
+scans. A temporary column of origins read through a borrowed span
+took 46.70 µs in one solve run. It showed no advantage over writing
+directly to the owned plan buffer. The general solver keeps its
+contiguous factors and limits. These lines need no separate dirty
+range or limit columns. The store still drops oversized buffers as
+membership shrinks. Store records stayed at 640 bytes. Diagnostics
+now count plans from resumed lines too, so the earlier plan count
+understates their work.
+
+| Operation p50 in µs | Live before | Live repeats | Solve before | Solve repeats |
+| --- | ---: | ---: | ---: | ---: |
+| Bar insert | 19.54 | 16.37 / 16.32 | 19.20 | 15.78 / 15.88 |
+| Bar reorder | 33.10 | 29.73 / 29.68 | 21.83 | 18.49 / 18.59 |
+| 341 resize | 117.47 | 114.12 / 114.16 | 49.65 | 46.01 / 46.23 |
+| 341 mount | 1240.16 | 1210.18 / 1208.12 | 224.15 | 188.74 / 189.02 |
+| Feed all | 243.30 | 237.88 / 238.56 | 158.33 | 152.91 / 152.71 |
+| Cold mount | 25569.87 | 25398.82 / 25128.45 | 4068.81 | 4085.31 / 3718.75 |
+| First cold edit | 18.54 | 19.72 / 19.64 | 12.86 | 17.40 / 14.68 |
+| Cold teardown | 2704.76 | 2775.33 / 2720.87 | — | — |
+| Four-child mount | 145.57 | 142.11 / 142.63 | 27.46 | 26.62 / 26.41 |
+| Four-child teardown | 22.19 | 21.20 / 22.37 | — | — |
+| First of 256 | 95.06 | 94.75 / 94.70 | 36.18 | 36.11 / 36.06 |
+| Last of 256 | 3.31 | 3.30 / 3.29 | 2.16 | 2.15 / 2.16 |
+| Warm leaf | 5.93 | 5.97 / 5.98 | 3.17 | 3.18 / 3.18 |
+
+Bar insertion p99 fell from 22.27 to 19.23 / 18.52 µs and 341-view
+resize from 132.06 to 126.49 / 124.41 µs. That tree incurred no added
+mount cost to recover. The first cold edit and cold teardown regressed
+in both runs. Summing mount and first edit per launch gave p50 of
+25.59 to 25.42 / 25.15 ms and p99 of 29.56 to 30.59 / 26.07 ms.
+Leave cold tail cost open. All 19 guard workloads passed. Against
+Phase 11 the median full inbox launch took 58.94 ms from 59.79 ms.
+Wrap, limits and percentage drags took 15.23, 1.08 and 1.55 ms
+from 15.26, 1.10 and 1.57 ms. Treat these as single-run checks.
+
+Both live runs led on the warm leaf and last sibling, lost 33 common
+operations and left one unresolved. Median ratios to the fastest
+control fell from 5.09× to 4.64× in both runs. Grid led on clean spans,
+lost four and left one unresolved in each. Live budgets passed 30 and
+34 of 38, with 30 repeated. Both solve runs led on three common operations,
+lost 28 and left two unresolved, at 2.93× / 2.94× from 3.15×. All six
+grid solves lost. The 341-view resize solve beat Yoga, Starlight and
+rounded Taffy but remained unresolved against unrounded Taffy at
+44.09 / 43.97 µs. Bar insertion still trailed unrounded Taffy at
+3.70 µs and full feed trailed Starlight at 47.98 µs.
+
+The cold trace's largest observed heap delta fell from 16,901,200
+to 16,891,568 bytes, with 23,466 to 23,461 mount allocations. After
+teardown the delta rose from 19,888 to 20,608 bytes. The four-child
+trace fell from 23,376 to 22,032 bytes and 118 to 116 mount allocations.
+The 341-view peak fell from 1,167,552 to 1,150,352 bytes. Warm bar
+insertion and reorder each recorded zero allocations on all 128 samples.
+Resize and full-feed updates still recorded four and 17 respectively,
+unchanged. These counts cover the operation and cannot isolate solver
+allocations.
+
+UI tests compare both axes with the general solver across membership,
+growth, visibility and direction changes. They cover overflow, gaps,
+manual children, partial fallback and baselines in mixed lines.
+Chromium geometry, change replay, direct and shaping records matched
+Phase 11 byte for byte. The broader Linux checks matched 331 task keys
+on the warm plan, including the application, shell, UI, text editing,
+browser, SDK checks and staged consumer.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

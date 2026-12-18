@@ -28,6 +28,10 @@ struct LayoutRules: Sendable {
     let forward: Bool
     let hasOffsets: Bool
     let isGrid: Bool
+    // The parent still checks alignment, direction, visibility and the
+    // actual proposal. A collapsed view can override visibility on read.
+    enum LineRole: Sendable { case general, fixed, share }
+    let lineRole: LineRole
 
     init(_ style: borrowing LayoutStyle) {
         width = style.width
@@ -69,6 +73,19 @@ struct LayoutRules: Sendable {
             details = Details(style)
         } else {
             details = nil
+        }
+        if details == nil, position == .relative, basis == .auto,
+            case .points = width, case .points = height
+        {
+            if simple {
+                lineRole = .fixed
+            } else if grow == 1 && overflow == .visible {
+                lineRole = .share
+            } else {
+                lineRole = .general
+            }
+        } else {
+            lineRole = .general
         }
     }
 

@@ -28,6 +28,9 @@ final class LayoutDiagnostics {
     var factorScans = 0
     var occupiedCells = 0
     var plansBuilt = 0
+    var fixedLines = 0
+    var equalLines = 0
+    var equalResumes = 0
     var sizingTime = Duration.zero
     var placementTime = Duration.zero
     var invalidationTime = Duration.zero
@@ -83,6 +86,7 @@ final class LayoutDiagnostics {
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),
             ("factorScans", factorScans), ("peakStackAndItemBytes", peak),
             ("occupiedCells", occupiedCells), ("plansBuilt", plansBuilt),
+            ("fixedLines", fixedLines), ("equalLines", equalLines), ("equalResumes", equalResumes),
             ("enqueueAttempts", enqueueAttempts), ("queuedEdits", queuedEdits),
             ("drainedEdits", drainedEdits),
             ("queueGrowths", queueGrowths), ("dirtyBranches", dirtyBranches),

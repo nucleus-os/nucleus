@@ -3,7 +3,8 @@
 Status: active. Phases 1 through 7 passed on Linux.
 Phases 8 through 10 have Linux results. Phase 11 established the
 [Linux baseline](native-layout-qualification.md#integrated-qualification-on-linux).
-Phase 12 is next. Phase 20 owns final qualification.
+Phase 13 has [Linux results](native-layout-qualification.md#compiled-lines-on-linux).
+Finish Phase 12 attribution before Phase 14. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -435,6 +436,9 @@ the faster single-pass substitution adapter, for the next round.
 
 ## Phase 12 — Attribute execution costs
 
+The fixed and equal-share comparison ran first with Phase 13. The
+first-edit, clean-call and wider attribution work remains open.
+
 Start with the [Phase 11 scorecards](native-layout-qualification.md#integrated-qualification-on-linux)
 and follow the [comparison procedure](native-layout-qualification.md#execution-cost-checks).
 Explain why the first cold edit costs about 16 µs against 6 µs warm
@@ -455,6 +459,12 @@ strategy using measured coverage, avoided work and preparation cost.
 Keep instrumentation outside ranked samples.
 
 ## Phase 13 — Compile container strategies over dense storage
+
+**Linux result.** Compiled child roles select direct prefix placement
+for fixed lines and a single retained cross extent for equal shares.
+Both write into the existing assignment buffer. The
+[line comparison](native-layout-qualification.md#compiled-lines-on-linux)
+records the remaining allocations and the costs through frame delivery.
 
 Extend the root store and compiled rules from Phases 3 and 4. A
 container program consists of a strategy, its input dependencies and

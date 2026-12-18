@@ -378,10 +378,10 @@ consumer before verifying published packages.
    [Hierarchy changes on Linux](frameworks/ui/native-layout-qualification.md#hierarchy-changes-on-linux) (8B).
    [Root retirement on Linux](frameworks/ui/native-layout-qualification.md#root-retirement-on-linux) (8C).
    Phase 10 [reduced frame delivery cost](frameworks/ui/native-layout-qualification.md#display-damage-on-linux).
-   Use the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux)
-   to [attribute execution costs](frameworks/ui/aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
-   in Phase 12. Compile container strategies and reuse constraint solutions
-   in Phases 13–14. Repair hierarchy edits, wrap lines and grid tracks in
+   Phase 13 [compiled fixed and equal-share lines](frameworks/ui/native-layout-qualification.md#compiled-lines-on-linux).
+   Finish [Phase 12 attribution](frameworks/ui/aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+   against the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux)
+   before extending constraint reuse in Phase 14. Repair hierarchy edits, wrap lines and grid tracks in
    Phases 15–16. Publish geometry in transactions in Phase 17, reduce
    first-use costs in Phase 18 and specialize measured kernels in Phase 19.
    Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)

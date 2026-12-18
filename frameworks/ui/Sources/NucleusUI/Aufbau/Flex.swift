@@ -268,14 +268,147 @@ struct FlexRule: Sendable {
     }
 }
 
-struct ResizedLine {
-    let rules: [FlexRule]
-    var start = 0
-    var first: Double?
-    var last: Double?
+// A definite line can write directly into the pass's dense plan buffer.
+// Only the strategy and its inputs survive placement.
+struct AssignedLine {
+    var reuse: Sizing.Reuse
+    let start: Int
+    let count: Int
+    var cursor = 0
+    private var firstIndex = Int.max
+    private var lastIndex = -1
+    private var firstValue = 0.0
+    private var lastValue = 0.0
+    var first: Double? { firstIndex == Int.max ? nil : firstValue }
+    var last: Double? { lastIndex < 0 ? nil : lastValue }
 
-    mutating func assign(_ style: LayoutRules, _ key: LayoutProposal, pass: inout LayoutPass) {
-        start = pass.plans.count
+    @MainActor
+    static func compile(
+        _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        pass: inout LayoutPass
+    ) -> Self? {
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        let start = pass.plans.count
+        var cursor = 0.0
+        var sharedCross: Double?
+        var line = Self(reuse: .none, start: start, count: count)
+        // A fixed leaf receives the same final offer in the general scan.
+        // If a later item needs distribution, only discard the positions.
+        // The scan can reuse every measurement already made in source order.
+        defer {
+            if case .none = line.reuse { pass.plans.removeLast(pass.plans.count - start) }
+        }
+        for index in 0..<count {
+            let child = node.layoutChild(at: index)
+            let rule = child.layoutRules
+            let alignment = rule.alignSelf ?? style.alignItems
+            guard rule.lineRole != .general, rule.visibility != .excluded,
+                alignment == .start || alignment == .stretch,
+                case .points(let w) = rule.width, case .points(let h) = rule.height
+            else { return nil }
+            let width = extent(w)
+            let height = extent(h)
+            if rule.lineRole == .share {
+                let cross = row ? height : width
+                guard (row ? width : height) == 0, rule.visibility == .visible,
+                    index == 0 || sharedCross == cross
+                else { return nil }
+                sharedCross = cross
+                continue
+            }
+            guard sharedCross == nil else { return nil }
+            var proposal = key
+            proposal.width = LayoutAxis(definite: width)
+            proposal.height = LayoutAxis(definite: height)
+            var metrics = child.withLayoutState { $0.lookup(proposal)?.metrics }
+            if metrics == nil, child.layoutChildCount == 0 {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.record { $0.sizingVisits += 1 }
+                #endif
+                let leaf = Sizing.leaf(child.measureLeaf(proposal: proposal), key: proposal)
+                child.withLayoutState { $0.store(leaf, intent: .assignment) }
+                metrics = leaf.metrics
+            }
+            if index == 0 { pass.reserve(count) }
+            let y = row ? 0 : cursor
+            if let metrics {
+                line.accept(metrics, index: index, y: y)
+                if line.cursor == index { line.cursor += 1 }
+            }
+            pass.plans.append(
+                ChildPlan(
+                    index: index, key: proposal, singleProposal: true,
+                    measured: metrics != nil, visibility: rule.visibility, overflow: rule.overflow,
+                    x: row ? cursor : 0, y: y))
+            cursor = coordinate(cursor + (row ? width : height))
+            if index + 1 < count { cursor = coordinate(cursor + gap) }
+        }
+        if let sharedCross {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.equalLines += 1 }
+            #endif
+            line = equal(sharedCross, count, style, key, pass: &pass)
+        } else {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.fixedLines += 1 }
+            #endif
+            line.reuse = row ? .independentRow(cursor) : .independentColumn(cursor)
+        }
+        return line
+    }
+
+    static func resume(
+        _ reuse: Sizing.Reuse, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        pass: inout LayoutPass
+    ) -> Self {
+        switch reuse {
+        case .equalShares(let cross):
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.equalResumes += 1 }
+            #endif
+            return equal(cross, count, style, key, pass: &pass)
+        case .flexibleLine(let rules):
+            let start = pass.plans.count
+            distribute(rules, style, key, pass: &pass)
+            return Self(reuse: reuse, start: start, count: rules.count)
+        default: preconditionFailure()
+        }
+    }
+
+    // Zero bases, unit growth and no limits make every factor identical.
+    // Match the factor solver's multiply by the reciprocal, even for thirds.
+    private static func equal(
+        _ cross: Double, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        pass: inout LayoutPass
+    ) -> Self {
+        let start = pass.plans.count
+        pass.reserve(count)
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        let main = (row ? key.width : key.height).definite!
+        let available = main - coordinate(Double(count - 1) * gap)
+        let share = max(0, available) * (1 / Double(count))
+        let assigned = LayoutAxis(available: .limited(share), definite: share)
+        let fixed = LayoutAxis(definite: cross)
+        var proposal = key
+        proposal.width = row ? assigned : fixed
+        proposal.height = row ? fixed : assigned
+        var cursor = 0.0
+        for index in 0..<count {
+            pass.plans.append(
+                ChildPlan(
+                    index: index, key: proposal, singleProposal: true,
+                    x: row ? cursor : 0, y: row ? 0 : cursor))
+            cursor = coordinate(cursor + share + gap)
+        }
+        return Self(reuse: .equalShares(cross), start: start, count: count)
+    }
+
+    private static func distribute(
+        _ rules: [FlexRule], _ style: LayoutRules, _ key: LayoutProposal,
+        pass: inout LayoutPass
+    ) {
         pass.reserve(rules.count)
         let row = style.flow == .row
         let main = (row ? key.width : key.height).definite!
@@ -320,16 +453,24 @@ struct ResizedLine {
         }
     }
 
-    mutating func accept(_ metrics: LayoutMetrics, y: Double) {
-        if first == nil, let value = metrics.firstBaseline { first = coordinate(y + value) }
-        if let value = metrics.lastBaseline { last = coordinate(y + value) }
+    // A container can finish after a later sibling's leaf probe.
+    // Choose baselines by logical order, independent of completion order.
+    mutating func accept(_ metrics: LayoutMetrics, index: Int, y: Double) {
+        if let value = metrics.firstBaseline, index < firstIndex {
+            firstIndex = index
+            firstValue = coordinate(y + value)
+        }
+        if let value = metrics.lastBaseline, index > lastIndex {
+            lastIndex = index
+            lastValue = coordinate(y + value)
+        }
     }
 }
 
 extension LayoutState {
     enum Resume {
         case wrap([LayoutMetrics])
-        case line(ResizedLine)
+        case line(Sizing.Reuse)
     }
 
     func canResize(to proposal: LayoutProposal, along flow: LayoutFlow) -> Bool {
@@ -343,9 +484,10 @@ extension LayoutState {
 
     func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
         guard canResize(to: proposal, along: style.flow) else { return nil }
-        switch sizing?.reuse {
+        guard let reuse = sizing?.reuse else { return nil }
+        switch reuse {
         case .wrapping(let metrics): return .wrap(metrics)
-        case .flexibleLine(let rules): return .line(ResizedLine(rules: rules))
+        case .flexibleLine, .equalShares: return .line(reuse)
         default: return nil
         }
     }
