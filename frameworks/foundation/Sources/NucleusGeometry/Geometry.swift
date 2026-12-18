@@ -80,16 +80,38 @@ public struct Rect: Swift.Equatable, Swift.Sendable {
         x.isFinite && y.isFinite && width.isFinite && height.isFinite
     }
 
-    package enum Change {
+    @frozen package enum Change {
         case invalid, unchanged, translated, resized
     }
 
-    // Classify a rectangle in one read of its components, including
-    // when the caller cannot see the stored representation.
-    package func change(from previous: Rect) -> Change {
-        guard isFinite, width >= 0, height >= 0 else { return .invalid }
-        if width != previous.width || height != previous.height { return .resized }
-        return x == previous.x && y == previous.y ? .unchanged : .translated
+    // Validate before writing. Keep classification and the commit in
+    // one access even when the caller cannot see Rect's representation.
+    package mutating func commit(_ next: borrowing Rect) -> Change {
+        guard next.isFinite, next.width >= 0, next.height >= 0 else { return .invalid }
+        let nextHeight = next.height
+        let nextY = next.y
+        let resized = width != next.width || height != nextHeight
+        let moved = x != next.x || y != nextY
+        if moved {
+            x = next.x
+            y = nextY
+        }
+        if resized {
+            width = next.width
+            height = nextHeight
+            return .resized
+        }
+        return moved ? .translated : .unchanged
+    }
+
+    // Stable snapshot representation for geometry received from layer
+    // descriptors, damage, placement or live views. Normalize signed zero.
+    package var canonicalized: Rect {
+        Rect(
+            x: x.isFinite && x != 0 ? x : 0,
+            y: y.isFinite && y != 0 ? y : 0,
+            width: width.isFinite && width > 0 ? width : 0,
+            height: height.isFinite && height > 0 ? height : 0)
     }
 
     package enum Coverage {

@@ -185,7 +185,11 @@ when only insets, visibility, overflow or baselines change. An exiting
 member keeps its animated frame. Inside an arrangement callback,
 `layoutResult` exposes committed geometry. A later sibling's `frame`
 still holds its previous value until that sibling is arranged. An override
-can choose a different frame. Measurement and arrangement callbacks defer
+can choose a different frame. The view owns that frame across detachment
+and root retirement. Layer publication snapshots the frame the view
+accepted. A rejected transaction preserves the last accepted layer state
+and leaves the pending damage available for retry.
+Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.
 
 Each frame write records its own animation policy and generation. Consecutive

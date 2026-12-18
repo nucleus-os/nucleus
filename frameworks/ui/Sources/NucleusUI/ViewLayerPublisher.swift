@@ -140,12 +140,7 @@ package final class ViewLayerPublisher: ~Sendable {
             placementSnapshots.append(
                 PlacementSnapshot(
                     id: placement.id,
-                    frame: SnapshotRect(
-                        x: placement.frame.origin.x,
-                        y: placement.frame.origin.y,
-                        width: placement.frame.size.width,
-                        height: placement.frame.size.height
-                    ).geometryRect,
+                    frame: placement.frame.canonicalized,
                     siblingIndex: UInt32(clamping: index)
                 ))
         }
@@ -239,13 +234,7 @@ package final class ViewLayerPublisher: ~Sendable {
                 guard let placementState = placementLayers[placement.id],
                     placementState.siblingIndex
                         == UInt32(clamping: index),
-                    placementState.frame
-                        == SnapshotRect(
-                            x: placement.frame.origin.x,
-                            y: placement.frame.origin.y,
-                            width: placement.frame.size.width,
-                            height: placement.frame.size.height
-                        ).geometryRect
+                    placementState.frame == placement.frame.canonicalized
                 else {
                     return false
                 }
@@ -383,7 +372,7 @@ package final class ViewLayerPublisher: ~Sendable {
 
         for snapshot in snapshots
         where cacheDelta.visual(snapshot.viewID, base: visualLayers) == nil {
-            let initialFrame = snapshot.creationFrame?.geometryRect ?? snapshot.frame.geometryRect
+            let initialFrame = snapshot.creationFrame ?? snapshot.frame
             let initialOpacity = snapshot.creationOpacity ?? snapshot.opacity
             let initialBackdrop =
                 snapshot.layerKind == .backdrop

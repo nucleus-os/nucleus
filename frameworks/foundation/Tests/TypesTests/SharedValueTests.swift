@@ -40,11 +40,19 @@ import Testing
 
     @Test func rectangleChangesAndLocalCoveragePreserveFractionalBounds() {
         let bounds = Rect(x: 1.5, y: -4, width: 30, height: 40)
-        #expect(bounds.change(from: bounds) == .unchanged)
-        #expect(Rect(width: 30, height: 40).change(from: bounds) == .translated)
-        #expect(Rect.zero.change(from: bounds) == .resized)
-        #expect(Rect(width: -1).change(from: bounds) == .invalid)
-        #expect(Rect(x: .infinity).change(from: bounds) == .invalid)
+        var frame = bounds
+        #expect(frame.commit(bounds) == .unchanged)
+        #expect(frame.commit(Rect(width: 30, height: 40)) == .translated)
+        #expect(frame == Rect(width: 30, height: 40))
+        #expect(frame.commit(.zero) == .resized)
+        #expect(frame == .zero)
+        #expect(frame.commit(bounds) == .resized)
+        #expect(frame.commit(Rect(width: -1)) == .invalid)
+        #expect(frame.commit(Rect(x: .infinity)) == .invalid)
+        #expect(frame == bounds)
+        let sanitized = Rect(x: -0.0, y: .nan, width: .infinity, height: -1).canonicalized
+        #expect(sanitized == .zero && sanitized.x.sign == .plus)
+        #expect(bounds.canonicalized == bounds)
         guard case .full = bounds.coverage(of: bounds),
             case .empty = Rect(x: .nan, width: 5, height: 5).coverage(of: bounds),
             case .empty = Rect(x: 31.5, width: 5, height: 5).coverage(of: bounds),

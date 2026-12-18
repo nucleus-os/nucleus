@@ -355,6 +355,36 @@ private final class DamagePaintView: View {
         #expect(publisher.lastMetrics.damageRegions == 1)
     }
 
+    @Test func committedFramesReachEveryLayerBeforeTheCleanPass() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_118, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        root.frame = Rect(width: 4096, height: 48)
+        let items = (0..<256).map { _ in View() }
+        for view in items {
+            view.layoutStyle.width = .points(12)
+            view.layoutStyle.height = .points(16)
+        }
+        root.replaceArrangedSubviews(with: items)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 257)
+        items[0].layoutStyle.width = .points(13.5)
+        root.layoutIfNeeded()
+        let committed = items.map(\.frame)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 256)
+        for (index, view) in items.enumerated() {
+            let layer = try #require(publisher.visualLayer(for: view))
+            #expect(layer.frame == committed[index])
+            #expect(layer.frame.x == (index == 0 ? 0 : Double(index) * 12 + 1.5))
+        }
+        let count = sink.transactions.count
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 0)
+        #expect(sink.transactions.count == count)
+    }
+
     @Test func deliveredRangesMergeWithSparseDamageAndSurviveRejectedPublication() throws {
         final class Member: View {
             var holdsFrame = false

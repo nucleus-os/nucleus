@@ -32,7 +32,7 @@ extension ViewLayerPublisher {
             sequence += 1
         }
 
-        let frame = snapshot.frame.geometryRect
+        let frame = snapshot.frame
         if state.frame != frame {
             var update = LayerPropertyUpdate(
                 actionPolicy: policy(for: .geometry, snapshot: snapshot)

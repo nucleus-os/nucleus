@@ -288,6 +288,18 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
 
+### Arranged geometry
+
+Run `benchmark.core.linux-x86_64` and select
+`publication/arranged-first-256`. Time the initial publication, widen
+the first child by 1.5 points, flush layout and read every committed
+frame. Measure publication and reading back all 256 layer frames
+separately. Require agreement with the actual views and expected
+positions, 256 changed snapshots and property updates, no snapshots
+or commits on the next clean pass and no retained layers after teardown.
+The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux)
+separates the in-memory publisher from the competitive layout samples.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

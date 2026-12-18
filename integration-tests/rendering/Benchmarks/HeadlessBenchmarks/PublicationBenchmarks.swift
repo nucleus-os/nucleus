@@ -7,8 +7,81 @@ func publicationBenchmarks() -> [BenchmarkWorkload] {
     [
         flatPublicationWorkload(nodeCount: 1_000),
         flatPublicationWorkload(nodeCount: 10_000),
+        arrangedPublicationWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
     ]
+}
+
+@MainActor
+private func arrangedPublicationWorkload() -> BenchmarkWorkload {
+    BenchmarkWorkload(
+        category: "publication",
+        name: "arranged-first-256",
+        inputSize: 256,
+        seed: 0x4652_414d_4553,
+        budgets: [
+            .exact("initial_snapshots", 257),
+            .exact("changed_snapshots", 256),
+            .exact("changed_properties", 256),
+            .exact("clean_snapshots", 0),
+            .exact("clean_commits", 0),
+            .exact("retained_after_teardown", 0),
+        ],
+        body: {
+            var phases = BenchmarkPhaseRecorder()
+            let context = Application.makeInMemoryVisualContext()
+            return try Application.withContext(context) {
+                let publisher = ViewLayerPublisher(context: context)
+                let root = View(flow: .row, alignment: .start)
+                root.frame = Rect(width: 4096, height: 48)
+                let children = (0..<256).map { _ in View() }
+                for child in children {
+                    child.layoutStyle.width = .points(12)
+                    child.layoutStyle.height = .points(16)
+                }
+                root.replaceArrangedSubviews(with: children)
+                _ = try phases.measure("initial_publication") {
+                    try publisher.publish(roots: [root])
+                }
+                let initial = publisher.lastMetrics
+                phases.measure("layout") {
+                    children[0].layoutStyle.width = .points(13.5)
+                    root.layoutIfNeeded()
+                }
+                let frames = phases.measure("first_reads") { children.map(\.frame) }
+                _ = try phases.measure("changed_publication") {
+                    try publisher.publish(roots: [root])
+                }
+                let changed = publisher.lastMetrics
+                var checksum: UInt64 = 0
+                try phases.measure("consume_layers") {
+                    for (index, child) in children.enumerated() {
+                        let frame = frames[index]
+                        guard let layer = publisher.visualLayer(for: child),
+                            layer.frame == frame,
+                            frame.x == (index == 0 ? 0 : Double(index) * 12 + 1.5)
+                        else { throw BenchmarkFailure.semantic("stale arranged frame") }
+                        checksum.mix(frame.x.bitPattern)
+                    }
+                }
+                _ = try phases.measure("clean_publication") {
+                    try publisher.publish(roots: [root])
+                }
+                let clean = publisher.lastMetrics
+                try publisher.invalidate()
+                return BenchmarkSample(
+                    metrics: [
+                        "initial_snapshots": initial.snapshotsAuthored,
+                        "changed_snapshots": changed.snapshotsAuthored,
+                        "changed_properties": changed.propertyUpdates,
+                        "clean_snapshots": clean.snapshotsAuthored,
+                        "clean_commits": clean.commits,
+                        "retained_after_teardown": UInt64(context.layers.count),
+                    ],
+                    semanticChecksum: checksum,
+                    phaseNanoseconds: phases.phaseNanoseconds)
+            }
+        })
 }
 
 @MainActor

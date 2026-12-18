@@ -2927,6 +2927,108 @@ repetition. See the
 [scorecard](../../../integration-tests/layout/Reference/views-scorecard-dense19v-linux-x86_64.csv)
 and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-dense19v-linux-x86_64.csv).
 
+### Committed geometry on Linux
+
+The logical result can precede arrangement or differ from a custom,
+manual or exiting frame. Keep the committed Rect on the view so that
+it survives detachment. Read the logical frame once for delivery,
+call the override once and commit only the rectangle it accepts. In
+the release library, inspect `View.arrange` and `View.commitFrame`
+with nm and objdump. The default delivery calls a borrowing helper
+directly. One modifying access in NucleusGeometry replaces copying
+the prior Rect across the module boundary for classification and
+assigning the whole new value. End that access before callbacks.
+
+For a translated sibling the helper reads the old and incoming
+components, writes two origin components and leaves the dimensions
+alone. A stationary resized row writes the two dimensions and schedules
+layout and display. A simultaneous move and resize writes both pairs.
+The publisher reads the committed frame into one canonical Rect,
+compares against the accepted frame and stages its candidate separately.
+This removes the intermediate SnapshotRect and conversion back to
+Rect. Keep the snapshot and accepted cache independent during rejection.
+These are source-level accesses. The compiler can combine scalar stores.
+
+The diagnostic runs matched Phase 19 on every prior non-timing counter
+across 931 rows. Of 29,074 frame writes, 7,057 were translations.
+First of 256 delivered 256 arrangements with 255 translations. Wrap
+resize delivered 241 translations plus a viewport write. Resize 341
+delivered 84 arrangements and recorded 85 writes including the root,
+with no pure translations. All feed rows delivered 96 frame changes with no pure translations.
+The four byte controls matched and 181 keys agreed after verification.
+All 851 UI and 16 foundation type tests passed, including alternate
+frames, deferred edits, scrolling, input geometry, animation, clipping,
+detachment and rejected publication followed by retry. The 256-child
+test checks all frames through transaction lowering and the render model.
+
+Run [arranged publication](../../graphics/render-benchmarking.md#arranged-geometry)
+with the same workload on Phase 19 and Phase 20. Both headless builds
+matched 41 keys on Linux CPU 6. These three-iteration medians in µs
+check for displaced work. They cannot establish a timing lead. The
+first read includes collecting an array and the layer readback checks
+all committed frames. Neither sample measures GPU presentation.
+
+| Phase | Initial publish | Layout | First reads | Changed publish | Consume layers | Clean publish |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 19, run 084734 UTC | 1,097 | 59 | 3 | 910 | 46 | 2 |
+| 20, run 090230 UTC | 1,119 | 55 | 4 | 918 | 46 | 2 |
+
+Both authored 257 initial snapshots and 256 changed snapshots and
+property updates. Neither emitted another snapshot or transaction on
+the clean pass. All layers were released. Investigate changed-layer
+publication separately before projecting layout savings onto rendering.
+
+- `frame20-cpu6` [solve](../../../integration-tests/layout/Reference/solve-frame20-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-frame20-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-frame20-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-frame20-linux-x86_64.csv).
+- `frame20b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-frame20b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-frame20b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-frame20b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-frame20b-linux-x86_64.csv).
+
+Each live and split run matched 43 keys on CPU 6. Compare p50 in
+µs with the [Phase 19 runs](#dense-record-traversal-on-linux).
+Delivery comes from split samples. Live ends at display readiness.
+
+| Operation | Prior delivery | Delivery pair | Prior live | Live pair |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256 | 43.48 / 43.43 | 37.80 / 37.71 | 51.62 / 51.67 | 45.62 / 45.68 |
+| Wrap resize | 40.65 / 40.71 | 35.73 / 35.70 | 48.93 / 48.96 | 43.75 / 43.81 |
+| Resize 341 | 48.51 / 48.63 | 46.05 / 45.97 | 104.52 / 104.42 | 102.34 / 102.09 |
+| All feed rows | 59.07 / 58.94 | 56.51 / 56.55 | 219.56 / 218.97 | 218.81 / 218.63 |
+| Shaped resize | 16.04 / 16.02 | 14.24 / 14.22 | 20.12 / 20.22 | 18.11 / 18.18 |
+
+Both runs led four of 36 common live operations, lost 31 and left one
+unresolved at 2.86× / 2.87× median. Bar insertion and shaped resize
+joined last of 256 and warm leaf. On repeat first of 256 beat Yoga
+(52.27 µs) but trailed Starlight (42.42) and unrounded Taffy (17.94).
+Only the two clean grid operations led among six. Both split runs led
+ten of 33 common solves with 22 losses and one unresolved at
+2.32× / 2.31× median. All six grid solves lost.
+
+An early setter checked arrangement identity before detecting a no-op.
+The driver reassigns the viewport even on clean steps. Checking only
+on resize brought clean tree from 114 ns to 106 / 107 ns, still above
+103 ns. Clean bar rose from 109 / 110 to 114 / 115 ns. The initial
+repeat also missed both feed budgets. All twelve slowest full-feed
+samples were in launch five, also eleven of Yoga's twelve. Keep the
+outlier in the trial. Final full-feed p99 was 297 / 282 µs and both
+feed budgets passed twice. The same 32 of 38 budgets passed twice as
+in Phase 19. First of 256 p99 fell to 53.47 / 55.52 µs. Resize 341
+p99 rose to 127.08 / 120.48 µs from 122.63 / 115.63 µs despite lower
+split delivery and live medians. Recheck these tails under controlled
+load. The 146-key stock replay put local wrap translation at 24.83 µs
+from 27.66 and drag narrow at 67.19 from 68.08.
+
+All 6,675 retained checkpoints matched prior allocation, measurement
+and heap delta counts. Paired cold mount and edit took 25.18 / 24.64 ms
+with p99 of 27.35 / 28.69 ms. First edit at 17.62 / 17.94 µs and
+removal at 2.80 / 2.77 ms missed budget twice. Continue with view
+lifetime costs in Phase 21.
+
+The single 43-key same-view run `frame20v-cpu6` led 18 of 36
+common operations, lost 12 and left six unresolved at 0.846× median.
+The same operations led in Phase 19. Grid lost three and left three
+unresolved. See the
+[comparisons](../../../integration-tests/layout/Reference/views-frame20v-linux-x86_64.csv),
+[scorecard](../../../integration-tests/layout/Reference/views-scorecard-frame20v-linux-x86_64.csv)
+and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-frame20v-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
@@ -3806,7 +3908,8 @@ the invalidation walk entered views through state and parent accessors.
 `schedulerVisits` counts every view popped by `layoutIfNeeded()`, including
 clean siblings skipped immediately. `hookCalls` counts actual `layout()`
 calls. `frameWrites` counts assignments that change the stored frame,
-including the viewport. `ancestorMarks` counts ancestors visited by
+including the viewport. `translatedFrames` counts the subset that
+only changed origin. `ancestorMarks` counts ancestors visited by
 `recordMutation` across all domains. `dirtyChildInsertions` counts new
 entries in ancestors' sparse sets and extensions of geometry intervals
 for children outside the sparse set. A structural edit can discard an

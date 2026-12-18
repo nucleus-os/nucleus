@@ -60,6 +60,7 @@ package final class ViewLayoutDiagnostics {
     var hookCalls = 0
     var schedulerVisits = 0
     var frameWrites = 0
+    var translatedFrames = 0
     var ancestorMarks = 0
     var dirtyChildInsertions = 0
     var frameRequests = 0
@@ -123,6 +124,7 @@ package final class ViewLayoutDiagnostics {
             ("isolatedChanges", isolatedChanges), ("siblingRanges", siblingRanges),
             ("deliveryBytes", deliveryBytes),
             ("schedulerVisits", schedulerVisits), ("frameWrites", frameWrites),
+            ("translatedFrames", translatedFrames),
             ("ancestorMarks", ancestorMarks), ("frameRequests", frameRequests),
             ("dirtyChildInsertions", dirtyChildInsertions),
             ("hostNotifications", hostNotifications),

@@ -204,12 +204,7 @@ open class View: Responder, Accessible, ~Sendable {
         self.ownedObservationTokens = [:]
         self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
-        self.storedFrame = Rect(
-            x: layerDescriptor.frame.x,
-            y: layerDescriptor.frame.y,
-            width: layerDescriptor.frame.width,
-            height: layerDescriptor.frame.height
-        )
+        self.storedFrame = layerDescriptor.frame
         self.storedIsHidden = layerDescriptor.isHidden
         self.storedAlphaValue = layerDescriptor.opacity
         self.storedBoundsOrigin = .zero
@@ -391,31 +386,39 @@ open class View: Responder, Accessible, ~Sendable {
                 uiContext.layoutEdits.append { self.frame = newValue }
                 return
             }
-            let sizeChanged: Bool
-            switch newValue.change(from: storedFrame) {
-            case .invalid:
-                preconditionFailure("a view frame must be finite with nonnegative dimensions")
-            case .unchanged: return
-            case .translated: sizeChanged = false
-            case .resized: sizeChanged = true
-            }
-            storedFrame = newValue
-            #if LAYOUT_DIAGNOSTICS
-            ViewLayoutDiagnostics.current.frameWrites += 1
-            #endif
-            if sizeChanged && uiContext.arrangingViewID != id {
-                explicitSize = newValue.size
-                if childSlot.participates { invalidateLayout(.assignment) }
-            }
-            if uiContext.deliveryRecipient == id, let parent = uiContext.deliveryParent {
-                recordDeliveredGeometry(parent)
-            } else {
-                recordMutation(.geometry)
-            }
-            if sizeChanged {
-                setNeedsLayout()
-                setNeedsDisplay()
-            }
+            commitFrame(newValue)
+        }
+    }
+
+    // The view owns the committed rectangle even after detachment. A
+    // logical result is only a proposal until arrange accepts it.
+    private func commitFrame(_ rect: borrowing Rect, fromArrange: Bool = false) {
+        let sizeChanged: Bool
+        switch storedFrame.commit(rect) {
+        case .invalid:
+            preconditionFailure("a view frame must be finite with nonnegative dimensions")
+        case .unchanged: return
+        case .translated: sizeChanged = false
+        case .resized: sizeChanged = true
+        }
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameWrites += 1
+        if !sizeChanged { ViewLayoutDiagnostics.current.translatedFrames += 1 }
+        #endif
+        // Overrides and animated removals may assign through the setter.
+        // Only a resize outside arrangement changes the explicit size.
+        if sizeChanged && !fromArrange && uiContext.arrangingViewID != id {
+            explicitSize = rect.size
+            if childSlot.participates { invalidateLayout(.assignment) }
+        }
+        if uiContext.deliveryRecipient == id, let parent = uiContext.deliveryParent {
+            recordDeliveredGeometry(parent)
+        } else {
+            recordMutation(.geometry)
+        }
+        if sizeChanged {
+            setNeedsLayout()
+            setNeedsDisplay()
         }
     }
 
@@ -961,7 +964,11 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// Assigns a local frame. The enclosing layout pass settles nested participants.
     open func arrange(in rect: Rect) {
-        if uiContext.arrangingViewID == id || frame != rect { frame = rect }
+        if uiContext.arrangingViewID == id {
+            commitFrame(rect, fromArrange: true)
+        } else if frame != rect {
+            frame = rect
+        }
         if !uiContext.deferringLayoutChanges { layoutIfNeeded() }
     }
 

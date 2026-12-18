@@ -11,7 +11,8 @@ Phase 16 [retained line breaks and grid contributions](native-layout-qualificati
 Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
 Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
 Phase 19 [batched dense record access](native-layout-qualification.md#dense-record-traversal-on-linux).
-Phase 20 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 20 [committed frames in place](native-layout-qualification.md#committed-geometry-on-linux).
+Phase 21 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -610,25 +611,18 @@ first-sibling solve. Carry mount heap growth into Phase 21.
 
 ## Phase 20 — Share committed geometry
 
-Trace one translated child and one resized row from placement through
-layer publication. Count rectangle reads, copies, writes and callbacks.
-Prototype one committed frame per eligible attachment. Let view reads
-and layer publication consume it directly. Keep proposed logical results
-separate until each arrangement callback commits its frame. A callback
-can see the complete logical result and only the committed frame prefix.
-Represent a custom override, manual frame or exiting child explicitly.
-Preserve the last frame when detaching or losing the root.
+Completed on Linux. The view owns one committed rectangle. Arrangement
+validates and updates it in place, preserving independent logical results,
+overrides and exiting frames. Publication takes a canonical Rect snapshot
+and retains the previous accepted layer state until the transaction succeeds.
+Keep the Phase 17 damage intervals and per-view callbacks.
 
-Use Phase 17 damage intervals to notify consumers. Preserve per-view
-action policy, clipping, text input, hit testing and accessibility.
-Do not bypass an override, expose a future sibling frame or make a
-rejected layer commit visible. Charge first reads and the next clean pass.
-
-**Gate.** Reduce duplicate writes and total time for first of 256,
-341-view resize and wrapping. Exercise overrides that keep a different
-frame, reentrant edits, scrolling, animation and rejection followed by
-retry. Include first snapshot and full layer consumption. Reject a win
-that depends on leaving observable geometry stale.
+The [Linux comparison](native-layout-qualification.md#committed-geometry-on-linux)
+preserved all 28,374 deliveries and avoided rewriting dimensions for
+7,057 translations. First of 256, wrapping and 341-view resize improved
+in both live runs. The headless publication workload charges first reads,
+all layer frames and the following clean pass. Keep the measured cost
+of publishing changed layers visible alongside future layout savings.
 
 ## Phase 21 — Reduce view construction and retirement
 
