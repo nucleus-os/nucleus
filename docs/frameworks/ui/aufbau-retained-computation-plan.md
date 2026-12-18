@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phases 5 and 6 passed together on Linux. Phase 7 is next.
+Status: active. Phases 7 and 8 passed together on Linux. Phase 9 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -183,42 +183,28 @@ at every density from 1 to 32 edits, including cancellation across
 queries. Reorder, detach and window recycling build zero child plans,
 down from 48, 47 and 24 respectively. Live medians fell 20–22%
 twice. [Qualification](native-layout-qualification.md#latest-accepted-results)
-records the smaller feed gain and lost clean grid leads. Recheck both
-clean grid calls and the one-item insert in Phase 8.
+records the current grid and one-item insert results.
 
 ## Phase 7 — Adapt measurement caching where justified
 
-Repeat the [Phase 0 attribution](native-layout-qualification.md#measurement-opportunity)
-on freeze, content rows and inbox, with continuous resize as a control.
-Skip replacement changes if recoverable
-misses cannot repay lookup and storage. Test compact keys separately
-from admission and eviction. Preserve exact input equality, full
-precision, axis modes, percentage bases, direction and environment.
-Keep assignments isolated from provisional sizing and explicit queries.
-Compare bounded second chance with the existing intrinsic and eight
-bounded slots within the same byte budget, including spare capacity.
-
-**Gate.** Require fewer expensive misses for a policy change. Verify
-alternating and continuously changing widths, a single representable
-step, font changes, nested stretch, grid probes and inbox restore.
-Preserve the [shaping replay](native-layout-qualification.md#separate-measurement-and-placement-on-linux).
-Review any proposed change to expected calls independently against
-fresh measurement semantics before accepting it.
+**Complete on Linux.** Keep one intrinsic entry and separate query and
+provisional slots for each definite-axis combination. The
+[measurement replay](native-layout-qualification.md#measurement-opportunity)
+found no recoverable calls using spare capacity on the target traces.
+Compact keys reduced stride from 128 to 104 bytes without a repeatable
+latency gain. Reopen when expensive measurements repeat and can fit
+without evicting protected inputs or changing shaping semantics.
 
 ## Phase 8 — Reduce setup for small edits and clean passes
 
-Profile scheduling, proposal resolution, scratch acquisition and
-strategy selection before further specialization. Delay general setup
-until needed. Keep fresh first use distinct from warmed work. On clean
-calls measure shared view and driver work separately from solver entry.
-Isolate disabled Tracy zone overhead on small edits and first use
-with matched release builds. Keep the clean scheduling guard outside
-the traced interval.
-
-**Gate.** Protect all clean budgets and require zero unnecessary solver
-entries. Verify dirty state after a query, environment change, pending
-delivery, move and reentrant edit. Seek repeated gains on four siblings,
-limits and cold first edit. Keep ranked timing boundaries unchanged.
+**Complete on Linux.** Check clean roots before tracing. Resume an
+unchanged root offer after flushing edits and acquire plan storage
+only when needed. Follow single scheduled branches directly and keep
+four pending hooks inline. All seven ranked clean calls bypass both
+scheduling and solving. All clean budgets passed twice. Four-sibling
+and limits edits improved twice. Cold first edit remains over budget.
+The [Linux results](native-layout-qualification.md#latest-accepted-results)
+include the disabled-zone control and regressions.
 
 ## Phase 9 — Review remaining competitive gaps
 
@@ -227,6 +213,9 @@ on the complete surviving implementation. For each remaining row,
 identify the fastest supported provider, remaining work and the largest
 measured cost that can actually be removed. Separate shared view costs,
 solver work, adapter overhead and downstream layer publication.
+Start from 18/31 same-view common wins and 3/4 grid wins on operations
+that exercise an engine or its integration. Recheck cold first-use
+tails, one-item insertion, inbox and the 341-view resize.
 
 **Gate.** Aim for at least 30 of 36 repeated same-view common wins
 before dedicated kernel tuning. Also report the 31 common and four

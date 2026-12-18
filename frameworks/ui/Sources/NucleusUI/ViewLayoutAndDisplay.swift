@@ -2,6 +2,46 @@
 internal import Tracy
 #endif
 
+// Keep short hook schedules local. Only a wider pending frontier
+// needs a buffer. A callback can detach any remaining entry.
+@MainActor
+private struct LayoutWork: ~Copyable {
+    @MainActor
+    struct Entry {
+        let view: View
+        let generation: UInt64
+
+        init(_ view: View) {
+            self.view = view
+            generation = view.attachmentGeneration
+        }
+    }
+
+    private var local: InlineArray<4, Entry?> = .init(repeating: nil)
+    private var count = 0
+    private var spill = UniqueArray<Entry>()
+
+    mutating func append(_ child: View) {
+        let entry = Entry(child)
+        if count < local.count {
+            local[count] = entry
+            count += 1
+        } else {
+            if spill.capacity == 0 { spill.reserveCapacity(local.count * 2) }
+            spill.append(entry)
+        }
+    }
+
+    mutating func popLast() -> Entry? {
+        if !spill.isEmpty { return spill.removeLast() }
+        guard count > 0 else { return nil }
+        count -= 1
+        let entry = local[count]
+        local[count] = nil
+        return entry
+    }
+}
+
 // Store identities, never children. Resolve order at drain time so edits
 // before a flush can reorder or remove a pending branch. Dense batches
 // use native order directly instead of building and sorting a second list.
@@ -25,17 +65,21 @@ struct LayoutChildren {
         }
     }
 
-    mutating func drain(_ parent: View, into work: inout [(View, UInt64)]) {
-        guard let first else { return }
+    // A single branch runs before every pending sibling. Keep it off
+    // the stack, including at each ancestor along a deep edited path.
+    fileprivate mutating func drain(_ parent: View, into work: inout LayoutWork) -> LayoutWork
+        .Entry?
+    {
+        guard let first else { return nil }
+        self.first = nil
         if dense {
             for child in parent.childViews.reversed()
             where child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
-                work.append((child, child.attachmentGeneration))
+                work.append(child)
             }
         } else if others.isEmpty {
             if let index = parent.childViewIndices[first] {
-                let child = parent.childViews[index]
-                work.append((child, child.attachmentGeneration))
+                return LayoutWork.Entry(parent.childViews[index])
             }
         } else {
             others.append(first)
@@ -44,15 +88,14 @@ struct LayoutChildren {
             var previous: ViewID?
             for id in others where id != previous {
                 if let index = order[id] {
-                    let child = parent.childViews[index]
-                    work.append((child, child.attachmentGeneration))
+                    work.append(parent.childViews[index])
                 }
                 previous = id
             }
         }
-        self.first = nil
         dense = false
         others.removeAll(keepingCapacity: others.capacity <= parent.childViews.count)
+        return nil
     }
 }
 
@@ -104,21 +147,37 @@ extension View {
 
     /// Resolves the connected layout once before invoking manual layout hooks.
     public func layoutIfNeeded() {
-        guard !uiContext.deferringLayoutChanges else { return }
         // A nonparticipant is its own scheduling root. A clean member
         // can still have work pending elsewhere in its connected tree.
-        if !layoutNeedsUpdate && !subtreeLayoutNeedsUpdate && !childSlot.participates { return }
-        let root = layoutRoot
-        guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
+        if !childSlot.participates {
+            guard layoutNeedsUpdate || subtreeLayoutNeedsUpdate,
+                !uiContext.deferringLayoutChanges
+            else { return }
+            drainLayout()
+        } else {
+            guard !uiContext.deferringLayoutChanges else { return }
+            let root = layoutRoot
+            if root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate { root.drainLayout() }
+        }
+    }
+
+    private func drainLayout() {
         #if canImport(Tracy)
         let schedule = Trace.enabled ? Trace.beginZone("nucleus.layout.schedule") : nil
         defer { schedule?.end() }
         #endif
-        var work = [(root, root.attachmentGeneration)]
-        while !work.isEmpty || root.subtreeLayoutNeedsUpdate {
+        var work = LayoutWork()
+        var next: LayoutWork.Entry? = LayoutWork.Entry(self)
+        while true {
             // A hook may have scheduled a branch after its parent drained.
-            if work.isEmpty { work.append((root, root.attachmentGeneration)) }
-            let (view, generation) = work.removeLast()
+            guard let entry = next ?? work.popLast() else {
+                if !subtreeLayoutNeedsUpdate { return }
+                next = LayoutWork.Entry(self)
+                continue
+            }
+            next = nil
+            let view = entry.view
+            let generation = entry.generation
             guard view.attachmentGeneration == generation else { continue }
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.schedulerVisits += 1
@@ -133,7 +192,7 @@ extension View {
                     view.solveLayout()
                     // A callback can queue edits that schedule another solve.
                     if view.layoutNeedsUpdate {
-                        work.append((view, generation))
+                        next = entry
                         continue
                     }
                 }
@@ -148,7 +207,7 @@ extension View {
                 #endif
             }
             if view.subtreeLayoutNeedsUpdate, view.attachmentGeneration == generation {
-                view.pendingLayoutChildren.drain(view, into: &work)
+                next = view.pendingLayoutChildren.drain(view, into: &work)
             }
         }
     }

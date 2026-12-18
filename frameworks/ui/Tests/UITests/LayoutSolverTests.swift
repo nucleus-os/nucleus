@@ -351,6 +351,29 @@ import UITestSupport
         #expect(nodes[1].offers.count == 2)
     }
 
+    @Test func resumingAnEditedRootChecksTheOriginalInputAfterQueries() {
+        let nodes = mount([[1, 2], [], []])
+        nodes[0].layoutStyle.alignItems = .stretch
+        var key = LayoutProposal(width: LayoutAxis(definite: 80))
+        checkBatch(nodes, offer: key)
+        for width in [80.0, 80.0.nextUp, 80.0, 64.0, 80.0] {
+            let previous = nodes.map(\.layoutResult)
+            let size = nodes[1].desired
+            nodes[1].desired = LayoutSize(width: size.width, height: size.height + 1)
+            _ = LayoutSolver.measure(
+                nodes[0], proposal: LayoutProposal(width: LayoutAxis(definite: 30)))
+            #expect(nodes.map(\.layoutResult) == previous)
+            key.width = LayoutAxis(definite: width)
+            checkBatch(nodes, offer: key)
+            #expect(nodes[2].layoutResult?.frame.size.width == width)
+        }
+        nodes[1].baseline += 1
+        nodes[2].offers = []
+        key.environmentRevision += 1
+        checkBatch(nodes, offer: key)
+        #expect(!nodes[2].offers.isEmpty)
+    }
+
     @Test func definiteLeafBoundsReuseOnlyEquivalentMeasurements() {
         let nodes = mount([[]])
         let leaf = nodes[0]

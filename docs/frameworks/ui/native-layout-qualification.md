@@ -15,29 +15,29 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers [retained computation Phases 5 and 6](#latest-accepted-results).
+pair covers [retained computation Phases 7 and 8](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
 | Live common | 4 / 31 / 1 | 4 / 31 / 1 | 4/36 |
-| Live grid | 1 / 4 / 1 | 1 / 4 / 1 | 0/6 |
-| Same views common | 18 / 11 / 7 | 19 / 11 / 6 | 18/36 |
+| Live grid | 2 / 4 / 0 | 1 / 4 / 1 | 1/6 |
+| Same views common | 19 / 11 / 6 | 18 / 10 / 8 | 18/36 |
 | Same views grid | 3 / 0 / 3 | 3 / 0 / 3 | 3/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
 | Solver grid | 1 / 4 / 1 | 1 / 4 / 1 | 1/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation was 2.866× / 2.825×. Live common wins against individual
-providers were 9 / 9 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
+operation was 2.727× / 2.734×. Live common wins against individual
+providers were 9 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
 8 / 8 versus Starlight and 13 / 13 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-36 passed both percentiles twice. Resume macOS confirmation after
+37 passed both percentiles twice. Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
@@ -75,63 +75,89 @@ experiments in repository history. Never overwrite the frozen targets.
 
 ### Latest accepted results
 
-Retained computation Phases 5 and 6 on Linux x86_64, Swift 6.4.4,
-CPU 6. All 876 UI tests in 83 suites passed. All 181 check keys
-matched replanning. Geometry, delivery, Chromium and shaping records
-matched Phase 4 across 931 replay steps.
+Retained computation Phases 7 and 8 on Linux x86_64, Swift 6.4.4,
+CPU 6. All 879 UI tests passed in 83 suites. All 181 check keys
+matched replanning. Geometry, delivery, Chromium and shaping matched
+Phase 6 across 931 replay steps. The [cache experiment](#measurement-opportunity)
+left measurement policy unchanged.
 
-| Live p50 / p99, µs | Phase 4 | Repeat | Phases 5–6 | Repeat |
+Before specialization, the first cold edit spent 22 ns acquiring plan
+storage, 310 ns resolving root rules, 721 ns selecting the strategy,
+392 ns scheduling the root and 944 ns draining edits in a diagnostic
+replay. For the first of four siblings the respective medians were
+15, 60, 77, 105 and 111 ns. These observations include clock overhead.
+A matched release build omitting the disabled layout zones measured
+3.30 / 2.74 µs on the first / last sibling, 3.74 µs on limits shrink
+and 17.77 µs on cold first edit. Keep the zones. The cold difference
+is within subsequent run variation. Clean checks precede tracing.
+
+Resume the affected branch under an identical root attachment and raw
+input. Delay plan storage until direct evaluation declines. Across the
+replay this removed 124 state accesses, page visits and host calls
+without changing measurements. Run single scheduled branches directly.
+Sending them through the inline stack instead took 5.44 / 5.43 µs on
+the warm tree edit. Keep four pending entries inline and spill wider
+batches. Limits and percentage edits fell from two allocations to zero,
+341-view resize from four to one and cold mount from 17,645 to 17,639.
+Cold first edit still allocated once.
+
+| Live p50 / p99, µs | Phase 6 | Repeat | Phases 7–8 | Repeat |
 | --- | ---: | ---: | ---: | ---: |
-| Bar reorder | 17.36 / 20.14 | 17.35 / 20.55 | 13.55 / 16.14 | 13.55 / 15.99 |
-| Bar detach | 17.72 / 20.54 | 17.67 / 20.44 | 13.97 / 16.47 | 13.99 / 16.25 |
-| Recycle front | 10.98 / 13.54 | 10.97 / 14.38 | 8.69 / 10.67 | 8.72 / 10.49 |
-| Recycle back | 10.93 / 13.25 | 10.92 / 15.02 | 8.71 / 10.97 | 8.74 / 10.94 |
-| All feed rows | 195.71 / 233.31 | 195.85 / 260.74 | 194.72 / 224.70 | 194.82 / 221.41 |
+| Four siblings, first | 3.39 / 3.62 | 3.38 / 3.60 | 3.30 / 3.52 | 3.31 / 3.52 |
+| Four siblings, last | 2.83 / 3.00 | 2.82 / 3.01 | 2.75 / 2.94 | 2.75 / 2.92 |
+| Limits shrink | 3.82 / 3.99 | 3.81 / 4.12 | 3.80 / 4.06 | 3.80 / 4.12 |
+| Cold first edit | 19.25 / 26.09 | 18.26 / 25.84 | 16.79 / 23.86 | 17.61 / 38.13 |
+| Warm tree leaf | 5.18 / 5.47 | 5.18 / 5.43 | 5.12 / 5.30 | 5.13 / 5.42 |
+| Bar insert | 3.20 / 3.40 | 3.20 / 3.39 | 3.25 / 3.44 | 3.26 / 3.65 |
 
-Root line repair removed 286 child plans across the replay. The eight
-repairs avoided eight container sizing visits and their cache work.
-Stable main edges stop translation only once suffix ordinals agree.
-Sparse edits follow affected links. Membership changes scan the current
-order. Limit the mask to one word and use ordinary distribution for
-dense changes. The one-item insert still takes the general path and
-rose from 3.14 to 3.20 µs. Revisit entry overhead in Phase 8.
+Only cold first edit missed a budget, at both percentiles on both
+runs. Its paired intervals against unrounded Taffy were −931 to −410
+and −616 to +532 ns at thresholds of 866 and 1,595 ns. Both remain
+unresolved. Bar insertion rose about 2%. Inbox totals rose from
+50.08 / 50.11 to 50.38 / 50.76 ms. Recheck setup and tail costs in
+Phase 9.
 
-Solver reorder fell from 9.88 µs on the Phase 4 repeat to 5.91 / 5.89.
-Live reorder still trails unrounded Taffy by 9.74–9.83 / 9.73–9.80 µs
-(paired 95% intervals, thresholds 188 / 189 ns). Same-view and solver
-repeated wins held. The live common leads remain bar insert, shaped
-resize, last of 256 and the warm tree leaf.
+All seven ranked clean operations recorded zero scheduler visits and
+solver entries. The split driver measured 51–78 ns of mutation and
+49–54 ns from mutation end through the scheduling check in the first
+run. A separate replay measured 10–11 ns for the clock pair and
+27–28 ns including the unchanged frame setter.
 
-A queued parent style replacement saves a second invalidation walk.
-Replay visits fell from 1,375 to 1,109. Full-feed edits still read all
-rows and added two host calls. Inbox totals fell from 50.60 / 50.42
-to 50.08 / 50.11 ms. Continuous wrap totals held near 4.18 ms.
-Grid retains column inputs across independent edits and reuses the
-cell program on eligible height changes. Width-changing tracks and
-spans showed no speedup. Grid scratch grew eight bytes per active
-grid. Peak replay scratch held at 117,024 bytes. Live allocation
-counts and maximum heap delta (9,958,560 bytes) held.
+| Clean live calls | First p50 / p99, ns | Repeat p50 / p99, ns | Against all controls |
+| --- | ---: | ---: | --- |
+| Bar | 107 / 122 | 108 / 136 | Slower twice |
+| Shaped | 103 / 131 | 103 / 134 | Slower twice |
+| Tree | 101 / 135 | 102 / 134 | Slower twice |
+| Words | 104 / 131 | 102 / 130 | Slower twice |
+| Wrap | 111 / 141 | 110 / 142 | Slower twice |
+| Spans | 128 / 146 | 129 / 195 | Faster twice |
+| Tracks | 125 / 145 | 124 / 145 | Faster, unresolved |
 
-Live budgets passed 36 / 37. Cold first edit missed both percentiles
-at 19.25 / 26.09 and 18.26 / 25.84 µs. Feed removal missed p99 once
-at 107.61 µs against 99.15. The 341-view edit passed twice. Keep
-first-use and removal tails open for Phases 8 and 9.
+Spans regained a repeated lead. Tracks had paired intervals of −40
+to −34 and −38 to −36 ns against unrounded Taffy at thresholds of 23
+and 36 ns. All clean operations with budgets passed twice.
 
-Both prior live grid wins became unresolved once each. Against
-unrounded Taffy, clean tracks had paired intervals of −25 to −18
-and −21 to −15 ns at thresholds of 24 and 12 ns. Clean spans gave
-−42 to −40 and −46 to −39 ns at 10 and 43 ns. A fresh Phase 4
-control followed by the candidate (`control56`, `value56c`) confirmed
-the clean call regressions, 135 to 145 ns for tracks and 139 to
-146 ns for spans. Clean calls bypass repair. The cause remains open
-for Phase 8. Reorder fell from 17.36 to 13.54 µs in the same control.
-Keep the original pair. Six report exports matched 43 keys and output
-digests each. Both supplemental runs matched 146 keys.
+On the same views all clean rows were unresolved except tree, which
+won once. Repeated leads held at 18/31 common and 3/4 grid among
+operations that exercise the engine or its integration. Solver leads
+held. Live 341-view resize rose from 83.83 / 83.60 to 84.96 / 84.95 µs.
+Cold heap delta grew by 352 bytes to 9,958,912. Removal returned to
+the same 19,968 bytes and no persistent record grew.
 
-- `value56-cpu6` [solve](../../../integration-tests/layout/Reference/solve-value56-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-value56-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-value56-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-value56-linux-x86_64.csv).
-- `value56b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-value56b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-value56b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-value56b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-value56b-linux-x86_64.csv).
-- `value56v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-value56v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-value56v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-value56v-linux-x86_64.csv).
-- `value56w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-value56w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-value56w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-value56w-linux-x86_64.csv).
+In an additional matched run (`control78` then `entrypath78c`), all
+seven clean medians improved, tracks from 142 to 126 ns and spans
+from 145 to 128 ns. Insertion rose from 3.19 to 3.24 µs. Cold first
+edit p50 / p99 changed from 19.76 / 60.49 to 19.17 / 59.39 µs.
+The control missed cold first edit and 341-view leaf. The candidate
+passed 32/38, missing those two plus p99 on clean tracks and all
+three removals. Keep tail stability open and retain the original
+pair. All six report exports matched 43 keys and output digests each.
+Both supplemental runs matched 146 keys.
+
+- `entrypath78-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78-linux-x86_64.csv).
+- `entrypath78b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78b-linux-x86_64.csv).
+- `entrypath78v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78v-linux-x86_64.csv).
+- `entrypath78w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78w-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
@@ -845,9 +871,32 @@ leaf work only. The repeating limits and percentages fixtures had
 12 / 9 candidate calls. Continuous drags had one of 448 and zero of
 579 respectively. Cold, both feed edits, four siblings and shaped text
 had none. Freeze-256 had 765 of 1,280 (81 µs), content rows 475 of
-804 (39 µs) and inbox 114 of 450 (10 µs). Recheck those three in
-Phase 7 after changing the evaluation path. Preserve query isolation,
-baseline requirements and shaping semantics when testing actual reuse.
+804 (39 µs) and inbox 114 of 450 (10 µs).
+
+Phase 7 repeated the leaf check on the Phase 6 implementation.
+Time each actual leaf call and compare its offer with earlier measured
+offers since invalidation using `hasSameInputs`. The temporary shadow
+cache gives displaced assignments a second chance only in unused
+capacity after protecting the existing measurement slots. Mark a hit
+as referenced, clear reference bits while advancing the eviction hand
+and discard history on invalidation. Exclude probe storage from costs.
+
+| Trace | Repeated / measured | Repeated time | Calls with spare space | Shadow hits |
+| --- | ---: | ---: | ---: | ---: |
+| Freeze 256 | 765 / 1,280 | 72.73 µs | 0 | 0 |
+| Content rows | 475 / 804 | 40.41 µs | 0 | 0 |
+| Inbox | 114 / 450 | 10.93 µs | 6 | 0 |
+| Continuous limits | 1 / 448 | 0.11 µs | 0 | 0 |
+| Continuous percentages | 0 / 579 | 0 | 0 | 0 |
+| Shaped labels | 0 / 100 | 0 | 0 | 0 |
+
+Separately, dropping consumed percentage bases and canonicalizing
+equivalent definite bounds reduced alternate entry stride from 128
+to 104 bytes. Peak alternate capacity fell from 38,016 to 30,888
+bytes on inbox and 12,288 to 9,984 on content rows. Inbox totals
+changed from 50.08 / 50.11 to 49.92 / 50.21 ms and content rows
+from 38.62 / 38.43 to 38.36 / 38.60 ms. Reject the extra representation
+until a memory limit or a repeatable speedup justifies it.
 
 ## Public module boundaries
 

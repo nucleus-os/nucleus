@@ -209,6 +209,58 @@ import UITestSupport
         }
     }
 
+    @Test func singlePendingChainPrecedesSiblingsAndRevisitsDrainedBranches() {
+        final class Hook: View {
+            var action: (() -> Void)?
+            override func layout() { action?() }
+        }
+        let root = View(), branch = View()
+        let first = Hook(), last = Hook()
+        root.addSubview(branch)
+        root.addSubview(last)
+        branch.addSubview(first)
+        root.layoutIfNeeded()
+        var order = [Int]()
+        first.action = { order.append(1) }
+        last.action = {
+            order.append(2)
+            first.setNeedsLayout()
+        }
+        last.setNeedsLayout()
+        first.setNeedsLayout()
+        root.layoutIfNeeded()
+        root.layoutIfNeeded()
+        #expect(order == [1, 2, 1])
+        #expect(!root.subtreeLayoutNeedsUpdate)
+    }
+
+    @Test func pendingHooksAcrossSpillBoundaryIgnoreMovedAttachments() {
+        final class Hook: View {
+            var action: (() -> Void)?
+            override func layout() { action?() }
+        }
+        for count in [4, 5, 17] {
+            let parent = View(), other = View()
+            let children = (0..<count).map { _ in Hook() }
+            for child in children { parent.addSubview(child) }
+            parent.layoutIfNeeded()
+            var order = [Int]()
+            let last = children[count - 1]
+            for i in children.indices.reversed() {
+                children[i].action = {
+                    order.append(i)
+                    if i == 0 { other.addSubview(last) }
+                }
+                children[i].setNeedsLayout()
+            }
+            parent.layoutIfNeeded()
+            #expect(order == Array(0..<(count - 1)))
+            other.layoutIfNeeded()
+            #expect(order == Array(0..<count))
+            for child in children { child.action = nil }
+        }
+    }
+
     @Test func forkedBranchesCommitInOrderAfterAnEarlyQuery() {
         for count in [7, 8, 12] {
             let root = View(flow: .column, alignment: .start)

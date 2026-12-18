@@ -144,39 +144,44 @@ extension LayoutSolver {
         let cold = !store.hasQueries
         store.hasQueries = true
         store.flushEdits()
-        if let last = store.lastRootInput, last.0 == attachment.token, last.1 == proposal,
-            root.withLayoutState({ !$0.dirty && $0.placement != nil })
-        {
-            return LayoutChanges()
-        }
         let sameRoot = store.lastRootInput?.0 == attachment.token
+        // Only descendants changed under the identical raw root offer.
+        // The committed placement already contains its resolved form.
+        let resume: RootResume?
+        if sameRoot, store.lastRootInput?.1 == proposal {
+            resume = root.withLayoutState { state in
+                guard let key = state.placement else { return nil }
+                let first = state.affectedChild
+                guard !state.dirty || first != nil else { return nil }
+                return RootResume(key: key, first: first)
+            }
+            if let resume, resume.first == nil { return LayoutChanges() }
+        } else {
+            resume = nil
+        }
         store.lastRootInput = nil
         defer { store.lastRootInput = (attachment.token, proposal) }
-        var pass = LayoutPass()
-        swap(&pass, &store.planScratch)
-        if cold && store.count > 1 && store.root === root {
-            pass.reserve(store.count - 1)
-        }
-        defer {
-            #if LAYOUT_DIAGNOSTICS
-            LayoutDiagnostics.record { $0.assignmentBuffers(0) }
-            #endif
-            pass.plans.removeAll()
-            if pass.bytes <= store.sizingLimit { swap(&pass, &store.planScratch) }
-        }
         let style = root.layoutRules
-        let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
+        let rootKey =
+            resume?.key
+            ?? PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
         var changed = LayoutChanges()
         swap(&changed, &store.deliveryScratch)
-        switch root.withLayoutState({ state in
-            if !sameRoot { state.region = .unknown }
-            return state.start(rootKey, flow: style.flow)
-        }) {
+        let action: RootAction
+        if let first = resume?.first {
+            action = .follow(first)
+        } else {
+            action = root.withLayoutState { state in
+                if !sameRoot { state.region = .unknown }
+                return state.start(rootKey, flow: style.flow)
+            }
+        }
+        switch action {
         case .clean: return changed
         case .moved:
             changed.append(root)
             return changed
-        case .solve: break
+        case .solve, .follow: break
         case .repair(let ends, let prior):
             if sameRoot,
                 repairLine(
@@ -238,7 +243,21 @@ extension LayoutSolver {
                 if updated { changed.append(root) }
                 return changed
             }
-        case .follow(let index):
+        }
+        // Direct lines and membership repairs commit without a plan.
+        var pass = LayoutPass()
+        swap(&pass, &store.planScratch)
+        if cold && store.count > 1 && store.root === root {
+            pass.reserve(store.count - 1)
+        }
+        defer {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.assignmentBuffers(0) }
+            #endif
+            pass.plans.removeAll()
+            if pass.bytes <= store.sizingLimit { swap(&pass, &store.planScratch) }
+        }
+        if case .follow(let index) = action {
             resolveBranches(root, index, style, store, pass: &pass, changed: &changed)
             return changed
         }
@@ -1401,6 +1420,11 @@ extension LayoutSolver {
             }
         }
     }
+}
+
+private struct RootResume {
+    let key: PlacementKey
+    let first: Int?
 }
 
 private enum RootAction {
