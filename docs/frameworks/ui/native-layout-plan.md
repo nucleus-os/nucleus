@@ -339,11 +339,13 @@ executed small leaf lines directly.
 [Phase 24](native-layout-qualification.md#sibling-translations-on-linux)
 batched sibling translations during delivery.
 [Phase 25](native-layout-qualification.md#dependencies-across-edits-on-linux)
-tracked dependencies across edits. Continue with
-[measured numerical kernels](aufbau-redesign-plan.md#phase-26--specialize-measured-numerical-kernels)
-and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
-through measured kernels. Keep Phase 4 open through
-[final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).
+tracked dependencies across edits. Follow the
+[execution order after Phase 25](aufbau-redesign-plan.md#execution-order-after-phase-25)
+from measurement reuse through clean-pass costs. Use the
+[Phase 33 review](aufbau-redesign-plan.md#phase-33--review-remaining-competitive-gaps)
+to decide whether further structural changes precede kernel specialization.
+Keep Phase 4 open through
+[final qualification](aufbau-redesign-plan.md#phase-35--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the
 [redesign order](../../README.md#nitroui-sdk).

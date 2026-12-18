@@ -17,8 +17,9 @@ Phase 22 [retained container programs](native-layout-qualification.md#container-
 Phase 23 [executed small leaf lines directly](native-layout-qualification.md#direct-leaf-lines-on-linux).
 Phase 24 [batched sibling translations](native-layout-qualification.md#sibling-translations-on-linux).
 Phase 25 [tracked dependencies across edits](native-layout-qualification.md#dependencies-across-edits-on-linux).
-Phase 26 is next. Follow the [impact order](#impact-order-after-phase-18).
-Phase 27 owns final qualification.
+Phase 26 is next. Follow the [execution order after Phase 25](#execution-order-after-phase-25).
+Phase 33 reviews the remaining gaps before conditional kernel work in
+Phase 34 and final qualification in Phase 35.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -579,7 +580,6 @@ as predicted savings. Revise later priorities after each accepted change.
 | 23. Direct small layouts | High for six same-view losses | Four-child, limits and percentage operations need roughly 17–32% lower medians to match. Reuse the programs from Phase 22. |
 | 24. Retained translations | High on long runs, conditional | Shifting siblings touches 256 views. Savings depend on how many positions must be observed individually. |
 | 25. Dependency tracking | Potentially high, lower confidence | Known single-edit paths already win. Target residual work on batches and resize once range costs are visible. |
-| 26. Numerical kernels and parallel batches | Conditional | Optimize only the remaining measured work on the final storage layout. |
 
 Use [execution cost checks](native-layout-qualification.md#execution-cost-checks)
 for each phase. Start with the smallest representative workload named
@@ -596,7 +596,7 @@ The first competitive milestone is leadership on the same NucleusUI
 views across 36 common and six supported grid operations. Repeat that
 comparison before claiming a lead. Report the solver and original live
 comparisons independently throughout. Reaching this milestone leaves the
-[final gate](#phase-27--final-qualification) in force.
+[final gate](#phase-35--final-qualification) in force.
 
 ## Phase 19 — Traverse dense layout records
 
@@ -695,11 +695,251 @@ full feed update and all 18 placements on the stable two-branch edit.
 All 931 steps preserved frame writes and retained scratch bytes.
 Keep the full walk when a proof fails.
 
-## Phase 26 — Specialize measured numerical kernels
+## Execution order after Phase 25
 
-Profile the [Phase 25 cold edit and tail regressions](native-layout-qualification.md#dependencies-across-edits-on-linux)
-alongside steady-state grid and flex work. Separate first use of the
-edited path from work repeated on each measurement.
+Remove repeated work before tuning individual instructions. In the
+[Phase 25 Linux runs](native-layout-qualification.md#dependencies-across-edits-on-linux)
+Aufbau led 18 of 36 common operations on identical views, 11 of 33 in
+the solver and three of 36 against retained frames. It met 33 of 38
+live budgets twice. The same-view comparison left 11 losses and seven
+unresolved common rows. The two span edits led and four grid rows
+remained unresolved. Keep improving grid alongside the common cases.
+
+The table maps all 18 common rows without a repeated lead to their
+first investigation. Some share causes. The estimates describe the
+reach of each change. Measure the remaining opportunity again after
+each phase using the [comparison procedure](native-layout-qualification.md#competitive-gap-review).
+
+| Phase | Potential impact | Primary evidence |
+| --- | --- | --- |
+| 26. Cache policy and keys | High if offers recur | Attribute misses on restore, shaping, grid probes and inbox before changing what the solver requests. |
+| 27. Fused execution | Very high | First and last of four, limits grow, shrink and restore. Remove repeated passes over final assignments. |
+| 28. Replaceable operands | Very high | Percentage resize, all feed rows and shared tracks. Preserve the work common to successive offers. |
+| 29. Record layout | High | Use the fields read by the surviving algorithms to reduce traffic on broad solves and mount. |
+| 30. Incremental mutation | High | Update those records in place. Protect bar, wrap, single edits and span leads while reducing feed work. |
+| 31. Attachment lifetime | High | Mount and removal on cold, 341 views and feed. Account for first use and surviving views. |
+| 32. Entry cost | Medium to high | Clean bar, tree, wrap, words, shaped text and both grids. Revisit small dirty layouts and cold first edit. |
+| 33. Gap review | Decision | Locate each remaining loss and unresolved row before selecting kernels. |
+| 34. Numerical kernels and parallel batches | Conditional | Optimize measured residual work on stable storage. |
+| 35. Qualification | Verification | Repeat all comparisons and resolve platform and consumer evidence. |
+
+Profile throughout. Start Phase 26 by reproducing the cold first-edit
+regression and attributing slow launches on 341 views. Carry these
+controls through every step. Compare each isolated change with the
+last accepted design and keep Phase 25 as the cumulative baseline.
+Use the [phase acceptance rules](#impact-order-after-phase-18) throughout.
+When a hypothesis fails, record the limit and the evidence needed to
+reopen it. Remove the experiment and update downstream prerequisites.
+
+## Phase 26 — Adapt measurement caching and compact keys
+
+1. Trace [cache](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
+   requests per attachment and intent. Separate assignment reuse,
+   provisional sizing and explicit queries. Classify first use,
+   invalidation, incompatible offers and displacement. Replay the
+   request stream offline with unlimited capacity between invalidations
+   to bound recoverable misses. Weight misses by measured work saved.
+   A cheap leaf and a shaped paragraph have different costs.
+2. Hold replacement fixed. Measure key comparison and payload stride.
+   Pack presence and mode tags and remove duplicated fields only where
+   the original equality can be reconstructed. Preserve full precision,
+   indefinite axes, percentage bases, bounds, direction and environment.
+   Verify any compact discriminator against the complete inputs.
+3. Hold representation fixed. Compare the current intrinsic entry and
+   eight bounded slots with a bounded policy that admits returning
+   offers at the expense of one-use entries. Try second chance within
+   an intent only where the trace predicts reuse. Preserve the committed
+   assignment and protect explicit queries from provisional churn.
+   Allocate on demand. Start within the existing per-attachment byte
+   budget and count spare capacity and replacement metadata.
+4. Revisit the [returning-width trial](native-layout-qualification.md#separate-measurement-and-placement-on-linux)
+   against the shaping contract. Classify each removed call using a
+   fresh measurement at the same inputs. Keep the existing replay gate
+   until a separately reviewed oracle can distinguish legal reuse from
+   a skipped required callback. Preserve invalidation and delivery order.
+
+**Gate.** Exercise alternating and continuously changing widths, nested
+stretch, grid probes, inbox query then restore, one representable step
+of width change, font changes and detach then reattach. Require exact
+metrics, baselines and overflow, bounded growth and unchanged query
+isolation. Accept a policy only for fewer costly misses and a repeated
+live gain. Judge smaller keys independently on bytes and execution time.
+If reuse is already exhausted, carry the measured lookup cost to Phase 29.
+
+## Phase 27 — Fuse final sizing, placement and delivery
+
+Start with the [small leaf lines](native-layout-qualification.md#direct-leaf-lines-on-linux)
+that already write final assignments directly. Count how often sizing,
+placement and [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+read the same slot or reconstruct a rectangle. Establish a single
+internal operation that consumes a final assignment, computes geometry
+once and records the change in view order.
+
+1. Prove eligibility before writing. Require stable membership, known
+   origins, resolved constraints and no outstanding measurement or
+   baseline dependency. Leave query and provisional sizing read-only.
+2. Start with fixed siblings, then apply the same operation after
+   flexible distribution settles. Extend to larger groups only if the
+   complete pass benefits. Reuse the general distribution arithmetic.
+3. Preserve the point at which observers see geometry. Stage ordered
+   changes until all required measurements finish. Commit directly
+   only where unobservable. Keep subclass arrangement, reentrant edits
+   and attachment validation in the normal delivery contract. Fall back
+   before the first write if the proof fails.
+
+**Gate.** Reduce visits, intermediate writes and live time on four
+siblings and limits. Check unchanged frames, translated ranges, hidden
+children, mixed policies, dirty callbacks and a move between roots.
+Compare just below and above the existing direct path limit. Require
+identical observer traces and no extra flush on the next clean pass.
+
+## Phase 28 — Replace operands in retained container programs
+
+Extend [Phase 22](#phase-22--retain-container-programs) to separate
+stable membership, rule dependencies and evaluation order from changing
+inputs and outputs. Use ordinary typed records for each existing
+strategy. Keep one solver and one authoritative child order.
+
+1. Trace rebuild reasons. Begin with percentage resize. Retain the
+   rule and its basis dependency. Replace the resolved value when the
+   basis changes, then evaluate only dependent bounds and assignments.
+2. For limits and feed rows retain participating indices, factors and
+   resolved constraints. Reuse a distribution only while the active
+   constraints still hold. Recompute from original inputs on a change
+   of free-space sign, clamp set or stretch eligibility. Avoid drift
+   across repeated shrink and restore cycles.
+3. Apply the same dependency rules to wrap breaks, grid contributions,
+   spans and baselines. Reuse only within proven intervals. Rebuild the
+   affected program on incompatible style, direction or membership.
+   Keep simple containers free of unused dependency tables.
+
+**Gate.** Record rebuilt programs, operands replaced, constraints
+visited and measurements per edit. Require fewer evaluations and lower
+live cost on the targeted family. Sweep breakpoints in both directions,
+including fractional values immediately on either side. Compare mounted
+bytes and the number of resizes needed to repay preparation against
+observed drag, feed and inbox traces.
+
+## Phase 29 — Reduce hot record traffic
+
+Trace field reads and writes by stage in the
+[root store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
+Measure actual strides and capacities, including optionals and array
+storage. Separate frequently accessed identity, dirty state and geometry
+from occasional query, overflow, baseline and strategy data only where
+access patterns justify it.
+
+1. Inventory every retained copy of the proposal, child extent and
+   rectangle. Document which value survives invalidation, a query,
+   delivery and detach. Preserve distinct pending and observable values
+   while they can differ. Remove equal copies or reconstruct derived
+   fields from a stable owner.
+2. Compare a compact record with separate contiguous columns for fields
+   visited together. Charge extra indexing, sparse storage, growth and
+   compaction. Keep attachment checks on every access across callbacks.
+3. Reuse temporary storage across containers with explicit lifetime
+   bounds. Verify deep iterative traversal and release oversized storage
+   after shrinking. Keep layout precision and public values unchanged.
+
+**Gate.** Show lower bytes touched and measured live gains on broad
+mount, 341-view resize or feed. Report retained and peak memory on
+small, wide and deep trees, including repeated grow and shrink. Check
+frame reads during callbacks, detached geometry, slot reuse and moves.
+Reject savings paid back through extra allocations or indirect reads.
+
+## Phase 30 — Mutate retained programs incrementally
+
+Use the existing dirty links and membership ranges to identify changed
+operands. Coalesce edits until a query or layout needs the new values.
+Keep mutations synchronous wherever the view contract observes them.
+
+1. Patch a compatible intrinsic or style edit at its current ordinal.
+   Propagate changed size, baseline, overflow and placement dependencies
+   independently. Stop only when every input consumed by the parent
+   holds. Preserve delivery work below the stopping point.
+2. Repair inserted, removed and moved ranges using stable attachment
+   identity. Invalidate stale ordinals before following dirty links.
+   Repair both owners on reparenting. Process dependent lines and
+   tracks in order until the remaining state matches the retained tail.
+3. Measure sparse repair against full evaluation across edit densities.
+   Choose the crossover from affected work. Use full evaluation for
+   ambiguous membership, unsupported dependencies or dense changes
+   where repair costs more.
+
+**Gate.** Count repaired operands, copied elements, ancestors reached
+and suffix visits. Demonstrate smaller work and lower live latency on
+partial feed updates, bar mutations or wrapping edits. Check adjacent,
+disjoint, repeated and cancelling edits, query between edits, two dirty
+roots, all rows changing and an unchanged contribution with new content.
+Protect the existing sparse and dense wins.
+
+## Phase 31 — Reduce attachment and retirement work
+
+Separate view construction, authored rules, hierarchy linking, slot
+installation, first solve, first edit, unlink and destruction. Compare
+the same views across engines to isolate shared costs. Repeat with
+stock views and observable subclasses.
+
+1. Extend [Phase 21](#phase-21--reduce-view-construction-and-retirement)
+   by reserving the final record storage for a known subtree and
+   initializing each participating slot once. Avoid intermediate
+   defaults immediately replaced by authored values.
+2. Retire contiguous ranges together where lifetime and order permit.
+   Release measurements, programs and links synchronously. Keep
+   externally retained descendants usable with their last geometry.
+   Verify old callbacks cannot reach a reused attachment.
+3. Measure repeated mount, recycling and partial moves with survivors.
+   Charge deferred initialization to first use and any outstanding
+   cleanup to removal. Preserve native identity and the single hierarchy.
+
+**Gate.** Reduce allocations or initialized bytes and improve the
+targeted lifetime operation on cold, 341 views and feed. Inspect the
+per-launch mount plus first-edit sum, teardown tails, peak heap and
+post-removal retention. Exercise observation, focus, accessibility and
+layer ownership during detach. Reject work shifted to the next frame.
+
+## Phase 32 — Minimize clean and small layout setup
+
+Attribute entry cost to scheduling, root validation, proposal resolution,
+scratch acquisition, strategy selection and delivery. Measure the timing
+floor separately. Keep the ranked clock boundaries unchanged.
+
+1. Check the minimum sufficient proof of a clean pass before resolving
+   styles or acquiring scratch. Include proposal and environment
+   changes, pending delivery, visibility and reentrant work. Prove every
+   relevant mutation invalidates the shortcut.
+2. Delay general traversal setup until the selected strategy requires
+   it. Reuse the Phase 27 operation for short dirty lines. Distinguish
+   first-use initialization from repeated entry cost in a fresh process.
+
+**Gate.** Count eliminated accesses and allocations. Require a repeated
+gain beyond the paired noise threshold. Cover all clean rows, four
+siblings, limits, percentage resize and the cold first edit. Exercise
+clean after query, resize, move and callback invalidation. Retain an
+unresolved classification when the timer obscures the difference.
+
+## Phase 33 — Review remaining competitive gaps
+
+Repeat the [competitive gap review](native-layout-qualification.md#competitive-gap-review)
+on the complete surviving implementation. For each remaining row,
+identify the fastest supported provider, remaining work and the largest
+measured cost that can actually be removed. Separate shared view costs,
+solver work, adapter overhead and downstream layer publication.
+
+**Gate.** Aim for at least 30 of 36 repeated same-view common wins
+before dedicated kernel tuning. Report the other intermediate targets
+alongside it. Below 30, identify the missing wins and revise this plan
+before proceeding. At any score, schedule further structural work first
+when a measured opportunity can close a gap. If only unavoidable work
+or measurement noise remains, document the evidence and leave the
+affected rows open. Send independent layer costs to the
+[publication plan](incremental-ui-layer-publication-plan.md).
+
+## Phase 34 — Specialize measured numerical kernels
+
+Select candidates from the Phase 33 profiles. Estimate the best possible
+whole-operation gain by removing the measured kernel time. Skip a trial
+when even that bound cannot move the targeted result beyond noise.
 
 Use optimized Swift output and profiles to locate remaining dispatch,
 copies, reference traffic and bounds checks. Test borrowing and
@@ -720,7 +960,7 @@ actor. Retain the [Highway and GPU criteria](native-layout-plan.md#cpu-and-gpu-e
 precision and callback order. Record code size, memory, small cases
 and tail latency. Drop unsuccessful variants and record the evidence.
 
-## Phase 27 — Final qualification
+## Phase 35 — Final qualification
 
 Compare the complete engine with the Phase 11 baseline and report the
 [intermediate and final targets](native-layout-qualification.md#execution-cost-checks).

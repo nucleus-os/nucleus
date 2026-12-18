@@ -395,9 +395,14 @@ consumer before verifying published packages.
    Phase 25 [tracked dependencies across edits](frameworks/ui/native-layout-qualification.md#dependencies-across-edits-on-linux).
    Start [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the Phase 24 results in publication Phase 4.
-   Follow the [impact order](frameworks/ui/aufbau-redesign-plan.md#impact-order-after-phase-18).
-   Specialize measured kernels in Phase 26.
-   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-27--final-qualification)
+   Follow the [execution order after Phase 25](frameworks/ui/aufbau-redesign-plan.md#execution-order-after-phase-25).
+   In Phases 26 through 28 measure cache reuse, fuse final assignments
+   with delivery and reuse program operands. In Phases 29 through 32
+   reduce record traffic, repair programs incrementally and reduce
+   attachment and entry costs. Review the
+   [competitive gaps](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
+   in Phase 33 before selecting numerical kernels in Phase 34.
+   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-35--final-qualification)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4

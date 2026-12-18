@@ -221,7 +221,7 @@ attachment's delivery at the same geometry.
 
 ### Execution cost checks
 
-For [Phases 12 through 27](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+For [Phases 12 through 35](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
 preserve the [Phase 11 observations](#integrated-qualification-on-linux).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
@@ -263,6 +263,58 @@ original live budgets on each host.
    savings are absent and no added preparation if mount is cheaper.
    Mark estimates unresolved when noise obscures either difference.
    Check the total against the recorded drag and inbox traces.
+
+### Competitive gap review
+
+For [Phases 26 through 35](aufbau-redesign-plan.md#execution-order-after-phase-25)
+use the [Phase 25 runs](#dependencies-across-edits-on-linux) as the
+cumulative control. Preserve the Phase 11 comparison for qualification.
+Compare each candidate with the last accepted design on Linux x86_64.
+Keep controls and candidates on the same toolchain and machine under
+the [control conditions](#run-the-controls).
+
+1. Before implementation, name the affected operations, the counter
+   expected to fall, the expected change in observable work and the
+   most likely regression. Compare a diagnostic replay with fresh
+   layout. Preserve geometry, measurement semantics, callback order,
+   deep-tree safety and the next clean pass. Explain every changed
+   count. Reject an unexplained mismatch before timing.
+2. Screen one mechanism at a time on the smallest affected fixture
+   and its regression control. For each accepted phase repeat the
+   [solver](#solver-comparison-inside-nucleusui),
+   [same-view](#reference-engines-on-the-same-views) and
+   [original live](#linux-scorecard) comparisons independently.
+   Run the full workload controls, including stock views, shaping,
+   inbox and sustained resize. Archive both runs and their resolved
+   keys. Keep diagnostics outside timed builds.
+3. For each boundary and operation record the fastest supported
+   reference by median, absolute p50 and p99 for both engines, paired
+   difference, confidence interval, threshold and decision against
+   every required provider. Use the existing scorecard classifications.
+   Report the intersection of wins by operation, with grid separate.
+   List new and lost leads, unresolved rows and both budget percentiles.
+   Never infer a win from a smaller median or subtract measurements
+   from independent lanes to derive a stage cost.
+4. For each remaining gap use a matched diagnostic trace to split time
+   among attachment, scheduling, cache access, measurement, computation,
+   placement, delivery and retirement. Account for shared view work
+   and reference adapters. Measure layer consumption separately through
+   the [publication controls](incremental-ui-layer-publication-plan.md#phase-1--attribute-publication-cost).
+   Estimate the upper bound from removable work without summing
+   overlapping stages. Name the next experiment or the observation
+   that would justify reopening a rejected one.
+5. Inspect fresh-launch cold edits, 341-view leaf and removal tails,
+   clean tracks and first and last of four. Check allocations, retained
+   capacity, peak memory and the following frame. When a lead or budget
+   changes inconsistently, interleave control and candidate launches
+   with identical inputs. Preserve the original pair and report the
+   follow-up separately.
+
+At the [Phase 33 review](aufbau-redesign-plan.md#phase-33--review-remaining-competitive-gaps)
+publish the row-level findings with all intermediate targets and
+the remaining work needed to meet the original live gate. Keep the
+30/36 same-view checkpoint separate from Linux leadership and macOS
+confirmation.
 
 ### Solver comparison inside NucleusUI
 
