@@ -425,6 +425,58 @@ import UITestSupport
         #expect(deliveredFrame(queued) == nil && d.placements == 1 && a.placements == 2)
     }
 
+    @Test func detachedLeavesPreserveResultsAndRecompileEditedRules() throws {
+        let row = View(flow: .row, alignment: .start)
+        let items = (0..<140).map { _ in item(4) }
+        row.replaceArrangedSubviews(with: items)
+        row.arrange(in: Rect(width: 1000, height: 16))
+        let result = try #require(items[72].layoutResult)
+        let pending = LayoutDelivery(items[72])
+        row.replaceArrangedSubviews(with: [])
+        #expect(items[72].layoutResult == result && deliveredFrame(pending) == nil)
+        items[72].layoutStyle.width = .points(6)
+        #expect(items[72].layoutResult == result)
+        let other = View(flow: .row, alignment: .start)
+        other.replaceArrangedSubviews(with: items)
+        other.arrange(in: row.frame)
+        #expect(items[72].frame.width == 6)
+        #expect(items[73].frame.x == 294)
+        #expect(deliveredFrame(pending) == nil)
+    }
+
+    @Test func structureObservationBetweenAppendsSeesEachNewGeneration() {
+        let root = View(flow: .column)
+        let row = View(flow: .row)
+        root.addArrangedSubview(row)
+        row.addArrangedSubview(item(1))
+        row.addArrangedSubview(item(2))
+        let before = root.subtreeDirtyGenerations.structure
+        row.addArrangedSubview(item(3))
+        #expect(root.subtreeDirtyGenerations.structure > before)
+        #expect(row.arrangedSubviews.count == 3)
+    }
+
+    @Test func layoutStylePreservesAuthoredValuesAcrossStorageAndAttachment() {
+        var style = LayoutStyle(flow: .row, padding: LayoutInsets(top: 5, left: 4), gap: -2)
+        style.columnGap = 0
+        style.border = LayoutInsets(top: 2)
+        style.grid = LayoutGrid(columns: [.auto, .fraction(1)])
+        style.gridColumn = LayoutPlacement(start: 1, span: 2)
+        style.minWidth = .percent(0.25)
+        style.aspectRatio = 1.5
+        style.alignSelf = .center
+        let view = View()
+        view.layoutStyle = style
+        let root = View(flow: .row)
+        root.addArrangedSubview(view)
+        #expect(view.layoutStyle == style)
+        view.layoutStyle.rowGap = 9
+        style.rowGap = 9
+        #expect(view.layoutStyle == style)
+        view.layoutStyle = .viewDefault
+        #expect(view.layoutStyle == View().layoutStyle)
+    }
+
     @Test func detachedQueriesAndReentrantTransfersUseTheNewRoot() throws {
         let first = View(flow: .row)
         let second = View(flow: .row)

@@ -288,6 +288,19 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
 
+### View lifetime
+
+Use `publication/view-lifetime-512` in `benchmark.core.linux-x86_64`
+to separate empty view creation, style assignment, arranged list
+attachment, layout, detachment and final release. Check for 512 members,
+the last detached frame and immediate release through a weak first view.
+On 512 separate views charge first use of menu, presentation, decoration,
+palette, animation, transform, shadow, drag and drop. Reset interaction
+storage between menu, drag and drop. Report reset costs separately.
+Compare individual phases when adding probes changes total work.
+Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
+on the original hierarchy and include final release.
+
 ### Arranged geometry
 
 Run `benchmark.core.linux-x86_64` and select

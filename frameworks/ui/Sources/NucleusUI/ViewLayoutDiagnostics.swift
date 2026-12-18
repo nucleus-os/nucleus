@@ -41,6 +41,17 @@ package final class ViewLayoutDiagnostics {
     // Retain only scalar observations until the trace ends. Formatting a
     // row or reconstructing a hierarchy between steps changes first use.
     private let core = LayoutDiagnostics.current
+    package var constructing = Duration.zero
+    package var allocating = Duration.zero
+    package var attaching = Duration.zero
+    private var styling = Duration.zero
+    package static func currentStyleSample(_ start: ContinuousClock.Instant) {
+        current.styling += start.duration(to: .now)
+    }
+    var initializing = Duration.zero
+    var registering = Duration.zero
+    var compiling = Duration.zero
+    var retiring = Duration.zero
     #endif
     var countReads = 0
     var childReads = 0
@@ -110,6 +121,14 @@ package final class ViewLayoutDiagnostics {
         return core.counters + [
             ("solverNs", solver.layoutNanoseconds), ("deliveryNs", delivery.layoutNanoseconds),
             ("hooksNs", hooks.layoutNanoseconds),
+            ("constructNs", constructing.layoutNanoseconds),
+            ("allocationEntryNs", allocating.layoutNanoseconds),
+            ("attachNs", attaching.layoutNanoseconds),
+            ("initializeNs", initializing.layoutNanoseconds),
+            ("registerNs", registering.layoutNanoseconds),
+            ("styleNs", styling.layoutNanoseconds),
+            ("compileNs", compiling.layoutNanoseconds),
+            ("retireNs", retiring.layoutNanoseconds),
         ]
         #else
         let calls =

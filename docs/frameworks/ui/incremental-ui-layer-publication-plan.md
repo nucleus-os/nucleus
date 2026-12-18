@@ -16,7 +16,7 @@ resource lifetimes and completion semantics. Follow the
 
 ## Scope and order
 
-Start on Linux alongside Aufbau Phase 21. Run the six phases below
+Start on Linux independently of Aufbau Phase 22. Run the six phases below
 in order. Phases 1–3 use existing committed frames. Coordinate Phase 4
 with [Aufbau Phase 24](aufbau-redesign-plan.md#phase-24--retain-sibling-translations).
 Aufbau owns the meaning and observation of a translation. This plan

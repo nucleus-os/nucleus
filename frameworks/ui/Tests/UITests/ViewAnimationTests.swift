@@ -60,6 +60,26 @@ import Testing
         }
     }
 
+    @Test func completionCanScheduleAnotherAnimationDuringAcceptance() throws {
+        let (context, sink) = try makeContext()
+        try Application.withContext(context) {
+            let publisher = ViewLayerPublisher(context: context)
+            let view = View()
+            var second: AnimationHandle?
+            view.animate(.opacity, from: 0, to: 1) { _ in
+                second = view.animate(.opacity, from: 1, to: 0.5)
+            }
+            _ = try publisher.publish(roots: [view])
+            #expect(second?.isFinished == false)
+            _ = try publisher.publish(roots: [view])
+            #expect(second?.outcome == .completed)
+            #expect(sink.transactions.flatMap(\.animationsAdded).count == 2)
+            let other = ViewLayerPublisher(context: context)
+            _ = try other.publish(roots: [view])
+            #expect(sink.transactions.flatMap(\.animationsAdded).count == 2)
+        }
+    }
+
     @Test func everyScalarPropertyMapsToOneDistinctLayerKeyPath() {
         let properties: [AnimatableProperty] = [
             .opacity, .cornerRadius, .positionX, .positionY,

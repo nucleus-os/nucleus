@@ -64,6 +64,36 @@ extension View {
             childViews.reserveCapacity(capacity)
             childViewIndices.reserveCapacity(capacity)
         }
+        // A fresh plain root with detached leaves has no intermediate
+        // callbacks. Adopt in native order and schedule the list once.
+        // Subclasses can observe each setNeedsLayout, even before layout.
+        if additions > 1, additions == desired.count, childViews.isEmpty,
+            slot.participates, type(of: self) == View.self, layoutAttachment == nil,
+            parentView == nil, parentWindow == nil, !hasAppearanceOverrides,
+            uiContext.frameRequestPending || uiContext.frameRequestHandler == nil,
+            desired.allSatisfy({
+                $0.parentView == nil && $0.parentWindow == nil && $0.owningViewController == nil
+                    && $0.layoutAttachment == nil && $0.childSlot == .ordinary
+            })
+        {
+            let attachment = ensureLayoutAttachment()
+            attachment.store.reserveChildren(additions)
+            for child in desired {
+                childViewIndices[child.id] = childViews.count
+                childViews.append(child)
+                child.parentView = self
+                child.childSlot = slot
+                attachment.store.insert(child, parent: attachment.token)
+                if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
+                    scheduleLayoutChild(child.id)
+                }
+            }
+            layoutMemberCount = additions
+            markSubtreeNeedsDisplay()
+            recordMutation(.structure)
+            layoutMembershipChanged()
+            return
+        }
         for child in desired where child.parentView !== self {
             appendChild(child, in: slot)
         }

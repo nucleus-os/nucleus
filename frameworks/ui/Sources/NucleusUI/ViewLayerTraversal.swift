@@ -182,7 +182,7 @@ extension ViewLayerPublisher {
         let frame = view.frame
         let backdropMaterial =
             view.properties.backdropMaterial ?? view.semanticBackdropMaterial
-        let requests = view.animationRequests.values.sorted {
+        let requests = view.animations?.requests.values.sorted {
             if $0.generation != $1.generation {
                 return $0.generation < $1.generation
             }
@@ -222,7 +222,7 @@ extension ViewLayerPublisher {
             subtreeDirtyGenerations: view.subtreeDirtyGenerations,
             creationFrame: presentation.creationFrame?.canonicalized,
             creationOpacity: presentation.creationOpacity,
-            animationRequests: requests)
+            animationRequests: requests ?? [])
     }
 
     func recordDirtyDomains(

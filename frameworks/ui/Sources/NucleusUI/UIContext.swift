@@ -116,6 +116,12 @@ public final class UIContext: ~Sendable {
     private var nextDragSessionOrdinal: UInt64 = 1
     private var nextAccessibilityOrdinal: UInt64 = 1
     private var nextGeneration: UInt64 = 1
+    // A publisher or accessibility traversal can observe the tree even
+    // before its first layout. Subsequent structure edits must reach it.
+    private(set) var observedStructureThrough: UInt64 = 0
+    func observeStructure() {
+        observedStructureThrough = nextGeneration - 1
+    }
     private var actionPolicyStack: [ActionPolicy] = []
     private var pendingTransactionCompletions: [TransactionCompletionHandle] = []
     package var valueAnimationRecords: [UInt64: ValueAnimationRecord] = [:]

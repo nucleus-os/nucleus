@@ -8,8 +8,101 @@ func publicationBenchmarks() -> [BenchmarkWorkload] {
         flatPublicationWorkload(nodeCount: 1_000),
         flatPublicationWorkload(nodeCount: 10_000),
         arrangedPublicationWorkload(),
+        viewLifetimeWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
     ]
+}
+
+@MainActor
+private func viewLifetimeWorkload() -> BenchmarkWorkload {
+    let count = 512
+    return BenchmarkWorkload(
+        category: "publication",
+        name: "view-lifetime-512",
+        inputSize: UInt64(count),
+        seed: 0x4c49_4645,
+        budgets: [.exact("attached", UInt64(count)), .exact("surviving", 0)],
+        body: {
+            var phases = BenchmarkPhaseRecorder()
+            let context = Application.makeInMemoryVisualContext()
+            return try Application.withContext(context) {
+                let row = View(flow: .row, alignment: .start)
+                var items = phases.measure("empty_views") { (0..<count).map { _ in View() } }
+                weak let first = items.first
+                phases.measure("layout_style") {
+                    for view in items {
+                        view.layoutStyle.width = .points(4)
+                    }
+                }
+                phases.measure("attach") { row.replaceArrangedSubviews(with: items) }
+                let attached = row.arrangedSubviews.count
+                phases.measure("arrange") {
+                    row.arrange(in: Rect(width: 2048, height: 20))
+                }
+                phases.measure("detach") { row.replaceArrangedSubviews(with: []) }
+                guard items.last?.frame.x == 2044 else {
+                    throw BenchmarkFailure.semantic("detached view lost its frame")
+                }
+                phases.measure("release") { items.removeAll() }
+                let surviving = first == nil ? 0 : 1
+                let probes = (0..<count).map { _ in View() }
+                phases.measure("interaction") {
+                    for view in probes { view.contextMenuProvider = { Menu(items: []) } }
+                }
+                phases.measure("presentation") {
+                    for view in probes { view.layerPresentation.creationOpacity = 0.5 }
+                }
+                phases.measure("style") {
+                    for view in probes { view.cornerRadius = 4 }
+                }
+                phases.measure("palette") {
+                    for view in probes { view.palette = .standard(for: .light) }
+                }
+                phases.measure("animation") {
+                    for view in probes { view.animate(.opacity, from: 0, to: 1) }
+                }
+                phases.measure("reset") {
+                    for view in probes {
+                        view.contextMenuProvider = nil
+                        view.layerPresentation = .default
+                        view.style = .none
+                        view.palette = nil
+                        view.cancelOwnedAnimationHandles()
+                    }
+                }
+                phases.measure("transform") {
+                    for view in probes { view.transform = .translation(x: 1, y: 2) }
+                }
+                phases.measure("shadow") {
+                    for view in probes { view.shadow = .init(opacity: 1) }
+                }
+                let source = DragSourceConfiguration(payloadProviders: ["text/plain": { [] }])
+                let destination = DropDestinationConfiguration(
+                    acceptedContentTypes: ["text/plain"],
+                    proposal: { _ in nil },
+                    perform: { _, _ in false })
+                phases.measure("drag") {
+                    for view in probes { view.setDragSource(source) }
+                }
+                phases.measure("clear_drag") {
+                    for view in probes { view.setDragSource(nil) }
+                }
+                phases.measure("drop") {
+                    for view in probes { view.setDropDestination(destination) }
+                }
+                phases.measure("reset_extra") {
+                    for view in probes {
+                        view.setDropDestination(nil)
+                        view.transform = .identity
+                        view.shadow = .none
+                    }
+                }
+                return BenchmarkSample(
+                    metrics: ["attached": UInt64(attached), "surviving": UInt64(surviving)],
+                    semanticChecksum: UInt64(attached),
+                    phaseNanoseconds: phases.phaseNanoseconds)
+            }
+        })
 }
 
 @MainActor

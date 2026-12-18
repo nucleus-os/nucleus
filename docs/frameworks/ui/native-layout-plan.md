@@ -329,8 +329,10 @@ removed short-path allocations.
 [Phase 19](native-layout-qualification.md#dense-record-traversal-on-linux)
 batched dense record access.
 [Phase 20](native-layout-qualification.md#in-place-frame-commits-on-linux)
-committed frames in place. Continue with
-[view lifetime costs](aufbau-redesign-plan.md#phase-21--reduce-view-construction-and-retirement)
+committed frames in place.
+[Phase 21](native-layout-qualification.md#view-construction-and-retirement-on-linux)
+reduced view lifetime costs. Continue with
+[retained container programs](aufbau-redesign-plan.md#phase-22--retain-container-programs)
 and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
 through measured kernels. Keep Phase 4 open through
 [final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).

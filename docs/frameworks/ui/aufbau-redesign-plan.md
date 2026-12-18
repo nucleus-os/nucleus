@@ -12,7 +12,8 @@ Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-trans
 Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
 Phase 19 [batched dense record access](native-layout-qualification.md#dense-record-traversal-on-linux).
 Phase 20 [committed frames in place](native-layout-qualification.md#in-place-frame-commits-on-linux).
-Phase 21 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 21 [reduced view lifetime costs](native-layout-qualification.md#view-construction-and-retirement-on-linux).
+Phase 22 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -626,31 +627,17 @@ of publishing changed layers visible alongside future layout savings.
 
 ## Phase 21 — Reduce view construction and retirement
 
-Attribute allocation, initialization, environment registration, style
-compilation, attachment, removal and final release separately. Compare
-the empty view cost with an arranged view. Move rarely used interaction,
-presentation and animation state out of the common record in measured
-groups. Test compact default style storage separately. Charge the first
-use of every moved capability and release unused storage.
+Complete. Views share default rules, compile authored layout on write
+and allocate optional capabilities on demand. Fresh lists reserve
+membership together when intermediate changes are unobservable.
+Detached leaves keep their published geometry without a store.
+Retire unowned records synchronously and preserve surviving branches.
 
-Then batch attachment and retirement for known child lists. Reserve
-capacity once, compile final inputs once and coalesce shared invalidation
-where callbacks cannot observe intermediate edits. Preserve weak parent
-links, environment notifications, focus, cancellation, surviving
-subtrees and immediate release of unowned views.
-
-Evaluate lightweight structural elements for generated NitroUI content
-as a separate feasibility study. Compare the potential saving with the
-remaining cost of ordinary views. Inventory identity, subclassing,
-accessibility, lifecycle and foreign slot requirements. Any proposal to
-omit a public view needs a separate contract decision and consumer review.
-Keep the ranked hierarchy and the NitroUI binding prerequisite unchanged.
-
-**Gate.** Lower combined mount, first edit and removal cost on cold,
-341-view and feed trees. Report each interval, allocation count, peak
-and retained bytes, first capability access and total inbox cost.
-Reject deferred destruction, retained empty pages and regressions on
-surviving branches or interactive edits.
+The [Linux measurements and structural element review](native-layout-qualification.md#view-construction-and-retirement-on-linux)
+show lower combined mount, first edit and removal medians on all three
+trees. Cold fell to 21.30 ms from 27.41–28.03 ms and mounted heap
+fell 36%. All 855 UI tests passed. Keep native view identity and the
+NitroUI binding prerequisite.
 
 ## Phase 22 — Retain container programs
 

@@ -54,6 +54,8 @@ package struct PhaseTrace {
     // Pair the first allocation of accessibility properties with a
     // second write on the same child. Charge neither to ranked layout.
     package func write(_ path: String, in context: UIContext) throws {
+        // Keep the capability probe out of the last operation's counters.
+        _ = ViewLayoutDiagnostics.begin()
         let probe = context.construct {
             let row = View(flow: .row, alignment: .start)
             let items = (0..<4).map { _ in View() }
@@ -168,11 +170,24 @@ package enum ViewRun {
         }
         #endif
 
+        #if LAYOUT_PHASES
+        // Includes allocation and stored defaults before the initializer
+        // body. Keep the timing probe out of the ranked object layout.
+        static var entered = ContinuousClock.now
+        #endif
+
         init(_ trace: Trace, _ index: Int, _ verify: Bool) {
+            #if LAYOUT_PHASES
+            Self.entered = .now
+            #endif
             self.trace = trace
             self.index = index
             self.verify = verify
             super.init()
+            #if LAYOUT_PHASES
+            let start = ContinuousClock.now
+            defer { ViewLayoutDiagnostics.currentStyleSample(start) }
+            #endif
             layoutStyle = trace.style(index)
         }
 
@@ -271,7 +286,14 @@ package enum ViewRun {
                         views.reserveCapacity(trace.specs.count)
                         for index in trace.specs.indices {
                             let spec = trace.specs[index]
+                            #if LAYOUT_PHASES
+                            let constructing = ContinuousClock.now
+                            #endif
                             let item = Item(trace, index, verify)
+                            #if LAYOUT_PHASES
+                            stats.constructing += constructing.duration(to: .now)
+                            stats.allocating += constructing.duration(to: Item.entered)
+                            #endif
                             views.append(item)
                             if index > 0 {
                                 #if LAYOUT_SUBSTITUTION
@@ -280,7 +302,13 @@ package enum ViewRun {
                                     continue
                                 }
                                 #endif
+                                #if LAYOUT_PHASES
+                                let attaching = ContinuousClock.now
+                                #endif
                                 views[spec.parent].addArrangedSubview(item)
+                                #if LAYOUT_PHASES
+                                stats.attaching += attaching.duration(to: .now)
+                                #endif
                             }
                         }
                         #if LAYOUT_SUBSTITUTION

@@ -48,11 +48,15 @@ extension View {
         return layoutAttachment!.store.child(of: self, at: index)
     }
 
-    func compileLayoutRules() -> LayoutRules {
+    private func storeLayoutStyle(_ style: borrowing LayoutStyle) {
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer { ViewLayoutDiagnostics.current.compiling += start.duration(to: .now) }
+        #endif
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.styleReads += 1
         #endif
-        return LayoutRules(storedLayoutStyle)
+        authoredLayout = LayoutRules.Authored(style)
     }
 
     var layoutRules: LayoutRules {
@@ -101,36 +105,40 @@ extension View {
         wrap: LayoutWrap = .noWrap, sizing: LayoutFlexSizing = .flexible
     ) {
         self.init()
-        storedLayoutStyle.flow = flow
-        storedLayoutStyle.gap = gap
-        storedLayoutStyle.alignItems = alignment
-        storedLayoutStyle.wrap = wrap
-        storedLayoutStyle.flexSizing = sizing
+        var style = LayoutStyle.viewDefault
+        style.flow = flow
+        style.gap = gap
+        style.alignItems = alignment
+        style.wrap = wrap
+        style.flexSizing = sizing
+        storeLayoutStyle(style)
     }
 
     /// Creates a grid container that stretches automatic items into their grid areas.
     public convenience init(grid: LayoutGrid) {
         self.init()
-        storedLayoutStyle.grid = grid
-        storedLayoutStyle.alignItems = .stretch
+        var style = LayoutStyle.viewDefault
+        style.grid = grid
+        style.alignItems = .stretch
+        storeLayoutStyle(style)
     }
 
     /// Box and child layout in logical points. Views shrink by default.
     public var layoutStyle: LayoutStyle {
-        get { storedLayoutStyle }
+        get { authoredLayout.style }
         set {
             if uiContext.deferringLayoutChanges {
                 uiContext.layoutEdits.append { self.layoutStyle = newValue }
                 return
             }
-            let old = storedLayoutStyle
+            let old = authoredLayout.style
             guard old != newValue else { return }
-            storedLayoutStyle = newValue
+            storeLayoutStyle(newValue)
             if let attachment = layoutAttachment {
                 #if LAYOUT_PHASES
                 let started = ContinuousClock.now
                 #endif
-                attachment.store.updateRules(attachment.token, compileLayoutRules())
+                attachment.store.updateRules(attachment.token, authoredLayout.rules)
                 #if LAYOUT_PHASES
                 LayoutDiagnostics.current.ruleUpdateTime += started.duration(to: .now)
                 #endif
@@ -164,7 +172,7 @@ extension View {
 
     /// Most recent logical geometry, including baselines, insets and overflow.
     public var layoutResult: LayoutResult? {
-        guard let attachment = layoutAttachment else { return nil }
+        guard let attachment = layoutAttachment else { return detachedLayout?.result }
         return attachment.store.withState(attachment.token) { $0.result }
     }
 

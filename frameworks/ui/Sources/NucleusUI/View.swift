@@ -23,7 +23,8 @@ open class View: Responder, Accessible, ~Sendable {
 
     private func updateAppearanceInheritance() {
         let active =
-            appearance != nil || palette != nil || parentView?.hasAppearanceOverrides == true
+            appearance != nil || paletteOverride != nil
+            || parentView?.hasAppearanceOverrides == true
         guard active != hasAppearanceOverrides else { return }
         hasAppearanceOverrides = active
         for child in childViews {
@@ -56,7 +57,31 @@ open class View: Responder, Accessible, ~Sendable {
     package var cachedRecording: PaintRecording
     package var cachedPaintDamage: Rect?
     package var pendingDisplayDamage: Rect?
-    package var storedStyle: ViewStyle
+    // Empty views carry no theme, decoration, drag or animation payload.
+    // Each capability has its own lifetime and default reads never allocate.
+    private final class Override<Value> {
+        var value: Value
+        init(_ value: Value) { self.value = value }
+        static func store(_ value: Value?, in slot: inout Override?) {
+            guard let value else {
+                slot = nil
+                return
+            }
+            if let slot { slot.value = value } else { slot = Override(value) }
+        }
+    }
+    private var paletteOverride: Override<Palette>?
+    private var styleOverride: Override<ViewStyle>?
+    private var transformOverride: Override<Transform>?
+    private var presentationOverride: Override<ViewLayerPresentation>?
+    private var shadowOverride: Override<Shadow>?
+
+    package var storedStyle: ViewStyle {
+        get { styleOverride?.value ?? .none }
+        set {
+            Override.store(newValue == .none ? nil : newValue, in: &styleOverride)
+        }
+    }
     // Read default properties without allocating. The first mutation
     // installs the record and subsequent field edits borrow it in place.
     private final class AccessibilityStorage {
@@ -76,16 +101,58 @@ open class View: Responder, Accessible, ~Sendable {
     package var storedAccessibilityActions:
         [AccessibilityAction:
             @MainActor (AccessibilityActionRequest) -> Bool]
-    package var storedTransform: Transform
-    package var storedLayerPresentation: ViewLayerPresentation
+    package var storedTransform: Transform { transformOverride?.value ?? .identity }
     package var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy]
-    package var storedContextMenuProvider: (@MainActor () -> Menu)?
-    package var storedDragSource: DragSourceConfiguration?
-    package var storedDropDestination: DropDestinationConfiguration?
+    private final class Interaction {
+        var menu: (@MainActor () -> Menu)?
+        var source: DragSourceConfiguration?
+        var destination: DropDestinationConfiguration?
+    }
+    private var interaction: Interaction?
+    private func trimInteraction() {
+        if let interaction, interaction.menu == nil, interaction.source == nil,
+            interaction.destination == nil
+        {
+            self.interaction = nil
+        }
+    }
+    var storedContextMenuProvider: (@MainActor () -> Menu)? {
+        get { interaction?.menu }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.menu = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
+    var storedDragSource: DragSourceConfiguration? {
+        get { interaction?.source }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.source = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
+    var storedDropDestination: DropDestinationConfiguration? {
+        get { interaction?.destination }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.destination = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
     package var storedDropDestinationGeneration: UInt64
-    package var animationRequests: [LayerAnimationKeyPath: ViewAnimationRequest]
-    package var animationHandles: [UInt64: AnimationHandle]
-    package var currentAnimationHandleIDs: [LayerAnimationKeyPath: UInt64]
+    final class Animations {
+        var requests: [LayerAnimationKeyPath: ViewAnimationRequest] = [:]
+        var handles: [UInt64: AnimationHandle] = [:]
+        var current: [LayerAnimationKeyPath: UInt64] = [:]
+    }
+    var animations: Animations?
+    var activeAnimations: Animations {
+        if let animations { return animations }
+        let state = Animations()
+        animations = state
+        return state
+    }
     package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken]
     package var storedFadeTargetOpacity: Double?
     package var dirtyGenerations: ViewDirtyGenerations
@@ -93,6 +160,7 @@ open class View: Responder, Accessible, ~Sendable {
     package var subtreeDirtyGenerations: ViewDirtyGenerations {
         // A callback may query accessibility or publish during arrangement.
         uiContext.flushGeometry()
+        uiContext.observeStructure()
         return subtreeGenerations
     }
 
@@ -101,10 +169,10 @@ open class View: Responder, Accessible, ~Sendable {
     private var storedAlphaValue: Double
     private var storedBoundsOrigin: Point
     private var storedClipsToBounds: Bool
-    private var storedShadow: Shadow
     private var storedIsHitTestingEnabled: Bool
-    var storedLayoutStyle = LayoutStyle.viewDefault
+    var authoredLayout = LayoutRules.Authored.initial
     final var layoutAttachment: LayoutAttachment?
+    final var detachedLayout: DetachedLayout?
     var measuringLayout = false
     final var layoutMemberCount = 0
     final var layoutRevision: UInt64 = 0
@@ -120,14 +188,19 @@ open class View: Responder, Accessible, ~Sendable {
         }
     }
     public var palette: Palette? {
-        didSet {
-            guard palette != oldValue else { return }
+        get { paletteOverride?.value }
+        set {
+            guard newValue != paletteOverride?.value else { return }
+            Override.store(newValue, in: &paletteOverride)
             updateAppearanceInheritance()
             notifyEffectiveAppearanceChanged()
         }
     }
 
     public override init() {
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        #endif
         let uiContext = Application.currentUIContext
         self.id = uiContext.allocateViewID()
         self.accessibilityID = uiContext.allocateAccessibilityID()
@@ -143,20 +216,11 @@ open class View: Responder, Accessible, ~Sendable {
         self.cachedRecording = PaintRecording()
         self.cachedPaintDamage = nil
         self.pendingDisplayDamage = nil
-        self.storedStyle = .none
         self.storedAccessibilityChildren = nil
         self.storedAccessibilityVirtualChildrenProvider = nil
         self.storedAccessibilityActions = [:]
-        self.storedTransform = .identity
-        self.storedLayerPresentation = .default
         self.storedMutationActionPolicies = [:]
-        self.storedContextMenuProvider = nil
-        self.storedDragSource = nil
-        self.storedDropDestination = nil
         self.storedDropDestinationGeneration = 1
-        self.animationRequests = [:]
-        self.animationHandles = [:]
-        self.currentAnimationHandleIDs = [:]
         self.ownedObservationTokens = [:]
         self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
@@ -165,10 +229,17 @@ open class View: Responder, Accessible, ~Sendable {
         self.storedAlphaValue = 1
         self.storedBoundsOrigin = .zero
         self.storedClipsToBounds = false
-        self.storedShadow = .none
         self.storedIsHitTestingEnabled = true
         super.init()
+        #if LAYOUT_PHASES
+        let registration = ContinuousClock.now
+        #endif
         environmentIndex = uiContext.registerEnvironmentConsumer(self)
+        #if LAYOUT_PHASES
+        let end = ContinuousClock.now
+        ViewLayoutDiagnostics.current.initializing += start.duration(to: registration)
+        ViewLayoutDiagnostics.current.registering += registration.duration(to: end)
+        #endif
     }
 
     init(layerDescriptor: LayerDescriptor) {
@@ -187,20 +258,11 @@ open class View: Responder, Accessible, ~Sendable {
         self.cachedRecording = PaintRecording()
         self.cachedPaintDamage = nil
         self.pendingDisplayDamage = nil
-        self.storedStyle = .none
         self.storedAccessibilityChildren = nil
         self.storedAccessibilityVirtualChildrenProvider = nil
         self.storedAccessibilityActions = [:]
-        self.storedTransform = .identity
-        self.storedLayerPresentation = .default
         self.storedMutationActionPolicies = [:]
-        self.storedContextMenuProvider = nil
-        self.storedDragSource = nil
-        self.storedDropDestination = nil
         self.storedDropDestinationGeneration = 1
-        self.animationRequests = [:]
-        self.animationHandles = [:]
-        self.currentAnimationHandleIDs = [:]
         self.ownedObservationTokens = [:]
         self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
@@ -209,7 +271,7 @@ open class View: Responder, Accessible, ~Sendable {
         self.storedAlphaValue = layerDescriptor.opacity
         self.storedBoundsOrigin = .zero
         self.storedClipsToBounds = false
-        self.storedShadow = layerDescriptor.shadow
+        if layerDescriptor.shadow != .none { shadowOverride = Override(layerDescriptor.shadow) }
         self.storedIsHitTestingEnabled = true
         super.init()
         environmentIndex = uiContext.registerEnvironmentConsumer(self)
@@ -227,6 +289,10 @@ open class View: Responder, Accessible, ~Sendable {
         uiContext.cancelFrameCallbacks(owner: self)
         cancelOwnedAnimationHandles()
         if let attachment = layoutAttachment {
+            #if LAYOUT_PHASES
+            let start = ContinuousClock.now
+            defer { ViewLayoutDiagnostics.current.retiring += start.duration(to: .now) }
+            #endif
             attachment.store.remove(attachment.token)
             for child in childViews where child.childSlot.participates {
                 child.childSlot = .ordinary
@@ -276,7 +342,10 @@ open class View: Responder, Accessible, ~Sendable {
             hasAppearanceOverrides || child.parentView != nil || child.parentWindow != nil
             || child.owningViewController != nil
         let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
-        child.detachFromSwiftTree()
+        if child.parentView != nil || child.parentWindow != nil || child.owningViewController != nil
+        {
+            child.detachFromSwiftTree()
+        }
         if index == childViews.endIndex {
             childViews.append(child)
         } else {
@@ -424,7 +493,7 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// Hides and collapses a layout member. Use `layoutStyle.visibility` to reserve space.
     public var isHidden: Bool {
-        get { storedIsHidden || storedLayoutStyle.visibility != .visible }
+        get { storedIsHidden || authoredLayout.rules.visibility != .visible }
         set {
             if uiContext.deferringLayoutChanges {
                 uiContext.layoutEdits.append { self.isHidden = newValue }
@@ -512,7 +581,7 @@ open class View: Responder, Accessible, ~Sendable {
                 newValue.isFinite,
                 "a view transform must be finite")
             guard newValue != storedTransform else { return }
-            storedTransform = newValue
+            Override.store(newValue == .identity ? nil : newValue, in: &transformOverride)
             recordMutation(.transform)
         }
     }
@@ -566,10 +635,10 @@ open class View: Responder, Accessible, ~Sendable {
     /// (composite NSShadow-style) — sets all four CALayer split shadow
     /// properties at once.
     public var shadow: Shadow {
-        get { storedShadow }
+        get { shadowOverride?.value ?? .none }
         set {
-            guard newValue != storedShadow else { return }
-            storedShadow = newValue
+            guard newValue != shadow else { return }
+            Override.store(newValue == .none ? nil : newValue, in: &shadowOverride)
             recordMutation(.style)
         }
     }
@@ -579,10 +648,10 @@ open class View: Responder, Accessible, ~Sendable {
     /// pose into one value keeps publication state snapshot-based instead of
     /// spreading lifecycle fields across the view.
     public var layerPresentation: ViewLayerPresentation {
-        get { storedLayerPresentation }
+        get { presentationOverride?.value ?? .default }
         set {
-            guard newValue != storedLayerPresentation else { return }
-            storedLayerPresentation = newValue
+            guard newValue != layerPresentation else { return }
+            Override.store(newValue == .default ? nil : newValue, in: &presentationOverride)
             recordMutation(.style)
         }
     }
@@ -695,6 +764,7 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     func clearDirtyChildren() {
+        uiContext.observeStructure()
         geometryEnd = 0
         geometryStart = 0
         dirtyChildViewIDs.removeAll(keepingCapacity: true)
@@ -736,6 +806,7 @@ open class View: Responder, Accessible, ~Sendable {
 
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {
+        let previousStructure = dirtyGenerations.structure
         if domain == .structure {
             geometryStart = 0
             geometryEnd = 0
@@ -746,6 +817,15 @@ open class View: Responder, Accessible, ~Sendable {
         dirtyGenerations[domain] = generation
         if domain != .accessibility {
             recordActionPolicy(domain)
+        }
+        // During detached construction the first edit already marked the
+        // path. A read ends that interval. Reparenting dirties the new
+        // parent itself, and attached windows always get input updates.
+        if domain == .structure, previousStructure > uiContext.observedStructureThrough,
+            let store = layoutAttachment?.store, !store.hasQueries,
+            let root = store.root, root.parentView == nil, root.parentWindow == nil
+        {
+            return generation
         }
         var branch = self
         var ancestor = parentView

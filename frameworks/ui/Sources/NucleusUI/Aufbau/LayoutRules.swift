@@ -102,7 +102,7 @@ struct LayoutRules: Sendable {
     private final class Details: Sendable {
         let minWidth, maxWidth, minHeight, maxHeight: LayoutDistance
         let aspectRatio: Double?
-        let margin, border, insets: LayoutInsets
+        let margin, border, padding, insets: LayoutInsets
         let offsets: LayoutOffsets
         let grid: LayoutGrid?
         let gridColumn, gridRow: LayoutPlacement
@@ -115,7 +115,7 @@ struct LayoutRules: Sendable {
             aspectRatio = style.aspectRatio
             margin = style.margin
             border = style.border
-            let padding = style.padding
+            padding = style.padding
             insets = LayoutInsets(
                 top: sum(border.top, padding.top), right: sum(border.right, padding.right),
                 bottom: sum(border.bottom, padding.bottom), left: sum(border.left, padding.left))
@@ -138,4 +138,56 @@ struct LayoutRules: Sendable {
     var grid: LayoutGrid? { details?.grid }
     var gridColumn: LayoutPlacement { details?.gridColumn ?? .init() }
     var gridRow: LayoutPlacement { details?.gridRow ?? .init() }
+
+    // Store authored values once. Preserve padding independently of
+    // summed insets and the original gaps independently of resolution.
+    struct Authored {
+        let rules: LayoutRules
+        private let gap: Double
+        private let rowGap, columnGap: Double?
+
+        static let initial = Authored(.viewDefault)
+
+        init(_ style: borrowing LayoutStyle) {
+            rules = LayoutRules(style)
+            gap = style.gap
+            rowGap = style.rowGap
+            columnGap = style.columnGap
+        }
+
+        var style: LayoutStyle {
+            var value = LayoutStyle(
+                flow: rules.flow, width: rules.width, height: rules.height,
+                padding: rules.details?.padding ?? .init(), gap: gap)
+            value.rowGap = rowGap
+            value.columnGap = columnGap
+            value.minWidth = rules.minWidth
+            value.maxWidth = rules.maxWidth
+            value.minHeight = rules.minHeight
+            value.maxHeight = rules.maxHeight
+            value.aspectRatio = rules.aspectRatio
+            value.margin = rules.margin
+            value.border = rules.border
+            value.basis = rules.basis
+            value.grow = rules.grow
+            value.shrink = rules.shrink
+            value.reverse = rules.reverse
+            value.wrap = rules.wrap
+            value.flexSizing = rules.flexSizing
+            value.justifyContent = rules.justifyContent
+            value.alignContent = rules.alignContent
+            value.alignItems = rules.alignItems
+            value.alignSelf = rules.alignSelf
+            value.justifyItems = rules.justifyItems
+            value.justifySelf = rules.justifySelf
+            value.grid = rules.grid
+            value.gridColumn = rules.gridColumn
+            value.gridRow = rules.gridRow
+            value.position = rules.position
+            value.offsets = rules.offsets
+            value.visibility = rules.visibility
+            value.overflow = rules.overflow
+            return value
+        }
+    }
 }

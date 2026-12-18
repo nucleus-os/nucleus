@@ -3030,6 +3030,128 @@ unresolved. See the
 [scorecard](../../../integration-tests/layout/Reference/views-scorecard-frame20v-linux-x86_64.csv)
 and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-frame20v-linux-x86_64.csv).
 
+### View construction and retirement on Linux
+
+Keep every ranked View and charge destruction in the removal step.
+Compare with [Phase 20](#in-place-frame-commits-on-linux) on CPU 6.
+
+- `life21-cpu6` [solve](../../../integration-tests/layout/Reference/solve-life21-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-life21-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-life21-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-life21-linux-x86_64.csv).
+- `life21b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-life21b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-life21b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-life21b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-life21b-linux-x86_64.csv).
+
+Live times in µs. Pair mount, first edit and removal within each
+cycle before taking percentiles. Omit the intervening resize or all-row
+edit from the sum but keep its effect on removal. Construction includes
+attachment and is part of mount. Cold has 300 cycles per run, the
+other trees 480 each.
+
+| Tree | Prior combined p50 | Construction p50 | Mount p50 | Edit p50 | Removal p50 | Combined p50 | Combined p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,461 | 28034 / 27413 | 12022 / 12025 | 19119 / 19128 | 16.37 / 16.66 | 2162 / 2155 | 21297 / 21299 | 24103 / 22329 |
+| 341 | 1310 / 1306 | 601 / 602 | 977 / 977 | 4.89 / 4.84 | 133 / 133 | 1116 / 1116 | 1164 / 1155 |
+| Feed | 751 / 750 | 335 / 335 | 571 / 571 | 11.55 / 11.53 | 77 / 77 | 660 / 661 | 693 / 694 |
+
+Both repeats agreed on median allocation counts and heap deltas in
+bytes from the fixture baseline. Peak RSS is the larger process peak
+across runs and includes allocator retention and unrelated memory.
+
+| Tree | Prior mount allocations | Mount / edit / removal allocations | Prior mount heap | Mount / edit / removed heap | Prior / current peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5,461 | 20392 | 20374 / 0 / 5465 | 16805104 | 10688240 / 10688240 / 19408 | 42033152 / 35758080 |
+| 341 | 1332 | 1331 / 0 / 342 | 1158896 | 777880 / 777880 / 22176 | 25378816 / 24969216 |
+| Feed | 762 | 763 / 2 / 194 | 698944 | 481304 / 481368 / 21552 | 24899584 / 24645632 |
+
+Most of the saving came from smaller records. Moving optional view
+state alone put cold mount at 22.52 ms and 12435776 bytes. Compact
+authored rules brought that to 21.86 ms and 10600848 bytes before
+the detached result slot and membership changes. Preserve original
+padding, border, gaps and grid inputs for readback. Each field write
+now recompiles the style. The freeze-256 trace rose from 257 to 769
+style reads. Assign the final value together where possible.
+
+Reserve slots together for initial plain arranged lists with no
+observable intermediate callbacks. Keep ordinary insertion for
+subclasses and mixed lists. During incremental construction stop
+repeated ancestor marking at an already dirty, unobserved branch.
+A structure read fences the next edit. Cold ancestor marks fell from
+38004 to 18888, 341 from 1396 to 712 and feed from 480 to 352.
+Keep immediate page retirement at root death. Transfer surviving
+subtrees and preserve a detached leaf's last frame without an empty
+root store.
+
+The diagnostic run matched 178 keys. All 931 steps preserved
+measurement, frame write and callback counts. Reset counters before
+the post-history accessibility check to exclude its path growth.
+In one instrumented cold mount, creating items took 5870 µs including
+1553 to reach the subclass initializer, 590 in View initialization
+plus 354 for environment registration and 2456 for style
+assignment (including 374 for compilation). Entry includes allocation,
+defaults and call overhead. Attachment took 8835 µs. Record retirement
+accounted for 435 of 2491 µs on removal. Treat these nested timers as
+attribution only. The four replay, Chromium, direct and shaping controls
+matched byte for byte. All 855 UI tests passed, including reentrant
+animation completion, detached geometry and intervening structure reads.
+
+The [view lifetime check](../../graphics/render-benchmarking.md#view-lifetime)
+matched 41 keys. Over three iterations, the original 512-view workload
+fell from 4.031 to 3.353 ms. Compare phase medians in µs with the
+expanded probe, which adds work after reset and takes 4.325 ms.
+
+| Interval for 512 views | Prior | Expanded |
+| --- | ---: | ---: |
+| Empty views | 157 | 117 |
+| Layout style | 111 | 150 |
+| Attach | 759 | 238 |
+| Arrange | 509 | 497 |
+| Detach | 594 | 488 |
+| Release | 261 | 135 |
+| Menu | 5 | 10 |
+| Presentation | 77 | 131 |
+| Decoration | 75 | 137 |
+| Palette | 109 | 90 |
+| Animation | 415 | 453 |
+| Reset | 592 | 650 |
+
+First transform, shadow, drag and drop took 77, 85, 240 and 111 µs
+respectively. Clearing drag took 152 and final reset 263 µs. Recheck
+the extra first-use cost on heavily decorated lists. The 146-key
+stock run put median full inbox time across 20 launches at 51.11 ms
+from 51.78. Local wrap translation took 24.78 µs from 24.83 and
+drag narrow 67.20 from 67.19.
+
+Each live and split run matched 43 keys. Both live runs led bar insert,
+shaped resize, last of 256 and warm leaf. Cold first edit was unresolved
+then led at 16.66 µs against unrounded Taffy 18.59, Yoga 147.11 and
+Starlight 298.01. Cold mount still took 19.13 ms against 2.90, 3.12
+and 2.94 ms respectively. Both lost 31 of 36 at 2.87× / 2.86× median.
+Only the two clean grid rows led. Both budgets passed twice on 36 of 38
+rows, up from 32 with all three removals and clean tracks added.
+Both split runs led ten of 33, lost 22 and left one unresolved at
+2.30× / 2.31× median. Nine leads repeated. Words text led only
+in the first and the 341 leaf only in the second. All six grid solves lost.
+
+The separate 43-key same-view run `life21v-cpu6` led 18 of 36,
+lost twelve and left six unresolved at 0.830× median. Grid lost three
+and left three unresolved. See the
+[comparisons](../../../integration-tests/layout/Reference/views-life21v-linux-x86_64.csv),
+[scorecard](../../../integration-tests/layout/Reference/views-scorecard-life21v-linux-x86_64.csv)
+and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-life21v-linux-x86_64.csv).
+
+#### Generated structural elements
+
+Keep ordinary views. Even eliminating the entire empty construction
+cost at the small probe's rate would save about 1.25 ms across 5,461
+views, compared with 12.02 ms for ranked construction and attachment.
+This scale estimate assumes every view qualifies and ignores replacement
+storage. It gives no credit for skipping style, layout or membership.
+
+Reopen only with a measured population of unobservable generated
+wrappers and a separate consumer contract review. Require stable
+generation-checked identity, foreign slot ownership, frame reads,
+environment propagation and native child order. Preserve subclass
+callbacks, accessibility, input, focus, animation and reentrant
+cancellation on detach. Keep the ranked hierarchy intact and retain
+the [native binding prerequisite](../nitro-ui/nitro-ui-native-integration-plan.md#phase-1--establish-native-ownership).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
@@ -3926,7 +4048,11 @@ for that step, including spare entries. It excludes the inline entry,
 which can represent a single sibling run. The retained portion is included
 in `scratchBytes` once the buffer returns to the root.
 
-`styleReads` counts authored inputs compiled on attachment and edits.
+`styleReads` counts authored inputs compiled on assignment. Through
+Phase 20 compilation happened on attachment and edits. The diagnostic
+mount records `constructNs` including `allocationEntryNs`, `initializeNs`,
+`registerNs` and `styleNs` (including `compileNs`). Record `attachNs`
+separately and `retireNs` inside removal.
 `ruleReads` counts solver reads of the compiled record. Before the
 split, `styleReads` counted solver reads. Include both in `hostCalls`.
 `peakStackAndItemBytes` tracks the capacity in use by the sizing and

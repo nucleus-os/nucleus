@@ -11,6 +11,13 @@ struct LayoutAttachment {
     let token: LayoutToken
 }
 
+// A detached leaf needs only its last published result. No identity,
+// queue entry or proposal survives the change of parent.
+final class DetachedLayout {
+    let result: LayoutResult
+    init(_ result: LayoutResult) { self.result = result }
+}
+
 // One pending edit fits in the root. Further edits share a reusable
 // buffer. A live record points back to its entry so repeats merge in
 // constant time and detaching can retire work before a slot is reused.
@@ -185,6 +192,12 @@ final class LayoutStore {
             return body(&self[index].state)
         }
 
+        mutating func reserveCapacity(_ total: Int) {
+            slots.reserveCapacity(total)
+            pages.reserveCapacity((total + Self.width - 1) / Self.width)
+            if pages.count == 1 { pages[0].reserveCapacity(min(total, Self.width)) }
+        }
+
         mutating func append(_ record: consuming Record) {
             if count % Self.width == 0 {
                 var page = UniqueArray<Record>()
@@ -332,10 +345,11 @@ final class LayoutStore {
         }
     }
 
-    func insert(
-        _ view: View, parent: LayoutToken? = nil, result: LayoutResult? = nil,
-        rules: LayoutRules? = nil
-    ) {
+    func reserveChildren(_ additional: Int) {
+        records.reserveCapacity(records.count + additional)
+    }
+
+    func insert(_ view: View, parent: LayoutToken? = nil, result: LayoutResult? = nil) {
         let slot = firstFree
         if slot == records.slots.count {
             firstFree += 1
@@ -345,9 +359,11 @@ final class LayoutStore {
             records.slots[slot] = records.count
         }
         let token = LayoutToken(slot: slot, generation: view.uiContext.allocateGeneration())
-        let rules = rules ?? view.compileLayoutRules()
-        records.append(Record(token: token, parent: parent, rules: rules))
-        records[records.count - 1].state.result = result
+        records.append(Record(token: token, parent: parent, rules: view.authoredLayout.rules))
+        if let published = result ?? view.detachedLayout?.result {
+            records[records.count - 1].state.result = published
+            view.detachedLayout = nil
+        }
         view.layoutAttachment = LayoutAttachment(store: self, token: token)
     }
 
@@ -560,6 +576,15 @@ extension View {
     func detachLayoutChild(_ child: View) {
         layoutMemberCount -= 1
         child.childSlot = .ordinary
+        if child.layoutMemberCount == 0, let old = child.layoutAttachment {
+            child.detachedLayout = child.layoutResult.map(DetachedLayout.init)
+            #if LAYOUT_DIAGNOSTICS
+            old.store.withState(old.token) { $0.countInvalidated(includePrimary: true) }
+            #endif
+            old.store.remove(old.token)
+            child.layoutAttachment = nil
+            return
+        }
         child.moveLayout(to: LayoutStore(root: child))
         if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
     }
@@ -583,16 +608,15 @@ extension View {
     }
 
     private func transferRecord(to destination: LayoutStore, parent: LayoutToken?) {
-        let result = layoutResult
-        var rules: LayoutRules?
+        var result: LayoutResult?
         if let old = layoutAttachment {
-            rules = old.store.rules(old.token)
+            result = layoutResult
             #if LAYOUT_DIAGNOSTICS
             old.store.withState(old.token) { $0.countInvalidated(includePrimary: true) }
             #endif
             old.store.remove(old.token)
         }
-        destination.insert(self, parent: parent, result: result, rules: rules)
+        destination.insert(self, parent: parent, result: result)
     }
 
     /// A surviving child of a destroyed root has no owning parent. Its

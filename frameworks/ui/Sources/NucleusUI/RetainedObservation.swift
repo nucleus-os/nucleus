@@ -205,6 +205,7 @@ extension View {
     }
 
     package func cancelOwnedObservations() {
+        guard !ownedObservationTokens.isEmpty else { return }
         let tokens = Array(ownedObservationTokens.values)
         ownedObservationTokens.removeAll(keepingCapacity: false)
         for token in tokens {
