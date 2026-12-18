@@ -72,7 +72,7 @@ Usage: `collider cache prune [flags]`
 
 Flags:
 
-- `--budget` `<int64>`: Byte budget to reclaim toward (default `45097156608`)
+- `--budget` `<int64>`: Byte budget to reclaim toward, in place of the account's, which collider cache usage shows
 
 ## `collider cache usage`
 

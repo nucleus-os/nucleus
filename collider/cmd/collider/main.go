@@ -78,6 +78,11 @@ func cacheCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The account's budget is this host's, so no default of the
+			// flag states it: the command's help is the same on every host.
+			if !cmd.Flags().Changed("budget") {
+				budget = cache.Budget
+			}
 			total, err := cache.Prune(budget, stores...)
 			if err != nil {
 				return err
@@ -86,7 +91,7 @@ func cacheCommand() *cobra.Command {
 			return nil
 		},
 	}
-	prune.Flags().Int64Var(&budget, "budget", cache.Budget, "Byte budget to reclaim toward")
+	prune.Flags().Int64Var(&budget, "budget", 0, "Byte budget to reclaim toward, in place of the account's, which collider cache usage shows")
 	usage := &cobra.Command{
 		Use:   "usage",
 		Short: "Show the account cache's entries, least recently used first",
