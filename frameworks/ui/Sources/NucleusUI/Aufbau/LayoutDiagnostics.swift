@@ -18,6 +18,9 @@ final class LayoutDiagnostics {
     var sizingVisits = 0
     var rootDistributions = 0
     var placementVisits = 0
+    var recordPages = 0
+    var slotLookups = 0
+    var mixedChildReads = 0
     var invalidationVisits = 0
     var enqueueAttempts = 0
     var queuedEdits = 0
@@ -130,6 +133,8 @@ final class LayoutDiagnostics {
         return [
             ("sizingVisits", sizingVisits), ("placementVisits", placementVisits),
             ("rootDistributions", rootDistributions),
+            ("recordPages", recordPages), ("slotLookups", slotLookups),
+            ("mixedChildReads", mixedChildReads),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),
             ("misses", misses), ("stores", stores), ("displacements", displacements),
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),

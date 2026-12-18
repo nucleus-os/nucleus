@@ -42,6 +42,9 @@ extension View {
         ViewLayoutDiagnostics.current.childReads += 1
         #endif
         if layoutUsesNativePrefix { return childViews[index] }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.mixedChildReads += 1
+        #endif
         return layoutAttachment!.store.child(of: self, at: index)
     }
 
@@ -79,7 +82,14 @@ extension View {
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.stateAccesses += 1
         #endif
-        let attachment = ensureLayoutAttachment()
+        // The root establishes the connected store before traversal.
+        // Keep first attachment and survivor restoration out of the loop.
+        let attachment: LayoutAttachment
+        if let current = layoutAttachment, !current.store.retiring {
+            attachment = current
+        } else {
+            attachment = ensureLayoutAttachment()
+        }
         return attachment.store.withState(attachment.token, body)
     }
 }

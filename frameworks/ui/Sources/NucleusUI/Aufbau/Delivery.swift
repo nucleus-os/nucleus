@@ -90,22 +90,38 @@ struct LayoutChanges: ~Copyable {
     mutating func appendChild(_ node: View, in work: inout PlacementScratch) {
         let top = work.frames.count - 1
         let index = work.frames[top].index - 1
-        let run = Int(work.frames[top].deliveryIndex)
-        if run == 0, let single, Int(single.end) == index {
-            self.single!.end += 1
-            return
-        }
-        if run >= 0, run == entries.count - 1, Int(entries[run].end) == index {
-            entries[run].end += 1
-            return
-        }
+        if extend(work.frames[top].deliveryIndex, at: index) { return }
         let parent = work.nodes[top]
         guard parent.layoutUsesNativePrefix else {
             append(node)
             return
         }
-        work.frames[top].deliveryIndex = single == nil ? Int32(entries.count) : 1
+        work.frames[top].deliveryIndex = beginRun(parent, at: index)
+    }
+
+    @inline(always)
+    mutating func appendNative(_ parent: View, at index: Int, run cursor: inout Int32) {
+        if !extend(cursor, at: index) { cursor = beginRun(parent, at: index) }
+    }
+
+    @inline(always)
+    private mutating func extend(_ cursor: Int32, at index: Int) -> Bool {
+        let run = Int(cursor)
+        if run == 0, let single, Int(single.end) == index {
+            self.single!.end += 1
+            return true
+        }
+        if run >= 0, run == entries.count - 1, Int(entries[run].end) == index {
+            entries[run].end += 1
+            return true
+        }
+        return false
+    }
+
+    private mutating func beginRun(_ parent: View, at index: Int) -> Int32 {
+        let cursor = single == nil ? Int32(entries.count) : 1
         append(LayoutDelivery(parent, child: index))
+        return cursor
     }
 
     func forEach(_ body: (View, View?, LayoutFrame) -> Void) {

@@ -10,7 +10,8 @@ Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-r
 Phase 16 [retained line breaks and grid contributions](native-layout-qualification.md#wrap-and-grid-repair-on-linux).
 Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
 Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
-Phase 19 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 19 [batched dense record access](native-layout-qualification.md#dense-record-traversal-on-linux).
+Phase 20 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -593,24 +594,19 @@ comparisons independently throughout. Reaching this milestone leaves the
 
 ## Phase 19 — Traverse dense layout records
 
-Start with first of 256 and all feed rows. Count token resolutions,
-page lookups, view loads, ARC operations and bytes copied per placed
-child. Separate direct native prefixes from mixed children. Inspect
-optimized Swift at the access sites before changing storage.
+Completed on Linux. The existing attachment slot doubles as the dense
+index inside a proven prefix. Keep view references on the stacks and
+resolve the current attachment outside that prefix. Compaction shortens
+the proof without scanning. Fixed line probes read rules and cached
+metrics together. Root translations borrow one uniquely owned page at
+a time while native ordinals and record tokens agree. Mixed children
+use ordinary placement. End each borrow before invoking view code.
 
-Resolve the root and validate attachments once per stable traversal
-segment. Carry dense record indices through the sizing and placement
-stacks. Borrow a page for a bounded run of rule reads or state updates.
-Keep view identity and the native hierarchy authoritative. End every
-borrow before measurement, arrangement or any other call into view
-code. Revalidate after callbacks, moves and compaction. Never persist
-a dense index as identity or retain a second owning hierarchy.
-
-**Gate.** Show fewer repeated resolutions and lower solve and live costs
-on sibling shifts and feed edits. Check mixed slots, nested measurement,
-transfer, retirement, stale deliveries, deep trees and page boundaries.
-Check the warm leaf and last sibling for added setup. Reject a projection
-that needs a full-tree scan or rebuild on sparse edits.
+The [Linux runs](native-layout-qualification.md#dense-record-traversal-on-linux)
+cut page resolutions from 267 to 17 for first of 256 and from 970 to
+842 for all feed rows. Both solve and live medians fell twice. Ten
+common solve leads repeated. Delivery still cost over six times the
+first-sibling solve. Carry mount heap growth into Phase 21.
 
 ## Phase 20 — Share committed geometry
 

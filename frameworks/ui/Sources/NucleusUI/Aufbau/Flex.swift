@@ -395,6 +395,17 @@ struct AssignedLine {
     var first: Double? { firstIndex == Int.max ? nil : firstValue }
     var last: Double? { lastIndex < 0 ? nil : lastValue }
 
+    // Only scalar line inputs escape the record borrow. A failed
+    // selection leaves the ordinary flex scan in charge.
+    private struct Input {
+        let width: Double
+        let height: Double
+        let share: Bool
+        let visibility: LayoutVisibility
+        let overflow: LayoutOverflow
+        var metrics: LayoutMetrics?
+    }
+
     @MainActor
     static func compile(
         _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
@@ -406,6 +417,7 @@ struct AssignedLine {
         var cursor = 0.0
         var sharedCross: Double?
         var line = Self(reuse: .none, start: start, count: count)
+        let store = node.layoutAttachment!.store
         // A fixed leaf receives the same final offer in the general scan.
         // If a later item needs distribution, only discard the positions.
         // The scan can reuse every measurement already made in source order.
@@ -417,30 +429,47 @@ struct AssignedLine {
             let selecting = ContinuousClock.now
             #endif
             let child = node.layoutChild(at: index)
-            let rule = child.layoutRules
-            let alignment = rule.alignSelf ?? style.alignItems
-            guard rule.lineRole != .general, rule.visibility != .excluded,
-                alignment == .start || alignment == .stretch,
-                case .points(let w) = rule.width, case .points(let h) = rule.height
-            else { return nil }
-            let width = extent(w)
-            let height = extent(h)
-            if rule.lineRole == .share {
+            guard !child.collapsesLayout else { return nil }
+            var proposal = key
+            let input = store.withRecord(child.layoutAttachment!.token) { record -> Input? in
+                #if LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.ruleReads += 1
+                #endif
+                let alignment = record.rules.alignSelf ?? style.alignItems
+                guard record.rules.lineRole != .general, record.rules.visibility != .excluded,
+                    alignment == .start || alignment == .stretch,
+                    case .points(let w) = record.rules.width,
+                    case .points(let h) = record.rules.height
+                else { return nil }
+                var value = Input(
+                    width: extent(w), height: extent(h), share: record.rules.lineRole == .share,
+                    visibility: record.rules.visibility, overflow: record.rules.overflow)
+                if !value.share {
+                    guard sharedCross == nil else { return nil }
+                    proposal.width = LayoutAxis(definite: value.width)
+                    proposal.height = LayoutAxis(definite: value.height)
+                    #if LAYOUT_DIAGNOSTICS
+                    ViewLayoutDiagnostics.current.stateAccesses += 1
+                    #endif
+                    value.metrics = record.state.lookup(proposal)?.metrics
+                }
+                return value
+            }
+            guard let input else { return nil }
+            let width = input.width
+            let height = input.height
+            if input.share {
                 let cross = row ? height : width
-                guard (row ? width : height) == 0, rule.visibility == .visible,
+                guard (row ? width : height) == 0, input.visibility == .visible,
                     index == 0 || sharedCross == cross
                 else { return nil }
                 sharedCross = cross
                 continue
             }
-            guard sharedCross == nil else { return nil }
-            var proposal = key
-            proposal.width = LayoutAxis(definite: width)
-            proposal.height = LayoutAxis(definite: height)
             #if LAYOUT_DIAGNOSTICS
             let selected = selecting.duration(to: .now)
             #endif
-            var metrics = child.withLayoutState { $0.lookup(proposal)?.metrics }
+            var metrics = input.metrics
             if metrics == nil, child.layoutChildCount == 0 {
                 #if LAYOUT_DIAGNOSTICS
                 LayoutDiagnostics.record { $0.sizingVisits += 1 }
@@ -461,7 +490,8 @@ struct AssignedLine {
             pass.plans.append(
                 ChildPlan(
                     index: index, key: proposal, singleProposal: true,
-                    measured: metrics != nil, visibility: rule.visibility, overflow: rule.overflow,
+                    measured: metrics != nil, visibility: input.visibility,
+                    overflow: input.overflow,
                     x: row ? cursor : 0, y: y))
             cursor = coordinate(cursor + (row ? width : height))
             if index + 1 < count { cursor = coordinate(cursor + gap) }

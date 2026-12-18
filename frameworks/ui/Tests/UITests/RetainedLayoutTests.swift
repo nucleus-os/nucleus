@@ -355,6 +355,38 @@ import UITestSupport
         #expect(exiting.layoutResult?.frame.x == 24 && items[2].frame.origin.x == 40)
     }
 
+    @Test func translatedSuffixFollowsNativeOrderAcrossPagesAndCompaction() {
+        let root = View(flow: .row, alignment: .start)
+        var items = (0..<138).map { item(Double($0 % 5 + 1)) }
+        root.replaceArrangedSubviews(with: items)
+        root.arrange(in: Rect(x: 0, y: 0, width: 1024, height: 32))
+        func shift() {
+            var visited: [ViewID] = []
+            for child in items { child.onArrange = { [id = child.id] in visited.append(id) } }
+            items[0].layoutStyle.width = .points(items[0].frame.size.width + 1)
+            root.layoutIfNeeded()
+            #expect(visited == items.map(\.id))
+            var x = 0.0
+            for child in items {
+                #expect(child.frame.origin.x == x)
+                x += child.frame.size.width
+            }
+        }
+        shift()
+        root.removeArrangedSubview(items.remove(at: 63))
+        items.swapAt(61, 129)
+        items.insert(item(7), at: 64)
+        root.replaceArrangedSubviews(with: items)
+        root.layoutIfNeeded()
+        shift()
+        let manual = View()
+        root.addSubview(manual)
+        root.insertSubview(manual, at: 65)
+        root.layoutIfNeeded()
+        shift()
+        #expect(manual.frame == .zero)
+    }
+
     @Test func compactionPreservesIdentityAndRejectsRecycledDeliveries() throws {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()

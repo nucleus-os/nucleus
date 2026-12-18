@@ -622,6 +622,47 @@ extension LayoutSolver {
         )
     }
 
+    // Fixed suffixes synthesize origins. Wrap and membership repairs
+    // already have them in the plan. End the page borrow at the first
+    // other child or failed translation, before restoring any offer.
+    private static func translateRun(
+        _ parent: View, _ store: LayoutStore, _ frame: inout Placement,
+        _ line: inout LineRefit?, pass: borrowing LayoutPass, changed: inout LayoutChanges
+    ) {
+        store.visitNativeStates(of: parent, in: frame.index..<frame.count) { index, state in
+            let x: Double
+            let y: Double
+            if let line {
+                x = line.horizontal ? line.origin : 0
+                y = line.horizontal ? 0 : line.origin
+            } else {
+                let i = frame.children.lowerBound + frame.flowIndex
+                guard i < frame.children.upperBound, pass.plans[i].index == index,
+                    pass.plans[i].translate
+                else { return false }
+                x = pass.plans[i].x
+                y = pass.plans[i].y
+            }
+            guard
+                let moved = state.translate(index, x: x, y: y, parent: frame.key.visibility)
+            else { return false }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.current.placementVisits += 1
+            #endif
+            if line == nil {
+                frame.flowIndex += 1
+            } else {
+                line?.advance(moved.result.frame.size)
+            }
+            if moved.changed {
+                changed.appendNative(parent, at: index, run: &frame.deliveryIndex)
+            }
+            frame.include(moved.result, propagation: moved.overflow)
+            frame.index += 1
+            return true
+        }
+    }
+
     private static func place(
         _ root: View, _ rootKey: PlacementKey, _ prepared: Prepared, _ style: LayoutRules,
         x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
@@ -702,12 +743,19 @@ extension LayoutSolver {
                 if top > 0 { work.frames[top - 1].include(result, propagation: parent.propagation) }
                 continue
             }
+            let range = work.frames[top].children
+            let flowIndex = range.lowerBound + work.frames[top].flowIndex
+            if top == 0, root.layoutUsesNativePrefix,
+                (index > start && suffix != nil)
+                    || (flowIndex < range.upperBound && pass.plans[flowIndex].translate)
+            {
+                translateRun(root, store, &work.frames[0], &suffix, pass: pass, changed: &changed)
+                if work.frames[0].index != index { continue }
+            }
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.placementVisits += 1 }
             #endif
             let child = work.nodes[top].layoutChild(at: index)
-            let range = work.frames[top].children
-            let flowIndex = range.lowerBound + work.frames[top].flowIndex
             let parentVisibility = work.frames[top].key.visibility
             work.frames[top].index += 1
             var plan: ChildPlan
@@ -742,7 +790,9 @@ extension LayoutSolver {
             // Translated siblings keep their sizes. Reuse a child's committed
             // assignment unless it was evicted or inherited visibility changed.
             if plan.translate {
-                if let moved = child.withLayoutState({ $0.translate(plan, parentVisibility) }) {
+                if let moved = child.withLayoutState({
+                    $0.translate(plan.index, x: plan.x, y: plan.y, parent: parentVisibility)
+                }) {
                     if top == 0 { suffix?.advance(moved.result.frame.size) }
                     if moved.changed { changed.appendChild(child, in: &work) }
                     work.frames[top].include(moved.result, propagation: moved.overflow)
@@ -850,14 +900,14 @@ extension LayoutState {
         return .solve
     }
 
-    fileprivate mutating func translate(_ plan: ChildPlan, _ parent: LayoutVisibility)
-        -> (result: LayoutResult, changed: Bool, overflow: LayoutOverflow)?
-    {
+    fileprivate mutating func translate(
+        _ index: Int, x: Double, y: Double, parent: LayoutVisibility
+    ) -> (result: LayoutResult, changed: Bool, overflow: LayoutOverflow)? {
         let visibility = parent == .hidden ? .hidden : assignedVisibility
         guard !dirty, placement?.visibility == visibility, let old = result else { return nil }
-        ordinal = Int32(plan.index)
-        if old.frame.x == plan.x && old.frame.y == plan.y { return (old, false, assignedOverflow) }
-        let moved = old.at(x: plan.x, y: plan.y)
+        ordinal = Int32(index)
+        if old.frame.x == x && old.frame.y == y { return (old, false, assignedOverflow) }
+        let moved = old.at(x: x, y: y)
         result = moved
         return (moved, true, assignedOverflow)
     }

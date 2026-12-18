@@ -2819,6 +2819,114 @@ Repeat both baseline and candidate on the same views before attributing
 new leads to the engine. Keep adapter cost visible when shared view
 improvements benefit all engines.
 
+### Dense record traversal on Linux
+
+Use the Phase 18 controls and CPU 6. Keep the connected view tree as
+the owner. A slot below the store's dense prefix is already an index.
+Filling a hole shortens that prefix in constant time. Resolve the rest
+through the slot map. Keep token checks for adjacency and delivery.
+Use the attachment on the current view after a callback. An additional
+index on each stack frame would need independent invalidation across
+nested work and compaction.
+
+The diagnostic replay counts logical child reads, including the
+`mixedChildReads` subset. `recordPages` counts token resolutions for
+solver rule and state access, including each page run start. It excludes
+frame delivery, hierarchy maintenance and hardware memory events.
+`slotLookups` counts the subset requiring the indirect map. Reconstruct
+the old one-per-access counts here from state accesses plus rule reads.
+Divide whole operation totals by 256 and 192 non-root placements
+respectively, including the root's work in the numerator.
+
+| Per child | First of 256 before → after | All feed rows before → after |
+| --- | ---: | ---: |
+| Page resolutions | 1.04 → 0.07 | 5.05 → 4.39 |
+| Indirect slot reads | 1.04 → 0 | 5.05 → 0 |
+| Logical child reads | 1.01 → 1.01 | 2.51 → 2.51 |
+| Observed retain and release calls | 15.49 → 7.56 | 57.20 → 55.22 |
+| Observed copy bytes | 323 → 194 | 6,510 → 6,339 |
+
+The totals fell from 267 to 17 and 970 to 842 resolutions. Direct
+slots alone removed indirection but left those totals unchanged.
+All 931 replay rows used native prefixes. Only the two window
+recycle-back steps added one child and state access each on fallback.
+Measure mixed performance separately if it becomes representative.
+The 138-child test checks arrangement order and frames across page
+boundaries, compaction, reorder, slot reuse and a manual child.
+
+For the last two rows only, instrument the Linux memory replay between
+checkpoints in a separate build. Count process-wide calls to
+`swift_retain` and `swift_release` via RTLD_NEXT and lengths at
+`memcpy` and `memmove` via glibc checked forwards. Compare first
+(step 1) and all (step 2) in `probe19` and `runs19`. These totals miss
+inlined copies and other ARC entry points. Last of 256 rose from
+141 to 149 calls and 16,361 to 16,649 bytes. Remove the interposer
+before ranking.
+
+Inspect the release NucleusUI library with nm and objdump. The first
+borrowed-record experiment materialized 632- and 456-byte copies
+in `AssignedLine.compile`. Scoped inout access left one 144-byte
+memcpy site. Revisit borrowing if code generation changes. Extending
+only fixed suffixes increased wrap resize from 77.8 to 86.0 µs.
+Using planned translations too and extending delivery runs by ordinal
+brought it to 49.2 µs in the trial. Release text fell from 4,210,253
+to 4,199,036 bytes.
+
+The verification run matched 178 resolved keys, four byte-identical
+controls (Chromium, replay, direct and shaping) and 850 passing UI
+tests. Both split and live runs matched 43 keys each. The stock run
+matched 146. Compare independent p50s in µs with Phase 18.
+
+| Operation | Solve before | Solve after | Live before | Live after |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256 | 36.39 / 36.39 | 6.97 / 6.98 | 80.56 / 80.65 | 51.62 / 51.67 |
+| All feed rows | 153.96 / 153.65 | 145.89 / 145.29 | 226.68 / 226.12 | 219.56 / 218.97 |
+| Wrap resize | 36.53 / 36.40 | 7.39 / 7.38 | 77.89 / 77.90 | 48.93 / 48.96 |
+| Shaped resize | 14.48 / 14.49 | 3.66 / 3.63 | 30.87 / 30.86 | 20.12 / 20.22 |
+| Resize 341 | 46.30 / 46.43 | 46.61 / 46.81 | 103.85 / 103.88 | 104.52 / 104.42 |
+| Last of 256 | 2.11 / 2.11 | 2.02 / 2.02 | 3.16 / 3.16 | 3.08 / 3.09 |
+
+- `dense19-cpu6` [solve](../../../integration-tests/layout/Reference/solve-dense19-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-dense19-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-dense19-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-dense19-linux-x86_64.csv).
+- `dense19b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-dense19b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-dense19b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-dense19b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-dense19b-linux-x86_64.csv).
+
+Common solve leads rose from four to 11 / 10 of 33, with 22 losses
+each and the 341-view leaf unresolved on repeat. Median ratios fell
+from 2.70× to 2.31×. All six grid solves lost. Live led two of 36,
+lost 31 and left three unresolved in both runs at 2.97× / 2.98×
+median. Only the two clean grid operations led among six. On repeat,
+delivery alone took 43.43 µs for first of 256. The live operation
+remained behind unrounded Taffy (17.81 µs) and Starlight (41.87 µs)
+and unresolved against Yoga (52.16 µs). Starlight took 48.32 µs
+for all feed rows. Keep geometry next and revisit feed distribution
+with retained container programs.
+
+Live met 32 of 38 budgets twice. Warm leaf rejoined at 5.39 / 5.37 µs
+with p99 of 5.58 / 5.56 µs. First of 256 live p99 fell to 61.78 /
+64.11 µs. Feed p99 varied from 279.32 / 256.57 to 280.58 / 248.03 µs.
+Stock local wrap translation fell from 42.26 to 27.66 µs and spill
+from 42.56 to 28.02 µs. Drag narrow rose from 67.31 to 68.08 µs.
+These single stock comparisons establish no repeatable lead.
+
+Paired cold mount and edit took 24.96 / 24.02 ms with p99 of
+27.06 / 25.84 ms. First edit still missed budget at 17.39 / 15.61 µs.
+Removal p99 ranged from 4.88 to 3.18 ms. All 6,675 retained memory
+checkpoints preserved measurement counts. Tree mount added three
+allocations and 19,632 heap bytes over 16,785,360. Feed mount added
+six and 18,032 over 675,520. The difference fell to 1,872 bytes after
+cold removal and −96 after feed removal. Type strides matched and
+tree edits stayed allocation-free. Accept the mount cost for the
+repeated translation gains. Isolate first-page growth and directory
+capacity from allocator overhead in Phase 21.
+
+The separate same-view run `dense19v-cpu6` matched 43 keys and led
+18 of 36 common operations with 12 losses and six unresolved at
+0.855× median. Grid lost three with three unresolved. Treat the
+change from 16 leads in `short18v` as a single comparison pending
+repetition. See the
+[comparisons](../../../integration-tests/layout/Reference/views-dense19v-linux-x86_64.csv),
+[scorecard](../../../integration-tests/layout/Reference/views-scorecard-dense19v-linux-x86_64.csv)
+and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-dense19v-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

@@ -325,8 +325,10 @@ retained wrapping breaks and grid contributions.
 [Phase 17](native-layout-qualification.md#geometry-transactions-on-linux)
 batched geometry damage.
 [Phase 18](native-layout-qualification.md#first-use-and-small-layouts-on-linux)
-removed short-path allocations. Continue with
-[dense record traversal](aufbau-redesign-plan.md#phase-19--traverse-dense-layout-records)
+removed short-path allocations.
+[Phase 19](native-layout-qualification.md#dense-record-traversal-on-linux)
+batched dense record access. Continue with
+[shared committed geometry](aufbau-redesign-plan.md#phase-20--share-committed-geometry)
 and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
 through measured kernels. Keep Phase 4 open through
 [final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).

@@ -97,12 +97,69 @@ final class LayoutStore {
     // directory moves on growth. A removal returns each emptied page.
     private struct Records: ~Copyable {
         private static let width = 64
-        private var pages = UniqueArray<[Record]>()
+        private var pages = UniqueArray<UniqueArray<Record>>()
         private var remaining = UniqueArray<UInt8>()
         // Live slots contain dense indices. Vacancies link to the next free
         // slot using its complement, with slots.count as the end sentinel.
         var slots = UniqueArray<Int>()
         private(set) var count = 0
+        // Below this frontier the slot itself is the dense index.
+        // Compaction can shorten the proof but never requires a rescan.
+        private var directCount = 0
+
+        func index(for token: LayoutToken) -> Int {
+            let direct = token.slot < directCount
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record {
+                $0.recordPages += 1
+                if !direct { $0.slotLookups += 1 }
+            }
+            #endif
+            let index = direct ? token.slot : slots[token.slot]
+            assert(self[index].token == token)
+            return index
+        }
+
+        // Process one page at a time. Native order need not agree with
+        // insertion order after a move. Restart at the actual attachment
+        // whenever physical adjacency ends.
+        @MainActor
+        mutating func visit(
+            _ children: borrowing [View], in range: Range<Int>,
+            _ body: (Int, inout LayoutState) -> Bool
+        ) {
+            var i = range.lowerBound
+            while i < range.upperBound {
+                let token = children[i].layoutAttachment!.token
+                let dense = index(for: token)
+                let page = dense / Self.width
+                let limit = range.upperBound
+                if !Self.visitPage(
+                    &pages[page], from: dense % Self.width, children, &i, limit, body)
+                {
+                    return
+                }
+            }
+        }
+
+        @MainActor
+        private static func visitPage(
+            _ page: inout UniqueArray<Record>, from start: Int, _ children: borrowing [View],
+            _ i: inout Int, _ limit: Int, _ body: (Int, inout LayoutState) -> Bool
+        ) -> Bool {
+            var offset = start
+            repeat {
+                #if LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.childReads += 1
+                ViewLayoutDiagnostics.current.stateAccesses += 1
+                #endif
+                if !body(i, &page[offset].state) { return false }
+                i += 1
+                offset += 1
+            } while i < limit && offset < page.count
+                && page[offset].token == children[i].layoutAttachment!.token
+            return true
+        }
 
         subscript(index: Int) -> Record {
             _read { yield pages[index / Self.width][index % Self.width] }
@@ -111,30 +168,30 @@ final class LayoutStore {
 
         func committedFrame(_ token: LayoutToken) -> LayoutFrame? {
             guard slots.indices.contains(token.slot) else { return nil }
-            let index = slots[token.slot]
+            let index = token.slot < directCount ? token.slot : slots[token.slot]
             guard index >= 0 else { return nil }
             // Select the two fields on the page itself. Yielding a whole
             // Record here materializes a heap coroutine per delivered view.
-            let page = pages[index / Self.width]
+            let page = index / Self.width
             let offset = index % Self.width
-            guard page[offset].token == token else { return nil }
-            return page[offset].state.result?.frame
+            guard pages[page][offset].token == token else { return nil }
+            return pages[page][offset].state.result?.frame
         }
 
         mutating func withState<Result>(
             _ token: LayoutToken, _ body: (inout LayoutState) -> Result
         ) -> Result {
-            let index = slots[token.slot]
-            assert(self[index].token == token)
+            let index = index(for: token)
             return body(&self[index].state)
         }
 
         mutating func append(_ record: consuming Record) {
             if count % Self.width == 0 {
-                var page: [Record] = []
+                var page = UniqueArray<Record>()
                 if count > 0 { page.reserveCapacity(Self.width) }
                 pages.append(page)
             }
+            if directCount == count && record.token.slot == count { directCount += 1 }
             pages[count / Self.width].append(record)
             count += 1
         }
@@ -143,6 +200,7 @@ final class LayoutStore {
         // Leave live records in place for survivors and release each page
         // together when its last attachment retires.
         mutating func retire(_ token: LayoutToken) {
+            directCount = 0
             if remaining.isEmpty {
                 remaining.reserveCapacity(pages.count)
                 for index in pages.indices { remaining.append(UInt8(pages[index].count)) }
@@ -153,7 +211,7 @@ final class LayoutStore {
             count -= 1
             let page = index / Self.width
             remaining[page] -= 1
-            if remaining[page] == 0 { pages[page] = [] }
+            if remaining[page] == 0 { pages[page] = UniqueArray() }
             if count == 0 {
                 slots = UniqueArray()
                 pages = UniqueArray()
@@ -161,7 +219,8 @@ final class LayoutStore {
             }
         }
 
-        mutating func removeLast() -> Record {
+        mutating func removeLast(filling index: Int) -> Record {
+            directCount = min(directCount, index)
             count -= 1
             let last = pages.count - 1
             let record = pages[last].removeLast()
@@ -171,17 +230,18 @@ final class LayoutStore {
                     pages.setCapacity(pages.count * 2)
                 }
             } else if last == 0, count <= pages[0].capacity / 4, pages[0].capacity > 8 {
-                pages[0] = pages[0].map { $0 }
+                pages[0].setCapacity(count * 2)
             }
             return record
         }
 
         var capacityBytes: Int {
-            var bytes = pages.capacity * MemoryLayout<[Record]>.stride + remaining.capacity
-            for page in pages {
-                bytes += page.capacity * MemoryLayout<Record>.stride
-                for record in page {
-                    bytes += record.children.capacity * MemoryLayout<Child>.stride
+            var bytes =
+                pages.capacity * MemoryLayout<UniqueArray<Record>>.stride + remaining.capacity
+            for i in pages.indices {
+                bytes += pages[i].capacity * MemoryLayout<Record>.stride
+                for j in pages[i].indices {
+                    bytes += pages[i][j].children.capacity * MemoryLayout<Child>.stride
                 }
             }
             return bytes
@@ -315,7 +375,7 @@ final class LayoutStore {
         if pending >= 0, let moved = queue.remove(at: pending) {
             records[records.slots[moved.slot]].queued = pending
         }
-        let last = records.removeLast()
+        let last = records.removeLast(filling: index)
         if index != records.count {
             records.slots[last.token.slot] = index
             records[index] = last
@@ -361,9 +421,17 @@ final class LayoutStore {
     }
 
     func rules(_ token: LayoutToken) -> LayoutRules {
-        let index = records.slots[token.slot]
-        assert(records[index].token == token)
+        let index = records.index(for: token)
         return records[index].rules
+    }
+
+    // Access a child's rules and contribution together. An inout access
+    // avoids materializing a full record from the subscript. End this
+    // access before invoking a measurement callback.
+    @inline(always)
+    func withRecord<Result>(_ token: LayoutToken, _ body: (inout Record) -> Result) -> Result {
+        let index = records.index(for: token)
+        return body(&records[index])
     }
 
     func updateRules(_ token: LayoutToken, _ rules: LayoutRules) {
@@ -376,6 +444,14 @@ final class LayoutStore {
         // Only the current attachment may borrow. Callbacks and structural
         // edits run outside this access. Queued work must validate first.
         records.withState(token, body)
+    }
+
+    // No measurement, arrangement or other view code inside this borrow.
+    func visitNativeStates(
+        of parent: View, in range: Range<Int>, _ body: (Int, inout LayoutState) -> Bool
+    ) {
+        assert(parent.layoutUsesNativePrefix && parent.layoutAttachment?.store === self)
+        records.visit(parent.childViews, in: range, body)
     }
 
     func updateChildren(
@@ -450,6 +526,7 @@ final class LayoutStore {
 extension View {
     /// A manual view needs no solver storage until it acquires members
     /// or is explicitly queried by the solver.
+    @inline(never)
     func ensureLayoutAttachment() -> LayoutAttachment {
         if let layoutAttachment {
             if !layoutAttachment.store.retiring { return layoutAttachment }
