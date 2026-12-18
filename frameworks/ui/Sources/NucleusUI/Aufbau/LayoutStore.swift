@@ -379,17 +379,27 @@ final class LayoutStore {
         records[records.slots[child.slot]].parent = parent
     }
 
+    private func beginRetirement() {
+        retiring = true
+        queue = LayoutQueue()
+        pendingPath = UniqueArray()
+        sizingScratch = SizingScratch()
+        placementScratch = PlacementScratch()
+        planScratch = LayoutPass()
+        deliveryScratch = LayoutChanges()
+    }
+
+    // A connected root owns every record. Transfer visits no callbacks,
+    // so its source slots can stay stable until all generations change.
+    fileprivate func finishRootTransfer() {
+        beginRetirement()
+        root = nil
+        records = Records()
+    }
+
     func remove(_ token: LayoutToken) {
         if retiring || root == nil {
-            if !retiring {
-                retiring = true
-                queue = LayoutQueue()
-                pendingPath = UniqueArray()
-                sizingScratch = SizingScratch()
-                placementScratch = PlacementScratch()
-                planScratch = LayoutPass()
-                deliveryScratch = LayoutChanges()
-            }
+            if !retiring { beginRetirement() }
             records.retire(token)
             return
         }
@@ -604,25 +614,38 @@ extension View {
             transferRecord(to: destination, parent: parent)
             return
         }
+        let source = layoutAttachment?.store
+        let whole = source?.root === self ? source : nil
+        let before = destination.count
+        // Exact reservation must at least double the destination. Let
+        // append grow geometrically across a stream of smaller branches.
+        if let whole, whole.count >= before { destination.reserveChildren(whole.count) }
         var stack = [self]
-        transferRecord(to: destination, parent: parent)
+        transferRecord(to: destination, parent: parent, retiring: whole)
         while let parent = stack.popLast() {
             for child in parent.childViews where child.childSlot.participates {
-                child.transferRecord(to: destination, parent: parent.layoutAttachment!.token)
+                child.transferRecord(
+                    to: destination, parent: parent.layoutAttachment!.token, retiring: whole)
                 if child.layoutMemberCount > 0 { stack.append(child) }
             }
             destination.updateChildren(of: parent)
         }
+        if let whole {
+            precondition(destination.count - before == whole.count)
+            whole.finishRootTransfer()
+        }
     }
 
-    private func transferRecord(to destination: LayoutStore, parent: LayoutToken?) {
+    private func transferRecord(
+        to destination: LayoutStore, parent: LayoutToken?, retiring: LayoutStore? = nil
+    ) {
         var result: LayoutResult?
         if let old = layoutAttachment {
             result = layoutResult
             #if LAYOUT_DIAGNOSTICS
             old.store.withState(old.token) { $0.countInvalidated(includePrimary: true) }
             #endif
-            old.store.remove(old.token)
+            if old.store !== retiring { old.store.remove(old.token) }
         }
         destination.insert(self, parent: parent, result: result)
     }

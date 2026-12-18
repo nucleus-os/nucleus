@@ -347,11 +347,18 @@ open class View: Responder, Accessible, ~Sendable {
             child.detachFromSwiftTree()
         }
         if index == childViews.endIndex {
+            // Once a second child arrives, grow the ordered storage and
+            // its identity index together. Leave single-child chains small.
+            if index == 1 {
+                childViews.reserveCapacity(4)
+                childViewIndices.reserveCapacity(4)
+            }
+            childViewIndices[child.id] = index
             childViews.append(child)
         } else {
             childViews.insert(child, at: index)
+            reindexChildren(startingAt: index)
         }
-        reindexChildren(startingAt: index)
         child.parentView = self
         if index + 1 < childViews.count, layoutMemberCount > 0 {
             layoutAttachment!.store.updateChildren(of: self)

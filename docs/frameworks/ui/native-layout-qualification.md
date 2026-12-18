@@ -15,7 +15,7 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair is [retained computation Phase 3](#latest-accepted-results).
+pair is [retained computation Phase 4](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
@@ -23,21 +23,21 @@ controls. A repeated win requires the same operation to win twice.
 | --- | ---: | ---: | ---: |
 | Live common | 4 / 31 / 1 | 4 / 31 / 1 | 4/36 |
 | Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
-| Same views common | 18 / 11 / 7 | 16 / 11 / 9 | 16/36 |
+| Same views common | 19 / 11 / 6 | 18 / 10 / 8 | 18/36 |
 | Same views grid | 3 / 0 / 3 | 3 / 0 / 3 | 3/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
-| Solver grid | 1 / 4 / 1 | 0 / 4 / 2 | 0/6 |
+| Solver grid | 1 / 4 / 1 | 1 / 4 / 1 | 1/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation was 2.85× / 2.86×. Live common wins against individual
-providers were 8 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
+operation was 2.85× / 2.84×. Live common wins against individual
+providers were 9 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
 8 / 8 versus Starlight and 13 / 13 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-37 passed both percentiles twice. Resume macOS confirmation after
+33 passed both percentiles twice. Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
@@ -75,81 +75,84 @@ experiments in repository history. Never overwrite the frozen targets.
 
 ### Latest accepted results
 
-Retained computation Phase 3 on Linux x86_64, Swift 6.4.4, CPU 6.
-UI passed 869 tests in 83 suites. All 181 check keys matched
-replanning. All 931 replay steps, direct geometry and delivery,
-Chromium, shaping and every non-timing counter matched Phase 2.
+Retained computation Phase 4 on Linux x86_64, Swift 6.4.4, CPU 6.
+UI passed 872 tests in 83 suites. All 181 check keys matched
+replanning. All 931 replay steps, geometry, delivery, Chromium,
+shaping and non-timing work counts matched Phase 3.
 
-A [record](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
-fell from 632 to 504 bytes and its state from 456 to 328. A full
-64-entry page needs 32,256 bytes instead of 40,448. Splitting the
-same fields into identity, execution and geometry columns could
-narrow frame-only reads. At equal capacity it saves no field bytes
-and needs three coordinated moves on swap removal. Keep one page
-lookup and one move. The column comparison models storage only.
+Reserve ordered storage and the identity index together on the
+second append. Keep single-child chains small. In a callback-free
+transfer of a whole layout root, reserve once if the incoming group
+at least doubles membership. Otherwise let append grow geometrically.
+Install new generations and rebuild membership before releasing all
+source pages and pending work. Partial moves keep individual removal.
+Tests cross page boundaries, mix manual children with arranged
+siblings, move after a query, reject old deliveries and add 64 small
+branches without disturbing the original sibling.
 
-The region computes sibling origins. Delivery reads the token and
-committed frame directly. A query or measurement callback can see
-the previous result while the next offer is being sized. Keep both
-offers until placement checks descendant reuse. Visibility belongs
-to the published frame. Store nonzero insets, overflow, baselines and
-the inherited containing block in one optional immutable snapshot.
-Reuse it on translation and drop it on return to plain geometry.
-Detach preserves observable fields only. Test padding changes around
-a query and reattachment, label baselines, mixed children and slot reuse.
-
-| Mount, Phase 2 → 3 | Allocations | Heap delta, bytes | After removal, bytes | Peak RSS, MiB |
-| --- | ---: | ---: | ---: | ---: |
-| Four siblings | 82 → 82 | 13,520 → 13,776 | 4,832 → 5,712 | 23.4 → 23.4 |
-| 256 siblings | 633 → 633 | 588,304 → 544,016 | 8,208 → 8,736 | 23.8 → 23.6 |
-| Stretch depth 64 | 535 → 535 | 227,616 → 207,856 | 20,000 → 20,000 | 23.6 → 23.7 |
-| 5,461 views | 20,375 → 20,373 | 10,688,176 → 9,980,384 | 19,488 → 19,968 | 34.7 → 33.8 |
-
-Use the repeat process for RSS. Heap deltas include allocator
-retention. Tiny roots can cost more. Limits and spans each added
-one mount allocation. Check extended boxes before widening the
-snapshot. In four grow/shrink cycles with one survivor, store plus
-scratch capacity in bytes peaked and finished as follows. These
-capacities exclude heap objects and views. Check a bound after
-each contraction because spare capacity can vary between cycles.
-
-| Added views | Phase 2 peak / final | Phase 3 peak / final |
+| Live p50, µs | Phase 3 | Phase 4 |
 | --- | ---: | ---: |
-| Four siblings | 8,384 / 8,384 | 7,360 / 7,360 |
-| 256 siblings | 339,344 / 6,248 | 294,672 / 5,224 |
-| Chain of 64 | 121,768 / 9,672 | 101,672 / 8,648 |
+| Cold mount | 18,748 / 18,707 | 18,080 / 18,271 |
+| Cold remove | 2,176 / 2,178 | 2,150 / 2,149 |
+| Mount 341 | 976 / 976 | 930 / 927 |
+| Remove 341 | 135.27 / 135.04 | 134.00 / 133.21 |
+| Feed mount | 562 / 561 | 547 / 546 |
+| Feed remove | 78.86 / 78.88 | 77.95 / 77.86 |
 
-Live shaped resize and clean tracks joined the repeated wins.
-Mount plus first edit on 5,461 views fell from 19.48 / 19.57 to
-18.77 / 18.72 ms. The first edit alone still missed both budgets
-at p50 16.64 / 16.61 and p99 20.79 / 21.38 µs against 7.41 and 8.94.
-Mount through resize on 341 views fell from 1,087 / 1,086 to
-1,066 / 1,066 µs. Live resize took 83.63 / 83.67 µs. On repeat it
-beat Yoga at 94.06 and trailed Starlight at 73.16, Taffy 1× at
-56.50 and unrounded Taffy at 44.37.
+Sum mount, first edit and removal within each cycle. Median totals
+fell from 20.94 / 20.90 to 20.24 / 20.47 ms for 5,461 views, from
+1,118 / 1,118 to 1,070 / 1,067 µs for 341 and from 653 / 652 to
+638 / 635 µs for the feed. All six still trail the live controls.
+These workloads append individual children. Use the transfer tests
+for correctness only.
 
-Solver-only resize 341 fell from 30.36 µs twice to 27.92 / 27.87.
-It beat unrounded Taffy at 43.97 µs on repeat. All 12 common leads
-held. Spans resize improved from 30.01 / 29.83 to 29.53 / 29.24 µs
-but lost its repeated lead. Against rounded Taffy the repeat paired
-interval of −12.32 to −11.92 µs fell inside the 21.81 µs threshold.
-Keep it unresolved. Inbox totals fell from 51.16 / 51.09 to
-49.87 / 50.00 ms. Sustained percentage drags fell from 5.87 / 5.88
-to 5.72 / 5.73 µs. Mount plus first drag was mixed at 140 / 149 µs
-against 143 / 141. Wrap launch totals stayed within 1%.
+| Mount, Phase 3 → 4 | Allocations | Heap delta, bytes | After removal, bytes |
+| --- | ---: | ---: | ---: |
+| Cold | 20,374 → 17,645 | 9,980,512 → 9,958,560 | 20,208 → 19,968 |
+| 341 | 1,332 → 1,163 | 723,392 → 724,696 | 20,544 → 22,912 |
+| Feed | 761 → 760 | 443,832 → 450,624 | 20,728 → 23,360 |
 
-Same-view resize 341 took 83.44 / 83.79 µs against 112.95 / 112.92
-for unrounded Taffy. Bar detach and reorder lost repeated leads.
-On repeat they rose from 17.39 and 17.00 to 17.76 and 17.44 µs.
-Rounded Taffy took 24.92 and 24.87 µs but the decision thresholds
-exceeded 10 µs. Recheck both operations in Phase 4. All six report
-exports matched 43 keys and output digests each. Both supplemental
-runs matched 146 keys.
+Median allocation counts include repeated cycles. Removal allocations
+held at 5,465, 342 and 194. Cold peak RSS was 35.36 / 35.34 MB
+against 35.21 / 35.22 MB. Reservation trades some heap on smaller
+trees for fewer allocation calls. In the instrumented 341-view
+replay, construction, attachment, solving and delivery took 345,
+503, 212 and 157 µs. Store retirement accounted for 27 of 158 µs
+on removal. The cold and feed diagnostic samples varied too much
+for attribution.
 
-- `leaf3-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf3-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf3-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf3-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf3-linux-x86_64.csv).
-- `leaf3b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf3b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf3b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf3b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf3b-linux-x86_64.csv).
-- `leaf3v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf3v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf3v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf3v-linux-x86_64.csv).
-- `leaf3w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf3w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf3w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf3w-linux-x86_64.csv).
+Reject linear ID lookup for small parents. It lowered cold mount
+allocations to 16,273 but the cold first edit rose to 35.63 / 30.63 µs
+against 17.68 on a fresh Phase 3 control. Keep indexed scheduling.
+
+Four-sibling mount fell from 82 allocations to 80 and from 13,776
+to 13,712 heap bytes. Limits held at 81 allocations and spans fell
+from 618 to 616. The [512-view lifetime check](../../graphics/render-benchmarking.md#view-lifetime)
+matched 41 keys. Median phase times in µs were 117 empty, 144 style,
+221 attach, 517 arrange, 490 detach and 134 release.
+
+The live pair passed 36 / 33 budgets. Cold first edit rose from
+16.64 / 16.61 to 18.56 / 19.06 µs. The 341-view edit missed p99
+twice. Both removals on the smaller trees and clean tracks missed
+on repeat. Fresh Phase 3 controls passed 36 / 33 with the same
+misses. Keep the original pair. In the additional matched run
+(`control4b` then `branch4c`), cycle p99 fell from 24.38 to
+23.37 ms cold, 1,309 to 1,268 µs on 341 and 892 to 787 µs on feed.
+Cold first edit p99 fell from 58.93 to 53.84 µs. The 341-view
+first edit p99 rose from 11.99 to 15.07 µs. Recheck separately
+in Phase 8. Tail costs remain unresolved.
+
+Same-view bar detach and reorder regained repeated leads. All six
+lifetime operations remain open on the same views. Solver-only spans
+resize regained its lead against both Taffy modes. Inbox totals rose
+from 49.87 / 50.00 to 50.60 / 50.42 ms. Recheck during Phase 5.
+Six report exports matched 43 keys and output digests each.
+Both supplemental runs matched 146 keys.
+
+- `branch4-cpu6` [solve](../../../integration-tests/layout/Reference/solve-branch4-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-branch4-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-branch4-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-branch4-linux-x86_64.csv).
+- `branch4b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-branch4b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-branch4b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-branch4b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-branch4b-linux-x86_64.csv).
+- `branch4v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-branch4v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-branch4v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-branch4v-linux-x86_64.csv).
+- `branch4w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-branch4w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-branch4w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-branch4w-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 

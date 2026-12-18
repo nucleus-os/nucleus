@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 3 passed on Linux. Phase 4 is next.
+Status: active. Phase 4 passed on Linux. Phase 5 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -142,27 +142,21 @@ and discard extended storage when the next plain box commits.
 Records fell from 632 to 504 bytes. The 931-step replay and work counts
 held. Four contraction cycles preserved the surviving assignment.
 [Live comparisons](native-layout-qualification.md#latest-accepted-results)
-gained shaped resize and clean tracks. Check tiny-root heap overhead
-and extended-box allocations again during subtree reservation.
+gained shaped resize and clean tracks. Phase 4 rechecked tiny-root
+heap overhead and extended-box allocations.
 
 ## Phase 4 — Manage attachment storage by subtree
 
-Extend existing page retirement and list reservation to groups with
-compatible lifetimes. Reserve destinations and initialize final records
-once during construction. Keep each intermediate hierarchy observable
-when required. Avoid moving unrelated records to maintain contiguity.
+**Complete on Linux.** Reserve sibling storage and its index together.
+During whole-root adoption, install fresh generations and release the
+[source store](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+as a unit. Keep partial moves and orphan recovery independent.
 
-Transfer intact ranges where membership and ownership permit. Change
-attachment generations before old deliveries can run. Rebuild derived
-relationships across root boundaries. Retire layout state together
-when the last owner leaves. Preserve externally held descendants,
-detached geometry and synchronous cleanup. Keep weak root ownership.
-
-**Gate.** Measure all six ranked mount and removal operations. Separate
-view initialization, linking, slot installation, solving, unlinking and
-destruction. Check first edit and combined lifetime totals. Exercise
-partial moves, repeated recycling, surviving branches, intervening
-queries, focus, accessibility, observation and layer ownership.
+The 931-step replay held. Large-tree mount allocations fell from
+20,374 to 17,645. All six ranked lifetime medians improved twice,
+with no new lifetime wins. [Qualification](native-layout-qualification.md#latest-accepted-results)
+records the extra heap on smaller trees and unresolved tail costs.
+Recheck first edits in Phase 8 and revisit lifetime gaps in Phase 9.
 
 ## Phase 5 — Track value dependencies
 

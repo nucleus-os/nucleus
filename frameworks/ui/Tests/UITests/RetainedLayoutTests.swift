@@ -595,6 +595,69 @@ import UITestSupport
         #expect(view.layoutStyle == View().layoutStyle)
     }
 
+    @Test func wholeAndPartialTransfersPreserveOnlyCommittedGeometry() throws {
+        let root = View(flow: .column)
+        let anchor = item(12)
+        root.addArrangedSubview(anchor)
+        let branch = View(flow: .row, alignment: .start)
+        let children = (0..<130).map { _ in item(8) }
+        branch.replaceArrangedSubviews(with: children)
+        let manual = View()
+        branch.insertSubview(manual, at: 3)
+        let bounds = Rect(x: 0, y: 0, width: 1200, height: 48)
+        for cycle in 0..<3 {
+            branch.arrange(in: bounds)
+            let old = try #require(branch.layoutAttachment?.store)
+            let pending = LayoutDelivery(children[65])
+            let result = try #require(children[65].layoutResult)
+            children[0].layoutStyle.width = .points(Double(10 + cycle))
+            _ = branch.measure(.unconstrained)
+            root.addArrangedSubview(branch)
+            #expect(old.count == 0 && old.capacityBytes == 0 && old.scratchBytes == 0)
+            #expect(deliveredFrame(pending) == nil && children[65].layoutResult == result)
+            #expect(root.layoutAttachment?.store.count == 133)
+            root.arrange(in: bounds)
+            #expect(children[65].frame.origin.x == Double(522 + cycle))
+            let attached = LayoutDelivery(children[65])
+            branch.removeFromSuperview()
+            #expect(deliveredFrame(attached) == nil && branch.layoutRoot === branch)
+            #expect(root.layoutAttachment?.store.count == 2 && anchor.superview === root)
+            #expect(manual.superview === branch && manual.layoutAttachment == nil)
+        }
+    }
+
+    @Test func smallBranchTransfersKeepPreviousSiblingsAttached() throws {
+        let root = View(flow: .column, alignment: .start)
+        let anchor = item(12)
+        root.addArrangedSubview(anchor)
+        let token = try #require(anchor.layoutAttachment?.token)
+        for _ in 0..<64 {
+            let row = View(flow: .row)
+            row.addArrangedSubview(item(8))
+            row.addArrangedSubview(item(8))
+            root.addArrangedSubview(row)
+        }
+        root.arrange(in: Rect(x: 0, y: 0, width: 100, height: 1024))
+        #expect(anchor.layoutAttachment?.token == token)
+        #expect(root.layoutAttachment?.store.count == 194)
+        #expect(root.arrangedSubviews.last?.frame.origin.y == 768)
+    }
+
+    @Test func pendingChildOrderSurvivesIndexGrowthAndContraction() {
+        let row = View(flow: .row, alignment: .start)
+        let children = (0..<18).map { _ in item(8) }
+        for count in [4, 9, 18, 7, 4, 9] {
+            let members = Array(children.prefix(count))
+            row.replaceArrangedSubviews(with: members)
+            children[0].invalidateIntrinsicContentSize()
+            row.insertSubview(children[0], at: count)
+            children[1].removeFromSuperview()
+            row.arrange(in: Rect(x: 0, y: 0, width: 180, height: 12))
+            #expect(children[0].frame.origin.x == Double((count - 2) * 8))
+            #expect(children[2].frame.origin.x == 0 && children[1].superview == nil)
+        }
+    }
+
     @Test func detachedQueriesAndReentrantTransfersUseTheNewRoot() throws {
         let first = View(flow: .row)
         let second = View(flow: .row)
