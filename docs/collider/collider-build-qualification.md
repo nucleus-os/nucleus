@@ -2016,6 +2016,14 @@ load average near 40 after a cold build. Both runners agree with the Mac
 Studio that an action's start costs four times a host's, and neither
 shows a cold selection that the profile slows.
 
+[Run 50405614477](https://github.com/nucleus-os/nucleus/actions/runs/50405614477)
+at `0af89acd` carried the prototype to protected main with
+`COLLIDER_CONFINED` unset. The change edits code every recipe's key covers,
+so both roles rebuilt everything under new keys, in 28 m 49 s. Both
+reproduction jobs passed, both packages qualified as the bytes already
+public and consumed, and no publisher ran: the production path writes
+what it wrote before.
+
 Programs inside a profile asked for these and were refused. None fails an
 action, and none reaches an output: the two checkouts' digests match with
 the refusals at different paths.
@@ -2292,11 +2300,14 @@ passed the lane on both.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **[Reproduction beside the build](#availability-scheduling).** No
-  protected run has yet rebuilt a release input since the reproduction
-  jobs began starting with the product jobs. Read the first that does:
-  each reproduction job's start, its `await` spans and its end against
-  its role's last publication.
+- **[Reproduction beside the build](#availability-scheduling).**
+  [Run 50405614477](https://github.com/nucleus-os/nucleus/actions/runs/50405614477)
+  rebuilt every release input with the reproduction jobs starting beside
+  the product jobs, and both passed. The Linux reproduction started with
+  its role's build job and ended 1 m 46 s before it, and the Mac's started
+  24 s after `macos-arm64` and ended 12 s after it: neither waited for a
+  second build. Its `await` spans are unread. Read them from the jobs'
+  run records before changing the wait's limit.
 - **[The processor's gain](#linux-processor).** The hosted benchmark runs
   differed from each other by more than the level changed them, and none
   compared the lanes that draw through Skia. Build the render benchmarks
