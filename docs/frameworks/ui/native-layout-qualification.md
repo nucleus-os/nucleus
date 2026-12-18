@@ -3370,6 +3370,100 @@ other engines. Grow took 4.059 µs on repeat against unrounded Taffy's
 - `leaf23v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf23v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf23v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf23v-linux-x86_64.csv).
 - `leaf23w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf23w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf23w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf23w-linux-x86_64.csv).
 
+### Sibling translations on Linux
+
+Retain one uniform shift over a consecutive native range during
+delivery. An exact `View` can accept a translation directly when its
+size matches, an outstanding frame request covers it, text input has
+no active client and neither an action policy nor a cancellation needs
+recording. Check that adding the delta reproduces each final coordinate.
+Write only the moving axes from the absolute target. Preserve individual
+generations and finish the parent damage interval before calling any
+override. A resize, exit, policy change, gap or different delta splits
+the run. No extra index, view field or delayed work survives delivery.
+
+A whole-line offset fails even for the first resize because the first
+child stays put. The [plain-view workload](../../graphics/render-benchmarking.md#sibling-translations)
+has one 255-member shift after that resize. Bar reorder moves 43 peers
+by 12 points and one by −516. Window rotation moves 31 peers by −12
+points and one by 372. The wrap change produces 31 contiguous shifts
+over 241 moved children. A single damage interval can cover them all
+without proving a common offset. Ranges let these views skip full
+rectangle construction and individual arrangement. The next edit
+starts from committed frames, so a prefix sum or lazy read barrier has
+no outstanding shifts to compose.
+
+Compare Phase 23 and Phase 24 on Linux x86_64 CPU 6. Both headless
+runs matched 41 keys. Each cell gives the before and after median in
+ms over three iterations. The first three columns time 128 alternating
+edits. The last times 64 including publication and all layer reads.
+The controls cover both directions. They exclude GPU presentation.
+
+| Plain views | No reads | Four reads | All frames | Through layer reads |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256 | 5.694 → 4.263 | 5.742 → 4.258 | 6.202 → 4.698 | 62.305 → 60.769 |
+| Bar reorder | 4.363 → 4.275 | 4.364 → 4.371 | 4.465 → 4.417 | 14.565 → 14.542 |
+| Window rotation | 3.087 → 2.907 | 3.066 → 2.947 | 3.127 → 3.018 | 10.477 → 10.457 |
+| Wrap resize | 5.214 → 4.351 | 5.230 → 4.310 | 5.719 → 4.844 | 59.107 → 57.934 |
+
+The earlier single-edit publication trial was mixed. First of 256
+took 0.955 → 0.992 ms including readback, while all-frame edits
+improved from 5.846 to 4.762 ms per 128. Wrap improved from 5.739 to
+4.761 ms per 128. The longer control confirms the layout gains on
+both. Treat small publication differences as directional and bar and
+rotation as unresolved. The separate arranged control still published
+256 changed snapshots, read every layer and published nothing on the
+clean pass. Revisit longer retention only with
+[publication Phase 4](incremental-ui-layer-publication-plan.md#phase-4--consume-retained-sibling-translations)
+and charge proof maintenance through acceptance.
+
+The ranked drivers override every arrangement to observe order. They
+retain eager delivery. The four byte controls matched and all 931
+diagnostic steps agreed on every non-timing counter. Verification
+matched 181 keys and 861 UI tests passed, including prefix observation
+inside a callback, nested bounds origins, hit testing, fractional
+reversals, detachment and resize.
+
+| Ranked live p50 in µs | Phase 18 | Phase 23 | Phase 24 | Phase 24 solver |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256 | 80.56 | 45.64 / 45.58 | 45.74 / 45.70 | 6.88 / 6.97 |
+| Bar reorder | 23.76 | 16.80 / 16.75 | 16.91 / 16.88 | 9.36 / 9.35 |
+| Recycle front | 14.06 | 10.70 / 10.71 | 10.60 / 10.64 | 6.31 / 6.32 |
+| Recycle back | 14.06 | 10.68 / 10.68 | 10.58 / 10.62 | 6.28 / 6.29 |
+| Wrap resize | 77.89 | 43.68 / 43.62 | 44.07 / 44.19 | 7.45 / 7.38 |
+
+Median allocations and heap deltas held for these rows. Wrap p99 rose
+from 50.65 / 50.41 to 51.30 / 51.66 µs. Fresh mount plus first edit
+took 918 / 922 µs on the 256-child line and 922 / 920 µs on wrap,
+against 923 / 918 and 916 / 911. The 19-workload controls matched
+146 keys each. Total inbox time held near 51 ms. Drag-wrap rose from
+4.135 / 4.118 to 4.142 / 4.149 ms. Mount rose by 12 / 33 µs with
+no clear per-resize payback.
+
+Both live runs led three of 36 common operations, lost 31 and left
+two unresolved. Median ratios to the fastest reference were 2.895×
+and 2.879×. The fourth Phase 23 lead, shaped resize, took 18.34 /
+18.31 µs against Starlight's 19.44 / 19.43. Paired savings of
+1.09 / 1.12 µs missed the 1.33 / 1.39 µs decision thresholds, up
+from 0.97 µs. Both runs led two grid rows and lost four. Both passed
+37 of 38 live budgets. Cold first edit took 17.95 / 18.06 µs p50
+and 27.34 / 25.64 µs p99 against 7.41 and 8.94 µs. Both solver runs
+led 11 of 33 common rows and lost 22. Grid had one lead, four losses
+and one unresolved. Each ranked run matched 43 keys.
+
+- `shift24-cpu6` [solve](../../../integration-tests/layout/Reference/solve-shift24-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-shift24-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-shift24-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-shift24-linux-x86_64.csv).
+- `shift24b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-shift24b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-shift24b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-shift24b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-shift24b-linux-x86_64.csv).
+
+Both same-view runs led the same 18 of 36 common rows, lost 11
+and left seven unresolved. Median ratios were 0.843× / 0.852×.
+Both led two grid rows, lost two and left two unresolved. First of
+256 on repeat took 45.93 µs against 82.44 for unrounded Taffy,
+90.83 for rounded Taffy, 107.90 for Starlight and 126.00 for Yoga.
+These results include the reference adapters and their frame delivery.
+
+- `shift24v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-shift24v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-shift24v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-shift24v-linux-x86_64.csv).
+- `shift24w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-shift24w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-shift24w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-shift24w-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

@@ -15,7 +15,8 @@ Phase 20 [committed frames in place](native-layout-qualification.md#in-place-fra
 Phase 21 [reduced view lifetime costs](native-layout-qualification.md#view-construction-and-retirement-on-linux).
 Phase 22 [retained container programs](native-layout-qualification.md#container-programs-on-linux).
 Phase 23 [executed small leaf lines directly](native-layout-qualification.md#direct-leaf-lines-on-linux).
-Phase 24 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 24 [batched sibling translations](native-layout-qualification.md#sibling-translations-on-linux).
+Phase 25 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -668,24 +669,16 @@ geometry, baselines, queries, visibility and hierarchy transitions.
 
 ## Phase 24 — Retain sibling translations
 
-Coordinate with [UI layer publication Phase 4](incremental-ui-layer-publication-plan.md#phase-4--consume-retained-sibling-translations).
-Prove the shift here and measure its consumption there.
+Completed on Linux. Retain one exact range shift during delivery. Commit
+changed axes immediately and finish the range before observers. Keep
+individual arrangement for subclasses and incompatible policies. No
+offset survives a pass or requires repair after hierarchy changes.
 
-Distinguish Phase 17's damage intervals from the geometry operation
-itself. For a proven uniform shift, compare one line offset with a
-range delta over retained origins. Consider prefix sums only where
-overlapping edits justify their lookup and maintenance costs. Preserve
-native order and split at observable callbacks or incompatible policy.
-Resolve positions exactly for reads, coordinate conversion, input,
-accessibility, clipping and publication. Bound pending deltas and fold
-them before edits invalidate their indices.
-
-**Gate.** Show reduced materialization on first of 256, bar reorder,
-window recycling and wrap translations. Measure no reads, sparse reads,
-all frames read, full layer consumption and the next edit. Include
-reversals, detach, resize and nested scroll origins. Keep eager placement
-where callback requirements consume the entire run. Reject savings that
-disappear once consumers observe the frames.
+**Gate.** The [plain-view controls](native-layout-qualification.md#sibling-translations-on-linux)
+improved first of 256 and wrap with all frames read. Full layer consumption
+showed smaller gains and little change on bar and recycling. The ranked
+fixtures override every arrangement. Keep their eager delivery and
+charge any longer retention to [UI layer publication Phase 4](incremental-ui-layer-publication-plan.md#phase-4--consume-retained-sibling-translations).
 
 ## Phase 25 — Track dependencies across edits
 

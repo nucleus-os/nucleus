@@ -718,6 +718,87 @@ open class View: Responder, Accessible, ~Sendable {
         invalidateActiveTextInputGeometry(in: context.deliveryWindow)
     }
 
+    // One contiguous native range per delivery. Keep the exact absolute
+    // origins so repeated fractional reversals never accumulate rounding.
+    // Only the parent's damage interval waits until the run ends.
+    struct TranslationRun {
+        var start = 0
+        var end = 0
+        var dx = 0.0
+        var dy = 0.0
+    }
+
+    func acceptTranslation(
+        _ child: View, at index: Int, to target: LayoutFrame, run: inout TranslationRun
+    ) -> Bool {
+        let context = uiContext
+        assert(type(of: child) == View.self && index >= 0)
+        guard context.deferringLayoutChanges, context.frameRequestPending,
+            context.deliveryWindow?.textInputContext.activeClient == nil,
+            context.currentActionPolicy == .none, child.storedMutationActionPolicies.isEmpty,
+            child.storedFrame.width == target.size.width,
+            child.storedFrame.height == target.size.height
+        else { return false }
+        let x = child.storedFrame.x
+        let y = child.storedFrame.y
+        guard target.x.isFinite, target.y.isFinite, x != target.x || y != target.y else {
+            return false
+        }
+        if run.end != index || x + run.dx != target.x || y + run.dy != target.y {
+            finishTranslations(&run)
+        }
+        if run.start == run.end {
+            let dx = target.x - x
+            let dy = target.y - y
+            // Subtraction followed by addition can lose the target even
+            // for finite coordinates. Deliver that rectangle normally.
+            guard dx.isFinite, dy.isFinite, x + dx == target.x, y + dy == target.y else {
+                return false
+            }
+            if context.pendingGeometryParent !== self {
+                context.flushGeometry()
+                context.pendingGeometryParent = self
+            }
+            run.start = index
+            run.dx = dx
+            run.dy = dy
+        }
+        run.end = index + 1
+        if run.dx != 0 { child.storedFrame.x = target.x }
+        if run.dy != 0 { child.storedFrame.y = target.y }
+        let generation = context.allocateGeneration()
+        child.dirtyGenerations.geometry = generation
+        context.pendingGeometryGeneration = generation
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameWrites += 1
+        ViewLayoutDiagnostics.current.translatedFrames += 1
+        #endif
+        return true
+    }
+
+    func finishTranslations(_ run: inout TranslationRun) {
+        guard run.start < run.end else { return }
+        let start = Int32(run.start)
+        let end = Int32(run.end)
+        #if LAYOUT_DIAGNOSTICS
+        for i in run.start..<run.end where !dirtyChildViewIDs.contains(childViews[i].id) {
+            if i < geometryStart || i >= geometryEnd {
+                ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
+            }
+        }
+        #endif
+        if geometryStart == geometryEnd {
+            geometryStart = start
+            geometryEnd = end
+        } else if start <= geometryEnd && end >= geometryStart {
+            geometryStart = min(start, geometryStart)
+            geometryEnd = max(end, geometryEnd)
+        } else {
+            for i in run.start..<run.end { dirtyChildViewIDs.insert(childViews[i].id) }
+        }
+        run.start = run.end
+    }
+
     private func recordActionPolicy(_ domain: ViewDirtyDomain) {
         // ViewLayerDiff treats absence as .none. A later unanimated edit
         // must still cancel a policy recorded earlier in the transaction.

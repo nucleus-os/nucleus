@@ -311,6 +311,21 @@ Compare individual phases when adding probes changes total work.
 Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
 on the original hierarchy and include final release.
 
+### Sibling translations
+
+Run `publication/sibling-translations` in `benchmark.core.linux-x86_64`.
+Use plain views to isolate delivery without custom arrangement. Alternate
+a 1.5-point first-child resize among 256 siblings, moving the last of
+48 to index four, rotating 32 identities and wrapping 256 children at
+15 versus 16 per line. Each scenario includes the reverse edit.
+
+Compare 128 edits without reads, with four evenly spaced frame reads
+per edit and with every frame read. Then time 64 alternating edits
+including publication and checking every layer against its view.
+Verify all reversed origins. Keep these controls separate from the
+ranked fixtures with arrangement overrides. Use the arranged geometry
+control for clean publication and snapshot counts.
+
 ### Arranged geometry
 
 Run `benchmark.core.linux-x86_64` and select

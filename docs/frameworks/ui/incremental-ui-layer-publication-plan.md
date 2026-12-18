@@ -16,9 +16,9 @@ resource lifetimes and completion semantics. Follow the
 
 ## Scope and order
 
-Start on Linux independently of Aufbau's small-line work. Run the six phases below
-in order. Phases 1–3 use existing committed frames. Coordinate Phase 4
-with [Aufbau Phase 24](aufbau-redesign-plan.md#phase-24--retain-sibling-translations).
+Start on Linux. Run the six phases below in order. Phases 1–3 use
+existing committed frames. Phase 4 builds on the
+[Aufbau translation measurements](native-layout-qualification.md#sibling-translations-on-linux).
 Aufbau owns the meaning and observation of a translation. This plan
 owns how the publisher consumes it. Neither requires a change to the
 public View API.
@@ -93,8 +93,11 @@ on isolated edits. Verify completion order and action cancellation.
 
 ## Phase 4 — Consume retained sibling translations
 
-Use the uniform shifts proven by Aufbau Phase 24. Compare consuming a
-range once with expanding it directly into the Phase 3 batch. Preserve
+Aufbau currently finishes each proven shift during delivery. The remaining
+damage interval can span different shifts. Compare extending a proven
+range through acceptance with expanding it directly into the Phase 3
+batch. Account for retaining the proof and invalidating it on a second
+edit, including a manual frame change or a rejected publication. Preserve
 individual view and layer identity, coordinates, clips and animation
 targets. Split at independently observable changes. Invalidate a pending
 range on reorder, transfer or removal. Keep the batch if a shared offset

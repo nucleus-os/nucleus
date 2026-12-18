@@ -8,10 +8,87 @@ func publicationBenchmarks() -> [BenchmarkWorkload] {
         flatPublicationWorkload(nodeCount: 1_000),
         flatPublicationWorkload(nodeCount: 10_000),
         arrangedPublicationWorkload(),
+        siblingTranslationWorkload(),
         viewLifetimeWorkload(),
         leafLineWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
     ]
+}
+
+@MainActor
+private func siblingTranslationWorkload() -> BenchmarkWorkload {
+    BenchmarkWorkload(
+        category: "publication", name: "sibling-translations", inputSize: 256,
+        seed: 0x5348_4946_54, budgets: [.exact("lines", 4)],
+        body: {
+            var phases = BenchmarkPhaseRecorder()
+            let context = Application.makeInMemoryVisualContext()
+            return try Application.withContext(context) {
+                var checksum: UInt64 = 0
+                for (name, count) in [("first", 256), ("bar", 48), ("window", 32), ("wrap", 256)] {
+                    let publisher = ViewLayerPublisher(context: context)
+                    let wraps = name == "wrap"
+                    let root = View(flow: .row, alignment: .start, wrap: wraps ? .wrap : .noWrap)
+                    root.frame = Rect(width: wraps ? 192 : 4096, height: 512)
+                    let items = (0..<count).map { _ in View() }
+                    for item in items {
+                        item.layoutStyle.width = .points(12)
+                        item.layoutStyle.height = .points(16)
+                        item.layoutStyle.shrink = 0
+                    }
+                    let rotated = Array(items.dropFirst()) + [items[0]]
+                    var reordered = items
+                    reordered.insert(reordered.removeLast(), at: 4)
+                    root.replaceArrangedSubviews(with: items)
+                    _ = try publisher.publish(roots: [root])
+                    @MainActor func edit(_ forward: Bool) {
+                        switch name {
+                        case "bar": root.replaceArrangedSubviews(with: forward ? reordered : items)
+                        case "window": root.replaceArrangedSubviews(with: forward ? rotated : items)
+                        case "wrap": root.frame.width = forward ? 180 : 192
+                        default: items[0].layoutStyle.width = .points(forward ? 13.5 : 12)
+                        }
+                        root.layoutIfNeeded()
+                    }
+                    for mode in ["none", "sparse", "all"] {
+                        phases.measure(name + "_" + mode) {
+                            for step in 0..<128 {
+                                edit(step.isMultiple(of: 2))
+                                if mode == "none" { continue }
+                                let stepSize = mode == "all" ? 1 : count / 4
+                                for i in stride(from: 0, to: count, by: stepSize) {
+                                    let frame = items[i].frame
+                                    checksum.mix(frame.x.bitPattern)
+                                    checksum.mix(frame.y.bitPattern)
+                                }
+                            }
+                        }
+                    }
+                    _ = try publisher.publish(roots: [root])
+                    try phases.measure(name + "_publish") {
+                        for step in 0..<64 {
+                            edit(step.isMultiple(of: 2))
+                            _ = try publisher.publish(roots: [root])
+                            for item in items {
+                                guard publisher.visualLayer(for: item)?.frame == item.frame else {
+                                    throw BenchmarkFailure.semantic("stale translated layer")
+                                }
+                            }
+                        }
+                    }
+                    for (i, item) in items.enumerated() {
+                        let columns = wraps ? 16 : count
+                        guard item.frame.x == Double(i % columns * 12),
+                            item.frame.y == Double(i / columns * 16)
+                        else { throw BenchmarkFailure.semantic("stale reversed origin") }
+                    }
+                    try publisher.invalidate()
+                }
+                return BenchmarkSample(
+                    metrics: ["lines": 4], semanticChecksum: checksum,
+                    phaseNanoseconds: phases.phaseNanoseconds)
+            }
+        })
 }
 
 @MainActor

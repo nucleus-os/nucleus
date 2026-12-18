@@ -198,6 +198,11 @@ ancestor path. A read of subtree generations during arrangement sees all
 preceding writes. The host can observe a frame request during delivery.
 Active text input follows its view synchronously. Hit testing uses fractional bounds.
 
+Sibling translations can share a delta during delivery when it reproduces
+each exact target origin. Commit each accepted frame immediately. Finish
+the range before calling an override or exposing damage to an observer.
+An interval of dirty siblings alone proves no common displacement.
+
 Layout requests follow the current hierarchy. A dirty child can request
 a hook without changing geometry. Run pending hooks in parent-before-child
 order, skip detached recipients and revisit branches scheduled during a

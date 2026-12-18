@@ -391,11 +391,11 @@ consumer before verifying published packages.
    Phase 21 [reduced view lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
    Phase 22 [retained container programs](frameworks/ui/native-layout-qualification.md#container-programs-on-linux).
    Phase 23 [executed small leaf lines directly](frameworks/ui/native-layout-qualification.md#direct-leaf-lines-on-linux).
+   Phase 24 [batched sibling translations](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux).
    Start [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
-   Phases 1–3 independently. Coordinate publication Phase 4
-   with Aufbau Phase 24, then finish publication Phases 5–6 separately.
+   independently. Use the Phase 24 results in publication Phase 4.
    Follow the [impact order](frameworks/ui/aufbau-redesign-plan.md#impact-order-after-phase-18).
-   Retain translations and track dependencies in Phases 24–25.
+   Track dependencies across edits in Phase 25.
    Specialize measured kernels in Phase 26.
    Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-27--final-qualification)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).

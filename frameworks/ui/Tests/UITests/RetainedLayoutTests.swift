@@ -355,6 +355,53 @@ import UITestSupport
         #expect(exiting.layoutResult?.frame.x == 24 && items[2].frame.origin.x == 40)
     }
 
+    @Test func translatedRangesStopAtOverridesAndPreserveNestedCoordinates() {
+        let outer = View()
+        outer.frame = Rect(width: 300, height: 80)
+        outer.boundsOrigin = Point(x: 5, y: 2)
+        let row = View(flow: .row, alignment: .start)
+        outer.addSubview(row)
+        row.boundsOrigin = Point(x: 3, y: 1)
+        let observer = Probe()
+        var children = (0..<12).map { _ in View() }
+        children[5] = observer
+        for child in children {
+            child.layoutStyle.width = .points(12)
+            child.layoutStyle.height = .points(12)
+            child.layoutStyle.shrink = 0
+        }
+        row.replaceArrangedSubviews(with: children)
+        row.arrange(in: Rect(x: 20, y: 10, width: 200, height: 24))
+        row.clearDirtyChildren()
+        let before = children[4]
+        let after = children[6]
+        observer.onArrange = {
+            #expect(before.frame.x == 49.5)
+            #expect(after.frame.x == 72)
+            var seen: [Int] = []
+            var scratch: [Int] = []
+            row.visitDirtyChildren(scratch: &scratch) { i, _ in seen.append(i) }
+            #expect(seen.contains(4) && !seen.contains(6))
+        }
+        children[0].layoutStyle.width = .points(13.5)
+        row.layoutIfNeeded()
+        #expect(observer.placements == 2)
+        #expect(after.convert(.zero as Point, to: nil) == Point(x: 85.5, y: 7))
+        #expect(outer.hitTest(Point(x: 91, y: 10)) === after)
+        for width in [12.0, 12.1, 12.0, 13.5] {
+            children[0].layoutStyle.width = .points(width)
+            row.layoutIfNeeded()
+            for child in children {
+                #expect(child.layoutResult?.frame.x == child.frame.x)
+            }
+        }
+        row.removeArrangedSubview(after)
+        row.frame.width = 240
+        row.layoutIfNeeded()
+        #expect(after.frame.x == 73.5)
+        #expect(children[7].frame.x == 73.5)
+    }
+
     @Test func translatedSuffixFollowsNativeOrderAcrossPagesAndCompaction() {
         let root = View(flow: .row, alignment: .start)
         var items = (0..<138).map { item(Double($0 % 5 + 1)) }

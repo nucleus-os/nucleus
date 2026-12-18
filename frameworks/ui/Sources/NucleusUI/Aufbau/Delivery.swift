@@ -129,26 +129,37 @@ struct LayoutChanges: ~Copyable {
         for entry in entries { entry.forEach(body) }
     }
 
-    // Publish one rectangle at a time. An override can read or publish
-    // the prefix already arranged, or decline to apply its own frame.
+    // Finish the native translation range before any override. It can
+    // read or publish the prefix, or decline to apply its own frame.
     func deliver(to root: View) {
         let context = root.uiContext
         context.deliveryWindow = root.window
         func apply(_ entry: LayoutDelivery) {
+            var run = View.TranslationRun()
             entry.visit { node, parent, index, frame in
-                guard node !== root, parent?.isArrangedSubviewExiting(node) != true else { return }
+                guard node !== root, parent?.isArrangedSubviewExiting(node) != true else {
+                    entry.owner.finishTranslations(&run)
+                    return
+                }
+                #if LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.arrange(node)
+                #endif
+                if entry.end - entry.start > 1, type(of: node) == View.self,
+                    entry.owner.acceptTranslation(node, at: index, to: frame, run: &run)
+                {
+                    return
+                }
+                if run.start != run.end { entry.owner.finishTranslations(&run) }
                 context.arrangingViewID = node.id
                 context.deliveryRecipient = node.id
                 context.deliveryIndex = index
                 if context.deliveryParent !== parent { context.deliveryParent = parent }
-                #if LAYOUT_DIAGNOSTICS
-                ViewLayoutDiagnostics.current.arrange(node)
-                #endif
                 node.arrange(
                     in: Rect(
                         x: frame.x, y: frame.y,
                         width: frame.size.width, height: frame.size.height))
             }
+            if run.start != run.end { entry.owner.finishTranslations(&run) }
         }
         if let single { apply(single) }
         for entry in entries { apply(entry) }
