@@ -589,7 +589,21 @@ extension LayoutSolver {
             proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
             if item.dependsOnMainSize(style.flow) { replacement = .fixedLine }
         }
-        let childSize = size(child, style: item, key: proposal, pass: &pass)
+        let childSize: Prepared
+        if !item.isGrid, child.layoutChildCount == 0 {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.current.sizingVisits += 1
+            #endif
+            if let cached = child.withLayoutState({ $0.lookup(proposal) }) {
+                childSize = Prepared(sizing: cached)
+            } else {
+                let leaf = Sizing.measureLeaf(child, item, proposal)
+                child.withLayoutState { $0.store(leaf, intent: .assignment) }
+                childSize = Prepared(sizing: leaf)
+            }
+        } else {
+            childSize = size(child, style: item, key: proposal, pass: &pass)
+        }
         let metrics = childSize.metrics
         guard old.firstBaseline == metrics.firstBaseline, old.lastBaseline == metrics.lastBaseline
         else { return nil }
@@ -669,6 +683,44 @@ extension LayoutSolver {
         }
     }
 
+    // All measurements completed in source order. Walk the same native
+    // slots once, using only the running origin and parent overflow fold.
+    private static func publishLeaves(
+        _ node: View, _ key: PlacementKey, _ sizing: Sizing, _ style: LayoutRules,
+        x: Double, y: Double, changed: inout LayoutChanges
+    ) -> (LayoutResult, Bool) {
+        let count = node.layoutChildCount
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        var cursor = 0.0
+        var frame = Placement(
+            key: key, sizing: sizing, children: 0..<0, count: count, x: x, y: y,
+            border: style.border, insets: style.insets, propagation: style.overflow)
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.placementVisits += count
+        #endif
+        node.layoutAttachment!.store.visitNativeStates(of: node, in: 0..<count) { i, state in
+            let leaf = state.sizing!
+            let visibility = key.visibility == .hidden ? .hidden : state.assignedVisibility
+            let offer = PlacementKey(proposal: leaf.key, visibility: visibility)
+            let size = leaf.metrics.size
+            let result = LayoutResult(
+                visibility: visibility,
+                frame: LayoutFrame(x: row ? cursor : 0, y: row ? 0 : cursor, size: size),
+                contentInsets: LayoutInsets(), overflow: LayoutInsets(),
+                firstBaseline: leaf.metrics.firstBaseline, lastBaseline: leaf.metrics.lastBaseline)
+            if state.publish(result, key: offer) {
+                changed.appendNative(node, at: i, run: &frame.deliveryIndex)
+            }
+            frame.include(result, propagation: state.assignedOverflow)
+            cursor = coordinate(cursor + (row ? size.width : size.height) + gap)
+            return true
+        }
+        let result = frame.result
+        let updated = node.withLayoutState { $0.publish(result, key: key) }
+        return (result, updated)
+    }
+
     private static func place(
         _ root: View, _ rootKey: PlacementKey, _ prepared: Prepared, _ style: LayoutRules,
         x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
@@ -687,28 +739,78 @@ extension LayoutSolver {
         LayoutDiagnostics.record { $0.placementVisits += 1 }
         defer { LayoutDiagnostics.record { $0.placementBuffers(0) } }
         #endif
-        let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
-        // Keep view references separate from the mutable placement cursors.
+        if prepared.assignedLeaves {
+            let (_, updated) = publishLeaves(
+                root, rootKey, prepared.sizing, style, x: x, y: y, changed: &changed)
+            if updated {
+                changed.append(root)
+            }
+            return
+        }
         let store = root.layoutAttachment!.store
+        var suffix = refit?.edge == nil ? nil : refit
+        var initial = Placement(
+            key: rootKey, sizing: prepared.sizing, children: prepared.children ?? 0..<0,
+            count: refit?.end ?? root.layoutChildCount,
+            x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
+            index: start)
+        // A refit has one new assignment. Publish a plain leaf and its
+        // translated suffix locally. Resume at the first unproven child.
+        if let direct, root.layoutUsesNativePrefix,
+            initial.count - start <= AssignedLine.directLimit
+        {
+            let child = root.childViews[start]
+            let visibility = rootKey.visibility == .hidden ? .hidden : direct.visibility
+            let key = PlacementKey(proposal: direct.key, visibility: visibility)
+            let placement = child.withLayoutState { state -> ChildPlacement in
+                state.assignedVisibility = direct.visibility
+                state.assignedOverflow = direct.overflow
+                return state.place(
+                    key, ordinal: start, singleProposal: true, x: direct.x, y: direct.y)
+            }
+            if case .placed(let result, let updated) = placement {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.current.placementVisits += 1
+                #endif
+                if updated { changed.appendNative(root, at: start, run: &initial.deliveryIndex) }
+                initial.include(result, propagation: direct.overflow)
+                initial.index += 1
+                if initial.index < initial.count {
+                    translateRun(root, store, &initial, &suffix, pass: pass, changed: &changed)
+                }
+                if initial.index == initial.count {
+                    let updated = root.withLayoutState {
+                        $0.finish(initial, edge: suffix?.edge, full: false)
+                    }
+                    if updated {
+                        changed.append(root)
+                    }
+                    return
+                }
+            }
+        }
+        if refit == nil, prepared.children != nil { initial.restrictToRepair(pass) }
+        placeTree(
+            root, store, initial, start: start, full: start == 0 && refit == nil,
+            suffix: &suffix, direct: direct, pass: &pass, changed: &changed)
+    }
+
+    // Keep the traversal's stack frame off the direct paths. The first
+    // cursor can already include translations and a partial overflow fold.
+    private static func placeTree(
+        _ root: View, _ store: LayoutStore, _ initial: consuming Placement,
+        start: Int, full: Bool, suffix: inout LineRefit?, direct: ChildPlan?,
+        pass: inout LayoutPass, changed: inout LayoutChanges
+    ) {
+        let zero = Sizing(key: LayoutProposal(), metrics: LayoutMetrics())
         var work = PlacementScratch()
         swap(&work, &store.placementScratch)
         defer {
             assert(work.frames.isEmpty && work.nodes.isEmpty)
             if work.bufferBytes <= store.placementLimit { swap(&work, &store.placementScratch) }
         }
-        // Wrapped edits carry explicit plans. Only a fixed line needs
-        // to synthesize translations from the previous trailing edge.
-        var suffix = refit?.edge == nil ? nil : refit
         work.nodes.append(root)
-        work.frames.append(
-            Placement(
-                key: rootKey, sizing: prepared.sizing, children: prepared.children ?? 0..<0,
-                count: refit?.end ?? root.layoutChildCount,
-                x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
-                index: start))
-        if refit == nil, prepared.children != nil {
-            work.frames[0].restrictToRepair(pass)
-        }
+        work.frames.append(initial)
         while !work.frames.isEmpty {
             #if LAYOUT_DIAGNOSTICS
             let bytes = work.bufferBytes, assignments = pass.bytes
@@ -724,22 +826,9 @@ extension LayoutSolver {
                 let node = work.nodes.removeLast()
                 let result = parent.result
                 let updated = node.withLayoutState {
-                    let changed = $0.publish(result, key: parent.key)
-                    if top == 0, let edge = suffix?.edge,
-                        let axis = parent.sizing.reuse.independentAxis
-                    {
-                        $0.sizing?.reuse =
-                            axis == .row ? .independentRow(edge) : .independentColumn(edge)
-                    }
-                    $0.publishedLine = false
-                    if case .stretchBreaks = parent.sizing.reuse {
-                        $0.publishedLine = !parent.hasTrailingOverflow
-                    } else if parent.sizing.reuse.independentAxis != nil,
-                        !parent.hasTrailingOverflow, top > 0 || (start == 0 && refit == nil)
-                    {
-                        $0.publishedLine = true
-                    }
-                    return changed
+                    $0.finish(
+                        parent, edge: top == 0 ? suffix?.edge : nil,
+                        full: top > 0 || full)
                 }
                 if updated {
                     if top > 0 {
@@ -869,6 +958,14 @@ extension LayoutSolver {
                 } else {
                     measured = size(child, style: childStyle, key: plan.key, pass: &pass)
                 }
+                if measured.assignedLeaves {
+                    let (result, updated) = publishLeaves(
+                        child, key, measured.sizing, childStyle, x: plan.x, y: plan.y,
+                        changed: &changed)
+                    if updated { changed.appendChild(child, in: &work) }
+                    work.frames[top].include(result, propagation: plan.overflow)
+                    continue
+                }
                 work.nodes.append(child)
                 work.frames.append(
                     Placement(
@@ -895,6 +992,22 @@ private enum ChildPlacement {
 }
 
 extension LayoutState {
+    fileprivate mutating func finish(
+        _ frame: borrowing Placement, edge: Double?, full: Bool
+    ) -> Bool {
+        let updated = publish(frame.result, key: frame.key)
+        if let edge, let axis = frame.sizing.reuse.independentAxis {
+            sizing?.reuse = axis == .row ? .independentRow(edge) : .independentColumn(edge)
+        }
+        if case .stretchBreaks = frame.sizing.reuse {
+            publishedLine = !frame.hasTrailingOverflow
+        } else {
+            publishedLine =
+                frame.sizing.reuse.independentAxis != nil && !frame.hasTrailingOverflow && full
+        }
+        return updated
+    }
+
     fileprivate mutating func start(_ key: PlacementKey) -> RootAction {
         if publishedLine, case .stretchBreaks(let range) = sizing?.reuse,
             let width = key.proposal.width.definite, range.lower <= width, width < range.upper,

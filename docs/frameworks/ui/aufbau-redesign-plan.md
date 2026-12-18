@@ -14,7 +14,8 @@ Phase 19 [batched dense record access](native-layout-qualification.md#dense-reco
 Phase 20 [committed frames in place](native-layout-qualification.md#in-place-frame-commits-on-linux).
 Phase 21 [reduced view lifetime costs](native-layout-qualification.md#view-construction-and-retirement-on-linux).
 Phase 22 [retained container programs](native-layout-qualification.md#container-programs-on-linux).
-Phase 23 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 23 [executed small leaf lines directly](native-layout-qualification.md#direct-leaf-lines-on-linux).
+Phase 24 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -654,21 +655,16 @@ and the cold first edit cost more. Both remain visible in qualification.
 
 ## Phase 23 — Execute small leaf containers directly
 
-Use the existing assigned line and its retained operands to resolve
-a leaf-only line into bounded
-local storage and pass final assignments directly to publication.
-Avoid building a general traversal stack and intermediate child plans.
-Determine the useful size limit from a fanout sweep and generated code.
-Use the iterative solver beyond it or when a dependency requires
-another pass. Select by capability and measured cost, never fixture name.
+**Complete.** Retained distribution writes final assignments into native
+leaf slots for up to 64 children. Fixed refits can publish up to 64
+affected slots directly. Longer or unproven work uses iterative traversal.
+Both paths share distribution and preserve measurement before publication.
 
-**Gate.** Reduce setup and per-child work on first and last of four,
-grow, shrink, restore and percentage resize. Sweep either side of the
-limit. Include intrinsic children, overflow, fractional rounding,
-baseline changes, a query before placement and a child becoming a
-container. Preserve omitted ends across inherited visibility changes.
-Check cold first edit and removal alongside steady state. Reject extra
-allocations or duplicated distribution logic.
+**Gate.** The [Linux sweep and repeats](native-layout-qualification.md#direct-leaf-lines-on-linux)
+reduced all six target medians without increasing median allocations.
+Cold first edit improved but still missed budget. Both four-child tails
+missed once. Fresh controls cover intrinsic sizing, overflow, fractional
+geometry, baselines, queries, visibility and hierarchy transitions.
 
 ## Phase 24 — Retain sibling translations
 

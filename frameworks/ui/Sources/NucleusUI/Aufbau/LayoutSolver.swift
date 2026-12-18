@@ -3,6 +3,16 @@ struct Prepared {
     let sizing: Sizing
     var children: Range<Int>?
     var metrics: LayoutMetrics { sizing.metrics }
+
+    // A nonempty distributed line with an explicit empty plan range
+    // has already assigned its leaves. A missing range still needs sizing.
+    var assignedLeaves: Bool {
+        guard children?.isEmpty == true else { return false }
+        switch sizing.reuse {
+        case .balancedLine, .percentageLine, .flexibleLine: return true
+        default: return false
+        }
+    }
 }
 
 struct Sizing: Sendable {
@@ -495,7 +505,12 @@ enum LayoutSolver {
                     if case .patch(let first, let reuse) = resume {
                         resume = AssignedLine.patch(node, first, reuse, style, proposal)
                     }
-                    if case .wrap(let prior) = resume {
+                    if case .line(let reuse) = resume,
+                        let line = AssignedLine.assignLeaves(
+                            node, reuse, style, proposal, store: store)
+                    {
+                        result = Prepared(sizing: line, children: 0..<0)
+                    } else if case .wrap(let prior) = resume {
                         result = reflow(
                             style, proposal, prior, metrics: prior.metrics,
                             prefix: prior.metrics.count, tail: 0, pass: &pass)

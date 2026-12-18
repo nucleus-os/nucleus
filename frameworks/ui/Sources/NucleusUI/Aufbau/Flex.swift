@@ -634,7 +634,13 @@ struct AssignedLine {
             LayoutDiagnostics.record { $0.flexibleResumes += 1 }
             #endif
             let start = pass.plans.count
-            distribute(rules, reuse, style, key, pass: &pass)
+            pass.reserve(rules.count)
+            distribute(rules, reuse, style, key) { i, proposal, x, y in
+                pass.plans.append(
+                    ChildPlan(
+                        index: i, key: proposal, singleProposal: true,
+                        visibility: rules[i].visibility, overflow: rules[i].overflow, x: x, y: y))
+            }
             return Self(reuse: reuse, start: start, count: rules.count)
         default: preconditionFailure()
         }
@@ -669,11 +675,66 @@ struct AssignedLine {
         return Self(reuse: .equalShares(cross), start: start, count: count)
     }
 
+    // Bound the eligibility scan to one record page worth of children.
+    // Even the general constraint kernel needs at most 64 factors here.
+    static let directLimit = 64
+
+    // Prove the entire line before the first measurement. A measurement
+    // may query another view, so never hold a page borrow across it.
+    // The committed sizing slot retains the exact final offer until
+    // placement. No frame becomes visible during this scan.
+    @MainActor
+    static func assignLeaves(
+        _ node: View, _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal,
+        store: LayoutStore
+    ) -> Sizing? {
+        let rules: [FlexRule]
+        switch reuse {
+        case .percentageLine(let values), .balancedLine(let values), .flexibleLine(let values):
+            rules = values
+        default: return nil
+        }
+        guard rules.count <= directLimit, node.layoutUsesNativePrefix else { return nil }
+        var eligible = true
+        store.visitNativeStates(of: node, in: rules.indices) { _, state in
+            guard !state.dirty, case .plainLeaf = state.sizing?.reuse else {
+                eligible = false
+                return false
+            }
+            return true
+        }
+        guard eligible else { return nil }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.flexibleResumes += 1
+        LayoutDiagnostics.current.sizingVisits += rules.count
+        if store.root === node { LayoutDiagnostics.current.rootDistributions += 1 }
+        #endif
+        var line = Self(reuse: reuse, start: 0, count: rules.count)
+        distribute(rules, reuse, style, key) { i, proposal, _, y in
+            let child = node.childViews[i]
+            let metrics: LayoutMetrics
+            if let hit = child.withLayoutState({ state -> LayoutMetrics? in
+                guard let cached = state.lookup(proposal) else { return nil }
+                state.sizing = cached
+                return cached.metrics
+            }) {
+                metrics = hit
+            } else {
+                let leaf = Sizing.leaf(child.measureLeaf(proposal: proposal), key: proposal)
+                child.withLayoutState { $0.store(leaf, intent: .assignment) }
+                metrics = leaf.metrics
+            }
+            line.accept(metrics, index: i, y: y)
+        }
+        let metrics = LayoutMetrics(
+            size: key.constrain(LayoutSize()), firstBaseline: line.first, lastBaseline: line.last)
+        return Sizing(key: key, metrics: metrics, reuse: reuse)
+    }
+
     private static func distribute(
         _ rules: [FlexRule], _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal,
-        pass: inout LayoutPass
+        emit: (Int, LayoutProposal, Double, Double) -> Void
     ) {
-        pass.reserve(rules.count)
         let row = style.flow == .row
         let main = (row ? key.width : key.height).definite!
         let gap = row ? style.horizontalGap : style.verticalGap
@@ -695,7 +756,7 @@ struct AssignedLine {
                 #if LAYOUT_DIAGNOSTICS
                 LayoutDiagnostics.record { $0.directPercentages += 1 }
                 #endif
-                write(rules, key, row, gap, pass: &pass) { i in
+                write(rules, key, row, gap, emit: emit) { i in
                     let size = rules[i].preferred.length(main)!
                     let space: LayoutSpace = rules[i].shrink > 0 ? .limited(size) : .unbounded
                     return LayoutAxis(available: space, definite: size)
@@ -704,7 +765,7 @@ struct AssignedLine {
             }
         case .balancedLine:
             let (first, peer) = balanced(rules, target: target)
-            write(rules, key, row, gap, pass: &pass) { $0 == 0 ? first : peer }
+            write(rules, key, row, gap, emit: emit) { $0 == 0 ? first : peer }
             return
         default: break
         }
@@ -727,7 +788,7 @@ struct AssignedLine {
                     growing: growing, factor: growing ? rules[i].grow : rules[i].shrink)
             }
             FlexFactor.resolve(&line, target: target)
-            write(rules, key, row, gap, pass: &pass) { i in
+            write(rules, key, row, gap, emit: emit) { i in
                 let rule = rules[i]
                 let extent = line[i].target
                 let assigned = rule.grow > 0 || rule.shrink > 0
@@ -777,7 +838,7 @@ struct AssignedLine {
 
     private static func write(
         _ rules: [FlexRule], _ key: LayoutProposal, _ row: Bool, _ gap: Double,
-        pass: inout LayoutPass, axisAt: (Int) -> LayoutAxis
+        emit: (Int, LayoutProposal, Double, Double) -> Void, axisAt: (Int) -> LayoutAxis
     ) {
         var cursor = 0.0
         for i in rules.indices {
@@ -786,11 +847,7 @@ struct AssignedLine {
             var proposal = key
             proposal.width = row ? axis : rule.cross
             proposal.height = row ? rule.cross : axis
-            pass.plans.append(
-                ChildPlan(
-                    index: i, key: proposal, singleProposal: true, visibility: rule.visibility,
-                    position: .relative, overflow: rule.overflow, x: row ? cursor : 0,
-                    y: row ? 0 : cursor))
+            emit(i, proposal, row ? cursor : 0, row ? 0 : cursor)
             cursor = coordinate(cursor + axis.definite! + gap)
         }
     }

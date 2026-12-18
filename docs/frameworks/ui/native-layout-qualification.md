@@ -3283,6 +3283,93 @@ for driving the same views. Keep it separate from standalone timings.
 - `program22v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-program22v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-program22v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-program22v-linux-x86_64.csv).
 - `program22w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-program22w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-program22w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-program22w-linux-x86_64.csv).
 
+### Direct leaf lines on Linux
+
+Retained percentage, balanced and flexible lines can distribute directly
+into clean native plain leaves. Check the whole line first, release the
+page borrow before measuring and publish in source order only after all
+final offers are stored. A fixed edit can use its one assignment and
+translate a proven suffix locally. Resume traversal at the first child
+that needs it. Limit both operations to 64 affected slots, even when the
+slots cross pages. Keep the shared distribution kernel and exact offers.
+
+The [leaf line sweep](../../graphics/render-benchmarking.md#leaf-line-sweep)
+on CPU 6 used three iterations and 256 edits per phase. Compare matching
+phases only. The final sweep adds 63 and 65. At four children, first and
+last edits fell from 0.834 / 0.682 to 0.776 / 0.638 ms per phase.
+
+| Children | Balanced resize before (ms) | Direct or fallback (ms) |
+| --- | ---: | ---: |
+| 4 | 1.385 | 1.142 |
+| 8 | 2.358 | 1.865 |
+| 16 | 4.281 | 3.309 |
+| 32 | 8.170 | 6.228 |
+| 63 | — | 11.839 |
+| 64 | 15.591 | 12.039 |
+| 65 | — | 16.289 |
+| 128 | 30.659 | 31.157 |
+
+One page of records bounds the eligibility scan and temporary factor
+storage (64 × 56 bytes). Gains persisted through 64. The sweep leaves
+the crossover above that open. In the x86_64 release disassembly the
+combined placement prototype reserved 5,896 bytes on entry. Splitting
+iterative traversal keeps its 4,888-byte reservation off the direct path.
+
+Across 931 diagnostic steps, measurement, remeasurement, change,
+delivery, hook and frame-write counts matched. The four-child refit
+reduced peak traversal and item buffer bytes from 1,024 to 64 and cold
+first edit from 3,648 to 64. These counters exclude the machine stack.
+Limits dropped from three plans to zero and percentage resize from
+four to two (outer container retained). Preflight raised host accesses
+from 156 to 174 over six limits steps and 148 to 164 over four percentage
+steps. The corresponding 192-step drags used 0 and 384 plans, down
+from 576 and 768.
+
+| Live p50 in µs | Phase 18 | Phase 22 pair | Phase 23 pair |
+| --- | ---: | ---: | ---: |
+| First of four | 4.042 | 3.553 / 3.546 | 3.403 / 3.374 |
+| Last of four | 3.089 | 2.986 / 2.982 | 2.826 / 2.803 |
+| Grow | 5.069 | 4.910 / 4.911 | 4.048 / 4.035 |
+| Shrink | 5.070 | 4.914 / 4.909 | 4.054 / 4.039 |
+| Restore | 5.071 | 4.909 / 4.905 | 4.047 / 4.036 |
+| Percentage resize | 6.830 | 6.650 / 6.643 | 6.139 / 6.129 |
+| Cold first edit | 17.496 | 22.64 / 23.02 | 17.45 / 17.69 |
+
+Median allocation counts stayed at zero for four-child edits, two for
+limits and percentage resize and five for cold first edit. Mounted heap
+held steady. Cold removal p99 fell from 3.13 / 4.44 to 2.36 / 2.34 ms.
+Median fresh mount plus first edit took 19.11 ms in both cold runs,
+down from 19.46 / 19.51. Full limits and percentage drags took
+0.827 / 0.821 and 1.326 / 1.323 ms against 0.992 / 0.992 and
+1.435 / 1.430. Inbox took 51.11 / 51.06 ms against 51.31 / 51.34.
+
+Live budgets passed 35 / 37 of 38, with 35 repeated. Cold first edit
+still missed. First and last of four missed p99 once at 5.803 / 4.829 µs,
+then passed at 3.535 / 2.942. Launch 17 supplied 35 and 36 of their
+slowest 52 samples and 47 and 45 for rounded Taffy. Keep every sample.
+
+Against standalone engines both live runs led four of 36 common rows,
+lost 31 and left one unresolved. Both led two of six grid rows. Grow
+on repeat took 4.035 µs against 0.576 for unrounded Taffy, 0.884 for
+Starlight and 1.362 for Yoga. Both solver runs led 11 of 33 common
+rows and one of six grid rows (span resize). The median common solver
+ratio to the fastest reference was 2.328× / 2.330×.
+
+- `leaf23-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf23-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf23-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf23-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf23-linux-x86_64.csv).
+- `leaf23b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf23b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf23b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf23b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf23b-linux-x86_64.csv).
+
+Driving the same views, both runs led the same 18 of 36 common rows
+and two of six grid rows. Nine / eleven common rows lost and nine /
+seven were unresolved. The median common ratio was 0.861× / 0.857×.
+First of four remained unresolved against Taffy and beat Starlight
+and Yoga. Last of four and percentage resize went from unresolved to
+slower on repeat. Grow, shrink and restore beat Yoga but trailed both
+other engines. Grow took 4.059 µs on repeat against unrounded Taffy's
+3.450, Starlight's 3.754 and Yoga's 4.440.
+
+- `leaf23v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf23v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf23v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf23v-linux-x86_64.csv).
+- `leaf23w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf23w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf23w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf23w-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

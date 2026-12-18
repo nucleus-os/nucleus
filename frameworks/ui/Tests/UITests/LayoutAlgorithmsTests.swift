@@ -242,6 +242,97 @@ import UITestSupport
         }
     }
 
+    @Test func leafLineOffersAndChangesMatchFreshLayoutAcrossFanouts() {
+        for count in [2, 3, 4, 7, 8, 9, 15, 16, 17, 32, 63, 64, 65] {
+            let style = LayoutStyle(flow: .row, gap: 0.25)
+            func make(_ step: Int) -> View {
+                let root = add(nil, style)
+                for i in 0..<count {
+                    var rule = LayoutStyle(width: .points(16))
+                    rule.grow = 1
+                    rule.shrink = 1
+                    if i == 0 { rule.minWidth = .points(12) }
+                    if i == 1 { rule.visibility = .hidden }
+                    let probe = TextProbe()
+                    probe.preferredWidth = 17
+                    probe.first = i == 0 && step >= 3 ? 14 : 9
+                    add(root, rule, probe)
+                }
+                return root
+            }
+            let root = make(0)
+            let children = root.arrangedSubviews
+            let members = children + [root]
+            for (step, unit) in [21.0, 11.125, 22, 19, 18.25, 7, 17.75].enumerated() {
+                let key = LayoutProposal(
+                    width: LayoutAxis(definite: unit * Double(count)),
+                    height: LayoutAxis(definite: 18))
+                let previous = members.map(\.layoutResult)
+                if step == 2 {
+                    _ = LayoutSolver.measure(root, proposal: key)
+                    #expect(members.map(\.layoutResult) == previous)
+                }
+                if step == 3 {
+                    (children[0] as! TextProbe).first = 14
+                    children[0].invalidateIntrinsicContentSize()
+                }
+                let fresh = make(step)
+                LayoutSolver.layout(fresh, proposal: key)
+                let expected = fresh.arrangedSubviews + [fresh]
+                var ids: [ViewID] = []
+                LayoutSolver.layout(root, proposal: key).forEach { view, _, _ in
+                    ids.append(view.id)
+                }
+                #expect(members.map(\.layoutResult) == expected.map(\.layoutResult))
+                let edited = members.indices.filter { expected[$0].layoutResult != previous[$0] }
+                #expect(ids == edited.map { members[$0].id })
+                for i in children.indices {
+                    let actual = children[i].withLayoutState { $0.placement?.proposal }
+                    let wanted = expected[i].withLayoutState { $0.placement?.proposal }
+                    #expect(actual == wanted)
+                }
+            }
+        }
+    }
+
+    @Test func nestedPercentagesSurviveLeafPromotionAndHiddenResize() {
+        func make(_ step: Int) -> View {
+            let root = add(nil, LayoutStyle(flow: .row))
+            for i in 0..<2 {
+                let rule = LayoutStyle(flow: .row, width: .percent(0.5), height: .points(20))
+                let child = add(root, rule)
+                if i == 0 || (2...3).contains(step) {
+                    add(child, rule)
+                    add(child, rule)
+                }
+            }
+            if step == 3 { root.layoutStyle.visibility = .hidden }
+            return root
+        }
+        let root = make(0)
+        let second = root.arrangedSubviews[1]
+        for (step, width) in [100.0, 95.25, 118, 90, 76, 110].enumerated() {
+            if step == 2 {
+                add(second, second.layoutStyle)
+                add(second, second.layoutStyle)
+            }
+            if step == 4 { second.replaceArrangedSubviews(with: []) }
+            root.layoutStyle.visibility = step == 3 ? .hidden : .visible
+            let fresh = make(step)
+            let key = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 20))
+            LayoutSolver.layout(root, proposal: key)
+            LayoutSolver.layout(fresh, proposal: key)
+            #expect(root.layoutResult == fresh.layoutResult)
+            for (live, copy) in zip(root.arrangedSubviews, fresh.arrangedSubviews) {
+                #expect(live.layoutResult == copy.layoutResult)
+                #expect(
+                    live.arrangedSubviews.map(\.layoutResult)
+                        == copy.arrangedSubviews.map(\.layoutResult))
+            }
+        }
+    }
+
     @Test func compactLinesRestoreHiddenEndsAndPatchFlexibleOperands() {
         let root = add(nil, LayoutStyle(flow: .row))
         let children = (0..<4).map { _ in add(root, fixed(20, 12)) }

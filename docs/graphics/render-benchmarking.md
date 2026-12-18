@@ -288,6 +288,16 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
 
+### Leaf line sweep
+
+`publication/leaf-lines` varies fanout from 1 through 128, including
+63, 64 and 65. Each timed phase runs 256 updates on an arranged row.
+`first_N` and `last_N` alternate one width between 20 and 16 points
+(one phase for a single child). `resize_N` sets equal grow and shrink
+factors before timing and alternates available width between 12 and 24
+points per child. Check the last origin after each phase and final width
+after resize. Compare matching phase times across runs.
+
 ### View lifetime
 
 Use `publication/view-lifetime-512` in `benchmark.core.linux-x86_64`

@@ -333,8 +333,10 @@ committed frames in place.
 [Phase 21](native-layout-qualification.md#view-construction-and-retirement-on-linux)
 reduced view lifetime costs.
 [Phase 22](native-layout-qualification.md#container-programs-on-linux)
-retained container programs. Continue with
-[direct small layouts](aufbau-redesign-plan.md#phase-23--execute-small-leaf-containers-directly)
+retained container programs.
+[Phase 23](native-layout-qualification.md#direct-leaf-lines-on-linux)
+executed small leaf lines directly. Continue with
+[sibling translations](aufbau-redesign-plan.md#phase-24--retain-sibling-translations)
 and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
 through measured kernels. Keep Phase 4 open through
 [final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).

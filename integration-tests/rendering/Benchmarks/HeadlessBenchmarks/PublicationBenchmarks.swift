@@ -9,8 +9,68 @@ func publicationBenchmarks() -> [BenchmarkWorkload] {
         flatPublicationWorkload(nodeCount: 10_000),
         arrangedPublicationWorkload(),
         viewLifetimeWorkload(),
+        leafLineWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
     ]
+}
+
+@MainActor
+private func leafLineWorkload() -> BenchmarkWorkload {
+    let counts = [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 32, 63, 64, 65, 128]
+    let repetitions = 256
+    return BenchmarkWorkload(
+        category: "publication", name: "leaf-lines", inputSize: UInt64(repetitions),
+        seed: 0x4c49_4e45,
+        budgets: [.exact("lines", UInt64(counts.count))],
+        body: {
+            var phases = BenchmarkPhaseRecorder()
+            let context = Application.makeInMemoryVisualContext()
+            return try Application.withContext(context) {
+                var checksum: UInt64 = 0
+                for count in counts {
+                    let root = View(flow: .row, alignment: .start)
+                    let width = Double(count * 24)
+                    let bounds = Rect(width: width, height: 20)
+                    let items = (0..<count).map { _ in View() }
+                    for child in items {
+                        child.layoutStyle = LayoutStyle(width: .points(16), height: .points(16))
+                    }
+                    root.replaceArrangedSubviews(with: items)
+                    root.arrange(in: bounds)
+                    for index in count == 1 ? [0] : [0, count - 1] {
+                        let phase = index == 0 ? "first" : "last"
+                        phases.measure("\(phase)_\(count)") {
+                            for step in 0..<repetitions {
+                                let w = step.isMultiple(of: 2) ? 20.0 : 16.0
+                                items[index].layoutStyle.width = .points(w)
+                                root.layoutIfNeeded()
+                            }
+                        }
+                        guard items.last?.frame.x == Double(16 * (count - 1)) else {
+                            throw BenchmarkFailure.semantic("stale fixed line")
+                        }
+                    }
+                    for child in items {
+                        child.layoutStyle.grow = 1
+                        child.layoutStyle.shrink = 1
+                    }
+                    root.layoutIfNeeded()
+                    phases.measure("resize_\(count)") {
+                        for step in 0..<repetitions {
+                            let w = step.isMultiple(of: 2) ? width / 2 : width
+                            root.arrange(in: Rect(width: w, height: 20))
+                        }
+                    }
+                    guard let last = items.last, last.frame.width == 24,
+                        last.frame.x == Double(24 * (count - 1))
+                    else { throw BenchmarkFailure.semantic("stale balanced line") }
+                    checksum.mix(last.frame.x.bitPattern)
+                }
+                return BenchmarkSample(
+                    metrics: ["lines": UInt64(counts.count)], semanticChecksum: checksum,
+                    phaseNanoseconds: phases.phaseNanoseconds)
+            }
+        })
 }
 
 @MainActor
