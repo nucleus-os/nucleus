@@ -53,11 +53,34 @@ struct LayoutDelivery {
 // allocation between passes, including while delayed edits are drained.
 @MainActor
 struct LayoutChanges: ~Copyable {
+    // A large mount can exceed the retention limit. Keep the next
+    // isolated edit or sibling run local until another entry arrives.
+    private var single: LayoutDelivery?
     private var entries = UniqueArray<LayoutDelivery>()
     var bytes: Int { entries.capacity * MemoryLayout<LayoutDelivery>.stride }
 
     mutating func append(_ node: View) {
-        entries.append(LayoutDelivery(node))
+        append(LayoutDelivery(node))
+    }
+
+    private mutating func append(_ entry: LayoutDelivery) {
+        if entries.capacity == 0 && single == nil {
+            single = entry
+            return
+        }
+        #if LAYOUT_PHASES
+        let live = single == nil ? entries.count : 1
+        let growth = live >= entries.capacity ? ContinuousClock.now : nil
+        #endif
+        if let single {
+            entries.reserveCapacity(2)
+            entries.append(single)
+            self.single = nil
+        }
+        entries.append(entry)
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.growth(growth, live: live, stride: MemoryLayout<LayoutDelivery>.stride)
+        #endif
     }
 
     // The active parent has already advanced past this child. Its revision
@@ -68,6 +91,10 @@ struct LayoutChanges: ~Copyable {
         let top = work.frames.count - 1
         let index = work.frames[top].index - 1
         let run = Int(work.frames[top].deliveryIndex)
+        if run == 0, let single, Int(single.end) == index {
+            self.single!.end += 1
+            return
+        }
         if run >= 0, run == entries.count - 1, Int(entries[run].end) == index {
             entries[run].end += 1
             return
@@ -77,18 +104,12 @@ struct LayoutChanges: ~Copyable {
             append(node)
             return
         }
-        work.frames[top].deliveryIndex = Int32(entries.count)
-        #if LAYOUT_PHASES
-        let growth = entries.count == entries.capacity ? ContinuousClock.now : nil
-        #endif
-        entries.append(LayoutDelivery(parent, child: index))
-        #if LAYOUT_PHASES
-        LayoutDiagnostics.growth(
-            growth, live: entries.count - 1, stride: MemoryLayout<LayoutDelivery>.stride)
-        #endif
+        work.frames[top].deliveryIndex = single == nil ? Int32(entries.count) : 1
+        append(LayoutDelivery(parent, child: index))
     }
 
     func forEach(_ body: (View, View?, LayoutFrame) -> Void) {
+        single?.forEach(body)
         for entry in entries { entry.forEach(body) }
     }
 
@@ -97,7 +118,7 @@ struct LayoutChanges: ~Copyable {
     func deliver(to root: View) {
         let context = root.uiContext
         context.deliveryWindow = root.window
-        for entry in entries {
+        func apply(_ entry: LayoutDelivery) {
             entry.visit { node, parent, index, frame in
                 guard node !== root, parent?.isArrangedSubviewExiting(node) != true else { return }
                 context.arrangingViewID = node.id
@@ -113,6 +134,8 @@ struct LayoutChanges: ~Copyable {
                         width: frame.size.width, height: frame.size.height))
             }
         }
+        if let single { apply(single) }
+        for entry in entries { apply(entry) }
         context.arrangingViewID = nil
         context.deliveryRecipient = nil
         context.deliveryIndex = -1
@@ -130,7 +153,7 @@ struct LayoutChanges: ~Copyable {
     #if LAYOUT_DIAGNOSTICS
     func record(in stats: ViewLayoutDiagnostics) {
         stats.deliveryBytes = max(stats.deliveryBytes, bytes)
-        for entry in entries {
+        func countEntry(_ entry: LayoutDelivery) {
             let count = Int(entry.end - entry.start)
             stats.changed += count
             if count == 1 {
@@ -139,6 +162,8 @@ struct LayoutChanges: ~Copyable {
                 stats.siblingRanges += 1
             }
         }
+        if let single { countEntry(single) }
+        for entry in entries { countEntry(entry) }
     }
     #endif
 }

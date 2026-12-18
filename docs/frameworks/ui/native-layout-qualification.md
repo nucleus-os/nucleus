@@ -166,6 +166,11 @@ last removal. Each step starts a fresh set of counters. On an idle step
 with the same viewport, after the timed flush, sample 256 pairs of an
 empty clock interval and an unchanged frame assignment. The latter
 includes one clock interval. Both controls exclude rectangle construction.
+After the history ends, measure a fresh four-child row before placement,
+arrange it and time two label mutations on its first child. Read
+`firstLabelNs` and `secondLabelNs` only on the first row per trace.
+These intervals include a clock read and accessibility invalidation.
+They exclude construction, layout and snapshot publication.
 The counter build times individual fixed child rule reads and prefix
 writes separately. Never add these fine-grained intervals to phase times.
 
@@ -2686,6 +2691,87 @@ See the [comparisons](../../../integration-tests/layout/Reference/views-rect17v-
 [scorecard](../../../integration-tests/layout/Reference/views-scorecard-rect17v-linux-x86_64.csv)
 and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-rect17v-linux-x86_64.csv).
 
+### First use and small layouts on Linux
+
+An isolated [refit](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+stores up to eight ancestor references locally and passes one child plan
+straight to placement. The proof requires a single dirty path, a single
+proposal per edge, an eligible line and zero prior overflow. A failed
+proof uses the iterative traversal. It can reread up to nine edges.
+A failed refit that measured a child skips the second refit attempt.
+A [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+with no retained capacity holds one entry inline until a second arrives.
+A clean nonparticipating view can skip the weak root lookup. An arranged
+member must still find work elsewhere in its tree.
+
+The first leaf edit after a 5,461-node mount lost all seven allocation
+requests. The first phase replay previously grew the branch, plan and
+delivery buffers seven times with 1,232 bytes of logical prefixes.
+Both first edits now showed zero growth. Warm edits remained allocation
+free. Mount on the tree allocation probe went from 20,388 to 20,389
+requests. A discarded inline array of full optional branch records
+also reported zero growth, but the release driver counted 63 allocation
+requests on first use and 54 warm. Check both probes on any replacement.
+
+All 849 UI tests passed, including 8,192 levels, measurement before
+placement, overflow at seven through nine ancestors, reverse-order
+forks and flushing through a clean member. All four replay controls
+matched. Across 931
+steps, measurements (17,243), deliveries (28,374), frame writes (29,074)
+and hooks (22,230) held row by row. Host calls rose from 407,456 to
+407,864 across 98 steps. The stock replay's local wrapping edit took
+8.37 / 11.23 µs at p50 / p99 against 8.03 / 8.37 µs. The 37 separate
+[accessibility probes](#replay-and-attribution) had median first and
+second label costs of 5.270 and 0.431 µs. These include first-use
+runtime costs. They do not isolate the lazy allocation.
+
+- `short18-cpu6` [solve](../../../integration-tests/layout/Reference/solve-short18-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-short18-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-short18-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-short18-linux-x86_64.csv).
+- `short18b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-short18b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-short18b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-short18b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-short18b-linux-x86_64.csv).
+
+Linux release reports ran on CPU 6 and matched 43 keys apiece.
+The verification plan matched 178 keys and stock matched 146.
+Read each cell as live p50 / p99 in µs, except rows labeled ms.
+Use the frozen budgets unchanged. The combined row sums mount and
+first edit by launch before taking nearest ranks over 300 processes.
+
+| Operation | rect17 | rect17b | short18 | short18b | Budget |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold mount (ms) | 24.15 / 24.88 | 24.74 / 28.42 | 25.24 / 27.38 | 25.27 / 28.43 | 35.23 / 37.02 |
+| Mount plus first edit (ms) | 24.16 / 24.90 | 24.76 / 28.45 | 25.26 / 27.41 | 25.29 / 28.45 | — |
+| Cold first edit | 16.65 / 22.79 | 18.95 / 44.67 | 17.50 / 35.46 | 17.82 / 44.07 | 7.409 / 8.942 |
+| Warm leaf | 5.832 / 6.059 | 5.828 / 6.054 | 5.575 / 6.300 | 5.585 / 6.725 | 5.902 / 6.153 |
+| Clean tree | 0.132 / 0.155 | 0.132 / 0.161 | 0.105 / 0.133 | 0.106 / 0.135 | 1.093 / 1.124 |
+| Clean bar | 0.141 / 0.162 | 0.140 / 0.161 | 0.111 / 0.137 | 0.110 / 0.133 | 0.155 / 0.184 |
+| First of four | 4.022 / 4.225 | 4.026 / 4.288 | 4.042 / 4.313 | 4.044 / 4.433 | 4.492 / 4.898 |
+| Last of four | 3.083 / 3.228 | 3.083 / 3.252 | 3.089 / 3.310 | 3.093 / 3.375 | 3.740 / 4.134 |
+| Cold removal (ms) | 2.60 / 2.77 | 2.70 / 4.08 | 2.79 / 4.10 | 2.81 / 4.26 | 2.88 / 3.55 |
+
+Keep the allocation and clean-call gains. There is no repeatable cold
+edit latency gain. Paired mount medians rose in both runs. The separate
+tree first edit took 16.53 / 18.20 µs at p50 and 50.00 / 63.81 µs at
+p99. Recheck construction, first use and removal under final qualification.
+Live passed 31 of 38 budgets twice. Feed mount joined the repeated passes
+and warm leaf left them on p99. Both live runs led two of 36 common
+operations, lost 32 and left two unresolved at 4.35× / 4.37× median.
+Both clean grid operations led Taffy and the other four lost.
+Both split runs led four of 33 common solves, lost 27 and left two
+unresolved at 2.70× median. All six grid solves lost. In the repeat,
+cold mutation and layout took 3.74 and 9.15 µs against 0.45 and
+2.49 µs warm. Cold solve took 13.00 µs against unrounded Taffy's
+6.85 µs. The live and split drivers have independent reference samples.
+
+The separate [same-view comparison](#reference-engines-on-the-same-views)
+`short18v-cpu6` matched 43 keys. Aufbau led 16 of 36 common operations,
+lost 12 and left eight unresolved at 0.959× median. Grid lost three
+and left three unresolved. Against `rect17v-cpu6`, clean bar, words
+and wrap moved from leads to unresolved. The scheduling shortcut also
+helps the adapters. Clean bar took 112 ns from 140 for Aufbau and
+114 ns from 167 for Taffy. Treat this single run separately from
+the repeated live results. See the
+[comparisons](../../../integration-tests/layout/Reference/views-short18v-linux-x86_64.csv),
+[scorecard](../../../integration-tests/layout/Reference/views-scorecard-short18v-linux-x86_64.csv)
+and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-short18v-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
@@ -3577,7 +3663,8 @@ frame request handler. The in-memory replay has no such handler.
 roots. `siblingRanges` counts groups of two or more consecutive native
 siblings. `changed` counts all logical results represented by those
 entries. `deliveryBytes` gives the largest active delivery buffer capacity
-for that step, including spare entries. The retained portion is included
+for that step, including spare entries. It excludes the inline entry,
+which can represent a single sibling run. The retained portion is included
 in `scratchBytes` once the buffer returns to the root.
 
 `styleReads` counts authored inputs compiled on attachment and edits.

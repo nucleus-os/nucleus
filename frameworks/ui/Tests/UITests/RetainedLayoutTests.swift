@@ -44,6 +44,66 @@ import UITestSupport
         return child
     }
 
+    @Test func refitsPropagateOverflowAcrossTheLocalPathLimit() {
+        for depth in [7, 8, 9] {
+            let leaf = item(10), tail = item(12)
+            var root = View(flow: .row, alignment: .start)
+            root.replaceArrangedSubviews(with: [leaf, tail])
+            for _ in 0..<depth {
+                root.layoutStyle.width = .points(40)
+                root.layoutStyle.height = .points(16)
+                root.layoutStyle.shrink = 0
+                let parent = View(flow: .row, alignment: .start)
+                parent.addArrangedSubview(root)
+                root = parent
+            }
+            root.arrange(in: Rect(x: 0, y: 0, width: 40, height: 16))
+            leaf.layoutStyle.width = .points(32)
+            root.layoutIfNeeded()
+            #expect(tail.frame.origin.x == 32)
+            #expect(root.layoutResult?.overflow.right == 4)
+            leaf.layoutStyle.width = .points(10)
+            root.layoutIfNeeded()
+            #expect(tail.frame.origin.x == 10)
+            #expect(root.layoutResult?.overflow.right == 0)
+        }
+    }
+
+    @Test func forkedBranchesCommitInOrderAfterAnEarlyQuery() {
+        for count in [7, 8, 12] {
+            let root = View(flow: .column, alignment: .start)
+            var leaves = [Probe]()
+            var tails = [Probe]()
+            for _ in 0..<count {
+                let row = View(flow: .row, alignment: .start)
+                row.layoutStyle.width = .points(80)
+                row.layoutStyle.height = .points(16)
+                row.layoutStyle.shrink = 0
+                let leaf = item(10), tail = item(12)
+                row.replaceArrangedSubviews(with: [leaf, tail])
+                root.addArrangedSubview(row)
+                leaves.append(leaf)
+                tails.append(tail)
+            }
+            #expect(root.measure(.unconstrained).width == 80)
+            #expect(tails.allSatisfy { $0.frame == .zero })
+            root.arrange(in: Rect(x: 0, y: 0, width: 100, height: 240))
+            var order = [Int]()
+            for i in leaves.indices.reversed() {
+                tails[i].onArrange = { order.append(i) }
+                leaves[i].layoutStyle.width = .points(Double(20 + i))
+            }
+            // A clean member must still find the dirty scheduling root.
+            tails[0].layoutIfNeeded()
+            #expect(order == Array(leaves.indices))
+            for i in leaves.indices { #expect(tails[i].frame.origin.x == Double(20 + i)) }
+            leaves[0].layoutStyle.width = .points(15)
+            root.layoutIfNeeded()
+            #expect(tails[0].frame.origin.x == 15)
+            #expect(tails[1].placements == 2)
+        }
+    }
+
     @Test func membershipEditsKeepUntouchedEndsAndUseCurrentOrdinals() {
         let row = View(flow: .row, alignment: .start)
         let a = item(10), b = item(0), c = item(0), d = item(14), e = item(15)

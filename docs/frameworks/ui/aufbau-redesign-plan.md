@@ -9,7 +9,8 @@ Phase 14 [reused flex constraints](native-layout-qualification.md#constraint-reu
 Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-repair-on-linux).
 Phase 16 [retained line breaks and grid contributions](native-layout-qualification.md#wrap-and-grid-repair-on-linux).
 Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
-Phase 18 is next. Phase 20 owns final qualification.
+Phase 18 [removed short-path allocations](native-layout-qualification.md#first-use-and-small-layouts-on-linux).
+Phase 19 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -542,18 +543,16 @@ Keep first-access timing and teardown tails in final qualification.
 
 ## Phase 18 — Reduce first-use and small-layout costs
 
-Revisit Phase 12 attribution after the representation changes. Trace
-the first allocation, copy or initialization on a cold edit. Eliminate
-avoidable setup. Charge any preparation moved into construction to
-mount. Let eligible small containers execute directly using bounded
-local storage. Preserve iterative traversal for arbitrary depth.
-Check whether an already clean root can return earlier while respecting
-pending manual hooks and deferred edits.
+Isolated refits keep up to eight ancestor references and one assignment
+local. A single delivery can proceed without allocating a buffer.
+Clean scheduling roots return before resolving the connected root.
+Forks and deeper paths still use the iterative traversal.
 
-**Gate.** Report mount plus first edit from paired samples, first edit
-alone, sustained edits, clean calls and four-child lines. Compare p50
-and p99 with frozen budgets. Include depth safety, a query before first
-placement and the first accessibility mutation.
+**Linux result.** The [first-use checks](native-layout-qualification.md#first-use-and-small-layouts-on-linux)
+cover paired mount and first edit, repeated edits, clean calls, four
+children, depth, pre-placement measurement and first accessibility
+mutation. The first leaf edit dropped from seven allocation requests
+to zero. Keep its latency open through final qualification.
 
 ## Phase 19 — Specialize measured numerical kernels
 

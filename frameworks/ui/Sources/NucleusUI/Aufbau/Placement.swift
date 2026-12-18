@@ -226,10 +226,82 @@ extension LayoutSolver {
         return false
     }
 
+    // A single path needs only ancestor identities when the edited
+    // line keeps its contribution. Stop before any fork or ambiguous
+    // offer. The iterative walker handles those and arbitrary depth.
+    private static func refitPath(
+        _ root: View, _ first: Int, _ rootStyle: LayoutRules,
+        pass: inout LayoutPass, changed: inout LayoutChanges, attempted: inout Bool
+    ) -> Bool {
+        #if LAYOUT_PHASES
+        let started = ContinuousClock.now
+        #endif
+        var ancestors: InlineArray<8, View?> = .init(repeating: nil)
+        #if LAYOUT_DIAGNOSTICS
+        let bytes = MemoryLayout.size(ofValue: ancestors)
+        LayoutDiagnostics.record { $0.branchBuffer(bytes) }
+        defer { LayoutDiagnostics.record { $0.branchBuffer(0) } }
+        #endif
+        var depth = 0
+        var node = root
+        var index = first
+        while true {
+            let child = node.layoutChild(at: index)
+            let (single, next, nested) = child.withLayoutState {
+                ($0.singleProposal, $0.nextAffected, $0.affectedChild)
+            }
+            guard single, next < 0 else { return false }
+            guard let nested else { break }
+            guard depth < ancestors.count else { return false }
+            ancestors[depth] = node
+            depth += 1
+            node = child
+            index = nested
+        }
+        let (key, previous, reuse) = node.withLayoutState {
+            ($0.placement!, $0.result!, $0.sizing!.reuse)
+        }
+        guard reuse.allowsRefit, previous.overflow == LayoutInsets() else { return false }
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.current.descentTime += started.duration(to: .now)
+        #endif
+        attempted = true
+        let style = depth == 0 ? rootStyle : node.layoutRules
+        guard
+            let line = refitLine(
+                node, index, key.proposal, previous, style, reuse, pass: &pass)
+        else { return false }
+        place(
+            node, key, Prepared(sizing: line.sizing), style,
+            x: previous.frame.x, y: previous.frame.y, startingAt: index,
+            refit: line.refit, direct: line.plan, pass: &pass, changed: &changed)
+        var escaped =
+            depth > 0 && style.overflow == .visible
+            && node.withLayoutState { $0.result?.overflow != previous.overflow }
+        while depth > 0 {
+            depth -= 1
+            let parent = ancestors[depth]!
+            if escaped {
+                escaped = refreshOverflow(parent, changed: &changed)
+            } else {
+                parent.withLayoutState { $0.finishAssignment() }
+            }
+        }
+        return true
+    }
+
     private static func resolveBranches(
         _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
         pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
+        // A rejected refit may already have measured the edited child.
+        // Resume ordinary distribution without probing that line twice.
+        var attempted = false
+        if refitPath(
+            root, first, rootStyle, pass: &pass, changed: &changed, attempted: &attempted)
+        {
+            return
+        }
         #if LAYOUT_PHASES
         // Only the uninterrupted prefix before the first redistribution.
         // Later siblings may have already sized or published a subtree.
@@ -283,11 +355,21 @@ extension LayoutSolver {
                 }
                 let measured: Prepared
                 let child = branches[index].first
-                if isolated, prior.reuse.allowsRefit, previous.overflow == LayoutInsets(),
+                if isolated, !attempted, prior.reuse.allowsRefit,
+                    previous.overflow == LayoutInsets(),
                     let line = refitLine(
                         node, child, key.proposal, previous, style, prior.reuse, pass: &pass)
                 {
-                    measured = line.sizing
+                    let start = pass.plans.count
+                    #if LAYOUT_PHASES
+                    let growth = start == pass.plans.capacity ? ContinuousClock.now : nil
+                    #endif
+                    pass.plans.append(line.plan)
+                    #if LAYOUT_PHASES
+                    LayoutDiagnostics.growth(
+                        growth, live: start, stride: MemoryLayout<ChildPlan>.stride)
+                    #endif
+                    measured = Prepared(sizing: line.sizing, children: start..<pass.plans.count)
                     branches[index].refit = line.refit
                 } else if isolated, case .wrapping(let metrics) = prior.reuse,
                     let reflow = rewrap(
@@ -463,7 +545,7 @@ extension LayoutSolver {
     private static func refitLine(
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
         _ style: LayoutRules, _ reuse: Sizing.Reuse, pass: inout LayoutPass
-    ) -> (sizing: Prepared, refit: LineRefit)? {
+    ) -> (sizing: Sizing, plan: ChildPlan, refit: LineRefit)? {
         #if LAYOUT_PHASES
         let started = ContinuousClock.now
         let prior = LayoutDiagnostics.current.sizingTime
@@ -518,20 +600,13 @@ extension LayoutSolver {
             ? old.frame.size.width == metrics.size.width
             : old.frame.size.height == metrics.size.height
         let end = stable ? index + 1 : node.layoutChildCount
-        let start = pass.plans.count
-        #if LAYOUT_PHASES
-        let growth = start == pass.plans.capacity ? ContinuousClock.now : nil
-        #elseif LAYOUT_DIAGNOSTICS
+        #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.record { $0.refitItems += end - index }
         #endif
-        pass.plans.append(
-            ChildPlan(
-                index: index, key: proposal, descendants: childSize.children, singleProposal: true,
-                visibility: item.visibility, position: item.position, overflow: item.overflow,
-                x: old.frame.x, y: old.frame.y))
-        #if LAYOUT_PHASES
-        LayoutDiagnostics.growth(growth, live: start, stride: MemoryLayout<ChildPlan>.stride)
-        #endif
+        let plan = ChildPlan(
+            index: index, key: proposal, descendants: childSize.children, singleProposal: true,
+            visibility: item.visibility, position: item.position, overflow: item.overflow,
+            x: old.frame.x, y: old.frame.y)
         let edge = row ? old.frame.x + metrics.size.width : old.frame.y + metrics.size.height
         let sizing = node.withLayoutState { state in
             var value = state.sizing!
@@ -540,7 +615,7 @@ extension LayoutSolver {
             return value
         }
         return (
-            Prepared(sizing: sizing, children: start..<pass.plans.count),
+            sizing, plan,
             LineRefit(
                 end: end, edge: stable ? nil : coordinate(edge), horizontal: row,
                 gap: row ? style.horizontalGap : style.verticalGap)
@@ -550,7 +625,7 @@ extension LayoutSolver {
     private static func place(
         _ root: View, _ rootKey: PlacementKey, _ prepared: Prepared, _ style: LayoutRules,
         x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
-        pass: inout LayoutPass, changed: inout LayoutChanges
+        direct: ChildPlan? = nil, pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
@@ -637,7 +712,9 @@ extension LayoutSolver {
             work.frames[top].index += 1
             var plan: ChildPlan
             var style: LayoutRules?
-            if flowIndex < range.upperBound, pass.plans[flowIndex].index == index {
+            if top == 0, index == start, let direct {
+                plan = direct
+            } else if flowIndex < range.upperBound, pass.plans[flowIndex].index == index {
                 plan = pass.plans[flowIndex]
                 work.frames[top].flowIndex += 1
             } else if top == 0, let line = suffix {

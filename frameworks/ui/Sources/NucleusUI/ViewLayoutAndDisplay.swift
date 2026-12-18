@@ -101,6 +101,9 @@ extension View {
     /// Resolves the connected layout once before invoking manual layout hooks.
     public func layoutIfNeeded() {
         guard !uiContext.deferringLayoutChanges else { return }
+        // A nonparticipant is its own scheduling root. A clean member
+        // can still have work pending elsewhere in its connected tree.
+        if !layoutNeedsUpdate && !subtreeLayoutNeedsUpdate && !childSlot.participates { return }
         let root = layoutRoot
         guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
         var work = [(root, root.attachmentGeneration)]

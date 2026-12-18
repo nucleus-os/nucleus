@@ -50,13 +50,40 @@ package struct PhaseTrace {
         rows.append((stats, Int(mutated - ready), Int(done - mutated), clock / 256, setter / 256))
     }
 
-    package func write(_ path: String) throws {
+    // One fresh line per process, after the complete measured history.
+    // Pair the first allocation of accessibility properties with a
+    // second write on the same child. Charge neither to ranked layout.
+    package func write(_ path: String, in context: UIContext) throws {
+        let probe = context.construct {
+            let row = View(flow: .row, alignment: .start)
+            let items = (0..<4).map { _ in View() }
+            for child in items {
+                child.layoutStyle.width = .points(16)
+                child.layoutStyle.height = .points(12)
+                child.layoutStyle.shrink = 0
+                row.addArrangedSubview(child)
+            }
+            let first = items[0]
+            let size = row.measure(.unconstrained)
+            precondition(size.width == 64 && first.frame == .zero)
+            row.arrange(in: Rect(x: 0, y: 0, width: 80, height: 16))
+            precondition(first.frame.size.width == 16 && first.accessibilityLabel == nil)
+            let start = DispatchTime.now().uptimeNanoseconds
+            first.accessibilityLabel = "First"
+            let middle = DispatchTime.now().uptimeNanoseconds
+            first.accessibilityLabel = "Second"
+            let end = DispatchTime.now().uptimeNanoseconds
+            precondition(first.accessibilityLabel == "Second")
+            return (Int(middle - start), Int(end - middle))
+        }
         var output = ""
         for (stats, mutation, flush, clock, setter) in rows {
             let fields =
                 stats.counters([]) + [
                     ("mutationNs", mutation), ("flushNs", flush),
                     ("clockNs", clock), ("unchangedFrameNs", setter),
+                    ("firstLabelNs", output.isEmpty ? probe.0 : 0),
+                    ("secondLabelNs", output.isEmpty ? probe.1 : 0),
                 ]
             if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
             output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
@@ -374,7 +401,7 @@ package enum ViewRun {
         }
         #if LAYOUT_PHASES
         if !verify {
-            try phases.write(args[2])
+            try phases.write(args[2], in: context)
             return
         }
         #elseif LAYOUT_DIAGNOSTICS

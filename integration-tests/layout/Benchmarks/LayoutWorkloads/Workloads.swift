@@ -258,7 +258,7 @@ private enum Workloads {
         }
         #if LAYOUT_PHASES
         if !verify {
-            try phases.write(args[2])
+            try phases.write(args[2], in: context)
             return
         }
         #elseif LAYOUT_DIAGNOSTICS
