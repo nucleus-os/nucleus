@@ -31,7 +31,7 @@ type Origin struct {
 	Assemble func(ctx context.Context, checkout *Checkout, root string) error
 }
 
-// Origins are the trees of the environment. Nine hold the packages a tree
+// Origins are the trees of the environment. Eleven hold the packages a tree
 // of the declaration names. The others are upstream's own builds: the
 // Swift toolchain, the Android NDK, an Android SDK of the pinned platform
 // and build tools, Gradle, and the Maven repository of the artifacts the
@@ -42,11 +42,13 @@ func Origins() []Origin {
 		packages(linuxroot.Compiler, "compiler"),
 		packages(linuxroot.Native, "native"),
 		packages(linuxroot.LLVM, "llvm"),
+		packages(linuxroot.LLVMDevelopment, "llvm-development"),
 		packages(linuxroot.Tools, "tools"),
 		packages(linuxroot.Test, "test"),
 		packages(linuxroot.Java, "java"),
 		packages(linuxroot.Node, "node"),
 		packages(linuxroot.Browser, "browser"),
+		packages(linuxroot.Fonts, "fonts"),
 		archives(linuxroot.Swift, "usr/bin/swiftc", "linuxToolchain"),
 		archives(linuxroot.NDK, "toolchains/llvm/prebuilt/linux-x86_64/bin/clang", "androidNDK"),
 		archives(linuxroot.AndroidSDK, "platforms", "androidPlatform", "androidBuildTools"),

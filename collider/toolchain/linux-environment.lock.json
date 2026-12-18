@@ -534,6 +534,22 @@
         "size": 68294
       }
     ],
+    "fonts": [
+      {
+        "name": "fonts-dejavu-core",
+        "version": "2.37-8build1",
+        "path": "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8build1_all.deb",
+        "sha256": "f4606b12eb41ddf7932d3a1ebc2019f9bbf90d0824943a2dc0c77a00f43019f2",
+        "size": 834166
+      },
+      {
+        "name": "fonts-dejavu-mono",
+        "version": "2.37-8build1",
+        "path": "pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8build1_all.deb",
+        "sha256": "bf5ad873961972ea8f1299ef99c1854715e68d9aa798830fb78c5b222ddeb4b9",
+        "size": 502164
+      }
+    ],
     "java": [
       {
         "name": "ca-certificates",
@@ -795,6 +811,239 @@
         "path": "pool/universe/l/llvm-toolchain-21/llvm-21-runtime_21.1.8-6ubuntu1_amd64.deb",
         "sha256": "c8581096f4fb4b2dc4b48166e9abfe4d54d78cccca21dfc511dc5edbdd03136e",
         "size": 564298
+      }
+    ],
+    "llvm-development": [
+      {
+        "name": "clang-22",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/clang-22_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "88e7c3b717fa0573773316d41df8a81487bc1c4be79173a35a73abd352cbd8b3",
+        "size": 128878
+      },
+      {
+        "name": "libbsd-dev",
+        "version": "0.12.2-2build2",
+        "path": "pool/main/libb/libbsd/libbsd-dev_0.12.2-2build2_amd64.deb",
+        "sha256": "d604964ec637a620781b52fa7b8ce6c3bdb974011c1d129e952b7cc09e47ec01",
+        "size": 168374
+      },
+      {
+        "name": "libclang-22-dev",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/libclang-22-dev_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "fc10a0d8185161a449f4fc607f78606de0b478a602a5b59f4369dcea3797cdba",
+        "size": 31208140
+      },
+      {
+        "name": "libclang-common-22-dev",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/libclang-common-22-dev_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "8c390c08cd370b4d3b61ef788622be4f4886ee175d4888620a14cd67d40be964",
+        "size": 771430
+      },
+      {
+        "name": "libclang-cpp22",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/libclang-cpp22_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "77800834c5544ab887397c93856d371a03e3e899e3eee585621b48cf07e86f50",
+        "size": 14194946
+      },
+      {
+        "name": "libclang1-22",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/libclang1-22_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "6e975db23d9b567384fac8d5e6f78feed2f90be9a5fd38db2db15973ceb1c549",
+        "size": 8544562
+      },
+      {
+        "name": "libedit-dev",
+        "version": "3.1-20251016-1",
+        "path": "pool/main/libe/libedit/libedit-dev_3.1-20251016-1_amd64.deb",
+        "sha256": "1dae4f854736033f6305960a4876c998f437667c91f7a393fc8b4ad2992cedd0",
+        "size": 119184
+      },
+      {
+        "name": "libffi-dev",
+        "version": "3.5.2-4",
+        "path": "pool/main/libf/libffi/libffi-dev_3.5.2-4_amd64.deb",
+        "sha256": "6f594146dc6f5d77694811c38c6743a99424e5bdd2e955afa82fcd19883f42cc",
+        "size": 66458
+      },
+      {
+        "name": "libgc1",
+        "version": "1:8.2.12-1",
+        "path": "pool/main/libg/libgc/libgc1_8.2.12-1_amd64.deb",
+        "sha256": "b00fdd469849892f74374018652599c55f6936dde28c6156505257d2a4ccca43",
+        "size": 92896
+      },
+      {
+        "name": "libllvm22",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/libllvm22_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "c7724b2a524e3bbeadd997beeafccf44349d4b6f704f6af1bf76036223f5b342",
+        "size": 32105218
+      },
+      {
+        "name": "liblzma-dev",
+        "version": "5.8.3-1ubuntu0.1",
+        "path": "pool/main/x/xz-utils/liblzma-dev_5.8.3-1ubuntu0.1_amd64.deb",
+        "sha256": "b00302651654508be52052cd454851f7e1828f9d7ea8bb4cd4f1758084d66e1d",
+        "size": 178788
+      },
+      {
+        "name": "libmd-dev",
+        "version": "1.1.0-2build4",
+        "path": "pool/main/libm/libmd/libmd-dev_1.1.0-2build4_amd64.deb",
+        "sha256": "78fdcf9b240ad5d6f52d6ed780885e494f7381a26e13975c394de5f58239433e",
+        "size": 45664
+      },
+      {
+        "name": "libncurses-dev",
+        "version": "6.6+20251231-1",
+        "path": "pool/main/n/ncurses/libncurses-dev_6.6+20251231-1_amd64.deb",
+        "sha256": "cb56b906b248df7aa5d55952480aadd5f3dae173bfbc6c71fadd12429af447f4",
+        "size": 389294
+      },
+      {
+        "name": "libobjc-15-dev",
+        "version": "15.2.0-16ubuntu1",
+        "path": "pool/universe/g/gcc-15/libobjc-15-dev_15.2.0-16ubuntu1_amd64.deb",
+        "sha256": "2251b00349af01ecffeb934df74af5e656482939d572acf1180b0fac571f27e8",
+        "size": 195862
+      },
+      {
+        "name": "libobjc4",
+        "version": "16-20260322-1ubuntu1.1",
+        "path": "pool/universe/g/gcc-16/libobjc4_16-20260322-1ubuntu1.1_amd64.deb",
+        "sha256": "62ee0608ea3a722cc0b2d303ce5ac34f8bc82e11248db8990ebda7f0c0c16fdb",
+        "size": 48212
+      },
+      {
+        "name": "libpfm4",
+        "version": "4.13.0+git106-g3e4031b-1ubuntu0.1",
+        "path": "pool/universe/libp/libpfm4/libpfm4_4.13.0+git106-g3e4031b-1ubuntu0.1_amd64.deb",
+        "sha256": "34b1d3923be6ea7b4fde3efaf59165cc8f0ad1999f653051b13d7d1a6623f932",
+        "size": 426836
+      },
+      {
+        "name": "libpython3-stdlib",
+        "version": "3.14.3-0ubuntu2",
+        "path": "pool/main/p/python3-defaults/libpython3-stdlib_3.14.3-0ubuntu2_amd64.deb",
+        "sha256": "75d0c4c28732f8e08d5da25a47676dbe923e4b15a8f7a77110ab370325889df5",
+        "size": 8476
+      },
+      {
+        "name": "libxml2-dev",
+        "version": "2.15.2+dfsg-0.1ubuntu0.3",
+        "path": "pool/main/libx/libxml2/libxml2-dev_2.15.2+dfsg-0.1ubuntu0.3_amd64.deb",
+        "sha256": "6c2fbe6cab6baf35cb734d5fb60347a4221be3acf54adce58244f965097fd441",
+        "size": 711622
+      },
+      {
+        "name": "libyaml-0-2",
+        "version": "0.2.5-2build3",
+        "path": "pool/main/liby/libyaml/libyaml-0-2_0.2.5-2build3_amd64.deb",
+        "sha256": "bdeecb9b4309731eef49eea87cf126e343d12d3823e32f0286e3e5f18f437994",
+        "size": 52650
+      },
+      {
+        "name": "libz3-4",
+        "version": "4.13.3-1build1",
+        "path": "pool/universe/z/z3/libz3-4_4.13.3-1build1_amd64.deb",
+        "sha256": "40390573227a6965210a477554d6c9aa0ab51edcc0daad51db9352a6b9bfdeb4",
+        "size": 6887480
+      },
+      {
+        "name": "libz3-dev",
+        "version": "4.13.3-1build1",
+        "path": "pool/universe/z/z3/libz3-dev_4.13.3-1build1_amd64.deb",
+        "sha256": "648acd93c9a3c5a53f611a69eec39d4099167bd7dcd685751a74d277f4a30b62",
+        "size": 80272
+      },
+      {
+        "name": "llvm-22",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/llvm-22_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "1691c74ab075178ac3ab97fd4d4a61dce980a3bf2c7d825452faf938e69d49a7",
+        "size": 20689684
+      },
+      {
+        "name": "llvm-22-dev",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/llvm-22-dev_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "27ce4e1450fd01101cc432329e7d708441ffc7235b1b480959eecc9a7c3eb3db",
+        "size": 54563930
+      },
+      {
+        "name": "llvm-22-linker-tools",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/llvm-22-linker-tools_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "860341378699a29a91fe2e0fe3bb23aaaabba260ff0ccd80ba2bae4e0d1ee597",
+        "size": 1284178
+      },
+      {
+        "name": "llvm-22-runtime",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/llvm-22-runtime_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "7281a2820449b2cd2eb272962a98ffbb1891e51e2c06ef6209b7239dccace850",
+        "size": 598128
+      },
+      {
+        "name": "llvm-22-tools",
+        "version": "1:22.1.2-1ubuntu1",
+        "path": "pool/universe/l/llvm-toolchain-22/llvm-22-tools_22.1.2-1ubuntu1_amd64.deb",
+        "sha256": "3ea77ef551dc9b93a605af7e87ebe72f73680169af4284a4a7512f2d1fbb1b76",
+        "size": 476694
+      },
+      {
+        "name": "python3",
+        "version": "3.14.3-0ubuntu2",
+        "path": "pool/main/p/python3-defaults/python3_3.14.3-0ubuntu2_amd64.deb",
+        "sha256": "1ff88ad587f9e52e9f333ab00ae0babea93ac5222fc6909039c4190affe1d574",
+        "size": 22938
+      },
+      {
+        "name": "python3-minimal",
+        "version": "3.14.3-0ubuntu2",
+        "path": "pool/main/p/python3-defaults/python3-minimal_3.14.3-0ubuntu2_amd64.deb",
+        "sha256": "d5f37616b30209d8c10c4a705d7bf9558ca21e058fc2b2bd2ffcf37a74a42861",
+        "size": 25808
+      },
+      {
+        "name": "python3-pygments",
+        "version": "2.19.2+dfsg-1",
+        "path": "pool/main/p/pygments/python3-pygments_2.19.2+dfsg-1_all.deb",
+        "sha256": "04752577e04f168907da62beb805286c5781febe089359030676d729bea7dd2e",
+        "size": 843366
+      },
+      {
+        "name": "python3-yaml",
+        "version": "6.0.3-1build1",
+        "path": "pool/main/p/pyyaml/python3-yaml_6.0.3-1build1_amd64.deb",
+        "sha256": "77271ce1fc2470f8b6b436f40fe55dd014d307f582d552209cac756f7f1b1a25",
+        "size": 136956
+      },
+      {
+        "name": "python3.14",
+        "version": "3.14.4-1ubuntu0.2",
+        "path": "pool/main/p/python3.14/python3.14_3.14.4-1ubuntu0.2_amd64.deb",
+        "sha256": "780c308c47d8afcbb7d339f0023350e7cf60c1a37e9572a1f88774cc18f60526",
+        "size": 830272
+      },
+      {
+        "name": "python3.14-minimal",
+        "version": "3.14.4-1ubuntu0.2",
+        "path": "pool/main/p/python3.14/python3.14-minimal_3.14.4-1ubuntu0.2_amd64.deb",
+        "sha256": "0a7ea8a52834f9b3de0f11758924f80f7a6ebcbb4b02a55ba4f457503569f55f",
+        "size": 2579044
+      },
+      {
+        "name": "zlib1g-dev",
+        "version": "1:1.3.dfsg+really1.3.1-1ubuntu3.2",
+        "path": "pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1ubuntu3.2_amd64.deb",
+        "sha256": "2e4663ab8d018aff8351ee949e53971911b2aca3491eefde61e82111ee83cbc3",
+        "size": 895424
       }
     ],
     "native": [
@@ -3562,6 +3811,10 @@
       "pins": "f0b7bb329350016e768d293c9a61fe72262adc9ecf132cd002bfc4b8dd4b982e",
       "digest": "sha256:e4bd693c2008c62c2074930f33bbaee462f91daed990d72c109d129244a3b5df"
     },
+    "environment.fonts": {
+      "pins": "b40f0e339e049701b7acc86e640bf711baf5fcf781cc69a7acd408c39a0c2c98",
+      "digest": "sha256:54189294453280ffa142af80c78c4cf39258528a09682cba69ef3ccdeb804690"
+    },
     "environment.gradle": {
       "pins": "72cdf0fc540a8d3e4d9bc4a1335fb400214eb9190c46add703fd8e0f766356d0",
       "digest": "sha256:655b85b83680095232cbac2911d8b09f58c7476e8e6c27241e99044833c76b20"
@@ -3573,6 +3826,10 @@
     "environment.llvm": {
       "pins": "13e87ad7b9abdaa1d831e294562df3ba81751264018bd9fe6091a1f6e0d18fef",
       "digest": "sha256:1dae60bc7f0b7183160dbc6f05cb3c7cd77b768a006531aaf8ed26aeba979aa9"
+    },
+    "environment.llvm-development": {
+      "pins": "c4deae9cc72baad1d9e62c2b7e367f57f677e5ac8e752d4c295281a2aa2a9ece",
+      "digest": "sha256:929b267413bc985d83c2cba7909c184fb1499d237e64dfab5c4b2c3a1d610ac6"
     },
     "environment.maven": {
       "pins": "b1759e3e66ddd3b67c88e41776f0b83e68c1fde9e2222fea6a67c871deeb41d2",

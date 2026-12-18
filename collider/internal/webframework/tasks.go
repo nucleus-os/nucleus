@@ -42,11 +42,8 @@ func KitImports() []string {
 }
 
 func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity.Inputs, error) {
-	args, err := webtools.Versions(ctx)
-	if err != nil {
-		return identity.Inputs{}, err
-	}
-	in := identity.Inputs{Arguments: args, Consumed: map[string]string{}}
+	var err error
+	in := identity.Inputs{Arguments: []string{websdk.Emscripten.SHA256}, Consumed: map[string]string{}}
 	for _, dep := range needs {
 		digest, err := env.Digest(dep, "tree")
 		if err != nil {
@@ -77,7 +74,7 @@ func (m Modules) Task(name string) task.Task {
 		}
 		return m.Sources(root, n)
 	}
-	return task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Needs: needs, Outputs: []string{"tree"}, Recipe: identity.Module + "/internal/webframework",
+	return webtools.Reads(task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Needs: needs, Outputs: []string{"tree"}, Recipe: identity.Module + "/internal/webframework",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			files := slices.Clone(paths)
 			var args []string
@@ -149,7 +146,7 @@ func (m Modules) Task(name string) task.Task {
 			}
 			tree := dir + "/modules.tar"
 			return map[string]string{"tree": tree}, archive.Write(out, tree)
-		}}
+		}})
 }
 
 func compileBridges(w *webtools.Workspace, secure, trace string) error {

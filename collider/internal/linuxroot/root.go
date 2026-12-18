@@ -27,6 +27,11 @@ const (
 	Native = "environment.native"
 	// LLVM holds the distribution's Clang, LLD and LLVM tools.
 	LLVM = "environment.llvm"
+	// LLVMDevelopment holds the CMake packages, headers and libraries of
+	// LLVM 22 and its Clang, and zlib's and libedit's, which the Swift
+	// runtime for the browser configures against. It is no compiler of any
+	// recipe.
+	LLVMDevelopment = "environment.llvm-development"
 	// Tools holds the build tools: CMake, Ninja, Meson, pkg-config, Git
 	// and Python.
 	Tools = "environment.tools"
@@ -41,6 +46,8 @@ const (
 	// Browser holds the shared libraries and fonts the pinned headless
 	// browser loads. The browser is its check's own pinned archive.
 	Browser = "environment.browser"
+	// Fonts holds the fallback font the Web application distributes.
+	Fonts = "environment.fonts"
 )
 
 // JavaHome is where the Java tree's packages install the JDK.
@@ -122,6 +129,21 @@ var Cross = Environment{
 // BrowserRun is the environment the pinned headless browser runs in: the
 // libraries and fonts it loads, and nothing to compile with.
 var BrowserRun = Environment{Layers: []string{Runtime, Browser}}
+
+// Base is the environment of an action that only rearranges files: the
+// shell, the archivers and patch. A compiler a recipe unpacks beside its
+// work also runs in it, on the libraries the Swift toolchain loads.
+var Base = Environment{Layers: []string{Runtime}}
+
+// Web is the environment of the browser cross-build, whose compilers are
+// the recipes' own pinned archives: Emscripten runs on Python and Node,
+// and the one program built for this system, a macro plugin, links against
+// the C library.
+var Web = Environment{Layers: []string{Runtime, Compiler, Tools, Node}}
+
+// WebRuntime is the environment that builds the Swift runtime for the
+// browser with a pinned compiler against LLVM's development files.
+var WebRuntime = Environment{Layers: []string{Runtime, Compiler, LLVMDevelopment, Tools}}
 
 // System is the environment of an action that compiles with the
 // distribution's own Clang. It holds no Swift toolchain, whose clang of the

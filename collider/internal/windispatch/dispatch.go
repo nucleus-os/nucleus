@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -78,10 +79,11 @@ func product(name string) task.Task {
 	if name == Games {
 		patches = append(patches, base+"games.patch")
 	}
-	return task.Task{
+	// The compilers and build tools are the environment's. The Microsoft
+	// SDK is this checkout's own, and its digest a fact of this host.
+	return linuxroot.System.Reads(task.Task{
 		Name: name, Role: role.Linux, Target: target, Configuration: "release",
 		Recipe: identity.Module + "/internal/windispatch", Outputs: []string{"tree"},
-		Tools: []string{"clang-21", "llvm-21", "lld-21", "cmake", "ninja-build", "patch"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, patches)
 			if err != nil {
@@ -102,7 +104,7 @@ func product(name string) task.Task {
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			return buildProduct(ctx, env, dir, name, patches)
 		},
-	}
+	})
 }
 
 func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches []string) (map[string]string, error) {
@@ -119,21 +121,27 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	if err := os.Mkdir(build, 0755); err != nil {
 		return nil, err
 	}
-	// Fixed sandbox paths keep CMake and COFF independent of the checkout.
-	// Only the task directory is writable. The SDK and inputs stay read-only.
-	sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
-		"--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, "/work",
-		"--ro-bind", filepath.Join(env.Workspace, ".nucleus/windows-cross"), "/windows",
-		"--ro-bind", lease.Path, "/source.tar.gz", "--chdir", "/work/source"}
-	for _, patch := range patches {
-		sandbox = append(sandbox, "--ro-bind", filepath.Join(env.Workspace, patch), "/"+filepath.Base(patch))
+	// Fixed paths of the root keep CMake and COFF independent of the
+	// checkout. Only the task directory is writable. The SDK and inputs
+	// stay read-only.
+	root, err := linuxroot.System.Root(ctx, env)
+	if err != nil {
+		return nil, err
 	}
+	binds := []process.Bind{
+		{Source: dir, Target: "/work", Writable: true},
+		{Source: filepath.Join(env.Workspace, ".nucleus/windows-cross"), Target: "/windows"},
+		{Source: lease.Path, Target: "/source.tar.gz"},
+	}
+	for _, patch := range patches {
+		binds = append(binds, process.Bind{Source: filepath.Join(env.Workspace, patch), Target: "/" + filepath.Base(patch)})
+	}
+	root = root.With(binds...)
 	var actions []task.Action
-	step := func(label, class string, args ...string) {
+	step := func(label, class, tool string, args ...string) {
 		action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
-			Path: "/usr/bin/bwrap", Args: slices.Concat(sandbox, args),
-			Env: []string{"PATH=/usr/lib/llvm-21/bin:/usr/bin:/bin", "HOME=/tmp", "LC_ALL=C"},
+			Path: tool, Args: args, Dir: "/work/source", Isolated: true, Root: root,
+			Env: []string{"PATH=/usr/lib/llvm-21/bin:/usr/bin", "HOME=/tmp", "LC_ALL=C"},
 		}}
 		if len(actions) > 0 {
 			action.After = []string{actions[len(actions)-1].Name}

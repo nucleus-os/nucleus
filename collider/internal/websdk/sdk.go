@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -64,29 +63,33 @@ func (input Input) Open(ctx context.Context, root string) (string, func(), error
 }
 
 func Task() task.Task {
-	return task.Task{
+	// LLVM 22 is the cross-build's own, a tree no native task reads.
+	return linuxroot.WebRuntime.Reads(task.Task{
 		Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
 		Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
-		Tools: []string{"cmake", "ninja-build", "zlib1g-dev"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			// LLVM 22 is local to the cross-build, outside the native role.
-			versions, err := exec.CommandContext(ctx, "/usr/bin/dpkg-query", "-W", "llvm-22-dev", "clang-22", "libclang-22-dev", "python3").Output()
-			return identity.Inputs{Arguments: []string{Swift.SHA256, Sources.SHA256, stringsSource.SHA256, Emscripten.SHA256, string(versions)}}, err
+			return identity.Inputs{Arguments: []string{Swift.SHA256, Sources.SHA256, stringsSource.SHA256, Emscripten.SHA256}}, nil
 		},
 		Run: build,
-	}
+	})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 	const d = "/work"
 	bin := d + "/" + Compiler + "/usr/bin"
 	sys := d + "/install/emscripten/cache/sysroot"
-	sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, d, "--chdir", d}
+	// The directory is at one path on every host, so nothing CMake
+	// records names this one.
+	root, err := linuxroot.WebRuntime.Root(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	root = root.With(process.Bind{Source: dir, Target: d, Writable: true})
 	var actions []task.Action
-	step := func(label, class string, args ...string) {
+	step := func(label, class, tool string, args ...string) {
 		action := task.Action{Name: Name + "." + label, Class: class, Command: process.Command{
-			Path: "/usr/bin/bwrap", Args: slices.Concat(sandbox, args),
-			Env: []string{"PATH=/usr/bin:/bin", "HOME=/tmp", "LC_ALL=C", "SOURCE_DATE_EPOCH=0"},
+			Path: tool, Args: args, Dir: d, Isolated: true, Root: root,
+			Env: []string{"PATH=/usr/bin", "HOME=/tmp", "LC_ALL=C", "SOURCE_DATE_EPOCH=0"},
 		}}
 		if len(actions) > 0 {
 			action.After = []string{actions[len(actions)-1].Name}
@@ -100,7 +103,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		}
 		defer release()
 		path := fmt.Sprintf("/input%d", i)
-		sandbox = append(sandbox, "--ro-bind", file, path)
+		root = root.With(process.Bind{Source: file, Target: path})
 		step(fmt.Sprintf("extract%d", i), task.Acquire, "/usr/bin/tar", "-xf", path)
 	}
 	step("configure", task.Generate, "/usr/bin/cmake", "-G", "Ninja", "-S", "swift-"+Development, "-B", "stdlib",

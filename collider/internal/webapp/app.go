@@ -3,13 +3,12 @@ package webapp
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
@@ -26,7 +25,10 @@ import (
 const (
 	assembly  = "platforms/web/Sources/WebApplication/"
 	rendering = "platforms/web/Sources/WebRendering/"
-	fallback  = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+	// fallback is the fallback font in the distribution, which a client's
+	// link embeds, and font the file in the fonts tree it is a copy of.
+	fallback = "/objects/fallback.ttf"
+	font     = "usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 )
 
 type application struct {
@@ -40,7 +42,9 @@ func raster(m webframework.Modules) string {
 func Task(m webframework.Modules) task.Task {
 	a := application{m}
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webport.Name, webframework.Frameworks, webrender.Name, webframework.Host, webkitbindings.Name, webruntime.Name}
-	return task.Task{Name: Distribution, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
+	// The distribution carries the fallback font, which it reads from its
+	// tree beside the workspace's own.
+	return fonts.Reads(webtools.Reads(task.Task{Name: Distribution, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webapp", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
 			files := []string{raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
@@ -48,18 +52,14 @@ func Task(m webframework.Modules) task.Task {
 				rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", rendering+"WebImage.hpp", rendering+"WebImage.cpp",
 				m.Trace()+"/include", m.Path("SecureMemoryC")+"/include", webrender.TextBridge(m)+"/include", clientLock)
 			files = append(files, distributionInputs()...)
-			data, err := os.ReadFile(fallback)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			if fmt.Sprintf("%x", sha256.Sum256(data)) != "9c3dac8639c6f7bf623fe78ef941a8cc47d5147d27a2427b55635ad48ce442b3" {
-				return identity.Inputs{}, fmt.Errorf("unexpected fonts-dejavu-core input")
-			}
 			in, err := webframework.Inputs(ctx, env, needs, files)
 			in.Arguments = append(in.Arguments, a.objects()...)
 			return in, err
-		}, Run: a.build}
+		}, Run: a.build}))
 }
+
+// fonts is the tree the fallback font comes from.
+var fonts = linuxroot.Environment{Layers: []string{linuxroot.Fonts}}
 
 func (a application) build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 	w, err := webtools.Open(ctx, env, dir, Distribution)

@@ -1,12 +1,14 @@
 package windispatch
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -32,11 +34,22 @@ func TestDispatchInvalidation(t *testing.T) {
 	}
 	write(base+"main.patch", "main queue")
 	write(base+"games.patch", "games")
+	trees := map[string]string{}
+	for _, tree := range linuxroot.System.Trees() {
+		trees[tree] = "sha256:" + tree
+	}
+	declared := func(tree string) (string, error) {
+		digest, ok := trees[tree]
+		if !ok {
+			return "", fmt.Errorf("the products read no %s", tree)
+		}
+		return digest, nil
+	}
 	keys := func() map[string]string {
 		t.Helper()
 		result := map[string]string{}
 		for _, product := range Tasks() {
-			in, err := product.Inputs(t.Context(), &task.Env{Workspace: root})
+			in, err := product.Inputs(t.Context(), &task.Env{Workspace: root, Declared: declared})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,4 +78,9 @@ func TestDispatchInvalidation(t *testing.T) {
 	check(sdk+libraries[2]+"/input", true, true)
 	check(sdk+"runtime/dispatch.dll", false, false)
 	check("collider/internal/fixture/testdata/windows/games-runtime.patch", false, false)
+	// The compilers and build tools are the environment's trees.
+	trees[linuxroot.LLVM] = "sha256:another LLVM"
+	if after := keys(); before[Games] == after[Games] || before[Desktop] == after[Desktop] {
+		t.Fatalf("a changed LLVM tree left a key in place: %v -> %v", before, after)
+	}
 }

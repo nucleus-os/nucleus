@@ -2,13 +2,16 @@
 package webport
 
 import (
+	"archive/zip"
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -22,8 +25,8 @@ const (
 )
 
 func Task() task.Task {
-	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
-		Recipe: identity.Module + "/internal/webport", Outputs: []string{"tree"}, Tools: []string{"patch"},
+	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+		Recipe: identity.Module + "/internal/webport", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{patch})
 			if err == nil && len(sources) != 1 {
@@ -32,7 +35,7 @@ func Task() task.Task {
 			return identity.Inputs{Arguments: []string{digest}, Sources: sources}, err
 		},
 		Run: build,
-	}
+	})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
@@ -42,13 +45,31 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	}
 	defer lease.Release()
 	port := filepath.Join(dir, "emdawnwebgpu_pkg")
+	if err := unpack(lease.Path, dir); err != nil {
+		return nil, fmt.Errorf("unpack the Emscripten port: %w", err)
+	}
+	root, err := linuxroot.Base.Root(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	root.Read(env.Workspace).Write(dir)
 	if err := env.Execute(ctx, []task.Action{
-		{Name: Name + ".extract", Class: task.Acquire, Command: process.Command{Path: "/usr/bin/unzip", Args: []string{"-q", lease.Path}, Dir: dir, Isolated: true}},
-		{Name: Name + ".patch", After: []string{Name + ".extract"}, Class: task.Generate, Command: process.Command{
-			Path: "/usr/bin/patch", Args: []string{"--batch", "--fuzz=0", "-p1", "-i", filepath.Join(env.Workspace, patch)}, Dir: port, Isolated: true}},
+		{Name: Name + ".patch", Class: task.Generate, Command: process.Command{
+			Path: "/usr/bin/patch", Args: []string{"--batch", "--fuzz=0", "-p1", "-i", filepath.Join(env.Workspace, patch)},
+			Dir: port, Env: []string{"PATH=/usr/bin"}, Isolated: true, Root: root}},
 	}); err != nil {
 		return nil, err
 	}
 	out := filepath.Join(dir, "port.tar")
 	return map[string]string{"tree": out}, archive.Write(port, out)
+}
+
+// unpack extracts the release's zip into directory.
+func unpack(path, directory string) error {
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	return os.CopyFS(directory, reader)
 }

@@ -37,14 +37,14 @@ func backend(m webframework.Modules) string {
 
 func Task(m webframework.Modules) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webframework.Frameworks}
-	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
+	return webtools.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge(m), Text(m), TextBridge(m), m.Trace() + "/include", m.Path("SecureMemoryC") + "/include", backend(m)})
 			in.Arguments = append(in.Arguments, websdk.Sources.SHA256)
 			return in, err
 		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			return build(ctx, env, dir, m)
-		}}
+		}})
 }
 
 // Expose textual headers so the importer has one owner for each declaration.

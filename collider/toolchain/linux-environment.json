@@ -83,6 +83,10 @@
       "over": ["runtime", "compiler"],
       "packages": ["clang-21", "lld-21", "llvm-21"]
     },
+    "llvm-development": {
+      "over": ["runtime", "compiler"],
+      "packages": ["clang-22", "libclang-22-dev", "libedit-dev", "llvm-22-dev", "zlib1g-dev"]
+    },
     "tools": {
       "over": ["runtime"],
       "packages": ["cmake", "git", "meson", "ninja-build", "pkgconf", "python3"]
@@ -94,6 +98,10 @@
     "node": {
       "over": ["runtime"],
       "packages": ["nodejs"]
+    },
+    "fonts": {
+      "over": ["runtime"],
+      "packages": ["fonts-dejavu-core"]
     },
     "browser": {
       "over": ["runtime"],

@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -23,13 +24,15 @@ import (
 const Name = "web.javascriptkit"
 
 func Task() task.Task {
-	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+	// Both compilers are the recipe's own pinned archives, which load the
+	// runtime's libraries alone.
+	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
 		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{websdk.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(websdk.Name, "tree")
 			return identity.Inputs{Arguments: []string{websdk.Swift.SHA256, websdk.Emscripten.SHA256, bindings.KitRevision, bindings.KitDigest},
 				Consumed: map[string]string{websdk.Name + ":tree": digest}}, err
-		}, Run: build}
+		}, Run: build})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
@@ -37,6 +40,11 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err != nil {
 		return nil, err
 	}
+	root, err := linuxroot.Base.Root(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	root = root.With(process.Bind{Source: dir, Target: "/work", Writable: true}, process.Bind{Source: sdk, Target: "/sdk"})
 	kit, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/JavaScriptKit/tar.gz/"+bindings.KitRevision, bindings.KitDigest)
 	if err != nil {
 		return nil, err
@@ -50,8 +58,10 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	}
 	var steps []task.Action
 	unpack := func(name, path string, args ...string) {
+		archive := "/" + name
 		steps = append(steps, task.Action{Name: Name + "." + name, Class: task.Acquire, Command: process.Command{
-			Path: "/usr/bin/tar", Args: append([]string{"-xf", path}, args...), Dir: dir, Isolated: true}})
+			Path: "/usr/bin/tar", Args: append([]string{"-xf", archive}, args...), Dir: "/work", Env: []string{"PATH=/usr/bin"}, Isolated: true,
+			Root: root.With(process.Bind{Source: path, Target: archive})}})
 	}
 	unpack("sources", kit.Path, "--strip-components=1", prefix+"Sources", prefix+runtime)
 	for i, input := range []websdk.Input{websdk.Swift, websdk.Emscripten} {
@@ -100,7 +110,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 				return nil, err
 			}
 		}
-		if err := compile(ctx, env, dir, sdk, c, "/work/install/bin/clang", "--target=wasm32-unknown-emscripten", "--sysroot="+sys,
+		if err := compile(ctx, env, root, c, "/work/install/bin/clang", "--target=wasm32-unknown-emscripten", "--sysroot="+sys,
 			"-O2", "-I", include, "-c", input, "-o", "bindings/"+c+".o"); err != nil {
 			return nil, err
 		}
@@ -128,7 +138,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		if err != nil {
 			return nil, err
 		}
-		if err := compile(ctx, env, dir, sdk, name, "/work/"+websdk.Compiler+"/usr/bin/swiftc", args...); err != nil {
+		if err := compile(ctx, env, root, name, "/work/"+websdk.Compiler+"/usr/bin/swiftc", args...); err != nil {
 			return nil, err
 		}
 	}
@@ -136,10 +146,11 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	return map[string]string{"tree": tree}, archive.Write(out, tree)
 }
 
-func compile(ctx context.Context, env *task.Env, dir, sdk, name, compiler string, args ...string) error {
-	sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", dir, "/work", "--ro-bind", sdk, "/sdk", "--chdir", "/work", compiler}
+// compile runs a compiler in the task's directory, which root shows at
+// /work beside the SDK at /sdk.
+func compile(ctx context.Context, env *task.Env, root *process.Root, name, compiler string, args ...string) error {
 	return env.Execute(ctx, []task.Action{{Name: Name + "." + name, Class: task.Compile, Command: process.Command{
-		Path: "/usr/bin/bwrap", Args: append(sandbox, args...), Env: []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LC_ALL=C"}}}})
+		Path: compiler, Args: args, Dir: "/work", Env: []string{"HOME=/tmp", "PATH=/usr/bin", "LC_ALL=C"}, Isolated: true, Root: root}}})
 }
 
 func imports(dir, out string) error {

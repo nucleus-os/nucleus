@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
@@ -120,7 +121,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 		case arg == "Paint.o":
 			link = append(link, "/objects/Paint.o")
 		default:
-			link = append(link, strings.ReplaceAll(arg, fallback, "/objects/fallback.ttf"))
+			link = append(link, arg)
 		}
 	}
 	link = append(link, "-sDYNAMIC_EXECUTION=0")
@@ -136,7 +137,11 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 			return err
 		}
 	}
-	if err := stage(fallback, out+"/objects/fallback.ttf"); err != nil {
+	glyphs, err := env.Environment(ctx, linuxroot.Fonts)
+	if err != nil {
+		return err
+	}
+	if err := stage(filepath.Join(glyphs, font), out+fallback); err != nil {
 		return err
 	}
 	mounts[webruntime.Name] = "/runtime"

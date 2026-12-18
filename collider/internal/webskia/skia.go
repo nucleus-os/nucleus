@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webtools"
 )
 
@@ -21,19 +22,15 @@ const revision = "8545bf8ac90e133321053bad6cce3f8c33788984"
 const patch = "platforms/web/patches/emdawn.patch"
 
 func Task() task.Task {
-	return task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webskia", Needs: []string{webport.Name}, Outputs: []string{"tree"}, Tools: []string{"patch"},
+	return webtools.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webskia", Needs: []string{webport.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			versions, err := webtools.Versions(ctx)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
 			digest, err := env.Digest(webport.Name, "tree")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			files, err := identity.GitSources(ctx, env.Workspace, []string{patch})
-			return identity.Inputs{Arguments: append(versions, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256), Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
-		}, Run: build}
+			return identity.Inputs{Arguments: []string{websdk.Emscripten.SHA256, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256}, Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
+		}, Run: build})
 }
 
 func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
@@ -60,7 +57,9 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err := w.Run(task.Generate, "/work/skia", "/usr/bin/patch", "--batch", "--fuzz=0", "-p1", "-i", "/repo/"+patch); err != nil {
 		return nil, err
 	}
-	args := `cc="gcc" cxx="g++" target_cpu="wasm" is_canvaskit=true is_debug=false is_official_build=true is_trivial_abi=true
+	// GN asks the host toolchain's compilers whether they are Clang,
+	// though nothing compiles for the host: Emscripten's answer.
+	args := `cc="/work/install/bin/clang" cxx="/work/install/bin/clang++" target_cpu="wasm" is_canvaskit=true is_debug=false is_official_build=true is_trivial_abi=true
  skia_emsdk_dir="/work" skia_enable_graphite=true skia_use_dawn=true skia_use_webgpu=true skia_enable_ganesh=false
  skia_use_gl=false skia_use_vulkan=false skia_use_fontconfig=false skia_enable_pdf=false
  skia_use_freetype=true skia_use_system_freetype2=false skia_use_freetype_woff2=false
