@@ -484,6 +484,14 @@ enum BenchmarkReportWriter {
 }
 
 package enum BenchmarkProgram {
+    /// Checks the workloads, or measures them into `--output`.
+    ///
+    /// Without arguments the program is a test: each workload runs twice,
+    /// must produce the same structure both times and must meet its budgets.
+    /// It keeps no timing and writes no file, so its result holds on any
+    /// machine. With `--output` it measures: each workload runs
+    /// `--iterations` times under the same checks, and the report holds its
+    /// timings and resource counters.
     @MainActor
     package static func run(
         workloads: [BenchmarkWorkload],
@@ -496,6 +504,14 @@ package enum BenchmarkProgram {
         let results = try await BenchmarkRunner(
             iterations: options.iterations
         ).run(workloads)
+        guard let outputDirectory = options.outputDirectory else {
+            for result in results {
+                print(
+                    "\(result.category)/\(result.name): "
+                        + "input=\(result.inputSize) structural=pass")
+            }
+            return
+        }
         let report = BenchmarkReport(
             metricSchema: "nucleus.headless.v3",
             deterministicSeedPolicy:
@@ -520,25 +536,20 @@ package enum BenchmarkProgram {
             workloads: results)
         try BenchmarkReportWriter.write(
             report,
-            to: options.outputDirectory)
+            to: outputDirectory)
     }
 
     private struct Options {
-        var outputDirectory: URL
+        /// Where a measurement writes its report. A check has none.
+        var outputDirectory: URL?
         var iterations: Int
 
         static func parse(
             _ arguments: [String],
             productName: String
         ) throws -> Self {
-            var output = URL(
-                fileURLWithPath:
-                    FileManager.default.currentDirectoryPath
-            )
-            .appendingPathComponent(
-                ".nucleus/benchmarks",
-                isDirectory: true)
-            var iterations = 3
+            var output: URL?
+            var iterations: Int?
             var index = 0
             while index < arguments.count {
                 switch arguments[index] {
@@ -564,13 +575,22 @@ package enum BenchmarkProgram {
                 default:
                     throw BenchmarkFailure.argument(
                         "usage: \(productName) "
-                            + "[--output <directory>] [--iterations <count>]")
+                            + "[--output <directory> [--iterations <count>]]")
                 }
                 index += 1
             }
+            guard let output else {
+                guard iterations == nil else {
+                    throw BenchmarkFailure.argument(
+                        "--iterations counts a measurement's runs: "
+                            + "give --output with it")
+                }
+                // Two runs are the fewest whose structure can differ.
+                return Self(outputDirectory: nil, iterations: 2)
+            }
             return Self(
                 outputDirectory: output,
-                iterations: iterations)
+                iterations: iterations ?? 3)
         }
     }
 

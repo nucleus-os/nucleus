@@ -6,10 +6,12 @@ description: >-
   task's product from the job that names it. In reproduce mode, rebuild the
   named tasks this role owns from stored inputs and compare their outputs
   with the stored products, publishing no product and keeping both copies of
-  an output that differs with the run's records; given a token, record each
-  match in the store, signed with the job's identity. In share mode, read the store
-  anonymously and publish nothing: share what this job builds, and what
-  fails, with the run's other jobs as run artifacts, and await theirs.
+  an output that differs with the run's records; a product the run's own job
+  is still building is awaited once its task has executed here; given a
+  token, record each match in the store, signed with the job's identity. In
+  share mode, read the store anonymously and publish nothing: share what this
+  job builds, and what fails, with the run's other jobs as run artifacts, and
+  await theirs.
 inputs:
   name:
     description: The job's name, which names its uploaded run records
@@ -122,7 +124,7 @@ runs:
         set -f
         # shellcheck disable=SC2086
         tools/collider build --reproduce ${COLLIDER_REGISTRY_TOKEN:+--prove} --await "$AWAIT" \
-          --results "$RUNNER_TEMP/results.json" $TASKS
+          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
       if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'

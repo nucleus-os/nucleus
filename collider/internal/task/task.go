@@ -65,6 +65,9 @@ type Task struct {
 	// long its work took, so two runs of one key write different bytes.
 	// Every other task's outputs follow its key. Nothing compares a
 	// measurement with another, and a reproduction leaves the task out.
+	// Its actions run alone, so nothing the command starts shares the
+	// machine with what it times, and it names the Hardware it needs: no
+	// hosted runner's timing judges a change.
 	Measures bool
 	// Holds names a machine resource the task's run uses alone, such as the
 	// test seat's virtual displays and input devices: runs that hold the

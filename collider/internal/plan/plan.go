@@ -61,6 +61,9 @@ type Options struct {
 	Signer  *product.Signer
 	// Reproduce re-executes every selected task this host owns, hits
 	// included, and requires each output to match the stored product's.
+	// With Await it runs beside the jobs that build what it repeats: a task
+	// whose product the store lacks executes at once and is compared with
+	// the product once its job publishes it.
 	Reproduce bool
 	// Prove records each reproduction that matched in the repository,
 	// signed with Signer: a later run that reuses the product then owes no
@@ -1303,6 +1306,27 @@ func (p *planner) repeats(t task.Task) bool {
 // own role's, or a portable task's, which needs no role's tools.
 func (p *planner) runsHere(role string) bool { return role == "" || role == p.host }
 
+// wait awaits key's product as t's work: a span of the task's, which fails
+// unless the product arrived or the run's handoff came to hold it.
+func (p *planner) wait(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool, timing *Timing) (product.VerifiedProduct, error) {
+	awaiting := p.begin(t.Name, trace.SpanAwait, trace.Event{})
+	p.activity.change(0, 1)
+	counted, requests := product.MeasureRequests(ctx)
+	verified, polls, err := p.await(counted, t, key, limit, watch)
+	p.activity.change(0, -1)
+	var failure error
+	if _, handed := p.handoffResult(key); err != nil && !handed {
+		failure = err
+	}
+	costs := requestCosts(requests)
+	if costs.Retries == nil {
+		costs.Retries = map[string]int{}
+	}
+	costs.Retries["polls"] = polls
+	timing.AwaitSeconds = awaiting.end(ctx, failure, costs)
+	return verified, err
+}
+
 // await looks a key up until its product appears, for at most Await.
 // When watch is set, the protected CI run producing this revision must still
 // be running.
@@ -1463,13 +1487,14 @@ type recipeRead struct {
 
 // execute runs actions as the work of the task owner.
 func (p *planner) execute(ctx context.Context, owner string, actions []task.Action) error {
-	// On the measurement runner compiles, links and benchmark programs
-	// share the single heavy slot. Proof delivery stays asynchronous.
-	benchmark := p.tasks[owner].Group == "benchmark"
+	// A measurement runs alone: no compile, link or other measurement of
+	// the command executes beside it.
+	measures := p.tasks[owner].Measures
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
-			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive || benchmark},
+			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
+			Alone:    measures,
 			Priority: p.priority[owner],
 			Class:    action.Class,
 			Command:  action.Command,
@@ -1653,22 +1678,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				limit, watch = p.ciProducing(ctx, t)
 			}
 			if limit > 0 && !p.DryRun {
-				awaiting := p.begin(t.Name, trace.SpanAwait, trace.Event{})
-				p.activity.change(0, 1)
-				var polls int
-				counted, requests := product.MeasureRequests(ctx)
-				verified, polls, err = p.await(counted, t, key, limit, watch)
-				p.activity.change(0, -1)
-				var failure error
-				if _, handed := p.handoffResult(key); err != nil && !handed {
-					failure = err
-				}
-				costs := requestCosts(requests)
-				if costs.Retries == nil {
-					costs.Retries = map[string]int{}
-				}
-				costs.Retries["polls"] = polls
-				result.Timing.AwaitSeconds = awaiting.end(ctx, failure, costs)
+				verified, err = p.wait(ctx, t, key, limit, watch, &result.Timing)
 			}
 		}
 	}
@@ -1711,7 +1721,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		p.log(result)
 		return result, nil
 	}
-	if p.Reproduce && stored == nil {
+	// Beside the jobs that build what it repeats, a reproduction executes a
+	// task before its product exists and compares once they publish it.
+	if p.Reproduce && stored == nil && !(p.repeats(t) && p.Await > 0) {
 		return result, fmt.Errorf("product %s is %s; reproduction compares against stored products", key, result.Miss)
 	}
 	if p.FetchOnly {
@@ -1737,7 +1749,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	// What reaches here unpublished with a differing host is a CI job
 	// planning before it installs the declared toolchains: it reports what
 	// it would execute. Only publishing and reproducing need them now.
-	if len(differences) > 0 && (p.Publish || stored != nil) {
+	if len(differences) > 0 && (p.Publish || p.Reproduce) {
 		return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
 	}
 	return p.produce(ctx, t, env, inputs, result, stored)
@@ -1775,11 +1787,14 @@ func (p *planner) explainMiss(result *Result, local product.Presence, reproducin
 }
 
 // produce reuses this account's result for a task's key, or executes it.
-// stored is the product a reproduction compares against.
+// stored is the product a reproduction compares against. A reproduction
+// that runs beside the job building the product holds none yet: it executes
+// and then waits for that job to publish it.
 func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, inputs identity.Inputs, result *Result, stored *product.VerifiedProduct) (*Result, error) {
 	key := result.Key
+	repeating := p.repeats(t)
 	presence := product.Absent
-	if !p.Publish && stored == nil {
+	if !p.Publish && !repeating {
 		looking := p.begin(t.Name, trace.SpanLocalLookup, trace.Event{})
 		saved, found, err := product.LoadLocal(ctx, key)
 		outcome := ""
@@ -1805,7 +1820,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 			return result, nil
 		}
 	}
-	p.explainMiss(result, presence, stored != nil)
+	p.explainMiss(result, presence, repeating)
 	if p.DryRun {
 		result.State = StatePending
 		p.log(result)
@@ -1888,6 +1903,14 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	})
 	if !slices.Equal(declared, inputs.Outputs) {
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
+	}
+	if repeating && stored == nil {
+		published, err := p.wait(running, t, key, p.Await, false, &result.Timing)
+		if err != nil {
+			return result, fmt.Errorf("look up %s: %w", key, err)
+		}
+		result.Subject, result.Miss = published.Manifest.Digest.String(), ""
+		stored = &published
 	}
 	storing := p.begin(t.Name, trace.SpanStore, trace.Event{})
 	var size int64

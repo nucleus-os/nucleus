@@ -88,13 +88,6 @@ type Record struct {
 // Roots are what the lane builds.
 func (lane Lane) Roots() []string { return append(slices.Clone(lane.Suites), lane.Executables...) }
 
-func (lane Lane) group() string {
-	if lane.Measure {
-		return "benchmark"
-	}
-	return lane.Build.Configuration.Group
-}
-
 // swiftTestingNoTestsFound is the status a Swift Testing runner exits with
 // when no test matches its filters.
 const swiftTestingNoTestsFound = 69
@@ -230,7 +223,7 @@ func (lane Lane) Task() task.Task {
 		holds, interrupts = ownSeat, "the display and input of this machine's own seat"
 	}
 	return task.Task{
-		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware, Configuration: build.Configuration.Name,
+		Name: lane.Name, Role: build.Role, Group: build.Configuration.Group, Hardware: lane.Hardware, Configuration: build.Configuration.Name,
 		Measures: lane.Measure,
 		Holds:    holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
 		Tools: tools,

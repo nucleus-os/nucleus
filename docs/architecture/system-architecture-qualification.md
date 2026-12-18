@@ -387,8 +387,8 @@ desktop load. Run `benchmark.core.linux-x86_64` and
 `benchmark.linux.linux-x86_64` without another local build. Export
 `results` and compare matching workloads by seed, input size, iterations,
 semantic checksum and structural metrics before comparing elapsed time.
-A cached hosted measurement can establish correctness but cannot supply
-a matched workstation timing.
+The hosted `test.benchmark-budgets` lane establishes the counts. Only
+this run supplies a timing.
 
 The last buildable SwiftPM control before the framework cutover was
 `6ad40055`. The later `b41c117f` checkout could not build Collider because

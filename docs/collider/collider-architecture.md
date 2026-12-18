@@ -890,8 +890,11 @@ arrival order.
 Admit the oldest eligible CPU request at least every eighth grant and
 the oldest registry request at least every other start. A transfer or
 verification may return to the registry queue several times. Keep one
-heavy action active at a time. The hosted benchmark group uses this
-slot for every compiler, linker and measurement action on its runner.
+heavy action active at a time, beside ordinary ones. A measurement's
+action runs alone: once it waits, no other action of the command starts,
+those already running finish, and it holds every slot until it ends, so
+no compiler, linker or second measurement shares the machine with a
+trial. Another command on the machine is not arbitrated.
 Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.
@@ -1017,9 +1020,11 @@ release before publishing it, and sweeps the whole store every week.
 Reuse requires the same inputs, execution obligations and trust as a
 fresh result. Compare the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
 against resolved keys and consumed outputs. A stale hit blocks reuse.
-Measure both elapsed time and total work. Keep benchmark execution
-isolated while assembling the [development runtime](collider-build-qualification.md#runtime-assembly)
-beside the framework products it consumes.
+Measure both elapsed time and total work. Assemble the
+[development runtime](collider-build-qualification.md#runtime-assembly)
+beside the framework products it consumes. A hosted job runs what holds
+on any machine: a measurement names the hardware it needs and
+[no hosted job runs one](ci-architecture.md#jobs).
 
 One planning job runs `collider ci jobs`, which derives every key without
 building and divides the tasks that are not hits among jobs by role and build

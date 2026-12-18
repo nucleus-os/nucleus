@@ -201,22 +201,31 @@ both roles would make everything after it wait for both.
   with something to repeat: what the run builds of what those releases
   read, and what it reuses while the store holds no
   [reproduction record](collider-architecture.md#product-store) of that
-  product. Once the role's own product jobs have ended, however they ended,
-  the job asks `collider ci due ROLE` what is due: the role's share of each
-  release whose tasks on that role all have their products. A failed job of
-  the role leaves its releases unrepeated there, and another role's jobs
-  hold nothing back. A fresh runner checks the revision out a second time
-  in another directory, executes those tasks there and requires every
-  output digest to match the stored product. It takes every other product
-  from the store, publishes no product, and records each match in the
-  store, signed with the job's identity. A product that carries the clock,
-  the checkout's location or the order of its build fails here, before a
-  release contains it. A run that publishes a product and stops before
-  repeating it leaves no record, so a later run repeats it even when
-  every task is a hit. A role whose releases read only recorded products
-  has no reproduction job. A release that reads a measurement or a
-  task needing hardware fails the plan: what ships follows its key all
-  the way down.
+  product. The plan names each role's share as the job's tasks, and the job
+  starts beside the role's product jobs, not after them: on the macOS role
+  the build and its repetition are the longest two steps of a release, and
+  in sequence they set the run's length. A fresh runner checks the revision
+  out a second time in another directory and executes those tasks there. A
+  task whose product the store already holds is compared at once. A task
+  whose product a job of the run is still building executes as soon as its
+  own inputs have been compared, waits for that job to publish the product,
+  and then requires every output digest to match it. The job therefore
+  trails each product by the time it takes to publish, not by the build.
+  It takes every other product from the store, publishes no product, and
+  records each match in the store, signed with the job's identity. It must
+  derive the keys `plan` derived, as a product job must. When the job that
+  builds a task fails, the repetition of that task stops with its reason;
+  when none publishes it within the job's wait, it stops saying so. A
+  product that carries the clock, the checkout's location or the order of
+  its build fails here, before a release contains it. A run that publishes
+  a product and stops before repeating it leaves no record, so a later run
+  repeats it even when every task is a hit. The job repeats the role's
+  whole share whatever becomes of the role's tests: a release whose check
+  fails is not published, and what was repeated of it stays recorded for
+  the run that passes. A role whose releases read only recorded products
+  has no reproduction job. A release that reads a task needing hardware,
+  a measurement among them, fails the plan: what ships follows its key
+  all the way down.
 - `package-linux` and `package-macos` each qualify one platform's release
   once that platform's gates, product jobs and reproduction have ended. The
   job runs `collider ci qualify --release` for its own release, waits only
@@ -283,15 +292,24 @@ check and published SDK consumer check retain their own environments.
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
 miss still selects just that task and resolves its prerequisites.
-Keep the separate Tracy receiver build independent of assembly and
-run benchmarks on a separate runner. Place the measured programs'
-objects and links with their measurements. Their shared libraries
-remain in the configuration job. This allows a ready local executable
-to start while its proof travels. Hold one heavy slot for all actions
-in the benchmark job so no compiler, linker or second measurement runs
-during a trial. Publication and staging can overlap. The
+Keep the separate Tracy receiver build independent of assembly. The
 [placement checks](collider-build-qualification.md#runtime-assembly)
-cover cold, assembly-only and measurement-only selections.
+cover cold and assembly-only selections.
+
+No hosted job measures. A hosted runner shares its processor, and two of
+its runs of one benchmark program differ by more than the changes a
+measurement is taken to judge, so a hosted timing decides nothing and a
+job that takes one spends a runner on it. Every measurement lane names
+the hardware it needs, a machine that runs nothing else while it
+measures, and the plan leaves it out as it leaves out every lane that
+needs hardware. A machine that meets the requirement
+[measures](../graphics/render-benchmarking.md), and Collider runs each
+measurement [alone](collider-architecture.md#execution) among the
+command's actions. Hosted
+jobs still build the benchmark programs, so that machine fetches them,
+and run what those programs assert on any machine as the test
+`test.benchmark-budgets`: each workload twice, the same structure both
+times and every count within its budget.
 
 ### Hosted availability
 

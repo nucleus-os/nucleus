@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -42,8 +43,9 @@ func jobsCommand() *cobra.Command {
 			"the closed list of what it requires, the gates, checks and inputs that " +
 			"follow from its targets, and why the run holds it, and fetches the " +
 			"releases each available role retrieves in a sweep. With --github-output, " +
-			"also write the step outputs jobs, shares, reproduce, sweep, checks, probes, " +
-			"releases, fetches and keys. With --inventory, protected main records the " +
+			"also write the step outputs shares, sweep, checks, probes, releases, " +
+			"fetches and keys, and for each role its jobs and the tasks its " +
+			"reproduction job repeats. With --inventory, protected main records the " +
 			"plan in the product store as an inventory of the attempt: opened, by a " +
 			"push's plan before any job publishes, or swept, by a sweep whose jobs all " +
 			"succeeded.",
@@ -339,12 +341,14 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 }
 
 // writeOutputs writes the plan as a step's outputs, each a matrix or a list
-// a workflow reads: each role's jobs, every job's registry share, the roles
-// with something to reproduce, the sweep jobs, the roles whose own checks
-// run, the suspended roles to probe, the releases the run may publish, and
-// the keys. The products action receives keys in one environment variable.
-// The full JSON exceeds Linux's per-string limit, so compress it for
-// transit.
+// a workflow reads: each role's jobs, every job's registry share, the sweep
+// jobs, the roles whose own checks run, the suspended roles to probe, the
+// releases the run may publish, and the keys. What each role reproduces is
+// the task names its reproduction job resolves, separated by spaces and
+// empty for a role with nothing to repeat: that job starts beside the
+// role's product jobs, so it reads its share from the plan. The products
+// action receives keys in one environment variable. The full JSON exceeds
+// Linux's per-string limit, so compress it for transit.
 func writeOutputs(output io.Writer, decided hostedPlan) error {
 	var text strings.Builder
 	shares := map[string]int{}
@@ -366,7 +370,7 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 		value any
 	}
 	entries := []entry{
-		{"shares", shares}, {"reproduce", listed(decided.Reproduce)}, {"sweep", listed(decided.Sweep)},
+		{"shares", shares}, {"sweep", listed(decided.Sweep)},
 		{"checks", checks}, {"probes", probes}, {"releases", decided.publishable()}, {"fetches", fetches},
 	}
 	// Each role's jobs are a matrix of their own, so what follows one role's
@@ -386,6 +390,15 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 			return err
 		}
 	}
+	for _, host := range cijobs.Roles() {
+		tasks := ""
+		for _, job := range decided.Reproduce {
+			if job.Role == host {
+				tasks = job.Tasks
+			}
+		}
+		text.WriteString(cijobs.ReproduceJob(host) + "=" + tasks + "\n")
+	}
 	text.WriteString("keys=")
 	encoded := base64.NewEncoder(base64.StdEncoding, &text)
 	compressed := gzip.NewWriter(encoded)
@@ -401,4 +414,21 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 	text.WriteByte('\n')
 	_, err := io.WriteString(output, text.String())
 	return err
+}
+
+// stepOutputs appends single-line values to the step's outputs.
+func stepOutputs(values map[string]string) error {
+	file, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return fmt.Errorf("open GITHUB_OUTPUT: %w", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if strings.ContainsAny(values[name], "\r\n") {
+			return fmt.Errorf("the step output %s spans lines", name)
+		}
+		if _, err := fmt.Fprintf(file, "%s=%s\n", name, values[name]); err != nil {
+			return err
+		}
+	}
+	return file.Close()
 }

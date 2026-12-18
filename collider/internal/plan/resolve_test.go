@@ -643,6 +643,129 @@ func TestAReproductionKeepsWhatDivergedAndJudgesEachTaskAlone(t *testing.T) {
 	}
 }
 
+// Beside the job that builds a product, a reproduction executes the task
+// while the store still lacks the product and compares once that job
+// publishes it. A product that differs fails its task alone, and the
+// published one serves the consumer. A product no job publishes fails its
+// task and blocks the consumer.
+func TestAReproductionRunsBesideTheJobThatBuildsItsProducts(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	var mu sync.Mutex
+	built := map[string]bool{}
+	var read []byte
+	build := func(name string, needs ...string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"}, Needs: needs,
+			Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
+				inputs := identity.Inputs{Task: name, Consumed: map[string]string{}}
+				for _, need := range needs {
+					consumed, err := env.Digest(need, "out")
+					if err != nil {
+						return inputs, err
+					}
+					inputs.Consumed[need] = consumed
+				}
+				return inputs, nil
+			},
+			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				for _, need := range needs {
+					path, err := env.Fetch(ctx, need, "out")
+					if err != nil {
+						return nil, err
+					}
+					if read, err = os.ReadFile(path); err != nil {
+						return nil, err
+					}
+				}
+				mu.Lock()
+				built[name] = true
+				mu.Unlock()
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte(name), 0644)
+			},
+		}
+	}
+	catalog := []task.Task{build("producer"), build("consumer", "producer")}
+	selected := map[string]bool{"producer": true, "consumer": true}
+	// The other job publishes a task's product only once this run has
+	// executed the task, and its proof one lookup after its manifest.
+	beside := func(options Options, published map[string]string) *planner {
+		clear(built)
+		p := testPlanner(t, root, baseline, role.Linux, options)
+		p.named["producer"], p.named["consumer"], p.poll = true, true, time.Millisecond
+		seen := map[string]int{}
+		p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			mu.Lock()
+			defer mu.Unlock()
+			for name, content := range published {
+				if result := p.results[name]; result == nil || result.Key != key || !built[name] {
+					continue
+				}
+				if seen[name]++; seen[name] == 1 {
+					return product.VerifiedProduct{}, product.ErrUnproven
+				}
+				return product.VerifiedProduct{
+					Manifest: oci.Descriptor{Digest: digest.FromString("the manifest of " + name)},
+					Metadata: product.Metadata{TaskKey: key, Outputs: map[string]oci.Descriptor{"out": {
+						MediaType: "application/octet-stream", Digest: digest.FromString(content), Size: int64(len(content)),
+					}}},
+				}, nil
+			}
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		p.materialize = func(_ context.Context, output oci.Descriptor, destination string) error {
+			for _, content := range published {
+				if digest.FromString(content) == output.Digest {
+					return os.WriteFile(destination, []byte(content), 0644)
+				}
+			}
+			return product.ErrMissing
+		}
+		return p
+	}
+
+	p := beside(Options{Await: time.Minute, Reproduce: true}, map[string]string{"producer": "producer", "consumer": "consumer"})
+	if err := p.resolveAll(t.Context(), catalog, selected); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"producer", "consumer"} {
+		result := p.results[name]
+		if want := digest.FromString("the manifest of " + name).String(); result.State != StateReproduced || result.Subject != want || result.Miss != "" {
+			t.Fatalf("%s is %s on manifest %q with the miss %q", name, result.State, result.Subject, result.Miss)
+		}
+	}
+
+	// The job published another producer than this run rebuilt.
+	p = beside(Options{Await: time.Minute, Reproduce: true}, map[string]string{"producer": "published", "consumer": "consumer"})
+	err := p.resolveAll(t.Context(), catalog, selected)
+	producer, consumer := p.results["producer"], p.results["consumer"]
+	if err == nil || producer.State != StateFailed || len(producer.Diverged) != 1 ||
+		producer.Outputs["out"] != digest.FromString("published").String() {
+		t.Fatalf("producer is %s, diverged %v, outputs %v: %v", producer.State, producer.Diverged, producer.Outputs, err)
+	}
+	if consumer.State != StateReproduced || string(read) != "published" {
+		t.Fatalf("consumer is %s and read %q", consumer.State, read)
+	}
+
+	// No job publishes the producer.
+	p = beside(Options{Await: 10 * time.Millisecond, Reproduce: true}, map[string]string{"consumer": "consumer"})
+	err = p.resolveAll(t.Context(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "no job published product") ||
+		!built["producer"] || p.results["producer"].State != StateFailed || p.results["consumer"].State != StateBlocked {
+		t.Fatalf("producer %s, consumer %s, built %v: %v", p.results["producer"].State, p.results["consumer"].State, built, err)
+	}
+
+	// Without a job to wait for, a product the store lacks has nothing to
+	// be compared with, and the task is not executed.
+	p = beside(Options{Reproduce: true}, nil)
+	err = p.resolveAll(t.Context(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "reproduction compares against stored products") || built["producer"] {
+		t.Fatalf("built %v: %v", built, err)
+	}
+}
+
 // A developer machine on a revision CI is still producing waits for the
 // product with --wait-for-ci, stops when the run finishes without it, and
 // is told once about the run when it is not waiting.

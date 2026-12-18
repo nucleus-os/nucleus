@@ -1342,7 +1342,9 @@ runners did not share a controlled CPU placement.
 
 [Slot tests](../../collider/internal/admission/queue_test.go) hold
 the heavy slot while an independent queue runs. Check priority, bounded
-overtaking, cancellation and full slot recovery. The
+overtaking, cancellation and full slot recovery, and that work which
+runs alone starts beside nothing, holds back what arrives while it
+waits and frees it when it gives up. The
 [planner tests](../../collider/internal/plan/resolve_test.go) include
 a proof arriving half a second after a manifest, a product visible at
 the deadline, failure propagation, rejection on a producer's final lookup
@@ -1357,6 +1359,12 @@ and within 8s with downstream priority. Both schedules took 103s overall.
 This comparison isolates admission from network latency and signing.
 
 ## Hosted publication burst
+
+The runs recorded here had a product job that hosted CI no longer has:
+`linux-x86_64-benchmark` built the benchmark programs and measured them
+on a hosted runner. [No hosted job measures](ci-architecture.md#jobs)
+now, so its waits, requests and durations below describe those runs
+only, and a comparable rebuild has one product job fewer.
 
 ### Shipping configuration and registry waits
 
@@ -1544,8 +1552,9 @@ of reading an entire build on another runner.
 
 Run [the placement tests](../../collider/internal/cijobs/jobs_test.go)
 in both configurations. Check that assembly and every tree it installs
-share one job, that a lone assembly miss schedules only assembly and
-that measurements keep a separate runner. Compare the hosted runtime
+share one job, that a lone assembly miss schedules only assembly, that
+no job measures and that the job building the benchmark programs runs
+`test.benchmark-budgets`. Compare the hosted runtime
 archive digest, transfer bytes and execution time. Report eliminated
 waits separately from the delays of surviving pairs.
 
@@ -1584,8 +1593,8 @@ The longest remaining handoff was 134.4s for a package prerequisite.
 Transfer fell by exactly the 132,186,624 assembly bytes. Of 2,368
 output slots, 2,365 matched. Only the three benchmark measurements
 changed. Recheck both the surviving pairs and the total runner work
-when changing placement. The longer elapsed time followed the
-[benchmark path](#benchmark-critical-path).
+when changing placement. The longer elapsed time followed the benchmark
+job, which finished last in both runs.
 
 ### Shared dependency delivery
 
@@ -1618,48 +1627,6 @@ per published task, retries and the last finishing job. Compare warm
 selections separately. A lane edit must preserve compilation and linking
 in the invalidation matrix.
 
-### Benchmark critical path
-
-The [benchmark job](https://github.com/nucleus-os/nucleus/actions/runs/49202431851/job/151363120152)
-took 36m25s. It finished last. From its start to the first trace event
-took 87s. The Wayland lane determined completion. Core and Linux ran
-alongside its preparation. Neither delayed the start of its measured
-action through a build slot. Compare the same lane with the
-[preceding rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49198075247/job/151349027717).
-
-| Wayland interval in the job | Separate runtime | Combined |
-| --- | ---: | ---: |
-| Wait for prerequisites | 1,414.0s | 1,441.6s |
-| Resolve the lane key and look up the result | 1.3s | 1.8s |
-| Prepare executable and libraries | 66.6s | 62.4s |
-| Run WaylandBenchmarks | 492.4s | 569.5s |
-| Store and publish results | 32.6s | 18.1s |
-
-Join the producer and consumer traces with `collider report --json`.
-Follow `critical` across the executable handoff. In the tests job
-publishing WaylandWire, WaylandServer, WaylandTestSupport, benchmark
-objects and the executable took 334, 188, 365, 225 and 168 seconds
-on this chain. Their 1,281s total includes 573s inside signing. The
-same path spent only 35s executing and 86s in remote lookups. The
-executable reached the reader 13s after publication.
-
-At `ee793eb9` even a consumer in the same job waited for its producer's
-proof and registry tag. Between 33 and 94 publications were active at
-the start of each of these five spans. The traces cannot separate
-request queueing from network and service time inside each span.
-
-For the workload itself, verify keys `664c330e757b` and `491acb408f6b`
-against their respective plans. The [executable digest](#phase-5-scheduling-trials)
-matched. Sum `roundTripNS` across samples in the trial files only.
-Both runs measured 860,160 protocol exchanges and 276,480 full-image
-exchanges on each of the socket and storage paths. Timed exchanges
-took 288.8s and 329.3s. The two 4K capture series rose from 86.8s to
-121.9s together. The [measurement loop](../../desktop/compositor/Benchmarks/WaylandBenchmarks/Measurements.swift)
-also warms up, validates resources and pixels, computes distributions
-and writes results. It does not time each of those steps separately.
-The same executable previously spent 335.0s in timed exchanges at
-`122e72738609`. These hosted trials cannot isolate a code regression.
-
 The [planner tests](../../collider/internal/plan/publication_test.go)
 exercise five local tasks on a virtual clock. Each executes for 1s,
 uploads for 3s and proves for 2s. Waiting for every publication would
@@ -1668,31 +1635,6 @@ execution and upload plus five ordered proofs. Hold a proof open and
 check that the dependent can read and stage its bytes, another job
 waits for publication and a refused proof blocks publication even
 through a hit. This measures scheduler behavior under fixed delays.
-
-On the next comparable hosted rebuild, keep the request budget, job
-placement, benchmark samples and checks fixed. Follow the chain using
-the [trace contract](ci-diagnostic-artifacts-contract.md#reports).
-Separate upload, dispatch wait, transport, proof and prerequisite waits
-from the measured action. Check the matched handoffs, retries, runner
-time and output digests alongside the critical path and job duration.
-
-The [physical input run](https://github.com/nucleus-os/nucleus/actions/runs/49211024446)
-at `c49550b3` passed all thirteen jobs. Its nine product traces recorded
-581 executions and 596 hits, with a 24m06s critical path. The
-[benchmark job](https://github.com/nucleus-os/nucleus/actions/runs/49211024446/job/151390778201)
-took 25m31s. Wayland waited 846.2s for prerequisites, prepared for 55.5s
-and measured for 497.8s. The executable handoff took 9.5s.
-
-In the Linux tests trace, objects became ready at 622.0s. Linking
-finished at 695.2s and the executable upload at 733.3s. Publication of
-the objects finished at 774.5s. The executable waited 41.2s before its
-own publication, which finished at 864.4s. Across both tasks 44 registry
-attempts spent 262.4s queued and 14.5s reaching response headers within
-280.5s of summed upload and publication work. These spans overlap.
-The run demonstrates early local consumption and ordered publication.
-WaylandWire, WaylandServer and WaylandTestSupport were hits and the
-executable digest changed. The elapsed difference from the 36m25s job
-cannot isolate the scheduling change.
 
 ### Signed result transport
 
@@ -1807,9 +1749,7 @@ Check a cold preparation, an exact restore, the archive set and offline
 activation. Change the image or role to require a fresh preparation.
 Compare plan, jobs and run records. Changing placement or pacing leaves
 all task keys intact. A measurement source edit reaches its objects,
-program and measurement, keeping the libraries reusable. With a cold
-program verify that the benchmark job reads its own objects and executable
-locally, executes no shared framework build and runs each action alone.
+program, measurement and the budgets test, keeping the libraries reusable.
 Verify proof failure and cancellation before relying on any timing result.
 Compare request counts by operation, returned shares, publication retries
 and the final critical path on equal selections. A single publisher
@@ -2299,7 +2239,7 @@ edit changes no key, so each run is as warm as the store.
 | Suspend `linux-x86_64` | Ubuntu still prepares the role and runs `hygiene`, `collider (ubuntu-26.04)`, Android, Wasm and the shared tasks. `sdk-bundle` is skipped. |
 | A product no available role produces | The plan lists each dependent task as blocked with the path to the producer, and the independent jobs finish. |
 | A check fails under a suspension | The run fails, and the outcome names the job beside the suspension. |
-| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and the plan's `reproduce` names what the releases read without a reproduction record, even when no product job runs. |
+| Remove the entry | The next plan selects every hosted task. Misses are scheduled, and the plan's `reproduce-ROLE` outputs name what the releases read without a reproduction record, even when no product job runs. |
 
 Read each attempt's `hosted-outcome` artifact: the suspensions, the
 selected, suspended and blocked counts, the held releases, each job's
@@ -2314,10 +2254,26 @@ digest for `sdk.release` and executes nothing.
 
 A reproduction record follows one product. After a protected reproduction
 job passes, `collider ci jobs` at the same revision names nothing to
-reproduce on that role, and `collider ci due ROLE` names nothing due.
+reproduce on that role.
 Changing an input of a released task names that task and its consumers
 again, and a product published by a run that stopped before reproducing it
 is named by the next plan.
+
+A reproduction job runs beside the product jobs that build what it
+repeats. The [planner test](../../collider/internal/plan/resolve_test.go)
+holds its rules against a store that publishes a product only after the
+reproduction has executed its task: equal bytes are recorded as
+reproduced, other bytes fail that task and keep both copies while its
+consumers repeat against the published product, a product no job
+publishes within the wait fails the task and blocks its consumers, and
+without a wait a missing product is refused before anything executes. On
+a protected run that rebuilds a release input, read the reproduction
+job's start against its role's product jobs, and in its run record the
+`await` span each repeated task spent between its execution and its
+comparison: the job should end with the last publication it read, not
+after a second build. A reproduction whose role's builders have no runner
+yet waits out its limit on a runner of its own; read that case from the
+same spans before changing the limit.
 
 The matrix ran on protected main after `5a112801`, one entry at a time,
 with a pull request for the failing check:
@@ -2922,7 +2878,9 @@ slower than the slower one. No record compares `benchmark.shm` or
 `benchmark.wayland`, the lanes that draw through Skia: neither had a
 published result at the baseline. These records decide neither condition of
 the [processor's rule](collider-architecture.md#linux-processor), and the
-[matched measurement](#open) stays open.
+[matched measurement](#open) stays open. They are the last a hosted runner
+took: two runs at one level that differ by 1.16 and 1.32 judge no change,
+so [no hosted job measures](ci-architecture.md#jobs).
 
 ### macOS environment baseline
 
@@ -3587,14 +3545,17 @@ passed the lane on both.
   framework comparison holds that prebuilt input fixed. Qualify its
   relocation separately. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Benchmark elapsed time.** Measure the hosted effect of overlapping
-  local work and publication on the [benchmark critical path](#benchmark-critical-path).
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **[The processor's gain](#linux-processor).** Hosted benchmark runs
-  differ from each other by more than the level changes them, and none
-  compares the lanes that draw through Skia. Build the render benchmarks
+- **[Reproduction beside the build](#availability-scheduling).** No
+  protected run has yet rebuilt a release input since the reproduction
+  jobs began starting with the product jobs. Read the first that does:
+  each reproduction job's start, its `await` spans and its end against
+  its role's last publication.
+- **[The processor's gain](#linux-processor).** The hosted benchmark runs
+  differed from each other by more than the level changed them, and none
+  compared the lanes that draw through Skia. Build the render benchmarks
   at x86-64-v2 and at x86-64-v3 and measure both on one machine while
   nothing else builds. The [processor's rule](collider-architecture.md#linux-processor)
   lowers the level if they show no gain.

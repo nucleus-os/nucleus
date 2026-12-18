@@ -13,6 +13,24 @@ Collider reuses a recorded result for identical inputs. A cached result
 counts as the same observation. For a system trace including KMS submission
 and page flips, use `collider run --trace`.
 
+Every timing comes from a machine that runs nothing else while it
+measures, which each lane names as the hardware it needs. No hosted
+runner is one, so [no hosted job measures](../collider/ci-architecture.md#jobs):
+a hosted runner shares its processor, and two of its runs of one program
+differed by more than the changes these measurements judge. Hosted jobs
+build the benchmark programs, so a measuring machine fetches them and
+executes only the measurement. They also run what the core and Linux
+programs assert on any machine, as a test:
+
+```sh
+collider test benchmark-budgets.linux-x86_64
+```
+
+Started without arguments, a benchmark program runs each workload twice,
+requires the same structure and checksum both times and every count
+within its budget, and keeps no timing. A count that moves fails there.
+A time that moves is read from a measurement.
+
 The [desktop vision](../strategy/nucleus-desktop-vision.md) defines the experiences
 these measurements should explain. For comparisons between desktops, use
 the [competitive benchmarking plan](../desktop/desktop-competitive-benchmarking-plan.md).
@@ -514,7 +532,7 @@ occupancy, copier CPU and the outer Collider action interval.
 Verify imported and captured bytes against a known pattern. The desktop
 measurements separately include GPU upload, composition and presentation.
 
-Routine CI runs one trial per workload in each of three iterations.
+The lane runs one trial per workload in each of three iterations.
 Warm up for 32 exchanges and record 1,024 at 640 × 360 and 800 × 600.
 At 3840 × 2160 warm up for four and record 256. The five series cover
 15 cases and retain 36,864 measured exchanges. Verify each response,
@@ -534,7 +552,7 @@ and 2,048 samples per side for the seven protocol workloads. It compared
 the median of three iterations on each side of each pair. Its one-sided
 noise allowance was the nonnegative nearest-rank 95th percentile of
 the ten relative regressions (`1 − second / first` for throughput,
-`second / first − 1` for durations). Routine CI no longer estimates
+`second / first − 1` for durations). The lane no longer estimates
 that allowance or emits pair indices and sides.
 
 The [reference distribution](../../desktop/compositor/Benchmarks/Reference/wayland-protocol.json)

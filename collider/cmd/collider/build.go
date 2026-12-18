@@ -199,7 +199,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
 	} else {
 		flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
-		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
+		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it")
 		flags.BoolVar(&options.Prove, "prove", false, "With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials")
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")

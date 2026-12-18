@@ -39,10 +39,16 @@ func states(results []plan.Result) map[string]string {
 type graph map[string]task.Task
 
 // index checks that hosted CI can order catalog: every producer comes
-// before its consumers, and none a hosted task reads needs hardware.
+// before its consumers, none a hosted task reads needs hardware, and every
+// measurement names the hardware it needs. A hosted runner shares its
+// machine, so what one measures judges no change: only a pass that holds on
+// any machine is a hosted task.
 func index(catalog []task.Task) (graph, error) {
 	tasks := make(graph, len(catalog))
 	for _, t := range catalog {
+		if t.Measures && t.Hardware == "" {
+			return nil, fmt.Errorf("%s is a measurement and names no hardware it needs", t.Name)
+		}
 		tasks[t.Name] = t
 		for _, need := range t.Needs {
 			producer, ok := tasks[need]

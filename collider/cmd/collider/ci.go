@@ -46,7 +46,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, jobsCommand(), dueCommand(), outcomeCommand(), qualifyCommand(), qualifiedCommand(), publishedCommand(), consumedCommand(), publicationCommand(), versionsCommand(), inventoryCommand(), fetchProductCommand(), inspectProductCommand())
+	group.AddCommand(check, jobsCommand(), outcomeCommand(), qualifyCommand(), qualifiedCommand(), publishedCommand(), consumedCommand(), publicationCommand(), versionsCommand(), inventoryCommand(), fetchProductCommand(), inspectProductCommand())
 	return group
 }
 

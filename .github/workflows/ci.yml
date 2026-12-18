@@ -122,7 +122,8 @@ jobs:
       jobs-macos-arm64: ${{ steps.plan.outputs.jobs-macos-arm64 }}
       keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
-      reproduce: ${{ steps.plan.outputs.reproduce }}
+      reproduce-linux-x86_64: ${{ steps.plan.outputs.reproduce-linux-x86_64 }}
+      reproduce-macos-arm64: ${{ steps.plan.outputs.reproduce-macos-arm64 }}
       checks: ${{ steps.plan.outputs.checks }}
       releases: ${{ steps.plan.outputs.releases }}
     steps:
@@ -237,19 +238,20 @@ jobs:
   # repeats what the release reads, from a checkout in another directory, and
   # requires every output to match the product the store holds. Each match is
   # recorded in the store, signed with this job's identity. The plan names
-  # the roles with something to repeat: what this run builds and what it
-  # reuses without such a record, so a run that published a product and
-  # stopped before repeating it leaves the repetition to the next, even one
-  # that builds nothing. Once the role's own jobs have ended, however they
-  # ended, the job asks what is due: its share of each release whose tasks
-  # on this role all have their products. A failed job of the role leaves
-  # its releases unrepeated here, and another role's jobs hold nothing back.
+  # each role's share: what this run builds and what it reuses without such
+  # a record, so a run that published a product and stopped before repeating
+  # it leaves the repetition to the next, even one that builds nothing. The
+  # job starts beside the role's product jobs. It executes each task as soon
+  # as the task's inputs are compared, waits for the job that builds the
+  # product to publish it, and compares. A product that job fails to build
+  # stops its task here with that job's reason, and another role's jobs hold
+  # nothing back.
   reproduce-linux:
-    needs: [plan, linux-role, build-linux]
+    needs: [plan, linux-role]
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
       needs.linux-role.result == 'success' &&
-      contains(needs.plan.outputs.reproduce, '"reproduce-linux-x86_64"')
+      needs.plan.outputs.reproduce-linux-x86_64 != ''
     name: reproduce-linux-x86_64
     # The record is written to the product store and signed.
     permissions:
@@ -271,39 +273,29 @@ jobs:
           ref: ${{ github.sha }}
           path: reproduction
           persist-credentials: false
-      - uses: ./.github/actions/planning
-        with:
-          directory: reproduction
-      - name: Name what this role's jobs left to repeat
-        id: due
-        working-directory: reproduction
-        run: tools/collider ci due linux-x86_64 --github-output > "$RUNNER_TEMP/due.json"
       - name: Rebuild and compare this role's share
-        if: steps.due.outputs.tasks != ''
         uses: ./.github/actions/products
         with:
           name: reproduce-linux-x86_64
           mode: reproduce
-          tasks: ${{ steps.due.outputs.tasks }}
+          tasks: ${{ needs.plan.outputs.reproduce-linux-x86_64 }}
+          keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
-          await: 5m
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Keep the reproduction results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: reproduce-linux-x86_64
-          path: |
-            ${{ runner.temp }}/due.json
-            ${{ runner.temp }}/results.json
+          path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 14
 
   reproduce-macos:
-    needs: [plan, build-macos]
+    needs: plan
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.protected == 'true' &&
-      contains(needs.plan.outputs.reproduce, '"reproduce-macos-arm64"')
+      needs.plan.outputs.reproduce-macos-arm64 != ''
     name: reproduce-macos-arm64
     # The record is written to the product store and signed.
     permissions:
@@ -325,31 +317,21 @@ jobs:
           ref: ${{ github.sha }}
           path: reproduction
           persist-credentials: false
-      - uses: ./.github/actions/planning
-        with:
-          directory: reproduction
-      - name: Name what this role's jobs left to repeat
-        id: due
-        working-directory: reproduction
-        run: tools/collider ci due macos-arm64 --github-output > "$RUNNER_TEMP/due.json"
       - name: Rebuild and compare this role's share
-        if: steps.due.outputs.tasks != ''
         uses: ./.github/actions/products
         with:
           name: reproduce-macos-arm64
           mode: reproduce
-          tasks: ${{ steps.due.outputs.tasks }}
+          tasks: ${{ needs.plan.outputs.reproduce-macos-arm64 }}
+          keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
-          await: 5m
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Keep the reproduction results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: reproduce-macos-arm64
-          path: |
-            ${{ runner.temp }}/due.json
-            ${{ runner.temp }}/results.json
+          path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 14
 

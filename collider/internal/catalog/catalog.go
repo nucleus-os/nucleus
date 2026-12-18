@@ -269,30 +269,11 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			release.Package(macOSPackage, macOSSlice),
 			release.Unified(sdkRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
 	}
-	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
-		byName[tasks[index].Name] = &tasks[index]
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
 		}
 		tasks[index].Scope = scope(tasks[index])
-	}
-	// Only the measured programs and their own objects move. Libraries
-	// also consumed by tests remain in their configuration's job.
-	for _, lane := range lanes {
-		if !lane.Measure || lane.Hardware != "" {
-			continue
-		}
-		for _, root := range lane.Executables {
-			program := byName[lane.Build.ProductTask(root)]
-			program.Group = byName[lane.Name].Group
-			for _, need := range program.Needs {
-				input := byName[need]
-				if slices.Contains(input.Outputs, "objects") {
-					input.Group = program.Group
-				}
-			}
-		}
 	}
 	return tasks
 }
@@ -495,9 +476,12 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	)
 	// Benchmarks: each run is recorded against the products it measured.
 	// A measurement runs on the host itself, beside the host's own
-	// libraries. The Wayland benchmarks link the compositor's input and X11
-	// bindings, whose libraries no base system holds, so the lane names
-	// their packages and a host installs them with its role.
+	// libraries, and needs the machine to itself: a hosted runner shares
+	// its processor, and two of its runs of one program differ by more than
+	// the changes a measurement is taken to judge. No hosted job runs one.
+	// The Wayland benchmarks link the compositor's input and X11 bindings,
+	// whose libraries no base system holds, so the lane names their
+	// packages and a host installs them with its role.
 	for _, benchmark := range []struct {
 		name, executable string
 		tools            []string
@@ -511,12 +495,21 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		lanes = append(lanes, testlane.Lane{
 			Name: "benchmark." + benchmark.name + "." + role.Linux, Build: linux(framework.Release),
 			Executables: []string{benchmark.executable}, Measure: true, Tools: benchmark.tools,
+			Hardware: "a machine that runs nothing else while it measures",
 		})
 	}
 	lanes = append(lanes, testlane.Lane{
 		Name: "benchmark.shm." + role.Linux, Build: linux(framework.Release),
 		Executables: []string{"WaylandShmProbe"}, Measure: true,
 		Hardware: "two physical CPU cores for isolated SHM placement trials",
+	})
+	// What the benchmark programs assert holds on any machine, so it runs
+	// as a test: started without arguments, a program runs each workload
+	// twice, requires the same structure both times and every count within
+	// its budget, and keeps no timing.
+	lanes = append(lanes, testlane.Lane{
+		Name: "test.benchmark-budgets." + role.Linux, Build: linux(framework.Release),
+		Executables: []string{"HeadlessBenchmarks", "LinuxBenchmarks"},
 	})
 	configurations := map[string]framework.Configuration{
 		"address": framework.Address, "undefined": framework.Undefined, "thread": framework.Thread,

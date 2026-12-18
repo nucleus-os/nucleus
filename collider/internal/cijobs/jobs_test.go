@@ -167,22 +167,27 @@ func TestReproductionRepeatsWhatTheRunBuildsOfTheRelease(t *testing.T) {
 	if _, err := reproduced(graph, results, []string{"absent"}); err == nil {
 		t.Fatal("a release the catalog lacks divided into jobs")
 	}
-	// What ships follows its key all the way down.
+	// A measurement holds on no hosted runner: it names the hardware it
+	// needs, and nothing hosted reads it.
 	graph[0].Measures = true
-	if _, err := reproduced(graph, results, []string{"release"}); err == nil {
-		t.Fatal("a release that reads a measurement divided into jobs")
+	if _, err := reproduced(graph, results, []string{"release"}); err == nil || !strings.Contains(err.Error(), "names no hardware") {
+		t.Fatalf("a measurement that names no hardware divided into jobs: %v", err)
+	}
+	graph[0].Hardware = "a machine of its own"
+	if _, err := reproduced(graph, results, []string{"release"}); err == nil || !strings.Contains(err.Error(), "which needs a machine of its own") {
+		t.Fatalf("a release that reads a measurement divided into jobs: %v", err)
 	}
 }
 
 // A sweep repeats every hosted product the store holds, in the jobs that
 // build it, and leaves out what it cannot compare: a task with no stored
-// product, a measurement, and a task no hosted runner can run.
+// product and a task no hosted runner can run, a measurement among them.
 func TestASweepRepeatsEveryStoredProductThatFollowsItsKey(t *testing.T) {
 	graph := []task.Task{
 		{Name: "skia.linux", Role: role.Linux},
 		{Name: "library.linux", Role: role.Linux, Group: "tests", Needs: []string{"skia.linux"}},
 		{Name: "lane.linux", Role: role.Linux, Group: "tests", Needs: []string{"library.linux"}},
-		{Name: "benchmark.linux", Role: role.Linux, Group: "benchmark", Needs: []string{"library.linux"}, Measures: true},
+		{Name: "benchmark.linux", Role: role.Linux, Group: "tests", Needs: []string{"library.linux"}, Measures: true, Hardware: "a machine of its own"},
 		{Name: "seat.linux", Role: role.Linux, Group: "tests", Hardware: "a seat"},
 		{Name: "library.macos", Role: role.MacOS, Group: "shipping"},
 		{Name: "unbuilt.macos", Role: role.MacOS, Needs: []string{"library.macos"}},
@@ -277,8 +282,8 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 	}
 }
 
-// A sweep of a full store repeats every hosted task exactly once, short of
-// the measurements, and no task's key reads a measurement.
+// A sweep of a full store repeats every hosted task exactly once, and no
+// task's key reads a measurement.
 func TestTheCatalogDividesIntoASweep(t *testing.T) {
 	tasks := catalog.Tasks(framework.Release)
 	var results []plan.Result
@@ -304,8 +309,8 @@ func TestTheCatalogDividesIntoASweep(t *testing.T) {
 		}
 	}
 	for _, task := range tasks {
-		if placed[task.Name] == (task.Hardware != "" || task.Measures) {
-			t.Fatalf("%s: repeated %v, needs %q, measures %v", task.Name, placed[task.Name], task.Hardware, task.Measures)
+		if placed[task.Name] == (task.Hardware != "") {
+			t.Fatalf("%s: repeated %v, needs %q", task.Name, placed[task.Name], task.Hardware)
 		}
 		for _, need := range task.Needs {
 			if measures[need] {
@@ -343,9 +348,6 @@ func TestRuntimeAssemblesBesideItsTrees(t *testing.T) {
 							}
 						}
 						continue
-					}
-					if strings.HasPrefix(task.Name, "benchmark.") && owner[task.Name] == owner[runtime] {
-						t.Fatalf("%s competes with assembly", task.Name)
 					}
 					hits = append(hits, plan.Result{Task: task.Name, State: plan.StateHit})
 				}
@@ -387,39 +389,44 @@ func TestBroadPublicationBudget(t *testing.T) {
 	t.Logf("%d publishers, %d requests/min", len(jobs), total)
 }
 
-func TestBenchmarkProgramsStayWithMeasurements(t *testing.T) {
+// No hosted job measures. The benchmark programs are still built there, so
+// a machine that measures fetches them, and the test of what they assert
+// runs in the job that builds them.
+func TestHostedJobsCheckTheBenchmarksAndMeasureNone(t *testing.T) {
 	for _, config := range []framework.Configuration{framework.Release, framework.Debug} {
 		tasks := catalog.Tasks(config)
 		jobs, err := divided(tasks, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		job := byName(jobs)["linux-x86_64-benchmark"]
-		want := map[string]bool{}
-		for lane, program := range map[string]string{"core": "HeadlessBenchmarks", "linux": "LinuxBenchmarks", "wayland": "WaylandBenchmarks"} {
-			want["benchmark."+lane+".linux-x86_64"] = true
-			want["framework."+program+".objects.release.linux-x86_64"] = true
-			want["framework."+program+".release.linux-x86_64"] = true
-		}
-		for name := range strings.FieldsSeq(job.Tasks) {
-			if !want[name] {
-				t.Fatalf("unexpected work on isolated runner: %s", name)
+		owner := map[string]string{}
+		for _, job := range jobs {
+			for name := range strings.FieldsSeq(job.Tasks) {
+				owner[name] = job.Name
 			}
-			delete(want, name)
 		}
-		if len(want) != 0 {
-			t.Fatalf("remote benchmark work: %v", want)
-		}
-		const leaf = "benchmark.wayland.linux-x86_64"
-		var hits []plan.Result
+		measurements := 0
 		for _, item := range tasks {
-			if item.Name != leaf {
-				hits = append(hits, plan.Result{Task: item.Name, State: plan.StateHit})
+			if !item.Measures {
+				continue
+			}
+			measurements++
+			if owner[item.Name] != "" {
+				t.Fatalf("%s measures %s", owner[item.Name], item.Name)
 			}
 		}
-		jobs, err = divided(tasks, hits)
-		if err != nil || len(jobs) != 1 || jobs[0].Tasks != leaf || jobs[0].Name != job.Name {
-			t.Fatalf("measurement alone scheduled %v: %v", jobs, err)
+		if measurements == 0 {
+			t.Fatal("the catalog declares no measurement")
+		}
+		const check = "test.benchmark-budgets.linux-x86_64"
+		if owner[check] == "" {
+			t.Fatalf("no job runs %s", check)
+		}
+		for _, program := range []string{"HeadlessBenchmarks", "LinuxBenchmarks", "WaylandBenchmarks", "WaylandShmProbe"} {
+			name := "framework." + program + ".release.linux-x86_64"
+			if owner[name] != owner[check] {
+				t.Fatalf("%s builds %s, and %s runs %s", owner[name], name, owner[check], check)
+			}
 		}
 	}
 }

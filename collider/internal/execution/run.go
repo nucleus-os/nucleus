@@ -27,6 +27,10 @@ import (
 type Action struct {
 	Task     graph.Task
 	Priority int
+	// Alone runs the action beside no other of the session, as what it
+	// measures requires: actions already running finish first and none
+	// starts until it ends.
+	Alone bool
 	// Class says what kind of work the action does, for the run's trace.
 	Class   string
 	Command process.Command
@@ -226,7 +230,14 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		action := byName[task.Name]
 		detail := trace.Event{Action: task.Name, Class: action.Class}
 		waiting := session.trace.Begin(owner, trace.SpanSlot, detail)
-		release, err := session.slots.Acquire(ctx, task.Exclusive, action.Priority)
+		share := admission.Shared
+		switch {
+		case action.Alone:
+			share = admission.Alone
+		case task.Exclusive:
+			share = admission.Heavy
+		}
+		release, err := session.slots.Acquire(ctx, share, action.Priority)
 		waiting.Fail(err, ctx.Err() != nil)
 		if err != nil {
 			return err

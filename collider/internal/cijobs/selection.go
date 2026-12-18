@@ -214,10 +214,10 @@ func (s *Selection) Divide() ([]Job, error) {
 // again from stored inputs and compares what it wrote. A push repeats only
 // what it builds, so only a sweep rebuilds a product long after its inputs
 // were fixed and finds an input its key does not name. A task with no
-// stored product has nothing to compare, and a measurement follows no key.
+// stored product has nothing to compare.
 func (s *Selection) Sweep() ([]Job, error) {
 	return s.divide("reproduce-", func(t task.Task) bool {
-		return s.planned[t.Name] == plan.StateHit && !t.Measures && s.roots[t.Name].State == Selected
+		return s.planned[t.Name] == plan.StateHit && s.roots[t.Name].State == Selected
 	})
 }
 
@@ -273,7 +273,8 @@ func jobName(prefix string, owner task.Task) string {
 // shipped are the tasks the selected releases read, each with the release
 // that reads it. A release the run does not select publishes nothing, so
 // nothing of it is repeated. What ships follows its key all the way down: a
-// release that reads a measurement or a task needing hardware fails.
+// release that reads a task needing hardware, a measurement among them,
+// fails.
 func (s *Selection) shipped(releases []string) (map[string]string, error) {
 	read := map[string]string{}
 	var visit func(name, release string)
@@ -300,8 +301,6 @@ func (s *Selection) shipped(releases []string) (map[string]string, error) {
 		case release == "":
 		case t.Hardware != "":
 			return nil, fmt.Errorf("%s reads %s, which needs %s", release, t.Name, t.Hardware)
-		case t.Measures:
-			return nil, fmt.Errorf("%s reads %s, which is a measurement", release, t.Name)
 		}
 	}
 	return read, nil
@@ -327,11 +326,14 @@ func (s *Selection) Reused(releases []string) ([]string, error) {
 // published: on each role, the tasks the selected releases read that the run
 // builds, and those it reuses whose reproduction the store does not record.
 // A reproduction job executes them again on another runner, in another
-// directory, and requires every output to match the product the store
-// holds. proven names the reused tasks whose record the store holds: the run
-// that built such a product repeated it, and a run that stopped between
-// publishing and repeating left none. A portable task repeats on the role
-// that builds it.
+// directory, beside the jobs that build them, and requires every output to
+// match the product those jobs publish. It repeats its role's whole share,
+// whatever becomes of the role's other tasks: a match is recorded for the
+// product, so the next run owes it no repetition even when this one
+// releases nothing. proven names the reused tasks whose record the store
+// holds: the run that built such a product repeated it, and a run that
+// stopped between publishing and repeating left none. A portable task
+// repeats on the role that builds it.
 func (s *Selection) Reproduce(releases []string, proven map[string]bool) ([]Job, error) {
 	read, err := s.shipped(releases)
 	if err != nil {
@@ -388,40 +390,6 @@ func (s *Selection) Awaited(release Release, stored func(task string) (Evidence,
 		}
 	}
 	return names
-}
-
-// Due names what a role repeats once its own jobs have ended: each input
-// of a release the run may publish that the role runs, whose reproduction
-// the store does not record. A release is due on a role only when every
-// task it requires that the role runs has its product, so a job of the role
-// that failed leaves the release unrepeated there, and what another role
-// runs holds nothing back. waiting says, for each release that is not due,
-// the first such task without a product.
-func (s *Selection) Due(releases []Release, host string, proven map[string]bool) (tasks, waiting []string) {
-	due := map[string]bool{}
-	for _, release := range releases {
-		if release.Held != "" {
-			continue
-		}
-		lacking := slices.IndexFunc(release.Checks, func(name string) bool {
-			return s.Host(name) == host && s.planned[name] != plan.StateHit
-		})
-		if lacking >= 0 {
-			waiting = append(waiting, fmt.Sprintf("%s: %s has no product under the key this revision derives", release.Name, release.Checks[lacking]))
-			continue
-		}
-		for _, name := range release.Inputs {
-			if s.Host(name) == host && !proven[name] {
-				due[name] = true
-			}
-		}
-	}
-	for _, t := range s.catalog {
-		if due[t.Name] {
-			tasks = append(tasks, t.Name)
-		}
-	}
-	return tasks, waiting
 }
 
 // Host is the role that runs a task under the availability policy: its own,

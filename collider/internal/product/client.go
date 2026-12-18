@@ -74,7 +74,7 @@ func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	priority, _ := ctx.Value(priorityKey{}).(int)
 	queued := time.Now()
-	release, err := p.turn.Acquire(ctx, false, priority)
+	release, err := p.turn.Acquire(ctx, admission.Shared, priority)
 	if err == nil {
 		if delay := time.Until(p.next); delay > 0 {
 			select {

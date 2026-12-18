@@ -49,7 +49,7 @@ Flags:
 - `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
-- `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products
+- `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
@@ -87,7 +87,6 @@ Product and SDK plumbing for hosted CI
 Subcommands:
 
 - `consumed`: Record that an external application used a release's public package on a role
-- `due`: Name what a role reproduces once its own jobs have ended
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
@@ -109,17 +108,6 @@ Usage: `collider ci consumed RELEASE COMMIT ROLE [flags]`
 Flags:
 
 - `--record`: Record the consumption in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
-- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
-
-## `collider ci due`
-
-Plan every hosted task again and print what a role repeats now for the releases the run may publish: each input the role runs whose reproduction the protected store does not record. A release is due on a role once every task it requires that the role runs has a product under the key this revision derives. A job of the role that failed leaves its releases unrepeated there, and what another role runs holds nothing back, so a role's reproduction waits for no other role. Print each release that is not due with the first task it lacks.
-
-Usage: `collider ci due ROLE [flags]`
-
-Flags:
-
-- `--github-output`: Also write the tasks, separated by spaces, as this step's tasks output
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci fetch`
@@ -155,7 +143,7 @@ Flags:
 
 ## `collider ci jobs`
 
-Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, releases each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and why the run holds it, and fetches the releases each available role retrieves in a sweep. With --github-output, also write the step outputs jobs, shares, reproduce, sweep, checks, probes, releases, fetches and keys. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
+Plan every task hosted CI runs without executing, and print the jobs that have work, each with its runner and its tasks, with the key of every task this host derived, the jobs that repeat what the run builds of what it releases, and the jobs of a sweep, which repeat every product the store holds. A reproduction job also repeats a product a release reuses when the store records no reproduction of it. The hosted availability policy, collider/hosted-availability.json, suspends targets and runner roles: coverage reports each hosted task the run leaves outstanding, suspended by the policy or blocked on a product no available role produces, checks the roles whose own checks run, probes the suspended roles, releases each release with the closed list of what it requires, the gates, checks and inputs that follow from its targets, and why the run holds it, and fetches the releases each available role retrieves in a sweep. With --github-output, also write the step outputs shares, sweep, checks, probes, releases, fetches and keys, and for each role its jobs and the tasks its reproduction job repeats. With --inventory, protected main records the plan in the product store as an inventory of the attempt: opened, by a push's plan before any job publishes, or swept, by a sweep whose jobs all succeeded.
 
 Usage: `collider ci jobs [flags]`
 
@@ -440,7 +428,7 @@ Flags:
 - `--publish`: Publish executed results with the registry credentials
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
-- `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products
+- `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts

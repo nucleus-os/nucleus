@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,24 +21,35 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
-// Compilation of another benchmark and measuring a ready executable
-// may become runnable together even when all their libraries are hits.
-func TestBenchmarkActionsRunAlone(t *testing.T) {
+// Compiling another program and measuring a ready one may become runnable
+// together even when all their libraries are hits. A measurement's actions
+// run alone, beside neither a build nor another measurement.
+func TestAMeasurementsActionsRunAlone(t *testing.T) {
 	root, baseline := planWorkspace(t)
 	p := testPlanner(t, root, baseline, role.Linux, Options{})
-	var active, completed atomic.Int32
+	var active, measuring, completed atomic.Int32
 	var catalog []task.Task
 	for _, name := range []string{"compile", "link", "measurement-a", "measurement-b"} {
+		measures := strings.HasPrefix(name, "measurement")
 		catalog = append(catalog, task.Task{
-			Name: name, Group: "benchmark", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Name: name, Measures: measures, Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
 			Outputs: []string{"out"},
 			Inputs:  func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{}, nil },
 			Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 				err := env.Execute(ctx, []task.Action{{Name: name, Func: func(context.Context, io.Writer) error {
-					if active.Add(1) != 1 {
-						t.Error("measurement overlapped another action")
+					active.Add(1)
+					if measures {
+						measuring.Add(1)
 					}
-					time.Sleep(10 * time.Millisecond)
+					for range 2 {
+						if measuring.Load() != 0 && active.Load() != 1 {
+							t.Error("a measurement shared the machine with another action")
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+					if measures {
+						measuring.Add(-1)
+					}
 					active.Add(-1)
 					completed.Add(1)
 					return nil
