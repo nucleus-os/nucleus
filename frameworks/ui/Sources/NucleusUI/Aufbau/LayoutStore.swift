@@ -253,7 +253,7 @@ final class LayoutStore {
         var child = -1
         while true {
             let fresh = !records[current].state.dirty
-            let ordinal = child < 0 ? -1 : records[child].state.ordinal
+            let ordinal = child < 0 ? -1 : Int(records[child].state.ordinal)
             if ordinal >= 0 {
                 records[child].state.nextAffected = records[current].state.firstAffected
             }
@@ -378,7 +378,9 @@ final class LayoutStore {
         records.withState(token, body)
     }
 
-    func updateChildren(of parent: View, appending child: View? = nil) {
+    func updateChildren(
+        of parent: View, appending child: View? = nil, edit: (start: Int, tail: Int)? = nil
+    ) {
         let index = records.slots[parent.layoutAttachment!.token.slot]
         // Native order already supplies a range of attached slots in
         // pure containers. Trailing manual children leave it intact.
@@ -398,6 +400,19 @@ final class LayoutStore {
         }
         parent.layoutRevision += 1
         records[index].revision = parent.layoutRevision
+        if hasQueries, let edit {
+            // Mixed native slots have a separate arranged ordinal. Translate
+            // both boundaries using the newly validated attachment order.
+            let end = parent.childViews.count - edit.tail
+            var start = min(parent.layoutMemberCount, edit.start)
+            var tail = max(0, parent.layoutMemberCount - end)
+            if !parent.layoutUsesNativePrefix {
+                let members = records[index].children
+                start = members.prefix { $0.nativeIndex < edit.start }.count
+                tail = members.count - members.prefix { $0.nativeIndex < end }.count
+            }
+            records[index].state.editMembership(start: start, tail: tail)
+        }
     }
 
     private func rebuildChildren(of parent: View, at index: Int) {
@@ -460,7 +475,9 @@ extension View {
             child.moveLayout(to: attachment.store, parent: attachment.token)
         }
         layoutMemberCount += 1
-        layoutMembershipChanged(appending: child)
+        let index = childViews.last === child ? childViews.count - 1 : childViewIndices[child.id]!
+        layoutMembershipChanged(
+            from: index, keepingLast: childViews.count - index - 1, appending: child)
     }
 
     func detachLayoutChild(_ child: View) {

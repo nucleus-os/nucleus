@@ -2288,8 +2288,9 @@ unresolved. In Phase 18 isolate these before moving work into mount.
 In the separate counter build the fixed scan spent 3.52 µs reading
 children, selecting rules and forming proposals, and 0.95 µs writing
 prefixes including baseline handling. These include per-item probes.
-Reorder repeated the scan but delivered 48 frames. Phase 15 should
-preserve the unchanged prefix across insertion and detachment.
+Reorder repeated the scan but delivered 48 frames.
+[Phase 15](#hierarchy-repair-on-linux) removed the repeated rule scan
+and preserved the unchanged prefix on insertion.
 
 **Feed and siblings.** One row enqueued three edits, placed 22 nodes
 and delivered 18 frames. All rows enqueued 96 edits, ran 33 fixed
@@ -2422,6 +2423,92 @@ Phase 13. Limits restore now passed twice. Tracks resize p99 reached
 118.58 / 121.02 µs against 118.11 µs. Clean shaped text reached
 171 / 208 ns against 199 ns. Both misses lie outside the new
 distribution paths. Repeat tail checks during qualification.
+
+### Hierarchy repair on Linux
+
+Intersect unchanged prefixes and suffixes across membership edits.
+Translate native indices to arranged ordinals after each edit, including
+when manual children trail the arranged prefix. Read the current
+attachment at each affected ordinal. A transferred view keeps its last
+published geometry but loses its sizing and ordinal. A pending descendant
+edit requires checking the whole current order. A zero-width item can
+change ordinal without moving, so position alone cannot end the scan.
+
+Resume definite, forward, independent lines at the same proposal with
+no prior baseline or overflow. Translate clean children and measure
+eligible changed leaves. Rebuild on new subtrees, baseline dependencies,
+changed inherited visibility or dependent distribution. A partial
+placement cannot prove that skipped descendants will fit after a resize.
+Recheck overflow then. Percentage and equal-share programs compile again
+from the current membership.
+
+The Linux UI run passed 844 tests in 83 suites. All 178 executed or
+reused keys matched the subsequent plan. Chromium geometry, diagnostic
+replay, direct output and shaping replay matched the controls byte for
+byte. Across 921 diagnostic steps against Phase 14, sizing visits,
+measurements, changed results, deliveries and frame writes agreed.
+State stride fell from 464 to 456 bytes and record stride from 640 to
+632 bytes using the view namespace bound for ordinals.
+
+| Edit | Rule reads before → after | Plans before → after | Placement visits before → after | Deliveries |
+| --- | ---: | ---: | ---: | ---: |
+| Bar insert | 49 → 2 | 48 → 1 | 49 → 2 | 1 |
+| Bar reorder | 49 → 1 | 48 → 48 | 49 → 49 | 48 |
+| Bar detach | 48 → 1 | 47 → 47 | 48 → 48 | 47 |
+| Recycle either way | 26 → 2 | 24 → 24 | 25 → 25 | 24 |
+
+Each edit recorded one membership repair. Insertion skipped 47 members.
+The other edits moved every survivor. Recycle measured one changed leaf.
+
+Two independent release runs on CPU 6 matched all 43 keys per report.
+
+- `test15-cpu6` [solve](../../../integration-tests/layout/Reference/solve-test15-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-test15-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-test15-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-test15-linux-x86_64.csv).
+- `member15b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-member15b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-member15b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-member15b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-member15b-linux-x86_64.csv).
+
+Compare live medians in µs with `caps14b-cpu6`. The solve column
+includes mutation and layout. Component medians from the second solve
+run show where the time went. Delivery follows solve. The live driver
+times the whole operation independently.
+
+| Edit | Prior live | Live pair | Solve pair | Mutation | Layout | Delivery | Fastest solve reference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Insert | 16.32 | 3.66 / 3.66 | 3.00 / 3.01 | 1.47 | 1.53 | 0.51 | 3.69 |
+| Reorder | 29.68 | 26.36 / 26.35 | 15.00 / 15.01 | 4.23 | 10.78 | 11.34 | 3.69 |
+| Detach | 30.11 | 26.80 / 26.84 | 15.66 / 15.65 | 5.08 | 10.57 | 11.11 | 3.66 |
+| Recycle front | 18.72 | 15.33 / 15.32 | 9.03 / 9.06 | 2.78 | 6.27 | 6.04 | 2.72 |
+| Recycle back | 18.74 | 15.37 / 15.37 | 9.06 / 9.08 | 2.80 | 6.28 | 6.05 | 2.72 |
+
+Insert layout fell from 14.50 to 1.53 µs. Both solve runs beat
+unrounded Taffy, the fastest control on these five edits. Both live
+runs beat rounded Taffy, Starlight and Yoga on insert. Unrounded Taffy
+took 3.77 / 3.76 µs live, within the 5% margin. Reorder and detach
+still spend more in mutation alone than the fastest reference solve.
+
+Common solve wins rose from three to four of 33, with 27 losses and
+two unresolved at 2.68× median twice. All six grid solves lost.
+Common live wins held at two of 36 with 32 losses and two unresolved
+at 4.62× / 4.61×. Grid recorded zero / one live wins, four losses
+each and two / one unresolved. Clean spans led only on the repeat.
+
+Live budgets passed 32 / 30 of 38, with 30 repeated against 29 before.
+The second run missed first of four and 341-view removal at p99.
+Insert p99 fell from 18.89 to 3.96 / 3.90 µs. Warm leaf p99 held at
+6.23 / 6.22 µs. Bar teardown p99 rose from 50.73 to 63.72 / 56.18 µs.
+Keep teardown open for Phase 18. Cold mount p50 went from 25.96 to
+25.28 / 25.31 ms. All 19 guard workloads passed with 146 matching
+keys. Median inbox launch excluding warmups took 55.46 ms against
+55.74 ms previously.
+
+One [same-view run](../../../integration-tests/layout/Reference/views-member15v-linux-x86_64.csv)
+with its [scorecard](../../../integration-tests/layout/Reference/views-scorecard-member15v-linux-x86_64.csv)
+and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-member15v-linux-x86_64.csv)
+used `member15v-cpu6` with 43 matching keys. Common operations led
+on 14, lost 13 and left nine unresolved at a 0.983× median ratio.
+Grid led once, lost twice and left three unresolved. Insertion led
+at 3.61 µs against unrounded Taffy at 8.82 µs, rounded Taffy at
+10.40 µs, Starlight at 13.69 µs and Yoga at 17.09 µs. Reorder and
+both recycling directions were unresolved. Detach lost. Keep this
+single substitution check separate from the paired live results.
 
 ## Run the controls
 

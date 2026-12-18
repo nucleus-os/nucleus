@@ -194,8 +194,11 @@ extension View {
         #endif
     }
 
-    func layoutMembershipChanged(appending child: View? = nil) {
-        layoutAttachment?.store.updateChildren(of: self, appending: child)
+    func layoutMembershipChanged(
+        from start: Int = 0, keepingLast tail: Int = 0, appending child: View? = nil
+    ) {
+        layoutAttachment?.store.updateChildren(
+            of: self, appending: child, edit: (start, tail))
         invalidateLayout(.children)
     }
 

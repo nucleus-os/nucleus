@@ -16,6 +16,7 @@ struct Sizing: Sendable {
         case fixedLine
         case independentRow(Double)
         case independentColumn(Double)
+        case measuredLine
         case equalShares(Double)
         case percentageLine([FlexRule])
         case balancedLine([FlexRule])
@@ -43,6 +44,11 @@ struct Sizing: Sendable {
             case .independentRow(let edge), .independentColumn(let edge): edge
             default: nil
             }
+        }
+
+        var canRepairMembership: Bool {
+            if case .measuredLine = self { return true }
+            return independentAxis != nil
         }
 
         var allowsRefit: Bool {
@@ -455,6 +461,12 @@ enum LayoutSolver {
                         ? node.withLayoutState { $0.resume(to: proposal, style: style) } : nil
                     if case .wrap(let prior) = resume {
                         result = reflow(style, proposal, prior, pass: &pass)
+                    } else if case .membership(let start, let tail, let reuse) = resume,
+                        let repaired = repairMembership(
+                            node, count, style, proposal, start: start, tail: tail,
+                            reuse: reuse, pass: &pass)
+                    {
+                        result = repaired
                     } else {
                         let line: Sizing.Reuse?
                         if case .line(let value) = resume { line = value } else { line = nil }

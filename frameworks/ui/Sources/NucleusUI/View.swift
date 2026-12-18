@@ -265,7 +265,9 @@ open class View: Responder, Accessible, ~Sendable {
             childViews.remove(at: currentIndex)
             childViews.insert(child, at: index)
             reindexChildren(startingAt: min(currentIndex, index))
-            layoutMembershipChanged()
+            layoutMembershipChanged(
+                from: min(currentIndex, index),
+                keepingLast: childViews.count - max(currentIndex, index) - 1)
             markSubtreeNeedsDisplay()
             recordMutation(.structure)
             return
@@ -322,12 +324,17 @@ open class View: Responder, Accessible, ~Sendable {
         guard !removedIDs.isEmpty else { return }
 
         var retained: [View] = []
+        var firstRemoval = childViews.count
+        var tail = 0
         retained.reserveCapacity(childViews.count - removedIDs.count)
         for child in childViews {
             guard removedIDs.contains(child.id) else {
                 retained.append(child)
+                tail += 1
                 continue
             }
+            firstRemoval = min(firstRemoval, retained.count)
+            tail = 0
             child.notifyRetainedHierarchyWillDetach()
             child.window?.windowScene?.cancelInputSequences(capturedBy: child)
             if let owningViewController = child.owningViewController,
@@ -345,7 +352,7 @@ open class View: Responder, Accessible, ~Sendable {
         childViews = retained
         childViewIndices.removeAll(keepingCapacity: true)
         reindexChildren(startingAt: 0)
-        layoutMembershipChanged()
+        layoutMembershipChanged(from: firstRemoval, keepingLast: tail)
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }

@@ -73,16 +73,19 @@ extension View {
         else { return }
         var next = 0
         var firstChange: Int?
+        var lastChange = 0
         for index in childViews.indices where childViews[index].childSlot == slot {
             defer { next += 1 }
             if childViews[index] === desired[next] { continue }
             childViews[index] = desired[next]
             if firstChange == nil { firstChange = index }
+            lastChange = index
         }
         if let firstChange {
             reindexChildren(startingAt: firstChange)
             recordMutation(.structure)
-            layoutMembershipChanged()
+            layoutMembershipChanged(
+                from: firstChange, keepingLast: childViews.count - lastChange - 1)
             markSubtreeNeedsDisplay()
         }
     }
@@ -109,7 +112,8 @@ extension View {
             parentView.reindexChildren(startingAt: index)
             if childSlot.participates { parentView.detachLayoutChild(self) }
             childSlot = .ordinary
-            parentView.layoutMembershipChanged()
+            parentView.layoutMembershipChanged(
+                from: index, keepingLast: parentView.childViews.count - index)
             parentView.recordMutation(.structure)
             parentView.markSubtreeNeedsDisplay()
         }

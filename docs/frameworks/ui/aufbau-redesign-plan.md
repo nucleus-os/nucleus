@@ -6,7 +6,8 @@ Phases 8 through 10 have Linux results. Phase 11 established the
 Phase 13 has [Linux results](native-layout-qualification.md#compiled-lines-on-linux).
 Phase 12 [attributed the remaining costs](native-layout-qualification.md#execution-costs-on-linux).
 Phase 14 [reused flex constraints](native-layout-qualification.md#constraint-reuse-on-linux).
-Phase 15 is next. Phase 20 owns final qualification.
+Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-repair-on-linux).
+Phase 16 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -496,20 +497,18 @@ replay steps preserved measurements, placement and delivery counts.
 
 ## Phase 15 — Repair container state after hierarchy edits
 
-Carry append, insert, detach, move and replacement through membership
-invalidation with their affected indices and attachment identities.
-Update the container program in native order. Preserve independent
-measurements and repair prefix positions from the first changed slot.
-Revalidate percentage and equal-basis eligibility after membership
-edits, especially when a constrained child moves out of the first slot.
-Stop when the remaining order, inputs and offsets match. Redistribute
-all dependent shares when free space changes. Merge edits before a
-flush without losing removals or cross-root transfers.
+**Complete on Linux.** Each attachment intersects the unchanged ends of
+successive edits. Definite independent lines resume at the first affected
+ordinal and stop once a preserved suffix has its committed position and
+ordinal. Pending descendant edits force inspection of the current order.
+Dependent lines recompile against all current rules, including constraints
+on a child that moved away from the first position.
 
-**Gate.** An independent append leaves prior placements untouched.
-Compare insert, detach, reorder and both recycling directions including
-mutation and delivery. Test repeated moves, pending edits, detached
-survivors and reentrant callbacks. Reject stale attachment identities.
+**Gate.** [Hierarchy repair](native-layout-qualification.md#hierarchy-repair-on-linux)
+reduced bar insertion from 48 plans to one, leaving 47 siblings untouched.
+The replay checks cover reorder, detach and both recycling directions.
+UI tests exercise repeated moves, pending edits, detached survivors,
+reentrant callbacks and stale deliveries.
 
 ## Phase 16 — Repair wrapping lines and grid tracks
 

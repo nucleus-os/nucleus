@@ -56,7 +56,10 @@ struct LayoutState: Sendable {
     var dirty: Bool { !changes.isEmpty }
     // Ordinals belong to the parent's committed membership. Its children
     // edit clears the list before the new order can be used.
-    var ordinal = -1
+    // UIContext bounds the entire view namespace below 2^31. The
+    // unchanged ends belong to this attachment, never to a detached view.
+    var ordinal: Int32 = -1
+    private var prefix = Int32.max
     var singleProposal = false
     private(set) var firstAffected = -1
     var nextAffected = -1
@@ -67,6 +70,19 @@ struct LayoutState: Sendable {
     private var measurements: [MeasurementPayload] = []
     var assignedVisibility = LayoutVisibility.visible
     var assignedOverflow = LayoutOverflow.visible
+    private var suffix = Int32.max
+
+    mutating func editMembership(start: Int, tail: Int) {
+        prefix = min(prefix, Int32(start))
+        suffix = min(suffix, Int32(tail))
+    }
+
+    var unchangedEnds: (start: Int, tail: Int)? {
+        guard staleSizing, changes.contains(.children), prefix != .max else { return nil }
+        // A pending descendant can now occupy a different ordinal. Inspect
+        // the whole current order, still reusing clean measurements.
+        return changes == .children ? (Int(prefix), Int(suffix)) : (0, 0)
+    }
 
     #if LAYOUT_DIAGNOSTICS
     var alternateBytes: Int {
@@ -99,7 +115,11 @@ struct LayoutState: Sendable {
         } else if child >= 0 {
             firstAffected = child
         }
-        if changes == .descendant, let sizing, let placement, placement.proposal == sizing.key,
+        let membership =
+            changes.contains(.children) && changes.isSubset(of: [.children, .descendant])
+            && sizing?.reuse.canRepairMembership == true
+        if changes == .descendant || membership,
+            let sizing, let placement, placement.proposal == sizing.key,
             placement.visibility != .excluded
         {
             staleSizing = true
@@ -125,6 +145,8 @@ struct LayoutState: Sendable {
 
     mutating func finishAssignment() {
         changes = []
+        prefix = .max
+        suffix = .max
         firstAffected = -1
         nextAffected = -1
         staleSizing = false

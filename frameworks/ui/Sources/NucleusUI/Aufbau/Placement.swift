@@ -63,7 +63,7 @@ struct Placement {
     let key: PlacementKey
     let sizing: Sizing
     let children: Range<Int>
-    let count: Int
+    var count: Int
     let x: Double
     let y: Double
     let border: LayoutInsets
@@ -74,6 +74,18 @@ struct Placement {
     var overflow = LayoutInsets()
     var hasTrailingOverflow = false
     var deliveryIndex: Int32 = -1
+
+    // Independent lines have one in-flow plan per ordinal unless the
+    // solver proved both omitted ends unchanged. A trailing removal can
+    // leave an empty range and still needs to publish the parent.
+    mutating func restrictToRepair(_ pass: borrowing LayoutPass) {
+        guard children.count < count, sizing.reuse.canRepairMembership else { return }
+        index = children.isEmpty ? 0 : pass.plans[children.lowerBound].index
+        count = index + children.count
+        // Omitted descendants fit today but their overflow could extend
+        // past the last item on a later resize. Require a fresh proof.
+        hasTrailingOverflow = true
+    }
 
     var block: LayoutFrame {
         if let inherited = key.inherited { return inherited }
@@ -623,6 +635,9 @@ extension LayoutSolver {
                 count: refit?.end ?? root.layoutChildCount,
                 x: x, y: y, border: style.border, insets: style.insets, propagation: style.overflow,
                 index: start))
+        if refit == nil, prepared.children != nil {
+            work.frames[0].restrictToRepair(pass)
+        }
         while !work.frames.isEmpty {
             #if LAYOUT_DIAGNOSTICS
             let bytes = work.bufferBytes, assignments = pass.bytes
@@ -768,6 +783,9 @@ extension LayoutSolver {
                         count: child.layoutChildCount,
                         x: plan.x, y: plan.y, border: childStyle.border, insets: childStyle.insets,
                         propagation: plan.overflow))
+                if measured.children != nil {
+                    work.frames[work.frames.count - 1].restrictToRepair(pass)
+                }
             }
         }
     }
@@ -791,7 +809,7 @@ extension LayoutState {
             let axis = sizing?.reuse.independentAxis, canResize(to: key.proposal, along: axis),
             resolved(key.proposal, intent: .assignment)?.reuse.independentAxis == axis,
             case .placed(_, let changed) = place(
-                key, ordinal: ordinal, singleProposal: singleProposal, x: 0, y: 0)
+                key, ordinal: Int(ordinal), singleProposal: singleProposal, x: 0, y: 0)
         {
             return changed ? .moved : .clean
         }
@@ -811,6 +829,7 @@ extension LayoutState {
     {
         let visibility = parent == .hidden ? .hidden : assignedVisibility
         guard !dirty, placement?.visibility == visibility, let old = result else { return nil }
+        ordinal = Int32(plan.index)
         if old.frame.x == plan.x && old.frame.y == plan.y { return (old, false, assignedOverflow) }
         let moved = old.at(x: plan.x, y: plan.y)
         result = moved
@@ -822,7 +841,7 @@ extension LayoutState {
     fileprivate mutating func place(
         _ key: PlacementKey, ordinal: Int, singleProposal: Bool, x: Double, y: Double
     ) -> ChildPlacement {
-        self.ordinal = ordinal
+        self.ordinal = Int32(ordinal)
         self.singleProposal = singleProposal
         if !dirty, placement?.matches(key) == true, let previous = result {
             if previous.frame.x == x && previous.frame.y == y {
@@ -833,6 +852,11 @@ extension LayoutState {
             return .placed(moved, changed: true)
         }
         guard key.visibility != .excluded, let cached = lookup(key.proposal) else {
+            return .descend(nil)
+        }
+        // A parent's visibility change must reach even an unchanged
+        // prefix. Rebuild the full assignment at the new inherited value.
+        if changes.contains(.children), placement?.visibility != key.visibility {
             return .descend(nil)
         }
         if cached.reuse.isLeaf { sizing = cached }

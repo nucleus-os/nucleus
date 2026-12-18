@@ -36,6 +36,74 @@ import UITestSupport
         }
     }
 
+    private func item(_ width: Double) -> Probe {
+        let child = Probe()
+        child.layoutStyle.shrink = 0
+        child.layoutStyle.width = .points(width)
+        child.layoutStyle.height = .points(12)
+        return child
+    }
+
+    @Test func membershipEditsKeepUntouchedEndsAndUseCurrentOrdinals() {
+        let row = View(flow: .row, alignment: .start)
+        let a = item(10), b = item(0), c = item(0), d = item(14), e = item(15)
+        row.addArrangedSubview(a)
+        let manual = View()
+        row.addSubview(manual)
+        for child in [b, c, d] { row.addArrangedSubview(child) }
+        row.arrange(in: Rect(x: 0, y: 0, width: 120, height: 20))
+        let calls = [a, b, c, d].map { $0.measurements }
+        row.addArrangedSubview(e)
+        row.layoutIfNeeded()
+        #expect(e.frame.origin.x == 24)
+        #expect([a, b, c, d].map { $0.measurements } == calls)
+        row.replaceArrangedSubviews(with: [a, d, c, b, e])
+        row.replaceArrangedSubviews(with: [a, c, b, d, e])
+        row.layoutIfNeeded()
+        #expect(a.placements == 1 && d.placements == 1 && e.placements == 1)
+        c.layoutStyle.width = .points(5)
+        row.layoutIfNeeded()
+        #expect(b.frame.origin.x == 15 && d.frame.origin.x == 15 && e.frame.origin.x == 29)
+        b.layoutStyle.width = .points(7)
+        row.removeArrangedSubview(c)
+        manual.removeFromSuperview()
+        row.replaceArrangedSubviews(with: [b, a, d, e])
+        row.layoutIfNeeded()
+        #expect(c.superview == nil && c.frame.size.width == 5)
+        #expect([b, a, d, e].map { $0.frame.origin.x } == [0, 7, 17, 31])
+    }
+
+    @Test func membershipRepairDefersReentrantEditsAndRedistributesDependentItems() {
+        let row = View(flow: .row, alignment: .start)
+        let a = item(10), b = item(20), c = item(12)
+        row.replaceArrangedSubviews(with: [a, b])
+        row.arrange(in: Rect(x: 0, y: 0, width: 100, height: 20))
+        c.onArrange = {
+            row.removeArrangedSubview(a)
+            #expect(a.superview === row)
+        }
+        row.addArrangedSubview(c)
+        LayoutScheduler.run(roots: [row])
+        #expect(a.superview == nil && c.frame.origin.x == 20)
+        a.layoutStyle.width = .percent(0.5)
+        a.layoutStyle.maxWidth = .points(30)
+        row.replaceArrangedSubviews(with: [a, b, c])
+        row.layoutIfNeeded()
+        #expect(b.frame.origin.x == 30 && c.frame.origin.x == 50)
+        row.replaceArrangedSubviews(with: [b, a, c])
+        row.arrange(in: Rect(x: 0, y: 0, width: 40, height: 20))
+        #expect(a.frame.origin.x == 20 && c.frame.origin.x == 40)
+        row.removeArrangedSubview(a)
+        b.layoutStyle.grow = 1
+        c.layoutStyle.grow = 1
+        row.layoutIfNeeded()
+        #expect(c.frame.origin.x == 24)
+        a.layoutStyle.width = .points(6)
+        row.addArrangedSubview(a)
+        row.layoutIfNeeded()
+        #expect(c.frame.origin.x == 21 && a.frame.origin.x == 34)
+    }
+
     @Test func measurementAndDeliveryDeferEditsUntilThePassEnds() {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()

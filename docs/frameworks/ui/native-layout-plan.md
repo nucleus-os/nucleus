@@ -318,8 +318,9 @@ frame delivery cost. [Phase 11](native-layout-qualification.md#integrated-qualif
 established the Linux baseline. [Phase 13](native-layout-qualification.md#compiled-lines-on-linux)
 specialized fixed and equal-share lines. [Phase 12](native-layout-qualification.md#execution-costs-on-linux)
 measured the remaining costs. [Phase 14](native-layout-qualification.md#constraint-reuse-on-linux)
-reused flex constraints. Continue with
-[hierarchy edits](aufbau-redesign-plan.md#phase-15--repair-container-state-after-hierarchy-edits)
+reused flex constraints. [Phase 15](native-layout-qualification.md#hierarchy-repair-on-linux)
+preserved independent placements across hierarchy edits. Continue with
+[wrapping lines and grid tracks](aufbau-redesign-plan.md#phase-16--repair-wrapping-lines-and-grid-tracks)
 and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the

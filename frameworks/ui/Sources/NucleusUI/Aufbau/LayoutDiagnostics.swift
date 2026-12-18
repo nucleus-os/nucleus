@@ -39,6 +39,8 @@ final class LayoutDiagnostics {
     var directBalances = 0
     var directPercentages = 0
     var refitItems = 0
+    var membershipRepairs = 0
+    var skippedMembers = 0
     var reorderedBranches = 0
     var selectionTime = Duration.zero
     var prefixTime = Duration.zero
@@ -134,6 +136,7 @@ final class LayoutDiagnostics {
             ("fixedLines", fixedLines), ("equalLines", equalLines), ("equalResumes", equalResumes),
             ("generalLines", generalLines), ("wrapContainers", wrapped), ("grids", grids),
             ("flexibleResumes", flexibleResumes), ("refitItems", refitItems),
+            ("membershipRepairs", membershipRepairs), ("skippedMembers", skippedMembers),
             ("reorderedBranches", reorderedBranches), ("selectedItems", selectedItems),
             ("selectionNs", selectionTime.layoutNanoseconds),
             ("prefixNs", prefixTime.layoutNanoseconds),

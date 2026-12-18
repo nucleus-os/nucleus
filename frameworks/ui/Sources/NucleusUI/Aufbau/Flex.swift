@@ -671,6 +671,7 @@ extension LayoutState {
     enum Resume {
         case wrap([LayoutMetrics])
         case line(Sizing.Reuse)
+        case membership(Int, Int, Sizing.Reuse)
     }
 
     func canResize(to proposal: LayoutProposal, along flow: LayoutFlow) -> Bool {
@@ -683,6 +684,12 @@ extension LayoutState {
     }
 
     func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
+        if let ends = unchangedEnds, let prior = sizing, prior.key == proposal,
+            prior.reuse.canRepairMembership, !prior.metrics.hasBaseline,
+            placement?.visibility == style.visibility, result?.overflow == LayoutInsets()
+        {
+            return .membership(ends.start, ends.tail, prior.reuse)
+        }
         guard canResize(to: proposal, along: style.flow) else { return nil }
         guard let reuse = sizing?.reuse else { return nil }
         switch reuse {
@@ -694,6 +701,97 @@ extension LayoutState {
 }
 
 extension LayoutSolver {
+    // A definite independent line needs only the changed slice. New or
+    // transferred children have fresh attachment state. Read identities
+    // from the current membership, never from an old ordinal or a slot
+    // that could have been recycled since invalidation.
+    static func repairMembership(
+        _ node: View, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        start: Int, tail: Int, reuse: Sizing.Reuse, pass: inout LayoutPass
+    ) -> Prepared? {
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        let base = pass.plans.count
+        var edge = 0.0
+        var fixed = reuse.independentAxis != nil
+        if start > 0 {
+            guard let previous = node.layoutChild(at: start - 1).layoutResult?.frame else {
+                return nil
+            }
+            edge = coordinate(
+                row ? previous.x + previous.size.width : previous.y + previous.size.height)
+        }
+        var accepted = false
+        defer {
+            if !accepted { pass.plans.removeLast(pass.plans.count - base) }
+        }
+        for index in start..<count {
+            let child = node.layoutChild(at: index)
+            let origin = index == 0 ? 0 : coordinate(edge + gap)
+            let x = row ? origin : 0
+            let y = row ? 0 : origin
+            let previous = child.withLayoutState { state -> (Int32, LayoutFrame)? in
+                guard !state.dirty, state.ordinal >= 0, let result = state.result else {
+                    return nil
+                }
+                return (state.ordinal, result.frame)
+            }
+            let size: LayoutSize
+            if let (ordinal, frame) = previous {
+                // A shifted suffix still needs its committed ordinals
+                // updated even when zero-sized children share a position.
+                if index >= count - tail, ordinal == index, frame.x == x, frame.y == y {
+                    edge = reuse.trailing ?? 0
+                    break
+                }
+                size = frame.size
+                pass.plans.append(ChildPlan(index: index, key: key, translate: true, x: x, y: y))
+            } else {
+                let rule = child.layoutRules
+                guard !rule.isGrid, child.layoutChildCount == 0 else { return nil }
+                if !style.isFixedItem(rule) || rule.dependsOnMainSize(style.flow) {
+                    guard style.isIndependentItem(rule) else { return nil }
+                    fixed = false
+                }
+                let offer = rule.resolve(style.flexOffer(for: rule, in: key))
+                let metrics: LayoutMetrics
+                if let cached = child.withLayoutState({ $0.lookup(offer)?.metrics }) {
+                    metrics = cached
+                } else {
+                    #if LAYOUT_DIAGNOSTICS
+                    LayoutDiagnostics.record { $0.sizingVisits += 1 }
+                    #endif
+                    let leaf = Sizing.measureLeaf(child, rule, offer)
+                    child.withLayoutState { $0.store(leaf, intent: .assignment) }
+                    metrics = leaf.metrics
+                }
+                guard !metrics.hasBaseline else { return nil }
+                size = metrics.size
+                pass.plans.append(
+                    ChildPlan(
+                        index: index, key: offer, singleProposal: true,
+                        visibility: rule.visibility, overflow: rule.overflow, x: x, y: y))
+            }
+            edge = coordinate(origin + (row ? size.width : size.height))
+        }
+        accepted = true
+        let range = base..<pass.plans.count
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record {
+            $0.plansBuilt += range.count
+            $0.membershipRepairs += 1
+            $0.skippedMembers += count - range.count
+        }
+        #endif
+        let line: Sizing.Reuse =
+            fixed
+            ? (row ? .independentRow(edge) : .independentColumn(edge)) : .measuredLine
+        return Prepared(
+            sizing: Sizing(
+                key: key, metrics: LayoutMetrics(size: key.constrain(LayoutSize())), reuse: line),
+            children: range)
+    }
+
     // Independent items keep the same offer on a main-axis resize. Read
     // that offer from the child's last placement, rebuilding it on eviction.
     static func previousPlan(
@@ -779,6 +877,13 @@ extension SizingScratch {
             return style.flow == .row
                 ? .independentRow(coordinate(last.x + last.key.width.definite!))
                 : .independentColumn(coordinate(last.y + last.key.height.definite!))
+        }
+        if !frame.fixedLine, items.count > 0,
+            items.indices.allSatisfy({
+                items[$0].plan.singleProposal && style.isIndependentItem(items[$0].style)
+            })
+        {
+            return .measuredLine
         }
         var rules = [FlexRule]()
         for i in items.indices {
