@@ -2338,6 +2338,12 @@ passed the lane on both.
   open after that, and only a run shows them: executables that fail beside
   the candidate, a version that does not resolve, and a job that stops
   between the promotion and the publication.
+- **An Xcode update under the confinement.** Deferred until Xcode 27.4 is
+  released and the hosted `xcode-27` image holds it on every runner. Then
+  follow the [hermetic macOS plan](hermetic-macos-builds-plan.md#phase-4--qualify-clean-hosts-and-xcode-updates):
+  move the role to it, read that every task that reads Xcode changes key
+  while Linux, Android and portable keys remain, and return to 27.3 to
+  the keys and products it had.
 - **A file job's charge after its job ends.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in

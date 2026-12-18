@@ -314,7 +314,9 @@ reproduction sweep. Check native application loading, the external SDK and
 [hardware qualification](hosted-ci-plan.md) separately.
 
 Document how to move the role to another Xcode, and what a system update
-requires. Exercise an Xcode update and the return to the previous one. A
+requires. The update itself is exercised with the next Xcode release that
+hosted runners hold, as an [open check](collider-build-qualification.md#open),
+and does not gate this phase. A
 Mac that keeps another Xcode still builds under
 [keys of its own](collider-build-qualification.md#hosts-that-differ-from-their-role).
 
