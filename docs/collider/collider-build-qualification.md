@@ -2063,6 +2063,30 @@ macOS Collider check finishing last. The reduction in scheduled jobs
 establishes a saving in redundant work. These runs do not establish
 a reduction in elapsed time.
 
+[Run 50276882736](https://github.com/nucleus-os/nucleus/actions/runs/50276882736)
+at `752d4c74` changed the lane recipe and the benchmark programs, so it
+ran every lane again and built only those programs. Its plan named five
+product jobs, `linux-x86_64-tests`, `macos-arm64` and the three
+sanitizers, and no measurement. `test.benchmark-budgets` ran in the tests
+job beside the programs it starts: the core program took 13.8 s and the
+Linux program 0.3 s. No release input changed, so both `reproduce-ROLE`
+outputs were empty and both reproduction jobs were skipped. The first
+attempt ended 6m55s after it was created.
+
+That attempt failed once. The eleven AddressSanitizer lanes became
+runnable together, and with three other sanitized suites running beside
+it `sanitize.address.compositor-wayland-lifetime` failed
+`pendingKeymapRequiresOriginalAuthority`: storage was still pending
+after the three seconds its
+[test peer](../../desktop/compositor/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)
+waits, in a case that took most of 6.8 s where the suite's other tests
+took under 0.6 s. The second attempt ran that lane alone from the same
+programs and passed. A change to the lane recipe alone starts every lane
+of a job at once, with nothing left to compile between them, so a wait
+bounded in wall-clock time fails there first. Read such a failure
+against the lanes that ran beside it before treating it as a regression
+of the code under test.
+
 ### Hosted check selection
 
 The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)
@@ -3553,6 +3577,11 @@ passed the lane on both.
   jobs began starting with the product jobs. Read the first that does:
   each reproduction job's start, its `await` spans and its end against
   its role's last publication.
+- **[A bounded wait under sanitized load](#hosted-job-selection).** The
+  Wayland test peer stops waiting for pending storage after three
+  seconds, which one AddressSanitizer lane exceeded when every lane of
+  its job started together. Make the peer wait on the storage itself, or
+  bound it by what the lane's slowest supported runner needs.
 - **[The processor's gain](#linux-processor).** The hosted benchmark runs
   differed from each other by more than the level changed them, and none
   compared the lanes that draw through Skia. Build the render benchmarks
