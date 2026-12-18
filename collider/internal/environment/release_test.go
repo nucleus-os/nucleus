@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,10 +140,22 @@ func TestResolvePinsPackagesUnderTheArchiveSignature(t *testing.T) {
 	if err := lock.Write(workspace); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, DeclarationFile),
-		[]byte(`{"archive":"a","suites":["stable"],"components":["main"],"architecture":"amd64","trees":{"tools":{"packages":["app"]}}}`), 0644); err != nil {
-		t.Fatal(err)
+	// declare writes what the checkout declares, as an edit to the lock's
+	// declaration.
+	declare := func(edit func(*Declaration)) {
+		t.Helper()
+		edited := declaration
+		edited.Trees = map[string]Tree{"tools": declaration.Trees["tools"]}
+		edit(&edited)
+		data, err := json.Marshal(edited)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(workspace, DeclarationFile), data, 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	declare(func(*Declaration) {})
 	_, read, err := Load(workspace)
 	if err != nil {
 		t.Fatal(err)
@@ -150,12 +163,30 @@ func TestResolvePinsPackagesUnderTheArchiveSignature(t *testing.T) {
 	if len(read.Trees["tools"]) != 6 || read.Trees["tools"][0] != lock.Trees["tools"][0] {
 		t.Fatalf("the lock reads back as %+v", read.Trees)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, DeclarationFile),
-		[]byte(`{"archive":"a","suites":["stable"],"components":["main"],"architecture":"amd64","trees":{"tools":{"packages":["app"]},"more":{"packages":["shell"]}}}`), 0644); err != nil {
-		t.Fatal(err)
+	// Where the archive is served today and what a tree generates choose
+	// no package, so the lock still answers the declaration.
+	declare(func(edited *Declaration) {
+		edited.Current = "https://archive.example.invalid/today"
+		edited.Trees["tools"] = Tree{Packages: []string{"app"}, Links: map[string]string{"usr/bin/awk": "mawk"}}
+	})
+	if _, _, err := Load(workspace); err != nil {
+		t.Fatalf("a declaration that asks the archive for the same packages: %v", err)
 	}
-	if _, _, err := Load(workspace); err == nil || !strings.Contains(err.Error(), "more") {
-		t.Fatalf("a declared tree the lock does not pin must be named, got %v", err)
+	// Anything resolution reads leaves the lock pinning another request.
+	for name, edit := range map[string]func(*Declaration){
+		"another snapshot":  func(edited *Declaration) { edited.Archive = "https://archive.example.invalid/later" },
+		"another suite":     func(edited *Declaration) { edited.Suites = []string{"stable", "stable-updates"} },
+		"another component": func(edited *Declaration) { edited.Components = []string{"main", "universe"} },
+		"another package":   func(edited *Declaration) { edited.Trees["tools"] = Tree{Packages: []string{"app", "shell"}} },
+		"a tree beneath it": func(edited *Declaration) {
+			edited.Trees["tools"] = Tree{Packages: []string{"app"}, Over: []string{"runtime"}}
+		},
+		"another tree": func(edited *Declaration) { edited.Trees["more"] = Tree{Packages: []string{"shell"}} },
+	} {
+		declare(edit)
+		if _, _, err := Load(workspace); err == nil || !strings.Contains(err.Error(), "collider environment pin") {
+			t.Fatalf("%s: a lock resolved from another declaration must be refused, got %v", name, err)
+		}
 	}
 }
 

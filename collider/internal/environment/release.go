@@ -48,6 +48,11 @@ type Declaration struct {
 // declaration and the archive's signed indices, and a build reads the
 // archive through it alone.
 type Lock struct {
+	// Resolved is the digest of what the declaration asked of the archive
+	// when the lock was resolved. A checkout that asks for anything else
+	// has no lock until it is pinned again: these packages answer another
+	// request.
+	Resolved string `json:"resolved"`
 	// Indices holds the SHA-256 of each suite's signed index the lock was
 	// resolved from.
 	Indices map[string]string `json:"indices"`
@@ -68,8 +73,36 @@ type Assembled struct {
 	Digest string `json:"digest"`
 }
 
-// Load reads the checkout's declaration and its lock, which must pin
-// exactly the declared trees.
+// request is the digest of what resolution reads of the declaration: the
+// dated archive and the part of it the packages come from, and for each
+// tree the packages it names and the trees beneath it. A tree's links and
+// files are pinned with the tree, and where the archive is served today
+// chooses nothing.
+func (declaration Declaration) request() string {
+	type tree struct {
+		Over     []string `json:"over"`
+		Packages []string `json:"packages"`
+	}
+	asked := struct {
+		Archive      string          `json:"archive"`
+		Suites       []string        `json:"suites"`
+		Components   []string        `json:"components"`
+		Architecture string          `json:"architecture"`
+		Trees        map[string]tree `json:"trees"`
+	}{declaration.Archive, declaration.Suites, declaration.Components, declaration.Architecture, map[string]tree{}}
+	for name, declared := range declaration.Trees {
+		asked.Trees[name] = tree{declared.Over, declared.Packages}
+	}
+	// Strings, lists of them and a map by name always encode.
+	data, _ := json.Marshal(asked)
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+// Load reads the checkout's declaration and its lock, which must have been
+// resolved from that declaration: an edit to the snapshot, to a tree's
+// packages or to the trees beneath it leaves the lock pinning what the
+// declaration no longer asks for.
 func Load(workspace string) (Declaration, Lock, error) {
 	var lock Lock
 	declaration, err := ReadDeclaration(workspace)
@@ -79,15 +112,9 @@ func Load(workspace string) (Declaration, Lock, error) {
 	if err := readJSON(filepath.Join(workspace, LockFile), &lock); err != nil {
 		return declaration, lock, err
 	}
-	for name := range declaration.Trees {
-		if _, ok := lock.Trees[name]; !ok {
-			return declaration, lock, fmt.Errorf("%s pins no tree %s: resolve the declaration again", LockFile, name)
-		}
-	}
-	for name := range lock.Trees {
-		if _, ok := declaration.Trees[name]; !ok {
-			return declaration, lock, fmt.Errorf("%s pins tree %s, which %s no longer declares: resolve the declaration again", LockFile, name, DeclarationFile)
-		}
+	if lock.Resolved != declaration.request() {
+		return declaration, lock, fmt.Errorf("%s was resolved from another declaration than %s holds: "+
+			"run `collider environment pin` on a Linux host and review the lock's change", LockFile, DeclarationFile)
 	}
 	return declaration, lock, nil
 }
@@ -124,7 +151,7 @@ type Archive interface {
 // a signature of the keyring, and each package list only under the digest
 // that index records, so every pin follows from the archive's signing key.
 func (declaration Declaration) Resolve(ctx context.Context, keyring []byte, archive Archive) (Lock, error) {
-	lock := Lock{Indices: map[string]string{}}
+	lock := Lock{Resolved: declaration.request(), Indices: map[string]string{}}
 	if declaration.Archive == "" || len(declaration.Suites) == 0 || len(declaration.Components) == 0 || declaration.Architecture == "" {
 		return lock, fmt.Errorf("%s must name the archive, its suites, its components and the architecture", DeclarationFile)
 	}
