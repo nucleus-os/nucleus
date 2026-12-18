@@ -5,7 +5,8 @@ Phases 8 through 10 have Linux results. Phase 11 established the
 [Linux baseline](native-layout-qualification.md#integrated-qualification-on-linux).
 Phase 13 has [Linux results](native-layout-qualification.md#compiled-lines-on-linux).
 Phase 12 [attributed the remaining costs](native-layout-qualification.md#execution-costs-on-linux).
-Phase 14 is next. Phase 20 owns final qualification.
+Phase 14 [reused flex constraints](native-layout-qualification.md#constraint-reuse-on-linux).
+Phase 15 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -480,28 +481,18 @@ and arranged children. Remove redundant representations.
 
 ## Phase 14 — Reuse constraint solutions across resizes
 
-Start with the [measured cascade](native-layout-qualification.md#execution-costs-on-linux).
-At 256 items it scans 32,896 factors. Ordinary limit and percentage
-drags already resume retained rules. Require a reduction in proposal
-or placement work there before retaining more per-child state.
+**Linux result.** [Constraint reuse](native-layout-qualification.md#constraint-reuse-on-linux)
+keeps the existing rule storage. Percentage lines check free space
+before skipping shrink. Equal positive bases with unit factors and
+one bounded leading item test the unconstrained share against the
+retained interval. Ordered upper caps advance the first active item.
+The 256-item cascade fell from 32,896 share checks to 511 plus 6,790
+weight reads. Unproven cases keep general distribution.
 
-For independent flexible shares and percentages, retain the terms that
-depend on available space and the interval where the same constraints
-remain active. Evaluate those terms directly while the proof holds.
-Recompute affected bounds when a limit activates or releases. Track
-unfrozen items for cascading clamps. Measure worst-case work as item
-count grows.
-
-Preserve evaluation order and precision. Reject algebraic rewrites that
-change rounding, saturation, measurement offers or line breaks. Fall
-back to general distribution for indefinite inputs, uncertain boundaries
-or changed intrinsic dependencies. A size query cannot alter committed
-geometry or consume a pending edit.
-
-**Gate.** Sweep both directions through each bound, including adjacent
-representable values, alternating widths and text changes. Match fresh
-layout exactly. Report limits, percentages, freeze cascades and the
-number of resizes needed to recover compilation cost.
+**Gate.** Row and column sweeps matched fresh frames and offers on
+both sides of the bounds, including adjacent representable values,
+reversals, text invalidation and a query before assignment. All 921
+replay steps preserved measurements, placement and delivery counts.
 
 ## Phase 15 — Repair container state after hierarchy edits
 
@@ -509,6 +500,8 @@ Carry append, insert, detach, move and replacement through membership
 invalidation with their affected indices and attachment identities.
 Update the container program in native order. Preserve independent
 measurements and repair prefix positions from the first changed slot.
+Revalidate percentage and equal-basis eligibility after membership
+edits, especially when a constrained child moves out of the first slot.
 Stop when the remaining order, inputs and offsets match. Redistribute
 all dependent shares when free space changes. Merge edits before a
 flush without losing removals or cross-root transfers.

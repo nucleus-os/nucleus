@@ -381,8 +381,9 @@ consumer before verifying published packages.
    Phase 13 [compiled fixed and equal-share lines](frameworks/ui/native-layout-qualification.md#compiled-lines-on-linux).
    Phase 12 [attributed execution costs](frameworks/ui/native-layout-qualification.md#execution-costs-on-linux)
    after the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux).
-   Extend [constraint reuse](frameworks/ui/aufbau-redesign-plan.md#phase-14--reuse-constraint-solutions-across-resizes)
-   in Phase 14. Repair hierarchy edits, wrap lines and grid tracks in
+   Phase 14 [reused flex constraints](frameworks/ui/native-layout-qualification.md#constraint-reuse-on-linux).
+   Repair [hierarchy edits](frameworks/ui/aufbau-redesign-plan.md#phase-15--repair-container-state-after-hierarchy-edits),
+   wrap lines and grid tracks in
    Phases 15–16. Publish geometry in transactions in Phase 17, reduce
    first-use costs in Phase 18 and specialize measured kernels in Phase 19.
    Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)

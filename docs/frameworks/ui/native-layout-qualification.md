@@ -2312,8 +2312,8 @@ Narrowing the limits and percentage drags resumed one and two flexible
 lines with five and four scans respectively. Their factor loops took
 38 and 48 ns. The 16, 64 and 256 item clamp cascades instead required
 136, 2,080 and 32,896 scans, taking 0.74, 8.89 and 132.70 µs in the
-factor loop alone. Start Phase 14 there. On ordinary drags measure
-proposal construction and placement before adding retained constraints.
+factor loop alone. [Phase 14](#constraint-reuse-on-linux) addressed
+that cascade without enlarging the retained rules.
 
 **Shared driver check.** One [same-view run](../../../integration-tests/layout/Reference/views-cost12v-linux-x86_64.csv)
 with its [scorecard](../../../integration-tests/layout/Reference/views-scorecard-cost12v-linux-x86_64.csv)
@@ -2324,8 +2324,104 @@ The 341-view resize led at 113.89 µs against unrounded Taffy at
 123.45 µs, rounded Taffy at 135.02 µs, Starlight at 153.77 µs and
 Yoga at 187.33 µs. Bar insertion still trailed unrounded Taffy
 16.30 to 8.78 µs. Full feed trailed Starlight 237.88 to 178.75 µs.
-Keep the repeated Phase 11 substitution baseline and Phase 13 live
-and solve rankings until the next independent paired runs.
+Keep the repeated Phase 11 substitution baseline until the next
+independent paired substitution runs.
+
+### Constraint reuse on Linux
+
+A definite forward line can reuse the existing cross offers while
+its environment, membership and rules hold. The strategy lives in
+the reuse tag. Measured strides are unchanged, including the 104-byte
+flex rule, 144-byte sizing and 640-byte store record.
+
+- With no growth or limits, resolve each percentage at the new length.
+  Skip distribution if nothing can shrink, free space is positive or
+  ordered subtraction leaves zero. A rounded sum equal to the available
+  space alone is insufficient. Otherwise use ordinary distribution.
+- With identical positive point bases and unit growth and shrink,
+  the first child may have point limits containing the basis. Compare
+  the unconstrained share with that interval on each resize. If it binds,
+  subtract the fixed extent first and calculate one peer proposal.
+  Keep source-order sums and subtractions even for identical peers.
+- For zero bases, no minima and positive normal caps, a growing line
+  can freeze a prefix when each weight falls by at least half and each
+  cap falls by at most half. Any violating share implies a violating
+  predecessor. The weight range keeps ratios normal. Rebuild the
+  active weight sum in order until an addition rounds away. Every
+  subsequent weight is smaller. This costs at most 55 additions per
+  round. The first nonviolating share ends the prefix. A round without
+  violations assigns the whole remaining suffix. Mixed constraints
+  retain the general solver and can still require quadratic work.
+
+| Cascade size | Prior share checks | New share checks | New weight reads | Rounds |
+| --- | ---: | ---: | ---: | ---: |
+| 16 | 136 | 31 | 136 | 16 |
+| 64 | 2,080 | 127 | 1,414 | 64 |
+| 256 | 32,896 | 511 | 6,790 | 256 |
+
+The weight column counts the new sum loop separately from share checks.
+Eligibility adds one linear scan. The general solver also rebuilt weight
+sums, outside its share count. The [Phase 12](#execution-costs-on-linux)
+256-item factor loop took 132.70 µs. Diagnostic replays now measured
+5.26 and 4.23 µs. Across 921 steps, 198 balanced and 392 percentage
+resumes bypassed ordinary distribution. Every existing non-timing field
+other than factor scans and freeze rounds matched Phase 12, including
+16,979 measurements and 27,318 deliveries.
+
+The [algorithm tests](../../../frameworks/ui/Tests/UITests/LayoutAlgorithmsTests.swift)
+compare active prefixes with the general loop by adding an inert item.
+Fresh row and column solves check exact offers, results, overflow and
+baselines across limit crossings and alternating widths. A width-sensitive
+text edit followed by a query preserves committed frames. The UI suite,
+Chromium geometry, callback, change and shaping checks passed. All 178
+verification keys matched the follow-up plan.
+
+**Sustained edits.** The [Linux workload medians and tails](../../../integration-tests/layout/Reference/resize-linux-x86_64.csv)
+use `base14-cpu6` before the change and `caps14-cpu6` and
+`caps14b-cpu6` after it. Select non-warmup native samples and use
+nearest-rank percentiles. Combine narrow and widen for resize.
+For launch totals, sum those native operations within each launch
+before ranking. All 19 workload traces passed in each run.
+
+| Live p50 in µs | Before | First | Repeat |
+| --- | ---: | ---: | ---: |
+| Cascade 16 | 25.79 | 25.31 | 25.23 |
+| Cascade 64 | 101.27 | 93.88 | 93.18 |
+| Cascade 256 | 492.05 | 365.30 | 364.21 |
+| Release caps 256 | 359.43 | 361.15 | 360.14 |
+| Limits mount | 137.64 | 133.19 | 144.75 |
+| Limits resize | 4.553 | 4.506 | 4.526 |
+| Percentages mount | 141.57 | 138.72 | 150.21 |
+| Percentages resize | 7.135 | 7.090 | 7.094 |
+
+The 256-item cascade p99 fell from 520.44 to 393.81 / 407.59 µs.
+The full alternating trace fell from 110.79 to 94.70 / 94.81 ms
+including the small slowdown on release. Mount also improved, so
+that trace needed no resizes to recover setup. For ordinary drags
+the first run showed no extra mount cost. The repeat would need
+264 limit resizes (7,110 ns divided by 27 ns, rounded up) or 211
+percentage resizes (8,641 ns divided by 41 ns). Both exceed the
+192 measured resizes. Limits launch p50 moved from 1.085 to
+1.074 / 1.087 ms and percentages from 1.543 to 1.533 / 1.555 ms.
+The inbox took 55.55 to 55.37 / 55.74 ms. Treat ordinary drag
+payback as unresolved. No additional per-child storage was needed.
+
+- `caps14-cpu6` [solve](../../../integration-tests/layout/Reference/solve-caps14-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-caps14-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-caps14-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-caps14-linux-x86_64.csv).
+- `caps14b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-caps14b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-caps14b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-caps14b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-caps14b-linux-x86_64.csv).
+
+The cascade is a native stress trace. The paired common live runs
+led on two of 36, lost 33 / 34 and left one / zero unresolved at
+4.66× / 4.64× median ratios. Grid led on clean spans, lost four and
+left one unresolved twice. The solve runs led three of 33, lost 28
+and left two unresolved at 2.95× / 2.96×. Grid lost all six solves.
+Limits restore took 2.84 / 2.84 µs against unrounded Taffy at
+0.52 µs. Percentage resize took 3.66 / 3.64 µs against 0.73 µs.
+
+Live budgets passed 31 / 29 of 38, with 29 repeated against 30 in
+Phase 13. Limits restore now passed twice. Tracks resize p99 reached
+118.58 / 121.02 µs against 118.11 µs. Clean shaped text reached
+171 / 208 ns against 199 ns. Both misses lie outside the new
+distribution paths. Repeat tail checks during qualification.
 
 ## Run the controls
 

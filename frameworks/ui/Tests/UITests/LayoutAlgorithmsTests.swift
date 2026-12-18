@@ -149,6 +149,99 @@ import UITestSupport
         #expect(root.layoutResult?.lastBaseline == 35)
     }
 
+    @Test func orderedCapsMatchOrdinaryFreezing() {
+        // A final inert zero forces ordinary distribution without changing
+        // any weight, basis, available space or subtraction in the line.
+        func solve(_ items: [FlexFactor], _ target: Double, inert: Bool) -> [Double] {
+            withTemporaryAllocation(of: FlexFactor.self, capacity: items.count + 1) { line in
+                for item in items { line.append(item) }
+                if inert {
+                    line.append(FlexFactor(basis: 0, lower: .auto, upper: .auto, base: nil))
+                }
+                FlexFactor.resolve(&line, target: target)
+                var result: [Double] = []
+                for i in items.indices { result.append(line[i].target) }
+                return result
+            }
+        }
+        for count in [2, 7, 64, 256] {
+            for ratio in [0.25, 0.375, 0.5, 0.5.nextUp] {
+                var factors: [FlexFactor] = []
+                var weight = Double(sign: .plus, exponent: count * 2, significand: 1.125)
+                var cap = 512.0
+                for i in 0..<count {
+                    var item = FlexFactor(basis: 0, lower: .auto, upper: .points(cap), base: nil)
+                    item.activate(growing: true, factor: weight)
+                    factors.append(item)
+                    weight *= ratio
+                    cap *= i == 10 && count == 64 ? 0.625 : 0.5
+                }
+                for width in [513, 768, 1024.0.nextDown, 1024, 1024.0.nextUp, 4096] {
+                    let expected = solve(factors, width, inert: true)
+                    #expect(solve(factors, width, inert: false) == expected)
+                }
+            }
+        }
+    }
+
+    @Test func resizedLinesPreserveExactOffersAcrossBoundsAndTextEdits() {
+        for percentages in [false, true] {
+            for flow in [LayoutFlow.row, .column] {
+                let row = flow == .row
+                let style = LayoutStyle(flow: flow, gap: percentages ? 0 : 8)
+                let root = add(nil, style)
+                let probes = [TextProbe(), TextProbe(), TextProbe()]
+                for (index, fraction) in [0.1, 0.2, 0.7].enumerated() {
+                    var child = LayoutStyle()
+                    let main: LayoutLength = percentages ? .percent(fraction) : .points(100)
+                    child.width = row ? main : .auto
+                    child.height = row ? .auto : main
+                    child.grow = percentages ? 0 : 1
+                    child.shrink = 1
+                    if !percentages && index == 0 {
+                        if row {
+                            child.minWidth = .points(90)
+                            child.maxWidth = .points(110)
+                        } else {
+                            child.minHeight = .points(90)
+                            child.maxHeight = .points(110)
+                        }
+                    }
+                    probes[index].preferredWidth = 99
+                    add(root, child, probes[index])
+                }
+                let sweep = [286.0, 316, 346].flatMap { [$0.nextDown, $0, $0.nextUp] }
+                for (step, length) in (sweep + sweep.reversed() + [1, 400, 1, 400]).enumerated() {
+                    let offer = LayoutProposal(
+                        width: LayoutAxis(definite: row ? length : 64),
+                        height: LayoutAxis(definite: row ? 64 : length))
+                    if step == 9 {
+                        probes[1].preferredWidth = 130
+                        probes[1].invalidateIntrinsicContentSize()
+                        let before = probes.map(\.layoutResult)
+                        _ = LayoutSolver.measure(root, proposal: offer)
+                        #expect(probes.map(\.layoutResult) == before)
+                    }
+                    let fresh = add(nil, style)
+                    let copies = probes.map { probe in
+                        let copy = TextProbe()
+                        copy.preferredWidth = probe.preferredWidth
+                        return add(fresh, probe.layoutStyle, copy)
+                    }
+                    LayoutSolver.layout(root, proposal: offer)
+                    LayoutSolver.layout(fresh, proposal: offer)
+                    #expect(root.layoutResult == fresh.layoutResult)
+                    #expect(probes.map(\.layoutResult) == copies.map(\.layoutResult))
+                    for i in probes.indices {
+                        let actual = probes[i].withLayoutState { $0.placement?.proposal }
+                        let expected = copies[i].withLayoutState { $0.placement?.proposal }
+                        #expect(actual == expected)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func scaledShrinkLimitsAndFractionalGrowFreeze() {
         let root = add(nil, LayoutStyle(flow: .row, gap: 5))
         var first = fixed(100, 20)

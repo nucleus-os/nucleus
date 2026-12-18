@@ -17,6 +17,8 @@ struct Sizing: Sendable {
         case independentRow(Double)
         case independentColumn(Double)
         case equalShares(Double)
+        case percentageLine([FlexRule])
+        case balancedLine([FlexRule])
         case flexibleLine([FlexRule])
         case wrapping([LayoutMetrics])
         case grid([GridCell])
@@ -45,6 +47,7 @@ struct Sizing: Sendable {
 
         var allowsRefit: Bool {
             if case .fixedLine = self { return true }
+            if case .percentageLine = self { return true }
             if case .flexibleLine = self { return true }
             return independentAxis != nil
         }

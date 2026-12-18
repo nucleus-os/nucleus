@@ -34,6 +34,11 @@ struct FlexFactor: BitwiseCopyable {
             LayoutDiagnostics.record { $0.distributionTime += elapsed }
         }
         #endif
+        if line.count > 1, target > 0, line[0].basis == 0,
+            line[0].maximum < target, resolveOrderedCaps(&line, target: target)
+        {
+            return
+        }
         var initial = target
         var total = 0.0
         var factors = 0.0
@@ -101,6 +106,66 @@ struct FlexFactor: BitwiseCopyable {
                 }
             }
         }
+    }
+
+    // With zero bases, only upper bounds can bind during growth. If
+    // weights at least halve while caps at most halve, every violating
+    // set is a prefix. Doubling a violating share is exact at normal
+    // magnitudes, so its predecessor must violate too. The weight bounds
+    // keep quotients normal and the factor sum above the fractional rule.
+    private static func resolveOrderedCaps(_ line: inout OutputSpan<Self>, target: Double) -> Bool {
+        guard line[0].weight <= Double.greatestFiniteMagnitude / 8 else { return false }
+        for i in line.indices {
+            let item = line[i]
+            guard item.basis == 0, item.minimum == 0, item.maximum.isNormal,
+                item.weight >= 1, item.weight == item.factor
+            else { return false }
+            if i > 0 {
+                guard item.weight * 2 <= line[i - 1].weight,
+                    item.maximum * 2 >= line[i - 1].maximum
+                else { return false }
+            }
+        }
+        var first = 0
+        var remaining = target
+        while first < line.count {
+            // Preserve source-order rounding. Once a weight has no effect,
+            // every later one is smaller. At most 55 additions suffice.
+            var total = 0.0
+            var end = first
+            while end < line.count {
+                let next = total + line[end].weight
+                end += 1
+                if next == total { break }
+                total = next
+            }
+            let start = first
+            let free = max(0, remaining)
+            while first < line.count {
+                let share = free * (line[first].weight / total)
+                if share <= line[first].maximum { break }
+                line[first].target = line[first].maximum
+                remaining = coordinate(remaining - line[first].target)
+                first += 1
+            }
+            #if LAYOUT_DIAGNOSTICS
+            let weights = end - start
+            let examined =
+                first == start ? line.count - first + 1 : min(line.count, first + 1) - start
+            LayoutDiagnostics.record {
+                $0.freezeRounds += 1
+                $0.factorScans += examined
+                $0.weightScans += weights
+            }
+            #endif
+            if first == start {
+                for i in first..<line.count {
+                    line[i].target = free * (line[i].weight / total)
+                }
+                break
+            }
+        }
+        return true
     }
 }
 
@@ -223,6 +288,36 @@ struct FlexRule: Sendable {
     let cross: LayoutAxis
     let visibility: LayoutVisibility
     let overflow: LayoutOverflow
+
+    // Encode the proof in the reuse tag. Keep the same rule storage so a
+    // resize outside the certified range can still distribute normally.
+    static func compile(_ rules: [Self]) -> Sizing.Reuse {
+        guard let first = rules.first else { return .none }
+        switch first.preferred {
+        case .percent:
+            for rule in rules {
+                guard case .percent = rule.preferred, rule.grow == 0,
+                    rule.lower == .auto, rule.upper == .auto
+                else { return .flexibleLine(rules) }
+            }
+            return .percentageLine(rules)
+        case .points(let base):
+            guard rules.count > 1, base > 0, base.isFinite,
+                first.grow == 1, first.shrink == 1,
+                (first.lower.length(nil) ?? 0) <= base,
+                (first.upper.length(nil) ?? .greatestFiniteMagnitude) >= base
+            else { return .flexibleLine(rules) }
+            if case .percent = first.lower { return .flexibleLine(rules) }
+            if case .percent = first.upper { return .flexibleLine(rules) }
+            for rule in rules.dropFirst() {
+                guard rule.preferred == first.preferred, rule.grow == 1, rule.shrink == 1,
+                    rule.lower == .auto, rule.upper == .auto
+                else { return .flexibleLine(rules) }
+            }
+            return .balancedLine(rules)
+        default: return .flexibleLine(rules)
+        }
+    }
 
     // Recheck the original line and the edited line in source order.
     // Only strictly positive free space proves shrink cannot participate.
@@ -392,12 +487,12 @@ struct AssignedLine {
             LayoutDiagnostics.record { $0.equalResumes += 1 }
             #endif
             return equal(cross, count, style, key, pass: &pass)
-        case .flexibleLine(let rules):
+        case .percentageLine(let rules), .balancedLine(let rules), .flexibleLine(let rules):
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.flexibleResumes += 1 }
             #endif
             let start = pass.plans.count
-            distribute(rules, style, key, pass: &pass)
+            distribute(rules, reuse, style, key, pass: &pass)
             return Self(reuse: reuse, start: start, count: rules.count)
         default: preconditionFailure()
         }
@@ -433,7 +528,7 @@ struct AssignedLine {
     }
 
     private static func distribute(
-        _ rules: [FlexRule], _ style: LayoutRules, _ key: LayoutProposal,
+        _ rules: [FlexRule], _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal,
         pass: inout LayoutPass
     ) {
         pass.reserve(rules.count)
@@ -441,6 +536,36 @@ struct AssignedLine {
         let main = (row ? key.width : key.height).definite!
         let gap = row ? style.horizontalGap : style.verticalGap
         let target = main - coordinate(Double(rules.count - 1) * gap)
+        switch reuse {
+        case .percentageLine:
+            // A rounded sum equal to the target does not prove that the
+            // ordered subtractions leave zero free space.
+            var used = 0.0
+            var remaining = target
+            var shrinks = false
+            for rule in rules {
+                let size = rule.preferred.length(main)!
+                used = sum(used, size)
+                remaining = coordinate(remaining - size)
+                shrinks = shrinks || rule.shrink > 0
+            }
+            if !shrinks || used < target || remaining == 0 {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.record { $0.directPercentages += 1 }
+                #endif
+                write(rules, key, row, gap, pass: &pass) { i in
+                    let size = rules[i].preferred.length(main)!
+                    let space: LayoutSpace = rules[i].shrink > 0 ? .limited(size) : .unbounded
+                    return LayoutAxis(available: space, definite: size)
+                }
+                return
+            }
+        case .balancedLine:
+            let (first, peer) = balanced(rules, target: target)
+            write(rules, key, row, gap, pass: &pass) { $0 == 0 ? first : peer }
+            return
+        default: break
+        }
         withTemporaryAllocation(of: FlexFactor.self, capacity: rules.count) { line in
             #if LAYOUT_DIAGNOSTICS
             let bytes = rules.count * MemoryLayout<FlexFactor>.stride
@@ -460,23 +585,71 @@ struct AssignedLine {
                     growing: growing, factor: growing ? rules[i].grow : rules[i].shrink)
             }
             FlexFactor.resolve(&line, target: target)
-            var cursor = 0.0
-            for i in rules.indices {
+            write(rules, key, row, gap, pass: &pass) { i in
                 let rule = rules[i]
                 let extent = line[i].target
                 let assigned = rule.grow > 0 || rule.shrink > 0
-                let axis = LayoutAxis(definite: assigned ? extent : nil, percentageBase: main)
+                return LayoutAxis(definite: assigned ? extent : nil, percentageBase: main)
                     .resolving(rule.preferred, min: rule.lower, max: rule.upper)
-                var proposal = key
-                proposal.width = row ? axis : rule.cross
-                proposal.height = row ? rule.cross : axis
-                pass.plans.append(
-                    ChildPlan(
-                        index: i, key: proposal, singleProposal: true, visibility: rule.visibility,
-                        position: .relative, overflow: rule.overflow, x: row ? cursor : 0,
-                        y: row ? 0 : cursor))
-                cursor = coordinate(cursor + extent + gap)
             }
+        }
+    }
+
+    // All peers have one positive basis and unit factors. Only the first
+    // item can have tighter bounds. Test the unconstrained share against
+    // that interval before recomputing the peers with a frozen leader.
+    private static func balanced(_ rules: [FlexRule], target: Double) -> (LayoutAxis, LayoutAxis) {
+        let first = rules[0]
+        let base = first.preferred.length(nil)!
+        let lower = first.lower.length(nil) ?? 0
+        let upper = first.upper.length(nil) ?? .greatestFiniteMagnitude
+        var used = 0.0
+        var remaining = target
+        for _ in rules.indices {
+            used = sum(used, base)
+            remaining = coordinate(remaining - base)
+        }
+        let growing = used < target
+        let weight = growing ? 1 : base
+        let total = growing ? Double(rules.count) : used
+        let raw = coordinate(base + remaining * (weight / total))
+        let leader = max(lower, min(upper, raw))
+        var peer = max(0, raw)
+        if raw != leader && raw >= 0 {
+            remaining = coordinate(target - leader)
+            var peers = 0.0
+            for _ in 1..<rules.count {
+                remaining = coordinate(remaining - base)
+                peers = sum(peers, weight)
+            }
+            peer = max(0, coordinate(base + remaining * (weight / peers)))
+        }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.directBalances += 1 }
+        #endif
+        return (
+            LayoutAxis(minimum: lower, available: .limited(leader), definite: leader),
+            LayoutAxis(available: .limited(peer), definite: peer)
+        )
+    }
+
+    private static func write(
+        _ rules: [FlexRule], _ key: LayoutProposal, _ row: Bool, _ gap: Double,
+        pass: inout LayoutPass, axisAt: (Int) -> LayoutAxis
+    ) {
+        var cursor = 0.0
+        for i in rules.indices {
+            let rule = rules[i]
+            let axis = axisAt(i)
+            var proposal = key
+            proposal.width = row ? axis : rule.cross
+            proposal.height = row ? rule.cross : axis
+            pass.plans.append(
+                ChildPlan(
+                    index: i, key: proposal, singleProposal: true, visibility: rule.visibility,
+                    position: .relative, overflow: rule.overflow, x: row ? cursor : 0,
+                    y: row ? 0 : cursor))
+            cursor = coordinate(cursor + axis.definite! + gap)
         }
     }
 
@@ -514,7 +687,7 @@ extension LayoutState {
         guard let reuse = sizing?.reuse else { return nil }
         switch reuse {
         case .wrapping(let metrics): return .wrap(metrics)
-        case .flexibleLine, .equalShares: return .line(reuse)
+        case .flexibleLine, .percentageLine, .balancedLine, .equalShares: return .line(reuse)
         default: return nil
         }
     }
@@ -616,7 +789,7 @@ extension SizingScratch {
             if i == 0 { rules.reserveCapacity(items.count) }
             rules.append(rule)
         }
-        return .flexibleLine(rules)
+        return FlexRule.compile(rules)
     }
 
     private var horizontal: Bool { style.flow == .row }

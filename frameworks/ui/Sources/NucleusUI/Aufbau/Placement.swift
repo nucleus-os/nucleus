@@ -517,7 +517,8 @@ extension LayoutSolver {
         guard let old = child.withLayoutState({ $0.result }) else { return nil }
         var replacement = reuse
         let proposal: LayoutProposal
-        if case .flexibleLine(var rules) = reuse {
+        switch reuse {
+        case .flexibleLine(var rules), .percentageLine(var rules):
             guard item.visibility != .excluded, item.shrink > 0, item.basis == .auto else {
                 return nil
             }
@@ -533,8 +534,8 @@ extension LayoutSolver {
             if row { offer.width = axis } else { offer.height = axis }
             proposal = item.resolve(offer)
             rules[index] = rule
-            replacement = .flexibleLine(rules)
-        } else {
+            replacement = FlexRule.compile(rules)
+        default:
             guard style.isFixedItem(item) else { return nil }
             proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
             if item.dependsOnMainSize(style.flow) { replacement = .fixedLine }

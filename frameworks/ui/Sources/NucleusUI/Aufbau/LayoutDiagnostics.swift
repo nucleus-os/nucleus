@@ -26,6 +26,7 @@ final class LayoutDiagnostics {
     var dirtyBranches = 0
     var freezeRounds = 0
     var factorScans = 0
+    var weightScans = 0
     var occupiedCells = 0
     var plansBuilt = 0
     var fixedLines = 0
@@ -35,6 +36,8 @@ final class LayoutDiagnostics {
     var wrapped = 0
     var grids = 0
     var flexibleResumes = 0
+    var directBalances = 0
+    var directPercentages = 0
     var refitItems = 0
     var reorderedBranches = 0
     var selectionTime = Duration.zero
@@ -125,6 +128,8 @@ final class LayoutDiagnostics {
             ("misses", misses), ("stores", stores), ("displacements", displacements),
             ("invalidatedEntries", invalidatedEntries), ("freezeRounds", freezeRounds),
             ("factorScans", factorScans), ("peakStackAndItemBytes", peak),
+            ("orderedWeightScans", weightScans),
+            ("directBalances", directBalances), ("directPercentages", directPercentages),
             ("occupiedCells", occupiedCells), ("plansBuilt", plansBuilt),
             ("fixedLines", fixedLines), ("equalLines", equalLines), ("equalResumes", equalResumes),
             ("generalLines", generalLines), ("wrapContainers", wrapped), ("grids", grids),
