@@ -3584,6 +3584,12 @@ passed the lane on both.
   at x86-64-v2 and at x86-64-v3 and measure both on one machine while
   nothing else builds. The [processor's rule](collider-architecture.md#linux-processor)
   lowers the level if they show no gain.
+- **[Hardware lanes at the processor's level](#linux-processor).**
+  `test.gpu-drm` and `test.session-kms` have not run since every Linux
+  product moved to x86-64-v3: no hosted runner has their hardware, and
+  the workstation's display was in use. Run both on a machine with the
+  render node and a free seat, and record the result beside the level's
+  other lanes.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep records its inventory. A partial, a
   running, an interrupted, a complete and a swept attempt are read, and
