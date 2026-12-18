@@ -308,7 +308,8 @@ so `qualify` named that one missing reproduction for `sdk.package.linux`
 and for `sdk.release` and nothing else.
 [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
 at `f9013694` rebuilt Skia with the declared compiler. A
-[lost observed update](#open) failed `UITests` in its first attempt. The
+[wait that a held main actor expired](#lane-comparison) failed `UITests`
+in its first attempt. The
 second reproduced the 16 Linux inputs that had no record, the Skia prebuilt
 first among them, and `package-linux` recorded `sdk.package.linux` as
 `sha256:cfe6879e8c599ed406d02d1d26151c613156e3faf81049c2cd7c957b65fd106f`
@@ -2719,6 +2720,23 @@ left, assembled five trees in 33 s, compiled and linked the suite in a
 root, assembled the test tree and ran the lane in its root. It published
 nothing and left 79 GB free.
 
+The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491)
+of `e8556bd0` rebuilt every hosted product in roots, in a checkout at
+another path than any job built it in. Its eight Linux jobs reproduced
+1,345 of the role's 1,346 tasks and its Mac job all 303. Both roles
+fetched the releases on fresh runners and executed nothing:
+`sdk.package.linux` under key `392770cb59af…` as `sha256:e2563e993f09…`,
+`sdk.package.macos` under `d7a12aceb9bb…` as `sha256:85ab883a77a1…`, and
+`sdk.release` under `757734b3db86…` as `sha256:9ef6d42acf08…` on each role,
+the bytes the clean host and the workstation fetched. One lane failed in
+both attempts, `test.UITests.linux-x86_64`, on
+[a wait its tests bounded by wall-clock time](#lane-comparison), so that
+sweep recorded no inventory. The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+of `b9c1227c`, which corrects the wait, passed every job in its first
+attempt: 1,346 Linux tasks and 303 macOS tasks rebuilt alike, the
+releases fetched on both roles, and the
+[swept inventory](#product-store-inventory) recorded.
+
 Check a lane that runs on the host for the programs it starts and the
 files it reads there, not only for the libraries its program loads. The
 [clean host](#fresh-linux-host) found a third such input, the libraries
@@ -3086,6 +3104,14 @@ macOS tasks stored the bytes they had stored under their old keys, and so
 did 339 of the others, among them both Skia prebuilts, CEF, Slang, the SDK
 slice, the Linux package and the release.
 
+The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+of `b9c1227c` recorded the first swept inventory, as
+`sha256:660bf8a768f81858e80f22525273e1810f359024766fbfd6bea0ae7f85487fdb`:
+1,652 manifests, 2,297 layers and 5,956,754,504 bytes, every task
+selected and none suspended or blocked. `collider ci inventory` reads the
+attempt as `swept`. It is the latest passing sweep the retention rules
+root.
+
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
 publisher and a missing record. Neither may permit deletion. Protect
@@ -3193,6 +3219,31 @@ same 4 matched lanes and 13 unmatched ones, and 222 failed jobs without
 evidence: 147 whose listed records hold none of their attempt, 74 with
 none listed and the 84 MiB archive.
 
+A failure and a pass under one key say that no input separates them, so
+read the failing lane's own log for what did. `test.UITests` failed that
+way on both roles, each time in a retained-observation test whose wait
+reported a missing update. Three failures were read: both attempts of the
+[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491) of
+`e8556bd0` and [run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
+on macOS. In each, `reusePoolsStayBoundedAcrossDisjointSnapshots`, a
+synchronous test of another suite, held the main actor the process's
+tests share for 7.6, 7.9 and 16.4 s, where it takes 4.1 s on a
+workstation, and the failing test waited across the hold. An observed
+write reaches its update in three main-actor turns. The tests bounded a
+wait by five seconds of wall-clock time, and an expired wait gives up in
+one turn. The second sweep attempt shows the order: the wait reported two
+updates of three, and the next line found the view updated. No update was
+lost.
+
+The waits now charge their deadline only for the turns the main actor
+takes, so a hold costs one ten-millisecond quantum.
+`aWaitOutlastsAHoldOfTheMainActor` holds the actor past the deadline of
+each kind of wait. With wall-clock charging it reports the hosted
+message, `Expected updates (2, 0), got (1, 0)`, and finds the update on
+the next line. The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+of `b9c1227c` held the actor for 7.7 s on Linux and 19.4 s on macOS and
+passed the lane on both.
+
 ## Open
 
 - **External inputs and other hosts.** The pinned libwayland fixture's
@@ -3214,12 +3265,11 @@ none listed and the 84 MiB archive.
   user reads the requirements. Raising it is a change to the pins.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep records its inventory. A partial, a
-  running, an interrupted and a complete attempt are read, and complete
-  ones give the storage measure before and after the Linux environment.
-  Read a swept one from the first sweep whose jobs all pass. Repeat the
-  reading across attempts once the first roots expire on 2027-03-08, and
-  keep [collection](product-store-collection-plan.md) deferred until it
-  shows material bytes that only expired roots name.
+  running, an interrupted, a complete and a swept attempt are read, and
+  complete ones give the storage measure before and after the Linux
+  environment. Repeat the reading across attempts once the first roots
+  expire on 2027-03-08, and keep [collection](product-store-collection-plan.md)
+  deferred until it shows material bytes that only expired roots name.
 - **Publication rows no protected run has shown.** Under
   [platform publication](#platform-publication): a shared gate that fails,
   a Mac job that fails while Linux publishes, a tip that advances before a
@@ -3229,38 +3279,13 @@ none listed and the 84 MiB archive.
   finish, and a later revision that assembles the same release. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
-- **A lost observed update.** `animatedUpdateIsEagerButCompletionWaitsForAcceptance`
-  in `UITests` lost an observed update twice on hosted Linux: the test
-  yielded on the main actor and the write never reached the view. Each
-  rerun passed. The failure now prints the token's progress: the updates
-  that ran, the change callbacks that fired, the main-actor notifications
-  that ran, and whether an update is still scheduled or the token
-  cancelled. Read that line from the next failure before any fix. It
-  tells a callback that never fired from a scheduled update that never
-  ran. [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
-  lost one in another test of the suite,
-  `sharedModelKeepsContextMutationAndTeardownIsolated`, which waited five
-  seconds three times and reported `Expected updates (2, 2), got (1, 1)`.
-  That test's latch prints no token progress. The
-  [lane comparison](#lane-comparison) shows that failure and the rerun's
-  pass under one key, `9e8a8f70e54b…`, so no change separates them.
-  [Run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
-  lost one on macOS, the first there, in
-  `writesCoalesceAndPublishOneRetainedMutation`: three writes in one turn
-  produced no second update in five seconds, on a runner executing three
-  tasks on three processors. The next run passed under the same key,
-  `88c4581802b7…`. That test prints no token progress either.
-  Identify the last completed callback, notification or scheduled update
-  before changing NucleusUI. If it implicates the hand-written scheduling
-  loop, evaluate Swift's `Observations` against the retained UI tests for
-  update timing, coalescing, cancellation and transaction completion.
 - **A file job's charge after its client is revoked.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
   `CompositorWaylandRuntimeTests` in both attempts, in the `revoke` case
   alone: the display still reported pending storage when the test's
-  three-second pump ended. Every other sweep job passed, so the swept
-  inventory stays unrecorded. On the workstation the case passed 40 times,
+  three-second pump ended. Every other job of that sweep passed, and it
+  recorded no inventory. On the workstation the case passed 40 times,
   and three more confined to one processor. A file job's charges are
   released by an isolated deinitializer, which runs at once when the main
   thread drops the mailbox last and is queued on the main actor when the
@@ -3273,4 +3298,8 @@ none listed and the 84 MiB archive.
   executed pass of the same key, `ebeac2d7d9c1…`, in the protected run
   that built it, and shows the lane failing once and passing in the next
   run under another key, `4a178ba0caee…`, on 17 December: the failure
-  follows no change to the lane's inputs.
+  follows no change to the lane's inputs. Three later sweep attempts
+  passed the case under key `3a67c1b7d8fa…`: both of the
+  [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491)
+  of `e8556bd0` and the [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+  of `b9c1227c`.
