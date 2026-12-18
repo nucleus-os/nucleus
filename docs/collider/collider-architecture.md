@@ -142,9 +142,13 @@ writes its own path into what it produces, so each path is the same on
 every host.
 
 `collider/toolchain/linux-environment.json` declares the package trees: the
-dated Ubuntu snapshot whose signed indices resolve them, its suites and the
-`amd64` architecture, the archive's current pool, and for each tree its
-packages, the trees beneath it and the links and files generated into it.
+dated Ubuntu snapshot whose signed indices resolve them, its suites, the
+`amd64` architecture and its `amd64v3` variant, the archive's current pool,
+and for each tree its packages, the trees beneath it and the links and
+files generated into it. The variant is the archive's build of each package
+for the [processor](#linux-processor) the products need. Its list names
+every package of the architecture, with the baseline's file where the
+archive builds no other.
 A tree holds none of the packages of the trees beneath it, so a root
 layers it only over all of them.
 `collider/toolchain/toolchain-inputs.json` pins each upstream archive by
@@ -214,6 +218,40 @@ the Maven repository; the Web environments run the recipes' own pinned
 compilers on the tools and Node trees. A change to an environment is a
 change to `internal/linuxroot`, which every recipe that builds a root
 imports, so it revalidates each of them.
+
+### Linux processor
+
+Every Linux product needs an x86-64-v3 processor and says so.
+[`internal/linuxroot`](../../collider/internal/linuxroot/processor.go) names
+the level once. The framework recipes compile Swift, C and C++ for it, and
+the Skia build compiles Skia for it. The environment takes the archive's
+packages built for the same level, so the start files and static libraries
+a link takes in need no more and no less. A build host needs the processor
+too, because the environment's tools are those packages.
+
+A link marks its image as needing the level, in the GNU properties the
+loader reads before it runs any of the image's code. On a lesser processor
+the loader refuses a marked program or library and names the reason. The
+framework recipe reads every image it links and fails unless the mark names
+exactly the level. No mark shows a link that left it out. A higher one
+shows that the environment's packages need more than the products declare.
+
+An application developer links the SDK's Skia with their own toolchain, on
+a system whose start files may mark nothing. Clang has no flag that marks
+an object, so the Skia build compiles the mark into every C and C++ object
+and afterwards reads each object that holds code. The GNU linker gives a
+program the marks of the objects it takes in, and the
+[consumer check](#operation-classes) holds the application it links to the
+level. LLD drops the marks, and a program it links starts on any
+processor.
+
+Lower the level to x86-64-v2 when a machine without AVX2 enters
+[hardware qualification](../desktop/compositor/compositor-hardware-qualification.md)
+as a configuration to support, or when the render benchmarks built both
+ways show no gain from v3. Changing the level changes the constant and the
+declaration's variant together, and every Linux key.
+[Qualification](collider-build-qualification.md#linux-processor) records
+what the level changed.
 
 ### Operation classes
 

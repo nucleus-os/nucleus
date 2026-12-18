@@ -69,6 +69,12 @@ Both platforms use Swift 6.4 and `swift build`.
     libfreetype-dev libsystemd-dev zlib1g-dev
   ```
 
+  An application runs on a processor of the x86-64-v3 level, which adds AVX2,
+  BMI2 and FMA: Intel's Core processors since Haswell and AMD's since
+  Excavator. The Skia bundle is compiled for it and says so, and a program
+  the GNU linker links from it is refused by the loader on a lesser
+  processor.
+
 - API documentation: <https://nucleus-os.github.io/nucleus-sdk/>
 - Samples: <https://github.com/nucleus-os/samples>
 

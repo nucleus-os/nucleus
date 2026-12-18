@@ -11,6 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -219,11 +220,15 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, objects...)
 	args = append(args, linked...)
 	args = append(args, debugMap(chain.platform, directory)...)
+	args = append(args, processorMark(chain.platform)...)
 	name := l.linkTask(l.Unit)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: name + ".link", Class: task.Link,
 		Command: chain.command(compiler, directory, args...),
 	}}); err != nil {
+		return nil, err
+	}
+	if err := requireProcessor(chain.platform, filepath.Join(directory, "tree", "lib", file)); err != nil {
 		return nil, err
 	}
 	if l.Symbols != "" {
@@ -252,6 +257,23 @@ func debugMap(platform Platform, directory string) []string {
 		return nil
 	}
 	return []string{"-Xlinker", "-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", directory + string(filepath.Separator)}
+}
+
+// processorMark has a Linux link mark its image as needing the processor
+// its code is compiled for.
+func processorMark(platform Platform) []string {
+	if platform != Linux {
+		return nil
+	}
+	return linuxroot.LinkProcessor()
+}
+
+// requireProcessor holds the Linux image a link made to that mark.
+func requireProcessor(platform Platform, path string) error {
+	if platform != Linux {
+		return nil
+	}
+	return linuxroot.RequireProcessor(path)
 }
 
 // sanitizerLink instruments a link with a sanitizer: on Linux, UBSan's
@@ -468,10 +490,14 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, linked...)
 	args = append(args, objects...)
 	args = append(args, debugMap(chain.platform, directory)...)
+	args = append(args, processorMark(chain.platform)...)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: p.productTask(p.Module) + ".link", Class: task.Link,
 		Command: chain.command(compiler, directory, args...),
 	}}); err != nil {
+		return nil, err
+	}
+	if err := requireProcessor(chain.platform, filepath.Join(directory, "tree", "bin", p.Product)); err != nil {
 		return nil, err
 	}
 	output := filepath.Join(directory, "tree.tar")

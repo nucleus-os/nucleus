@@ -67,8 +67,8 @@ func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...
 			"PATH=" + linuxroot.SwiftBin + ":/usr/bin",
 			"PKG_CONFIG_PATH=" + filepath.Join(env.Workspace, role.PkgConfig),
 		},
-		swiftTarget:      []string{"-Xcc", "-fno-omit-frame-pointer"},
-		clangTarget:      []string{"-fno-omit-frame-pointer"},
+		swiftTarget:      linuxSwiftTarget(),
+		clangTarget:      linuxClangTarget(),
 		include:          usr + "/include",
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
@@ -155,8 +155,8 @@ func hostToolchain(ctx context.Context, owner, workspace, tree string) (toolchai
 	)
 	return toolchain{
 		swiftc: swiftc, clang: filepath.Join(bin, "clang"), variables: variables,
-		swiftTarget:      []string{"-Xcc", "-fno-omit-frame-pointer"},
-		clangTarget:      []string{"-fno-omit-frame-pointer"},
+		swiftTarget:      linuxSwiftTarget(),
+		clangTarget:      linuxClangTarget(),
 		include:          filepath.Join(usr, "include"),
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
@@ -167,6 +167,16 @@ func hostToolchain(ctx context.Context, owner, workspace, tree string) (toolchai
 }
 
 const macOSTarget = "arm64-apple-macos27"
+
+// linuxSwiftTarget and linuxClangTarget are Linux's code generation: the
+// processor every Linux product requires, and frame pointers.
+func linuxSwiftTarget() []string {
+	return append(linuxroot.SwiftProcessor(), "-Xcc", "-fno-omit-frame-pointer")
+}
+
+func linuxClangTarget() []string {
+	return append(linuxroot.ClangProcessor(), "-fno-omit-frame-pointer")
+}
 
 // plugins is the directory of Swift Testing's macro plugin, which the
 // compiler's default plugin path does not search.

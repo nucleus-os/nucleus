@@ -2,6 +2,7 @@ package skia
 
 import (
 	"context"
+	"debug/elf"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,10 @@ type Platform struct {
 	Arguments func(Directories) []string
 	// Tools are the role declarations the compile reads.
 	Tools []string
+	// Marked requires every object the build compiles to carry the mark of
+	// the processor it needs: the platform's Arguments compile the mark in
+	// from markFile, which the build writes into its directory.
+	Marked bool
 	// Environment is the trees the build's commands run in, in place of
 	// the host's files and without a network. The task keys on them.
 	Environment *linuxroot.Environment
@@ -56,6 +61,10 @@ const (
 	LinuxAr      = "llvm-ar-21"
 )
 
+// markFile is the source in the build directory that a marked platform
+// compiles into every object.
+const markFile = "processor-mark.h"
+
 // Linux renders through Vulkan and rasterizes glyphs with FreeType and
 // fontconfig.
 var Linux = Platform{
@@ -72,17 +81,23 @@ var Linux = Platform{
 	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
 	GN:       LinuxGN,
 	Ninja:    LinuxNinja,
+	// An application links these archives with its own toolchain, on a
+	// system whose start files may mark nothing.
+	Marked: true,
 	// The compiler, the archiver, and the system headers Skia includes.
 	Environment: &linuxroot.System,
 	Arguments: func(directories Directories) []string {
 		mapping := prefixMap(directories)
+		// Skia is compiled for the processor every Linux product requires,
+		// and each object says so. Its raster pipeline passes vectors wider
+		// than that processor's registers between static inline helpers; no
+		// call crosses that ABI.
+		processor := fmt.Sprintf(`"-march=%s","-include","%s","-Wno-psabi"`, linuxroot.Processor, filepath.Join(directories.Build, markFile))
 		return append([]string{
 			`target_os="linux"`, `target_cpu="x64"`,
 			fmt.Sprintf(`cc="%s"`, LinuxClang), fmt.Sprintf(`cxx="%s"`, LinuxClangxx), fmt.Sprintf(`ar="%s"`, LinuxAr),
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=true",
-			// Skia's x86-64 raster pipeline passes 8-wide vectors between static
-			// inline helpers compiled for SSE alone; no call crosses that ABI.
-			`extra_cflags=[` + mapping + `,"-Wno-psabi"]`,
+			`extra_cflags=[` + mapping + `,` + processor + `]`,
 			`extra_cflags_cc=[` + mapping + `]`,
 			"skia_use_vulkan=true", "skia_use_freetype=true",
 		}, sharedGNArguments...)
@@ -277,6 +292,11 @@ func Prebuilt(platform Platform) task.Task {
 			if err := os.MkdirAll(build, 0755); err != nil {
 				return nil, err
 			}
+			if platform.Marked {
+				if err := os.WriteFile(filepath.Join(build, markFile), []byte(linuxroot.ProcessorMark()), 0644); err != nil {
+					return nil, err
+				}
+			}
 			variables := environment(directory)
 			// The staged sources, the pinned GN and Ninja and the build
 			// directory all lie in the task's own directory, so the root
@@ -306,6 +326,11 @@ func Prebuilt(platform Platform) task.Task {
 			})
 			if err != nil {
 				return nil, err
+			}
+			if platform.Marked {
+				if err := requireMarked(build); err != nil {
+					return nil, err
+				}
 			}
 			stage := filepath.Join(directory, "stage")
 			if err := packageTree(source, build, platform.Archives, stage); err != nil {
@@ -345,6 +370,44 @@ func commit(sources []identity.Source) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s is not a pinned gitlink", Gitlink)
+}
+
+// requireMarked requires every object under build that holds code to carry
+// the mark of the processor the products need. An archive holds a selection
+// of them, and a program takes the marks of the members it links. An object
+// of data alone, as an assembled table is, needs no processor.
+func requireMarked(build string) error {
+	objects := 0
+	err := filepath.WalkDir(build, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".o" {
+			return err
+		}
+		code, err := holdsCode(path)
+		if err != nil || !code {
+			return err
+		}
+		objects++
+		return linuxroot.RequireProcessor(path)
+	})
+	if err == nil && objects == 0 {
+		err = fmt.Errorf("%s holds no object to read the processor's mark from", build)
+	}
+	return err
+}
+
+// holdsCode reports whether the object at path has instructions.
+func holdsCode(path string) (bool, error) {
+	file, err := elf.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	for _, section := range file.Sections {
+		if section.Flags&elf.SHF_EXECINSTR != 0 && section.Size > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func packageTree(source, build string, archives []string, tree string) error {

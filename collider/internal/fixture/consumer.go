@@ -23,7 +23,10 @@ const recipe = identity.Module + "/internal/fixture"
 
 const (
 	consumer = "integration-tests/sdk-consumer"
-	sdkURL   = "https://github.com/nucleus-os/nucleus-sdk"
+	// application is the fixture's program that renders through Nucleus,
+	// which the build links and no headless run starts.
+	application = "SDKConsumer"
+	sdkURL      = "https://github.com/nucleus-os/nucleus-sdk"
 )
 
 // Record is the passing result of a fixture run.
@@ -145,6 +148,14 @@ func Consumer(name, owner, slice string) task.Task {
 			}
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
+			}
+			if owner == role.Linux {
+				// The SDK's Skia is compiled for the processor Linux products
+				// need and carries its mark, so the application a developer
+				// links from it is refused by name on a lesser processor.
+				if err := linuxroot.RequireProcessor(filepath.Join(work, ".build", "debug", application)); err != nil {
+					return nil, err
+				}
 			}
 			digest, err := env.Digest(slice, "package")
 			if err != nil {

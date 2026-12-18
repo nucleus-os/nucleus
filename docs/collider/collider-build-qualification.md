@@ -2678,7 +2678,7 @@ desktop's applications shared it.
 | Wall | 2 m 49 s for the test lanes' 558 tasks and 5 m 44 s for the other 785, from an account that held the trees. |
 | `android.project` | 39.8 s, from an empty Gradle home against the Maven tree. |
 | The benchmark lanes | `benchmark.core` plans under the declared key. `benchmark.wayland` plans under the host's, for `libinput10` and `libseat1`. |
-| A linked executable | `x86-64-baseline`, where a hosted build once required `x86-64-v3`. |
+| A linked executable | `x86-64-baseline`, where a hosted build once required `x86-64-v3`. The [declared processor](#linux-processor) replaced both. |
 | The account | 38,160,646,144 of its 45,097,156,608 bytes, 11 GB of them trees, a superseded one included. |
 
 The lanes had not run in a root before, and two inputs surfaced. An
@@ -2798,6 +2798,7 @@ dependency update.
 | Pin | Change |
 | --- | --- |
 | The Ubuntu snapshot, a tree's packages or its layering | Edit `collider/toolchain/linux-environment.json`: the `archive` date for newer versions, a tree's `packages`, `over`, `links` or `files` for what it holds. |
+| The processor | Change `Processor` in `collider/internal/linuxroot/processor.go` and the declaration's `variant` together, by the [processor's rule](collider-architecture.md#linux-processor). Run the [processor's checks](#linux-processor). |
 | The Swift toolchain, the Android NDK, platform and build tools, or Gradle | Edit the entry's address and SHA-256 in `collider/toolchain/toolchain-inputs.json`, with the digest its publisher states. |
 | The Android project's plugins and dependencies | Change the versions in `platforms/android/gradle/gradle/libs.versions.toml`. Remove `verification-metadata.xml` beside it, so components the project no longer resolves leave it, and run the project's `verifyDebug` online from an empty Gradle home with `--write-verification-metadata sha256`, a JDK 17, the Android SDK and the properties the [`android.project` recipe](../../collider/internal/android/project.go) passes, which name the NDK and an `android.host` product's libraries and Java sources. |
 
@@ -2846,6 +2847,51 @@ Collider's tests hold the cases no live archive can stage: an index the
 keyring did not sign, a package list the signed index does not record, a
 Maven artifact no origin serves and an assembly that differs from the
 lock.
+
+### Linux processor
+
+Every Linux product needs the [declared processor](collider-architecture.md#linux-processor)
+and says so. A product that needs more, or says less, fails its build.
+After changing the level, the declaration's variant or a recipe's code
+generation:
+
+1. Run `collider environment pin` and read the lock's change. Each pin's
+   file names the variant where the archive builds one, and no version
+   changes with it.
+2. Plan the hosted Linux selection. Every Linux key changes.
+3. Build `sdk.consumer.linux-x86_64` and the isolated test lanes on a host
+   whose own start files name no level. The framework links, the Skia
+   build and the consumer check each read the marks they require.
+4. Read one linked program and one library with `readelf -n`, and count
+   the level's instructions in a Swift library against the previous
+   build's.
+5. Compare the hosted render benchmarks of the revisions before and after.
+
+On 2026-12-18 the workstation moved the level from the baseline to
+x86-64-v3 on the snapshot of 2026-12-15. Its processor has AVX2 and no
+AVX-512, and its own `libc6-dev` is the baseline's.
+
+| Check | Result |
+| --- | --- |
+| The pins | 455 of the 538 name the variant's file, 82 an architecture-independent one and one the baseline's: the kernel's headers, which the archive builds once. No version changed. Ten of the sixteen trees changed digest. The five upstream trees and the font kept theirs. Pinning from an empty cache took 5 m 1 s. |
+| A Swift library | `libNucleusGeometry.so` holds 550 VEX-encoded instructions where the baseline build held none. |
+| A linked program | `x86-64-baseline`, `x86-64-v2` and `x86-64-v3`: the start files' levels and the link's. |
+| A linked library | `x86-64-v3`, the link's. Without the link's mark it carried none. |
+| Skia | 3,054 of the 3,056 members of its 22 archives carry the mark. The other two are ICU's data table, which holds no code. |
+| The SDK's application | The stock toolchain linked `SDKConsumer` on the workstation with GNU ld 2.47. It needs `x86-64-v3`, which only Skia's objects name there. |
+| The refusal | A program the linker marked `x86-64-v4` ended with `CPU ISA level is lower than required` and status 127. A program that loads a library marked so ended the same way and named the library. No processor below x86-64-v3 was at hand. |
+| LLD | A program LLD 21 linked carried no level, not even the start files'. |
+| Keys | Of the 1,343 Linux tasks, 201 resolved to another key and 1,142 wait on a producer that did. 300 of the 302 macOS tasks changed with them, because the same change edited files of the framework and Skia recipes, which their keys cover. The two Vulkan generation tasks kept theirs. |
+| The workstation's lanes | 67 isolated native test lanes, the consumer check and `android.project` passed, and `collider environment verify` matched the sixteen trees in 1 m 4 s. The GPU, session, Wayland fixture and Wasm lanes did not run there. |
+| Render benchmarks | Unmeasured on the workstation, where another track was measuring. |
+
+Three inputs surfaced.
+
+| Input | Evidence | Result |
+| --- | --- | --- |
+| The Swift driver's `-target-cpu` | `unknown target CPU 'x86-64-v3'` from the Clang importer, which takes the name as a processor to tune for. | Swift follows the importer's `-march`, which the compile passes with `-Xcc`. |
+| libstdc++'s `std` module with SSE3 | `cyclic dependency in module 'std': std -> _Builtin_intrinsics -> std` in the two Swift modules that import C++ and were built first: `<random>` includes `<pmmintrin.h>`, and Clang's `mm_malloc.h` includes `<stdlib.h>`, which libstdc++ wraps. | The Swift compile names `mm_malloc.h`'s guard, so Swift imports neither `_mm_malloc` nor `_mm_free`. Remove it when a toolchain's `std` module builds with the level alone. |
+| Skia's raster pipeline | 1,242 `-Wpsabi` warnings for its 512-bit vectors without `-Wno-psabi`. | The flag stays: the vectors pass between static inline helpers and no call crosses that ABI. |
 
 ### macOS environment baseline
 
@@ -3515,13 +3561,6 @@ passed the lane on both.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **The processor a Linux executable needs.** Before the Linux environment,
-  hosted builds linked the image's `amd64v3` start files, so every published
-  Linux executable required x86-64-v3 while its own code was compiled for
-  the baseline. The [environment's pins](collider-architecture.md#linux-environment)
-  name the `amd64` packages, and an executable linked in a root carries
-  `x86-64-baseline`. Decide the supported processor and state it where a
-  user reads the requirements. Raising it is a change to the pins.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep records its inventory. A partial, a
   running, an interrupted, a complete and a swept attempt are read, and

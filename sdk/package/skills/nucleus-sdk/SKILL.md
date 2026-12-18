@@ -84,6 +84,10 @@ let package = Package(
   libxkbcommon-dev libfontconfig-dev libfreetype-dev libsystemd-dev zlib1g-dev`, without which the
   link fails on a missing `-lwayland-client`, `-lvulkan`, or similar. Keep app code to Nucleus's API
   and put platform frameworks such as Metal behind `#if canImport(Metal)` so it builds on both.
+- A Linux app needs an x86-64-v3 processor (AVX2, BMI2 and FMA: Intel Core since Haswell, AMD since
+  Excavator), because the SDK's Skia is compiled for it. On an older processor the loader refuses
+  the program with `CPU ISA level is lower than required`: that is the requirement, not a build
+  fault.
 - On Linux, `App.main()` opens Wayland windows through any compositor with xdg-shell, viewporter,
   and fractional-scale support; the window renders with Vulkan at the compositor's preferred
   scale. Input, text input, the clipboard, and external images on Linux are still to come.

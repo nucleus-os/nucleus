@@ -64,7 +64,9 @@ Each host uses its stock Swift toolchain and C++ standard library.
 [Collider’s role configuration](collider/roles.json) declares the Xcode version for
 Apple silicon Macs and native packages for x86_64 Linux. Linux builds
 on Ubuntu 26.04 or newer with Swift 6.4 and links against Ubuntu 26.04
-packages. The Linux role cross-compiles for Android with the official
+packages. Linux products and the hosts that build them need a processor of
+the [x86-64-v3 level](docs/collider/collider-architecture.md#linux-processor).
+The Linux role cross-compiles for Android with the official
 Android Swift SDK. [CI](docs/collider/ci-architecture.md) runs on GitHub-hosted
 runners.
 

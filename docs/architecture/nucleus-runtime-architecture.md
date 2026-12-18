@@ -5,9 +5,9 @@ This document is a current architecture reference, not an implementation diary.
 ## Invariants
 
 - Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
-  silicon, and Linux on x86_64: systemd distributions with glibc 2.43 or newer,
-  with Ubuntu 26.04 LTS as the link baseline. Public APT, DNF and pacman
-  delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Windows 11 on x86_64 is planned
+  silicon, and Linux on x86_64 processors of the x86-64-v3 level: systemd
+  distributions with glibc 2.43 or newer, with Ubuntu 26.04 LTS as the link
+  baseline. Public APT, DNF and pacman delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Windows 11 on x86_64 is planned
   and deferred by the
   [Windows Vulkan app host plan](../platforms/windows/windows-vulkan-app-host-plan.md).
   That plan keeps native Windows qualification and evaluates Linux
@@ -1116,7 +1116,11 @@ path. Linux arm64 is not a supported target.
 The supported Linux platform requires x86_64; glibc 2.43 or newer, the ABI of
 Ubuntu 26.04 LTS; DRM/KMS, GBM, udev, and libinput; a Vulkan loader and a
 driver satisfying Nucleus's required Vulkan features; Wayland and Xwayland;
-libseat with seatd or logind; D-Bus; PAM; and systemd user services. Systemd is
+libseat with seatd or logind; D-Bus; PAM; and systemd user services. The
+processor meets the x86-64-v3 level, which adds AVX2, BMI2 and FMA: Intel's
+Core processors since Haswell and AMD's since Excavator. Every Linux image
+[declares the level](../collider/collider-architecture.md#linux-processor),
+so the loader refuses one on a lesser processor and names the reason. Systemd is
 part of the platform contract; a non-systemd distribution needs a concrete
 product requirement and a direct replacement of the systemd-dependent session
 and D-Bus transport boundary, not an alternate code path. Ubuntu 26.04 LTS is

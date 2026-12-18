@@ -36,11 +36,27 @@ type Declaration struct {
 	// package's file at the same path until a newer version replaces it,
 	// and serves it sooner than the dated service, so a package is asked
 	// for there first: its pin decides whichever serves it.
-	Current      string          `json:"current,omitempty"`
-	Suites       []string        `json:"suites"`
-	Components   []string        `json:"components"`
-	Architecture string          `json:"architecture"`
-	Trees        map[string]Tree `json:"trees"`
+	Current      string   `json:"current,omitempty"`
+	Suites       []string `json:"suites"`
+	Components   []string `json:"components"`
+	Architecture string   `json:"architecture"`
+	// Variant is the archive's build of the architecture for a processor
+	// level above its baseline, such as amd64v3. The variant's package list
+	// names every package of the architecture, each by the variant's file
+	// where the archive built one. Every host that builds in the
+	// environment needs that processor, and the start files a link takes
+	// from it say so. Empty takes the architecture's own packages.
+	Variant string          `json:"variant,omitempty"`
+	Trees   map[string]Tree `json:"trees"`
+}
+
+// packages is the directory of a component that lists the declaration's
+// packages: the variant's, or the architecture's own.
+func (declaration Declaration) packages() string {
+	if declaration.Variant != "" {
+		return "binary-" + declaration.Variant
+	}
+	return "binary-" + declaration.Architecture
 }
 
 // Lock pins every package of every tree by its bytes, and declares what
@@ -88,8 +104,9 @@ func (declaration Declaration) request() string {
 		Suites       []string        `json:"suites"`
 		Components   []string        `json:"components"`
 		Architecture string          `json:"architecture"`
+		Variant      string          `json:"variant"`
 		Trees        map[string]tree `json:"trees"`
-	}{declaration.Archive, declaration.Suites, declaration.Components, declaration.Architecture, map[string]tree{}}
+	}{declaration.Archive, declaration.Suites, declaration.Components, declaration.Architecture, declaration.Variant, map[string]tree{}}
 	for name, declared := range declaration.Trees {
 		asked.Trees[name] = tree{declared.Over, declared.Packages}
 	}
@@ -169,7 +186,7 @@ func (declaration Declaration) Resolve(ctx context.Context, keyring []byte, arch
 		digest := sha256.Sum256(signed)
 		lock.Indices[suite] = hex.EncodeToString(digest[:])
 		for _, component := range declaration.Components {
-			name := component + "/binary-" + declaration.Architecture + "/Packages.gz"
+			name := component + "/" + declaration.packages() + "/Packages.gz"
 			sum, ok := files[name]
 			if !ok {
 				return lock, fmt.Errorf("suite %s: the signed index lists no %s", suite, name)

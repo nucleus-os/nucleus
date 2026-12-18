@@ -4,6 +4,7 @@
   "suites": ["resolute", "resolute-updates", "resolute-security"],
   "components": ["main", "universe"],
   "architecture": "amd64",
+  "variant": "amd64v3",
   "trees": {
     "runtime": {
       "packages": [

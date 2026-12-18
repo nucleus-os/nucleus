@@ -177,6 +177,7 @@ func TestResolvePinsPackagesUnderTheArchiveSignature(t *testing.T) {
 		"another snapshot":  func(edited *Declaration) { edited.Archive = "https://archive.example.invalid/later" },
 		"another suite":     func(edited *Declaration) { edited.Suites = []string{"stable", "stable-updates"} },
 		"another component": func(edited *Declaration) { edited.Components = []string{"main", "universe"} },
+		"another variant":   func(edited *Declaration) { edited.Variant = "amd64v3" },
 		"another package":   func(edited *Declaration) { edited.Trees["tools"] = Tree{Packages: []string{"app", "shell"}} },
 		"a tree beneath it": func(edited *Declaration) {
 			edited.Trees["tools"] = Tree{Packages: []string{"app"}, Over: []string{"runtime"}}
@@ -187,6 +188,49 @@ func TestResolvePinsPackagesUnderTheArchiveSignature(t *testing.T) {
 		if _, _, err := Load(workspace); err == nil || !strings.Contains(err.Error(), "collider environment pin") {
 			t.Fatalf("%s: a lock resolved from another declaration must be refused, got %v", name, err)
 		}
+	}
+}
+
+// TestResolvePinsTheVariantsPackages serves an archive whose variant builds
+// one package of the architecture, and requires a declaration that names the
+// variant to pin the file the variant's list names, and one that names none
+// to pin the architecture's own.
+func TestResolvePinsTheVariantsPackages(t *testing.T) {
+	key := newSigner(t)
+	baseline := gzipped(t, release)
+	variant := gzipped(t, strings.ReplaceAll(release, "app_1.0-1_amd64.deb", "app_1.0-1_amd64v3.deb"))
+	entry := func(name string, list []byte) string {
+		digest := sha256.Sum256(list)
+		return " " + hex.EncodeToString(digest[:]) + " " + fmt.Sprint(len(list)) + " " + name + "\n"
+	}
+	index := "Origin: Fixture\nSuite: stable\nSHA256:\n" +
+		entry("main/binary-amd64/Packages.gz", baseline) + entry("main/binary-amd64v3/Packages.gz", variant)
+	url := "https://archive.example.invalid/dated/dists/stable/"
+	fixture := served{t: t,
+		signed: map[string][]byte{url + "InRelease": key.sign(t, index)},
+		files:  map[string][]byte{url + "main/binary-amd64/Packages.gz": baseline, url + "main/binary-amd64v3/Packages.gz": variant},
+	}
+	pinned := func(declared Declaration) string {
+		t.Helper()
+		lock, err := declared.Resolve(context.Background(), key.keyring, fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pin := range lock.Trees["tools"] {
+			if pin.Name == "app" {
+				return pin.Path
+			}
+		}
+		t.Fatalf("the lock pins no app: %+v", lock.Trees["tools"])
+		return ""
+	}
+	if got := pinned(declaration); got != "pool/main/a/app/app_1.0-1_amd64.deb" {
+		t.Fatalf("a declaration that names no variant pins %s", got)
+	}
+	declared := declaration
+	declared.Variant = "amd64v3"
+	if got := pinned(declared); got != "pool/main/a/app/app_1.0-1_amd64v3.deb" {
+		t.Fatalf("a declaration that names the variant pins %s", got)
 	}
 }
 
