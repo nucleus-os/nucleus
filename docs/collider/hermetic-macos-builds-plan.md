@@ -1,8 +1,8 @@
 # Hermetic macOS builds
 
-Status: active. Phase 1 is next. [Hermetic Linux builds](hermetic-linux-builds-plan.md)
-passed its Phase 4 gate, which made a recipe's declaration of what an
-action reads, writes and reaches the sole Linux build path.
+Status: active. Phase 1 is next. The [Linux environment](collider-architecture.md#linux-environment)
+is complete: a recipe's declaration of what an action reads, writes and
+reaches is the sole Linux build path.
 
 ## Invariant
 
@@ -36,7 +36,7 @@ assembled from trees, and no path can be given another meaning. The
 confinement is a Seatbelt profile that `sandbox-exec` applies before the
 action starts. Every process the action starts inherits it and none can
 leave it. A profile restricts what the host's paths allow and relocates
-nothing. [Linux's rule](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
+nothing. [Linux's rule](collider-architecture.md#linux-environment)
 that each tree mounts at one path becomes the rule that no host path
 reaches a key or an output.
 
@@ -96,7 +96,7 @@ per-user directories a tool chooses without a variable. List each program
 the system owns whose output reaches a product, and each Mach service an
 action needs with its reason.
 
-Classify every operation, keeping the [Linux classes](hermetic-linux-builds-plan.md#phase-2--inventory-inputs-and-define-the-host-boundary).
+Classify every operation, keeping the [Linux classes](collider-architecture.md#operation-classes).
 
 | Operation | Owner and inputs |
 | --- | --- |
@@ -113,7 +113,7 @@ selection and one action's start as the limits Phase 2 is measured against.
 ## Phase 2 — Prototype the confinement
 
 Generate the profile from the declaration an action already makes for
-[Linux](hermetic-linux-builds-plan.md#phase-4--replace-the-host-filesystem-in-build-actions):
+[Linux](collider-architecture.md#linux-environment):
 what it reads, what it writes and whether it reaches the network. Linux
 realizes the declaration with mounts and macOS with a profile. A recipe
 differs between the roles only where a path cannot be remapped. The
@@ -169,8 +169,8 @@ production path.
 
 ## Phase 3 — Confine every macOS build action
 
-This phase lands after [Linux Phase 4](hermetic-linux-builds-plan.md#phase-4--replace-the-host-filesystem-in-build-actions),
-when the declaration is the sole build path on Linux. Make the profile the
+The declaration is already the sole build path on
+[Linux](collider-architecture.md#linux-environment). Make the profile the
 sole macOS build path. Move every Mac command to it and delete each
 recipe's choice of isolation by role. Classify the lanes as Phase 1
 recorded: an isolated lane runs under the profile, and a Metal or window

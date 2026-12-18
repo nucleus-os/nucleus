@@ -1026,7 +1026,9 @@ macOS uses the Xcode `collider/roles.json` declares, and the Mac runs no
 containers. Linux x86_64 builds natively with swift.org's pinned toolchain
 in roots of Collider's [Linux environment](../collider/collider-architecture.md#linux-environment):
 pinned trees of the toolchain and of Ubuntu 26.04's packages, which every
-Linux x86_64 host assembles to the same bytes whatever it installs. Android
+Linux x86_64 host assembles to the same bytes whatever it installs. A pin
+changes by the [update procedure](../collider/collider-build-qualification.md#linux-environment-updates),
+reviewed as a dependency update. Android
 builds in the same Linux x86_64 role with the official Android Swift SDK; CI
 runs both on GitHub-hosted runners as the [CI architecture](../collider/ci-architecture.md) describes.
 Nucleus never builds a Swift compiler, Swift driver, LLVM, Clang, a Swift

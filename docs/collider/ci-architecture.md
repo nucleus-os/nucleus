@@ -48,7 +48,10 @@ the role once the plan leaves it running, as two caches a job
   restored files, each used only under the digest that pins it, and the
   account drops a tree's files once it holds the tree. A job that finds no
   entry fetches what it reads from the origins. A job that only derives
-  keys and fetches products restores none.
+  keys and fetches products restores none. Nothing else retains the files:
+  a pin set assembles while its origins serve its pins, and restoring an
+  earlier one is a revert of the declaration and the lock, by the
+  [update procedure](collider-build-qualification.md#linux-environment-updates).
 - **The host's packages** are bubblewrap and the packages the role declares
   for what it starts on the host itself, under the key of the hosted image
   version, architecture, role declarations and installation recipe. On a

@@ -72,9 +72,10 @@ Both records name the products' digests.
 
 ## Explicit Non-Goals
 
-The [hermetic Linux build plan](hermetic-linux-builds-plan.md) owns
-the use of pinned Ubuntu archive packages in Collider's existing
-bubblewrap sandbox. Hardware qualification stays on the native host.
+The [Linux environment](collider-architecture.md#linux-environment) owns
+the pinned Ubuntu archive packages and upstream archives every Linux
+action builds with, in bubblewrap roots on the runner itself. Hardware
+qualification stays on the native host.
 
 - Do not run any CI job on a self-hosted runner, including a hardware lane.
 - Do not keep a persistent workspace, incremental build tree, or machine store

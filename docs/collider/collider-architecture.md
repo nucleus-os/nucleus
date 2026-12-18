@@ -215,17 +215,17 @@ compilers on the tools and Node trees. A change to an environment is a
 change to `internal/linuxroot`, which every recipe that builds a root
 imports, so it revalidates each of them.
 
-Before any environment exists the host starts the launcher's `bash`,
-`awk`, `git`, `curl`, `shasum` and `tar`, the pinned Go, Collider itself
-and, from Collider, `git`, `bwrap` and `systemd-run`. The launcher builds
-Collider without cgo, so the program is the same whether or not the host
-has a C compiler. Four kinds of work stay on the host, each with the Swift
-toolchain from its tree: a lane that needs a GPU's render node, a display,
-a seat or a session, or that measures the host; `collider run`; the
-language server; and the SDK consumer check, with the stock toolchain and
-the packages the SDK's README names. Every other lane runs in a root, which
-holds no device of the host: its Vulkan loader finds Mesa's software driver
-in the test tree, and its result holds on every host.
+### Operation classes
+
+Every operation of the Linux role has one of four classes, which fix who
+supplies what it reads.
+
+| Operation | Owner and inputs |
+| --- | --- |
+| Bootstrap and acquisition | The host. The launcher starts `bash`, `awk`, `git`, `curl`, `shasum` and `tar` and reads the CA certificates. It downloads the pinned Go and builds Collider without cgo, so the program is the same whether or not the host has a C compiler. Collider starts `git`, `bwrap` and `systemd-run`, downloads, and verifies archives and attestations itself. |
+| Compilation, packaging and isolated tests | A root: read-only verified trees, declared sources and products, private writable scratch, explicit outputs and no network. It holds no device of the host: a lane's Vulkan loader finds Mesa's software driver in the test tree, and its result holds on every host. |
+| Device and session tests, and benchmarks | The host, for the render node, the display, the seat, delegated services and the drivers a user runs, with the Swift runtime from its tree and the packages the role declares. A result binds to the digests it tested and to the host's facts. |
+| Applications and external consumers | The host: `collider run`, the language server and the SDK consumer check, each with the Swift toolchain from its tree. The check builds as an application developer does, against the host's own installation of what the toolchain and the SDK's README ask for. |
 
 ### Mac release frameworks on a newer Xcode
 

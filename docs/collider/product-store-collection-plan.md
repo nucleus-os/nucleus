@@ -1,8 +1,10 @@
 # Product store collection
 
-Status: deferred until the [inventory](collider-build-qualification.md#product-store-inventory)
-after [hermetic Linux builds](hermetic-linux-builds-plan.md) shows enough
-sustained growth and reclaimable space to justify collection.
+Status: deferred. The [inventory](collider-build-qualification.md#product-store-inventory)
+read after the Linux environment's replacement found nothing eligible and
+no charge to recover: no root expires before 2027-03-08, and the store is
+a public package. Resume when a reading after that date shows material
+bytes that only expired roots name, or when the registry's terms change.
 
 ## Invariant
 

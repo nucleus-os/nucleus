@@ -416,14 +416,11 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Continue [hermetic Linux builds](collider/hermetic-linux-builds-plan.md)
-   at Phase 5, after the [replacement](collider/collider-build-qualification.md#linux-environment-replacement)
-   of the hosted and local build environment with the pinned trees.
-   Qualify clean hosts and a pin update, record the hosted costs and
-   repeat the storage measurements.
-2. Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) at
-   its input inventory. Its confinement of Mac actions follows the Linux
-   replacement, which is complete.
+1. Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) at
+   its input inventory. Its confinement of Mac actions follows the
+   [Linux environment](collider/collider-architecture.md#linux-environment),
+   which is complete and [qualified](collider/collider-build-qualification.md#linux-environment-replacement)
+   on hosted runners, a clean host and a workstation.
 
 Keep the [other open checks](collider/collider-build-qualification.md#open)
 and the following work independent of the build environment migration.
@@ -464,8 +461,10 @@ and the following work independent of the build environment migration.
 ## Deferred infrastructure plans
 
 - Resume [product-store collection](collider/product-store-collection-plan.md)
-  only if measured growth and reclaimable bytes justify it after the Linux
-  migration. Recording retention roots and measuring usage stay active.
+  only once retention roots have expired and the
+  [inventory](collider/collider-build-qualification.md#product-store-inventory)
+  shows material bytes that they alone name. The first expire on
+  2027-03-08. Recording retention roots and measuring usage stay active.
 
 ## Deferred product plans
 

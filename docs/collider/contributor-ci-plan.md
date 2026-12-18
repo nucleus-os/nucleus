@@ -24,8 +24,11 @@ account, as they would before running any code.
 Pull requests and protected main use the same standard runners.
 
 - the macOS role on `xcode-27`, with the Xcode the image installs;
-- the Linux x86_64 role, Android included, on `ubuntu-26.04`, with the
-  image's toolchain and packages in Collider's sandbox.
+- the Linux x86_64 role, Android included, on `ubuntu-26.04`, in roots of
+  the [Linux environment's](collider-architecture.md#linux-environment)
+  pinned trees. A job assembles them from the fetched files protected
+  main's preparation cached, or from their origins, and reads nothing else
+  of the image but the host packages the role declares.
 
 Each job fetches protected main's attested products and compiles only what the
 pull request changed. A lane that needs physical hardware, or more than a

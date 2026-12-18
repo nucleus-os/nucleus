@@ -28,10 +28,11 @@ store. Its declaration and independent edit cases share one checkout
 snapshot. The repeat case reads the checkout again. Its environment case
 reads from every key what the task can see of the system: only a Linux
 task reads a tree, a task that names a host package layers none, the
-tasks that name one are the SDK consumer check, the Wayland benchmarks and
-the three device lanes, and the JDK, the Android SDK, Gradle, the Maven
-repository, the NDK and the browser's libraries are each read by their own
-tasks alone. `TestEveryRootLayersTheTreesItsLayersAreOver` in
+tasks that name one are the SDK consumer check, the Wayland benchmarks,
+the suite that starts sessions and the three device lanes, and the JDK,
+the Android SDK, Gradle, the Maven repository, the NDK and the browser's
+libraries are each read by their own tasks alone.
+`TestEveryRootLayersTheTreesItsLayersAreOver` in
 `collider/internal/environment` holds each environment to its trees'
 declaration. `TestResolutionsAgree`
 requires each task's key and its run to read one description on both roles.
@@ -55,7 +56,7 @@ requires each task's key and its run to read one description on both roles.
 | Checkout layout: the directory a task executes in, or the one a tree is extracted to | Every key | Nothing |
 | Toolchain: the declared Xcode, or the Swift tree's digest in the lock | The role that builds with it | The other role |
 | One environment tree's digest in the lock | The Linux tasks whose roots hold that tree and what consumes them: a system header reaches every compile, and the test tree reaches the lanes alone | Tasks whose roots hold other trees alone, and every macOS key. Node, the JDK, the NDK and the Android SDK reach no framework, test or sanitizer task |
-| A host package's declared version | The lanes that run on the host and name it, and the SDK consumer check for the packages its README names | Every task that runs in a root |
+| A host package's declared version | The lanes that run on the host and name it, and the SDK consumer check for what the stock toolchain asks of a host and the packages its README names | Every task that runs in a root |
 | An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root | Recipes that import no root |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
@@ -2410,21 +2411,29 @@ Repeat the comparison above when the role declares Xcode 27.3 again.
 
 ### Fresh Linux host
 
-A host that derives the role's keys rebuilds a stored product to the stored
-bytes. Check it where nothing but the role is installed.
+A host that holds the role's declared packages and nothing else of the
+role derives the hosted keys, fetches the hosted products and rebuilds
+them to the stored bytes. Check it where only the base system is
+installed, after a change to the role's host packages, the launcher or
+setup.
 
 1. Start Ubuntu 26.04 from its base image. A container serves when it runs
    privileged: bubblewrap cannot create its namespaces in an unprivileged
-   one. Mount the checkout as a copy-on-write layer and keep `.nucleus` on
-   a disk, because a full selection extracts tens of gigabytes of trees.
-2. Follow the fresh-clone path as an unprivileged account:
-   `tools/collider setup --install`, which installs no toolchain. Plan
-   every task the Linux role hosts with `--expect-keys` against the keys
-   `collider ci jobs` wrote.
-3. Run `collider build --reproduce` over the hosted selection. A
-   reproduction repeats the closure of what it names and compares each
-   output with the stored one.
-4. Reduce each difference to one input. The run keeps both outputs under
+   one. Mount the checkout as a copy-on-write layer and keep `.nucleus` and
+   the account's cache on a disk, because the trees extract to 9.5 GiB.
+2. Install what the launcher starts and follow the fresh-clone path as an
+   unprivileged account: `tools/collider setup --install`, which installs
+   no compiler and no toolchain. Read every fact `collider setup` then
+   reports.
+3. Plan every task the Linux role hosts with `--expect-keys` against the
+   keys `collider ci jobs` wrote, and [fetch a release](#fresh-release-fetch)
+   by its key alone.
+4. Run `collider build --reproduce` over what the Linux release reads, the
+   Android chain, an isolated test lane, a browser check and the Tracy
+   receivers. A reproduction repeats the closure of what it names and
+   compares each output with the stored one. Build the SDK consumer check,
+   which runs on the host.
+5. Reduce each difference to one input. The run keeps both outputs under
    `differences/`. Compare their ELF sections, notes and DWARF strings,
    change the one input they name and reproduce again.
 
@@ -2434,17 +2443,41 @@ Attribute each path to the program that opened it and each path under the
 system directories to its package through dpkg's file lists. Run the
 AddressSanitizer lanes apart: LeakSanitizer aborts under a tracer.
 
-On 2026-12-17 at `97646b24` the base image held 87 packages. The launcher
+On 2026-12-17 at `58b7d558` the base image held 87 packages. The launcher
 needed `git`, `curl`, CA certificates and `shasum`, which Perl supplies,
-before its first step. It then downloaded the pinned Go and built Collider
-with no C compiler installed. `setup --install` installed 492 packages
-from 493 MB of archives into 2,125 MB. Every declared fact then matched
-but two. Setup names the Android NDK and does not install it, and the role
-declared `ffmpeg` at Ubuntu 26.10's version until `e01ee509`. The host
-derived the declared key of each of the 1,354 tasks the Linux role hosts,
-and the plan showed every one a hit.
+before its first step: 39 packages with `sudo` for the account. It then
+downloaded the pinned Go and built Collider with no C compiler installed.
+`setup --install` took 2 m 11 s and installed 312 packages from 203 MB of
+archives into 863 MB, where the role before the
+[Linux environment](collider-architecture.md#linux-environment) installed
+492 from 493 MB into 2,125 MB. The host then held 438 packages and no
+compiler driver, Swift toolchain, JDK or Node.
 
-The first reproduction then found three inputs that no key names.
+| Check | Result |
+| --- | --- |
+| Setup | Every declared package matched its version. Two facts differed, both the container's: it runs no user service manager, and the test seat's installer found no udev, which ended `setup --install` with a failure after everything else was in place. |
+| Plan | The host derived the hosted key of each of the 1,346 tasks the hosted Linux jobs run, every one a hit, in 5 s. |
+| Fetch | `sdk.package.linux` under key `392770cb59af…` resolved 88 hits and executed nothing. Its manifest is `sha256:a30b2463a108…` and its output `sha256:e2563e993f09…`, 91,133,952 bytes in 3.7 s. |
+| Reproduction | 119 of 120 tasks matched the stored outputs in 7 m 22 s, from an empty account that assembled thirteen trees from their origins: 88 framework tasks, both Skia prebuilts, CEF, Slang, the Tracy receivers, six Wasm tasks, the four Android tasks, the four package sources, the Wayland and C++ interoperability generators, five SDK tasks, `test.HeadlessFoundationTests` and `test.wasm-foundation`. `android.project.verify` took 28.5 s. |
+| The SDK consumer check | Failed. The Swift tree's `swift` loads `libncurses.so.6` from the host, and no declared package installed it. |
+
+The consumer check runs on the host as an application developer's build
+does, and it named only the packages the SDK's README lists. What the
+stock toolchain itself asks of a host reached a hosted runner through its
+image and this host through other packages' dependencies: curl's library
+through the launcher's `curl`, SQLite's through Kitty's Python and the XML
+library through a development package. `e8556bd0` declares the eight
+packages in the role and names them in the check. On a second base image
+at that revision setup installed them, each of the role's 31 packages
+matched, and the check resolved its package, built it and ran its three
+clients in 1 m 23 s.
+
+A container holds no user service manager, seat or kernel module, so the
+suite that starts sessions and the device lanes stay with a host that has
+them.
+
+Before the environment, the same check at `97646b24` found three inputs
+that no key named.
 
 | Input | Evidence | Reach |
 | --- | --- | --- |
@@ -2452,44 +2485,22 @@ The first reproduction then found three inputs that no key names.
 | Ubuntu's architecture variant | The libwayland scanner differed in its build ID and one byte of `.note.gnu.property`: the stored one needs `x86-64-v3`. The hosted image installs the `amd64v3` variant of each package under the version the `amd64` one carries. With `APT::Architecture-Variants "amd64v3"` and `libc6-dev` reinstalled, `Scrt1.o` carried the marker and the scanner reproduced. | Every linked executable. The loader refuses each on a processor below x86-64-v3, a requirement no document states. |
 | ICU's development headers | `skia_text_backend.cpp` did not compile: Skia's `unicode/uchar.h` includes `unicode/utypes.h`, and no search path named Skia's ICU. The hosted image and both workstations install `libicu-dev`, which the role never declared. | The text backend, the 28 tasks behind it and the SDK's Skia bundle, on a host and for an SDK consumer alike. `b87fdcc2` compiles and exports Skia's own ICU headers. On that revision a host without `libicu-dev` built the backend and the bundle, and built and ran `sdk.consumer`. |
 
-With the toolchain at the runner's path, the `amd64v3` variants and
-`libicu-dev` installed, 1,213 of the 1,354 tasks reproduced: 563 framework
-compiles, 404 libraries, 102 object sets, both Skia prebuilts, CEF, Slang,
-Tracy, the five Wayland tasks, 34 Wasm tasks, the four package sources,
-the runtime and shell images, ten SDK tasks, the four Android tasks, 71
-test lanes and 7 sanitizer lanes. No build product differed. The three
-benchmarks, the public interface checks and the frameworks only those
-reach were outside the selection.
-
-The Android tasks reproduced with Ubuntu's OpenJDK 17 in place of the
-hosted image's JDK and the workstation's Android SDK mounted at the hosted
-path. Gradle downloaded its 9.5.0 distribution and its dependencies during
-the action, read platform `android-37.0`, build tools `37.0.0` and the
-NDK through `ANDROID_HOME`, and wrote its build beneath
-`platforms/android/gradle` in the checkout.
-
-Lanes that failed there name what else a host supplies:
-
-| Lane | Cause |
-| --- | --- |
-| The ten `test.wasm-*` browser checks | The pinned `chrome-headless-shell` loads `libnspr4.so` and its other libraries from the host's `/usr`. The hosted image installs them and the role declares none. |
-| `test.LinuxSessionTests` | It starts a delegated service and found no user systemd manager, which a hosted job enables. |
-| `test.gpu-headless` | The privileged container exposed the workstation's render nodes without their drivers, and the lane chose one. |
-| Eleven `sanitize.address.*` lanes | The tracer. |
-| `test.CompositorWaylandRuntimeTests` | It ended on SIGPIPE. The [lane comparison](#lane-comparison) already shows this lane failing and passing under one key. |
-
-An Ubuntu 26.10 workstation with the declared Swift and NDK differed in 21
-of the 45 packages the role then declared and built its Linux tasks under
-its own keys. The [Linux environment](collider-architecture.md#linux-environment)
-removed every one of those facts from a build's key.
+With all three supplied, 1,213 of the 1,354 tasks the role then hosted
+reproduced. The ten browser checks failed on the host's missing libraries,
+Gradle downloaded its distribution and dependencies during its action,
+and an Ubuntu 26.10 workstation that differed in 21 of the role's 45
+packages built every Linux task under keys of its own. The roots removed
+each: the reproduction above ran with the toolchain in the account's
+cache, the archive's `amd64` packages, no ICU package, the browser's
+libraries from their tree and Gradle offline.
 
 ### Linux environment baseline
 
-[Hermetic Linux builds](hermetic-linux-builds-plan.md) replace what a host
-installs with verified trees. These are the costs the trees are compared
-with, read on 2026-12-17.
+The [Linux environment](collider-architecture.md#linux-environment)
+replaced what a host installed with verified trees. These are the costs it
+is compared with, read on 2026-12-17 before it landed.
 
-| What a host holds today | Download | Extracted |
+| What a host held | Download | Extracted |
 | --- | --- | --- |
 | The role's packages on a base Ubuntu 26.04, 492 beyond the image | 493 MB | 2,125 MB |
 | The Swift toolchain | 1,123 MB | 3.6 GB |
@@ -2499,10 +2510,10 @@ with, read on 2026-12-17.
 | Node | | 386 MB |
 | Gradle's distribution and dependencies, in the caller's home | | 971 MB |
 
-A hosted job restores the role's 1,189,452,898-byte cache and activates it
+A hosted job restored the role's 1,189,452,898-byte cache and activated it
 offline, in [74 seconds](#linux-environment-and-publication-comparison) of
-which 38 restore it. The Android job also restores Gradle's distributions
-and dependencies from a workflow cache that no key names. The
+which 38 restored it. The Android job also restored Gradle's distributions
+and dependencies from a workflow cache that no key named. The
 workstation's account cache stood at 34,194,722,816 of its 34,359,738,368
 bytes, 27.21 GiB of them products, and the product store at the
 [measure below](#product-store-inventory).
@@ -2528,17 +2539,18 @@ bindings. No other build ran.
 workstation's Gradle home already held everything it downloads, a cache
 outside both budgets.
 
-Starting a program in today's sandbox, which binds the whole host, took
-4.4 to 4.7 ms against 2.1 ms without one, over 300 starts each. A sandbox
+Starting a program in the sandbox of that day, which bound the whole host,
+took 4.4 to 4.7 ms against 2.1 ms without one, over 300 starts each. A sandbox
 that unshares every namespace and binds 25 directories read-only took 8.3
 to 8.7 ms. The full Linux reproduction started 2,085 sandboxes.
 
 ### Linux environment prototype
 
-The [prototype](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
-builds the baseline's selection in roots made of pinned trees, with no
-directory of the host's system. Repeat the check this way after a change
-to a tree, the root or a recipe that runs in one.
+The prototype built the baseline's selection in roots made of fourteen
+pinned trees, with no directory of the host's system, before the roots
+became the build path. Repeat the check this way to compare a change to a
+tree, the root or a recipe that runs in one across hosts, accounts and
+checkout paths.
 
 1. Seed an account cache: assemble every tree and build both Skia
    prebuilts, the package sources, the Android generator, its bindings and
@@ -2569,9 +2581,9 @@ desktop's applications shared it, at a load of 3 to 8.
 | --- | --- | --- |
 | Cold build | Within a tenth of 9.3 s | 31.8 s and 33.6 s, of which `android.project` is 30.4 s. The work beside it took 7.9 s against the baseline's 6.6 s. |
 | Warm build | Within a second of 1.1 s | 1.5 to 1.8 s in three builds and 3.2 s in a fourth. No action ran and no tree was extracted or hashed. |
-| Sandbox start | 10 ms | 4.0 to 4.1 ms in a root of four layered trees, against 4.2 to 4.3 ms in today's sandbox and 1.9 ms without one, over 300 starts each |
+| Sandbox start | 10 ms | 4.0 to 4.1 ms in a root of four layered trees, against 4.2 to 4.3 ms in the sandbox it replaced and 1.9 ms without one, over 300 starts each |
 | First acquisition without Android | 1,616 MB | 1,558 MB: 434 MB in 479 packages and the 1,123 MB toolchain |
-| Hosted restoration for a job | 1,189,452,898 bytes and 74 seconds | Unmeasured. No hosted job has run the prototype. |
+| Hosted restoration for a job | 1,189,452,898 bytes and 74 seconds | Measured by the [replacement](#linux-environment-replacement). |
 | Extracted trees | 10.2 GB | 9.06 GB |
 | A checkout holds no copy of a tree | | `.nucleus` held 337,211,034 bytes after a cold build, against 335,405,572 |
 
@@ -2608,10 +2620,9 @@ among them. A host therefore holds each tree twice.
 
 ### Linux environment replacement
 
-[Phase 4](hermetic-linux-builds-plan.md#phase-4--replace-the-host-filesystem-in-build-actions)
-made the root the only Linux build path. Repeat these checks after a
-change to a tree, an environment, the role's host packages or a recipe
-that builds a root.
+The [root](collider-architecture.md#linux-environment) is the only Linux
+build path. Repeat these checks after a change to a tree, an environment,
+the role's host packages or a recipe that builds a root.
 
 1. Run Collider's tests. The [invalidation matrix](#invalidation-matrix)
    holds the reach of a host package, of each tree and of the mount policy
@@ -2690,10 +2701,52 @@ navigation test's two minutes and the `framework` and `release` packages
 took 285 s and 252 s. The check assembles the trees first.
 [Run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
 at `bbde6657` passed both: the Collider check in 3 m 28 s and the session
-lane in a job of 2 m 21 s.
+lane in a job of 2 m 21 s. Its `reproduce-linux-x86_64` job rebuilt the 88
+tasks the Linux release reads on another runner and matched every stored
+output.
+[Run 50207416117](https://github.com/nucleus-os/nucleus/actions/runs/50207416117)
+at `58b7d558` was the first protected attempt to close complete on the
+environment, with a product for each of the 1,652 hosted tasks and all
+three releases qualified. The Linux package and the release hold the bytes
+they held before the replacement, so the run published nothing.
+
+[Pull request 4](https://github.com/nucleus-os/nucleus/pull/4) changed one
+test source at `e8556bd0`, and [its run](https://github.com/nucleus-os/nucleus/actions/runs/50211927687)
+planned the suite's three tasks on each role. The Linux job took 1 m 51 s.
+It restored the host packages and, in 26 s, the fetched files from
+protected main's caches, fetched main's products for everything the change
+left, assembled five trees in 33 s, compiled and linked the suite in a
+root, assembled the test tree and ran the lane in its root. It published
+nothing and left 79 GB free.
 
 Check a lane that runs on the host for the programs it starts and the
-files it reads there, not only for the libraries its program loads.
+files it reads there, not only for the libraries its program loads. The
+[clean host](#fresh-linux-host) found a third such input, the libraries
+the consumer check's toolchain loads.
+
+The Ubuntu 26.10 workstation then resolved that revision by fetch alone.
+It holds 3,441 packages, and 19 of the role's 31 host packages differ
+there.
+
+| Check | Result |
+| --- | --- |
+| Plan | From an empty cache it derived each of the 1,346 hosted Linux keys and found every product in the store, in 7 s. |
+| `collider environment verify` | Sixteen trees assembled from their fetched files and matched with the lock in 41 s. |
+| [Fetch](#fresh-release-fetch) | `sdk.release` under key `757734b3db86…` resolved 177 hits and executed nothing: manifest `sha256:5ce5af69d7e5…`, output `sha256:9ef6d42acf08…`, 115,299,840 bytes in 3.0 s. `sdk.package.linux` gave the output the clean host fetched. |
+| Reproduction | The clean host's selection without the consumer check: 119 of 119 tasks matched the stored outputs in 3 m 33 s, from a cache that held the fetched files alone. Every key and output equals the clean Ubuntu 26.04 host's. |
+
+The environment against the limits set before its prototype:
+
+| Measure | Limit | Result |
+| --- | --- | --- |
+| Keys and output digests | Equal on the declared role and on Ubuntu 26.10 | Equal on a hosted runner, a clean Ubuntu 26.04 and the 26.10 workstation, for every task that names no host package |
+| Cold build of the trial selection | Within a tenth of 9.3 s | 31.8 s and 33.6 s in the [prototype](#linux-environment-prototype). `android.project` starts Gradle from an empty home, which the baseline's 6.1 s did not. |
+| Warm build | Within a second of 1.1 s | 1.6 s, three times: 22 lookups in the product store and none for a tree |
+| Sandbox start | 10 ms | 4.0 to 4.1 ms |
+| First acquisition without Android | 1,616 MB | 1,390 MB for the framework builds and their isolated tests: 267 MB in the five package trees they read and the 1,123 MB toolchain. A clean host adds 203 MB of host packages. The other six package trees are 474 MB, each fetched when a task first reads it. |
+| Hosted restoration for a job | 1,189,452,898 bytes and 74 s | 3,059,585,444 bytes and 50 s |
+| Extracted trees | 10.2 GB | 9.5 GiB, which is 10.2 GB, for sixteen trees where the limit counted fourteen |
+| Budgets | The account budget rises by the trees' extracted size | 10 GiB on Linux. A checkout holds no copy of a tree. |
 
 The Windows Dispatch products were not built: no host here holds a Windows
 SDK.
@@ -2986,10 +3039,10 @@ at `f9013694` was the first to read `complete`. Its closed inventory
 names a product for each of the 1,652 hosted tasks, the qualifications of
 all three releases and no unsuccessful job: 1,652 manifests, 2,297 layers
 and 5,954,953,117 bytes, counted once by digest. That is the measure of
-what one revision's hosted tasks hold before
-[hermetic Linux builds](hermetic-linux-builds-plan.md) change the Linux
-keys. A rerun plans nothing again, so the attempt has a closed inventory
-and no opened one.
+what one revision's hosted tasks held before the
+[Linux environment](collider-architecture.md#linux-environment) changed
+the Linux keys. A rerun plans nothing again, so the attempt has a closed
+inventory and no opened one.
 
 [Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
 at `1b3f264b`, under a macOS role suspension, opened with 93 tasks lacking
@@ -3018,9 +3071,20 @@ its layers divide as follows.
 | Wasm | 58 | 94,250,253 |
 | Both roles | 57 | 82,012 |
 
-The Linux, Android and Wasm layers, 4,569,060,167 bytes, bound what the
-first [hermetic](hermetic-linux-builds-plan.md) keys replace once: a layer
-whose bytes do not change is stored once under both keys.
+The Linux, Android and Wasm layers, 4,569,060,167 bytes, bounded what the
+environment's keys replaced once: a layer whose bytes do not change is
+stored once under both keys.
+
+The environment landed at `40c62af9`.
+[Run 50207416117](https://github.com/nucleus-os/nucleus/actions/runs/50207416117)
+at `58b7d558` closed `complete` as
+`sha256:73ae327c97da2179602b78d63527b546130a9937058b767879f61c7815a616fa`
+with 1,652 manifests, 2,297 layers and 5,956,203,914 bytes, so one
+revision holds what it held before. Every key of both roles changed. Of
+the layers, 1,015 were new to the store: 2,887,518,497 bytes. All 298
+macOS tasks stored the bytes they had stored under their old keys, and so
+did 339 of the others, among them both Skia prebuilts, CEF, Slang, the SDK
+slice, the Linux package and the release.
 
 Trace a shared hit from two releases, a platform-only publication, a
 rollback cohort and the latest passing sweep. Exercise an interrupted
@@ -3030,10 +3094,34 @@ historical references until their dependencies have been reconstructed.
 Measure registry use with read-only access. Record observation dates,
 manifest count, unique stored bytes by digest, new bytes per interval and
 bytes reachable only from expired roots. Count shared blobs once. Report
-unaccounted bytes and unavailable measurements separately. Compare several
-observations before and after Linux environment migration, separating
+unaccounted bytes and unavailable measurements separately. Separate a
 one-time replacement from ongoing growth. Record whether the recoverable
 space justifies [collection](product-store-collection-plan.md).
+
+Read together on 2026-12-17, the inventories of the 19 attempts since the
+records began 18 hours earlier name 5,506 manifests, 3,944 layers and
+14,517,745,027 bytes once by digest. The newest names 5,956,203,914 of
+them, and 8,561,541,113 belong to earlier revisions alone. A change that
+rekeys a role stores its changed outputs once. The largest were
+1,524,774,407 bytes at `f9013694`, 1,803,691,508 at `e01ee509`, which
+changed a host package every Linux key then named, and the environment's
+2,887,518,497. Three runs changed no key and added nothing.
+
+No root has expired. The package was created on 2026-12-08, so the 90-day
+rule releases nothing before 2027-03-08, and no byte is reachable only
+from an expired root. Unmeasured: the registry lists 313,205 versions of
+the package and reports no size for one, so the products stored before
+the records began, and the proofs and records beside each product, are
+counted nowhere.
+
+Collection stays deferred. Nothing is eligible. The store is a public
+package, and GitHub [charges nothing](https://docs.github.com/en/billing/concepts/product-billing/github-packages)
+for a public package's storage or transfer and promises a month's notice
+before the container registry's terms change. One day of records
+separates no sustained growth from the replacements above. Repeat this
+reading once the first roots expire, or on such a notice, and resume the
+[collection plan](product-store-collection-plan.md) if the bytes named
+only by expired roots are then material.
 
 ### Lane comparison
 
@@ -3117,28 +3205,21 @@ none listed and the 84 MiB archive.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
-- **A [fresh Linux host](#fresh-linux-host).** A base Ubuntu 26.04 derives
-  the declared keys and reproduces the stored products once it has the
-  runner's toolchain path, the `amd64v3` packages and, before `b87fdcc2`,
-  `libicu-dev`. Reproduce the benchmarks' frameworks, the public interface
-  checks and the AddressSanitizer lanes there without a tracer. Repeat the
-  whole check on the pinned environment in Phase 5 of
-  [hermetic Linux builds](hermetic-linux-builds-plan.md), where no host
-  package may matter.
 - **The processor a Linux executable needs.** Before the Linux environment,
   hosted builds linked the image's `amd64v3` start files, so every published
   Linux executable required x86-64-v3 while its own code was compiled for
-  the baseline. The [environment's pins](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
+  the baseline. The [environment's pins](collider-architecture.md#linux-environment)
   name the `amd64` packages, and an executable linked in a root carries
   `x86-64-baseline`. Decide the supported processor and state it where a
   user reads the requirements. Raising it is a change to the pins.
 - **[Product store inventory](#product-store-inventory).** Every protected
-  attempt and successful sweep now records its inventory. A partial, a
-  running, an interrupted and a complete attempt are read, and the complete
-  one gives the storage measure before hermetic Linux builds. Read a swept
-  one from the first sweep whose jobs all pass, and repeat the measure
-  after the Linux keys change. Keep [collection](product-store-collection-plan.md)
-  deferred pending evidence.
+  attempt and successful sweep records its inventory. A partial, a
+  running, an interrupted and a complete attempt are read, and complete
+  ones give the storage measure before and after the Linux environment.
+  Read a swept one from the first sweep whose jobs all pass. Repeat the
+  reading across attempts once the first roots expire on 2027-03-08, and
+  keep [collection](product-store-collection-plan.md) deferred until it
+  shows material bytes that only expired roots name.
 - **Publication rows no protected run has shown.** Under
   [platform publication](#platform-publication): a shared gate that fails,
   a Mac job that fails while Linux publishes, a tip that advances before a
@@ -3163,6 +3244,12 @@ none listed and the 84 MiB archive.
   That test's latch prints no token progress. The
   [lane comparison](#lane-comparison) shows that failure and the rerun's
   pass under one key, `9e8a8f70e54b…`, so no change separates them.
+  [Run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
+  lost one on macOS, the first there, in
+  `writesCoalesceAndPublishOneRetainedMutation`: three writes in one turn
+  produced no second update in five seconds, on a runner executing three
+  tasks on three processors. The next run passed under the same key,
+  `88c4581802b7…`. That test prints no token progress either.
   Identify the last completed callback, notification or scheduled update
   before changing NucleusUI. If it implicates the hand-written scheduling
   loop, evaluate Swift's `Observations` against the retained UI tests for
