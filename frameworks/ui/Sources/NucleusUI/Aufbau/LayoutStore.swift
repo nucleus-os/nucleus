@@ -1,3 +1,7 @@
+#if canImport(Tracy)
+internal import Tracy
+#endif
+
 /// A slot survives native reorder and dense compaction. Generations come
 /// from the UI context so even a transfer to a different store is distinct.
 struct LayoutToken: Equatable {
@@ -299,6 +303,10 @@ final class LayoutStore {
     // for assignment, so the next flush can merge or extend that path.
     func flushEdits() {
         guard queue.count != 0 else { return }
+        #if canImport(Tracy)
+        let invalidation = Trace.enabled ? Trace.beginZone("nucleus.layout.invalidate") : nil
+        defer { invalidation?.end() }
+        #endif
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         defer {

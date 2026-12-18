@@ -1,3 +1,7 @@
+#if canImport(Tracy)
+internal import Tracy
+#endif
+
 // Static ancestors forward the containing padding box, translated to
 // their local coordinate system. Positioned ancestors start a new one.
 struct PlacementKey: Equatable, Sendable {
@@ -163,12 +167,34 @@ extension LayoutSolver {
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
         var changed = LayoutChanges()
         swap(&changed, &store.deliveryScratch)
-        switch root.withLayoutState({ $0.start(rootKey) }) {
+        switch root.withLayoutState({ $0.start(rootKey, flow: style.flow) }) {
         case .clean: return changed
         case .moved:
             changed.append(root)
             return changed
         case .solve: break
+        case .leaves(let reuse):
+            #if LAYOUT_PHASES
+            let started = ContinuousClock.now
+            #endif
+            // The root owns the final origin. Finish every measurement
+            // before committing the line, even when a leaf queries a peer.
+            if let line = AssignedLine.assignLeaves(
+                root, reuse, style, rootKey.proposal, store: store, proven: true)
+            {
+                #if LAYOUT_PHASES
+                let measured = ContinuousClock.now
+                LayoutDiagnostics.current.sizingTime += started.duration(to: measured)
+                defer { LayoutDiagnostics.current.placementTime += measured.duration(to: .now) }
+                #elseif LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.current.sizingVisits += 1
+                LayoutDiagnostics.current.placementVisits += 1
+                #endif
+                let (_, updated) = publishLeaves(
+                    root, rootKey, line, style, x: 0, y: 0, changed: &changed, assign: true)
+                if updated { changed.append(root) }
+                return changed
+            }
         case .follow(let index):
             resolveBranches(root, index, style, store, pass: &pass, changed: &changed)
             return changed
@@ -612,13 +638,19 @@ extension LayoutSolver {
             edit: edit, pass: &pass)
     }
 
+    private struct RefitResult {
+        let sizing: Sizing
+        let plan: ChildPlan
+        let refit: LineRefit
+    }
+
     // A definite cross axis resolves start and stretch locally. Preserve
     // the prefix only when no grow or shrink couples it to this edit.
     // Zero prior overflow lets us omit the skipped children from the fold.
     private static func refitLine(
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
         _ style: LayoutRules, _ reuse: Sizing.Reuse, pass: inout LayoutPass
-    ) -> (sizing: Sizing, plan: ChildPlan, refit: LineRefit)? {
+    ) -> RefitResult? {
         #if LAYOUT_PHASES
         let started = ContinuousClock.now
         let prior = LayoutDiagnostics.current.sizingTime
@@ -630,8 +662,7 @@ extension LayoutSolver {
         if case .flexibleLine(let rules) = reuse, rules[index].grow > 0 { return nil }
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
-        guard let old = child.withLayoutState({ $0.result }) else { return nil }
-        var replacement = reuse
+        var replacement: Sizing.Reuse?
         let proposal: LayoutProposal
         switch reuse {
         case .flexibleLine(var rules), .percentageLine(var rules):
@@ -656,12 +687,20 @@ extension LayoutSolver {
             proposal = item.resolve(style.flexOffer(for: item, in: key.inset(style.insets)))
             if item.dependsOnMainSize(style.flow) { replacement = .fixedLine }
         }
+        let leafItem = !item.isGrid && child.layoutChildCount == 0
+        var hit: Sizing?
+        guard
+            let old = child.withLayoutState({ state in
+                if leafItem { hit = state.lookup(proposal) }
+                return state.result
+            })
+        else { return nil }
         let childSize: Prepared
-        if !item.isGrid, child.layoutChildCount == 0 {
+        if leafItem {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.current.sizingVisits += 1
             #endif
-            if let cached = child.withLayoutState({ $0.lookup(proposal) }) {
+            if let cached = hit {
                 childSize = Prepared(sizing: cached)
             } else {
                 let leaf = Sizing.measureLeaf(child, item, proposal)
@@ -696,14 +735,15 @@ extension LayoutSolver {
             x: old.frame.x, y: old.frame.y)
         let edge = row ? old.frame.x + metrics.size.width : old.frame.y + metrics.size.height
         let sizing = node.withLayoutState { state in
-            var value = state.sizing!
-            value.reuse = replacement
-            state.store(value, intent: .assignment)
-            return value
+            // Only the child's assignment changed. Preserve the parent's
+            // metrics and replace its distribution rules only if needed.
+            state.keepContribution()
+            if let replacement { state.sizing?.reuse = replacement }
+            return state.sizing!
         }
-        return (
-            sizing, plan,
-            LineRefit(
+        return RefitResult(
+            sizing: sizing, plan: plan,
+            refit: LineRefit(
                 end: end, edge: stable ? nil : coordinate(edge), horizontal: row,
                 gap: row ? style.horizontalGap : style.verticalGap)
         )
@@ -754,8 +794,12 @@ extension LayoutSolver {
     // slots once, using only the running origin and parent overflow fold.
     private static func publishLeaves(
         _ node: View, _ key: PlacementKey, _ sizing: Sizing, _ style: LayoutRules,
-        x: Double, y: Double, changed: inout LayoutChanges
+        x: Double, y: Double, changed: inout LayoutChanges, assign: Bool = false
     ) -> (LayoutResult, Bool) {
+        #if canImport(Tracy)
+        let commit = assign && Trace.enabled ? Trace.beginZone("nucleus.layout.commit") : nil
+        defer { commit?.end() }
+        #endif
         let count = node.layoutChildCount
         let row = style.flow == .row
         let gap = row ? style.horizontalGap : style.verticalGap
@@ -784,7 +828,11 @@ extension LayoutSolver {
             return true
         }
         let result = frame.result
-        let updated = node.withLayoutState { $0.publish(result, key: key) }
+        let updated = node.withLayoutState {
+            if assign { $0.store(sizing, intent: .assignment) }
+            $0.publishedLeaves = true
+            return $0.publish(result, key: key)
+        }
         return (result, updated)
     }
 
@@ -793,6 +841,10 @@ extension LayoutSolver {
         x: Double, y: Double, startingAt start: Int = 0, refit: LineRefit? = nil,
         direct: ChildPlan? = nil, pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
+        #if canImport(Tracy)
+        let commit = Trace.enabled ? Trace.beginZone("nucleus.layout.commit") : nil
+        defer { commit?.end() }
+        #endif
         #if LAYOUT_PHASES
         let priorSizing = MainActor.assumeIsolated { LayoutDiagnostics.current.sizingTime }
         let started = ContinuousClock.now
@@ -1058,6 +1110,7 @@ extension LayoutSolver {
 private enum RootAction {
     case clean, moved, solve
     case follow(Int)
+    case leaves(Sizing.Reuse)
 }
 
 private enum ChildPlacement {
@@ -1082,7 +1135,13 @@ extension LayoutState {
         return updated
     }
 
-    fileprivate mutating func start(_ key: PlacementKey) -> RootAction {
+    fileprivate mutating func start(_ key: PlacementKey, flow: LayoutFlow) -> RootAction {
+        if publishedLeaves, placement?.visibility == key.visibility,
+            placement?.matches(key) == false, canResize(to: key.proposal, along: flow),
+            let sizing
+        {
+            return .leaves(sizing.reuse)
+        }
         if publishedLine, case .stretchBreaks(let range) = sizing?.reuse,
             let width = key.proposal.width.definite, range.lower <= width, width < range.upper,
             canResize(to: key.proposal, along: .row), placement?.visibility == key.visibility,

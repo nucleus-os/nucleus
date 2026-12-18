@@ -65,6 +65,9 @@ struct LayoutState: Sendable {
     var nextAffected = -1
     private(set) var staleSizing = false
     var publishedLine = false
+    // Established only by a complete native leaf publication. Every
+    // queued change, including descendant edits, revokes the proof.
+    var publishedLeaves = false
     var sizing: Sizing?
     var placement: PlacementKey?
     private var measurements: [MeasurementPayload] = []
@@ -110,6 +113,7 @@ struct LayoutState: Sendable {
             || (!staleSizing && sizing != nil)
         changes.formUnion(change)
         publishedLine = false
+        publishedLeaves = false
         if changes.contains(.children) {
             firstAffected = -1
         } else if child >= 0 {
@@ -220,6 +224,7 @@ struct LayoutState: Sendable {
         #endif
         if intent == .assignment {
             staleSizing = false
+            publishedLeaves = false
             sizing = entry
         } else {
             remember(entry, query: intent == .query)
@@ -251,6 +256,7 @@ struct LayoutState: Sendable {
         measurements = []
         if !keepingOffer { placement = nil }
         publishedLine = false
+        publishedLeaves = false
     }
 }
 

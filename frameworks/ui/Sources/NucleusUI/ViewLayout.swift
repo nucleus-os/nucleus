@@ -1,4 +1,7 @@
 import NucleusGeometry
+#if canImport(Tracy)
+internal import Tracy
+#endif
 
 extension LayoutStyle {
     static var viewDefault: Self {
@@ -249,7 +252,14 @@ extension View {
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         #endif
+        #if canImport(Tracy)
+        let tracing = Trace.enabled
+        let evaluation = tracing ? Trace.beginZone("nucleus.layout.evaluate") : nil
+        #endif
         let changed = LayoutSolver.layout(self, proposal: proposal)
+        #if canImport(Tracy)
+        evaluation?.end()
+        #endif
         #if LAYOUT_SOLVE
         LayoutSolveTiming.placed()
         #endif
@@ -258,7 +268,13 @@ extension View {
         #elseif LAYOUT_DIAGNOSTICS
         changed.record(in: ViewLayoutDiagnostics.current)
         #endif
+        #if canImport(Tracy)
+        let delivery = tracing ? Trace.beginZone("nucleus.layout.deliver") : nil
+        #endif
         changed.deliver(to: self)
+        #if canImport(Tracy)
+        delivery?.end()
+        #endif
         #if LAYOUT_SOLVE
         LayoutSolveTiming.applied()
         #endif

@@ -7,6 +7,7 @@ import UITestSupport
     init() { installTestTextBackend() }
 
     private final class TextProbe: View, LayoutBaselineProviding {
+        var onMeasure: (() -> Void)?
         var preferredWidth = 0.0
         var lineHeight = 16.0
         var wrappedHeight = 32.0
@@ -15,6 +16,7 @@ import UITestSupport
         var widths: [Double] = []
 
         override func measure(_ constraints: LayoutConstraints) -> Size {
+            onMeasure?()
             let width = min(preferredWidth, constraints.maxWidth)
             widths.append(width)
             return Size(width: width, height: width < preferredWidth ? wrappedHeight : lineHeight)
@@ -293,6 +295,42 @@ import UITestSupport
                 }
             }
         }
+    }
+
+    @Test func directResizePreservesPublishedSiblingsAndRevokesLeafEligibility() {
+        let root = add(nil, LayoutStyle(flow: .row))
+        var rule = fixed(24, 16)
+        rule.grow = 1
+        rule.shrink = 1
+        let first = add(root, rule)
+        let probe = TextProbe()
+        add(root, rule, probe)
+        func offer(_ width: Double) -> LayoutProposal {
+            LayoutProposal(width: LayoutAxis(definite: width), height: LayoutAxis(definite: 16))
+        }
+        LayoutSolver.layout(root, proposal: offer(64))
+        LayoutSolver.layout(root, proposal: offer(80))
+        let previous = first.layoutResult
+        var observed = false
+        probe.onMeasure = {
+            observed = true
+            #expect(first.layoutResult == previous)
+        }
+        LayoutSolver.layout(root, proposal: offer(96))
+        probe.onMeasure = nil
+        #expect(observed)
+        #expect(first.layoutResult?.frame.size.width == 48)
+
+        // A query consumes the edit queue without committing the new child.
+        let inner = add(first, fixed(12, 8))
+        _ = LayoutSolver.measure(root, proposal: offer(112))
+        #expect(inner.layoutResult == nil)
+        LayoutSolver.layout(root, proposal: offer(112))
+        #expect(inner.layoutResult?.frame.size.width == 12)
+        #expect(first.layoutResult?.frame.size.width == 56)
+        var changes = 0
+        LayoutSolver.layout(root, proposal: offer(112)).forEach { _, _, _ in changes += 1 }
+        #expect(changes == 0)
     }
 
     @Test func nestedPercentagesSurviveLeafPromotionAndHiddenResize() {

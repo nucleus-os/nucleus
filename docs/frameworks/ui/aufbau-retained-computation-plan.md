@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 0 passed on Linux. Phase 1 is next.
+Status: active. Phase 1 passed on Linux. Phase 2 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -103,28 +103,17 @@ cache policy after the request stream changes.
 
 ## Phase 1 — Evaluate directly into geometry
 
-Start with [direct leaf lines](native-layout-qualification.md#direct-leaf-lines-on-linux).
-Isolate the [named refit result](native-layout-qualification.md#first-edit-and-tails)
-before fusing operations. Repeat the cold comparison with ordinary
-allocation counting and check the remaining first-use request.
-Today [assignment](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
-checks eligibility and writes sizing before
-[placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
-visits the leaves again. Retain eligibility with its invalidators.
-Resolve fixed siblings first, then constrained lines after distribution
-settles. Supply final origins and destinations to one operation that
-computes, compares and records geometry in order.
+**Complete on Linux.** [Direct evaluation](native-layout-qualification.md#retained-computation-phase-1-on-linux)
+retains eligibility after a complete native leaf publication. Edits,
+eviction and new assignment revoke it. On a compatible root resize,
+finish measuring before committing geometry in order. Keep nested
+lines in ordinary placement until their origins are known. Fixed
+refits keep parent metrics and update only affected rules.
 
-Prove stable membership, final offers and resolved baseline dependencies
-before writing. Stage observable changes until required measurements
-finish. Preserve [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
-for overrides and reentrant observers. Never expose a partial layout to
-a measurement callback. Keep query and provisional evaluation read-only.
-
-**Gate.** Reduce state visits, intermediate writes and live latency.
-Check both sides of the direct assignment limit, hidden and translated
-children, overrides, moves during callbacks and unchanged geometry.
-Verify observer order and the next clean pass.
+Cold first edit dropped from five allocation requests to one with a
+named result. Repeated limits resizes used 11 state accesses instead
+of 17 and improved live latency by 4%. The 931-step replay matched.
+Small edits and nested percentages still need work.
 
 ## Phase 2 — Compile regions across containers
 
@@ -242,6 +231,9 @@ Profile scheduling, proposal resolution, scratch acquisition and
 strategy selection before further specialization. Delay general setup
 until needed. Keep fresh first use distinct from warmed work. On clean
 calls measure shared view and driver work separately from solver entry.
+Isolate disabled Tracy zone overhead on small edits and first use
+with matched release builds. Keep the clean scheduling guard outside
+the traced interval.
 
 **Gate.** Protect all clean budgets and require zero unnecessary solver
 entries. Verify dirty state after a query, environment change, pending

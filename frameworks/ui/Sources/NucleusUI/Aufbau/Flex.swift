@@ -702,7 +702,7 @@ struct AssignedLine {
     @MainActor
     static func assignLeaves(
         _ node: View, _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal,
-        store: LayoutStore
+        store: LayoutStore, proven: Bool = false
     ) -> Sizing? {
         let rules: [FlexRule]
         switch reuse {
@@ -711,15 +711,17 @@ struct AssignedLine {
         default: return nil
         }
         guard rules.count <= directLimit, node.layoutUsesNativePrefix else { return nil }
-        var eligible = true
-        store.visitNativeStates(of: node, in: rules.indices) { _, state in
-            guard !state.dirty, case .plainLeaf = state.sizing?.reuse else {
-                eligible = false
-                return false
+        if !proven {
+            var eligible = true
+            store.visitNativeStates(of: node, in: rules.indices) { _, state in
+                guard !state.dirty, case .plainLeaf = state.sizing?.reuse else {
+                    eligible = false
+                    return false
+                }
+                return true
             }
-            return true
+            guard eligible else { return nil }
         }
-        guard eligible else { return nil }
         #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.current.flexibleResumes += 1
         LayoutDiagnostics.current.sizingVisits += rules.count

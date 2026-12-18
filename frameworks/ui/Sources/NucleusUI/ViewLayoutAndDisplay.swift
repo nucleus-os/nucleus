@@ -1,3 +1,7 @@
+#if canImport(Tracy)
+internal import Tracy
+#endif
+
 // Store identities, never children. Resolve order at drain time so edits
 // before a flush can reorder or remove a pending branch. Dense batches
 // use native order directly instead of building and sorting a second list.
@@ -106,6 +110,10 @@ extension View {
         if !layoutNeedsUpdate && !subtreeLayoutNeedsUpdate && !childSlot.participates { return }
         let root = layoutRoot
         guard root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate else { return }
+        #if canImport(Tracy)
+        let schedule = Trace.enabled ? Trace.beginZone("nucleus.layout.schedule") : nil
+        defer { schedule?.end() }
+        #endif
         var work = [(root, root.attachmentGeneration)]
         while !work.isEmpty || root.subtreeLayoutNeedsUpdate {
             // A hook may have scheduled a branch after its parent drained.

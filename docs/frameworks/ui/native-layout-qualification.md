@@ -3826,6 +3826,93 @@ had none. Freeze-256 had 765 of 1,280 (81 µs), content rows 475 of
 Phase 7 after changing the evaluation path. Preserve query isolation,
 baseline requirements and shaping semantics when testing actual reuse.
 
+### Retained computation Phase 1 on Linux
+
+For a [Tracy capture](../../../bindings/tracy/README.md), start at
+`nucleus.layout.schedule` after the clean guard. Compare the inclusive
+`nucleus.layout.evaluate` zone with its sibling `nucleus.layout.deliver`.
+Within evaluation, `nucleus.layout.invalidate` drains pending edits and
+`nucleus.layout.commit` covers placement, including any sizing it needs.
+A measurement query can also drain edits outside evaluation. Do not
+sum nested zones. Use the replay for per-node counts.
+
+Isolate the named refit result before changing evaluation. In 300
+launches each, cold first edit took 15.64 / 15.91 µs p50 and 25.18 /
+21.12 µs p99 (`rcnamed`, `rcnamed2`). Both made one allocation request
+against five in the tuple control. On repeat, the paired difference
+against unrounded Taffy at 17.49 µs stayed inside the 2.46 µs threshold.
+The separate allocation stack replay (`rcnamedstack`) ended at
+`swift_slowAlloc` and a Swift runtime frame for the remaining 80-byte
+request. Its caller remains unknown. Reopen with a deeper runtime
+stack if the request still matters after reducing entry work.
+
+The 181 check keys matched replanning. UI passed 864 tests in 83
+suites. Types, Chromium, shaping, direct geometry and change replay
+passed. All 931 steps matched the Phase 0 outputs. The new regression
+reads an earlier sibling during measurement, promotes it to a container
+and consumes the queued edit in a query before publication. The next
+layout publishes the child and the following pass reports no changes.
+
+| Replay count | Phase 0 | Phase 1 |
+| --- | ---: | ---: |
+| State accesses | 101,823 | 100,485 |
+| Page accesses | 113,344 | 112,522 |
+| Host calls | 262,479 | 260,227 |
+| Sizing stores | 23,103 | 23,077 |
+| Displacements | 7,288 | 7,262 |
+| Misses | 22,165 | 21,967 |
+
+Record strides held. The first limits resize still needs 17 state
+accesses to establish eligibility. Subsequent resizes need 11.
+First and last of four dropped from 13 / 10 to 12 / 9. Nested
+percentages still need 22. Phase 2 must cross the container boundary
+to remove that work.
+
+Live led 3 / 4 of 36 common operations with 3 / 1 unresolved.
+Bar insertion, last of 256 and the tree leaf repeated. Bar insertion
+actually rose from 3.17 to 3.30 µs on repeat. The comparison threshold
+against unrounded Taffy narrowed from 1,076 to 189 ns. Shaped resize
+at 18.38 µs narrowly missed a lead against Starlight at 19.42 in the
+first run. Grid led 1 / 2 of six. Clean tracks at 145 ns rose from
+131 on the baseline repeat and cleared Taffy only once.
+
+Cold first edit took 19.35 / 19.27 µs against 22.00 / 22.03 before,
+with one allocation. On repeat it beat Yoga at 131.18, Starlight at
+299.30 and rounded Taffy at 225.88 µs. Both comparisons with unrounded
+Taffy were unresolved. Limits grow, restore and shrink fell from
+4.00–4.02 to 3.84 µs. First and last of four rose from 3.35 / 2.77
+to 3.41 / 2.83 µs and the warm tree leaf from 5.09 to 5.21 µs on
+repeat. Check disabled tracing overhead separately in Phase 8.
+
+Live met 33 / 34 budgets, with 33 of 38 repeated. Cold first edit
+still missed both targets (52.67 / 45.33 µs p99). Feed removal,
+clean tracks and the 341-view leaf missed p99 twice. Removal of that
+tree missed once. The largest live heap delta held at 10,688,240 bytes.
+
+Solver led 11 / 10 of 33 common operations and one of six grid rows
+twice. On repeat the 341-view leaf at 2.70 µs against unrounded Taffy
+at 3.16 was unresolved (497 ns threshold). Limits grow fell from 1.92
+to 1.73 µs, still behind unrounded Taffy at 0.55, Starlight at 0.86
+and Yoga at 1.34 µs.
+
+Continuous limits narrowing fell from 3.52 to 3.35 µs in both controls.
+Including mount and removal, median measured launch totals fell from
+846 / 851 to 832 / 835 µs. Percentage drags rose from 1,367 / 1,360
+to 1,397 / 1,403 µs and wrap drags from 4,153 / 4,156 to 4,201 /
+4,190 µs. Check complete launches again in Phase 2.
+
+With identical NucleusUI views, 18 of 36 common wins repeated. Clean
+tree won once. Six / eight were unresolved. Both runs led two grid
+operations and left four unresolved. On repeat, limits grow at 3.86 µs
+beat Yoga at 4.44, was unresolved against Starlight at 3.76 and lost
+to unrounded Taffy at 3.45. Replanning matched 43 keys per live,
+solver and same-view run and 146 per workload control.
+
+- `fused1-cpu6` [solve](../../../integration-tests/layout/Reference/solve-fused1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-fused1-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-fused1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-fused1-linux-x86_64.csv).
+- `fused1b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-fused1b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-fused1b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-fused1b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-fused1b-linux-x86_64.csv).
+- `fused1v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-fused1v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-fused1v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-fused1v-linux-x86_64.csv).
+- `fused1w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-fused1w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-fused1w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-fused1w-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
