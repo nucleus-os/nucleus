@@ -3464,6 +3464,110 @@ These results include the reference adapters and their frame delivery.
 - `shift24v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-shift24v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-shift24v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-shift24v-linux-x86_64.csv).
 - `shift24w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-shift24w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-shift24w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-shift24w-linux-x86_64.csv).
 
+### Dependencies across edits on Linux
+
+Track the contribution an assignment consumes. A repeated grid solve
+can derive a clean unpadded leaf's size directly when both axes are tight,
+the height has no remaining percentage dependency and the leaf has no
+baseline provider. Retain that eligibility in the grid cell. Resolve
+the new column area before deriving the metrics and install the final
+offer during placement. A width-sensitive paragraph or a baseline
+provider still gets its row probe. Revalidate the cell on invalidation,
+membership change, direction or environment change.
+
+For an intrinsic edit, drop the answer but keep a single committed leaf
+offer. On a general line, collect affected ordinals in one local 64-bit
+mask before calling out. Probe in native order. Stop when all sizes and
+baselines hold and the leaves still have empty overflow. On a miss,
+reuse the exact probes in ordinary distribution. Larger ordinals and
+uncertain inputs take the general path. A measured line can omit its
+first clean leaf at the same offer. Widening a wrap with no baselines
+or escaping overflow can omit the old first line. Keep a plan to recover
+the prefix when inherited visibility changes.
+
+The 181-key check passed 863 UI tests. Compare `inputs25` with
+`shift24` on Linux x86_64 CPU 6. Chromium, shaping and change records
+matched byte for byte. The event replay removed exactly 512 tight
+measurements over eight grid edits. All 931 steps matched on changed
+and delivered counts, hooks, frame writes and scratch bytes. A separate
+Boolean initially increased wrap scratch by 4,096 bytes. Use one enum
+for the three measurement states. ChildPlan, Item and LayoutState
+strides remained 128, 320 and 456 bytes.
+
+| Operation | Phase 24 → 25 work |
+| --- | --- |
+| Shared tracks, mount | 1,130 → 1,258 host calls to establish eligibility |
+| Shared tracks, intrinsic edit | 97 → 33 measurements, 96 → 32 row probes |
+| Shared tracks, resize | 64 → 0 measurements, 457 → 201 host calls |
+| Feed, all rows | 129 → 97 placement visits, 128 → 96 plans |
+| Widen wrap, words, shaped text | 257 → 242, 97 → 92, 97 → 93 placement visits |
+| Two stable branches | 18 → 0 placement visits, 123 → 41 host calls, two measurements in both |
+| Three rows with changed contributions | 97 → 109 host calls, nine placement visits in both |
+
+Live p50 in µs compares separate runs. Phase 25 solver time stops at
+logical placement. The live comparison includes NucleusUI delivery
+against reference engines writing retained frames.
+
+| Operation | Phase 18 | Phase 24 | Phase 25 | Phase 25 solver |
+| --- | ---: | ---: | ---: | ---: |
+| Tracks mount | 502.41 | 441.93 / 445.38 | 460.91 / 461.01 | 131.13 / 130.09 |
+| Tracks intrinsic | 118.75 | 107.88 / 107.89 | 93.08 / 93.19 | 45.31 / 45.11 |
+| Tracks resize | 96.89 | 86.96 / 86.97 | 72.13 / 72.04 | 34.30 / 34.25 |
+| Feed all | 226.68 | 205.52 / 205.05 | 203.55 / 203.40 | 131.73 / 131.69 |
+| Feed row | 13.79 | 11.55 / 11.50 | 11.55 / 11.49 | 6.52 / 6.48 |
+| Shaped resize | 30.87 | 18.34 / 18.31 | 18.36 / 18.35 | 3.60 / 3.67 |
+| Wrap resize | 77.89 | 44.07 / 44.19 | 44.28 / 44.44 | 7.36 / 7.19 |
+
+Two shared-track resizes repay the extra mount cost in each pair.
+Median launch sums for mount plus first edit were 565.50 / 567.12 µs
+against 564.27 / 568.76. The feed pair rose from 791 / 792 to
+812 / 806 µs. Keep the wrap and text observations as reductions in
+work only. Median allocations and retained heap held on the listed
+rows. Both 146-key runs of the 19 live workloads put inbox at 50.99 /
+50.98 ms against 51.02 / 51.03. Drag-wrap stayed near 4.15 ms and
+content rows rose from 39.53 / 39.40 to 39.91 / 39.74 ms.
+
+Each ranked run matched 43 keys. Live common wins, losses and
+unresolved counts were 4/32/0 and 3/32/1. Three wins repeated.
+Shaped resize won twice. Bar insertion's paired advantage of 594 ns
+on repeat missed the 1,076 ns threshold. Both led two grid rows
+and lost four. Both solver runs led 11 of 33 common rows and lost 22.
+Grid had one solver win each, four / five losses and one / zero
+unresolved. Solver resize closed from 49.60 to 34.25 µs against
+unrounded Taffy at 29.98 µs on repeat.
+
+Both live runs met 34 of 38 budgets and 33 repeated. Cold first edit
+took 22.00 / 22.03 µs p50 and 50.23 / 47.23 µs p99 against 7.41 /
+8.94. The 341-view leaf and removal missed p99 twice at 14.41 /
+13.90 and 197.91 / 188.74 µs against 7.03 and 183.66. Feed removal
+missed once at 103.61 against 99.15 µs and clean tracks once at 194
+against 183 ns. The slow samples spanned multiple launches.
+
+A subsequent back-to-back live control restored the Phase 24 sources
+(`control25`) and then the measured Phase 25 sources (`confirm25`).
+Both led four common and two grid rows. Grid resize went from 87.18
+to 71.76 µs and mount from 449.60 to 459.31. Cold first edit rose
+from 19.39 to 20.64 µs. The 341-view tails recovered, while first
+and last of four missed p99 at 5.40 and 4.60 µs against 4.90 and
+4.13. The control passed 37 budgets and the confirmation passed 35.
+These checks leave the original pair intact. Recheck cold costs
+and tail variability in Phase 26.
+
+- `inputs25-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25-linux-x86_64.csv).
+- `inputs25b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25b-linux-x86_64.csv).
+- `control25-cpu6` [retained](../../../integration-tests/layout/Reference/retained-control25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-control25-linux-x86_64.csv).
+- `confirm25-cpu6` [retained](../../../integration-tests/layout/Reference/retained-confirm25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-confirm25-linux-x86_64.csv).
+
+With the same NucleusUI views, both runs led 18 common operations,
+lost 11 and left seven unresolved. Both led the two span edits and
+left four grid rows unresolved. The two shared-track edits previously
+lost. On repeat, resize took 72.17 µs against 72.30 for unrounded
+Taffy. Intrinsic edits took 93.61 against 97.59. Keep both differences
+unresolved. Yoga and Starlight have no ranked grid rows.
+
+- `inputs25v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25v-linux-x86_64.csv).
+- `inputs25w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25w-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

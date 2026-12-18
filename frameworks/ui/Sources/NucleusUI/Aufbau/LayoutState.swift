@@ -128,7 +128,10 @@ struct LayoutState: Sendable {
             #endif
             measurements = []
         } else {
-            evict()
+            // Intrinsic edits invalidate the answer, but a leaf's one
+            // committed offer remains the input to its parent program.
+            let keepOffer = changes == .intrinsic && singleProposal && sizing?.reuse.isLeaf == true
+            evict(keepingOffer: keepOffer)
         }
         return propagate
     }
@@ -239,14 +242,14 @@ struct LayoutState: Sendable {
     init() {}
 
     /// Drops reusable work while preserving the last result for comparison.
-    mutating func evict() {
+    mutating func evict(keepingOffer: Bool = false) {
         #if LAYOUT_DIAGNOSTICS
         countInvalidated(includePrimary: true)
         #endif
         staleSizing = false
         sizing = nil
         measurements = []
-        placement = nil
+        if !keepingOffer { placement = nil }
         publishedLine = false
     }
 }

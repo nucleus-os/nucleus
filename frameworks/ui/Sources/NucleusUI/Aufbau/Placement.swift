@@ -296,6 +296,60 @@ extension LayoutSolver {
         return true
     }
 
+    // A single-offer leaf contributes only size and baselines. Its
+    // overflow is empty. Collect dirty ordinals before any callbacks,
+    // then probe in native order. Larger sets use ordinary distribution.
+    private static func contributionsHold(_ node: View, first: Int) -> Bool {
+        var indices: UInt64 = 0
+        var i = first
+        while i >= 0 {
+            guard i < UInt64.bitWidth else { return false }
+            let child = node.layoutChild(at: i)
+            guard
+                let next = child.withLayoutState({ state -> Int? in
+                    guard state.changes == .intrinsic, state.singleProposal,
+                        state.placement != nil, state.result != nil
+                    else { return nil }
+                    return state.nextAffected
+                })
+            else { return false }
+            indices |= 1 << i
+            i = next
+        }
+        var remaining = indices
+        while remaining != 0 {
+            let child = node.layoutChild(at: remaining.trailingZeroBitCount)
+            remaining &= remaining - 1
+            let (offer, previous, hit) = child.withLayoutState {
+                let key = $0.placement!.proposal
+                return (key, $0.result!, $0.lookup(key))
+            }
+            let sizing: Sizing
+            if let hit {
+                sizing = hit
+            } else {
+                #if LAYOUT_DIAGNOSTICS
+                LayoutDiagnostics.current.sizingVisits += 1
+                #endif
+                sizing = Sizing.measureLeaf(child, child.layoutRules, offer)
+            }
+            child.withLayoutState { $0.store(sizing, intent: .assignment) }
+            guard sizing.metrics.size == previous.frame.size,
+                sizing.metrics.firstBaseline == previous.firstBaseline,
+                sizing.metrics.lastBaseline == previous.lastBaseline
+            else { return false }
+        }
+        // Leave the dirty list intact on a miss. The fallback can still
+        // use every exact measurement made above.
+        while indices != 0 {
+            node.layoutChild(at: indices.trailingZeroBitCount).withLayoutState {
+                $0.finishAssignment()
+            }
+            indices &= indices - 1
+        }
+        return true
+    }
+
     private static func resolveBranches(
         _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
         pass: inout LayoutPass, changed: inout LayoutChanges
@@ -361,6 +415,19 @@ extension LayoutSolver {
                 }
                 let measured: Prepared
                 let child = branches[index].first
+                if case .none = prior.reuse, branches[index].children.isEmpty,
+                    contributionsHold(node, first: child)
+                {
+                    node.withLayoutState { $0.keepContribution() }
+                    branches[index].redistribute = false
+                    if parent < 0 {
+                        node.withLayoutState { $0.finishAssignment() }
+                        return
+                    }
+                    entering = index + 1 < branches[parent].children.upperBound
+                    index = entering ? index + 1 : parent
+                    continue
+                }
                 if isolated, !attempted, prior.reuse.allowsRefit,
                     previous.overflow == LayoutInsets(),
                     let line = refitLine(
@@ -422,8 +489,8 @@ extension LayoutSolver {
         // whole lower walk. Normal placement checks the final key, including
         // direction, environment and the inherited containing block.
         while true {
-            if entering, !branches[index].redistribute {
-                index = branches[index].children.lowerBound
+            if entering, !branches[index].redistribute, let first = branches[index].children.first {
+                index = first
                 continue
             }
             let node = branches[index].node
@@ -928,6 +995,13 @@ extension LayoutSolver {
             let placement = child.withLayoutState {
                 $0.assignedVisibility = plan.visibility
                 $0.assignedOverflow = plan.overflow
+                if plan.measurement == .fixedLeaf {
+                    let size = plan.key.constrain(LayoutSize())
+                    $0.store(
+                        Sizing(
+                            key: plan.key, metrics: LayoutMetrics(size: size), reuse: .plainLeaf),
+                        intent: .assignment)
+                }
                 return $0.place(
                     key, ordinal: index, singleProposal: plan.singleProposal, x: plan.x, y: plan.y)
             }

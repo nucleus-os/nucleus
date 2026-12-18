@@ -16,7 +16,8 @@ Phase 21 [reduced view lifetime costs](native-layout-qualification.md#view-const
 Phase 22 [retained container programs](native-layout-qualification.md#container-programs-on-linux).
 Phase 23 [executed small leaf lines directly](native-layout-qualification.md#direct-leaf-lines-on-linux).
 Phase 24 [batched sibling translations](native-layout-qualification.md#sibling-translations-on-linux).
-Phase 25 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 25 [tracked dependencies across edits](native-layout-qualification.md#dependencies-across-edits-on-linux).
+Phase 26 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -682,22 +683,23 @@ charge any longer retention to [UI layer publication Phase 4](incremental-ui-lay
 
 ## Phase 25 — Track dependencies across edits
 
-Trace unnecessary work left after Phase 22. Start with one concrete
-chain such as column width, wrapped text height, row extent and later
-origins. Record only inputs read by that program. Propagate changes
-bottom up until size, baseline and overflow contributions hold, then
-assign affected outputs in native order. Merge overlapping dirty paths.
-Use conservative invalidation for uncertain dependencies. Introduce
-explicit cross-item edges only if a compact per-container mask fails.
+Completed on Linux. Grid cells retain whether tight dimensions alone
+determine their final contribution. A local mask orders intrinsic leaf
+edits and stops propagation when their contributions hold. Measured
+lines and widening wraps skip proven stationary children. No persistent
+cross-item graph is needed.
 
-**Gate.** Reduce visits and measurements for distributed batches,
-text reflow, feed rows and track changes. Verify unaffected siblings,
-changed percentage bases, environment revisions, stale edges after
-reorder and reentrant queries. Compare graph maintenance, memory,
-single edits and full rebuilds. Reject any stale hit or unbounded
-work on deep or densely coupled trees.
+**Gate.** The [Linux replay](native-layout-qualification.md#dependencies-across-edits-on-linux)
+removed 64 measurements per shared-track resize, 32 placements per
+full feed update and all 18 placements on the stable two-branch edit.
+All 931 steps preserved frame writes and retained scratch bytes.
+Keep the full walk when a proof fails.
 
 ## Phase 26 — Specialize measured numerical kernels
+
+Profile the [Phase 25 cold edit and tail regressions](native-layout-qualification.md#dependencies-across-edits-on-linux)
+alongside steady-state grid and flex work. Separate first use of the
+edited path from work repeated on each measurement.
 
 Use optimized Swift output and profiles to locate remaining dispatch,
 copies, reference traffic and bounds checks. Test borrowing and

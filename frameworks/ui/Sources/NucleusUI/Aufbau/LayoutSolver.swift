@@ -252,6 +252,7 @@ extension SizingScratch {
         }
     }
 
+    @MainActor
     mutating func next(_ pass: borrowing LayoutPass) -> ChildPlan? {
         #if LAYOUT_DIAGNOSTICS
         defer {
@@ -262,7 +263,7 @@ extension SizingScratch {
         if let line = frame.assigned {
             while frame.cursor < line.count {
                 let index = line.start + frame.cursor
-                if !pass.plans[index].measured { return pass.plans[index] }
+                if pass.plans[index].measurement == .pending { return pass.plans[index] }
                 frame.cursor += 1
             }
             return nil
@@ -510,10 +511,11 @@ enum LayoutSolver {
                             node, reuse, style, proposal, store: store)
                     {
                         result = Prepared(sizing: line, children: 0..<0)
-                    } else if case .wrap(let prior) = resume {
+                    } else if case .wrap(let prior, let stationary) = resume {
                         result = reflow(
                             style, proposal, prior, metrics: prior.metrics,
-                            prefix: prior.metrics.count, tail: 0, pass: &pass)
+                            prefix: prior.metrics.count, tail: 0, stationary: stationary,
+                            pass: &pass)
                     } else if case .membership(let start, let tail, let reuse) = resume,
                         let repaired = repairMembership(
                             node, count, style, proposal, start: start, tail: tail,

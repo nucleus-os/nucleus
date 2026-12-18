@@ -44,6 +44,77 @@ import UITestSupport
         return child
     }
 
+    @Test func tightGridCellsFollowChangedAreasUntilTheyReadContent() {
+        let grid = View(grid: LayoutGrid(columns: [.percent(0.25), .fraction(1)]))
+        let label = Probe()
+        let cell = Probe()
+        label.layoutStyle.height = .points(12)
+        cell.layoutStyle.height = .points(12)
+        grid.replaceArrangedSubviews(with: [label, cell])
+        var key = LayoutProposal(width: LayoutAxis(definite: 120), height: LayoutAxis(definite: 80))
+        func solve() {
+            _ = LayoutSolver.layout(grid, proposal: key)
+        }
+        solve()
+        let initial = cell.measurements
+        key.width = LayoutAxis(definite: 160)
+        solve()
+        #expect(cell.measurements == initial)
+        #expect(cell.layoutResult?.frame.size.width == 120)
+        #expect(cell.layoutResult?.frame.x == 40)
+        key.environmentRevision += 1
+        solve()
+        #expect(cell.measurements > initial)
+        let nested = item(30)
+        cell.addArrangedSubview(nested)
+        grid.replaceArrangedSubviews(with: [cell, label])
+        key.width = LayoutAxis(definite: 200)
+        solve()
+        #expect(nested.layoutResult?.frame.size.width == 30)
+        #expect(cell.layoutResult?.frame.size.width == 50)
+        cell.removeArrangedSubview(nested)
+        cell.layoutStyle.height = .auto
+        cell.desired.height = 27
+        cell.invalidateIntrinsicContentSize()
+        solve()
+        #expect(cell.layoutResult?.frame.size.height == 27)
+        let count = cell.measurements
+        key.width = LayoutAxis(definite: 180)
+        solve()
+        #expect(cell.measurements > count)
+    }
+
+    @Test func intrinsicBatchKeepsNativeOrderAndPropagatesChangedHeight() {
+        let root = View(flow: .column)
+        let left = View(flow: .column)
+        let right = View(flow: .column)
+        let items = (0..<8).map { _ in Probe() }
+        left.replaceArrangedSubviews(with: Array(items.prefix(4)))
+        right.replaceArrangedSubviews(with: Array(items.suffix(4)))
+        root.replaceArrangedSubviews(with: [left, right])
+        root.arrange(in: Rect(width: 180, height: 320))
+        var order: [Int] = []
+        for i in [7, 3, 1] {
+            items[i].onMeasure = { order.append(i) }
+            items[i].desired.width += 5
+            items[i].invalidateIntrinsicContentSize()
+        }
+        items[1].invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(order == [1, 3, 7])
+        #expect(items.allSatisfy { $0.placements == 1 })
+        items[1].onMeasure = { _ = items[5].measure(.unconstrained) }
+        items[1].invalidateIntrinsicContentSize()
+        items[3].desired.height = 20
+        items[3].invalidateIntrinsicContentSize()
+        items[7].invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(right.frame.y == 56)
+        #expect(items[3].frame.height == 20)
+        #expect(items[7].frame.y == 36)
+        #expect(items[7].placements == 1)
+    }
+
     @Test func refitsPropagateOverflowAcrossTheLocalPathLimit() {
         for depth in [7, 8, 9] {
             let leaf = item(10), tail = item(12)

@@ -410,8 +410,8 @@ struct AssignedLine {
     // Only scalar line inputs escape the record borrow. A failed
     // selection leaves the ordinary flex scan in charge.
     private struct Input {
-        let width: Double
-        let height: Double
+        var width: Double
+        var height: Double
         let share: Bool
         let visibility: LayoutVisibility
         let overflow: LayoutOverflow
@@ -459,10 +459,25 @@ struct AssignedLine {
                     #if LAYOUT_DIAGNOSTICS
                     ViewLayoutDiagnostics.current.stateAccesses += 1
                     #endif
-                    return Input(
+                    var value = Input(
                         width: 0, height: 0, share: false, visibility: record.rules.visibility,
                         overflow: record.rules.overflow,
                         metrics: record.state.lookup(proposal)?.metrics)
+                    // A measured leaf has no descendants. Its committed
+                    // extent is sufficient once its exact offer matches.
+                    if index == 0, count > 1, let metrics = value.metrics,
+                        !metrics.hasBaseline, !record.state.dirty, record.state.ordinal == 0,
+                        record.state.singleProposal, record.state.placement?.proposal == proposal,
+                        let old = record.state.result, old.visibility == .visible,
+                        old.frame.x == 0, old.frame.y == 0,
+                        metrics.size.width <= key.width.definite!,
+                        metrics.size.height <= key.height.definite!
+                    {
+                        value.width = metrics.size.width
+                        value.height = metrics.size.height
+                        value.unchanged = true
+                    }
+                    return value
                 }
                 guard record.rules.lineRole != .general, record.rules.visibility != .excluded,
                     alignment == .start || alignment == .stretch,
@@ -538,7 +553,8 @@ struct AssignedLine {
             pass.plans.append(
                 ChildPlan(
                     index: index, key: proposal, singleProposal: true,
-                    measured: metrics != nil, visibility: input.visibility,
+                    measurement: metrics == nil ? .pending : .measured,
+                    visibility: input.visibility,
                     overflow: input.overflow,
                     x: row ? cursor : 0, y: y))
             let size = metrics?.size ?? LayoutSize(width: width, height: height)
@@ -869,7 +885,7 @@ struct AssignedLine {
 extension LayoutState {
     enum Resume {
         case patch(Int, Sizing.Reuse)
-        case wrap(WrapLayout)
+        case wrap(WrapLayout, stationary: Int)
         case line(Sizing.Reuse)
         case membership(Int, Int, Sizing.Reuse)
     }
@@ -904,9 +920,19 @@ extension LayoutState {
             return .membership(ends.start, ends.tail, prior.reuse)
         }
         guard canResize(to: proposal, along: style.flow) else { return nil }
-        guard let reuse = sizing?.reuse else { return nil }
+        guard let sizing else { return nil }
+        let reuse = sizing.reuse
         switch reuse {
-        case .wrapping(let metrics): return .wrap(metrics)
+        case .wrapping(let metrics):
+            // Widening cannot displace the original first line. A clean
+            // overflow fold still fits, including any visible descendants.
+            let row = style.flow == .row
+            let old = row ? sizing.key.width : sizing.key.height
+            let next = row ? proposal.width : proposal.height
+            let skip =
+                next.definite! >= old.definite! && result?.overflow == LayoutInsets()
+                && placement?.visibility == .visible && !sizing.metrics.hasBaseline
+            return .wrap(metrics, stationary: skip ? metrics.lines.first?.range.count ?? 0 : 0)
         case .flexibleLine, .percentageLine, .balancedLine, .equalShares: return .line(reuse)
         default: return nil
         }
@@ -1064,7 +1090,8 @@ extension LayoutSolver {
     static func reflow(
         _ style: LayoutRules, _ key: LayoutProposal, _ prior: WrapLayout,
         metrics: [LayoutMetrics], prefix: Int, tail: Int, partial: Bool = false,
-        edit: ChildPlan? = nil, edits: [ChildPlan] = [], pass: inout LayoutPass
+        edit: ChildPlan? = nil, edits: [ChildPlan] = [], stationary: Int = 0,
+        pass: inout LayoutPass
     ) -> Prepared {
         let start = pass.plans.count
         let horizontal = style.flow == .row
@@ -1136,6 +1163,10 @@ extension LayoutSolver {
             if !skip {
                 var cursor = 0.0
                 for i in begin..<end {
+                    if i < stationary && i + 1 < metrics.count {
+                        cursor = coordinate(cursor + main(i) + gap)
+                        continue
+                    }
                     var plan = ChildPlan(
                         index: i, key: .init(), singleProposal: true, translate: true)
                     if let edit, edit.index == i {
@@ -1160,6 +1191,7 @@ extension LayoutSolver {
             cross = coordinate(cross + breadth + lineGap)
         }
         let range = start..<pass.plans.count
+        if stationary > 0, !range.isEmpty { pass.plans[start].omittedEnds = true }
         #if LAYOUT_DIAGNOSTICS
         LayoutDiagnostics.record {
             $0.plansBuilt += range.count

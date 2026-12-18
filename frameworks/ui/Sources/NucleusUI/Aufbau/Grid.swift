@@ -303,6 +303,7 @@ struct GridTopology: Sendable {
 struct GridCell: Sendable {
     let column: UInt16
     let row: UInt16
+    var fixedLeaf = false
     let contribution: Double?
     var rowWidth: Double?
     var rowMetrics = LayoutMetrics()
@@ -482,6 +483,7 @@ extension SizingScratch {
         return nil
     }
 
+    @MainActor
     mutating func sizeColumns() {
         let current = grids.count - 1
         if grids[current].bases != nil {
@@ -533,6 +535,7 @@ extension SizingScratch {
         }
     }
 
+    @MainActor
     private mutating func requestRows() {
         for i in items.indices {
             let item = items[i]
@@ -558,9 +561,32 @@ extension SizingScratch {
             if deferRow {
                 items[i].needsSize = false
             } else {
+                let prior = priorCell(item)
+                let fixed: Bool
+                if let prior {
+                    fixed = prior.fixedLeaf
+                } else if grids[grids.count - 1].cells != nil, !item.style.dependsOnHeight,
+                    item.style.height != .auto, !item.style.isGrid,
+                    item.style.insets == LayoutInsets()
+                {
+                    let child = frame.node.layoutChild(at: item.plan.index)
+                    fixed = child.layoutChildCount == 0 && !(child is any LayoutBaselineProviding)
+                } else {
+                    fixed = false
+                }
                 grids[grids.count - 1].cells?[i].rowWidth = area
-                if let cell = priorCell(item), cell.row == item.row, cell.rowWidth == area {
+                grids[grids.count - 1].cells?[i].fixedLeaf = fixed
+                if let cell = prior, cell.row == item.row, cell.rowWidth == area {
                     items[i].metrics = cell.rowMetrics
+                    items[i].needsSize = false
+                } else if fixed, prior != nil,
+                    let width = items[i].plan.key.width.definite,
+                    let height = items[i].plan.key.height.definite
+                {
+                    // Neither content nor baselines contribute to this
+                    // final assignment. Install it during placement.
+                    items[i].metrics = LayoutMetrics(size: LayoutSize(width: width, height: height))
+                    items[i].plan.measurement = .fixedLeaf
                     items[i].needsSize = false
                 } else {
                     items[i].needsSize = true

@@ -163,9 +163,10 @@ struct ChildPlan: Sendable {
     var descendants: Range<Int>?
     var singleProposal = false
     var translate = false
-    // Fixed lines probe leaves during the scan, before any nested
-    // containers. This bit occupies padding beside the placement flags.
-    var measured = false
+    // A flex scan can have the metrics already. A tight grid cell
+    // needs only its final dimensions installed at placement.
+    enum Measurement { case pending, measured, fixedLeaf }
+    var measurement = Measurement.pending
     var omittedEnds = false
     var visibility = LayoutVisibility.visible
     var position = LayoutPosition.relative

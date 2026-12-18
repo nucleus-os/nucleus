@@ -337,8 +337,10 @@ retained container programs.
 [Phase 23](native-layout-qualification.md#direct-leaf-lines-on-linux)
 executed small leaf lines directly.
 [Phase 24](native-layout-qualification.md#sibling-translations-on-linux)
-batched sibling translations during delivery. Continue with
-[dependency tracking](aufbau-redesign-plan.md#phase-25--track-dependencies-across-edits)
+batched sibling translations during delivery.
+[Phase 25](native-layout-qualification.md#dependencies-across-edits-on-linux)
+tracked dependencies across edits. Continue with
+[measured numerical kernels](aufbau-redesign-plan.md#phase-26--specialize-measured-numerical-kernels)
 and follow the [impact order](aufbau-redesign-plan.md#impact-order-after-phase-18)
 through measured kernels. Keep Phase 4 open through
 [final qualification](aufbau-redesign-plan.md#phase-27--final-qualification).
