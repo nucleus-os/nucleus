@@ -22,6 +22,8 @@ cannot resolve:
    and shared with the platform packages, which publish the same assets
    first.
 4. Each asset is downloaded through its public URL and its checksum compared.
+   The URL of a release published a moment ago may not answer yet, so a
+   missing asset is asked for again for up to a minute.
 5. Only then is the annotated version tag `0.N.0` pushed. Its message names
    the source revision and the release digest.
 6. The version's documentation joins the `gh-pages` branch, which GitHub
@@ -73,6 +75,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -81,6 +85,7 @@ PLATFORM_TARGETS = ("linux-x86_64", "macos-arm64")
 ARCHIVE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
 DOCS_KEPT = 5
+ASSET_WAIT = 60
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Nucleus SDK",
     "GIT_AUTHOR_EMAIL": "sdk@nucleus-os.org",
@@ -179,6 +184,24 @@ def gh(*args, token, capture=False, check=True):
     return result
 
 
+def served(url):
+    """Returns the hex SHA-256 of what a release asset's public address serves.
+
+    The address answers 404 for a moment after its release is published,
+    whichever publisher created it, so a missing asset is asked for again
+    until ASSET_WAIT seconds have passed. Any other answer fails at once.
+    """
+    deadline = time.monotonic() + ASSET_WAIT
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=600) as response:
+                return sha256(response)
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or time.monotonic() >= deadline:
+                raise
+        time.sleep(1)
+
+
 def ensure_assets(record, bundle, target, token):
     """Gives each asset its checksum-addressed release and verifies its download.
 
@@ -209,8 +232,7 @@ def ensure_assets(record, bundle, target, token):
         if names is not None and name not in names:
             gh("release", "upload", tag, str(bundle / name), "--repo", repository, token=token, check=False)
         url = f"https://github.com/{repository}/releases/download/{tag}/{name}"
-        with urllib.request.urlopen(url, timeout=600) as response:
-            digest = sha256(response)
+        digest = served(url)
         if digest != asset["checksum"]:
             raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
         print(f"verified {name}")

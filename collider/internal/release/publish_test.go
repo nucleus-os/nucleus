@@ -1,12 +1,17 @@
 package release
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -395,5 +400,45 @@ func TestPlatformPublication(t *testing.T) {
 	}
 	if changed := git("diff", "--name-only", tip, squatted); changed != "Package.swift" {
 		t.Fatalf("the platform's commit changes %q from main", changed)
+	}
+}
+
+// A release's download answers 404 for a moment after the release is
+// published. The publisher asks again for an asset that is not there yet
+// and verifies what is then served; any other answer fails at once.
+func TestPublishedAssetIsAwaited(t *testing.T) {
+	asset := []byte("an asset")
+	var late, broken atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/late":
+			if late.Add(1) <= 2 {
+				http.NotFound(response, request)
+				return
+			}
+			_, _ = response.Write(asset)
+		default:
+			broken.Add(1)
+			http.Error(response, "unavailable", http.StatusInternalServerError)
+		}
+	}))
+	defer server.Close()
+	const read = `import importlib.util, sys
+spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+print(publisher.served(sys.argv[2]))`
+	served := func(path string) (string, error) {
+		output, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", read,
+			"../../../tools/publish-nucleus-sdk.py", server.URL+path).CombinedOutput()
+		return strings.TrimSpace(string(output)), err
+	}
+
+	sum := sha256.Sum256(asset)
+	if digest, err := served("/late"); err != nil || digest != hex.EncodeToString(sum[:]) || late.Load() != 3 {
+		t.Fatalf("an asset served on the third request read as %q after %d requests: %v", digest, late.Load(), err)
+	}
+	if output, err := served("/broken"); err == nil || broken.Load() != 1 {
+		t.Fatalf("a failing address was asked %d times: %s", broken.Load(), output)
 	}
 }
