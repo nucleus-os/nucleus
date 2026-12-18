@@ -13,7 +13,8 @@ Phase 18 [removed short-path allocations](native-layout-qualification.md#first-u
 Phase 19 [batched dense record access](native-layout-qualification.md#dense-record-traversal-on-linux).
 Phase 20 [committed frames in place](native-layout-qualification.md#in-place-frame-commits-on-linux).
 Phase 21 [reduced view lifetime costs](native-layout-qualification.md#view-construction-and-retirement-on-linux).
-Phase 22 is next. Follow the [impact order](#impact-order-after-phase-18).
+Phase 22 [retained container programs](native-layout-qualification.md#container-programs-on-linux).
+Phase 23 is next. Follow the [impact order](#impact-order-after-phase-18).
 Phase 27 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
@@ -641,28 +642,20 @@ NitroUI binding prerequisite.
 
 ## Phase 22 — Retain container programs
 
-Extend the existing compiled lines, wrap breaks and grid contributions.
-Give each eligible container one retained description of its computation
-and the inputs that invalidate it. Begin with fixed, equal, percentage
-and constrained lines. Then cover wrapping and resolved grid tracks.
-Keep general distribution for interacting constraints. Compare compact
-records and contiguous columns for the extents, origins and limits
-actually read. Use one source for the arithmetic and placement rules.
+Completed on Linux. Retain the existing fixed and equal strategies,
+patch compatible flexible operands and skip clean ends. Share ordered
+grid inputs and column bases. Reuse stretched rows inside a proven
+interval between breaks. Rebuild outside the proof.
 
-On a new viewport, update variable inputs and execute the affected
-parts. Patch an edited child's operands when the strategy still holds.
-Recompile on incompatible membership, direction, visibility, style,
-measurement or environment changes. Bound retained capacity on shrink.
-
-**Gate.** Reduce rebuilt plans, rule reads and repeated track work
-through delivery on feed batches, resize, wrapping and grid edits.
-Compare first use, repeated drags and total inbox time. Show where
-preparation pays back. Test changes into and out of each strategy,
-spans, baselines and width-sensitive text against fresh layout.
+The [Linux checks](native-layout-qualification.md#container-programs-on-linux)
+cut full feed plans from 192 to 128 and skipped 153 of 192 stretch
+redistributions. Span resize led Taffy in both solve runs. Grid setup
+and the cold first edit cost more. Both remain visible in qualification.
 
 ## Phase 23 — Execute small leaf containers directly
 
-Use the retained program to resolve a leaf-only line into bounded
+Use the existing assigned line and its retained operands to resolve
+a leaf-only line into bounded
 local storage and pass final assignments directly to publication.
 Avoid building a general traversal stack and intermediate child plans.
 Determine the useful size limit from a fanout sweep and generated code.
@@ -673,7 +666,9 @@ another pass. Select by capability and measured cost, never fixture name.
 grow, shrink, restore and percentage resize. Sweep either side of the
 limit. Include intrinsic children, overflow, fractional rounding,
 baseline changes, a query before placement and a child becoming a
-container. Reject extra allocations or duplicated distribution logic.
+container. Preserve omitted ends across inherited visibility changes.
+Check cold first edit and removal alongside steady state. Reject extra
+allocations or duplicated distribution logic.
 
 ## Phase 24 — Retain sibling translations
 

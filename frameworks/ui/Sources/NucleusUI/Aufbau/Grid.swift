@@ -41,9 +41,16 @@ struct Tracks: ~Copyable {
     var size = 0.0
     var gap = 0.0
 
+    // Before distribution, definite fractional tracks have zero size.
+    // Only percentages can read the actual viewport at this stage.
+    func bases() -> [Double]? {
+        guard uniform == nil else { return nil }
+        return tracks.indices.map { tracks[$0].size }
+    }
+
     mutating func push(
         _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double,
-        distribution: LayoutDistribution
+        distribution: LayoutDistribution, bases: [Double]? = nil
     ) -> Mark {
         let mark = Mark(base: tracks.push(), size: size, gap: self.gap, uniform: uniform)
         uniform = nil
@@ -61,6 +68,7 @@ struct Tracks: ~Copyable {
         for i in 0..<count {
             tracks.append(
                 GridTrack(i < explicit.count ? explicit[i] : implicit, definite: axis.definite))
+            if let bases { tracks[i].size = bases[i] }
         }
         size = 0
         return mark
@@ -242,10 +250,52 @@ private struct Cells: ~Copyable {
 }
 
 struct GridInputs {
-    let cells: [GridCell]
+    let program: GridProgram
+    var cells: [GridCell] { program.cells }
     let dirty: Bool
     let sameOrder: Bool
     let firstAffected: Int?
+}
+
+// Keep the ordering proof and operands separate from width-dependent
+// contributions. A resize shares the immutable columns across passes.
+final class GridProgram: Sendable {
+    let cells: [GridCell]
+    let topology: GridTopology
+    let bases: [Double]?
+
+    init(cells: [GridCell], topology: GridTopology, bases: [Double]?) {
+        self.cells = cells
+        self.topology = topology
+        self.bases = bases
+    }
+
+    @MainActor
+    func accepts(_ node: View, dirty: Bool, first: Int?) -> Bool {
+        if !dirty { return true }
+        guard var index = first else { return false }
+        while index >= 0 {
+            let (changed, next) = node.layoutChild(at: index).withLayoutState {
+                ($0.changes.contains(.style), $0.nextAffected)
+            }
+            if changed { return false }
+            index = next
+        }
+        return true
+    }
+}
+
+private extension LayoutTrack {
+    var readsViewport: Bool {
+        if case .percent = self { return true }
+        return false
+    }
+}
+
+struct GridTopology: Sendable {
+    let rules: [LayoutRules]
+    let columns: [Int]?
+    let rows: [Int]?
 }
 
 // Both intrinsic offers replace the viewport axes. The row probe also
@@ -264,6 +314,8 @@ struct GridMark {
     let baselines: Int
     let prior: [GridCell]?
     var cells: [GridCell]?
+    var topology: GridTopology?
+    var bases: [Double]?
 }
 
 extension SizingScratch {
@@ -314,7 +366,9 @@ extension SizingScratch {
     }
 
     @MainActor
-    mutating func prepareGrid(_ grid: LayoutGrid, node: View, prior: GridInputs?) {
+    mutating func prepareGrid(
+        _ grid: LayoutGrid, node: View, prior: GridInputs?, topology: GridTopology?
+    ) {
         var cells = (columns: grid.columns.count, rows: grid.rows.count)
         var placed = prior?.sameOrder == true && prior?.cells.count == items.count
         if let prior, placed, let first = prior.firstAffected,
@@ -356,22 +410,28 @@ extension SizingScratch {
         } else {
             cells = placeCells(grid)
         }
+        let bases = topology != nil && prior?.dirty == false ? prior?.program.bases : nil
         let columnMark = columns.push(
             grid.columns, implicit: grid.autoColumn, count: cells.columns,
-            axis: inner.width, gap: style.horizontalGap, distribution: style.justifyContent)
+            axis: inner.width, gap: style.horizontalGap, distribution: style.justifyContent,
+            bases: bases)
         let rowMark = rows.push(
             grid.rows, implicit: grid.autoRow, count: cells.rows,
             axis: inner.height, gap: style.verticalGap, distribution: style.alignContent)
         grids.append(
             GridMark(
                 columns: columnMark, rows: rowMark, baselines: rowBaselines.push(),
-                prior: prior?.cells))
+                prior: prior?.cells, topology: topology, bases: bases))
         for i in items.indices {
             let item = items[i]
             let align = item.style.alignSelf ?? style.alignItems
             if rowBaselines.count == 0 && (align == .firstBaseline || align == .lastBaseline) {
                 rowBaselines.reserveCapacity(cells.rows)
                 for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
+            }
+            if bases != nil {
+                items[i].needsSize = false
+                continue
             }
             if !columns.needsContribution(item.column, item.style.gridColumn.span) {
                 items[i].deferred = true
@@ -423,7 +483,24 @@ extension SizingScratch {
     }
 
     mutating func sizeColumns() {
-        let order = contributionOrder { $0.style.gridColumn.span }
+        let current = grids.count - 1
+        if grids[current].bases != nil {
+            // A bounded track may have filled to its maximum. Restore
+            // the original contributions too, for the next dirty pass.
+            let cells = grids[current].prior
+            grids[current].cells = cells
+        } else {
+            contributeColumns()
+        }
+        columns.finish(axis: inner.width, distribution: style.justifyContent)
+        requestRows()
+    }
+
+    private mutating func contributeColumns() {
+        let current = grids.count - 1
+        let topology = grids[current].topology
+        let order =
+            topology == nil ? contributionOrder { $0.style.gridColumn.span } : topology?.columns
         var intrinsic = false
         for index in items.indices {
             let i = order?[index] ?? index
@@ -434,16 +511,29 @@ extension SizingScratch {
                 columnContribution(item), start: item.column,
                 span: item.style.gridColumn.span)
         }
-        if intrinsic, frame.intent == .assignment, inner.width.definite != nil,
+        if intrinsic || items.count > 1, frame.intent == .assignment, inner.width.definite != nil,
             items.indices.allSatisfy({ items[$0].plan.index == $0 })
         {
+            if topology == nil {
+                let input = GridTopology(
+                    rules: items.indices.map { items[$0].style }, columns: order,
+                    rows: contributionOrder { $0.style.gridRow.span })
+                grids[current].topology = input
+            }
+            if let grid = style.grid,
+                !grid.autoColumn.readsViewport, !grid.columns.contains(where: \.readsViewport)
+            {
+                grids[current].bases = columns.bases()
+            }
             grids[grids.count - 1].cells = items.indices.map { i in
                 GridCell(
                     column: UInt16(items[i].column), row: UInt16(items[i].row),
                     contribution: items[i].deferred ? nil : columnContribution(items[i]))
             }
         }
-        columns.finish(axis: inner.width, distribution: style.justifyContent)
+    }
+
+    private mutating func requestRows() {
         for i in items.indices {
             let item = items[i]
             let area = columns.length(item.column, item.style.gridColumn.span)
@@ -484,7 +574,8 @@ extension SizingScratch {
     }
 
     mutating func sizeRows() {
-        let order = contributionOrder { $0.style.gridRow.span }
+        let topology = grids[grids.count - 1].topology
+        let order = topology == nil ? contributionOrder { $0.style.gridRow.span } : topology?.rows
         for index in items.indices {
             let i = order?[index] ?? index
             let item = items[i]

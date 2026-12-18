@@ -169,6 +169,18 @@ struct FlexFactor: BitwiseCopyable {
     }
 }
 
+// Keep the two bounds off the common sizing record. The reference fits
+// in the existing reuse payload even on views that never wrap.
+final class StretchBreaks: Sendable {
+    let lower: Double
+    let upper: Double
+
+    init(_ lower: Double, _ upper: Double) {
+        self.lower = lower
+        self.upper = upper
+    }
+}
+
 struct WrapLayout: Sendable {
     struct Line: Sendable {
         let range: Range<Int>
@@ -386,7 +398,7 @@ struct FlexRule: Sendable {
 struct AssignedLine {
     var reuse: Sizing.Reuse
     let start: Int
-    let count: Int
+    var count: Int
     var cursor = 0
     private var firstIndex = Int.max
     private var lastIndex = -1
@@ -404,6 +416,7 @@ struct AssignedLine {
         let visibility: LayoutVisibility
         let overflow: LayoutOverflow
         var metrics: LayoutMetrics?
+        var unchanged = false
     }
 
     @MainActor
@@ -416,6 +429,7 @@ struct AssignedLine {
         let start = pass.plans.count
         var cursor = 0.0
         var sharedCross: Double?
+        var measured = false
         var line = Self(reuse: .none, start: start, count: count)
         let store = node.layoutAttachment!.store
         // A fixed leaf receives the same final offer in the general scan.
@@ -436,6 +450,20 @@ struct AssignedLine {
                 ViewLayoutDiagnostics.current.ruleReads += 1
                 #endif
                 let alignment = record.rules.alignSelf ?? style.alignItems
+                if record.rules.lineRole == .measured, alignment == .start,
+                    record.rules.visibility != .excluded, sharedCross == nil,
+                    child.layoutChildCount == 0
+                {
+                    measured = true
+                    proposal = record.rules.resolve(style.flexOffer(for: record.rules, in: key))
+                    #if LAYOUT_DIAGNOSTICS
+                    ViewLayoutDiagnostics.current.stateAccesses += 1
+                    #endif
+                    return Input(
+                        width: 0, height: 0, share: false, visibility: record.rules.visibility,
+                        overflow: record.rules.overflow,
+                        metrics: record.state.lookup(proposal)?.metrics)
+                }
                 guard record.rules.lineRole != .general, record.rules.visibility != .excluded,
                     alignment == .start || alignment == .stretch,
                     case .points(let w) = record.rules.width,
@@ -452,6 +480,20 @@ struct AssignedLine {
                     ViewLayoutDiagnostics.current.stateAccesses += 1
                     #endif
                     value.metrics = record.state.lookup(proposal)?.metrics
+                    // A clean end item with no escaping ink can be left
+                    // in place. Keep one explicit plan to carry the range.
+                    if (index == 0 || index == count - 1), line.count > 1,
+                        value.metrics?.hasBaseline == false, !record.state.dirty,
+                        record.state.ordinal == index, record.state.singleProposal,
+                        let old = record.state.result, old.visibility == .visible,
+                        record.state.placement?.proposal == proposal,
+                        old.frame.x == (row ? cursor : 0), old.frame.y == (row ? 0 : cursor),
+                        old.overflow == LayoutInsets(),
+                        old.frame.x + value.width <= key.width.definite!,
+                        old.frame.y + value.height <= key.height.definite!
+                    {
+                        value.unchanged = true
+                    }
                 }
                 return value
             }
@@ -482,10 +524,16 @@ struct AssignedLine {
             let writing = ContinuousClock.now
             #endif
             if index == 0 { pass.reserve(count) }
+            if input.unchanged {
+                line.count -= 1
+                cursor = coordinate(cursor + (row ? width : height))
+                if index + 1 < count { cursor = coordinate(cursor + gap) }
+                continue
+            }
             let y = row ? 0 : cursor
             if let metrics {
                 line.accept(metrics, index: index, y: y)
-                if line.cursor == index { line.cursor += 1 }
+                if line.cursor == pass.plans.count - start { line.cursor += 1 }
             }
             pass.plans.append(
                 ChildPlan(
@@ -493,7 +541,8 @@ struct AssignedLine {
                     measured: metrics != nil, visibility: input.visibility,
                     overflow: input.overflow,
                     x: row ? cursor : 0, y: y))
-            cursor = coordinate(cursor + (row ? width : height))
+            let size = metrics?.size ?? LayoutSize(width: width, height: height)
+            cursor = coordinate(cursor + (row ? size.width : size.height))
             if index + 1 < count { cursor = coordinate(cursor + gap) }
             #if LAYOUT_DIAGNOSTICS
             let written = writing.duration(to: .now)
@@ -504,11 +553,20 @@ struct AssignedLine {
             }
             #endif
         }
+        if line.count < count {
+            pass.plans[start].omittedEnds = true
+            #if LAYOUT_DIAGNOSTICS
+            let skipped = count - line.count
+            LayoutDiagnostics.record { $0.skippedMembers += skipped }
+            #endif
+        }
         if let sharedCross {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.equalLines += 1 }
             #endif
             line = equal(sharedCross, count, style, key, pass: &pass)
+        } else if measured {
+            line.reuse = .measuredLine
         } else {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.fixedLines += 1 }
@@ -516,6 +574,49 @@ struct AssignedLine {
             line.reuse = row ? .independentRow(cursor) : .independentColumn(cursor)
         }
         return line
+    }
+
+    // Only an unchanged parent and dense membership can supply ordinals.
+    // Recheck edited operands before reusing the distribution proof.
+    @MainActor
+    static func patch(
+        _ node: View, _ first: Int, _ reuse: Sizing.Reuse, _ style: LayoutRules,
+        _ key: LayoutProposal
+    ) -> LayoutState.Resume? {
+        var index = first
+        var replacement: [FlexRule]?
+        while index >= 0 {
+            let child = node.layoutChild(at: index)
+            let (next, changed) = child.withLayoutState {
+                ($0.nextAffected, $0.changes.contains(.style))
+            }
+            if changed {
+                let item = child.layoutRules
+                guard item.visibility != .excluded else { return nil }
+                switch reuse {
+                case .equalShares(let cross):
+                    let row = style.flow == .row
+                    let alignment = item.alignSelf ?? style.alignItems
+                    guard item.lineRole == .share, item.visibility == .visible,
+                        alignment == .start || alignment == .stretch,
+                        (row ? item.width : item.height) == .points(0),
+                        (row ? item.height : item.width) == .points(cross)
+                    else { return nil }
+                case .balancedLine(let rules), .flexibleLine(let rules),
+                    .percentageLine(let rules):
+                    let offer = style.flexOffer(for: item, in: key)
+                    guard item.grow > 0 || item.shrink > 0,
+                        let rule = FlexRule(
+                            item, parent: style, key: item.resolve(offer))
+                    else { return nil }
+                    if replacement == nil { replacement = rules }
+                    replacement![index] = rule
+                default: return nil
+                }
+            }
+            index = next
+        }
+        return .line(replacement.map(FlexRule.compile) ?? reuse)
     }
 
     static func resume(
@@ -710,6 +811,7 @@ struct AssignedLine {
 
 extension LayoutState {
     enum Resume {
+        case patch(Int, Sizing.Reuse)
         case wrap(WrapLayout)
         case line(Sizing.Reuse)
         case membership(Int, Int, Sizing.Reuse)
@@ -725,6 +827,19 @@ extension LayoutState {
     }
 
     func resume(to proposal: LayoutProposal, style: LayoutRules) -> Resume? {
+        if let first = affectedChild, let prior = sizing,
+            prior.key.direction == proposal.direction,
+            prior.key.environmentRevision == proposal.environmentRevision,
+            proposal.permitsReflow(style.flow),
+            style.flow == .row
+                ? prior.key.height == proposal.height : prior.key.width == proposal.width
+        {
+            switch prior.reuse {
+            case .equalShares, .balancedLine, .percentageLine, .flexibleLine:
+                return .patch(first, prior.reuse)
+            default: break
+            }
+        }
         if let ends = unchangedEnds, let prior = sizing, prior.key == proposal,
             prior.reuse.canRepairMembership, !prior.metrics.hasBaseline,
             placement?.visibility == style.visibility, result?.overflow == LayoutInsets()
@@ -1020,6 +1135,37 @@ extension SizingScratch {
     }
 
     func lineReuse() -> Sizing.Reuse {
+        // Stretch can change a child's measured width after the break.
+        // Use pre-stretch targets and the exact ordered fit comparisons.
+        // The published trailing edge is checked separately on resize.
+        if horizontal, style.wrap == .wrap, style.forward, style.alignContent == .stretch,
+            inner.direction == .leftToRight, inner.permitsReflow(.row),
+            inner.height.definite != nil, items.count > 0, frame.dense, mainGap == 0,
+            items.indices.allSatisfy({
+                let child = items[$0].style
+                return child.position == .relative && child.margin == LayoutInsets()
+                    && !child.hasOffsets && child.basis == .auto && child.grow == 0
+                    && child.width == .auto && child.minWidth == .auto && child.maxWidth == .auto
+            })
+        {
+            var lower = 0.0
+            var upper = Double.infinity
+            for i in lines.indices {
+                let range = lines[i].range
+                var used = 0.0
+                for j in range {
+                    used = sum(used, items[j].basis)
+                    lower = max(lower, coordinate(items[j].plan.x + items[j].width))
+                }
+                // Positive free space excludes shrink and its ordered
+                // subtraction roundoff on both the old and new line.
+                lower = max(lower, used.nextUp)
+                if range.upperBound < items.count {
+                    upper = min(upper, sum(used, items[range.upperBound].basis))
+                }
+            }
+            if lower <= inner.width.definite! { return .stretchBreaks(StretchBreaks(lower, upper)) }
+        }
         if frame.wrapping {
             let breaks = lines.indices.map { i in
                 let line = lines[i]

@@ -80,6 +80,12 @@ struct Placement {
     // leave an empty range and still needs to publish the parent.
     mutating func restrictToRepair(_ pass: borrowing LayoutPass) {
         guard children.count < count, sizing.reuse.canRepairMembership else { return }
+        // A new inherited hiding policy must reach even clean ends.
+        if key.visibility == .hidden, !children.isEmpty,
+            pass.plans[children.lowerBound].omittedEnds
+        {
+            return
+        }
         index = children.isEmpty ? 0 : pass.plans[children.lowerBound].index
         count = index + children.count
         // Omitted descendants fit today but their overflow could extend
@@ -726,7 +732,9 @@ extension LayoutSolver {
                             axis == .row ? .independentRow(edge) : .independentColumn(edge)
                     }
                     $0.publishedLine = false
-                    if parent.sizing.reuse.independentAxis != nil,
+                    if case .stretchBreaks = parent.sizing.reuse {
+                        $0.publishedLine = !parent.hasTrailingOverflow
+                    } else if parent.sizing.reuse.independentAxis != nil,
                         !parent.hasTrailingOverflow, top > 0 || (start == 0 && refit == nil)
                     {
                         $0.publishedLine = true
@@ -765,6 +773,15 @@ extension LayoutSolver {
             } else if flowIndex < range.upperBound, pass.plans[flowIndex].index == index {
                 plan = pass.plans[flowIndex]
                 work.frames[top].flowIndex += 1
+            } else if parentVisibility == .hidden, !range.isEmpty,
+                pass.plans[range.lowerBound].omittedEnds
+            {
+                let parent = work.nodes[top]
+                plan = previousPlan(
+                    parent, index, parent.layoutRules, work.frames[top].key.proposal)
+                let old = child.layoutResult!.frame
+                plan.x = old.x
+                plan.y = old.y
             } else if top == 0, let line = suffix {
                 // The edited child is the only new assignment. Fold the
                 // remaining fixed extents into placement in sibling order.
@@ -879,6 +896,23 @@ private enum ChildPlacement {
 
 extension LayoutState {
     fileprivate mutating func start(_ key: PlacementKey) -> RootAction {
+        if publishedLine, case .stretchBreaks(let range) = sizing?.reuse,
+            let width = key.proposal.width.definite, range.lower <= width, width < range.upper,
+            canResize(to: key.proposal, along: .row), placement?.visibility == key.visibility,
+            let old = result, old.overflow.right == 0, let prior = sizing
+        {
+            let size = key.proposal.constrain(LayoutSize())
+            let metrics = LayoutMetrics(
+                size: size, firstBaseline: prior.metrics.firstBaseline,
+                lastBaseline: prior.metrics.lastBaseline)
+            let entry = Sizing(key: key.proposal, metrics: metrics, reuse: prior.reuse)
+            store(entry, intent: .assignment)
+            let next = LayoutResult(
+                visibility: key.visibility, frame: LayoutFrame(x: 0, y: 0, size: size),
+                contentInsets: old.contentInsets, overflow: old.overflow,
+                firstBaseline: metrics.firstBaseline, lastBaseline: metrics.lastBaseline)
+            return publish(next, key: key) ? .moved : .clean
+        }
         // The root has no parent placement loop to consume an independent
         // resize. Use the same proof and overflow update as a nested line.
         if publishedLine, !dirty, placement != key, placement?.inherited == nil,

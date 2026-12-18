@@ -55,6 +55,7 @@ struct SizingFrame {
     var fixedLine = false
     var wrapping = false
     var independent = true
+    var dense = true
     var canResize = false
     var assigned: AssignedLine?
     var phase = 0

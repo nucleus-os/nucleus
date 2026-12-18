@@ -166,6 +166,7 @@ struct ChildPlan: Sendable {
     // Fixed lines probe leaves during the scan, before any nested
     // containers. This bit occupies padding beside the placement flags.
     var measured = false
+    var omittedEnds = false
     var visibility = LayoutVisibility.visible
     var position = LayoutPosition.relative
     var overflow = LayoutOverflow.visible

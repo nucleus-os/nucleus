@@ -242,6 +242,116 @@ import UITestSupport
         }
     }
 
+    @Test func compactLinesRestoreHiddenEndsAndPatchFlexibleOperands() {
+        let root = add(nil, LayoutStyle(flow: .row))
+        let children = (0..<4).map { _ in add(root, fixed(20, 12)) }
+        let offer = LayoutProposal(
+            width: LayoutAxis(definite: 100), height: LayoutAxis(definite: 50))
+        for step in 0...8 {
+            switch step {
+            case 1:
+                children[1].layoutStyle.height = .points(18)
+                root.layoutStyle.visibility = .hidden
+            case 2:
+                root.layoutStyle.visibility = .visible
+                for child in children { child.layoutStyle.grow = 1 }
+            case 3:
+                children[2].layoutStyle.maxWidth = .points(21)
+                children[0].layoutStyle.grow = 2
+            case 4:
+                children[1].layoutStyle.visibility = .excluded
+            case 5:
+                children[1].layoutStyle.visibility = .visible
+                for child in children {
+                    child.layoutStyle = LayoutStyle(width: .percent(0.25), height: .points(8))
+                    child.layoutStyle.shrink = 1
+                }
+            case 6:
+                children[0].layoutStyle.width = .percent(0.45)
+                children[3].layoutStyle.minWidth = .points(18)
+            case 7: children[2].layoutStyle.margin = LayoutInsets(left: 3)
+            case 8: root.replaceArrangedSubviews(with: Array(children.suffix(2)))
+            default: break
+            }
+            let fresh = add(nil, root.layoutStyle)
+            for child in root.arrangedSubviews { add(fresh, child.layoutStyle) }
+            LayoutSolver.layout(root, proposal: offer)
+            LayoutSolver.layout(fresh, proposal: offer)
+            #expect(root.layoutResult == fresh.layoutResult)
+            #expect(
+                root.arrangedSubviews.map(\.layoutResult)
+                    == fresh.arrangedSubviews.map(\.layoutResult))
+        }
+    }
+
+    @Test func stretchedBreaksMatchFreshTextAtBothEdges() {
+        func make(_ first: Double) -> View {
+            let root = View(flow: .row, wrap: .wrap)
+            root.layoutStyle.alignContent = .stretch
+            for width in [first, 40, 30, 50] {
+                let probe = TextProbe()
+                probe.preferredWidth = width
+                root.addArrangedSubview(probe)
+            }
+            return root
+        }
+        let root = make(45)
+        let widths = [
+            90.0, 89, 85.0.nextUp, 85, 85.0.nextDown, 90, 115.0.nextDown, 115, 116, 105, 106,
+        ]
+        for (i, width) in widths.enumerated() {
+            if i == 9 {
+                let first = root.arrangedSubviews[0] as! TextProbe
+                first.preferredWidth = 68
+                first.invalidateIntrinsicContentSize()
+            }
+            let fresh = make(i >= 9 ? 68 : 45)
+            let key = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 120),
+                environmentRevision: i == 10 ? 1 : 0)
+            LayoutSolver.layout(root, proposal: key)
+            LayoutSolver.layout(fresh, proposal: key)
+            #expect(root.layoutResult == fresh.layoutResult)
+            #expect(
+                root.arrangedSubviews.map(\.layoutResult)
+                    == fresh.arrangedSubviews.map(\.layoutResult))
+        }
+    }
+
+    @Test func gridRetainsSaturatedContributionsAcrossViewportChanges() {
+        func make(_ first: Double, _ track: LayoutTrack) -> View {
+            var style = LayoutStyle()
+            style.grid = LayoutGrid(columns: [track, .fraction(1)])
+            let root = add(nil, style)
+            for width in [first, 25, 50, 35] {
+                let probe = TextProbe()
+                probe.preferredWidth = width
+                add(root, LayoutStyle(), probe)
+            }
+            return root
+        }
+        for track in [
+            LayoutTrack.bounded(minimum: 10, maximum: 65), .percent(0.4), .fraction(1),
+        ] {
+            let live = make(90, track)
+            for (step, width) in [150.0, 200, 125, 210, 155].enumerated() {
+                if step == 2 {
+                    let first = live.arrangedSubviews[0] as! TextProbe
+                    first.preferredWidth = 25
+                    first.invalidateIntrinsicContentSize()
+                }
+                let key = LayoutProposal(width: LayoutAxis(definite: width))
+                let fresh = make(step < 2 ? 90 : 25, track)
+                LayoutSolver.layout(live, proposal: key)
+                LayoutSolver.layout(fresh, proposal: key)
+                #expect(live.layoutResult == fresh.layoutResult)
+                #expect(
+                    live.arrangedSubviews.map(\.layoutResult)
+                        == fresh.arrangedSubviews.map(\.layoutResult))
+            }
+        }
+    }
+
     @Test func scaledShrinkLimitsAndFractionalGrowFreeze() {
         let root = add(nil, LayoutStyle(flow: .row, gap: 5))
         var first = fixed(100, 20)

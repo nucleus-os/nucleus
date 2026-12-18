@@ -22,7 +22,8 @@ struct Sizing: Sendable {
         case balancedLine([FlexRule])
         case flexibleLine([FlexRule])
         case wrapping(WrapLayout)
-        case grid([GridCell])
+        case stretchBreaks(StretchBreaks)
+        case grid(GridProgram)
 
         var isLeaf: Bool {
             switch self {
@@ -141,11 +142,42 @@ extension SizingScratch {
         frame.wrapping =
             forward && style.wrap == .wrap && style.alignContent == .start
             && key.permitsReflow(style.flow)
+        let prior: GridInputs? =
+            style.isGrid && intent == .assignment && inner.width.definite != nil
+            ? node.withLayoutState { state in
+                // Only committed cells match the children's published ordinals.
+                guard !state.dirty || state.staleSizing,
+                    let old = state.sizing, old.key.direction == key.direction,
+                    old.key.environmentRevision == key.environmentRevision,
+                    case .grid(let program) = old.reuse
+                else { return nil }
+                return GridInputs(
+                    program: program, dirty: state.dirty,
+                    sameOrder: !state.changes.contains(.children),
+                    firstAffected: state.affectedChild)
+            } : nil
         items.reserveCapacity(count)
+        if let prior, prior.sameOrder, prior.cells.count == count,
+            prior.program.accepts(node, dirty: prior.dirty, first: prior.firstAffected)
+        {
+            let topology = prior.program.topology
+            for index in topology.rules.indices {
+                let child = topology.rules[index]
+                items.append(
+                    Item(
+                        plan: ChildPlan(
+                            index: index, key: inner, singleProposal: false,
+                            visibility: child.visibility, position: child.position,
+                            overflow: child.overflow), style: child))
+            }
+            prepareGrid(style.grid!, node: node, prior: prior, topology: topology)
+            return
+        }
         for index in 0..<count {
             let identity = node.layoutChild(at: index)
             var child = identity.layoutRules
             if child.visibility == .excluded || child.position == .absolute {
+                frame.dense = false
                 frame.fixedLine = false
                 frame.wrapping = false
                 frame.canResize = false
@@ -206,22 +238,7 @@ extension SizingScratch {
                     needsSize: !deferSize && cached == nil, deferred: deferSize))
         }
         if let grid = style.grid {
-            let prior: GridInputs? = node.withLayoutState { state in
-                // A grid can receive two assignments before placement.
-                // Only the committed cells match the children's published
-                // ordinals. A new sizing already follows the edited order.
-                guard intent == .assignment, inner.width.definite != nil,
-                    !state.dirty || state.staleSizing,
-                    let old = state.sizing, old.key.direction == key.direction,
-                    old.key.environmentRevision == key.environmentRevision,
-                    case .grid(let cells) = old.reuse
-                else { return nil }
-                return GridInputs(
-                    cells: cells, dirty: state.dirty,
-                    sameOrder: !state.changes.contains(.children),
-                    firstAffected: state.affectedChild)
-            }
-            prepareGrid(grid, node: node, prior: prior)
+            prepareGrid(grid, node: node, prior: prior, topology: nil)
         }
     }
 
@@ -279,7 +296,7 @@ extension SizingScratch {
         let cursor = frame.cursor
         if let start = frame.assigned?.start {
             let index = start + cursor
-            frame.assigned?.accept(metrics, index: cursor, y: pass.plans[index].y)
+            frame.assigned?.accept(metrics, index: pass.plans[index].index, y: pass.plans[index].y)
             pass.plans[index].descendants = descendants
         } else {
             items[cursor].metrics = metrics
@@ -363,8 +380,11 @@ extension SizingScratch {
         LayoutDiagnostics.record { $0.assignmentBuffers(bytes) }
         #endif
         let reuse: Sizing.Reuse
-        if style.isGrid, let cells = grids[grids.count - 1].cells {
-            reuse = .grid(cells)
+        if style.isGrid, let cells = grids[grids.count - 1].cells,
+            let topology = grids[grids.count - 1].topology
+        {
+            reuse = .grid(
+                GridProgram(cells: cells, topology: topology, bases: grids[grids.count - 1].bases))
         } else {
             reuse = assigning ? lineReuse() : contributionReuse()
         }
@@ -469,9 +489,12 @@ enum LayoutSolver {
                 if count == 0 && !style.isGrid {
                     result = Prepared(sizing: .measureLeaf(node, style, proposal))
                 } else {
-                    let resume =
+                    var resume =
                         intent == .assignment
                         ? node.withLayoutState { $0.resume(to: proposal, style: style) } : nil
+                    if case .patch(let first, let reuse) = resume {
+                        resume = AssignedLine.patch(node, first, reuse, style, proposal)
+                    }
                     if case .wrap(let prior) = resume {
                         result = reflow(
                             style, proposal, prior, metrics: prior.metrics,

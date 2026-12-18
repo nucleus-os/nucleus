@@ -3152,6 +3152,137 @@ callbacks, accessibility, input, focus, animation and reentrant
 cancellation on detach. Keep the ranked hierarchy intact and retain
 the [native binding prerequisite](../nitro-ui/nitro-ui-native-integration-plan.md#phase-1--establish-native-ownership).
 
+### Container programs on Linux
+
+Use the same Linux CPU 6 inputs as [Phase 21](#view-construction-and-retirement-on-linux)
+and the [Phase 18 baseline](#first-use-and-small-layouts-on-linux).
+The prediction was fewer assignments in a feed batch, fewer rule
+reads after edits and fewer distributions during continuous resize.
+Check delivery and construction separately before accepting the saving.
+
+- `program22-cpu6` [solve](../../../integration-tests/layout/Reference/solve-program22-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-program22-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-program22-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-program22-linux-x86_64.csv).
+- `program22b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-program22b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-program22b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-program22b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-program22b-linux-x86_64.csv).
+
+Both live and split pairs matched 43 keys per run. Compare median µs
+through placement in solve and through display readiness in live.
+
+| Operation | Live 18 | Live 21 | Live 22 | Solve 21 | Solve 22 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All feed rows | 226.68 | 216.66 / 216.89 | 205.46 / 205.02 | 146.49 / 146.49 | 134.75 / 134.87 |
+| Track intrinsic | 118.75 | 115.72 / 116.01 | 108.42 / 108.01 | 68.14 / 68.55 | 60.60 / 60.02 |
+| Track resize | 96.89 | 94.90 / 95.42 | 87.15 / 86.86 | 57.79 / 57.90 | 49.89 / 49.45 |
+| Span intrinsic | 91.87 | 90.39 / 90.22 | 73.32 / 73.20 | 58.18 / 57.59 | 40.58 / 40.84 |
+| Span resize | 69.84 | 68.89 / 68.84 | 51.47 / 51.17 | 46.87 / 46.88 | 29.81 / 29.68 |
+| Resize 341 | 103.85 | 102.15 / 101.90 | 102.19 / 102.02 | 46.87 / 46.83 | 46.99 / 46.91 |
+| Start-aligned wrap resize | 77.89 | 43.68 / 43.68 | 43.55 / 43.68 | 7.60 / 7.49 | 7.59 / 7.50 |
+
+Fixed lines leave clean ends in place only with matching offers,
+ordinals, origins, visibility and contained geometry. Propagate new
+inherited hiding across both ends. Include plain auto-sized leaves in
+the scan. All-feed plans fell from 192 to 128, placement visits from
+193 to 129 and rule reads from 353 to 321. Keep equal shares when
+edited inputs still agree. Patch percentage and constrained operands
+in affected-child order, then classify the resulting line. Keep the
+general distribution for interacting limits. Each 256-child constraint
+edit read three rules instead of 258. The ordinary small resize cases
+already reuse their programs and showed no material gain.
+
+Stretched horizontal wraps retain the interval of widths preserving
+every break. Require positive free space for each line, a fixed cross
+offer, no trailing child overflow and room for the final stretched
+frames. Recheck at equality and rebuild on changed inputs. Of 192
+drag steps, 153 needed no child plans. Total plans fell from 24576 to
+4992 with the same 768 measurements. An inline interval increased
+every LayoutState from 456 to 464 bytes. Keep it only on qualifying
+containers. The 144-byte Sizing and 128-byte ChildPlan strides held.
+
+Dense grids retain an immutable rule column and span ordering alongside
+the cell contributions. Reuse pre-distribution column sizes with definite
+space and unchanged contributions. Recompute percentage bases and
+remeasure width-sensitive rows when their area changes. Rebuild topology
+on changed membership or child style. The track and span edits and
+resizes read one rule each from 97 and 65 respectively. Row probe
+counts held. Retaining complete track records gave 89.40 / 52.56 µs
+live track / span resize in a single trial. Keep the contiguous size
+column at eight bytes per track. The 40-byte record also retained
+limits, factors and offsets reconstructible from the rules. The trial
+included the inline interval, so it cannot isolate the timing difference.
+
+The extra operands cost memory. Track mount rose from 287648 to
+298800 heap bytes and 343 to 350 allocations. Span mount rose from
+406656 to 414928 and 609 to 616. Span resize fell from ten to seven
+allocations while track resize rose from seven to eight. Recheck
+compact rule storage if that tradeoff dominates larger grids. Feed
+mount fell from 763 to 761 allocations. The root reuses cleared plan storage within its capacity limit.
+
+Track mount rose from 435 / 440 to 450 / 452 µs. Span mount rose
+from 627 / 626 to 639 / 639. At the measured medians two track
+resizes or one span resize repay preparation. First mount plus first
+intrinsic edit per launch took 569 / 575 µs from 562 / 569 on tracks
+and 722 / 724 from 728 / 729 on spans. Feed mount fell from 571 to
+569 µs, though the fresh-process mount and first row edit rose from
+792 / 787 to 798 / 798. Keep the first launch separate from warmed
+cycles.
+
+Both 146-key stock runs measured these median totals per launch in
+ms, including mount. Stretch drag mount and first resize together
+took 600 / 588 µs from 598. Setup differences are unresolved. Most
+of the saving came from subsequent steps.
+
+| History | Phase 18 | Phase 21 | Phase 22 |
+| --- | ---: | ---: | ---: |
+| Stretch wrap drag | 14.50 | 14.29 | 4.14 / 4.13 |
+| Constraint cascade, 256 | 86.01 | 84.28 | 66.99 / 66.98 |
+| Content rows | 43.86 | 42.43 | 39.68 / 39.65 |
+| Limits drag | 1.036 | 0.987 | 0.992 / 0.992 |
+| Percentage drag | 1.483 | 1.420 | 1.435 / 1.430 |
+| Inbox | 52.64 | 51.11 | 51.31 / 51.34 |
+
+Neither small drag nor inbox repaid preparation. The diagnostic
+and test run matched 181 keys. All 858 UI tests passed, including
+fresh comparisons for changing line roles, hidden ends, saturation,
+spans, baseline text and fractional break boundaries. All 931 steps
+matched measurement, remeasurement, change, delivery, callback and
+frame-write counts. Replay, Chromium, direct and shaping outputs
+matched Phase 21 byte for byte.
+
+Both live runs led four of 36 common operations and lost 32 at
+2.85× / 2.88× median relative to the fastest reference. Clean tracks
+and spans led among six grid rows. The other four lost. On repeat
+all feed rows still trailed Starlight (48.28 µs), unrounded Taffy
+(55.82) and Yoga (64.54). Both solve runs led eleven of 33 common
+operations and lost 22 at 2.52× / 2.39×. Phase 21 had nine common
+leads in both runs. Grid solve led one, lost four and left one
+unresolved in each. Span resize beat unrounded Taffy at 29.68
+versus 37.18 µs on repeat. Delivery took another 16.62 µs and the
+live comparison still lost at 51.17 versus 37.32 µs.
+
+Cold first edit rose from 16.37 / 16.66 to 22.64 / 23.02 µs, losing
+the tentative Phase 21 lead. The separate tree first edit confirmed
+the regression at 22.57 / 24.34 from 15.50 / 15.90. Cold split layout
+rose from 9.06 / 9.15 to 14.45 / 13.25 µs with one sizing visit,
+two placements, three rule reads and zero plans throughout. Delivery
+stayed near 2.5 µs. The cause remains open. Check first-use code and
+allocation costs before attributing it to line arithmetic. Paired cold
+mount and edit rose to 19.46 / 19.51 ms from 19.13 / 19.14.
+The 341 leaf and cold first edit missed budget twice. Cold removal
+passed once at p99 of 3.13 / 4.44 ms against 3.55. The five slowest
+repeat samples exceeded 4 ms in launches 98–137. Median removal held
+at 2.16 ms and mounted heap at 10688240 bytes. Keep the tail in the
+score. That leaves 35 of 38 repeated passes from 36. Recheck cold
+costs and the higher mount tails during small-line work.
+
+The two 43-key same-view runs led the same 18 of 36 common
+operations, lost 12 / 11 and left six / seven unresolved at
+0.846× / 0.849× median. Both led span intrinsic and resize, lost
+both track edits and left two clean grid rows unresolved. Phase 21
+had no same-view grid leads. On repeat, span resize took 51.18 µs
+against unrounded Taffy's 61.35. This comparison charges the adapters
+for driving the same views. Keep it separate from standalone timings.
+
+- `program22v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-program22v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-program22v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-program22v-linux-x86_64.csv).
+- `program22w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-program22w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-program22w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-program22w-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
