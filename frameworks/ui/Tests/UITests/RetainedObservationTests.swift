@@ -14,6 +14,35 @@ private final class RetainedObservationModel {
     var alpha = 1.0
 }
 
+/// A deadline that only the main actor's own turns consume.
+///
+/// The tests of one process share the main actor, and a synchronous test
+/// holds it for as long as it runs: a stress test takes ten seconds and more
+/// on a loaded runner. A wall-clock deadline expires inside that hold, and a
+/// wait that reads it gives up in its first turn afterwards, while the update
+/// it waits for is still queued behind it. This deadline charges each turn at
+/// most `quantum`, so a hold costs one quantum and the wait keeps its turns.
+@MainActor
+private struct MainActorDeadline {
+    static let quantum: Duration = .milliseconds(10)
+
+    private var remaining: Duration
+    private var lastTurn = ContinuousClock().now
+
+    init(after timeout: Duration) {
+        remaining = timeout
+    }
+
+    /// Charges the time since the previous turn and reports whether the
+    /// deadline still lies ahead.
+    mutating func hasTimeLeft() -> Bool {
+        let now = ContinuousClock().now
+        remaining -= min(lastTurn.duration(to: now), Self.quantum)
+        lastTurn = now
+        return remaining > .zero
+    }
+}
+
 @MainActor
 private final class ObservationUpdateLatch {
     private(set) var firstUpdates = 0
@@ -34,12 +63,16 @@ private final class ObservationUpdateLatch {
     func wait(
         forFirst first: Int,
         second: Int = 0,
+        within timeout: Duration = .seconds(5),
         performing mutation: @MainActor () -> Void
     ) async {
         precondition(continuation == nil)
         expectedUpdates = (first, second)
-        let timeout = Task { @MainActor in
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        let expiry = Task { @MainActor in
+            var deadline = MainActorDeadline(after: timeout)
+            while deadline.hasTimeLeft() {
+                do { try await Task.sleep(for: MainActorDeadline.quantum) } catch { return }
+            }
             guard !Task.isCancelled, let continuation else { return }
             Issue.record(
                 "Expected updates (\(first), \(second)), got (\(firstUpdates), \(secondUpdates))")
@@ -47,7 +80,7 @@ private final class ObservationUpdateLatch {
             self.continuation = nil
             continuation.resume()
         }
-        defer { timeout.cancel() }
+        defer { expiry.cancel() }
         await withCheckedContinuation { continuation in
             self.continuation = continuation
             mutation()
@@ -80,14 +113,16 @@ struct NucleusFoundationLifecycleStressTests {
     /// token yields once more to coalesce a turn's writes, and how many turns
     /// that takes depends on what else the cooperative pool is running.
     /// Waiting on the effect returns as soon as it lands and bounds the wait
-    /// rather than reading a half-drained boundary.
+    /// rather than reading a half-drained boundary. The bound counts the
+    /// main actor's turns, so another test holding the actor does not spend
+    /// it.
     private func settleObservationBoundary(
         until isSettled: @MainActor () -> Bool,
         within timeout: Duration = .seconds(5)
     ) async {
-        let deadline = ContinuousClock().now.advanced(by: timeout)
+        var deadline = MainActorDeadline(after: timeout)
         while !isSettled() {
-            guard ContinuousClock().now < deadline else { return }
+            guard deadline.hasTimeLeft() else { return }
             await Task.yield()
         }
     }
@@ -328,6 +363,44 @@ struct NucleusFoundationLifecycleStressTests {
         #expect(secondView.isHidden)
         #expect(firstView.uiContext === firstContext)
         #expect(secondView.uiContext === secondContext)
+    }
+
+    /// A wait keeps its turns while the main actor is held past its deadline:
+    /// the update queued behind the hold still arrives before the wait
+    /// gives up.
+    @Test
+    func aWaitOutlastsAHoldOfTheMainActor() async {
+        let model = RetainedObservationModel()
+        let view = View()
+        let updates = ObservationUpdateLatch()
+        var settled = 0
+
+        _ = view.observe(model) { view, model in
+            view.isHidden = model.primary != 0
+            settled = model.primary
+            updates.recordFirstUpdate()
+        }
+
+        await updates.wait(forFirst: 2, within: .milliseconds(50)) {
+            model.primary = 1
+            holdMainActor(for: .milliseconds(200))
+        }
+        #expect(updates.firstUpdates == 2)
+
+        model.primary = 2
+        holdMainActor(for: .milliseconds(200))
+        await settleObservationBoundary(
+            until: { settled == 2 }, within: .milliseconds(50))
+        #expect(settled == 2)
+    }
+
+    /// Queues a job that keeps the main actor busy, as a synchronous test of
+    /// another suite does.
+    private func holdMainActor(for duration: Duration) {
+        Task { @MainActor in
+            let release = ContinuousClock().now.advanced(by: duration)
+            while ContinuousClock().now < release {}
+        }
     }
 
     @Test
