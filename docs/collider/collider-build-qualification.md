@@ -207,24 +207,31 @@ checks. The macOS slice linked 39 framework units. The local publisher
 test checks hidden package entries, a damaged download, idempotent
 publication and retention of the previous documentation site.
 
-From `collider/`, set `NUCLEUS_SDK_VERSION` to the published tag and run
-`collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture`
-on each role. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+A version is built and run once, as its
+[candidate](#unified-promotion), and read back once it is public. From
+`collider/`, set `NUCLEUS_SDK_VERSION` to a public version and
+`NUCLEUS_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
+`collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture`.
+Require a clean public resolution, a lockfile that holds the version at
+that commit, and isolated build, cache, security and configuration
+directories. The resolution downloads the binaries the manifest names for
+the host and builds nothing. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
 owns application builds and tests separately. Read its result for the
 tag among the SDK repository's
 [Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
 each named for its version.
-Require a clean public resolution, an exact lockfile match for the SDK
-version and isolated build, cache, security and configuration directories.
-Check that macOS downloads XCFrameworks without compiling Nucleus
-sources. Linux builds from source with its native artifact bundle.
 
-For each macOS release, build only the GPU and Foundation executable
-products against the preceding binary tag. Build the full consumer
-package against the new SDK so new application APIs need no historical
-counterpart. Save only the two baseline executables, remove the old
-build, then run them beside the new frameworks without rebuilding them.
-The first binary tag uses two independent resolutions of the same release.
+The macOS candidate holds each version to the one before it. It builds
+only the GPU and Foundation executable products against the newest public
+version, in a resolution of its own, saves those two executables and
+removes that build. It then builds the full consumer package against the
+candidate, so new application APIs need no historical counterpart, and
+runs the saved executables beside the candidate's frameworks without
+rebuilding them. A candidate whose tree the newest version already holds
+is held to that same version. `lastUnrelated` in the consumer fixture
+names the newest version whose executables the next need not run: 0.7.0,
+which delivered sources alone. A deliberate break of the interface the two
+executables link names the newest public version there in the same change.
 Xcode 27.3 passed the 0.18.0 to 0.19.0 executable swap after narrowing
 the baseline build. Compiling the entire current UI client against
 0.18.0 had required the newer `BackdropView` before the swap could run.
@@ -458,24 +465,35 @@ and from `collider ci versions`:
 
 | Event | Required result |
 | --- | --- |
-| Both packages are public and consumed at the revision and the release is new | `sdk-candidate` passes on both roles, `publish-sdk` pushes exactly one `0.N.0`, `sdk-publication` records the publication and the promotion, and `sdk-consumer` records both roles. |
-| A later revision assembles the same release | `sdk-bundle` finds it public and consumed. No candidate, publisher or consumer runs and no version appears. |
+| Both packages are public and consumed at the revision and the release is new | `sdk-candidate` passes on both roles, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one `0.N.0`. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
+| A later revision assembles the same release | `sdk-bundle` finds it published. No candidate or publisher runs and no version appears. |
 | A native target is suspended | `sdk.release` is held and `sdk-bundle` is skipped. The last version stays while the other platform publishes its package. |
 | The suspension is removed | The first complete run promotes one version, which joins the package each platform publishes at that revision. |
 | A package is qualified and its publisher or consumer did not finish | `sdk-bundle` reports the release unready, names the missing record and publishes nothing. |
 | The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
+| The preceding version's executables fail beside the macOS candidate, or do not build against that version | `sdk-candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
 | The run is repeated after the version's tag was pushed | The publisher names the same version, and the missing records are completed under it. |
+| The public version does not resolve at the publisher's commit | `sdk-publication` fails before it records. The release stays incomplete, and the next attempt reads the version back again. |
+| `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next attempt finds the promotion at the same commit and records the publication. |
 
 Export the release with `collider build --output sdk.release:release=FILE sdk.release`.
 From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
 `collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture`
 on each role: a fresh application resolves the package through a SwiftPM
 mirror of the public URL, downloads the binaries its manifest names, builds
-and runs. Follow a version from `collider ci versions` to its promotion,
-then `collider ci qualified sdk.release REVISION` for the release's inputs
-and `collider ci publication RELEASE REVISION` for each package the
-promotion names. A version without a promotion was published before the
-records existed.
+and runs. Check that macOS downloads XCFrameworks without compiling Nucleus
+sources, and that Linux builds from source with its native artifact bundle.
+On macOS the test first links the two executables with the newest public
+version and afterwards runs them beside the candidate's frameworks, as
+[native SDK delivery](#native-sdk-delivery) describes.
+
+Follow a version from `collider ci versions` to its promotion, then
+`collider ci qualified sdk.release REVISION` for the release's inputs and
+`collider ci publication RELEASE REVISION` for each package the promotion
+names. A version without a promotion was published before the records
+existed. The store also holds a consumption of `sdk.release` on each role
+for the versions the retired `sdk-consumer` job built again after their
+publication, 0.33.0 the last. Nothing reads those records now.
 
 `TestAVersionIsExactlyThePackagesEachPlatformPublishes` in
 `collider/internal/release` assembles a release from two packages and
@@ -486,7 +504,9 @@ manifest for several platforms and a release without documentation.
 `TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision` in
 `collider/internal/cijobs` holds the readiness rule: a package unqualified
 at the revision, qualified as other bytes, unpublished or unconsumed leaves
-the release unready and named. `TestPublication` in
+the release unready and named. It also holds that the release's own
+publication completes it and that only a platform's package asks for a
+consumer. `TestPublication` in
 `collider/internal/release` drives the publisher's version mode against a
 local repository: an archive that is not its digest, a retry, a damaged
 asset, a release without documentation and a publication interrupted after
@@ -563,6 +583,23 @@ channel changed and the release. The SDK repository's
 [sample run](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50059312040)
 for `0.30.0` passed on Linux, and its Mac job passed when rerun after
 GitHub provisioned no runner for the first attempt.
+
+Through `0.33.0` a job named `sdk-consumer` built each public version a
+second time on both roles and recorded each result. The chain now ends at
+`sdk-publication`, and the macOS check of the preceding version's
+executables moved into the candidate. On 2026-12-18, before that change was
+pushed, the release `0.33.0` exposes,
+`sha256:651d29606913d38328e732588aae2483384be42c80232d66af28c2d868f627b6`,
+was fetched by key on both machines and passed `TestCandidateSDK` on the
+Linux workstation and on the Mac Studio with Xcode 27.3. The Mac linked
+both executables with `0.33.0` and ran them beside the candidate's
+frameworks. Those frameworks are that version's own, so the run shows the
+procedure and no binary change. `TestPublishedSDK` resolved `0.33.0` at
+`03ddcf1d7462fb64c1ec25ddcf8a1b662f2fc9bc` on the workstation in 7 seconds
+and downloaded the Skia and Slang bundles. `collider ci publication sdk.release`
+at `172c0ac1` and at `752d4c74` read the release complete on its
+publication, with each package consumed on its own role. A version
+promoted through the changed jobs stays [open](#open).
 
 #### First binary release
 
@@ -3606,6 +3643,21 @@ passed the lane on both.
   finish, and a later revision that assembles the same release. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
+- **A version promoted without its public rebuild.** No protected run has
+  promoted a version since `sdk-consumer` was removed. The first that
+  does shows the first row of [unified promotion](#unified-promotion): the
+  macOS candidate running the preceding version's executables beside a
+  candidate that differs from it, `sdk-publication` resolving the version
+  before it records, and a second attempt finding the release complete on
+  its publication alone. Record the elapsed time from `sdk-bundle` to the
+  recorded promotion beside
+  [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
+  which took 11 minutes 10 seconds from `sdk-bundle` to its last consumer,
+  4 minutes 3 seconds of them after the promotion. Three failure rows stay
+  open after that, and only a run
+  shows them: executables that fail beside the candidate, a version that
+  does not resolve, and a job that stops between the promotion and the
+  publication.
 - **A file job's charge after its job ends.** The
   [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in

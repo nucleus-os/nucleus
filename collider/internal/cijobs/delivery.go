@@ -16,10 +16,12 @@ type Records interface {
 }
 
 // A Delivery is what the protected store holds for a release at a revision:
-// its qualification, and the publication and consumption of the package the
-// qualification names. The delivery of the release for every platform also
-// holds the delivery, at the same revision, of each platform package it
-// joins.
+// its qualification and the publication of the package the qualification
+// names. A platform's package is also consumed: an external application
+// used the public package on the role that hosts its target. The release
+// for every platform joins such packages and has no consumer of its own, so
+// its delivery holds instead the delivery, at the same revision, of each
+// platform package it joins.
 type Delivery struct {
 	Release       string   `json:"release"`
 	Revision      string   `json:"revision"`
@@ -39,8 +41,11 @@ type Delivery struct {
 	// its own role.
 	Ready bool `json:"ready"`
 	// Missing names each record the store lacks. A release with none is
-	// complete: public, and consumed on every role that hosts a target.
+	// complete: a platform's package is public and consumed on its role,
+	// and the release for every platform is public.
 	Missing []string `json:"missing"`
+	// joins says the release is assembled from other releases' packages.
+	joins bool
 }
 
 // Complete says the store holds every record of the release: nothing is
@@ -62,23 +67,34 @@ func (e *Unqualified) Error() string {
 // revision, and one that lacks a record, or is qualified as other bytes
 // than the release joins, leaves the release unready and says why.
 func Delivered(records Records, release, revision string, releases []string, hosts map[string]string) (*Delivery, error) {
-	stood, qualification, err := deliveredAlone(records, release, revision, hosts)
+	stood, qualification, err := deliveredAlone(records, release, revision)
 	if err != nil {
 		return nil, err
 	}
-	var held []string
 	joins := qualification.Joins(releases)
+	if stood.joins = len(joins) > 0; !stood.joins {
+		// A platform's package waits on no other release.
+		if err := stood.readConsumers(records, hosts); err != nil {
+			return nil, err
+		}
+		stood.Ready = true
+		return stood, nil
+	}
+	var held []string
 	for _, member := range releases {
 		joined := joins[member]
 		if joined == "" {
 			continue
 		}
-		part, _, err := deliveredAlone(records, member, revision, hosts)
+		part, _, err := deliveredAlone(records, member, revision)
 		if unqualified := (*Unqualified)(nil); errors.As(err, &unqualified) {
 			held = append(held, fmt.Sprintf("%s is not qualified at this revision", member))
 			continue
 		}
 		if err != nil {
+			return nil, err
+		}
+		if err := part.readConsumers(records, hosts); err != nil {
 			return nil, err
 		}
 		part.Ready = true
@@ -96,8 +112,9 @@ func Delivered(records Records, release, revision string, releases []string, hos
 	return stood, nil
 }
 
-// deliveredAlone reads a release's own records.
-func deliveredAlone(records Records, release, revision string, hosts map[string]string) (*Delivery, *Qualification, error) {
+// deliveredAlone reads a release's qualification and the publication of the
+// package it names.
+func deliveredAlone(records Records, release, revision string) (*Delivery, *Qualification, error) {
 	qualification, record, err := records.Qualified(release, revision)
 	if err != nil {
 		return nil, nil, err
@@ -118,39 +135,41 @@ func deliveredAlone(records Records, release, revision string, hosts map[string]
 	if stood.Publication == nil {
 		stood.Missing = append(stood.Missing, fmt.Sprintf("the package %s has no record of its publication", stood.Package))
 	}
-	var roles []string
-	for _, target := range qualification.Targets {
-		role, hosted := hosts[target]
-		if !hosted {
-			return nil, nil, fmt.Errorf("no role hosts %s, a target of %s", target, release)
-		}
-		if slices.Contains(roles, role) {
-			continue
-		}
-		roles = append(roles, role)
-		consumption, record, err := records.Consumed(release, stood.Package, role)
-		if err != nil {
-			return nil, nil, err
-		}
-		if consumption == nil {
-			stood.Missing = append(stood.Missing, ConsumerMissing(stood.Package, role))
-			continue
-		}
-		stood.Consumptions, stood.Consumed[role] = append(stood.Consumptions, *consumption), record
-	}
 	return stood, qualification, nil
 }
 
-// ConsumerMissing names the absent record of an external application that
-// used a package on a role.
-func ConsumerMissing(pkg, role string) string {
-	return fmt.Sprintf("the package %s has no record of an external application on %s", pkg, role)
+// readConsumers reads the record of an external application that used a
+// platform's package on each role that hosts one of its targets.
+func (s *Delivery) readConsumers(records Records, hosts map[string]string) error {
+	for _, target := range s.Targets {
+		if _, hosted := hosts[target]; !hosted {
+			return fmt.Errorf("no role hosts %s, a target of %s", target, s.Release)
+		}
+	}
+	for _, role := range s.Roles(hosts) {
+		consumption, record, err := records.Consumed(s.Release, s.Package, role)
+		if err != nil {
+			return err
+		}
+		if consumption == nil {
+			s.Missing = append(s.Missing, fmt.Sprintf("the package %s has no record of an external application on %s", s.Package, role))
+			continue
+		}
+		s.Consumptions, s.Consumed[role] = append(s.Consumptions, *consumption), record
+	}
+	return nil
 }
 
 // Roles are the roles whose external applications a release's delivery
-// asks for: each role that hosts one of its targets.
+// asks for: for a platform's package, each role that hosts one of its
+// targets. The release for every platform asks for none. Each package it
+// joins ran on its own role, and the joined package ran on every role as a
+// candidate before a version named it.
 func (s *Delivery) Roles(hosts map[string]string) []string {
 	var roles []string
+	if s.joins {
+		return roles
+	}
 	for _, target := range s.Targets {
 		if role, hosted := hosts[target]; hosted && !slices.Contains(roles, role) {
 			roles = append(roles, role)

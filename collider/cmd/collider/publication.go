@@ -59,9 +59,9 @@ func (s storeRecords) Consumed(release, pkg, role string) (*cijobs.Consumption, 
 }
 
 // delivered reads a release's delivery at a revision from the protected
-// store: its qualification, the publication and consumption of the package
-// the qualification names, and the same for each platform package a
-// version joins.
+// store: its qualification and the publication of the package the
+// qualification names, with the consumption of a platform's package, and
+// for a version the same for each platform package it joins.
 func delivered(ctx context.Context, trustedRoot, release, revision string) (*cijobs.Delivery, storeRecords, error) {
 	if !commitName.MatchString(revision) {
 		return nil, storeRecords{}, fmt.Errorf("invalid revision %q", revision)
@@ -160,7 +160,9 @@ func publishedCommand() *cobra.Command {
 			"record is named by the release and the package, and the first one stands: " +
 			"a later revision that assembles the same bytes finds it, and one that " +
 			"names another commit fails. A version is also recorded under its own " +
-			"name, so the store can be asked what stands behind any public version.",
+			"name, so the store can be asked what stands behind any public version. " +
+			"The publication is the last record of a version, which has no consumer " +
+			"of its own: with it the release is complete.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			release, commit := args[0], args[1]
@@ -222,10 +224,13 @@ func publishedCommand() *cobra.Command {
 	return command
 }
 
-// recordPublication writes a publication the store lacks, and for a version
-// the promotion that names it. A version already promoted stands when it
-// names the same commit: another release whose package is the same tree
-// shares the version and leaves its first promotion in place.
+// recordPublication writes for a version the promotion that names it, and
+// then a publication the store lacks. The publication completes a version's
+// delivery, so it is written last: a job that stops between the two leaves
+// the release incomplete, and the next attempt adds what is missing. A
+// version already promoted stands when it names the same commit: another
+// release whose package is the same tree shares the version and leaves its
+// first promotion in place.
 func recordPublication(ctx context.Context, records storeRecords, publication *cijobs.Publication, unrecorded bool, version string) error {
 	recorder, err := newRecorder(records.verifier, false)
 	if err != nil {
@@ -235,27 +240,25 @@ func recordPublication(ctx context.Context, records storeRecords, publication *c
 	if err != nil {
 		return err
 	}
+	if version != "" {
+		evidence, descriptor, found, err := records.verifier.Promoted(ctx, records.repository, publication.Release, version)
+		promoted, _, err := decoded[cijobs.Publication]("the promotion of "+version, evidence, descriptor, found, err)
+		if err != nil {
+			return err
+		}
+		if promoted != nil && promoted.Commit != publication.Commit {
+			return fmt.Errorf("%s is recorded as promoted at %s, and a version never moves", version, promoted.Commit)
+		}
+		if promoted == nil {
+			if _, err := product.MarkPromoted(ctx, recorder.repository, publication.Release, version, data, recorder.sign(ctx)); err != nil {
+				return fmt.Errorf("record the promotion of %s: %w", version, err)
+			}
+		}
+	}
 	if unrecorded {
 		if _, err := product.MarkPublished(ctx, recorder.repository, publication.Release, publication.Package, data, recorder.sign(ctx)); err != nil {
 			return fmt.Errorf("record the publication of %s: %w", publication.Release, err)
 		}
-	}
-	if version == "" {
-		return nil
-	}
-	evidence, descriptor, found, err := records.verifier.Promoted(ctx, records.repository, publication.Release, version)
-	promoted, _, err := decoded[cijobs.Publication]("the promotion of "+version, evidence, descriptor, found, err)
-	if err != nil {
-		return err
-	}
-	if promoted != nil {
-		if promoted.Commit != publication.Commit {
-			return fmt.Errorf("%s is recorded as promoted at %s, and a version never moves", version, promoted.Commit)
-		}
-		return nil
-	}
-	if _, err := product.MarkPromoted(ctx, recorder.repository, publication.Release, version, data, recorder.sign(ctx)); err != nil {
-		return fmt.Errorf("record the promotion of %s: %w", version, err)
 	}
 	return nil
 }
@@ -266,7 +269,7 @@ func consumedCommand() *cobra.Command {
 	var record bool
 	command := &cobra.Command{
 		Use:   "consumed RELEASE COMMIT ROLE",
-		Short: "Record that an external application used a release's public package on a role",
+		Short: "Record that an external application used a platform's public package on its role",
 		Long: "After a fresh external application on ROLE resolved COMMIT of the public " +
 			"SDK repository, held it in its lockfile, built and ran, read the " +
 			"publication of the release's package at this job's revision and require " +
@@ -274,8 +277,9 @@ func consumedCommand() *cobra.Command {
 			"in the product store beside the publication. Only a success is recorded, " +
 			"and the first one for a package on a role stands, so a package whose " +
 			"public consumer failed has no such record until one passes. A platform's " +
-			"package is consumed on the role that hosts its target, and the release " +
-			"for every platform on each of their roles.",
+			"package is consumed on the role that hosts its target. The release for " +
+			"every platform records no consumer: it joins consumed packages, and its " +
+			"joined package runs on each role before a version names it.",
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			release, commit, host := args[0], args[1], args[2]
@@ -287,7 +291,11 @@ func consumedCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(delivery.Roles(catalog.Hosts), host) {
+			roles := delivery.Roles(catalog.Hosts)
+			if len(roles) == 0 {
+				return fmt.Errorf("%s joins the platforms' packages and records no consumer of its own", release)
+			}
+			if !slices.Contains(roles, host) {
 				return fmt.Errorf("%s hosts no target of %s, which is for %v", host, release, delivery.Targets)
 			}
 			if delivery.Publication == nil {
@@ -332,16 +340,17 @@ func publicationCommand() *cobra.Command {
 		Use:   "publication RELEASE REVISION",
 		Short: "Print a release's qualification, publication and consumption at a revision",
 		Long: "Read from the product store, verifying each proof, the qualification of a " +
-			"release at a revision, the publication of the package the qualification " +
-			"names, with the public reference and the commit an application pins, and " +
-			"the record of an external application on each role that hosts one of its " +
-			"targets. For the release that joins every platform under one version, " +
-			"read the same for each platform package it joins, at the same revision, " +
-			"and say whether it is ready to be published: every such package is " +
-			"qualified as the bytes it joins, is public and was consumed. Print them, " +
-			"and fail naming each record the store lacks: a qualified release whose " +
-			"package was not published, or whose public consumer did not pass, is not " +
-			"complete. With --github-output a release that lacks records is no " +
+			"release at a revision and the publication of the package the " +
+			"qualification names, with the public reference and the commit an " +
+			"application pins. For a platform's package, read also the record of an " +
+			"external application on the role that hosts its target. For the release " +
+			"that joins every platform under one version, read instead the same for " +
+			"each platform package it joins, at the same revision, and say whether it " +
+			"is ready to be published: every such package is qualified as the bytes it " +
+			"joins, is public and was consumed. Print them, and fail naming each " +
+			"record the store lacks: a qualified release whose package was not " +
+			"published, or a platform's package whose public consumer did not pass, is " +
+			"not complete. With --github-output a release that lacks records is no " +
 			"failure: the step's outputs say what a publisher has left to do.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

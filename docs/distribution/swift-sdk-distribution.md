@@ -150,8 +150,20 @@ on a native version.
   earlier revision's evidence never fills the gap.
 - Before the version advances, a fresh external application on Ubuntu and
   on macOS resolves the candidate package, with the public binaries its
-  manifest names, builds and runs. A candidate that fails on either
-  publishes nothing.
+  manifest names, builds and runs. The macOS job uses the product build's
+  declared Xcode. A candidate that fails on either publishes nothing, and
+  this is the version's only build: nothing builds it again once it is
+  public.
+- On macOS the candidate also holds binary compatibility with the version
+  it follows. The GPU and Foundation executables are linked with the
+  newest public version and then run, unchanged, beside the candidate's
+  frameworks. A candidate that breaks them publishes nothing. Those two
+  executables use only what the preceding version has, and the rest of
+  the consumer exercises what a release adds. A change that deliberately
+  breaks the interface they link names the newest public version as the
+  last unrelated one, in the consumer fixture and in the same change. The
+  version it becomes then has no predecessor, and the one after it is held
+  to it.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
   and an annotated tag `0.N.0`, where `N` is one more than the highest
   published. The tag's message names the monorepo revision and the release
@@ -159,8 +171,7 @@ on a native version.
 - One release is one version. A tree identical to the latest version's
   publishes nothing: that version is the release's, and a retry, a rerun
   and a publication interrupted after its tag are reconciled with it. A
-  release the store already records as promoted and consumed starts no
-  publisher.
+  release the store already records as published starts no publisher.
 - Publish binary assets once per checksum. Generated remote targets use
   the verified asset URL and checksum. Local paths stay in snapshots. The
   version shares each asset with the platform package that published it
@@ -179,17 +190,22 @@ on a native version.
   does not depend on the Linux package release authority, version
   reservation, or signing identities, so the engine never waits on Linux
   product delivery.
-- Protected main reads the version back and records its promotion in the
-  product store: the version and its commit, the release digest and its
-  qualification, and each platform package the version joins with that
-  package's own tag, commit and publication. The record is named by the
-  version and written once. `collider ci versions` lists every public
-  version beside its promotion and fails when the two name different
-  commits.
-- Each version exercises the external consumer on Ubuntu and in one
-  macOS job using the product build's declared Xcode, and protected main
-  records each role's result. Nucleus CI requires no sample revision,
-  checkout or credentials.
+- Protected main reads the version back. A fresh external application on
+  Ubuntu selects the version from the public URL as any application does,
+  which loads its manifest and downloads the Linux binaries it names
+  against their checksums, and its lockfile must hold the version at the
+  publisher's commit. Nothing is built.
+- Protected main then records the promotion in the product store: the
+  version and its commit, the release digest and its qualification, and
+  each platform package the version joins with that package's own tag,
+  commit and publication. The record is named by the version and written
+  once, and the release's publication after it completes the release.
+  `collider ci versions` lists every public version beside its promotion
+  and fails when the two name different commits.
+- A version records no consumer of its own. Each package it joins ran in
+  an external application on its own role, and the joined package ran on
+  both as the candidate. Nucleus CI requires no sample revision, checkout
+  or credentials.
 - A version pin and a platform pin are both permanent. A platform tag
   never moves and a version never moves, so an application that pins
   either resolves the same commit whatever is promoted later.

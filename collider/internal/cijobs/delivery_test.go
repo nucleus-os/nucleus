@@ -33,7 +33,8 @@ func (s ledger) Consumed(release, pkg, role string) (*Consumption, string, error
 // The release for every platform is ready only once each platform package
 // it joins is, at the same revision, qualified as the bytes it joins,
 // public, and used by an external application on its own role. Evidence of
-// another revision or of other bytes never stands in.
+// another revision or of other bytes never stands in. Its own publication
+// then completes it: only a platform's package records a consumer.
 func TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision(t *testing.T) {
 	const revision, earlier = "rev-b", "rev-a"
 	releases := []string{"sdk.package.linux", "sdk.package.macos", "sdk.release"}
@@ -87,14 +88,19 @@ func TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision(t *testing.T) {
 	if delivery := deliver(s, "sdk.package.linux"); !delivery.Ready || delivery.Complete() || len(delivery.Missing) != 2 || delivery.Package != "linux-1" {
 		t.Errorf("an unpublished package stands as %+v", delivery)
 	}
-	if delivery := deliver(complete(), "sdk.package.macos"); !delivery.Complete() || delivery.Consumed["macos-arm64"] == "" || len(delivery.Members) != 0 {
-		t.Errorf("a delivered package stands as %+v", delivery)
+	delivered := deliver(complete(), "sdk.package.macos")
+	if !delivered.Complete() || delivered.Consumed["macos-arm64"] == "" || len(delivered.Members) != 0 {
+		t.Errorf("a delivered package stands as %+v", delivered)
+	}
+	if roles := delivered.Roles(hosts); !slices.Equal(roles, []string{"macos-arm64"}) {
+		t.Errorf("a platform's package asks for consumers on %v", roles)
 	}
 
-	// The version joins both, and has its own publication and a consumer on
-	// each role still to come.
+	// The version joins both, and has only its own publication still to
+	// come.
 	ready := deliver(complete(), "sdk.release")
-	if !ready.Ready || ready.Complete() || len(ready.Members) != 2 || len(ready.Missing) != 3 {
+	if !ready.Ready || ready.Complete() || len(ready.Members) != 2 ||
+		!slices.Equal(ready.Missing, []string{"the package version-1 has no record of its publication"}) {
 		t.Fatalf("a version whose packages are delivered stands as ready %t, missing %q", ready.Ready, ready.Missing)
 	}
 	members, err := ready.Joined()
@@ -104,8 +110,8 @@ func TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision(t *testing.T) {
 	}) {
 		t.Errorf("the version names its packages as %+v: %v", members, err)
 	}
-	if roles := ready.Roles(hosts); !slices.Equal(roles, []string{"linux-x86_64", "macos-arm64"}) {
-		t.Errorf("the version asks for consumers on %v", roles)
+	if roles := ready.Roles(hosts); len(roles) != 0 {
+		t.Errorf("the version asks for consumers of its own on %v", roles)
 	}
 
 	s = complete()
@@ -129,15 +135,12 @@ func TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision(t *testing.T) {
 	delete(s.consumed, "sdk.package.macos#macos-1@macos-arm64")
 	held(deliver(s, "sdk.release"), "sdk.package.macos: the package macos-1 has no record of an external application on macos-arm64")
 
-	// Once the version is public and each role's consumer has run, nothing
-	// is left to record.
+	// Once the version is public nothing is left to record, and no consumer
+	// of the version itself is read.
 	s = complete()
 	s.published["sdk.release#version-1"] = &Publication{Release: "sdk.release", Package: "version-1", Tag: "0.29.0", Commit: "commit-version"}
-	for _, role := range []string{"linux-x86_64", "macos-arm64"} {
-		s.consumed["sdk.release#version-1@"+role] = &Consumption{Release: "sdk.release", Package: "version-1", Role: role}
-	}
 	promoted := deliver(s, "sdk.release")
-	if !promoted.Complete() || !promoted.Ready || promoted.Publication.Tag != "0.29.0" {
+	if !promoted.Complete() || !promoted.Ready || promoted.Publication.Tag != "0.29.0" || len(promoted.Consumptions) != 0 {
 		t.Errorf("a promoted version stands as %+v", promoted)
 	}
 	// What a complete delivery lacks is printed as an empty list, for the

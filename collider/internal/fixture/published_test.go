@@ -2,13 +2,11 @@ package fixture
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -16,60 +14,47 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 )
 
-// TestPublishedSDK verifies public resolution independently of the staged
-// sdk.consumer tasks. No checkout of an external application is required.
+// TestPublishedSDK resolves a public version as an application does. A fresh
+// copy of the consumer, with SwiftPM state of its own, selects the version
+// from the public URL, which loads its manifest and downloads the binaries
+// the manifest names for this host against their checksums. The lockfile
+// must hold that version at the commit the publisher named. Nothing is
+// built: the candidate built and ran this tree, with these downloads, before
+// the version named it.
 func TestPublishedSDK(t *testing.T) {
-	version := os.Getenv("NUCLEUS_SDK_VERSION")
+	version, commit := os.Getenv("NUCLEUS_SDK_VERSION"), os.Getenv("NUCLEUS_SDK_COMMIT")
 	if version == "" {
-		t.Skip("requires a published SDK version")
+		t.Skip("requires a published SDK version and the commit it names")
 	}
 	if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(version) {
 		t.Fatal("invalid SDK version")
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
+		t.Fatal("invalid SDK commit")
 	}
 	source, err := filepath.Abs(filepath.Join("../../..", consumer))
 	if err != nil {
 		t.Fatal(err)
 	}
-	probes := []string{"GPUConsumer", "FoundationConsumer"}
-	saved := t.TempDir()
-	var previous string
-	if runtime.GOOS == "darwin" {
-		previous = binaryBaseline(t, version)
-		// The subtest removes its entire build, including the original
-		// frameworks. Only the two linked executables survive.
-		if !t.Run("baseline", func(t *testing.T) {
-			bin := buildPublishedClient(t, source, previous, probes...)
-			for _, probe := range probes {
-				if err := os.Rename(filepath.Join(bin, probe), filepath.Join(saved, probe)); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}) {
-			return
-		}
+	state := t.TempDir()
+	dir := filepath.Join(state, "consumer")
+	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+		t.Fatal(err)
 	}
-	bin := buildPublishedClient(t, source, version)
-	run := func(name string) {
+	swift := func(args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
-		cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
+		cmd := isolatedSwift(t, state, dir, "package", args...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatalf("swift package %v: %v", args, err)
 		}
 	}
-	for _, probe := range probes {
-		run(probe)
-		if previous != "" {
-			name := "linked-" + probe
-			if err := os.Rename(filepath.Join(saved, probe), filepath.Join(bin, name)); err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("running unchanged %s linked with %s beside %s frameworks", probe, previous, version)
-			run(name)
-		}
-	}
-	if runtime.GOOS == "linux" {
-		run("DesktopConsumer")
+	// SwiftPM requires the dependency to exist in this fresh workspace
+	// before it can select a specific version by identity.
+	swift("resolve")
+	swift("resolve", "nucleus-sdk", "--version", version)
+	if pin := resolvedSDK(t, dir); pin.Version != version || pin.Revision != commit {
+		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
 	}
 }
 
@@ -132,13 +117,16 @@ func TestPublishedPlatformSDK(t *testing.T) {
 	if _, err := swift("package", "resolve"); err != nil {
 		t.Fatalf("swift package resolve: %v", err)
 	}
-	checkSDKRevision(t, dir, revision)
+	if pin := resolvedSDK(t, dir); pin != (sdkPin{Revision: revision}) {
+		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the revision %s alone", pin, revision)
+	}
 	buildAndRunClients(t, command)
 }
 
-// buildAndRunClients builds the resolved consumer as its lockfile pins it
-// and runs this host's headless clients.
-func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) {
+// buildAndRunClients builds the resolved consumer as its lockfile pins it,
+// runs this host's headless clients and returns the directory that holds
+// them.
+func buildAndRunClients(t *testing.T, command func(op string, args ...string) *exec.Cmd) string {
 	t.Helper()
 	build := command("build", "--disable-automatic-resolution")
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
@@ -157,16 +145,27 @@ func buildAndRunClients(t *testing.T, command func(op string, args ...string) *e
 		clients = append(clients, "DesktopConsumer")
 	}
 	for _, name := range clients {
-		cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
-		cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+		runClient(t, bin, name)
+	}
+	return bin
+}
+
+// runClient runs one built client beside the frameworks it loads.
+func runClient(t *testing.T, bin, name string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bin, name))
+	cmd.Dir, cmd.Stdout, cmd.Stderr = bin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%s: %v", name, err)
 	}
 }
 
-// checkSDKRevision requires the lockfile to pin the SDK to a revision alone.
-func checkSDKRevision(t *testing.T, dir, want string) {
+// An sdkPin is how a lockfile holds the SDK: a version at the revision its
+// tag names, or a revision alone.
+type sdkPin struct{ Revision, Version, Branch string }
+
+// resolvedSDK reads how the lockfile of the consumer in dir holds the SDK.
+func resolvedSDK(t *testing.T, dir string) sdkPin {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
 	if err != nil {
@@ -175,7 +174,7 @@ func checkSDKRevision(t *testing.T, dir, want string) {
 	var lock struct {
 		Pins []struct {
 			Identity string
-			State    struct{ Revision, Version, Branch string }
+			State    sdkPin
 		}
 	}
 	if err := json.Unmarshal(data, &lock); err != nil {
@@ -183,13 +182,11 @@ func checkSDKRevision(t *testing.T, dir, want string) {
 	}
 	for _, pin := range lock.Pins {
 		if pin.Identity == "nucleus-sdk" {
-			if pin.State.Revision != want || pin.State.Version != "" || pin.State.Branch != "" {
-				t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the revision %s alone", pin.State, want)
-			}
-			return
+			return pin.State
 		}
 	}
 	t.Fatal("Package.resolved pins no nucleus-sdk")
+	return sdkPin{}
 }
 
 // isolatedSwift is a SwiftPM command in dir whose build, cache, security and
@@ -215,90 +212,4 @@ func stockSwift(t *testing.T, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(t.Context(), filepath.Join(bin, "swift"), args...)
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return cmd
-}
-
-func buildPublishedClient(t *testing.T, source, version string, products ...string) string {
-	t.Helper()
-	state := t.TempDir()
-	dir := filepath.Join(state, "consumer")
-	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
-		t.Fatal(err)
-	}
-	command := func(op string, args ...string) *exec.Cmd {
-		cmd := isolatedSwift(t, state, dir, op, args...)
-		cmd.Stderr = os.Stderr
-		return cmd
-	}
-	swift := func(op string, args ...string) {
-		t.Helper()
-		cmd := command(op, args...)
-		cmd.Stdout = os.Stdout
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("swift %s %v: %v", op, args, err)
-		}
-	}
-	// SwiftPM requires the dependency to exist in this fresh workspace
-	// before it can select a specific version by identity.
-	swift("package", "resolve")
-	swift("package", "resolve", "nucleus-sdk", "--version", version)
-	checkSDKVersion(t, dir, version)
-	// Only the two executable probes must compile with the preceding SDK.
-	// The current client also exercises APIs introduced in this release.
-	if len(products) == 0 {
-		swift("build", "--disable-automatic-resolution")
-	}
-	for _, product := range products {
-		swift("build", "--disable-automatic-resolution", "--product", product)
-	}
-	out, err := command("build", "--show-bin-path", "--disable-automatic-resolution").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// Protected publication advances 0.N.0 one minor at a time. 0.7.0 was
-// source-only, so the first binary release exercises a same-tag control.
-func binaryBaseline(t *testing.T, version string) string {
-	t.Helper()
-	parts := strings.Split(version, ".")
-	if len(parts) != 3 {
-		t.Fatalf("invalid SDK version %s", version)
-	}
-	minor, err := strconv.Atoi(parts[1])
-	if err != nil || parts[0] != "0" || parts[2] != "0" || minor < 8 {
-		t.Fatalf("no macOS binary baseline policy for %s", version)
-	}
-	return fmt.Sprintf("0.%d.0", max(8, minor-1))
-}
-
-func TestBinaryBaseline(t *testing.T) {
-	for version, want := range map[string]string{"0.8.0": "0.8.0", "0.9.0": "0.8.0", "0.10.0": "0.9.0"} {
-		if got := binaryBaseline(t, version); got != want {
-			t.Errorf("%s selects %s, want %s", version, got, want)
-		}
-	}
-}
-
-func checkSDKVersion(t *testing.T, dir, want string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var lock struct {
-		Pins []struct {
-			Identity string
-			State    struct{ Version string }
-		}
-	}
-	if err := json.Unmarshal(data, &lock); err != nil {
-		t.Fatal(err)
-	}
-	for _, pin := range lock.Pins {
-		if pin.Identity == "nucleus-sdk" && pin.State.Version == want {
-			return
-		}
-	}
-	t.Fatalf("expected published nucleus-sdk %s in Package.resolved", want)
 }

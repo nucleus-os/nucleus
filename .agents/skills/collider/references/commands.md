@@ -86,7 +86,7 @@ Product and SDK plumbing for hosted CI
 
 Subcommands:
 
-- `consumed`: Record that an external application used a release's public package on a role
+- `consumed`: Record that an external application used a platform's public package on its role
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
@@ -101,7 +101,7 @@ Subcommands:
 
 ## `collider ci consumed`
 
-After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at this job's revision and require it to name COMMIT. With --record, protected main records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes. A platform's package is consumed on the role that hosts its target, and the release for every platform on each of their roles.
+After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at this job's revision and require it to name COMMIT. With --record, protected main records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes. A platform's package is consumed on the role that hosts its target. The release for every platform records no consumer: it joins consumed packages, and its joined package runs on each role before a version names it.
 
 Usage: `collider ci consumed RELEASE COMMIT ROLE [flags]`
 
@@ -165,7 +165,7 @@ Flags:
 
 ## `collider ci publication`
 
-Read from the product store, verifying each proof, the qualification of a release at a revision, the publication of the package the qualification names, with the public reference and the commit an application pins, and the record of an external application on each role that hosts one of its targets. For the release that joins every platform under one version, read the same for each platform package it joins, at the same revision, and say whether it is ready to be published: every such package is qualified as the bytes it joins, is public and was consumed. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or whose public consumer did not pass, is not complete. With --github-output a release that lacks records is no failure: the step's outputs say what a publisher has left to do.
+Read from the product store, verifying each proof, the qualification of a release at a revision and the publication of the package the qualification names, with the public reference and the commit an application pins. For a platform's package, read also the record of an external application on the role that hosts its target. For the release that joins every platform under one version, read instead the same for each platform package it joins, at the same revision, and say whether it is ready to be published: every such package is qualified as the bytes it joins, is public and was consumed. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or a platform's package whose public consumer did not pass, is not complete. With --github-output a release that lacks records is no failure: the step's outputs say what a publisher has left to do.
 
 Usage: `collider ci publication RELEASE REVISION [flags]`
 
@@ -176,7 +176,7 @@ Flags:
 
 ## `collider ci published`
 
-Read the qualification of a release at this job's revision, derive the public reference that exposes its package, and require the public SDK repository to resolve that reference to COMMIT. A platform's package is exposed as platform/TARGET/DIGEST. The release for every platform is exposed as the version --version names, and only once each platform package it joins is qualified at this revision as the bytes it joins, is public and has run in an external application on its own role. With --record, protected main records the publication in the product store: the reference and the commit, bound to the package digest, the qualification and, for a version, the platform packages it joins. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. A version is also recorded under its own name, so the store can be asked what stands behind any public version.
+Read the qualification of a release at this job's revision, derive the public reference that exposes its package, and require the public SDK repository to resolve that reference to COMMIT. A platform's package is exposed as platform/TARGET/DIGEST. The release for every platform is exposed as the version --version names, and only once each platform package it joins is qualified at this revision as the bytes it joins, is public and has run in an external application on its own role. With --record, protected main records the publication in the product store: the reference and the commit, bound to the package digest, the qualification and, for a version, the platform packages it joins. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. A version is also recorded under its own name, so the store can be asked what stands behind any public version. The publication is the last record of a version, which has no consumer of its own: with it the release is complete.
 
 Usage: `collider ci published RELEASE COMMIT [flags]`
 

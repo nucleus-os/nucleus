@@ -262,22 +262,28 @@ both roles would make everything after it wait for both.
   bytes the release joins, is public and ran in an external application on
   its own role. The job then retrieves the release under this revision's
   key and requires the digest its qualification names. A release the store
-  already records as public and consumed is the same bytes an earlier
-  revision promoted and starts no publisher. The plan
+  already records as published is the same bytes an earlier revision
+  promoted and starts no publisher. The plan
   [holds](#hosted-availability) the release while the policy leaves any of
   its checks out.
 - `sdk-candidate` resolves the release in a fresh external application on
   each role before the version advances. The release's package stands in
   for the public repository through a SwiftPM mirror, and every binary comes
   from the public download its manifest names, which the platform's own
-  package already published. A failure on either role publishes no version.
+  package already published. The application builds and runs, and on macOS
+  the executables linked with the newest public version then run unchanged
+  beside the candidate's frameworks. A failure on either role publishes no
+  version. This is the version's only build: the published tree and
+  downloads are the ones it ran.
 - `publish-sdk` advances the version from the archive the qualification
   names, once the run is still the tip of main. A tree the latest version
   already exposes publishes none and is reconciled with that version.
-- `sdk-publication` reads the public version back and records its
-  publication and its [promotion](#release-qualification) in the store.
-- `sdk-consumer` resolves the public version in a fresh external
-  application on each role and records each role's result.
+- `sdk-publication` reads the public version back on one Linux runner. A
+  fresh external application selects the version from the public URL,
+  which downloads the binaries its manifest names for Linux, and must pin
+  the publisher's commit. Nothing is built. The job then records the
+  [promotion](#release-qualification) and the release's publication in the
+  store, which completes the release.
 - `outcome` records the attempt once every other job has ended: what the
   plan left out and how each job ended, as the `hosted-outcome` artifact
   and the job's summary. It records and does not judge.
@@ -501,18 +507,23 @@ both.
   package whose public consumer failed has a publication and no
   consumption until one passes.
 
-`collider ci publication RELEASE REVISION` reads the qualification, the
-publication and each consumption, and fails while one is missing.
+`collider ci publication RELEASE REVISION` reads a platform package's
+qualification, its publication and its consumption, and fails while one is
+missing.
 
 The release for both targets is promoted to
 [one version](../distribution/swift-sdk-distribution.md#publication-contract)
-under the same records. For `sdk.release` the command also reads each
-package the release joins, at the same revision, and reports the release
-ready only when each is qualified as the digest the release's qualification
-names for it, is published and is consumed on its own role. Evidence from
-an earlier revision never stands in: a package that was not qualified at
-this revision, or was qualified as other bytes, leaves the version where it
-is and the report says which record is missing.
+under a qualification and a publication of its own. It has no consumption:
+each package it joins was consumed on its own role, and the joined package
+built and ran on both roles as the candidate before the version named it.
+For `sdk.release` the command reads instead each package the release
+joins, at the same revision, and reports the release ready only when each
+is qualified as the digest the release's qualification names for it, is
+published and is consumed on its own role. Evidence from an earlier
+revision never stands in: a package that was not qualified at this
+revision, or was qualified as other bytes, leaves the version where it is
+and the report says which record is missing. The release is complete once
+its own publication is recorded.
 
 - The version's **publication** names the version, the commit it resolves
   to, the release digest, the qualification, and each platform package the
@@ -520,7 +531,10 @@ is and the report says which record is missing.
   record of its publication.
 - The **promotion** is a signed record named by the version alone. It holds
   the same facts, and exists once: a version found at another commit than
-  its promotion names fails. It is the root a version is followed from, to
+  its promotion names fails. `collider ci published` writes it before the
+  publication, so a job that stops between the two leaves the release
+  incomplete and the next attempt writes what is missing. It is the root a
+  version is followed from, to
   the release, the source revision, each platform's package, their
   qualifications and every product and reproduction those name.
 
@@ -655,15 +669,15 @@ After a protected push passes all verification jobs and its reproduction,
 including a plan that reuses all products, and both platform packages are
 public and consumed, the bundle job retrieves `sdk.release` in fetch-only
 mode against the plan's keys and checks it against the digest its
-qualification names. Fresh Linux and macOS jobs resolve that candidate
-before anything is published. A separate serialized job in the
+qualification names. Fresh Linux and macOS jobs resolve, build and run that
+candidate before anything is published, and the macOS job also runs the
+preceding version's executables beside it. A separate serialized job in the
 `nucleus-sdk` environment then checks the main tip before minting an App
 token limited to the SDK repository. Only the publisher receives that
 token. It verifies each public download before tagging. Protected main
-records the promotion, and fresh Linux and macOS jobs resolve the published
-tag, run the focused external consumers and record their results. The tag
-starts the public samples in the SDK repository, through the workflow the
-package carries.
+resolves the published version once from the public URL, without building
+it, and records the promotion. The tag starts the public samples in the
+SDK repository, through the workflow the package carries.
 Their builds never delay this workflow or require publisher credentials.
 The [publication contract](../distribution/swift-sdk-distribution.md#publication-contract)
 owns retry and version semantics. Pull requests have no publication path.

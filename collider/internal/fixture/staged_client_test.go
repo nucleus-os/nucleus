@@ -41,6 +41,8 @@ func TestStagedClient(t *testing.T) {
 	mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repo, "nucleus-sdk.git")}).String()
 	swift("package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)
 	swift("package", "resolve")
-	checkSDKVersion(t, dir, version)
+	if pin := resolvedSDK(t, dir); pin.Version != version {
+		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the staged %s", pin, version)
+	}
 	swift("build", "--disable-automatic-resolution")
 }

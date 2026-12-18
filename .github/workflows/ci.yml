@@ -675,8 +675,8 @@ jobs:
   # this revision, each package it joins is qualified as the very bytes it
   # joins, is public, and ran in an external application on its own role.
   # A suspended, failed or unpublished platform leaves the last version in
-  # place. A release the store already records as public and consumed is
-  # the same bytes an earlier revision promoted, and starts no publisher.
+  # place. A release the store already records as published is the same
+  # bytes an earlier revision promoted, and starts no publisher.
   # Otherwise the release is fetched under the key this revision derives
   # and must be the digest its qualification names.
   sdk-bundle:
@@ -737,8 +737,11 @@ jobs:
   # Before the version advances, a fresh application on each role resolves
   # the candidate: the release's package as the repository the public URL
   # mirrors to, and each binary from the download its manifest names, which
-  # the platform's own package already published. A merged package that
-  # fails on either host never becomes a version.
+  # the platform's own package already published. On macOS the executables
+  # linked with the newest public version, the one the candidate follows,
+  # then run unchanged beside the candidate's frameworks. A merged package
+  # that fails on either host never becomes a version, and nothing builds
+  # the version again once it is public.
   sdk-candidate:
     needs: [plan, sdk-bundle]
     if: ${{ !cancelled() && needs.sdk-bundle.result == 'success' && needs.sdk-bundle.outputs.promote == 'true' }}
@@ -822,16 +825,19 @@ jobs:
           python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/release.tar" --revision "$GITHUB_SHA" \
             --digest "$RELEASE"
 
-  # Protected main reads the public version back and records the promotion
-  # in the product store: the version and its commit, bound to the release's
+  # Protected main reads the public version back: a fresh application
+  # selects the version from the public URL as any application does, and
+  # must pin the publisher's commit. It then records the promotion in the
+  # product store: the version and its commit, bound to the release's
   # digest, its qualification and the platform packages it joins, each with
   # its own public reference. The record is the version's root: everything
-  # the version was made from is reached from it.
+  # the version was made from is reached from it, and it completes the
+  # release.
   sdk-publication:
     needs: publish-sdk
     if: ${{ !cancelled() && needs.publish-sdk.result == 'success' && needs.publish-sdk.outputs.version != '' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     # The records are written to the product store and signed.
     permissions:
       contents: read
@@ -844,6 +850,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/planning
+      - uses: ./.github/actions/linux-role
+      - name: Resolve the public version as an application does
+        env:
+          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
+          NUCLEUS_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+        run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture
       - name: Record the promotion the public version shows
         env:
           VERSION: ${{ needs.publish-sdk.outputs.version }}
@@ -861,47 +873,6 @@ jobs:
           path: ${{ runner.temp }}/publication.json
           if-no-files-found: ignore
           retention-days: 90
-
-  # A fresh application on each role then resolves the public version as
-  # any application does, and protected main records each role's result
-  # beside the promotion once it passes.
-  sdk-consumer:
-    needs: [plan, publish-sdk, sdk-publication]
-    if: ${{ !cancelled() && needs.sdk-publication.result == 'success' }}
-    name: sdk-consumer (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.checks) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    # The record is written to the product store and signed.
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/linux-role
-        if: runner.os == 'Linux'
-      - name: Select the declared Xcode
-        if: runner.os == 'macOS'
-        uses: ./.github/actions/select-xcode
-      - name: Resolve the public tag and exercise external clients
-        env:
-          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedSDK$' ./internal/fixture
-      - name: Record the consumer's result
-        env:
-          COMMIT: ${{ needs.publish-sdk.outputs.commit }}
-          ROLE: ${{ matrix.role }}
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci consumed sdk.release "$COMMIT" "$ROLE" --record > "$RUNNER_TEMP/consumption.json"
 
   # The attempt's record: what its plan left out and how each job ended. A
   # suspension is no failure and a failure is no suspension, so the record
@@ -929,7 +900,6 @@ jobs:
       - sdk-candidate
       - publish-sdk
       - sdk-publication
-      - sdk-consumer
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

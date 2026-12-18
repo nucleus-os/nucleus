@@ -108,10 +108,10 @@ type Publication struct {
 	Packages []Member `json:"packages,omitempty"`
 }
 
-// A Consumption is the result of a fresh external application on one role:
-// it resolved the public commit, held it in its lockfile, built and ran.
-// Only a success is recorded, so a package whose public consumer failed has
-// none until one passes.
+// A Consumption is the result of a fresh external application on the role
+// that hosts a platform package's target: it resolved the public commit,
+// held it in its lockfile, built and ran. Only a success is recorded, so a
+// package whose public consumer failed has none until one passes.
 type Consumption struct {
 	Release  string `json:"release"`
 	Package  string `json:"package"`
