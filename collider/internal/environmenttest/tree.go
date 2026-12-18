@@ -1,8 +1,8 @@
 // Package environmenttest gives a test the environment trees the account
 // already holds. A test of Collider acquires nothing: one that needs a tree
-// no build on this host has assembled yet is skipped, unless the caller
-// asks every test to run. A qualification that someone names to run is no
-// such test and assembles the tree it needs.
+// no build on this host has assembled yet is skipped, and CI's Collider
+// check assembles every tree before it runs them. A qualification that
+// someone names to run is no such test and assembles the tree it needs.
 package environmenttest
 
 import (
@@ -17,19 +17,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/environment"
 )
 
-// Assemble names the environment variable under which a test assembles a
-// tree the account lacks instead of being skipped. CI's Collider check sets
-// it: every test must run there, and the runner holds the files the trees
-// are assembled from.
-const Assemble = "COLLIDER_TEST_ASSEMBLE"
-
 // Tree returns the account's copy of the tree the enclosing checkout
 // declares and holds it until the test ends.
 func Tree(t *testing.T, tree string) string {
 	t.Helper()
-	if os.Getenv(Assemble) != "" {
-		return Provisioned(t, tree)
-	}
 	checkout, err := environment.Open(workspace(t))
 	if err != nil {
 		t.Fatal(err)

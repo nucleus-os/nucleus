@@ -148,11 +148,11 @@ both roles would make everything after it wait for both.
 - `collider (ubuntu-26.04)` and `collider (xcode-27)` run the race suite and
   check the launcher, one job for each role the plan leaves running. Each
   reports its runner against its role. A test acquires nothing and skips
-  without the tree it reads, as on a host that has built nothing yet. The
-  Linux job sets `COLLIDER_TEST_ASSEMBLE`, under which each test assembles
-  the trees it reads from the fetched files, so none is skipped and the
-  runner holds no tree no test reads. Each job reports the disk it leaves
-  free. Reuse compiled packages.
+  without the tree it reads, as on a host that has built nothing yet, so
+  the Linux job first assembles the role's trees with
+  `collider environment provision`. No test assembles one: under the race
+  detector unpacking the toolchain alone outlasts a test's bound. Each job
+  reports the disk it leaves free. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
 - `linux-role` supplies the prepared role to CI and reproduction.
