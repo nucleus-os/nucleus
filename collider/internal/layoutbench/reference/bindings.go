@@ -29,13 +29,13 @@ const generator = "integration-tests/layout/upstream/bindings.ts"
 func Bindings(owner string) task.Task {
 	name := "layout-reference.bindings." + owner
 	host, digest := "darwin-arm64", "4ec23cfe1c99de20ae10b54393e107abb301a7de336fc04406c977f33afae4b9"
-	tools, clang := []string{"xcode"}, "/usr/bin/clang"
+	clang := "/usr/bin/clang"
 	if owner == role.Linux {
 		host, digest = "linux-x64", "e3ea901bacfa551a6efa94cd9ef189385bdea728c034b6655049bc3a0be4edbd"
-		tools, clang = []string{"clang-21", "libc6-dev"}, "/usr/bin/clang-21"
+		clang = "/usr/bin/clang-21"
 	}
-	return task.Task{
-		Name: name, Role: owner, Configuration: "release", Tools: tools, Outputs: []string{"tree"},
+	return referenceTask(task.Task{
+		Name: name, Role: owner, Configuration: "release", Outputs: []string{"tree"},
 		Recipe: identity.Module + "/internal/layoutbench/reference",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{generator})
@@ -70,10 +70,14 @@ func Bindings(owner string) task.Task {
 			if err != nil {
 				return nil, err
 			}
+			sandbox, err := referenceRoot(ctx, env, owner, dir, bun, filepath.Join(env.Workspace, generator))
+			if err != nil {
+				return nil, err
+			}
 			packages := filepath.Join(root, "packages")
 			var actions []task.Action
 			step := func(id, tool string, args ...string) {
-				cmd := process.Command{Path: tool, Args: args, Dir: dir, Isolated: owner == role.Linux,
+				cmd := process.Command{Path: tool, Args: args, Dir: dir, Root: sandbox, Isolated: owner == role.Linux,
 					Env: []string{"HOME=" + dir, "PATH=/usr/bin:/bin", "LC_ALL=C", "BUN_INSTALL_AUTO=disable"}}
 				if dev := os.Getenv("DEVELOPER_DIR"); dev != "" {
 					cmd.Env = append(cmd.Env, "DEVELOPER_DIR="+dev)
@@ -108,5 +112,5 @@ func Bindings(owner string) task.Task {
 			path := filepath.Join(dir, "bindings.tar")
 			return map[string]string{"tree": path}, archive.Write(generated, path)
 		},
-	}
+	})
 }

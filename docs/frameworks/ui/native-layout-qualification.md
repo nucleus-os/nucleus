@@ -2117,9 +2117,11 @@ the original release scorecard for Linux leadership and frozen budgets.
 
 ## Run the controls
 
-Run on each host with no other builds or measurements in progress. The
-local release tasks require Bun, Cargo, Rust, CMake and Ninja alongside the
-native toolchain. Select the exact name for the host. The following example
+Run on each host with no other builds or measurements in progress.
+The local release tasks require Bun, Cargo and Rust. On Linux, Collider
+mounts Bun and the selected Rust toolchain for their offline steps.
+Its pinned system tree provides Clang, CMake and Ninja. On macOS install
+CMake and Ninja alongside Xcode. Select the exact name for the host. The following example
 uses Linux. Set `lane=benchmark.layout.macos-arm64` on macOS.
 
 ```sh

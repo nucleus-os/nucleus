@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -40,18 +41,16 @@ func product(owner, engine string, adapter bool) task.Task {
 		name = "layout-reference.adapter." + engine + "." + owner
 	}
 	source := "integration-tests/layout/providers"
-	tools := []string{"xcode"}
-	if owner == role.Linux {
-		tools = []string{"clang-21", "libc6-dev", "libstdc++-15-dev"}
-	}
 	extra := []string{"cmake", "ninja"}
 	if engine == "taffy" {
 		source = "integration-tests/layout/taffy"
 		extra = []string{"rustc", "cargo"}
+	} else if owner == role.Linux {
+		extra = nil // CMake and Ninja come from the keyed system tree.
 	}
-	return task.Task{
+	return referenceTask(task.Task{
 		Name: name, Role: owner, Configuration: "release", Outputs: []string{"tree"},
-		Recipe: identity.Module + "/internal/layoutbench/reference", Tools: tools,
+		Recipe: identity.Module + "/internal/layoutbench/reference",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{source})
 			if err != nil {
@@ -78,10 +77,30 @@ func product(owner, engine string, adapter bool) task.Task {
 			if owner == role.Linux {
 				cc, cxx = "/usr/bin/clang-21", "/usr/bin/clang++-21"
 			}
+			root, err := referenceRoot(ctx, env, owner, dir, src)
+			if err != nil {
+				return nil, err
+			}
+			bin := "/usr/bin"
+			if root != nil && engine == "taffy" {
+				// Rustup proxies need the host profile. Mount just the
+				// selected toolchain for the offline build.
+				out, err := exec.CommandContext(ctx, "rustc", "--print", "sysroot").Output()
+				if err != nil {
+					return nil, err
+				}
+				sysroot := strings.TrimSpace(string(out))
+				root.Read(sysroot)
+				bin = filepath.Join(sysroot, "bin") + ":" + bin
+			}
 			step := func(label, class, tool string, args ...string) {
 				action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
 					Path: tool, Args: args, Env: variables, Dir: dir, Isolated: owner == role.Linux && class != task.Acquire,
 				}}
+				if root != nil && class != task.Acquire {
+					action.Command.Root = root
+					action.Command.Env = append([]string{"PATH=" + bin, "HOME=" + dir}, variables[2:]...)
+				}
 				if len(actions) > 0 {
 					action.After = []string{actions[len(actions)-1].Name}
 				}
@@ -143,5 +162,24 @@ func product(owner, engine string, adapter bool) task.Task {
 			output := filepath.Join(dir, "tree.tar")
 			return map[string]string{"tree": output}, archive.Write(stage, output)
 		},
+	})
+}
+
+func referenceTask(t task.Task) task.Task {
+	if t.Role == role.Linux {
+		return linuxroot.System.Reads(t)
 	}
+	t.Tools = []string{"xcode"}
+	return t
+}
+
+func referenceRoot(ctx context.Context, env *task.Env, owner, dir string, inputs ...string) (*process.Root, error) {
+	if owner != role.Linux {
+		return nil, nil
+	}
+	root, err := linuxroot.System.Root(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	return root.Read(inputs...).Write(dir), nil
 }

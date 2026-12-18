@@ -23,14 +23,12 @@ const FontDigest = "466989fd178ca6ed13641893b7003e5d6ec36e42c2a816dee71f87b775ea
 func Shaping(owner string) task.Task {
 	const source = "integration-tests/layout/shaping/shape.cpp"
 	name, skia := "layout-reference.shaping."+owner, "skia.prebuilt."+owner
-	tools := []string{"xcode"}
 	compiler, flag := "/usr/bin/clang++", "-dynamiclib"
 	if owner == role.Linux {
-		tools = []string{"clang-21", "libc6-dev", "libstdc++-15-dev"}
 		compiler, flag = "/usr/bin/clang++-21", "-shared"
 	}
-	return task.Task{
-		Name: name, Role: owner, Needs: []string{skia}, Configuration: "release", Tools: tools, Outputs: []string{"tree"},
+	return referenceTask(task.Task{
+		Name: name, Role: owner, Needs: []string{skia}, Configuration: "release", Outputs: []string{"tree"},
 		Recipe: identity.Module + "/internal/layoutbench/reference",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{source})
@@ -52,7 +50,11 @@ func Shaping(owner string) task.Task {
 			if err := acquire.Download(ctx, FontURL, FontDigest, filepath.Join(stage, "Roboto.ttf")); err != nil {
 				return nil, err
 			}
-			cmd := process.Command{Path: compiler, Dir: dir, Isolated: owner == role.Linux,
+			root, err := referenceRoot(ctx, env, owner, dir, deps, filepath.Join(env.Workspace, source))
+			if err != nil {
+				return nil, err
+			}
+			cmd := process.Command{Path: compiler, Root: root, Dir: dir, Isolated: owner == role.Linux,
 				Env: []string{"PATH=/usr/bin:/bin", "HOME=" + dir},
 				Args: []string{"-std=c++20", "-O3", "-fPIC", flag, "-I" + filepath.Join(deps, "include/skia/third_party/externals/harfbuzz/src"),
 					filepath.Join(env.Workspace, source), filepath.Join(deps, "lib/libharfbuzz.a"), "-o", filepath.Join(stage, "shape")}}
@@ -65,5 +67,5 @@ func Shaping(owner string) task.Task {
 			path := filepath.Join(dir, "shaping.tar")
 			return map[string]string{"tree": path}, archive.Write(stage, path)
 		},
-	}
+	})
 }

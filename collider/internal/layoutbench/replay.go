@@ -36,7 +36,7 @@ func replay(build framework.Build, shaping string) task.Task {
 			args = append(args, strconv.Itoa(change.index-1), strconv.Itoa(change.width))
 		}
 	}
-	return task.Task{
+	return runTask(task.Task{
 		Name: name, Role: build.Role, Configuration: build.Configuration.Name,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(), Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -44,7 +44,7 @@ func replay(build framework.Build, shaping string) task.Task {
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			chain, err := build.RunEnvironment(ctx, env.Workspace)
+			chain, err := runEnvironment(ctx, build, env, dir)
 			if err != nil {
 				return nil, err
 			}
@@ -58,7 +58,7 @@ func replay(build framework.Build, shaping string) task.Task {
 			}
 			record := filepath.Join(dir, "calls.csv")
 			command := process.Command{
-				Path: filepath.Join(trees[product], "bin", client), Dir: dir, Isolated: chain.Isolated,
+				Path: filepath.Join(trees[product], "bin", client), Dir: dir, Isolated: chain.Isolated, Root: chain.Root,
 				Args: append([]string{record}, args...), Env: slices.Concat(chain.Variables, chain.RuntimeVariables),
 			}
 			command.Env = append(command.Env, "LAYOUT_FONT="+filepath.Join(trees[shaping], "Roboto.ttf"),
@@ -67,5 +67,5 @@ func replay(build framework.Build, shaping string) task.Task {
 			err = env.Execute(ctx, []task.Action{{Name: name + ".check", Class: task.Test, Command: command}})
 			return map[string]string{"record": record}, err
 		},
-	}
+	})
 }

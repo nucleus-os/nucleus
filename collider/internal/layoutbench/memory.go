@@ -19,12 +19,12 @@ const probeSource = "integration-tests/layout/diagnostics/memory.c"
 func buildProbe(ctx context.Context, env *task.Env, name, dir string, chain framework.RunEnvironment, linux bool) (string, error) {
 	compiler, flag, suffix := "/usr/bin/clang", "-dynamiclib", ".dylib"
 	if linux {
-		compiler, flag, suffix = "/usr/bin/clang-21", "-shared", ".so"
+		compiler, flag, suffix = filepath.Join(filepath.Dir(chain.Swiftc), "clang"), "-shared", ".so"
 	}
 	path := filepath.Join(dir, "memory"+suffix)
 	command := process.Command{
 		Path: compiler, Args: []string{"-O2", "-fPIC", flag, filepath.Join(env.Workspace, probeSource), "-o", path},
-		Dir: dir, Env: chain.Variables, Isolated: chain.Isolated,
+		Dir: dir, Env: chain.Variables, Isolated: chain.Isolated, Root: chain.Root,
 	}
 	return path, env.Execute(ctx, []task.Action{{Name: name + ".probe", Class: task.Compile, Command: command}})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -115,13 +116,8 @@ func lane(name string, build framework.Build, runners []runner, needs []string, 
 	prerequisites := append(slices.Clone(needs), bindings.Name)
 	if linux {
 		prerequisites = append(prerequisites, browserName)
-		for _, tool := range []string{"clang-21", "libc6-dev"} {
-			if !slices.Contains(tools, tool) {
-				tools = append(tools, tool)
-			}
-		}
 	}
-	return task.Task{
+	return runTask(task.Task{
 		Name: name, Role: build.Role, Configuration: build.Configuration.Name, Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: prerequisites, Tools: tools,
 		Outputs: outputs,
@@ -150,12 +146,26 @@ func lane(name string, build framework.Build, runners []runner, needs []string, 
 			}
 			return measure(dir, build.Role, runners, workloads(), []string{"verify", "memory", "measure"}, compareOrder, run)
 		},
+	})
+}
+
+func runTask(t task.Task) task.Task {
+	if t.Role == role.Linux {
+		return linuxroot.TestRun.Reads(t)
 	}
+	return t
+}
+
+func runEnvironment(ctx context.Context, build framework.Build, env *task.Env, dir string) (framework.RunEnvironment, error) {
+	if build.Role == role.Linux {
+		return build.TestEnvironment(ctx, env, dir)
+	}
+	return build.RunEnvironment(ctx, env)
 }
 
 func executor(ctx context.Context, env *task.Env, dir, name string, build framework.Build, needs []string, shaping string, memory bool) (execute, error) {
 	linux := build.Role == role.Linux
-	chain, err := build.RunEnvironment(ctx, env.Workspace)
+	chain, err := runEnvironment(ctx, build, env, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +187,7 @@ func executor(ctx context.Context, env *task.Env, dir, name string, build framew
 	}
 	return func(id string, f fixture, r runner, mode, input, output string) error {
 		command := process.Command{Path: filepath.Join(trees[r.producer], r.path), Args: append([]string{input, output, mode}, r.options...),
-			Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated}
+			Dir: dir, Env: append(slices.Clone(chain.Variables), chain.RuntimeVariables...), Isolated: chain.Isolated, Root: chain.Root}
 		var libraries []string
 		if build.Configuration.Name == "layout-views" && len(r.options) > 0 {
 			libraries = append(libraries, filepath.Join(trees[r.options[0]], "adapter.so"))

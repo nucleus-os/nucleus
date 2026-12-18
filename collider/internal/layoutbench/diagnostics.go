@@ -13,7 +13,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -98,9 +97,6 @@ func WorkloadTasks(build framework.Build) []task.Task {
 		release = append(release, build.LinkTask(unit))
 	}
 	tools := build.RequiredTools()
-	if build.Role == role.Linux {
-		tools = append(tools, "clang-21")
-	}
 	bench := task.Task{
 		Name: name, Role: build.Role, Configuration: build.Configuration.Name, Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: append(slices.Clone(release), check), Tools: tools,
@@ -124,7 +120,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			return measure(dir, build.Role, []runner{driver}, viewWorkloads(), []string{"memory", "measure"}, false, run)
 		},
 	}
-	return append(tasks, diagnose, bench)
+	return append(tasks, runTask(diagnose), runTask(bench))
 }
 
 // All inputs and observations here come from the native view drivers. The
