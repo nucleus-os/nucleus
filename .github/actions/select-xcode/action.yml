@@ -1,14 +1,11 @@
 name: Select the declared Xcode
 description: Use the macOS role's Xcode and ensure its Metal toolchain is installed
-# collider/roles.json declares the macOS role as it stood before the Xcode
-# 27.3 update, while the hosted xcode-27 images roll that Xcode out: image
-# 20261216.0451 installs it, image 20261123.0387 stops at 27.2, and a job
-# lands on either. Once every image installs it, declare the role again as
-#   "system": "macos-27",
-#   "xcode": "Xcode 27.3 (27C47)"
-# collider/roles.json is the only place either is declared. Each image's
-# release notes list the Xcodes it installs, and the step below lists a
-# runner's own when it lacks the declared one.
+# collider/roles.json is the only place the macOS role's system and Xcode
+# are declared. The hosted xcode-27 image rolls a new Xcode out over days,
+# and a job lands on the old image or the new one until it has: each
+# image's release notes list the Xcodes it installs, and the step below
+# lists a runner's own when it lacks the declared one. Declare an Xcode
+# once every job lands on an image that installs it.
 runs:
   using: composite
   steps:

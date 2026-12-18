@@ -2394,21 +2394,24 @@ packages still differed. Both SDK consumers and release checks passed
 without changing public descriptors. Linux reused both Skia prebuilts
 and verified the Android project with the matching Swift SDK.
 
-The hosted `xcode-27` images were still rolling Xcode 27.3 out on
-2026-12-17. Image `20261216.0451` installs build `27C47`, image
-`20261123.0387` stops at 27.2 build `27B52`, and a job lands on either. In
-[run 50012917907](https://github.com/nucleus-os/nucleus/actions/runs/50012917907)
-the macOS Collider check could not select 27.3. The macOS role declares
-`macos-26` and Xcode 27.2 build `27B52` again, as it did before the
-update, and both images install that Xcode. The
-[selection step](../../.github/actions/select-xcode/action.yml) records the
-declaration to restore. Planned against the store, the restored
-declaration left all 1,349 Linux, Android, Wasm and portable keys
-unchanged. The Mac job held the 82 tasks whose sources had changed since
-the role last declared it and reused the stored Skia prebuilt, Skia
-framework, CEF and Vulkan generation. Keeping `macos-27` beside Xcode 27.2
-would have derived keys no run had built and held all 303 Mac tasks.
-Repeat the comparison above when the role declares Xcode 27.3 again.
+The hosted `xcode-27` image rolls a new Xcode out over days, and a job
+lands on the old image or the new one until it has. Image `20261216.0451`
+installs Xcode 27.3 build `27C47` and image `20261123.0387` stops at 27.2
+build `27B52`. In [run 50012917907](https://github.com/nucleus-os/nucleus/actions/runs/50012917907)
+on 2026-12-17 the macOS Collider check landed on the older one and could
+not select 27.3, so the role declared `macos-26` and Xcode 27.2 again
+while the rollout lasted. The last job on the older image started at
+10:56 UTC that day, and the 22 Mac jobs read after it all ran the newer
+one. Read the image from the `Runner Image` lines of a role's recent jobs
+before declaring an Xcode the image has just gained.
+
+The role declares `macos-27` and Xcode 27.3 build `27C47`: the system the
+`xcode-27` image runs, and the Xcode that image and the developers' Mac
+both select. Planned against the store, the declaration left all 1,349
+Linux, Android, Wasm and portable keys unchanged and changed every one of
+the 303 macOS tasks. The 30 that read sources alone derived new keys on a
+Linux host, and the 273 that consume them have none until a Mac builds
+those.
 
 ### Fresh Linux host
 
