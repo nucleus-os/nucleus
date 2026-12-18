@@ -1,0 +1,9 @@
+trial,host,fixture,operation,metric,engine,reference,n,trials,p50NS,p95NS,p99NS,maxNS,referenceP50NS,referenceP95NS,referenceP99NS,referenceMaxNS,pairedDeltaNS,lower95NS,upper95NS,thresholdNS,classification
+rcstack,linux-x86_64,cold,first-leaf,native,Retained,starlight,300,20,19348,24210,27863,37324,299405,316827,322084,334198,-279567,-281445,-277925,34204,faster
+rcstack,linux-x86_64,cold,first-leaf,native,Retained,taffy,300,20,19348,24210,27863,37324,229942,239194,263338,314610,-209949,-211125,-208522,26277,faster
+rcstack,linux-x86_64,cold,first-leaf,native,Retained,taffy-unrounded,300,20,19348,24210,27863,37324,18147,21334,23224,24281,1519,1059,2079,2070,unresolved
+rcstack,linux-x86_64,cold,first-leaf,native,Retained,yoga,300,20,19348,24210,27863,37324,147732,153765,165128,183228,-128932,-129818,-126376,19208,faster
+rcnamed,linux-x86_64,cold,first-leaf,native,Retained,starlight,300,20,15637,19058,25175,26607,297675,317239,330517,387511,-281401,-284478,-279750,18253,faster
+rcnamed,linux-x86_64,cold,first-leaf,native,Retained,taffy,300,20,15637,19058,25175,26607,228316,240071,284018,523901,-212910,-213742,-211635,14023,faster
+rcnamed,linux-x86_64,cold,first-leaf,native,Retained,taffy-unrounded,300,20,15637,19058,25175,26607,17524,20122,20800,25212,-1745,-2029,-1604,1865,unresolved
+rcnamed,linux-x86_64,cold,first-leaf,native,Retained,yoga,300,20,15637,19058,25175,26607,146222,152600,155902,171363,-131093,-131466,-130172,26739,faster

@@ -3673,6 +3673,159 @@ unresolved. Yoga and Starlight have no ranked grid rows.
 - `inputs25v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25v-linux-x86_64.csv).
 - `inputs25w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25w-linux-x86_64.csv).
 
+### Retained computation Phase 0 on Linux
+
+The [redesign Phase 25 runs](#dependencies-across-edits-on-linux)
+remain the baseline. Replanning both trials matched all 43 keys each
+for live, solve and same-view and 146 each for the workload controls.
+Keep 18/36 same-view, 11/33 solver and 3/36 live common leads, with
+33/38 repeated budgets. No implementation change enters this baseline.
+
+Use [Tracy](../../../bindings/tracy/README.md) for a frame timeline
+when layout interacts with scheduling, layer publication or rendering.
+Keep individual cache requests and slot accesses in the diagnostic
+replay. Use the separate phase clocks for attribution and the ordinary
+release driver for rankings. A trace capture changes short intervals.
+
+#### First edit and tails
+
+Compare the first edit after mount with the next edit of the same
+leaf in each fresh tree process, retaining warmup steps. Step 2 is
+clean, step 3 restores the width and step 4 repeats the original
+width change. The separate cold trace exits after removal. Median
+times in µs from the archived split samples follow.
+
+| Trial | Cold layout, 300 launches | Tree layout steps 1 / 3 / 4, 20 launches | Tree delivery steps 1 / 3 |
+| --- | ---: | ---: | ---: |
+| life21b | 9.15 | 8.46 / 2.57 / 2.36 | 2.58 / 1.73 |
+| program22b | 13.28 | 15.59 / 2.68 / 2.40 | 2.51 / 1.73 |
+| inputs25 | 13.79 | 14.75 / 2.52 / 2.19 | 2.58 / 1.76 |
+| inputs25b | 14.08 | 15.27 / 2.55 / 2.19 | 2.59 / 1.75 |
+
+In the last tree run mutation took 3.97 / 0.70 µs on steps 1 / 3.
+The first-use opportunity inside layout is bounded by approximately
+13 µs if warmed execution is the floor. A separate clock replay
+(`rc0`) recorded drain 1.00 / 0.27, first descent 0.89 / 0.63,
+refit 2.16 / 0.53 and placement 2.27 / 0.37 µs. These nested probes
+leave work outside the timed scopes. Never subtract their sum from
+the release medians.
+
+The unmodified memory probe recorded zero allocation requests on
+step 1 in life21b and five in program22b and inputs25b. Step 3 stayed
+at zero. No branch buffer grew. To attribute requests, temporarily
+collect guarded Linux backtraces in the [memory probe](../../../integration-tests/layout/diagnostics/memory.c)
+between the 5,461-view mount and first edit. Exclude that process
+from allocation counts because unwinding itself allocates. In
+`rcstack`, four stacks in both tree and cold passed through Swift type
+lookup. The release library at tree digest `ee09ed8784f3` loads the
+optional tuple metadata for `(sizing: Sizing, plan: ChildPlan, refit: LineRefit)`
+at offset `0x174c19` in the inlined [refit path](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift).
+The fifth stack stopped in the Swift runtime.
+
+A [single diagnostic comparison](../../../integration-tests/layout/Reference/retained-computation-refit-linux-x86_64.csv)
+replaced only the optional tuple with an optional private struct
+containing the same three fields. Both live plans matched 43 keys
+each. The memory observer runs separately from timing. Over 300
+launches each, control `rcstack` (measurement key `7ae7bfb471ea`)
+took 19.35 / 27.86 µs p50 / p99. The named result `rcnamed`
+(`192bc2e115bb`) took 15.64 / 25.18 µs and left one allocation
+request in both tree and cold. Unrounded Taffy took 17.52 µs p50.
+The paired interval of −2.03 to −1.60 µs overlapped the 1.87 µs
+allowance. Keep that comparison unresolved and the budget open.
+This isolates a candidate for Phase 1. Restore the original result
+for the baseline. Repeat independently and trace the residual request
+before assigning the remaining gap to metadata or instruction fetch.
+
+For 341 views, count samples exceeding the p99 budget among 480
+post-warmup edits per run. Leaf exceeded 7,031 ns 29 times in each
+run, across 14 / 15 launches. Removal exceeded 183,663 ns 9 / 5 times
+across 8 / 4 launches. The later control and confirmation had 3 / 4
+leaf exceedances and one removal each. Keep both original misses.
+The data rules out a single unlucky launch. Correlate scheduler slices
+and page faults with launch and step if the cluster returns. The cause
+of that variation remains open.
+
+#### Work available to remove
+
+The [931-step diagnostic extract](../../../integration-tests/layout/Reference/retained-computation-attribution-linux-x86_64.csv)
+comes from a temporary shadow cache and counters in `rc0`. All 145
+diagnostic keys matched the resolved plan. The full replay and change
+record matched inputs25 byte for byte. All previous non-time counters
+agreed except page reads added by the history inspection. Discard the
+instrumented record sizes. Original state and record strides were
+456 and 632 bytes.
+
+Count direct-line eligibility tests, scoped state accesses, assignment
+stores, results passed to publish and frame reads inside delivery.
+Translated children can bypass publish. A frame read includes a root
+entry even when arrangement skips it. The last two columns are release
+p50 in µs from [inputs25b](../../../integration-tests/layout/Reference/solve-scorecard-inputs25b-linux-x86_64.csv).
+Each bounds savings confined to that stage. Required observer work
+remains inside the delivery bound.
+
+| Operation | Scan | State | Store | Publish | Read | Layout | Delivery |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First of four | 0 | 13 | 2 | 2 | 4 | 1.40 | 1.21 |
+| Last of four | 0 | 10 | 2 | 2 | 1 | 1.31 | 0.74 |
+| Limits grow, shrink or restore | 3 | 17 | 4 | 4 | 4 | 1.59 | 1.62 |
+| Percentage resize | 3 | 22 | 5 | 5 | 5 | 2.81 | 2.34 |
+| Feed row | 0 | 39 | 4 | 4 | 18 | 4.92 | 4.30 |
+| Feed all | 0 | 521 | 97 | 97 | 96 | 92.67 | 56.37 |
+
+Start Phase 1 with the fixed refit and test scan removal on limits.
+The four-sibling path already skips that scan. Percentage resize built
+two plans and admitted only two of three inspected leaves. Test crossing
+the inner container in Phase 2. All-feed mutation alone took 38.70 µs.
+Preserve 96 frame writes while reducing 96 plans and repeated accesses.
+Compare the [same-view controls](../../../integration-tests/layout/Reference/views-inputs25w-linux-x86_64.csv)
+to distinguish adapter cost from the original live gap.
+
+For lifetime work use the phase-clock driver to time shared item
+construction separately from arranged attachment and store retirement
+inside destruction. Values in µs are single observations. The last
+two columns compare complete same-view p50 with the fastest provider.
+
+| Tree | Construct | Attach | Retire | Mount vs reference | Remove vs reference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | 5,791 | 8,953 | 390 | 19,136 / 18,986 | 2,354 / 2,222 |
+| 341 | 371 | 615 | 30 | 993 / 891 | 146 / 131 |
+| Feed | 225 | 382 | 16 | 575 / 503 | 85 / 76 |
+
+Attachment includes ordinary hierarchy work. Treat the entire attach
+interval as a loose ceiling. Retirement bounds only record cleanup.
+Time ordinary linking and survivor handling independently before
+choosing the range representation in Phase 4.
+
+#### Measurement opportunity
+
+Replay each lookup against all earlier stored proposals on the same
+attachment since invalidation. Compare with `hasSameInputs`. Keep
+expired keys for classification only. Count misses with no history as
+cold, matching expired inputs as invalidated, unseen inputs on a known
+attachment as incompatible, and matches in current history as displaced.
+Classify in that order with current matches taking precedence. Record
+the requesting intent. The unlimited history deliberately ignores
+capacity and intent isolation to bound potential metric reuse. A
+container assignment still needs valid descendant work.
+
+| Intent | Hit | Cold | Invalidated | Incompatible | Displaced |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Assignment | 25,776 | 13,692 | 393 | 3,574 | 2,709 |
+| Provisional | 5,885 | 815 | 455 | 286 | 122 |
+| Query | 193 | 0 | 10 | 109 | 0 |
+
+Time the actual leaf call including constraints and baselines before
+consulting history. Of 16,731 calls, 2,576 repeated a stored offer,
+246 µs of 2,224 µs observed across this replay. These totals include
+clock overhead and depend on fixture frequency. They bound direct
+leaf work only. The repeating limits and percentages fixtures had
+12 / 9 candidate calls. Continuous drags had one of 448 and zero of
+579 respectively. Cold, both feed edits, four siblings and shaped text
+had none. Freeze-256 had 765 of 1,280 (81 µs), content rows 475 of
+804 (39 µs) and inbox 114 of 450 (10 µs). Recheck those three in
+Phase 7 after changing the evaluation path. Preserve query isolation,
+baseline requirements and shaping semantics when testing actual reuse.
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.

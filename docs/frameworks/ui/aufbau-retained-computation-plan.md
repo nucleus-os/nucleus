@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 0 is next.
+Status: active. Phase 0 passed on Linux. Phase 1 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -94,35 +94,19 @@ and revise downstream assumptions before continuing.
 
 ## Phase 0 — Establish the baseline and attribute execution costs
 
-Verify the [reference runs](native-layout-qualification.md#dependencies-across-edits-on-linux)
-against the current fixtures, toolchain and timing boundaries. Repeat
-any affected controls before attributing differences to the new design.
-
-1. Reproduce the [cold first-edit regression](native-layout-qualification.md#container-programs-on-linux)
-   in fresh launches. Compare with the second edit on the same path.
-   Separate first-use allocation, code and metadata initialization,
-   queue processing, computation and delivery. Inspect slow 341-view
-   leaf and retirement samples by launch. Identical visit counts do
-   not establish identical cost.
-2. Trace eligibility scans, repeated slot accesses, assignments,
-   reconstructed frames and reads during delivery. Compare four
-   siblings, limits, nested percentages and feed. For each lifetime
-   workload isolate shared view work from layout attachment and release.
-3. Trace [cache](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
-   requests by attachment and intent. Separate compulsory, invalidated,
-   incompatible and displaced results. Replay with unlimited capacity
-   between invalidations to bound recoverable misses in that trace.
-   Weight by actual measurement cost. Distinguish returning widths
-   from continuous sweeps and novel inputs.
-
-**Gate.** Publish a cost breakdown and a removable-work bound for each
-target family. Record unexplained costs and the next diagnostic. Verify
-diagnostic and release results agree. Carry cache evidence to Phase 7
-and remeasure after regions change the request stream.
+**Complete on Linux.** [Eight plans matched the baseline](native-layout-qualification.md#retained-computation-phase-0-on-linux).
+All 931 replay steps preserved results. The cold refit instantiated
+tuple metadata. A named result removed four allocation requests in
+one trial. The measurement replay found no returning leaf offers on
+continuous percentage resize. Prioritize direct evaluation and revisit
+cache policy after the request stream changes.
 
 ## Phase 1 — Evaluate directly into geometry
 
 Start with [direct leaf lines](native-layout-qualification.md#direct-leaf-lines-on-linux).
+Isolate the [named refit result](native-layout-qualification.md#first-edit-and-tails)
+before fusing operations. Repeat the cold comparison with ordinary
+allocation counting and check the remaining first-use request.
 Today [assignment](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
 checks eligibility and writes sizing before
 [placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
@@ -235,7 +219,9 @@ and delivered change with fresh evaluation.
 
 ## Phase 7 — Adapt measurement caching where justified
 
-Repeat Phase 0 attribution. Skip replacement changes if recoverable
+Repeat the [Phase 0 attribution](native-layout-qualification.md#measurement-opportunity)
+on freeze, content rows and inbox, with continuous resize as a control.
+Skip replacement changes if recoverable
 misses cannot repay lookup and storage. Test compact keys separately
 from admission and eviction. Preserve exact input equality, full
 precision, axis modes, percentage bases, direction and environment.
