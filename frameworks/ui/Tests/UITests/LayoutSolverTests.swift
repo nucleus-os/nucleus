@@ -205,7 +205,7 @@ import UITestSupport
         #expect(nodes[1].offers.count == 2)
         #expect(layout(nodes, proposal: narrow).count == 2)
         #expect(nodes[1].offers.count == 2)
-        for index in nodes.indices { nodes[index].withLayoutState { $0.evict() } }
+        for node in nodes { node.evictLayoutCache() }
         #expect(layout(nodes, proposal: narrow).isEmpty)
         #expect(nodes[1].offers.count == 3)
     }
@@ -424,7 +424,7 @@ import UITestSupport
         check()
         nodes[2].replaceArrangedSubviews(with: [nodes[4], nodes[5]])
         check()
-        nodes[4].withLayoutState { $0.evict() }
+        nodes[4].evictLayoutCache()
         nodes[4].desired = LayoutSize(width: 70, height: 28)
         check()
         nodes[1].layoutStyle.padding = LayoutInsets(top: 5, left: 3)
@@ -516,7 +516,7 @@ import UITestSupport
             #expect(nodes.map(\.layoutResult) == expected)
         }
         check(90)
-        nodes[3].withLayoutState { $0.evict() }
+        nodes[3].evictLayoutCache()
         nodes[1].layoutStyle.width = .points(33.7)
         check(90)
         check(48)
@@ -687,7 +687,7 @@ import UITestSupport
         check(132)
         nodes[0].replaceArrangedSubviews(with: [nodes[2], nodes[1], nodes[3]])
         check(151)
-        nodes[3].withLayoutState { $0.evict() }
+        nodes[3].evictLayoutCache()
         check(143)
         offer.environmentRevision += 1
         check(115)

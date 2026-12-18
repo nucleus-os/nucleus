@@ -17,6 +17,8 @@ final class LayoutDiagnostics {
     var invalidatedEntries = 0
     var sizingVisits = 0
     var rootDistributions = 0
+    var regionChecks = 0
+    var regionLines = 0
     var placementVisits = 0
     var recordPages = 0
     var slotLookups = 0
@@ -133,6 +135,7 @@ final class LayoutDiagnostics {
         return [
             ("sizingVisits", sizingVisits), ("placementVisits", placementVisits),
             ("rootDistributions", rootDistributions),
+            ("regionChecks", regionChecks), ("regionLines", regionLines),
             ("recordPages", recordPages), ("slotLookups", slotLookups),
             ("mixedChildReads", mixedChildReads),
             ("invalidationVisits", invalidationVisits), ("hits", lookups - misses),

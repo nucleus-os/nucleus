@@ -15,29 +15,29 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair is [retained computation Phase 1](#latest-accepted-results).
+pair is [retained computation Phase 2](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 3 / 30 / 3 | 4 / 31 / 1 | 3/36 |
-| Live grid | 1 / 4 / 1 | 2 / 4 / 0 | 1/6 |
-| Same views common | 19 / 11 / 6 | 18 / 10 / 8 | 18/36 |
+| Live common | 3 / 31 / 2 | 3 / 31 / 2 | 3/36 |
+| Live grid | 1 / 4 / 1 | 1 / 4 / 1 | 1/6 |
+| Same views common | 19 / 10 / 7 | 18 / 11 / 7 | 18/36 |
 | Same views grid | 2 / 0 / 4 | 2 / 0 / 4 | 2/6 |
-| Solver common | 11 / 22 / 0 | 10 / 22 / 1 | 10/33 |
+| Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
 | Solver grid | 1 / 5 / 0 | 1 / 5 / 0 | 1/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation was 2.91× / 2.93×. Live common wins against individual
-providers were 8 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
-6 / 7 versus Starlight and 12 / 12 versus Yoga. A loss against any
+operation was 2.92× / 2.89×. Live common wins against individual
+providers were 8 / 9 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
+6 / 6 versus Starlight and 13 / 13 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-33 passed both percentiles twice. Resume macOS confirmation after
+37 passed both percentiles twice. Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
@@ -75,68 +75,82 @@ experiments in repository history. Never overwrite the frozen targets.
 
 ### Latest accepted results
 
-Retained computation Phase 1 reduced repeated leaf work. The paired
-reports below cover Linux x86_64 on CPU 6.
+Retained computation Phase 2 on Linux x86_64, Swift 6.4.4, CPU 6.
+All 181 check keys matched replanning. UI passed 867 tests in 83
+suites. The 931-step replay, direct geometry and change record,
+Chromium and shaping matched Phase 1. Tests compare fresh results
+around fractional clamp transitions, shrink and restore, a direction
+change, queries, callback order, eviction, overflow and a moving
+wrap and grid with a spanning cell. Keep the deep-chain check.
 
-The 181 check keys matched replanning. UI passed 864 tests in 83
-suites. Types, Chromium, shaping, direct geometry and change replay
-passed. All 931 steps matched the Phase 0 outputs. The new regression
-reads an earlier sibling during measurement, promotes it to a container
-and consumes the queued edit in a query before publication. The next
-layout publishes the child and the following pass reports no changes.
-
-| Replay count | Phase 0 | Phase 1 |
+| Replay work | Phase 1 | Phase 2 |
 | --- | ---: | ---: |
-| State accesses | 101,823 | 100,485 |
-| Page accesses | 113,344 | 112,522 |
-| Host calls | 262,479 | 260,227 |
-| Sizing stores | 23,103 | 23,077 |
-| Displacements | 7,288 | 7,262 |
-| Misses | 22,165 | 21,967 |
+| Root sizing frames | 595 | 397 |
+| Temporary child plans | 29,602 | 29,038 |
+| State accesses | 100,485 | 99,015 |
+| Host calls | 260,227 | 256,513 |
+| Page accesses | 112,522 | 111,572 |
 
-Record strides held. The first limits resize still needs 17 state
-accesses to establish eligibility. Subsequent resizes need 11.
-First and last of four dropped from 13 / 10 to 12 / 9. Nested
-percentages still need 22. Phase 2 must cross the container boundary
-to remove that work.
+Read `regionChecks` as lines inspected during eligibility checks and
+`regionLines` as lines evaluated together. A tag replaces the leaf
+flag in the 456-byte state. All measured strides held. The proof
+reuses existing arrays and retains no new buffers. On a percentage
+drag the first resize checks two lines and visits 19 states. Later
+widths need 15 accesses against 22 before and zero plans against two.
+On 341 views a suffix edit initially forced fallback after 327
+accesses. Rechecking trailing overflow on the edited line lets all
+21 lines run together in 196 accesses against 243 before, with zero
+plans against 86. Never infer a clean prefix from a partial fold.
 
-Bar insertion, last of 256 and the tree leaf repeated. Bar insertion
-actually rose from 3.17 to 3.30 µs on repeat. The comparison threshold
-against unrounded Taffy narrowed from 1,076 to 189 ns. Shaped resize
-at 18.38 µs narrowly missed a lead against Starlight at 19.42 in the
-first run. Grid led 1 / 2 of six. Clean tracks at 145 ns rose from
-131 on the baseline repeat and cleared Taffy only once.
+| Live p50 in µs | Phase 1 | Phase 2 | Fastest control on repeat |
+| --- | ---: | ---: | ---: |
+| Nested percentages | 6.19 / 6.19 | 5.72 / 5.72 | Taffy unrounded 0.76 |
+| Resize 341 | 103.60 / 103.68 | 85.80 / 85.89 | Taffy unrounded 44.50 |
+| Mount 341 plus first edit | 1,001 / 999 | 999 / 998 | Diagnostic |
+| Mount 341 through resize | 1,107 / 1,104 | 1,087 / 1,086 | Diagnostic |
 
-Cold first edit took 19.35 / 19.27 µs against 22.00 / 22.03 before,
-with one allocation. On repeat it beat Yoga at 131.18, Starlight at
-299.30 and rounded Taffy at 225.88 µs. Both comparisons with unrounded
-Taffy were unresolved. Limits grow, restore and shrink fell from
-4.00–4.02 to 3.84 µs. First and last of four rose from 3.35 / 2.77
-to 3.41 / 2.83 µs and the warm tree leaf from 5.09 to 5.21 µs on
-repeat. Check disabled tracing overhead separately in Phase 8.
+First edit on the cold tree was the sole budget miss. Its p50 was
+18.95 / 19.27 µs and p99 was 30.56 / 32.44 against 7.41 and 8.94.
+The other recovered p99 budgets include operations outside joined
+lines. Recheck tails before attributing those changes to the solver.
+Bar insertion, last of 256, the tree leaf and clean spans repeated
+their leads. Live resize 341 beat Yoga at 94.39 µs on repeat and
+trailed Starlight at 73.24 and both Taffy modes.
 
-Live met 33 / 34 budgets, with 33 of 38 repeated. Cold first edit
-still missed both targets (52.67 / 45.33 µs p99). Feed removal,
-clean tracks and the 341-view leaf missed p99 twice. Removal of that
-tree missed once. The largest live heap delta held at 10,688,240 bytes.
+An early version allocated eight extra objects per percentage resize
+and 42 per 341-view resize. The optimized library boxed local function
+captures. Pass the placement fold explicitly and use a nonescaping
+closure for assignment. Both final allocation replays held or improved
+every live sample relative to the Phase 1 repeat. Maximum heap delta
+held at 10,688,240 bytes.
 
-The 341-view solver edit was unresolved against unrounded Taffy
-on repeat (2.70 vs 3.16 µs, 497 ns threshold). Limits grow fell
-from 1.92 to 1.73 µs. Taffy, Starlight and Yoga still led.
+Solver-only resize 341 took 30.36 µs twice. On repeat it beat
+unrounded Taffy at 43.98, Taffy 1× at 56.09, Starlight at 72.42
+and Yoga at 92.24 µs. Both the resize and the previously unresolved
+341-view leaf now lead twice. Percentage resize still lost at 2.73
+against 0.73 µs for unrounded Taffy. Solver limits grow rose from
+1.73 to 1.77 µs. Monitor that small-line cost in Phase 3.
 
-Continuous limits narrowing fell from 3.52 to 3.35 µs in both controls.
-Including mount and removal, median measured launch totals fell from
-846 / 851 to 832 / 835 µs. Percentage drags rose from 1,367 / 1,360
-to 1,397 / 1,403 µs and wrap drags from 4,153 / 4,156 to 4,201 /
-4,190 µs. Check complete launches again in Phase 2.
+In the supplemental drag, percentage mount plus first resize fell
+from 151 / 154 to 143 / 141 µs. Sustained steps fell from 6.38 / 6.36
+to 5.87 / 5.88 µs. Median full launches fell from 1,397 / 1,403 to
+1,294 / 1,288 µs. There was no observed extra preparation to repay.
+The ranked percentage fixture's mount plus first resize was mixed
+at 162 / 163 against 161 / 158 µs. Keep short-trace payback unresolved.
+Inbox measured totals fell from 51.79 / 51.75 to 51.16 / 51.09 ms.
+No region activates there. Wrap and limits steps rose even though
+full launches remained within 1% of Phase 1.
 
-The additional same-view win on clean tree failed to repeat. Replanning
-matched 43 keys per ranked run and 146 per workload control.
+Same-view resize 341 led twice. On repeat it took 85.76 µs
+against 112.73 for unrounded Taffy. Clean tree won once. Percentage
+resize at 5.73 µs was unresolved against Yoga and trailed Starlight
+and both Taffy modes. All six report exports matched 43 keys and
+output digests each. Both supplemental runs matched 146 keys.
 
-- `fused1-cpu6` [solve](../../../integration-tests/layout/Reference/solve-fused1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-fused1-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-fused1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-fused1-linux-x86_64.csv).
-- `fused1b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-fused1b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-fused1b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-fused1b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-fused1b-linux-x86_64.csv).
-- `fused1v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-fused1v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-fused1v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-fused1v-linux-x86_64.csv).
-- `fused1w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-fused1w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-fused1w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-fused1w-linux-x86_64.csv).
+- `joined2-cpu6` [solve](../../../integration-tests/layout/Reference/solve-joined2-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-joined2-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-joined2-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-joined2-linux-x86_64.csv).
+- `joined2b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-joined2b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-joined2b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-joined2b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-joined2b-linux-x86_64.csv).
+- `joined2v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-joined2v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-joined2v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-joined2v-linux-x86_64.csv).
+- `joined2w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-joined2w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-joined2w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-joined2w-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
@@ -208,6 +222,17 @@ header generator under Bun and compiles the generated TypeScript with
 the release's host `shermes`. All five files must match the release.
 
 ## Retained integration
+
+Export accepted CSVs with Collider's `--output`. Reuse the exact
+run label, verify the task keys against the original run and compare
+the exported files byte for byte. Use distinct destinations for each
+trial. Keep the [frozen targets](#swift-solver-targets) read-only.
+
+**Tooling follow-up.** Have Collider resolve paired run records for each
+lane, reject incomplete or mismatched inputs, export comparison,
+scorecard and adapter files, and derive the tables above by operation
+identity. Test that two runs with equal win counts but different winners
+report only the intersection. Keep the written interpretation separate.
 
 Run the [diagnostics](#replay-and-attribution) first. For each
 [report](../../../collider/internal/layoutreport/report.go) use the

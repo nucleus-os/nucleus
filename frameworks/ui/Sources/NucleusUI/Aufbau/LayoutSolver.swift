@@ -80,6 +80,14 @@ struct Sizing: Sendable {
     let metrics: LayoutMetrics
     var reuse: Reuse = .none
 
+    // Only for lines whose children keep every baseline contribution.
+    func resized(to proposal: LayoutProposal) -> Sizing {
+        let value = LayoutMetrics(
+            size: proposal.constrain(LayoutSize()), firstBaseline: metrics.firstBaseline,
+            lastBaseline: metrics.lastBaseline)
+        return Sizing(key: proposal, metrics: value, reuse: reuse)
+    }
+
     // A resolved proposal has already consumed the percentage bases.
     // For an unpadded leaf the content and outer proposals are identical.
     static func leaf(_ measured: LayoutMetrics, key: LayoutProposal) -> Sizing {

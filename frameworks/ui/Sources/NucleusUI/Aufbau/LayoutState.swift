@@ -65,9 +65,10 @@ struct LayoutState: Sendable {
     var nextAffected = -1
     private(set) var staleSizing = false
     var publishedLine = false
-    // Established only by a complete native leaf publication. Every
-    // queued change, including descendant edits, revokes the proof.
-    var publishedLeaves = false
+    // The existing rule arrays supply the operands. This tag certifies
+    // their composition only until the next edit or ordinary assignment.
+    enum Region: Sendable { case unknown, leaves, nested, fixed }
+    var region = Region.unknown
     var sizing: Sizing?
     var placement: PlacementKey?
     private var measurements: [MeasurementPayload] = []
@@ -113,7 +114,7 @@ struct LayoutState: Sendable {
             || (!staleSizing && sizing != nil)
         changes.formUnion(change)
         publishedLine = false
-        publishedLeaves = false
+        region = .unknown
         if changes.contains(.children) {
             firstAffected = -1
         } else if child >= 0 {
@@ -224,7 +225,7 @@ struct LayoutState: Sendable {
         #endif
         if intent == .assignment {
             staleSizing = false
-            publishedLeaves = false
+            region = .unknown
             sizing = entry
         } else {
             remember(entry, query: intent == .query)
@@ -246,8 +247,7 @@ struct LayoutState: Sendable {
     /// Creates state for a new node.
     init() {}
 
-    /// Drops reusable work while preserving the last result for comparison.
-    mutating func evict(keepingOffer: Bool = false) {
+    fileprivate mutating func evict(keepingOffer: Bool = false) {
         #if LAYOUT_DIAGNOSTICS
         countInvalidated(includePrimary: true)
         #endif
@@ -256,7 +256,16 @@ struct LayoutState: Sendable {
         measurements = []
         if !keepingOffer { placement = nil }
         publishedLine = false
-        publishedLeaves = false
+        region = .unknown
+    }
+}
+
+extension View {
+    // Independent eviction preserves geometry and produces no edit.
+    // Discard the activation of any region spanning this attachment.
+    func evictLayoutCache() {
+        withLayoutState { $0.evict() }
+        layoutAttachment?.store.lastRootInput = nil
     }
 }
 

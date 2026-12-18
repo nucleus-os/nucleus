@@ -149,6 +149,7 @@ extension LayoutSolver {
         {
             return LayoutChanges()
         }
+        let sameRoot = store.lastRootInput?.0 == attachment.token
         store.lastRootInput = nil
         defer { store.lastRootInput = (attachment.token, proposal) }
         var pass = LayoutPass()
@@ -167,21 +168,41 @@ extension LayoutSolver {
         let rootKey = PlacementKey(proposal: style.resolve(proposal), visibility: style.visibility)
         var changed = LayoutChanges()
         swap(&changed, &store.deliveryScratch)
-        switch root.withLayoutState({ $0.start(rootKey, flow: style.flow) }) {
+        switch root.withLayoutState({ state in
+            if !sameRoot { state.region = .unknown }
+            return state.start(rootKey, flow: style.flow)
+        }) {
         case .clean: return changed
         case .moved:
             changed.append(root)
             return changed
         case .solve: break
-        case .leaves(let reuse):
+        case .line(let reuse, let prior):
             #if LAYOUT_PHASES
             let started = ContinuousClock.now
             #endif
             // The root owns the final origin. Finish every measurement
             // before committing the line, even when a leaf queries a peer.
-            if let line = AssignedLine.assignLeaves(
-                root, reuse, style, rootKey.proposal, store: store, proven: true)
-            {
+            var remaining = 256
+            let region =
+                prior == .unknown
+                ? AssignedLine.region(root, reuse, style.flow, remaining: &remaining) : prior
+            let line: Sizing?
+            switch region {
+            case .unknown: line = nil
+            case .leaves:
+                if case .equalShares = reuse {
+                    line = AssignedLine.assignRegion(root, reuse, style, rootKey.proposal)
+                } else {
+                    line = AssignedLine.assignLeaves(
+                        root, reuse, style, rootKey.proposal, store: store, proven: true)
+                }
+            case .nested:
+                line = AssignedLine.assignRegion(root, reuse, style, rootKey.proposal)
+            case .fixed:
+                line = root.withLayoutState { $0.sizing!.resized(to: rootKey.proposal) }
+            }
+            if let line {
                 #if LAYOUT_PHASES
                 let measured = ContinuousClock.now
                 LayoutDiagnostics.current.sizingTime += started.duration(to: measured)
@@ -190,8 +211,23 @@ extension LayoutSolver {
                 LayoutDiagnostics.current.sizingVisits += 1
                 LayoutDiagnostics.current.placementVisits += 1
                 #endif
-                let (_, updated) = publishLeaves(
-                    root, rootKey, line, style, x: 0, y: 0, changed: &changed, assign: true)
+                let updated: Bool
+                if region != .leaves {
+                    #if canImport(Tracy)
+                    let commit = Trace.enabled ? Trace.beginZone("nucleus.layout.commit") : nil
+                    defer { commit?.end() }
+                    #endif
+                    updated =
+                        publishRegion(
+                            root, rootKey, line, style, x: 0, y: 0, changed: &changed,
+                            fixed: region == .fixed, root: true
+                        ).1
+                } else {
+                    updated =
+                        publishLeaves(
+                            root, rootKey, line, style, x: 0, y: 0, changed: &changed, assign: true
+                        ).1
+                }
                 if updated { changed.append(root) }
                 return changed
             }
@@ -790,6 +826,89 @@ extension LayoutSolver {
         }
     }
 
+    // Pass the running fold explicitly. Capturing it in a local function
+    // boxes the placement frame once per line in release builds.
+    @discardableResult
+    private static func commitMember(
+        _ node: View, _ index: Int, _ proposal: LayoutProposal?, _ x: Double, _ y: Double,
+        frame: inout Placement, changed: inout LayoutChanges
+    ) -> LayoutSize {
+        let child = node.childViews[index]
+        var overflow = LayoutOverflow.visible
+        var offer = frame.key
+        let placement = child.withLayoutState { state -> ChildPlacement in
+            if let proposal {
+                state.store(state.sizing!.resized(to: proposal), intent: .assignment)
+            }
+            let entry = state.sizing!
+            overflow = state.assignedOverflow
+            let visible = frame.key.visibility == .hidden ? .hidden : state.assignedVisibility
+            offer = PlacementKey(proposal: entry.key, visibility: visible)
+            if entry.reuse.independentAxis != nil || entry.reuse.isLeaf
+                || state.placement?.matches(offer) == true
+            {
+                return state.place(offer, ordinal: index, singleProposal: true, x: x, y: y)
+            }
+            return .descend(entry)
+        }
+        let result: LayoutResult
+        let updated: Bool
+        switch placement {
+        case .placed(let box, let moved): (result, updated) = (box, moved)
+        case .descend(let entry):
+            (result, updated) = publishRegion(
+                child, offer, entry!, child.layoutRules, x: x, y: y, changed: &changed,
+                fixed: proposal != nil)
+        }
+        if updated { changed.appendNative(node, at: index, run: &frame.deliveryIndex) }
+        frame.include(result, propagation: overflow)
+        return result.frame.size
+    }
+
+    // Measured lines already hold their final assignments in the slots. Fold
+    // overflow and deliver in the same postorder as iterative placement.
+    private static func publishRegion(
+        _ node: View, _ key: PlacementKey, _ sizing: Sizing, _ style: LayoutRules,
+        x: Double, y: Double, changed: inout LayoutChanges, fixed: Bool, root: Bool = false
+    ) -> (LayoutResult, Bool) {
+        let count = node.layoutChildCount
+        let row = style.flow == .row
+        let gap = row ? style.horizontalGap : style.verticalGap
+        var cursor = 0.0
+        var frame = Placement(
+            key: key, sizing: sizing, children: 0..<0, count: count, x: x, y: y,
+            border: style.border, insets: style.insets, propagation: style.overflow)
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.placementVisits += count
+        #endif
+        if fixed {
+            // Horizontal lines ending in independent subtrees have no
+            // measurement callbacks or changing baseline offsets.
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.current.regionLines += 1
+            #endif
+            AssignedLine.distributeRegion(sizing.reuse, count, style, key.proposal) {
+                commitMember(node, $0, $1, $2, $3, frame: &frame, changed: &changed)
+            }
+        } else {
+            for index in 0..<count {
+                let size = commitMember(
+                    node, index, nil, row ? cursor : 0, row ? 0 : cursor,
+                    frame: &frame, changed: &changed)
+                cursor = coordinate(cursor + (row ? size.width : size.height) + gap)
+            }
+        }
+        let result = frame.result
+        let updated = node.withLayoutState {
+            if root {
+                $0.store(sizing, intent: .assignment)
+                $0.region = fixed ? .fixed : .nested
+            }
+            return $0.publish(result, key: key)
+        }
+        return (result, updated)
+    }
+
     // All measurements completed in source order. Walk the same native
     // slots once, using only the running origin and parent overflow fold.
     private static func publishLeaves(
@@ -830,7 +949,7 @@ extension LayoutSolver {
         let result = frame.result
         let updated = node.withLayoutState {
             if assign { $0.store(sizing, intent: .assignment) }
-            $0.publishedLeaves = true
+            $0.region = .leaves
             return $0.publish(result, key: key)
         }
         return (result, updated)
@@ -1110,7 +1229,7 @@ extension LayoutSolver {
 private enum RootAction {
     case clean, moved, solve
     case follow(Int)
-    case leaves(Sizing.Reuse)
+    case line(Sizing.Reuse, LayoutState.Region)
 }
 
 private enum ChildPlacement {
@@ -1136,11 +1255,14 @@ extension LayoutState {
     }
 
     fileprivate mutating func start(_ key: PlacementKey, flow: LayoutFlow) -> RootAction {
-        if publishedLeaves, placement?.visibility == key.visibility,
-            placement?.matches(key) == false, canResize(to: key.proposal, along: flow),
-            let sizing
+        if !dirty, let sizing, placement?.visibility == key.visibility,
+            placement?.matches(key) == false, canResize(to: key.proposal, along: flow)
         {
-            return .leaves(sizing.reuse)
+            switch sizing.reuse {
+            case .percentageLine, .balancedLine, .flexibleLine, .equalShares:
+                return .line(sizing.reuse, region)
+            default: break
+            }
         }
         if publishedLine, case .stretchBreaks(let range) = sizing?.reuse,
             let width = key.proposal.width.definite, range.lower <= width, width < range.upper,

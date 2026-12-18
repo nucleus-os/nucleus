@@ -333,6 +333,121 @@ import UITestSupport
         #expect(changes == 0)
     }
 
+    @Test func nestedLineResizesRespectContainingBlocksAndCommitAfterMeasurement() {
+        func make() -> [View] {
+            let root = add(nil, LayoutStyle(flow: .row))
+            let outer = LayoutStyle(flow: .row, width: .percent(0.7), height: .points(16))
+            let group = add(root, outer)
+            var limited = fixed(32, 16)
+            limited.grow = 1
+            limited.shrink = 1
+            limited.maxWidth = .points(40)
+            let first = add(group, limited)
+            limited.maxWidth = .auto
+            let second = add(group, limited)
+            let probe = add(
+                root, LayoutStyle(width: .percent(0.3), height: .points(16)), TextProbe())
+            return [root, group, first, second, probe]
+        }
+        let live = make()
+        let probe = live[4] as! TextProbe
+        let threshold = 80.0 / 0.7
+        let widths = [
+            135.5, 105.75, threshold.nextDown, threshold, threshold.nextUp, 43.25,
+            threshold.nextUp, threshold, threshold.nextDown, 135.5, 105.75,
+        ]
+        for (step, width) in widths.enumerated() {
+            let proposal = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 16),
+                direction: step == 9 ? .rightToLeft : .leftToRight)
+            let before = live.map(\.layoutResult)
+            let fresh = make()
+            LayoutSolver.layout(fresh[0], proposal: proposal)
+            if step == 5 {
+                _ = LayoutSolver.measure(live[0], proposal: proposal)
+                #expect(live.map(\.layoutResult) == before)
+            }
+            var measured = false
+            probe.onMeasure = {
+                measured = true
+                #expect(live.map(\.layoutResult) == before)
+            }
+            var delivered = [ViewID]()
+            LayoutSolver.layout(live[0], proposal: proposal).forEach { child, _, _ in
+                delivered.append(child.id)
+            }
+            probe.onMeasure = nil
+            if step == 1 || step == 6 { #expect(measured) }
+            #expect(live.map(\.layoutResult) == fresh.map(\.layoutResult))
+            let expected = [2, 3, 1, 4, 0].filter { before[$0] != fresh[$0].layoutResult }
+            #expect(delivered == expected.map { live[$0].id })
+            LayoutSolver.layout(live[0], proposal: proposal).forEach { _, _, _ in
+                Issue.record("Clean resize delivered a second change")
+            }
+        }
+    }
+
+    @Test func nestedSharesKeepFixedSubtreeOverflowAfterEditsAndEviction() {
+        func make(_ width: Double) -> [View] {
+            let root = add(nil, LayoutStyle(flow: .row))
+            var share = fixed(0, 16)
+            share.flow = .row
+            share.grow = 1
+            let left = add(root, share)
+            let right = add(root, share)
+            return [
+                root, left, right, add(left, fixed(12, 12)), add(left, fixed(width, 12)),
+                add(right, fixed(16, 12)),
+            ]
+        }
+        let live = make(8)
+        for (step, width) in [80.0, 80, 32, 79.5, 24, 99, 39].enumerated() {
+            if step == 1 { live[4].layoutStyle.width = .points(10) }
+            if step == 4 { live[1].evictLayoutCache() }
+            let key = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 16))
+            let fresh = make(step == 0 ? 8 : 10)
+            LayoutSolver.layout(live[0], proposal: key)
+            LayoutSolver.layout(fresh[0], proposal: key)
+            #expect(live.map(\.layoutResult) == fresh.map(\.layoutResult))
+        }
+    }
+
+    @Test func fixedGridAndWrapMoveWithFlexibleSiblingUntilTheirOfferChanges() {
+        func make(_ extent: Double) -> [View] {
+            let root = add(nil, LayoutStyle(flow: .row))
+            var growing = fixed(10, 16)
+            growing.grow = 1
+            let first = add(root, growing)
+            var box = fixed(extent, 16)
+            box.flow = .row
+            box.wrap = .wrap
+            let wrap = add(root, box)
+            var cells = fixed(extent, 16)
+            cells.grid = LayoutGrid(columns: [.fraction(1), .fraction(1)], autoRow: .fixed(12))
+            let grid = add(root, cells)
+            var span = fixed(12, 12)
+            span.gridColumn = LayoutPlacement(span: 2)
+            return [
+                root, first, wrap, grid, add(wrap, fixed(12, 12)), add(wrap, fixed(10, 12)),
+                add(grid, span),
+            ]
+        }
+        let live = make(24)
+        for (step, width) in [80.0, 101, 64, 80, 105, 72].enumerated() {
+            if step == 3 {
+                live[2].layoutStyle.width = .points(18)
+                live[3].layoutStyle.width = .points(18)
+            }
+            let key = LayoutProposal(
+                width: LayoutAxis(definite: width), height: LayoutAxis(definite: 16))
+            let fresh = make(step < 3 ? 24 : 18)
+            LayoutSolver.layout(live[0], proposal: key)
+            LayoutSolver.layout(fresh[0], proposal: key)
+            #expect(live.map(\.layoutResult) == fresh.map(\.layoutResult))
+        }
+    }
+
     @Test func nestedPercentagesSurviveLeafPromotionAndHiddenResize() {
         func make(_ step: Int) -> View {
             let root = add(nil, LayoutStyle(flow: .row))

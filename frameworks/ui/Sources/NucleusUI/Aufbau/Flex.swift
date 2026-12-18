@@ -670,6 +670,17 @@ struct AssignedLine {
     ) -> Self {
         let start = pass.plans.count
         pass.reserve(count)
+        distributeEqual(cross, count, style, key) { index, proposal, x, y in
+            pass.plans.append(
+                ChildPlan(index: index, key: proposal, singleProposal: true, x: x, y: y))
+        }
+        return Self(reuse: .equalShares(cross), start: start, count: count)
+    }
+
+    static func distributeEqual(
+        _ cross: Double, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        emit: (Int, LayoutProposal, Double, Double) -> Void
+    ) {
         let row = style.flow == .row
         let gap = row ? style.horizontalGap : style.verticalGap
         let main = (row ? key.width : key.height).definite!
@@ -682,18 +693,172 @@ struct AssignedLine {
         proposal.height = row ? fixed : assigned
         var cursor = 0.0
         for index in 0..<count {
-            pass.plans.append(
-                ChildPlan(
-                    index: index, key: proposal, singleProposal: true,
-                    x: row ? cursor : 0, y: row ? 0 : cursor))
+            emit(index, proposal, row ? cursor : 0, row ? 0 : cursor)
             cursor = coordinate(cursor + share + gap)
         }
-        return Self(reuse: .equalShares(cross), start: start, count: count)
     }
 
     // Bound the eligibility scan to one record page worth of children.
     // Even the general constraint kernel needs at most 64 factors here.
     static let directLimit = 64
+
+    // Join compatible lines in native order. The recursion here and in
+    // the two evaluation passes is bounded independently of tree depth.
+    // Larger or mixed regions stay on the iterative traversal.
+    @MainActor
+    static func region(
+        _ node: View, _ reuse: Sizing.Reuse, _ flow: LayoutFlow, depth: Int = 4,
+        remaining: inout Int
+    ) -> LayoutState.Region {
+        let count = node.layoutChildCount
+        guard depth > 0, node.layoutUsesNativePrefix, count > 0,
+            count <= directLimit, count <= remaining
+        else { return .unknown }
+        remaining -= count
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.regionChecks += 1
+        #endif
+        var nested = false
+        var fixedOnly = flow == .row
+        for index in 0..<count {
+            let child = node.childViews[index]
+            let cross: LayoutAxis
+            var constant: LayoutAxis?
+            switch reuse {
+            case .equalShares(let value): cross = LayoutAxis(definite: value)
+            case .percentageLine(let rules), .balancedLine(let rules), .flexibleLine(let rules):
+                let rule = rules[index]
+                cross = rule.cross
+                if rule.grow == 0, rule.shrink == 0, case .points = rule.preferred,
+                    rule.lower == .auto, rule.upper == .auto
+                {
+                    constant = LayoutAxis().resolving(rule.preferred, min: .auto, max: .auto)
+                }
+            default: return .unknown
+            }
+            var checkOverflow = false
+            var stationary = false
+            let kind = child.withLayoutState { state -> Sizing.Reuse? in
+                guard !state.dirty, let sizing = state.sizing, let old = state.placement,
+                    old.visibility != .excluded, old.inherited == nil
+                else { return nil }
+                if case .plainLeaf = sizing.reuse { return .plainLeaf }
+                let axis = flow == .row ? old.proposal.height : old.proposal.width
+                guard axis == cross, old.proposal == sizing.key else { return nil }
+                // A constant offer preserves every break, track and span.
+                // Only the parent-local origin can change at this boundary.
+                if let constant,
+                    constant == (flow == .row ? old.proposal.width : old.proposal.height)
+                {
+                    stationary = true
+                    return sizing.reuse
+                }
+                if let fixed = sizing.reuse.independentAxis {
+                    guard fixed == flow,
+                        flow == .row || !sizing.metrics.hasBaseline
+                    else { return nil }
+                    checkOverflow = !state.publishedLine
+                }
+                return sizing.reuse
+            }
+            guard let kind else { return .unknown }
+            if case .plainLeaf = kind {
+                fixedOnly = false
+                continue
+            }
+            nested = true
+            if stationary { continue }
+            if kind.independentAxis != nil {
+                // A suffix refit only folded the edited range. Recheck
+                // escaping overflow before relying on its trailing edge.
+                if checkOverflow {
+                    let count = child.layoutChildCount
+                    guard count <= remaining else { return .unknown }
+                    remaining -= count
+                    for i in 0..<count {
+                        guard
+                            child.layoutChild(at: i).withLayoutState({
+                                !$0.dirty && $0.result?.overflow == LayoutInsets()
+                            })
+                        else { return .unknown }
+                    }
+                    child.withLayoutState { $0.publishedLine = true }
+                }
+                continue
+            }
+            guard child.layoutRules.flow == flow else { return .unknown }
+            let part = region(child, kind, flow, depth: depth - 1, remaining: &remaining)
+            guard part != .unknown else { return .unknown }
+            if part != .fixed { fixedOnly = false }
+        }
+        if fixedOnly { return .fixed }
+        return nested ? .nested : .leaves
+    }
+
+    // Emit each offer from its actual parent. A nested line consumes the
+    // assigned width immediately, so it needs neither a ChildPlan nor a
+    // sizing stack entry. Keep published frames intact until every leaf
+    // callback has returned. Never borrow a record across a callback.
+    @MainActor
+    static func assignRegion(
+        _ node: View, _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal
+    ) -> Sizing {
+        let count = node.layoutChildCount
+        var line = Self(reuse: reuse, start: 0, count: count)
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.regionLines += 1
+        LayoutDiagnostics.current.sizingVisits += count
+        #endif
+        distributeRegion(reuse, count, style, key) { i, proposal, _, y in
+            let child = node.childViews[i]
+            var next: Sizing.Reuse = .none
+            let cached = child.withLayoutState { state -> LayoutMetrics? in
+                let prior = state.sizing!
+                if prior.key == proposal { return prior.metrics }
+                if case .plainLeaf = prior.reuse {
+                    guard let hit = state.lookup(proposal) else { return nil }
+                    state.sizing = hit
+                    return hit.metrics
+                }
+                if prior.reuse.independentAxis != nil {
+                    let entry = prior.resized(to: proposal)
+                    state.store(entry, intent: .assignment)
+                    return entry.metrics
+                }
+                next = prior.reuse
+                return nil
+            }
+            if let cached {
+                line.accept(cached, index: i, y: y)
+                return
+            }
+            let sizing: Sizing
+            if case .none = next {
+                sizing = .leaf(child.measureLeaf(proposal: proposal), key: proposal)
+            } else {
+                sizing = assignRegion(child, next, child.layoutRules, proposal)
+            }
+            child.withLayoutState { $0.store(sizing, intent: .assignment) }
+            line.accept(sizing.metrics, index: i, y: y)
+        }
+        let metrics = LayoutMetrics(
+            size: key.constrain(LayoutSize()), firstBaseline: line.first, lastBaseline: line.last)
+        return Sizing(key: key, metrics: metrics, reuse: reuse)
+    }
+
+    @inline(always)
+    static func distributeRegion(
+        _ reuse: Sizing.Reuse, _ count: Int, _ style: LayoutRules, _ key: LayoutProposal,
+        emit: (Int, LayoutProposal, Double, Double) -> Void
+    ) {
+        switch reuse {
+        case .equalShares(let cross):
+            distributeEqual(cross, count, style, key, emit: emit)
+        case .percentageLine(let rules), .balancedLine(let rules), .flexibleLine(let rules):
+            distribute(rules, reuse, style, key, emit: emit)
+        default: preconditionFailure()
+        }
+    }
 
     // Prove the entire line before the first measurement. A measurement
     // may query another view, so never hold a page borrow across it.
@@ -749,7 +914,7 @@ struct AssignedLine {
         return Sizing(key: key, metrics: metrics, reuse: reuse)
     }
 
-    private static func distribute(
+    static func distribute(
         _ rules: [FlexRule], _ reuse: Sizing.Reuse, _ style: LayoutRules, _ key: LayoutProposal,
         emit: (Int, LayoutProposal, Double, Double) -> Void
     ) {

@@ -265,7 +265,7 @@ import UITestSupport
             }
             let root = nodes[0]!
             if step % 13 == 0 {
-                for view in nodes.values { view.withLayoutState { $0.evict() } }
+                for view in nodes.values { view.evictLayoutCache() }
                 root.setNeedsLayout()
             }
             if step % 7 == 0 {

@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 1 passed on Linux. Phase 2 is next.
+Status: active. Phase 2 passed on Linux. Phase 3 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -113,30 +113,24 @@ refits keep parent metrics and update only affected rules.
 Cold first edit dropped from five allocation requests to one with a
 named result. Repeated limits resizes used 11 state accesses instead
 of 17 and improved live latency by 4%. The 931-step replay matched.
-Small edits and nested percentages still need work.
+Small edits still need work.
 
 ## Phase 2 — Compile regions across containers
 
-1. Compile a nested percentage row into an ordered evaluation over
-   the root width and intermediate parent widths. Resolve each child
-   against its actual containing block. Preserve exact Double arithmetic,
-   clamping and parent-local origins. Multiplying percentages together
-   can change rounding. Test unseen widths as well as returning widths.
-2. Extend to fixed subtrees, equal shares and stable constrained lines.
-   Retain factors and active bounds. Recheck free-space sign, clamp
-   membership, stretch and baseline dependencies. Recompute from the
-   original rules on a transition. Keep sibling regions reusable.
-3. Admit wrap or grid groups only where break intervals, spans and
-   track dependencies are known. End a region at uncertain inputs.
-   Use ordinary evaluation for intrinsic cycles and width-sensitive
-   measurements. Bound compilation and traversal on deep trees.
+**Complete on Linux.** [Joined lines](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
+reuse the ordered rules in the root store. Each containing block
+computes its own exact offers. Recheck limits and factors on each
+resize. Finish measurements before committing geometry. Horizontal
+lines ending in independent subtrees with stable baselines can commit
+during distribution. Wrap and grid groups move together only under a
+constant offer. Fall back to iterative layout outside four line levels,
+64 children per line or 256 checked members.
 
-**Gate.** Show fewer container entries and intermediate assignments on
-novel proposals. Sweep fractional values immediately around boundaries
-in both directions. Exercise repeated shrink and restore, direction
-changes, mixed strategies and a deep chain. Measure compilation bytes,
-mount plus first edit and the resize count needed to repay compilation
-against real drag and inbox traces.
+The 931-step replay matched. Repeated percentage resizes dropped
+from 22 to 15 state accesses and the 341-view resize built zero
+temporary child plans instead of 86. Live p50 improved 8% and 17%
+respectively. Solver-only wins rose from 10 to 12 of 33. Keep changing wrap breaks and
+grid tracks in [Phase 5](#phase-5--track-value-dependencies).
 
 ## Phase 3 — Give simple leaves compact storage
 
