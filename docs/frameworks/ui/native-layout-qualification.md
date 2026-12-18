@@ -221,7 +221,7 @@ attachment's delivery at the same geometry.
 
 ### Execution cost checks
 
-For [Phases 12 through 35](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+For [redesign Phases 12 through 35](aufbau-redesign-plan.md)
 preserve the [Phase 11 observations](#integrated-qualification-on-linux).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
@@ -309,6 +309,35 @@ the [control conditions](#run-the-controls).
    changes inconsistently, interleave control and candidate launches
    with identical inputs. Preserve the original pair and report the
    follow-up separately.
+
+For retained regions count compilations, invalidations by reason,
+cross-container evaluations, changed operands, full container solves
+and writes per destination. Compare returning widths with unseen ones.
+Measure promotion of compact leaves, program bytes, compilation cost
+and the number of updates needed to repay it. Include transfers with
+survivors and failed eligibility checks. Verify fallback against fresh
+evaluation before and after a strategy change.
+
+### Same-view breakdown
+
+Keep the full 36 common and six grid operations in every scorecard.
+Additionally partition the [same-view trials](#reference-engines-on-the-same-views)
+by whether they exercise the engine or its integration. Use the same
+paired decisions, supported providers and intersection across runs.
+
+| Group | Operations | Phase 25 repeated leads | Objective |
+| --- | ---: | ---: | --- |
+| Common edits, mount and removal | 31 | 18 | 31 leads |
+| Grid edits | 4 | 2 | 4 leads |
+| Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
+| Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
+
+Clean bar, tree, wrap, words, shaped text, tracks and spans bypass
+both engines. Verify zero solver entries in the diagnostic replay.
+Report each clean result, including unresolved comparisons. Recheck
+this partition if scheduling, adapter behavior or fixtures change.
+Keep teardown in the integration group even though solver timing
+excludes it. Never apply this partition to the original live gate.
 
 At the [Phase 33 review](aufbau-redesign-plan.md#phase-33--review-remaining-competitive-gaps)
 publish the row-level findings with all intermediate targets and
@@ -1230,7 +1259,7 @@ on an intrinsic edit. The 256-item freeze took 168.94 and 169.01 ms with
 23.34 and 23.64 to 27.18 and 27.21 µs. It enqueued no edits and kept
 two sizing visits, two placement visits, zero occupied cells and eight
 allocation requests. Isolate the extra layout time in
-[grid reuse](aufbau-redesign-plan.md#9c--update-dependent-grid-tracks).
+[grid reuse](#grid-resize-on-linux).
 
 ### Changed contributions on Linux
 
@@ -1295,7 +1324,7 @@ The depth-16 wrapped edit still took 76 sizing visits for two leaf
 measurements. The 256-item freeze still scanned 65,536 factors.
 The 1,024-track resize took 23.26 and 27.15 µs, spanning the earlier
 observations in [both phases](#live-comparison-with-the-root-queue).
-Keep the [grid investigation](aufbau-redesign-plan.md#9c--update-dependent-grid-tracks) open.
+The [grid investigation](#grid-resize-on-linux) continued in Phase 9C.
 
 #### Live comparison after merging contributions
 
@@ -1506,9 +1535,9 @@ cost to repay. The 1,024-track resize took 23.32 µs.
 Use the first split run's p50s in µs and the first replay step for
 each operation. The scorecards give the individual stages on both runs.
 Counts describe work. A visit count alone cannot identify the cost of
-an individual instruction. Keep [delivery](aufbau-redesign-plan.md#phase-7--deliver-changes-in-view-order),
-[view lifetime](aufbau-redesign-plan.md#phase-8--reduce-view-and-hierarchy-costs)
-and [solver reuse](aufbau-redesign-plan.md#phase-9--extend-incremental-solving)
+an individual instruction. Keep [delivery](#committed-geometry-on-linux),
+[view lifetime](#view-storage-on-linux)
+and [solver reuse](#flex-line-reuse-on-linux)
 as separate experiments.
 
 The separate phase replay (`a0afaa4ec9c8`) distinguishes work within
@@ -2826,8 +2855,8 @@ and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-sh
 
 ### Remaining costs after Phase 18
 
-Use the [Phase 18 runs](#first-use-and-small-layouts-on-linux) to
-prioritize the [next experiments](aufbau-redesign-plan.md#impact-order-after-phase-18).
+The [Phase 18 runs](#first-use-and-small-layouts-on-linux) informed
+the order of [Phases 19–25](aufbau-redesign-plan.md#completed-work-on-linux).
 For each of `short18` and `short18b`, take the 36 common and six grid
 operations in the live scorecard. Exclude the three removals, which
 have no layout interval. Group non-warmup `RetainedSolve` samples by

@@ -351,59 +351,17 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. Phase 1 established the [layout budgets](frameworks/ui/native-layout-qualification.md#swift-solver-targets).
-   Phase 2 separated the solver from storage and verified
-   [one package with two public products](frameworks/ui/native-layout-plan.md#independent-consumption).
-   Phase 3 implemented flex, grid and positioning and
-   [compared both products](frameworks/ui/native-layout-qualification.md#standalone-swift-comparison)
-   with Taffy, Starlight and Yoga. Phase 4 migrated NucleusUI and the
-   shell to styled views. Complete the [Aufbau redesign](frameworks/ui/aufbau-redesign-plan.md)
-   within Phase 4. The [Linux baseline](frameworks/ui/native-layout-qualification.md#linux-baseline-before-integration)
-   preserves the controls. Redesign Phase 2 moved the solver into NucleusUI
-   and retired the standalone products. Phase 3 moved state into
-   [layout roots](frameworks/ui/native-layout-qualification.md#root-storage-on-linux).
-   Phase 4 [compiled styles and reused scratch buffers](frameworks/ui/native-layout-qualification.md#compiled-rules-and-scratch-on-linux).
-   Phase 5 [separated measurement from placement](frameworks/ui/native-layout-qualification.md#separate-measurement-and-placement-on-linux).
-   Phase 6A [coalesced edits at the root](frameworks/ui/native-layout-qualification.md#root-edit-queue-on-linux).
-   Phase 6B [stopped at unchanged parent inputs](frameworks/ui/native-layout-qualification.md#changed-contributions-on-linux).
-   Phase 6C [measured solving separately from view updates](frameworks/ui/native-layout-qualification.md#solver-and-delivery-costs-on-linux).
-   Phase 7A [grouped consecutive deliveries](frameworks/ui/native-layout-qualification.md#committed-geometry-on-linux).
-   Phase 7B [batched geometry invalidation](frameworks/ui/native-layout-qualification.md#batched-geometry-invalidation-on-linux).
-   Phase 7C [scheduled affected views](frameworks/ui/native-layout-qualification.md#scheduling-pending-layout-hooks-on-linux).
-   Phase 9A [extended flex line reuse](frameworks/ui/native-layout-qualification.md#flex-line-reuse-on-linux).
-   Phase 9B [narrowed wrap edits](frameworks/ui/native-layout-qualification.md#wrap-convergence-on-linux).
-   Phase 9C [reused grid contributions](frameworks/ui/native-layout-qualification.md#grid-resize-on-linux)
-   and Phase 9D [matched resolved bounds](frameworks/ui/native-layout-qualification.md#resolved-bounds-on-linux).
-   [View storage on Linux](frameworks/ui/native-layout-qualification.md#view-storage-on-linux) (8A).
-   [Hierarchy changes on Linux](frameworks/ui/native-layout-qualification.md#hierarchy-changes-on-linux) (8B).
-   [Root retirement on Linux](frameworks/ui/native-layout-qualification.md#root-retirement-on-linux) (8C).
-   Phase 10 [reduced frame delivery cost](frameworks/ui/native-layout-qualification.md#display-damage-on-linux).
-   Phase 13 [compiled fixed and equal-share lines](frameworks/ui/native-layout-qualification.md#compiled-lines-on-linux).
-   Phase 12 [attributed execution costs](frameworks/ui/native-layout-qualification.md#execution-costs-on-linux)
-   after the [Phase 11 Linux baseline](frameworks/ui/native-layout-qualification.md#integrated-qualification-on-linux).
-   Phase 14 [reused flex constraints](frameworks/ui/native-layout-qualification.md#constraint-reuse-on-linux).
-   Phase 15 [repaired hierarchy edits](frameworks/ui/native-layout-qualification.md#hierarchy-repair-on-linux).
-   Phase 16 [repaired wrapping lines and grid tracks](frameworks/ui/native-layout-qualification.md#wrap-and-grid-repair-on-linux).
-   Phase 17 [batched geometry damage](frameworks/ui/native-layout-qualification.md#geometry-transactions-on-linux).
-   Phase 18 [removed short-path allocations](frameworks/ui/native-layout-qualification.md#first-use-and-small-layouts-on-linux).
-   Phase 19 [batched dense record access](frameworks/ui/native-layout-qualification.md#dense-record-traversal-on-linux).
-   Phase 20 [committed frames in place](frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux).
-   Phase 21 [reduced view lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
-   Phase 22 [retained container programs](frameworks/ui/native-layout-qualification.md#container-programs-on-linux).
-   Phase 23 [executed small leaf lines directly](frameworks/ui/native-layout-qualification.md#direct-leaf-lines-on-linux).
-   Phase 24 [batched sibling translations](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux).
-   Phase 25 [tracked dependencies across edits](frameworks/ui/native-layout-qualification.md#dependencies-across-edits-on-linux).
-   Start [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
-   independently. Use the Phase 24 results in publication Phase 4.
-   Follow the [execution order after Phase 25](frameworks/ui/aufbau-redesign-plan.md#execution-order-after-phase-25).
-   In Phases 26 through 28 measure cache reuse, fuse final assignments
-   with delivery and reuse program operands. In Phases 29 through 32
-   reduce record traffic, repair programs incrementally and reduce
-   attachment and entry costs. Review the
-   [competitive gaps](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
-   in Phase 33 before selecting numerical kernels in Phase 34.
-   Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-35--final-qualification)
-   against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
+   through 4. The [completed redesign phases](frameworks/ui/aufbau-redesign-plan.md#completed-work-on-linux)
+   integrated Aufbau into NucleusUI. Finish the cost gate in native
+   layout Phase 4. Follow the [retained region plan](frameworks/ui/aufbau-redesign-plan.md#execution-order-after-phase-25).
+   Attribute execution costs, evaluate geometry across containers,
+   compact leaf storage and manage attachments by subtree. Track value
+   dependencies and repair affected regions before revisiting caching
+   and entry costs. Run the [Phase 33 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
+   before conditional kernel work and [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-35--final-qualification).
+   Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
+   independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
+   in publication Phase 4.
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
