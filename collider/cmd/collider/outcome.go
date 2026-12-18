@@ -38,7 +38,7 @@ func outcomeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			jobs, err := cirun.Conclusions(cmd.Context(), cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), attempt.run, attempt.attempt)
+			jobs, err := cirun.Conclusions(cmd.Context(), cirun.ReadClient(secrets.coverage), attempt.run, attempt.attempt)
 			if err != nil {
 				return err
 			}

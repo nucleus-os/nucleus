@@ -111,7 +111,10 @@ The publisher jobs hold the SDK repository's credential and none of these.
 The sweep signs only its [swept inventory](#release-qualification), under
 its own workflow's identity on the same ref, which no product, reproduction
 or qualification accepts. Jobs persist no checkout credentials and receive
-no other secret. A pull request reads the product store anonymously. Its
+no other secret. Collider [takes each token](collider-architecture.md#execution)
+out of its environment as it starts, so a job's tokens reach Collider and
+no action, lane or tool it runs. A pull request reads the product store
+anonymously. Its
 jobs exchange the products it changes, and its failures,
 through the run's artifacts, which never reach the store.
 

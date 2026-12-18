@@ -122,7 +122,7 @@ func compareLanes(ctx context.Context, workspace string, selected []string, sinc
 			continue
 		}
 		if reader == nil {
-			reader = actionstrace.NewReader(ctx)
+			reader = actionstrace.NewReader(ctx, secrets.github)
 			reader.Budget = budget
 		}
 		var err error

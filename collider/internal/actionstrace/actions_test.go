@@ -122,7 +122,7 @@ func TestForkAndAttempts(t *testing.T) {
 
 func TestExplicitRepositoryAndRedirect(t *testing.T) {
 	for _, address := range []string{"https://example.org/x/y/actions/runs/2", "https://github.com/x/../actions/runs/2", "https://github.com/x/y/actions/runs/2?token=bad"} {
-		if _, err := Load(context.Background(), address, "*"); err == nil {
+		if _, err := Load(context.Background(), address, "*", ""); err == nil {
 			t.Fatal("accepted", address)
 		}
 	}

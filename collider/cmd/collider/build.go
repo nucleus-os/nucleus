@@ -101,12 +101,12 @@ func resolveCommand(mode mode) *cobra.Command {
 			return err
 		}
 		if options.Publish || options.Prove {
-			if options.Signer, err = product.NewSigner(options.Verifier); err != nil {
+			if options.Signer, err = product.NewSigner(options.Verifier, secrets.identity); err != nil {
 				return err
 			}
 		}
 		if shareWithRun {
-			if options.Run, err = runstore.FromEnvironment(); err != nil {
+			if options.Run, err = runstore.FromJob(secrets.runtime); err != nil {
 				return err
 			}
 		}

@@ -143,9 +143,10 @@ func ahead(count int, ask func(index int) error) error {
 // web is where GitHub shows a person what its API describes.
 const web = "https://github.com/"
 
-// NewReader prepares a reading with the caller's GitHub credential.
-func NewReader(ctx context.Context) *Reader {
-	return &Reader{client: newClient(), token: credential(ctx), api: "https://api.github.com/"}
+// NewReader prepares a reading that presents token to GitHub, or an existing
+// gh login when token is empty.
+func NewReader(ctx context.Context, token string) *Reader {
+	return &Reader{client: newClient(), token: credential(ctx, token), api: "https://api.github.com/"}
 }
 
 type runInfo struct {

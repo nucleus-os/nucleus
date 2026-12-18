@@ -74,7 +74,7 @@ func jobsCommand() *cobra.Command {
 				}
 				results := make(chan observation, 1)
 				go func() {
-					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
+					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(secrets.coverage), os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
 					results <- observation{coverage, err}
 				}()
 				defer func() {

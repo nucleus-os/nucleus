@@ -120,7 +120,7 @@ func witnessRepository(name string) (*remote.Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
+	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), secrets.registry
 	if username == "" || password == "" {
 		return nil, fmt.Errorf("recording in the product store requires registry credentials")
 	}
@@ -134,7 +134,7 @@ func publisherRepository(ctx context.Context, name string) (*remote.Repository, 
 	if err != nil {
 		return nil, err
 	}
-	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
+	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), secrets.registry
 	if username == "" || password == "" {
 		return nil, fmt.Errorf("publishing requires registry credentials")
 	}

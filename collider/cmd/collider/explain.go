@@ -311,7 +311,7 @@ func reportCommand() *cobra.Command {
 			output := cmd.OutOrStdout()
 			if len(args) == 1 && strings.HasPrefix(args[0], "https://") {
 				var err error
-				hosted, err = actionstrace.Load(cmd.Context(), args[0], jobs)
+				hosted, err = actionstrace.Load(cmd.Context(), args[0], jobs, secrets.github)
 				if err != nil {
 					return err
 				}

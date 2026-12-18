@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,7 +92,7 @@ func inventoryCommand() *cobra.Command {
 				// whether its jobs have ended.
 				running := false
 				if found.Opened != nil && found.Closed == nil {
-					jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), run, attempt)
+					jobs, err := cirun.Conclusions(ctx, cirun.ReadClient(secrets.coverage), run, attempt)
 					if err != nil {
 						return attemptInventory{}, fmt.Errorf("read the jobs of %d/%d: %w", run, attempt, err)
 					}

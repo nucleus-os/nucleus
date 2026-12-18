@@ -29,11 +29,12 @@ type Store struct {
 	client         *http.Client
 }
 
-// FromEnvironment opens the store of the running job, from the runtime token
-// and service URL the runner gives actions, which the workflow exports to
-// the job's steps.
-func FromEnvironment() (*Store, error) {
-	token, service := os.Getenv("ACTIONS_RUNTIME_TOKEN"), os.Getenv("ACTIONS_RESULTS_URL")
+// FromJob opens the store of the running job, from its runtime token and the
+// service URL in the environment. The runner gives both to actions, and the
+// workflow exports them to the job's steps as ACTIONS_RUNTIME_TOKEN and
+// ACTIONS_RESULTS_URL.
+func FromJob(token string) (*Store, error) {
+	service := os.Getenv("ACTIONS_RESULTS_URL")
 	if token == "" || service == "" {
 		return nil, errors.New("run artifacts need ACTIONS_RUNTIME_TOKEN and ACTIONS_RESULTS_URL in the job's environment")
 	}

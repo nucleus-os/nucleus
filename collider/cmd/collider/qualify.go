@@ -67,7 +67,7 @@ func qualifyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			client := cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN"))
+			client := cirun.ReadClient(secrets.coverage)
 			deadline := time.Now().Add(await)
 			var judged *judgement
 			for {

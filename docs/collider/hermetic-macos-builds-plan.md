@@ -22,9 +22,9 @@ reaches the network and reads every file its user can. Framework actions
 receive the user's home and temporary directory and find their tools
 through `xcrun` and the host's Xcode selection. The [Skia SDK](../../collider/internal/skiasdk/task.go)
 and [Vulkan generation](../../collider/internal/vulkan/task.go) recipes pass
-the caller's whole environment, which in CI's build step holds the registry
-token. The [host survey](../../collider/internal/plan/host.go) checks that
-the Metal Toolchain is installed, and its version enters no key.
+the caller's whole environment, less the [credentials](collider-architecture.md#execution)
+Collider withholds from every process. The [host survey](../../collider/internal/plan/host.go)
+checks that the Metal Toolchain is installed, and its version enters no key.
 
 [Mac link relocation](collider-build-qualification.md#mac-link-relocation)
 holds a product to the same bytes from any checkout directory on one host.

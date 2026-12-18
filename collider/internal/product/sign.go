@@ -49,19 +49,20 @@ type job struct {
 
 // NewSigner prepares signing in a GitHub Actions job that may request an
 // OIDC token, whose proofs verifier must accept as the verification
-// workflow's on protected main.
-func NewSigner(verifier *Verifier) (*Signer, error) {
-	return newSigner(verifier.checkBundle)
+// workflow's on protected main. The job requests its OIDC token with token,
+// which the runner gives it as ACTIONS_ID_TOKEN_REQUEST_TOKEN.
+func NewSigner(verifier *Verifier, token string) (*Signer, error) {
+	return newSigner(verifier.checkBundle, token)
 }
 
 // NewSweepSigner prepares signing in a job of the sweep workflow, whose
 // proofs verifier must accept as the sweep's on protected main. The sweep
 // signs the inventory of what it rebuilt and nothing a build reuses.
-func NewSweepSigner(verifier *Verifier) (*Signer, error) {
-	return newSigner(verifier.checkSweepBundle)
+func NewSweepSigner(verifier *Verifier, token string) (*Signer, error) {
+	return newSigner(verifier.checkSweepBundle, token)
 }
 
-func newSigner(accepts func(proof []byte, subject digest.Digest) error) (*Signer, error) {
+func newSigner(accepts func(proof []byte, subject digest.Digest) error, token string) (*Signer, error) {
 	environment := func(name string) string { return os.Getenv(name) }
 	current := job{
 		server: environment("GITHUB_SERVER_URL"), repository: environment("GITHUB_REPOSITORY"),
@@ -69,7 +70,7 @@ func newSigner(accepts func(proof []byte, subject digest.Digest) error) (*Signer
 		sha: environment("GITHUB_SHA"), ref: environment("GITHUB_REF"), workflowRef: environment("GITHUB_WORKFLOW_REF"),
 		event: environment("GITHUB_EVENT_NAME"), runID: environment("GITHUB_RUN_ID"), attempt: environment("GITHUB_RUN_ATTEMPT"),
 		runner:   environment("RUNNER_ENVIRONMENT"),
-		tokenURL: environment("ACTIONS_ID_TOKEN_REQUEST_URL"), token: environment("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+		tokenURL: environment("ACTIONS_ID_TOKEN_REQUEST_URL"), token: token,
 	}
 	if current.tokenURL == "" || current.token == "" || current.workflowRef == "" {
 		return nil, fmt.Errorf("publishing signs with the job's OIDC identity: run it in a GitHub Actions job with id-token: write")

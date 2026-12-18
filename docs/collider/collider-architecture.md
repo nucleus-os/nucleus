@@ -913,6 +913,13 @@ and its task's directory.
 The shared process implementation applies the ordered mounts and owns
 network isolation. A policy change in the framework leaves Skia reusable.
 
+No process Collider starts inherits a credential. As it starts, Collider
+[takes](../../collider/cmd/collider/credentials.go) each secret its caller
+hands it out of its own environment: the registry and coverage tokens, the
+job's runtime and OIDC request tokens, and `GH_TOKEN` and `GITHUB_TOKEN`.
+It gives each to the code that presents it. An action, a lane, a developer
+tool and an application receive none, whatever environment a recipe passes.
+
 Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
 or a Git commit exported by hash. A download asks its origin again while

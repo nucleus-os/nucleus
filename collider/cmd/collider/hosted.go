@@ -138,7 +138,7 @@ func newRecorder(verifier *product.Verifier, sweep bool) (*recorder, error) {
 	if sweep {
 		sign = product.NewSweepSigner
 	}
-	signer, err := sign(verifier)
+	signer, err := sign(verifier, secrets.identity)
 	if err != nil {
 		return nil, err
 	}

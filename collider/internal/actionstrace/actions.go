@@ -12,7 +12,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
 	"os/exec"
 	"path"
 	"regexp"
@@ -41,8 +40,9 @@ const (
 )
 
 // Load accepts only explicit run URLs. The repository never comes from
-// checkout configuration, the artifact or an API-provided download URL.
-func Load(ctx context.Context, address, jobPattern string) (*Attempt, error) {
+// checkout configuration, the artifact or an API-provided download URL. It
+// presents token to GitHub, or an existing gh login when token is empty.
+func Load(ctx context.Context, address, jobPattern, token string) (*Attempt, error) {
 	parts := runURL.FindStringSubmatch(address)
 	if parts == nil {
 		return nil, fmt.Errorf("expected https://github.com/OWNER/REPO/actions/runs/ID with optional /attempts/N")
@@ -50,7 +50,7 @@ func Load(ctx context.Context, address, jobPattern string) (*Attempt, error) {
 	if _, err := path.Match(jobPattern, ""); err != nil {
 		return nil, err
 	}
-	s := source{newClient(), "https://api.github.com/repos/" + parts[1] + "/actions/", credential(ctx)}
+	s := source{newClient(), "https://api.github.com/repos/" + parts[1] + "/actions/", credential(ctx, token)}
 	return s.load(ctx, parts[1], parts[2], parts[3], jobPattern)
 }
 
@@ -58,13 +58,10 @@ func newClient() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, CheckRedirect: followDownload}
 }
 
-// credential is the token a reading presents to GitHub, or none: GH_TOKEN,
-// then GITHUB_TOKEN, then an existing gh login.
-func credential(ctx context.Context) string {
-	token := os.Getenv("GH_TOKEN")
-	if token == "" {
-		token = os.Getenv("GITHUB_TOKEN")
-	}
+// credential is the token a reading presents to GitHub, or none: the
+// caller's, which Collider takes from GH_TOKEN and then GITHUB_TOKEN, then an
+// existing gh login.
+func credential(ctx context.Context, token string) string {
 	if token == "" {
 		// Use an existing interactive login as an optional credential store.
 		// The CLI never lists, downloads or processes runs.
