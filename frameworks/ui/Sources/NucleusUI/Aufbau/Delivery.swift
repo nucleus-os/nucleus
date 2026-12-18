@@ -72,7 +72,14 @@ struct LayoutChanges: ~Copyable {
             return
         }
         work.frames[top].deliveryIndex = Int32(entries.count)
+        #if LAYOUT_PHASES
+        let growth = entries.count == entries.capacity ? ContinuousClock.now : nil
+        #endif
         entries.append(LayoutDelivery(parent, child: index))
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.growth(
+            growth, live: entries.count - 1, stride: MemoryLayout<LayoutDelivery>.stride)
+        #endif
     }
 
     func forEach(_ body: (View, View?, LayoutFrame) -> Void) {

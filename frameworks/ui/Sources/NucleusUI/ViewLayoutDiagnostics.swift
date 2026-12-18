@@ -37,6 +37,11 @@ package enum LayoutSolveTiming {
 @MainActor
 package final class ViewLayoutDiagnostics {
     static var current = ViewLayoutDiagnostics()
+    #if LAYOUT_PHASES
+    // Retain only scalar observations until the trace ends. Formatting a
+    // row or reconstructing a hierarchy between steps changes first use.
+    private let core = LayoutDiagnostics.current
+    #endif
     var countReads = 0
     var childReads = 0
     var styleReads = 0
@@ -101,7 +106,7 @@ package final class ViewLayoutDiagnostics {
 
     package func counters(_ views: [View]) -> [(String, Int)] {
         #if LAYOUT_PHASES
-        return LayoutDiagnostics.current.counters + [
+        return core.counters + [
             ("solverNs", solver.layoutNanoseconds), ("deliveryNs", delivery.layoutNanoseconds),
             ("hooksNs", hooks.layoutNanoseconds),
         ]

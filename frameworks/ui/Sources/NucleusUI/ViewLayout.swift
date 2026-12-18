@@ -117,7 +117,13 @@ extension View {
             guard old != newValue else { return }
             storedLayoutStyle = newValue
             if let attachment = layoutAttachment {
+                #if LAYOUT_PHASES
+                let started = ContinuousClock.now
+                #endif
                 attachment.store.updateRules(attachment.token, compileLayoutRules())
+                #if LAYOUT_PHASES
+                LayoutDiagnostics.current.ruleUpdateTime += started.duration(to: .now)
+                #endif
             }
             if old.visibility != newValue.visibility { recordMutation(.visibility) }
             if old.overflow != newValue.overflow { clipsToBounds = newValue.overflow != .visible }
@@ -179,7 +185,13 @@ extension View {
 
     func invalidateLayout(_ change: LayoutChange) {
         LayoutSolver.invalidate(self, change)
+        #if LAYOUT_PHASES
+        let started = ContinuousClock.now
+        #endif
         layoutRoot.setNeedsLayout()
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.current.scheduleTime += started.duration(to: .now)
+        #endif
     }
 
     func layoutMembershipChanged(appending child: View? = nil) {

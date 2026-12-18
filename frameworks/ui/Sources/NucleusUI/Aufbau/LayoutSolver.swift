@@ -112,6 +112,17 @@ extension SizingScratch {
             frame.cursor = line.cursor
             return
         }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record {
+            if style.isGrid {
+                $0.grids += 1
+            } else if style.wrap == .noWrap {
+                $0.generalLines += 1
+            } else {
+                $0.wrapped += 1
+            }
+        }
+        #endif
         frame.wrapping =
             forward && style.wrap == .wrap && style.alignContent == .start
             && key.permitsReflow(style.flow)

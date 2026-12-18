@@ -187,13 +187,23 @@ extension LayoutSolver {
                 return ordinal == branches[index].first && single && next < 0
             }
             if ordinal < previous { ordered = false }
+            #if LAYOUT_PHASES
+            let growth = branches.count == branches.capacity ? ContinuousClock.now : nil
+            #endif
             branches.append(
                 LayoutBranch(node: child, parent: index, ordinal: ordinal, first: first))
+            #if LAYOUT_PHASES
+            LayoutDiagnostics.growth(
+                growth, live: branches.count - 1, stride: MemoryLayout<LayoutBranch>.stride)
+            #endif
             previous = ordinal
             ordinal = next
         }
         let range = start..<branches.count
         if !ordered {
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.reorderedBranches += range.count }
+            #endif
             // The queue reflects edit order. Visit and publish in native
             // order without scanning the untouched siblings.
             var siblings = range.map { branches[$0] }
@@ -208,6 +218,11 @@ extension LayoutSolver {
         _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
         pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
+        #if LAYOUT_PHASES
+        // Only the uninterrupted prefix before the first redistribution.
+        // Later siblings may have already sized or published a subtree.
+        var descent: ContinuousClock.Instant? = .now
+        #endif
         var branches = UniqueArray<LayoutBranch>()
         swap(&branches, &store.pendingPath)
         defer {
@@ -217,7 +232,13 @@ extension LayoutSolver {
             branches.removeAll()
             if branches.capacity <= store.pathLimit { swap(&branches, &store.pendingPath) }
         }
+        #if LAYOUT_PHASES
+        let growth = branches.capacity == 0 ? ContinuousClock.now : nil
+        #endif
         branches.append(LayoutBranch(node: root, parent: -1, ordinal: -1, first: first))
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.growth(growth, live: 0, stride: MemoryLayout<LayoutBranch>.stride)
+        #endif
         // Prepare bottom up. No frames are published until all siblings
         // have contributed and the highest changed offers are known.
         var index = 0
@@ -237,6 +258,13 @@ extension LayoutSolver {
             let parent = branches[index].parent
             let node = branches[index].node
             if branches[index].redistribute {
+                #if LAYOUT_PHASES
+                if let started = descent {
+                    let duration = started.duration(to: .now)
+                    LayoutDiagnostics.current.descentTime += duration
+                    descent = nil
+                }
+                #endif
                 let style = index == 0 ? rootStyle : node.layoutRules
                 let (key, previous, prior) = node.withLayoutState {
                     ($0.placement!, $0.result!, $0.sizing!)
@@ -475,6 +503,14 @@ extension LayoutSolver {
         _ node: View, _ index: Int, _ key: LayoutProposal, _ previous: LayoutResult,
         _ style: LayoutRules, _ reuse: Sizing.Reuse, pass: inout LayoutPass
     ) -> (sizing: Prepared, refit: LineRefit)? {
+        #if LAYOUT_PHASES
+        let started = ContinuousClock.now
+        let prior = LayoutDiagnostics.current.sizingTime
+        defer {
+            let duration = started.duration(to: .now)
+            LayoutDiagnostics.record { $0.refitTime += duration - ($0.sizingTime - prior) }
+        }
+        #endif
         if case .flexibleLine(let rules) = reuse, rules[index].grow > 0 { return nil }
         let child = node.layoutChild(at: index)
         let item = child.layoutRules
@@ -521,11 +557,19 @@ extension LayoutSolver {
             : old.frame.size.height == metrics.size.height
         let end = stable ? index + 1 : node.layoutChildCount
         let start = pass.plans.count
+        #if LAYOUT_PHASES
+        let growth = start == pass.plans.capacity ? ContinuousClock.now : nil
+        #elseif LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.record { $0.refitItems += end - index }
+        #endif
         pass.plans.append(
             ChildPlan(
                 index: index, key: proposal, descendants: childSize.children, singleProposal: true,
                 visibility: item.visibility, position: item.position, overflow: item.overflow,
                 x: old.frame.x, y: old.frame.y))
+        #if LAYOUT_PHASES
+        LayoutDiagnostics.growth(growth, live: start, stride: MemoryLayout<ChildPlan>.stride)
+        #endif
         let edge = row ? old.frame.x + metrics.size.width : old.frame.y + metrics.size.height
         let sizing = node.withLayoutState { state in
             var value = state.sizing!

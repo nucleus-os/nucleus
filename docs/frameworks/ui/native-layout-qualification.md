@@ -160,6 +160,32 @@ and each delivered child includes the
 actual frame, visibility, insets, overflow and baselines. Keep these
 diagnostics outside the release timing loop.
 
+The phase build times the trace before replaying it with reconstruction
+enabled. It retains scalar observations and formats the rows after the
+last removal. Each step starts a fresh set of counters. On an idle step
+with the same viewport, after the timed flush, sample 256 pairs of an
+empty clock interval and an unchanged frame assignment. The latter
+includes one clock interval. Both controls exclude rectangle construction.
+The counter build times individual fixed child rule reads and prefix
+writes separately. Never add these fine-grained intervals to phase times.
+
+Read `work` by fixture, step and operation. For each sample compute
+`outsideSolverAndDeliveryNs` as flush less solver and delivery. This
+includes the scheduler, hooks, setup and cleanup. Compute `otherSolverNs`
+as solver less drain, first descent, sizing, refit and placement.
+The first descent ends at the first container requiring redistribution.
+Refit excludes nested sizing. Distribution measures the flex factor loop
+inside sizing. Rule update includes compiling and storing an attached
+style. Scheduling measures the root request following invalidation.
+On mount, construction can also contribute to these inner clocks.
+
+Count capacity growth on the affected branch stack, refit plan append
+and delivery run append. `pathGrowthNs` times the triggering appends
+inside the surrounding stages. `pathPrefixBytes` sums live element
+strides at those growths. The allocator may grow in place. Keep that
+logical volume separate from measured allocation counts, the number of
+branches copied for sorting and the number of newly written plans.
+
 All 904 steps matched the pre-redesign non-timing counters, including
 16,780 measurements, 26,763 deliveries and 21,433 layout hooks. The
 independent `record`, `layout.views` and `layout.verify` outputs all gave
@@ -2201,6 +2227,105 @@ Chromium geometry, change replay, direct and shaping records matched
 Phase 11 byte for byte. The broader Linux checks matched 331 task keys
 on the warm plan, including the application, shell, UI, text editing,
 browser, SDK checks and staged consumer.
+
+### Execution costs on Linux
+
+Phase 12 finished after [compiled lines](#compiled-lines-on-linux).
+Use the [live](../../../integration-tests/layout/Reference/scorecard-mixed13b-linux-x86_64.csv)
+and [solve](../../../integration-tests/layout/Reference/solve-scorecard-mixed13b-linux-x86_64.csv)
+scorecards for performance. The [diagnostic medians](../../../integration-tests/layout/Reference/attribution-linux-x86_64.csv)
+explain where the work goes. Do not combine clocks across builds.
+
+Five separate `layout.diagnose.linux-x86_64` runs on CPU 6 used
+`NUCLEUS_LAYOUT_RUN=cost12f1-cpu6` through `cost12f5-cpu6`. Each
+matched all 921 prior steps on every shared non-timing field, including
+16,979 measurements and 27,318 deliveries. The geometry, callback,
+change and shaping checks and UI tests passed. The warm plans matched
+178 verification keys and 145 keys per diagnostic run.
+
+Group the five work files by fixture and operation, omit removal and
+take each field's median over all matching steps. Compute residuals
+[per step](#replay-and-attribution) first. The table uses µs. Other
+covers solver work outside the named stages. Outside covers flush
+work outside solver and delivery. The medians need not sum to the total.
+
+| Trace | Mutation | Drain | Descent | Sizing | Refit | Placement | Other | Delivery | Outside |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| feed32.row | 2.90 | 0.65 | 0.54 | 2.17 | 0.86 | 4.19 | 1.81 | 6.07 | 1.24 |
+| feed32.all | 63.84 | 9.46 | 0.23 | 57.31 | 0.00 | 49.38 | 1.04 | 69.24 | 18.79 |
+| tree341.resize | 0.50 | 0.00 | 0.00 | 21.32 | 0.00 | 26.35 | 0.61 | 58.24 | 12.70 |
+| tree.first-leaf | 4.46 | 1.03 | 2.89 | 1.88 | 1.79 | 2.39 | 4.25 | 2.50 | 2.15 |
+| tree.leaf | 0.72 | 0.29 | 0.87 | 0.33 | 0.36 | 0.48 | 1.29 | 1.88 | 1.32 |
+| bar.reorder | 5.85 | 0.21 | 0.00 | 6.48 | 0.00 | 7.78 | 0.80 | 11.61 | 0.47 |
+| bar.insert | 6.31 | 0.09 | 0.00 | 6.46 | 0.00 | 7.52 | 0.64 | 0.57 | 0.40 |
+| siblings4.first | 0.73 | 0.13 | 0.21 | 0.33 | 0.36 | 0.90 | 0.88 | 1.65 | 0.63 |
+| siblings4.last | 0.71 | 0.12 | 0.18 | 0.32 | 0.34 | 0.47 | 0.82 | 0.91 | 0.58 |
+| siblings256.first | 0.77 | 0.15 | 0.23 | 0.34 | 0.40 | 34.72 | 0.93 | 58.71 | 0.60 |
+| siblings256.last | 0.73 | 0.12 | 0.18 | 0.33 | 0.36 | 0.49 | 0.83 | 0.93 | 0.59 |
+| cold.first-leaf | 3.92 | 0.95 | 2.76 | 1.67 | 1.91 | 1.42 | 3.73 | 2.58 | 2.26 |
+
+**First edit.** In the release tree trace the first leaf cost 19.54 µs
+and a warm leaf 5.98 µs. Both read three rules, made 36 host calls,
+visited seven scheduled views, refit one child, placed two nodes and
+delivered one frame. The diagnostic first edit spent 842 ns updating
+the rule, 268 ns enqueuing and 241 ns requesting root layout, against
+107, 63 and 90 ns warm. The dirty path starts empty. Cold mount's
+5,460 plans and 76,704-byte delivery buffer exceed their respective
+256 and 64 KiB retention caps. The first edit grows the path, plan
+and delivery buffers seven times in total, with 1,232 logical bytes
+of live prefixes. The growth appends took 979 ns combined, already
+inside the measured stages. Warm edits had none. The release allocation
+probe independently counted seven allocations then zero.
+
+Growth alone cannot explain the first edit. Even outside the measured
+solver stages, 4.25 µs remains on first use against 1.29 µs warm.
+This includes setup, branch bookkeeping and ancestor completion.
+Cache misses, runtime initialization and actual bytes moved remain
+unresolved. In Phase 18 isolate these before moving work into mount.
+
+**Bar.** Insertion rebuilt all 48 plans, read 49 rules and visited
+49 placements for one delivery. No growth or flex factor scan occurred.
+In the separate counter build the fixed scan spent 3.52 µs reading
+children, selecting rules and forming proposals, and 0.95 µs writing
+prefixes including baseline handling. These include per-item probes.
+Reorder repeated the scan but delivered 48 frames. Phase 15 should
+preserve the unchanged prefix across insertion and detachment.
+
+**Feed and siblings.** One row enqueued three edits, placed 22 nodes
+and delivered 18 frames. All rows enqueued 96 edits, ran 33 fixed
+and 32 general containers, placed 193 nodes and delivered 96 frames.
+The release live medians were 15.14 and 238.56 µs. Moving the first
+sibling increases the refit range from four to 256. The last sibling
+always refits one item with 19 host calls. Prioritize the cost of
+publishing and applying shifted ranges in Phase 17.
+
+**Clean calls.** Tree and bar both recorded 10 ns per empty clock
+interval and 32 ns including an unchanged setter. Their clean flush
+medians were 107 and 112 ns with zero scheduler visits, frame writes
+and solver calls. The remaining check reads the root and dirty flags.
+The full mutation interval also includes viewport construction and
+driver bookkeeping.
+
+**Resize.** The 341-view tree compiled 64 fixed and 21 equal-share
+containers on mount. Resize resumed all 21 without factor scans.
+Narrowing the limits and percentage drags resumed one and two flexible
+lines with five and four scans respectively. Their factor loops took
+38 and 48 ns. The 16, 64 and 256 item clamp cascades instead required
+136, 2,080 and 32,896 scans, taking 0.74, 8.89 and 132.70 µs in the
+factor loop alone. Start Phase 14 there. On ordinary drags measure
+proposal construction and placement before adding retained constraints.
+
+**Shared driver check.** One [same-view run](../../../integration-tests/layout/Reference/views-cost12v-linux-x86_64.csv)
+with its [scorecard](../../../integration-tests/layout/Reference/views-scorecard-cost12v-linux-x86_64.csv)
+and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-cost12v-linux-x86_64.csv)
+used `cost12v-cpu6`. Common operations led on 11, lost 17 and left
+eight unresolved at a 1.039× median ratio. Grid led twice and lost four.
+The 341-view resize led at 113.89 µs against unrounded Taffy at
+123.45 µs, rounded Taffy at 135.02 µs, Starlight at 153.77 µs and
+Yoga at 187.33 µs. Bar insertion still trailed unrounded Taffy
+16.30 to 8.78 µs. Full feed trailed Starlight 237.88 to 178.75 µs.
+Keep the repeated Phase 11 substitution baseline and Phase 13 live
+and solve rankings until the next independent paired runs.
 
 ## Run the controls
 

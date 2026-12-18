@@ -316,8 +316,9 @@ preserves measurement inputs. [View storage on Linux](native-layout-qualificatio
 [Display damage](native-layout-qualification.md#display-damage-on-linux) reduced
 frame delivery cost. [Phase 11](native-layout-qualification.md#integrated-qualification-on-linux)
 established the Linux baseline. [Phase 13](native-layout-qualification.md#compiled-lines-on-linux)
-specialized fixed and equal-share lines. Finish attributing
-[execution costs](aufbau-redesign-plan.md#phase-12--attribute-execution-costs)
+specialized fixed and equal-share lines. [Phase 12](native-layout-qualification.md#execution-costs-on-linux)
+measured the remaining costs. Continue with
+[constraint reuse](aufbau-redesign-plan.md#phase-14--reuse-constraint-solutions-across-resizes)
 and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the

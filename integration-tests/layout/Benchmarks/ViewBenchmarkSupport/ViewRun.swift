@@ -13,6 +13,59 @@ import Glibc
 import Darwin
 #endif
 
+#if LAYOUT_PHASES
+// Run before verification in the same executable. Keep reconstruction,
+// CSV formatting and callback recording out of the timed history.
+@MainActor
+package struct PhaseTrace {
+    private var rows: [(ViewLayoutDiagnostics, Int, Int, Int, Int)] = []
+    private var viewport: Double?
+
+    package init(count: Int) {
+        rows.reserveCapacity(count)
+    }
+
+    package mutating func capture(
+        _ stats: ViewLayoutDiagnostics, _ views: [View], _ edit: Edit,
+        _ ready: UInt64, _ mutated: UInt64, _ done: UInt64
+    ) {
+        var clock = 0
+        var setter = 0
+        if edit.action == 0, edit.changes.isEmpty, viewport == edit.viewport,
+            let root = views.first
+        {
+            let frame = root.frame
+            // Pair the empty interval with the unchanged setter. Neither
+            // interval includes layoutIfNeeded or rectangle construction.
+            for _ in 0..<256 {
+                let a = DispatchTime.now().uptimeNanoseconds
+                let b = DispatchTime.now().uptimeNanoseconds
+                root.frame = frame
+                let c = DispatchTime.now().uptimeNanoseconds
+                clock += Int(b - a)
+                setter += Int(c - b)
+            }
+        }
+        viewport = edit.action == 2 ? nil : edit.viewport
+        rows.append((stats, Int(mutated - ready), Int(done - mutated), clock / 256, setter / 256))
+    }
+
+    package func write(_ path: String) throws {
+        var output = ""
+        for (stats, mutation, flush, clock, setter) in rows {
+            let fields =
+                stats.counters([]) + [
+                    ("mutationNs", mutation), ("flushNs", flush),
+                    ("clockNs", clock), ("unchangedFrameNs", setter),
+                ]
+            if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
+            output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
+        }
+        try output.write(toFile: path + ".work", atomically: false, encoding: .utf8)
+    }
+}
+#endif
+
 @MainActor
 package enum ViewRun {
     package typealias Checkpoint = @convention(c) (Int64) -> Void
@@ -22,7 +75,7 @@ package enum ViewRun {
         unsafe unsafeBitCast(symbol("layout_checkpoint"), to: Checkpoint.self)
     }
 
-    #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+    #if LAYOUT_DIAGNOSTICS
     package static func append(
         _ stats: ViewLayoutDiagnostics, views: [View], to output: inout String,
         events: inout String
@@ -30,7 +83,6 @@ package enum ViewRun {
         let fields = stats.counters(views)
         if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
         output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
-        #if LAYOUT_DIAGNOSTICS
         // Stable fixture indices, never addresses. Capture the actual callbacks
         // before constructing a fresh hierarchy in a separate diagnostics scope.
         events += "step\n"
@@ -57,7 +109,6 @@ package enum ViewRun {
             }
             events += "\(number(r.firstBaseline)) \(number(r.lastBaseline))\n"
         }
-        #endif
     }
 
     private static func number(_ value: Double?) -> String {
@@ -132,8 +183,15 @@ package enum ViewRun {
     }
 
     package static func run() throws {
+        let verify = CommandLine.arguments[3] == "verify"
+        #if LAYOUT_PHASES
+        if verify { try replay(verify: false) }
+        #endif
+        try replay(verify: verify)
+    }
+
+    private static func replay(verify: Bool) throws {
         let args = CommandLine.arguments
-        let verify = args[3] == "verify"
         let checkpoint = args[3] == "memory" ? memoryProbe() : nil
         let trace = try Trace(args[1], diagnostic: checkpoint != nil)
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
@@ -145,7 +203,9 @@ package enum ViewRun {
         let unrounded = args.last == "--unrounded"
         let reference = args.count > 4 ? ViewReference(unrounded: unrounded, verify: verify) : nil
         #endif
-        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        #if LAYOUT_PHASES
+        var phases = PhaseTrace(count: trace.edits.count)
+        #elseif LAYOUT_DIAGNOSTICS
         var work = ""
         var events = ""
         #endif
@@ -248,7 +308,12 @@ package enum ViewRun {
                 samples.append((ready - start, mutated - ready, done - mutated))
                 #endif
                 checkpoint?(trace.measurements)
-                #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+                #if LAYOUT_PHASES
+                if !verify {
+                    phases.capture(stats, views, edit, ready, mutated, done)
+                    continue
+                }
+                #elseif LAYOUT_DIAGNOSTICS
                 append(stats, views: views, to: &work, events: &events)
                 _ = ViewLayoutDiagnostics.begin()
                 #endif
@@ -307,7 +372,12 @@ package enum ViewRun {
                 #endif
             }
         }
-        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        #if LAYOUT_PHASES
+        if !verify {
+            try phases.write(args[2])
+            return
+        }
+        #elseif LAYOUT_DIAGNOSTICS
         try work.write(toFile: args[2] + ".work", atomically: false, encoding: .utf8)
         #endif
         #if LAYOUT_DIAGNOSTICS

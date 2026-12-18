@@ -31,10 +31,43 @@ final class LayoutDiagnostics {
     var fixedLines = 0
     var equalLines = 0
     var equalResumes = 0
+    var generalLines = 0
+    var wrapped = 0
+    var grids = 0
+    var flexibleResumes = 0
+    var refitItems = 0
+    var reorderedBranches = 0
+    var selectionTime = Duration.zero
+    var prefixTime = Duration.zero
+    var selectedItems = 0
+    var growths = 0
+    var relocatedBytes = 0
+    var growthTime = Duration.zero
+    var distributionTime = Duration.zero
+    var refitTime = Duration.zero
+    var descentTime = Duration.zero
+    var ruleUpdateTime = Duration.zero
+    var scheduleTime = Duration.zero
     var sizingTime = Duration.zero
     var placementTime = Duration.zero
     var invalidationTime = Duration.zero
     var drainTime = Duration.zero
+
+    #if LAYOUT_PHASES
+    // Charge the triggering append and the live prefix at capacity.
+    // The allocator may extend storage in place. These are logical bytes.
+    nonisolated static func growth(
+        _ start: ContinuousClock.Instant?, live: Int, stride: Int
+    ) {
+        guard let start else { return }
+        let duration = start.duration(to: .now)
+        record {
+            $0.growths += 1
+            $0.relocatedBytes += live * stride
+            $0.growthTime += duration
+        }
+    }
+    #endif
 
     // Live array capacity, including unfinished ancestors. The placement
     // stack can itself initiate sizing of an absolutely positioned child.
@@ -75,6 +108,13 @@ final class LayoutDiagnostics {
             ("drainNs", drainTime.layoutNanoseconds),
             ("sizingNs", sizingTime.layoutNanoseconds),
             ("placementNs", placementTime.layoutNanoseconds),
+            ("distributionNs", distributionTime.layoutNanoseconds),
+            ("refitNs", refitTime.layoutNanoseconds),
+            ("firstDescentNs", descentTime.layoutNanoseconds),
+            ("ruleUpdateNs", ruleUpdateTime.layoutNanoseconds),
+            ("scheduleRootNs", scheduleTime.layoutNanoseconds),
+            ("pathGrowths", growths), ("pathPrefixBytes", relocatedBytes),
+            ("pathGrowthNs", growthTime.layoutNanoseconds),
         ]
         #else
         precondition(placement == 0 && sizingStack == 0 && assignments == 0 && branches == 0)
@@ -87,6 +127,11 @@ final class LayoutDiagnostics {
             ("factorScans", factorScans), ("peakStackAndItemBytes", peak),
             ("occupiedCells", occupiedCells), ("plansBuilt", plansBuilt),
             ("fixedLines", fixedLines), ("equalLines", equalLines), ("equalResumes", equalResumes),
+            ("generalLines", generalLines), ("wrapContainers", wrapped), ("grids", grids),
+            ("flexibleResumes", flexibleResumes), ("refitItems", refitItems),
+            ("reorderedBranches", reorderedBranches), ("selectedItems", selectedItems),
+            ("selectionNs", selectionTime.layoutNanoseconds),
+            ("prefixNs", prefixTime.layoutNanoseconds),
             ("enqueueAttempts", enqueueAttempts), ("queuedEdits", queuedEdits),
             ("drainedEdits", drainedEdits),
             ("queueGrowths", queueGrowths), ("dirtyBranches", dirtyBranches),

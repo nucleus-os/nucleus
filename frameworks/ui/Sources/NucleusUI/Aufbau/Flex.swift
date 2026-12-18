@@ -27,6 +27,13 @@ struct FlexFactor: BitwiseCopyable {
     // Freeze only violations in the direction of the net correction. An
     // opposite limit can cease to bind once the remaining space changes.
     static func resolve(_ line: inout OutputSpan<Self>, target: Double) {
+        #if LAYOUT_PHASES
+        let started = ContinuousClock.now
+        defer {
+            let elapsed = started.duration(to: .now)
+            LayoutDiagnostics.record { $0.distributionTime += elapsed }
+        }
+        #endif
         var initial = target
         var total = 0.0
         var factors = 0.0
@@ -300,6 +307,9 @@ struct AssignedLine {
             if case .none = line.reuse { pass.plans.removeLast(pass.plans.count - start) }
         }
         for index in 0..<count {
+            #if LAYOUT_DIAGNOSTICS
+            let selecting = ContinuousClock.now
+            #endif
             let child = node.layoutChild(at: index)
             let rule = child.layoutRules
             let alignment = rule.alignSelf ?? style.alignItems
@@ -321,6 +331,9 @@ struct AssignedLine {
             var proposal = key
             proposal.width = LayoutAxis(definite: width)
             proposal.height = LayoutAxis(definite: height)
+            #if LAYOUT_DIAGNOSTICS
+            let selected = selecting.duration(to: .now)
+            #endif
             var metrics = child.withLayoutState { $0.lookup(proposal)?.metrics }
             if metrics == nil, child.layoutChildCount == 0 {
                 #if LAYOUT_DIAGNOSTICS
@@ -330,6 +343,9 @@ struct AssignedLine {
                 child.withLayoutState { $0.store(leaf, intent: .assignment) }
                 metrics = leaf.metrics
             }
+            #if LAYOUT_DIAGNOSTICS
+            let writing = ContinuousClock.now
+            #endif
             if index == 0 { pass.reserve(count) }
             let y = row ? 0 : cursor
             if let metrics {
@@ -343,6 +359,14 @@ struct AssignedLine {
                     x: row ? cursor : 0, y: y))
             cursor = coordinate(cursor + (row ? width : height))
             if index + 1 < count { cursor = coordinate(cursor + gap) }
+            #if LAYOUT_DIAGNOSTICS
+            let written = writing.duration(to: .now)
+            LayoutDiagnostics.record {
+                $0.selectedItems += 1
+                $0.selectionTime += selected
+                $0.prefixTime += written
+            }
+            #endif
         }
         if let sharedCross {
             #if LAYOUT_DIAGNOSTICS
@@ -369,6 +393,9 @@ struct AssignedLine {
             #endif
             return equal(cross, count, style, key, pass: &pass)
         case .flexibleLine(let rules):
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.record { $0.flexibleResumes += 1 }
+            #endif
             let start = pass.plans.count
             distribute(rules, style, key, pass: &pass)
             return Self(reuse: reuse, start: start, count: rules.count)

@@ -108,15 +108,24 @@ private enum Workloads {
     }
 
     static func main() throws {
+        let verify = CommandLine.arguments[3] == "verify"
+        #if LAYOUT_PHASES
+        if verify { try replay(verify: false) }
+        #endif
+        try replay(verify: verify)
+    }
+
+    private static func replay(verify: Bool) throws {
         let args = CommandLine.arguments
-        let verify = args[3] == "verify"
         let checkpoint = args[3] == "memory" ? ViewRun.memoryProbe() : nil
         let trace = try Trace(args[1], diagnostic: checkpoint != nil)
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         var output = ""
         var samples: [(UInt64, UInt64, UInt64)] = []
         samples.reserveCapacity(trace.edits.count)
-        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        #if LAYOUT_PHASES
+        var phases = PhaseTrace(count: trace.edits.count)
+        #elseif LAYOUT_DIAGNOSTICS
         var work = ""
         var events = ""
         #endif
@@ -169,8 +178,11 @@ private enum Workloads {
                 let done = DispatchTime.now().uptimeNanoseconds
                 samples.append((ready - start, mutated - ready, done - mutated))
                 checkpoint?(trace.measurements)
+                #if LAYOUT_PHASES
+                if !verify { phases.capture(stats, views, edit, ready, mutated, done) }
+                #endif
                 guard verify else { continue }
-                #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+                #if LAYOUT_DIAGNOSTICS
                 ViewRun.append(stats, views: views, to: &work, events: &events)
                 // Keep the independent reconstruction out of the observed step.
                 _ = ViewLayoutDiagnostics.begin()
@@ -241,7 +253,12 @@ private enum Workloads {
             checkpoint?(-2)
             precondition(views.isEmpty)
         }
-        #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
+        #if LAYOUT_PHASES
+        if !verify {
+            try phases.write(args[2])
+            return
+        }
+        #elseif LAYOUT_DIAGNOSTICS
         try work.write(toFile: args[2] + ".work", atomically: false, encoding: .utf8)
         #endif
         #if LAYOUT_DIAGNOSTICS

@@ -4,7 +4,8 @@ Status: active. Phases 1 through 7 passed on Linux.
 Phases 8 through 10 have Linux results. Phase 11 established the
 [Linux baseline](native-layout-qualification.md#integrated-qualification-on-linux).
 Phase 13 has [Linux results](native-layout-qualification.md#compiled-lines-on-linux).
-Finish Phase 12 attribution before Phase 14. Phase 20 owns final qualification.
+Phase 12 [attributed the remaining costs](native-layout-qualification.md#execution-costs-on-linux).
+Phase 14 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -436,27 +437,16 @@ the faster single-pass substitution adapter, for the next round.
 
 ## Phase 12 — Attribute execution costs
 
-The fixed and equal-share comparison ran first with Phase 13. The
-first-edit, clean-call and wider attribution work remains open.
-
-Start with the [Phase 11 scorecards](native-layout-qualification.md#integrated-qualification-on-linux)
-and follow the [comparison procedure](native-layout-qualification.md#execution-cost-checks).
-Explain why the first cold edit costs about 16 µs against 6 µs warm
-and why bar insertion spends about 17 µs in layout for one delivery.
-Separate first-use allocation, buffer copying, rule selection, arithmetic,
-publication and scheduling. Compare one feed row with all rows and a
-four-child line with 256 children. Measure the clock and unchanged
-viewport assignment separately for clean calls.
-
-Classify containers by actual style and dependency patterns in the
-diagnostic replay. Prototype a fixed line and a flexible line over the
-same recorded inputs. Include preparing their records, invalidating
-them and publishing results. Keep prototypes in validation code.
-
-**Gate.** Account for time and work by stage on each affected trace.
-Record unexplained costs explicitly. Select the first production
-strategy using measured coverage, avoided work and preparation cost.
-Keep instrumentation outside ranked samples.
+**Linux result.** The [Phase 11 baseline](native-layout-qualification.md#integrated-qualification-on-linux)
+and [Phase 13 comparisons](native-layout-qualification.md#compiled-lines-on-linux)
+established the fixed and equal-share strategies first. The
+[diagnostic replay](native-layout-qualification.md#execution-costs-on-linux)
+separates first use, refits, sizing, placement, delivery and scheduling.
+The first and warm leaf edits visit the same path. First use grows
+seven buffers. A bar insertion still places every child. An edit at
+the start of a wide line spends more time delivering frames than placing
+them. Clean calls skip the solver. Keep the unresolved first-use costs
+with Phase 18 and the probes outside ranked samples.
 
 ## Phase 13 — Compile container strategies over dense storage
 
@@ -489,6 +479,11 @@ strategy changes after style edits, direction changes and mixed manual
 and arranged children. Remove redundant representations.
 
 ## Phase 14 — Reuse constraint solutions across resizes
+
+Start with the [measured cascade](native-layout-qualification.md#execution-costs-on-linux).
+At 256 items it scans 32,896 factors. Ordinary limit and percentage
+drags already resume retained rules. Require a reduction in proposal
+or placement work there before retaining more per-child state.
 
 For independent flexible shares and percentages, retain the terms that
 depend on available space and the interval where the same constraints
