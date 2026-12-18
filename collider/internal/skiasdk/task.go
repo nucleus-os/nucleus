@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
@@ -170,30 +171,61 @@ func MacOSFramework(name, prebuilt string, bridges Bridges) task.Task {
 			}
 			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
 			variables := append(os.Environ(), "ZERO_AR_DATE=1")
+			compile := func(ctx context.Context, args ...string) *exec.Cmd {
+				return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
+			}
+			merge := process.Command{Path: "/usr/bin/libtool", Dir: directory, Env: variables}
+			assemble := task.Action{
+				Name:  name + ".xcframework",
+				After: []string{name + ".headers", name + ".library"},
+				Command: process.Command{
+					Path: "/usr/bin/xcodebuild",
+					Args: []string{"-create-xcframework", "-library", library, "-headers", headers, "-output", framework},
+					Dir:  directory,
+					Env:  variables,
+				},
+			}
+			if env.Confined {
+				// Xcode's compiler and archiver run by path inside the
+				// action's root, and Collider writes the framework's layout
+				// itself, as it writes the SDK's own frameworks.
+				xcode, err := macroot.Selected()
+				if err != nil {
+					return nil, err
+				}
+				root, fixed, err := xcode.Action(directory)
+				if err != nil {
+					return nil, err
+				}
+				root.Read(env.Workspace)
+				fixed = append(fixed, "ZERO_AR_DATE=1")
+				clang, err := xcode.Tool("clang++")
+				if err != nil {
+					return nil, err
+				}
+				libtool, err := xcode.Tool("libtool")
+				if err != nil {
+					return nil, err
+				}
+				compile = func(_ context.Context, args ...string) *exec.Cmd {
+					return process.Command{Path: clang, Args: args, Dir: directory, Env: fixed, Isolated: true, Root: root}.Exec()
+				}
+				merge = process.Command{Path: libtool, Dir: directory, Env: fixed, Isolated: true, Root: root}
+				assemble.Command = process.Command{}
+				assemble.Func = func(context.Context, io.Writer) error {
+					return writeXCFramework(framework, library, headers)
+				}
+			}
+			merge.Args = append([]string{"-static", "-no_warning_for_no_symbols", "-o", library}, archives...)
 			err = env.Execute(ctx, []task.Action{
 				{
 					Name: name + ".headers",
 					Func: func(ctx context.Context, log io.Writer) error {
-						compile := func(ctx context.Context, args ...string) *exec.Cmd {
-							return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
-						}
 						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, includes(env, bridges), log)
 					},
 				},
-				{
-					Name:    name + ".library",
-					Command: process.Command{Path: "/usr/bin/libtool", Args: append([]string{"-static", "-no_warning_for_no_symbols", "-o", library}, archives...), Dir: directory, Env: variables},
-				},
-				{
-					Name:  name + ".xcframework",
-					After: []string{name + ".headers", name + ".library"},
-					Command: process.Command{
-						Path: "/usr/bin/xcodebuild",
-						Args: []string{"-create-xcframework", "-library", library, "-headers", headers, "-output", framework},
-						Dir:  directory,
-						Env:  variables,
-					},
-				},
+				{Name: name + ".library", Command: merge},
+				assemble,
 			})
 			if err != nil {
 				return nil, err
@@ -201,6 +233,60 @@ func MacOSFramework(name, prebuilt string, bridges Bridges) task.Task {
 			return map[string]string{"framework": output}, archive.Write(filepath.Dir(framework), output)
 		},
 	}
+}
+
+// xcframeworkInfo is the property list of an XCFramework that holds one
+// static library for macOS on arm64 with its headers, as Xcode writes it.
+const xcframeworkInfo = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AvailableLibraries</key>
+	<array>
+		<dict>
+			<key>BinaryPath</key>
+			<string>%[1]s</string>
+			<key>HeadersPath</key>
+			<string>Headers</string>
+			<key>LibraryIdentifier</key>
+			<string>macos-arm64</string>
+			<key>LibraryPath</key>
+			<string>%[1]s</string>
+			<key>SupportedArchitectures</key>
+			<array>
+				<string>arm64</string>
+			</array>
+			<key>SupportedPlatform</key>
+			<string>macos</string>
+		</dict>
+	</array>
+	<key>CFBundlePackageType</key>
+	<string>XFWK</string>
+	<key>XCFrameworkFormatVersion</key>
+	<string>1.0</string>
+</dict>
+</plist>
+`
+
+// writeXCFramework writes the XCFramework at framework that holds the
+// static library and its headers for macOS on arm64: the layout and the
+// property list Xcode's own tool writes for them.
+func writeXCFramework(framework, library, headers string) error {
+	slice := filepath.Join(framework, "macos-arm64")
+	if err := os.MkdirAll(slice, 0755); err != nil {
+		return err
+	}
+	if err := os.CopyFS(filepath.Join(slice, "Headers"), os.DirFS(headers)); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(library)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(slice, filepath.Base(library)), data, 0644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(framework, "Info.plist"), fmt.Appendf(nil, xcframeworkInfo, filepath.Base(library)), 0644)
 }
 
 // bridgeInputs keys an SDK artifact by the bridges that select its headers

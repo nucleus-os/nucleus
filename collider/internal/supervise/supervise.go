@@ -35,10 +35,23 @@ type Usage struct {
 	MaxResidentKB int64
 }
 
-// Run runs command to its end and returns what it used.
+// Run runs command to its end and returns what it used. A command that
+// fails inside a macOS root is followed in output by what the kernel denied
+// its processes: the path a build named and the root does not hold is the
+// first thing to read.
 func (runner Runner) Run(ctx context.Context, command process.Command, output io.Writer) (Usage, error) {
+	confined := runtime.GOOS == "darwin" && command.Isolated && command.Root != nil
+	if confined {
+		command.Report = report()
+	}
+	started := time.Now()
 	cmd := command.Exec()
 	err := runner.run(ctx, command, cmd, output)
+	if confined && err != nil && ctx.Err() == nil {
+		for _, denied := range denials(ctx, command.Report, started) {
+			fmt.Fprintf(output, "denied: %s\n", denied)
+		}
+	}
 	var usage Usage
 	if state := cmd.ProcessState; state != nil {
 		usage.User, usage.System = state.UserTime(), state.SystemTime()

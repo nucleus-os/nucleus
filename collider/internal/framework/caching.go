@@ -29,18 +29,25 @@ const moduleCachePath = "/var/cache/swift-modules"
 // moduleCache leases chain's module cache, which stays until release, and
 // returns its path as chain's commands name it. On Linux the cache belongs
 // to the environment's trees, which hold the compiler and every header a
-// cached module was built from, and chain's root mounts it at one path.
+// cached module was built from, and chain's root mounts it at one path. A
+// Mac's root cannot show it at another path than the account's, so a
+// confined compile names the cache where it is and its root lets it write
+// there.
 func moduleCache(ctx context.Context, env *task.Env, chain toolchain) (string, func(), error) {
 	identity := sha256.New()
-	if chain.root == nil {
+	if chain.platform == MacOS {
 		command := exec.CommandContext(ctx, chain.swiftc, "--version")
 		command.Env = chain.variables
 		version, err := command.Output()
 		if err != nil {
 			return "", nil, fmt.Errorf("%s --version: %w", chain.swiftc, err)
 		}
-		// Modules belong to the compiler that built them.
+		// Modules belong to the compiler that built them, and a confined
+		// compiler's to compiles that saw what it sees.
 		identity.Write(append([]byte(chain.swiftc+"\x00"), version...))
+		if chain.root != nil {
+			identity.Write([]byte("\x00confined"))
+		}
 	} else {
 		for _, tree := range linuxroot.Compile.Trees() {
 			digest, err := env.Declared(tree)
@@ -64,6 +71,10 @@ func moduleCache(ctx context.Context, env *task.Env, chain toolchain) (string, f
 		return "", nil, err
 	}
 	if chain.root == nil {
+		return lease.Path, lease.Release, nil
+	}
+	if chain.platform == MacOS {
+		chain.root.Write(lease.Path)
 		return lease.Path, lease.Release, nil
 	}
 	chain.root.Binds = append(chain.root.Binds, process.Bind{Source: lease.Path, Target: moduleCachePath, Writable: true})

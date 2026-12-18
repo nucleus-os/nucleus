@@ -2995,15 +2995,15 @@ the steps of [run 50226981673](https://github.com/nucleus-os/nucleus/actions/run
 that built and rebuilt the selection, each on one `xcode-27` runner. The
 Mac Studio's are the run above, three warm builds, and 300 starts of
 `/usr/bin/true` in each of three trials, at a load average of 4 from the
-system's own services. No hosted job has run a warm selection or timed a
-start: the prototype's job measures both paths on one runner.
+system's own services. The [prototype's jobs](#macos-confinement-prototype)
+ran a warm selection and timed a start on hosted runners.
 
 | Measure | Hosted runner | Mac Studio |
 | --- | --- | --- |
 | Cold selection, built and published | 21 m 55 s | Unmeasured: a developer's Mac publishes nothing. |
 | Cold selection, rebuilt and compared | 18 m 49 s | 2 m 37 s. Its 480 actions took 15 m 34 s, 126 compiles among them 7 m 31 s. Resolving the host's toolchain took 34 s over 307 tasks. |
-| Warm selection, every task a hit | Unmeasured | 6.3 to 6.7 s. Nothing is fetched or run. |
-| A program's start | Unmeasured | 2.0 ms alone and 3.0 ms behind `env`. Behind `sandbox-exec` it took 8.3 to 8.5 ms, under a profile that allows everything and under one that denies by default. |
+| Warm selection, every task a hit | Unmeasured. With each task cached after a lookup that misses, 35 s. | 6.3 to 6.7 s. Nothing is fetched or run. |
+| A program's start | 3.5 to 6.4 ms across two runners, each after a cold build | 2.0 ms alone and 3.0 ms behind `env`. Behind `sandbox-exec` it took 8.3 to 8.5 ms, under a profile that allows everything and under one that denies by default. |
 
 ### macOS environment inventory
 
@@ -3093,7 +3093,7 @@ questions come from the second recording.
 
 | What the host owns | Reached by | Operations | Decision |
 | --- | --- | --- | --- |
-| The per-user temporary directory | `docc` stages every archive there. SwiftPM, the Swift driver, `dsymutil`, the linker and the compilers keep temporaries, manifests, locks and macro expansions there. | 16,995 read, 50,803 written | An action's temporary files stay in its own directory. `TMPDIR` moves Clang's and the Swift driver's. Foundation answered the per-user directory under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike, and `docc` stages through it. The prototype finds what moves the rest. |
+| The per-user temporary directory | `docc` stages every archive there. SwiftPM, the Swift driver, `dsymutil`, the linker and the compilers keep temporaries, manifests, locks and macro expansions there. | 16,995 read, 50,803 written | An action's temporary files stay in its own directory. `TMPDIR` moves Clang's and the Swift driver's. On the host Foundation answered the per-user directory under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike, and `docc` stages through it. Inside the [profile](#macos-confinement-prototype) Foundation follows `TMPDIR` too. |
 | `xcrun_db` in that directory | `xcrun`, `xcodebuild` and the `/usr/bin` shims | 1,960 read, 139 written | Leaves with them: no action runs one. |
 | The per-user cache directory | `xcodebuild` keeps its caches there. The compilers that SwiftPM and Vulkan generation start use `clang/ModuleCache`. The consumer check's GPU client writes Metal's shader cache. | 408 read, 92 written | Every compile names a module cache. `xcodebuild`'s leave with it, and the consumer check stays on the host. |
 | `~/.CFUserTextEncoding` | Every program that loads CoreFoundation | 4,434 read | A private home. `CFFIXED_USER_HOME` moves Foundation's home and `HOME` does not, so the fixed environment sets both. |
@@ -3130,7 +3130,7 @@ These are the system's programs a build action starts.
 | `/bin/sh` and `/bin/bash` | 1,791 each | Allowed: ninja's commands. |
 | `/usr/bin/touch` | 57 | Allowed: ninja's stamps. |
 | `/usr/bin/sandbox-exec` | 65 | The compiler starts it around each macro plugin and SwiftPM around each manifest. Both run unsandboxed inside the action's profile. |
-| `/usr/bin/codesign`, `derq` and `xcode-select` | 92 | SwiftPM's, in the consumer check and the documentation's symbol build. The prototype shows what the second needs. |
+| `/usr/bin/codesign`, `derq` and `xcode-select` | 92 | SwiftPM's, in the consumer check and the documentation's symbol build. The second runs inside the [profile](#macos-confinement-prototype), which everything SwiftPM starts inherits. |
 | `/usr/bin/bsdtar` | 12 | Acquisition, on the host: it unpacks the files of a pinned commit that Collider exports from Git. |
 
 No action needs a Mach service to compile or link: the
@@ -3139,7 +3139,7 @@ No action needs a Mach service to compile or link: the
 | Service | Asked by | Decision |
 | --- | --- | --- |
 | `com.apple.logd`, `com.apple.system.notification_center`, `com.apple.system.opendirectoryd.libinfo` and `.membership` | Every program, as the system library starts: 54,706 lookups in the selection | None. |
-| `com.apple.cfprefsd.agent` and `.daemon`, `com.apple.CoreServices.coreservicesd` | The Swift driver, SwiftPM, `docc`, `codesign` and the Vulkan generator | None. The prototype shows whether `docc` needs one. |
+| `com.apple.cfprefsd.agent` and `.daemon`, `com.apple.CoreServices.coreservicesd` | The Swift driver, SwiftPM, `docc`, `codesign` and the Vulkan generator | None. `docc` writes the site without one. |
 | `com.apple.analyticsd` | The linker and `codesign`, reporting their use | None. |
 | The socket `/var/run/syslog` | The compiler's plugin server, once for each macro plugin | None. |
 | `com.apple.lsd.mapdb`, `com.apple.SystemConfiguration.configd`, `com.apple.FSEvents`, `com.apple.distributed_notifications`, the simulator, asset and cryptex services, and the `AppleImage4UserClient` device | `xcodebuild` | Leave with it. |
@@ -3154,7 +3154,7 @@ Each of the selection's 17 lanes asks for `com.apple.logd`,
 | --- | --- | --- |
 | `ResourceOwnershipTests`, `DiagnosticsTests`, `GPUCoreTests`, `TypesTests`, `RenderModelTests`, `TextEditingTests`, `FramePlanningTests`, `HeadlessFoundationTests`, `RenderHostTests`, `RuntimeGraphTests`, `AppTests`, `UIEmbedderTests`, `ApplicationUmbrellaTests` and `MacHostTests` | Nothing. `MacHostTests` loads AppKit and reaches no window server. | Isolated |
 | `RendererTests` | Images it writes and reads in the per-user temporary directory | Isolated |
-| `UITests` | The font service, preferences and distributed notifications, the time zone, and image fixtures in the per-user temporary directory | Isolated, naming `com.apple.fonts` for the system's fonts |
+| `UITests` | The font service, preferences and distributed notifications, the time zone, and image fixtures in the per-user temporary directory | Isolated. The suite passes inside the [profile](#macos-confinement-prototype) without the font service. |
 | `SkiaGraphiteTests` | The GPU through `AGXDeviceUserClient` and `IOSurfaceRootUserClient`, the window server, `com.apple.tccd.system`, the font service, Metal's shader cache in the per-user cache directory and fixtures in the temporary one | Native: it opens a Metal device. A hosted runner supplies one, so the lane declares the device and no Apple GPU family. |
 | `GPUMetalTests`, `RendererMetalTests` and `GPUViewportTests` | Declared to need an Apple GPU family, and outside the hosted selection | Native |
 
@@ -3191,6 +3191,142 @@ what the runner holds and the Mac Studio does not.
 | The caller's environment | The three recipes that pass it gave their compilers 117 variables, 39 of them GitHub's and 8 the runner's. CI's build step also holds the job's tokens, which on protected main write the product store and sign its proofs. A framework action received the caller's `TMPDIR` in 1,691 starts. | | Nothing passes from the caller. Collider already [withholds its credentials](collider-architecture.md#execution) from every process it starts: `TestCredentialsLeaveTheEnvironment` holds it to that. |
 | `/usr/local` and Homebrew's prefix | `CPATH=/usr/local/include` and `LIBRARY_PATH=/usr/local/lib` reached 62 Swift and 34 Clang starts. No compiler opened a file under either. | | Denied. |
 | A paravirtual GPU | `SkiaGraphiteTests`, the consumer check's GPU client and `xcodebuild` open `AppleParavirtDeviceUserClient` and `IOSurfaceRootUserClient`, and the lane asks for `MTLCompilerService`. | 6 opened | The lanes' classes hold: the other sixteen reached the same services on both hosts. |
+
+### macOS confinement prototype
+
+[Phase 2](hermetic-macos-builds-plan.md#phase-2--prototype-the-confinement)
+runs a Mac action under a Seatbelt profile that Collider writes from the
+action's declaration. `COLLIDER_CONFINED` selects it, and a confined task
+takes a key of its own, so one host holds both paths' products. Build the
+selection on each path from an empty `COLLIDER_CACHE`, then again warm:
+
+```sh
+COLLIDER_CACHE=/absolute/empty/production collider build --results production.json TASK...
+COLLIDER_CONFINED=1 COLLIDER_CACHE=/absolute/empty/confined collider build --results confined.json TASK...
+```
+
+1. Repeat the confined build from a checkout at another path, with another
+   empty cache and a caller's environment that sets `SDKROOT`, `TOOLCHAINS`,
+   `CPATH`, `LIBRARY_PATH` and `TMPDIR`. Every key and every output digest
+   of the two results must match, and so must another host's.
+2. Read what the profile refused. Each denial carries the token of its
+   action's profile:
+
+   ```sh
+   log show --last 1h --predicate 'sender == "Sandbox" AND eventMessage CONTAINS "collider-"'
+   ```
+
+3. Name a file that only the host holds in a source. The action must fail
+   and print the path the kernel refused.
+4. Time a program's start on the host and inside an action, from
+   `collider/`:
+
+   ```sh
+   collider --go-tool test -run '^$' -bench Start -benchtime 300x -count 3 ./internal/macroot
+   ```
+
+The selection is the hosted macOS job's 303 tasks less `sdk.release`,
+which reads Linux products that no store holds for an unpublished
+revision: 302 tasks in 480 actions. The prototype confines the recipes of
+466 of them: every framework compile, link and symbol bundle, the Skia
+prebuilt and its XCFramework, the documentation and 16 lanes. The other 14
+stay on the host until Phase 3, with the release check: the public
+surface, Vulkan generation, the CEF check, the consumer check and
+`SkiaGraphiteTests`, which opens a Metal device.
+
+On 2026-12-18 the Mac Studio ran the procedure with the prototype applied
+to `90b5e438`. It runs macOS 27.3 with Xcode 27.3 at
+`/Applications/Xcode.app`, Homebrew and the Command Line Tools. The cold
+builds ran alone, the warm builds twice on an idle machine, and each start
+300 times in three trials.
+
+| Measure | Production path | Under the profile | [Phase 1's limit](#macos-environment-baseline) |
+| --- | --- | --- | --- |
+| Cold selection | 2 m 33 s | 2 m 31 s | 2 m 37 s, rebuilt and compared. |
+| Warm selection | 10.6 to 11.4 s | 10.2 to 10.3 s | 6.3 to 6.7 s when every task is a hit. Here each task is cached after a lookup that an unpublished key misses. |
+| A program's start | 2.1 to 2.4 ms | 9.3 ms | 2.0 ms alone and 8.3 to 8.5 ms behind `sandbox-exec`. |
+
+A recipe's command starts behind `sandbox-exec` once, and everything it
+starts inherits the profile at no further cost. At 7 ms a command, the
+selection's confined commands add about three seconds of starts.
+
+| Comparison | Result |
+| --- | --- |
+| The profile from two checkouts: one, and a copy four directories deeper built with a caller's `SDKROOT` naming the Command Line Tools' SDK, an absent `TOOLCHAINS`, Homebrew's `CPATH` and `LIBRARY_PATH`, another `TMPDIR` and another cache | The same 302 keys and the same 647 output digests. |
+| The profile against the production path on this Mac, which holds Xcode where the prefix map names it | 537 of 647 outputs are the same bytes: the Skia prebuilt and its XCFramework, the documentation, every public check and all but two compiles. The other 110, in 108 tasks, have the three causes below. |
+| A bridge source that includes `/opt/homebrew/include/assuan.h` | Clang reports `Operation not permitted`, the action fails and Collider prints `denied: file-read-metadata /opt/homebrew/include (clang)`. |
+| The 16 isolated lanes | Each passes inside the profile with no Mach service. `UITests` needs no font service there. |
+
+The outputs that differ from the production path's follow from the fixed
+environment, and the cutover brings each to every macOS product.
+
+| Cause | Outputs |
+| --- | --- |
+| `SDKROOT` is set. An image the Swift driver links then records the SDK's version, 27.3, in its build version, where the production path's records the deployment target, 27.0. The image's UUID and signature follow, and its symbol bundle carries the UUID. | The 103 trees the Swift driver links, of 114. The nine libraries Clang links record 27.3 on both paths. |
+| A release image names the trees it loads by digest in its run paths. | The release images among those trees, whose dependencies changed. |
+| A macro expansion nested in another records its buffer's path. The buffer now lies in the action's own temporary directory, which the checkout's prefix map writes as `./.nucleus/work/TASK/tmp`. | Two objects, of `RuntimeGraphTests` and `GPUMetalTests`. |
+
+The slice, its release assets and the package hold those images, and the
+consumer check's record names the package it read.
+
+Two hosted `xcode-27` runners ran the same selection the same day, each
+on three cores under macOS 27.0.1 as the user `runner`. They hold the
+role's Xcode at `/Applications/Xcode_27.3_Release_Candidate.app`, beside
+three other Xcodes, Homebrew and the Command Line Tools.
+[Run 50399468544](https://github.com/nucleus-os/nucleus/actions/runs/50399468544)
+built under the profile from an empty cache, then warm. It built again
+from a checkout four directories deeper and another empty cache, after
+selecting another Xcode for the host and moving Homebrew and the Command
+Line Tools away, with a caller's `SDKROOT` naming that Xcode's SDK, an
+absent `TOOLCHAINS`, `CPATH`, `LIBRARY_PATH` and another `TMPDIR`.
+
+| Comparison | Result |
+| --- | --- |
+| The runner's two builds | The same 302 keys and the same 647 output digests. |
+| The runner against the Mac Studio, each of its builds | The same 302 keys and the same 647 output digests: Xcode at another path, another user, another system version and another checkout path change no byte. |
+
+[Run 50382155603](https://github.com/nucleus-os/nucleus/actions/runs/50382155603)
+came first and built the production path beside the profile. Its confined
+builds failed `sdk.docs` alone, and their other 646 digests were the Mac
+Studio's. Git then ran through a link in the action's directory, could not
+find itself beside the link, and read the configuration of the
+`/Applications/Xcode.app` its build names, which the profile hides on a
+runner and which is the role's Xcode on the Mac Studio. An action's `PATH`
+now leads with Xcode's program directories, and no output changed.
+
+| Measure on a hosted runner | Production path | Under the profile |
+| --- | --- | --- |
+| Cold selection | 27 m 41 s on the first runner | 25 m 3 s on the first runner, to its one failure. 14 m 50 s and 15 m 34 s on the second. |
+| Warm selection, each task cached after a lookup that misses | 35 s | 25 s on the second runner |
+| A program's start, 300 times in three trials | 6.0 to 6.4 ms on the first runner | 23.6 to 26.7 ms there. On the second, 3.5 to 3.8 ms on the host and 15.4 to 16.4 ms in an action. |
+
+The runners differ more than the paths do: the same confined selection
+took 25 minutes on one and 15 on the other, and each start was timed at a
+load average near 40 after a cold build. Both runners agree with the Mac
+Studio that an action's start costs four times a host's, and neither
+shows a cold selection that the profile slows.
+
+Programs inside a profile asked for these and were refused. None fails an
+action, and none reaches an output: the two checkouts' digests match with
+the refusals at different paths.
+
+| Refused | Asked by | Count in one selection |
+| --- | --- | --- |
+| Listing each directory above the checkout | `dsymutil`, in each of its 120 runs | 120 for each directory |
+| `/Library/Preferences/com.apple.dt.Xcode.plist` | `xcodebuild`, which SwiftPM reaches through `xcrun` in the documentation's symbol build | 20 |
+| The filesystem control request `(_IO "A" 20)` | `docc` | 43 |
+| `/opt`, `/usr/local`, `/private/var/db` and `/Library/Preferences/com.apple.networkd.plist` | SwiftPM, Clang and `codesign` in the same build | 15 |
+| `com.apple.FSEvents` | `clang-stat-cache` in the same build | 1 |
+| `/Applications/Xcode.app`, on a runner that holds the role's Xcode elsewhere | `dsymutil` and `xcodebuild`, which look for the path the prefix map and their own build name | 42 |
+
+A profile refuses these without a report, because every program asks: the
+services that answer for the account, its groups and its per-user
+directories, the log, notifications and analytics, the services Foundation
+consults about a file's volume, type and quarantine, `/etc/passwd`,
+`/etc/group`, the time zone database, the machine's global preferences,
+`/dev/tty` and the system information query. Refused its per-user
+directories, Foundation keeps temporary files where `TMPDIR` names, and
+`docc` stages its archives there.
 
 ## Reliability controls
 

@@ -5,6 +5,7 @@ package process
 import (
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 )
 
@@ -19,9 +20,14 @@ type Command struct {
 	Isolated bool
 	// Mounts apply in order inside a private mount namespace.
 	Mounts []Mount
-	// Root runs an isolated command in a filesystem of its own, layered
-	// from environment trees, in place of the host's.
+	// Root runs an isolated command in a filesystem of its own in place of
+	// the host's: on Linux layered from environment trees, and on macOS
+	// the host's own files that a profile leaves visible.
 	Root *Root
+	// Report names the command in the kernel's reports of what a macOS
+	// root denied it, so a failure reads its own denials. The supervisor
+	// sets it.
+	Report string
 	// DeviceEvents keeps an isolated command in the host's namespaces,
 	// where it hears the kernel's and udev's device events, and off the
 	// network through a seccomp filter on socket families instead of a
@@ -53,6 +59,8 @@ func (command Command) Exec() *exec.Cmd {
 	switch {
 	case command.Isolated && command.DeviceEvents:
 		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
+	case command.Isolated && command.Root != nil && runtime.GOOS == "darwin":
+		cmd = command.Root.confine(command)
 	case command.Isolated && command.Root != nil:
 		flags := command.Root.flags()
 		for _, mount := range command.Mounts {

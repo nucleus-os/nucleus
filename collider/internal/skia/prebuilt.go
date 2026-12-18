@@ -16,6 +16,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -52,6 +53,10 @@ type Directories struct {
 	Source, Build string
 	// NDK is the Android NDK's root, for platforms that declare it.
 	NDK string
+	// Xcode is the selected Xcode of a confined macOS build, which runs
+	// Xcode's compilers by path. An unconfined one finds them through the
+	// host's launchers.
+	Xcode *macroot.Xcode
 }
 
 // Linux compiler executables; their packages are part of the Linux key.
@@ -122,14 +127,38 @@ var MacOS = Platform{
 	Tools:    []string{"xcode"},
 	Arguments: func(directories Directories) []string {
 		mapping := prefixMap(directories)
-		return append([]string{
-			`target_os="mac"`, `target_cpu="arm64"`, `cc="clang"`, `cxx="clang++"`,
+		compilers := []string{`cc="clang"`, `cxx="clang++"`}
+		if xcode := directories.Xcode; xcode != nil {
+			// Skia asks xcrun for the SDK unless it is told, and names the
+			// SDK's headers in what it compiles.
+			bin := filepath.Join(xcode.Toolchain(), "bin")
+			compilers = []string{
+				fmt.Sprintf(`cc="%s"`, filepath.Join(bin, "clang")), fmt.Sprintf(`cxx="%s"`, filepath.Join(bin, "clang++")),
+				fmt.Sprintf(`xcode_sysroot="%s"`, xcode.SDK),
+			}
+			mapping += fmt.Sprintf(`,"-ffile-prefix-map=%s"`, xcode.Map())
+		}
+		arguments := append([]string{`target_os="mac"`, `target_cpu="arm64"`}, compilers...)
+		arguments = append(arguments,
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
 			"skia_use_metal=true", "skia_use_gl=false",
-			`extra_cflags=[` + mapping + `]`,
+			`extra_cflags=[`+mapping+`]`,
 			"skia_use_vulkan=false", "skia_use_freetype=false",
-		}, sharedGNArguments...)
+		)
+		return append(arguments, sharedGNArguments...)
 	},
+}
+
+// confined returns the root and the environment of a macOS build that owns
+// directory. Skia's build names its archiver and its script interpreter by
+// name alone.
+func confined(xcode macroot.Xcode, directory string) (*process.Root, []string, error) {
+	root, variables, err := xcode.Action(directory)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+	return root, append(variables, "ZERO_AR_DATE=1"), nil
 }
 
 // Android renders through Vulkan and rasterizes glyphs with FreeType. The
@@ -307,6 +336,16 @@ func Prebuilt(platform Platform) task.Task {
 					return nil, err
 				}
 				root.Write(directory)
+			}
+			if platform.Role == role.MacOS && env.Confined {
+				xcode, err := macroot.Selected()
+				if err != nil {
+					return nil, err
+				}
+				if root, variables, err = confined(xcode, directory); err != nil {
+					return nil, err
+				}
+				directories.Xcode = &xcode
 			}
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: root != nil, Root: root}

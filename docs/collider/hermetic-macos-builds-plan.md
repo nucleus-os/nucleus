@@ -1,6 +1,6 @@
 # Hermetic macOS builds
 
-Status: active. Phase 1 is complete and Phase 2 is next. The
+Status: active. Phases 1 and 2 are complete and Phase 3 is next. The
 [Linux environment](collider-architecture.md#linux-environment) is
 complete: a recipe's declaration of what an action reads, writes and
 reaches is the sole Linux build path.
@@ -32,7 +32,9 @@ receive the user's home and temporary directory and find their tools
 through `xcrun` and the host's Xcode selection. The [Skia SDK](../../collider/internal/skiasdk/task.go)
 and [Vulkan generation](../../collider/internal/vulkan/task.go) recipes pass
 the caller's whole environment, less the [credentials](collider-architecture.md#execution)
-Collider withholds from every process. No task runs the Metal compiler: an
+Collider withholds from every process. Setting `COLLIDER_CONFINED` runs
+the [prototype](#phase-2--prototype-the-confinement) in that path's place,
+under keys of its own. No task runs the Metal compiler: an
 application compiles its shaders through the SDK's shader plugin or at run
 time, so the role needs no Metal Toolchain. When the
 [shader plugin](../graphics/nucleus-gpu-plan.md) compiles Metal libraries on
@@ -93,7 +95,10 @@ of Phase 1 counts what they found.
 | A rule that names `/tmp` | It matches nothing. Rules match resolved paths, here `/private/tmp`. |
 | A sandbox applied inside the profile | Refused as `forbidden-sandbox-reinit`, an operation no rule grants, under every profile that denies or reports anything. The compiler's own plugin sandbox failed and it reported the macro's implementation missing. With `-disable-sandbox` the same source compiled. |
 | Endpoint Security, through `eslogger` as root with Full Disk Access | It names each program started with its parent, arguments and environment, and each file opened, created or replaced, each existing path asked about and each service, socket and device reached. It encodes about 12,000 events a second and queues the rest without loss, 760,000 behind 320 compiles. It records nothing of its own process group. A hosted runner grants it the same. |
-| Foundation's temporary and home directories | The temporary directory is the per-user one under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike. The home follows `CFFIXED_USER_HOME` and not `HOME`. Clang and the Swift driver keep their temporaries under `TMPDIR`. |
+| Foundation's temporary and home directories | On the host the temporary directory is the per-user one under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike. Inside a profile that hides the per-user directories and refuses the service that names them, it is the one `TMPDIR` names. The home follows `CFFIXED_USER_HOME` and not `HOME`. Clang and the Swift driver keep their temporaries under `TMPDIR`. |
+| A profile that denies by default | Every program aborts unless it may read the root directory itself. A rule on `process-exec*` confines what starts to what the profile reads. The Swift driver loads a framework that Xcode keeps beside its developer directory, so a compile reads the application. |
+| The loader's variables | The system removes every `DYLD_` variable from the environment of a program it protects, which `sandbox-exec` is. A program started through it sees none unless they are set again inside the profile. |
+| A launcher such as `/usr/bin/git` inside the profile | It reports the Xcode license unaccepted, and the kernel reports `xcodebuild` refused `/Library/Preferences/com.apple.dt.Xcode.plist`, which records the acceptance. Xcode's own `git`, run by path, needs nothing of the host. |
 | `xcrun` inside the profile | It writes its lookup cache to the per-user temporary directory whatever `TMPDIR` names. Refused there, it reported an unaccepted Xcode license. |
 | A compile without a module cache path | The compiler chose the per-user cache directory and was refused. |
 | The Metal compiler | It belongs to a toolchain with a version of its own, mounted under `/var/run/com.apple.security.cryptexd/mnt/` in a directory whose name ends in a random suffix. No task runs it, and the profile leaves the mount out. |
@@ -139,87 +144,132 @@ No hosted job measured a warm selection or a start.
 
 ## Phase 2 — Prototype the confinement
 
-Generate the profile from the declaration an action already makes for
-[Linux](collider-architecture.md#linux-environment):
-what it reads, what it writes and whether it reaches the network. Linux
-realizes the declaration with mounts and macOS with a profile. A recipe
-differs between the roles only where a path cannot be remapped. The
-profile's text is part of the recipe, so changing it changes keys.
+Complete. With `COLLIDER_CONFINED` set, the framework, Skia, Skia SDK,
+documentation and lane recipes run their macOS actions under a profile, and
+every macOS task takes a key of its own, so the prototype's products stay
+apart from the role's. The release check, the compatibility check, the
+public surface, Vulkan generation, the CEF check and reload keep the host
+until Phase 3.
+
+Collider writes the profile from the declaration an action already makes
+for [Linux](collider-architecture.md#linux-environment): what it reads,
+what it writes and whether it reaches the network. Linux realizes the
+declaration with mounts and macOS with a profile. A recipe differs between
+the roles only where a path cannot be remapped: a macOS root layers no
+trees, shows a path only where the host holds it and reaches no network,
+and a command whose root asks otherwise fails to start. The profile's text
+is part of the recipe, so changing it changes keys.
 
 The profile denies by default and names resolved paths.
 
-- **Reads.** The system volume without `/usr/local`, the selected developer
-  directory, declared sources, consumed products, the tools Collider pins
-  and the action's own directory. No other Xcode, no Command Line Tools, no
-  Metal Toolchain, no `/Library/Developer`, no home.
-- **Writes.** The action's own directory.
+- **Reads.** The system volume without `/usr/local`, the application that
+  holds the selected developer directory, declared sources, consumed
+  products and the action's own directory, with the metadata of each
+  directory above them. No other Xcode, no Command Line Tools, no Metal
+  Toolchain, no `/Library/Developer`, no home.
+- **Programs.** What the action reads and nothing else: a tool only the
+  host holds does not start.
+- **Writes.** The action's own directory, and the Swift module cache a
+  compile leases.
 - **Reach.** No network and no Mach service. An action that needs a service
-  names it with the reason.
+  names it with the reason. No action of the selection names one.
 - **Environment.** A fixed set: a private home and temporary directory in
   the action's directory, the system `PATH`, and the developer directory
   and SDK stated explicitly. `HOME` and `CFFIXED_USER_HOME` both name the
   home, `TZ` is UTC and `GIT_CEILING_DIRECTORIES` names the action's
-  directory. Nothing passes from the caller.
+  directory. Nothing passes from the caller. A lane's library paths are
+  set again inside the profile, where the system does not remove them.
 
 Collider resolves the developer directory, the SDK and each tool's path
-once, outside the profile. An action runs those paths. No action runs
+once, outside the profile. An action runs those paths. No recipe runs
 `xcrun`, a shim that resolves a developer tool, or `xcodebuild`, and none
-reads the host's Xcode selection. Skia's build receives its compilers by
-path. Collider writes the Skia XCFramework itself, as it writes the SDK's.
-Every cache a tool keeps gets an explicit path in the action's directory.
-Compiles pass `-disable-sandbox`, because a plugin already runs inside the
-action's profile and a second sandbox cannot be applied there.
+reads the host's Xcode selection. A build that starts a developer tool by
+name alone finds Xcode's own first, because Xcode's program directories
+lead the action's `PATH`: Skia's build finds `libtool` and `python3` that
+way and receives its compilers and the SDK by path, and SwiftPM finds
+`git`. Git reads its configuration and starts its helpers beside the path
+it was started by, so it runs from Xcode's directory and never through a
+link elsewhere. Collider writes the
+Skia XCFramework itself, in the bytes `xcodebuild` writes. The SDK goes by
+the name that carries its version, as Xcode's own builds name it. Compiles
+pass `-disable-sandbox` and SwiftPM `--disable-sandbox`, because a plugin
+or a manifest already runs inside the action's profile and a second
+sandbox cannot be applied there.
 
-The [inventory](collider-build-qualification.md#macos-environment-inventory)
-leaves the prototype two questions. Foundation takes its temporary
-directory from the system whatever the environment names, and `docc`
-stages every archive through it: the prototype finds what gives an action
-a temporary directory of its own there, or stages the archives itself.
-SwiftPM starts `xcrun`, `xcode-select`, `git`, `codesign` and its own
-sandbox whatever a recipe passes. The consumer check stays on the host.
-The release check and the documentation's symbol build run it too, and the
-documentation is a product: the prototype shows whether SwiftPM runs under
-the profile, and otherwise takes the manifest's facts and the symbols from
-the compiler directly.
+The Swift module cache stays the account's, leased as on Linux and named
+where the host holds it, because a profile cannot show it at another path.
+Its path reaches no output. Every other cache a tool keeps has a path in
+the action's directory.
 
-Recipes map the developer directory and the SDK out of what they write, as
-the link recipe maps the checkout. The Swift compiler keeps macro
-expansions under the temporary directory and writes the path of a nested
-one into the expansion's text. The prototype shows whether a prefix map
-reaches that text. If none does, a compile's temporary directory takes a
-name that follows from its key alone.
+The prototype answered what the
+[inventory](collider-build-qualification.md#macos-environment-inventory)
+left open.
+
+- **Foundation's temporary directory.** Inside the profile it is the one
+  `TMPDIR` names, because the profile hides the per-user directories and
+  refuses the service that names them. `docc` stages its archives in the
+  action's directory.
+- **SwiftPM.** It runs under the profile once it finds Xcode's `git`, so
+  the documentation keeps its symbol build and its site is the production
+  path's bytes. SwiftPM still starts `xcrun`, whose `xcodebuild` is
+  refused the host's Xcode preferences, and the build proceeds without
+  their answer. The release check runs SwiftPM too and moves in Phase 3.
+  The consumer check stays on the host.
+- **Host paths in outputs.** A prefix map writes the developer directory
+  as `/Applications/Xcode.app/Contents/Developer` wherever the host keeps
+  Xcode. The checkout's map reaches the path of a nested macro expansion,
+  because the action's temporary directory lies in the checkout: the
+  expansion records `./.nucleus/work/TASK/tmp`, and no temporary directory
+  needs a name derived from a key.
 
 The OS build stays out of keys. Products come from Xcode's tools and SDK,
 and the system supplies only what those tools load. A system program whose
 output reaches a product moves to Collider's own code or a pinned tool. The
 reproduction sweep across runner image updates holds that claim afterwards.
 
-A denied read fails the action. Collider reads the kernel's denials for the
-action's processes and prints each path with the failure.
+A denied read fails the action. Each command's profile carries a token of
+its own. After a failure Collider reads the kernel's denials that carry it
+and prints each operation and path with the program that asked.
 
-**Gate.** Build a Swift framework, a C++ bridge, the Skia prebuilt, the SDK
-slice, the documentation and an isolated lane under the profile, on a
-hosted runner and on a developer's Mac whose Xcode matches the role.
-Compare plans, resolved keys, output digests and run records across
-independent cold caches. Repeat with Xcode at another path,
-another user, a changed checkout path, a second Xcode selected for the
-host, Homebrew and the Command Line Tools present and absent, and a
-caller's environment that sets `SDKROOT`, `TOOLCHAINS`, `CPATH` and
-`LIBRARY_PATH`. A header, library or tool that only the host holds must
-fail the action that names it. Measure the cold selection, the warm
-selection and an action's start against Phase 1's limits. On the hosted
-runner, where Phase 1 measured neither a warm selection nor a start, one
-job measures both paths. Resolve unexplained differences before replacing
-the production path.
+The cutover changes two things in every macOS product beyond its key. An
+image the Swift driver links records the SDK's version where it recorded
+the deployment target, because the fixed environment names the SDK. An
+object names Xcode at `/Applications/Xcode.app` on every host, which a
+hosted runner's objects do not today.
+
+**Gate evidence.** The [prototype's qualification](collider-build-qualification.md#macos-confinement-prototype)
+records the runs of 2026-12-18. The hosted macOS selection without the
+release, 302 tasks, built under the profile on a hosted runner and on the
+Mac Studio, twice on each from empty caches: every framework, bridge and
+lane, the Skia prebuilt, the SDK slice and the documentation. The four
+builds agree in all 302 keys and all 647 output digests. Between them
+Xcode's path, the user, the system version, the checkout's path, the
+Xcode the host selects, Homebrew, the Command Line Tools and a caller's
+`SDKROOT`, `TOOLCHAINS`, `CPATH`, `LIBRARY_PATH` and `TMPDIR` changed. A
+header and a library that only Homebrew holds fail the compile and the
+link that name them, and Collider prints the refused path. The first
+hosted run failed the documentation where Xcode is not at
+`/Applications/Xcode.app`: Git, started through a link, read the
+configuration of the Xcode its build names. Xcode's program directories
+now lead an action's `PATH`. Against the production path on the Mac Studio
+110 of 647 outputs differ, each by the fixed environment's SDK version,
+a dependency's digest or a nested macro expansion's path. A cold selection
+took 2 m 31 s under the profile against 2 m 33 s on the Mac Studio, and a
+program's start 9.3 ms against 2.1 to 2.4 ms. Hosted runners differ from
+each other more than the paths do: one confined cold selection took 25
+minutes and the next runner's 15.
 
 ## Phase 3 — Confine every macOS build action
 
 The declaration is already the sole build path on
 [Linux](collider-architecture.md#linux-environment). Make the profile the
-sole macOS build path. Move every Mac command to it and delete each
-recipe's choice of isolation by role. Classify the lanes as Phase 1
-recorded: an isolated lane runs under the profile, and a Metal or window
-server lane stays native.
+sole macOS build path. Move every Mac command to it, the release check,
+the compatibility check, the public surface, Vulkan generation, the CEF
+check and reload included, and delete each recipe's choice of isolation by
+role. The Skia prebuilt's key then names the compilers and the SDK its
+build receives, with a placeholder for Xcode's directory. Keep the lanes
+as the prototype classifies them: an isolated lane runs under the profile,
+and a Metal or window server lane stays native.
 
 Replace the macOS role's survey with the facts the keys use and the
 capabilities the confinement needs: Xcode's version and build,
@@ -232,8 +282,8 @@ host's Xcode selection whatever a recipe passes: the check requires the
 host to select the role's Xcode, and the
 [Xcode selection step](../../.github/actions/select-xcode/action.yml)
 switches a runner to it. Update setup, that step, the generated Collider
-skill and the diagnostics together. Remove the prototype's alternative
-execution path at cutover.
+skill and the diagnostics together. At cutover remove `COLLIDER_CONFINED`,
+the key fact it adds and each recipe's unconfined branch.
 
 **Gate.** Extend the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
 and compare actual executions against it. Record the initial macOS key

@@ -804,6 +804,14 @@ func (p *planner) appendSummary(path string, catalog []task.Task, selected map[s
 	return errors.Join(err, file.Close())
 }
 
+// Confined is the environment variable that, when set, runs every macOS
+// action under the profile and environment of package macroot in place of
+// the caller's host. It is the prototype of hermetic macOS builds: the
+// plan's cutover makes the profile the only path and removes the variable.
+// Confined tasks carry keys of their own, so their products stay apart
+// from the role's.
+const Confined = "COLLIDER_CONFINED"
+
 // newPlanner prepares a resolution on host, which looks keys up in the
 // options' repository and observes this machine's tools.
 func newPlanner(options Options, host string, baseline role.Baseline, kept string) *planner {
@@ -856,6 +864,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
 	env := &task.Env{
 		Workspace: p.Workspace, Baseline: p.baseline, Log: p.Log, Test: p.Test,
+		Confined: os.Getenv(Confined) != "",
 		Digest: func(producer, slot string) (string, error) {
 			digest, err := p.digest(producer, slot)
 			if err == nil && reads != nil {
@@ -1429,6 +1438,11 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 		// by digest, and no system: the tools it names are host packages.
 	case role.MacOS:
 		tools["system"] = baseline.MacOS.System
+		if env.Confined {
+			// A confined action runs the same recipe another way, so its
+			// product is another key's.
+			tools["confinement"] = "seatbelt"
+		}
 	case "":
 		// A portable task is Go over its inputs: it reads no system.
 		if len(t.Tools) > 0 {

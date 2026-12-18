@@ -62,6 +62,10 @@ type Lane struct {
 	// in front back afterwards.
 	OwnSeat  bool
 	Hardware string
+	// Metal runs a macOS lane's suites against the host's GPU, whose
+	// drivers and compiler services no profile holds, so the lane runs on
+	// the host.
+	Metal bool
 	// Tools are the host's own packages the runs load, for a lane that
 	// runs on the host. An isolated lane names none: its root holds the
 	// test tree.
@@ -176,15 +180,22 @@ func (lane Lane) execution() execution {
 }
 
 // isolated reports whether the lane's runs need nothing of the host: no GPU
-// node, display, seat, session or measurement. Such a lane runs in a root of
-// the test environment's trees and keys on them, so its result holds on
-// every host. Any other lane exercises the host it runs on.
+// node, display, seat, session or measurement. Such a Linux lane runs in a
+// root of the test environment's trees and keys on them, so its result
+// holds on every host. Any other lane exercises the host it runs on.
 func (lane Lane) isolated(described execution) bool {
-	if lane.Build.Role != role.Linux || lane.Runtime != "" || lane.RenderNode || lane.VirtualDisplay > 0 ||
-		lane.Measure || lane.OwnSeat || lane.Hardware != "" {
+	if lane.Runtime != "" || lane.RenderNode || lane.VirtualDisplay > 0 ||
+		lane.Measure || lane.OwnSeat || lane.Hardware != "" || lane.Metal {
 		return false
 	}
 	return !slices.ContainsFunc(described.Runs, func(run run) bool { return run.StartsSessions })
+}
+
+// rooted reports whether an isolated lane's runs start inside a root: every
+// Linux one, and a macOS one of a confined run. An unconfined Mac runs its
+// lanes on the host.
+func (lane Lane) rooted(env *task.Env) bool {
+	return lane.Build.Role == role.Linux || env.Confined
 }
 
 // Task runs the lane's runners or executables. Its key reads their trees
@@ -233,6 +244,8 @@ func (lane Lane) Task() task.Task {
 			// A lane the host runs loads the Swift runtime of the
 			// toolchain's tree beside the host's own libraries.
 			switch {
+			case build.Role == role.MacOS:
+				// A Mac's lane reads Xcode, which its key names.
 			case isolated:
 				err = linuxroot.TestRun.Consume(env, consumed)
 			case build.Role == role.Linux:
@@ -285,7 +298,7 @@ func (lane Lane) Task() task.Task {
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			var chain framework.RunEnvironment
 			var err error
-			if isolated {
+			if isolated && lane.rooted(env) {
 				chain, err = build.TestEnvironment(ctx, env, directory)
 			} else {
 				chain, err = build.RunEnvironment(ctx, env)

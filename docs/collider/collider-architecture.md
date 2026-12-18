@@ -110,7 +110,13 @@ Linux the pinned Swift tree's, which the hygiene check formats with.
 
 The [hermetic macOS build plan](hermetic-macos-builds-plan.md) confines a
 Mac action to the selected Xcode, the system volume and its declared
-inputs.
+inputs. Its [prototype](hermetic-macos-builds-plan.md#phase-2--prototype-the-confinement)
+is in the tree. With `COLLIDER_CONFINED` set, the framework, Skia,
+documentation and isolated lane recipes run their macOS actions under a
+Seatbelt profile that Collider writes from the declaration a
+[Linux root](#linux-environment) realizes with mounts, in a fixed
+environment, and every macOS task takes a key of its own. Unset, a Mac
+action runs as a process of the caller.
 
 ## Linux environment
 

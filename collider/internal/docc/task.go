@@ -11,13 +11,13 @@ import (
 	"maps"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
@@ -68,8 +68,39 @@ func Site(name, slice string) task.Task {
 			if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
 				variables = append(variables, "DEVELOPER_DIR="+developer)
 			}
-			dump := exec.CommandContext(ctx, "/usr/bin/swift", "package", "dump-package")
-			dump.Dir, dump.Env = sources, variables
+			// The host's launchers find SwiftPM and DocC in the selected Xcode.
+			swift, docc := []string{"/usr/bin/swift"}, []string{"/usr/bin/xcrun", "docc"}
+			var root *process.Root
+			var unsandboxed []string
+			if env.Confined {
+				// SwiftPM and DocC run by path inside the action's root.
+				// SwiftPM compiles a manifest in a sandbox of its own, which
+				// cannot be applied inside the root's, and starts Git by
+				// name alone.
+				xcode, err := macroot.Selected()
+				if err != nil {
+					return nil, err
+				}
+				if root, variables, err = xcode.Action(directory); err != nil {
+					return nil, err
+				}
+				variables = append(variables, "DOCC_JSON_PRETTYPRINT=YES")
+				for name, tool := range map[string]*[]string{"swift": &swift, "docc": &docc} {
+					path, err := xcode.Tool(name)
+					if err != nil {
+						return nil, err
+					}
+					*tool = []string{path}
+				}
+				unsandboxed = []string{"--disable-sandbox"}
+			}
+			command := func(dir string, tool []string, args ...string) process.Command {
+				return process.Command{Path: tool[0], Args: append(slices.Clone(tool[1:]), args...), Dir: dir, Env: variables, Isolated: root != nil, Root: root}
+			}
+			packaged := func(args ...string) []string {
+				return append(append([]string{"package"}, unsandboxed...), args...)
+			}
+			dump := command(sources, swift, packaged("dump-package")...).Exec()
 			manifest, err := dump.Output()
 			if err != nil {
 				return nil, fmt.Errorf("read the SDK manifest: %w", err)
@@ -104,15 +135,13 @@ func Site(name, slice string) task.Task {
 			}
 			state := filepath.Join(directory, "swiftpm-state")
 			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
-			command := func(dir, path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: dir, Env: variables}
-			}
 			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
+			build := append(append([]string{"build"}, unsandboxed...), "--disable-dependency-cache")
 			actions := []task.Action{
-				{Name: name + ".mirror", Command: command(host, "/usr/bin/swift", "package", "config", "set-mirror", "--original", sdkURL, "--mirror", mirror)},
+				{Name: name + ".mirror", Command: command(host, swift, packaged("config", "set-mirror", "--original", sdkURL, "--mirror", mirror)...)},
 				{
 					Name: name + ".symbols", After: []string{name + ".mirror"}, Exclusive: true,
-					Command: command(host, "/usr/bin/swift", append(append([]string{"build", "--disable-dependency-cache"}, isolation...),
+					Command: command(host, swift, append(append(build, isolation...),
 						"-Xswiftc", "-emit-symbol-graph", "-Xswiftc", "-emit-symbol-graph-dir", "-Xswiftc", graphs)...),
 				},
 				{
@@ -124,7 +153,7 @@ func Site(name, slice string) task.Task {
 			}
 			previous := name + ".graphs"
 			for _, module := range order {
-				arguments := []string{"docc", "convert"}
+				arguments := []string{"convert"}
 				if catalog := sdk.catalog(module); catalog != "" {
 					arguments = append(arguments, catalog)
 				}
@@ -140,20 +169,20 @@ func Site(name, slice string) task.Task {
 					}
 				}
 				step := name + ".convert." + module
-				actions = append(actions, task.Action{Name: step, After: []string{previous}, Command: command(directory, "/usr/bin/xcrun", arguments...)})
+				actions = append(actions, task.Action{Name: step, After: []string{previous}, Command: command(directory, docc, arguments...)})
 				previous = step
 			}
 			merged := filepath.Join(directory, "NucleusSDK.doccarchive")
-			merge := []string{"docc", "merge"}
+			merge := []string{"merge"}
 			for _, module := range slices.Sorted(maps.Keys(modules)) {
 				merge = append(merge, filepath.Join(archives, module+".doccarchive"))
 			}
 			merge = append(merge, "--output-path", merged, "--synthesized-landing-page-name", "Nucleus SDK", "--synthesized-landing-page-kind", "SDK")
 			actions = append(actions,
-				task.Action{Name: name + ".merge", After: []string{previous}, Command: command(directory, "/usr/bin/xcrun", merge...)},
+				task.Action{Name: name + ".merge", After: []string{previous}, Command: command(directory, docc, merge...)},
 				task.Action{
 					Name: name + ".site", After: []string{name + ".merge"},
-					Command: command(directory, "/usr/bin/xcrun", "docc", "process-archive", "transform-for-static-hosting", merged,
+					Command: command(directory, docc, "process-archive", "transform-for-static-hosting", merged,
 						"--output-path", site, "--hosting-base-path", hostingBasePath),
 				},
 			)

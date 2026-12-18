@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -19,7 +20,13 @@ import (
 // takes.
 type toolchain struct {
 	swiftc, clang string
-	variables     []string
+	// dsymutil is the debug information bundler of a confined Mac.
+	dsymutil  string
+	variables []string
+	// swiftMap and clangMap name Xcode's developer directory, which a
+	// confined Mac's compilers are given by path, as its usual place in
+	// what a compile writes.
+	swiftMap, clangMap []string
 	// swiftTarget and clangTarget name the platform and its code
 	// generation: the macOS target and SDK; on Linux, whose toolchain targets
 	// its host, frame pointers, which arm64 Apple platforms always keep and
@@ -47,6 +54,9 @@ type toolchain struct {
 // trees, where the checkout is read-only and each of writable, a directory
 // the run writes, is not.
 func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...string) (toolchain, error) {
+	if owner == role.MacOS && env.Confined {
+		return confinedToolchain(env, writable...)
+	}
 	if owner == role.MacOS {
 		return hostToolchain(ctx, owner, env.Workspace, "")
 	}
@@ -79,10 +89,62 @@ func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...
 	}, nil
 }
 
-// command is a command of the role in directory: on Linux, inside the
-// toolchain's root.
+// confinedToolchain is Xcode's toolchain for a task that owns the first of
+// writable: every command runs Xcode's programs by path under a profile
+// that shows Xcode, the system volume and the checkout to read and each of
+// writable to write, with the fixed environment of a macOS action.
+func confinedToolchain(env *task.Env, writable ...string) (toolchain, error) {
+	if len(writable) == 0 {
+		return toolchain{}, fmt.Errorf("a confined macOS task names the directory it owns")
+	}
+	xcode, err := macroot.Selected()
+	if err != nil {
+		return toolchain{}, err
+	}
+	root, variables, err := xcode.Action(writable[0])
+	if err != nil {
+		return toolchain{}, err
+	}
+	root.Read(env.Workspace).Write(writable[1:]...)
+	tools := map[string]string{}
+	for _, name := range []string{"swiftc", "clang", "dsymutil"} {
+		if tools[name], err = xcode.Tool(name); err != nil {
+			return toolchain{}, err
+		}
+	}
+	frameworks := filepath.Join(xcode.Platform, "Developer", "Library", "Frameworks")
+	libraries := filepath.Join(xcode.Platform, "Developer", "usr", "lib")
+	return toolchain{
+		swiftc: tools["swiftc"], clang: tools["clang"], dsymutil: tools["dsymutil"], variables: variables,
+		// A macro's plugin runs inside the action's profile, where the
+		// compiler can apply no second one.
+		swiftTarget:      []string{"-target", macOSTarget, "-sdk", xcode.SDK, "-disable-sandbox"},
+		clangTarget:      []string{"-target", macOSTarget, "-isysroot", xcode.SDK},
+		swiftMap:         []string{"-debug-prefix-map", xcode.Map()},
+		clangMap:         []string{"-ffile-prefix-map=" + xcode.Map()},
+		include:          filepath.Join(xcode.Toolchain(), "include"),
+		testing:          []string{"-F", frameworks, "-plugin-path", plugins(tools["swiftc"])},
+		testingLink:      []string{"-F", frameworks},
+		runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
+		isolated:         true,
+		root:             root,
+		platform:         MacOS,
+	}, nil
+}
+
+// command is a command of the role in directory, inside the toolchain's
+// root when it has one.
 func (chain toolchain) command(path, directory string, args ...string) process.Command {
 	return process.Command{Path: path, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated, Root: chain.root}
+}
+
+// symbols is the command that gathers a linked image's debug information
+// into a bundle. An unconfined Mac finds the program through xcrun.
+func (chain toolchain) symbols(directory string, args ...string) process.Command {
+	if chain.dsymutil == "" {
+		return process.Command{Path: "/usr/bin/xcrun", Args: append([]string{"dsymutil"}, args...), Dir: directory, Env: chain.variables}
+	}
+	return chain.command(chain.dsymutil, directory, args...)
 }
 
 // hostTree is the Swift toolchain tree's directory on a Linux host, for a
@@ -285,9 +347,23 @@ type RunEnvironment struct {
 }
 
 // TestEnvironment launches a built program that needs nothing of the host
-// inside a root of the test environment's trees, where the checkout is
-// read-only and each of writable is not.
+// inside a root, where the checkout is read-only and each of writable is
+// not: on Linux a root of the test environment's trees, and on macOS the
+// root of an action that owns the first of writable.
 func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable ...string) (RunEnvironment, error) {
+	if build.Role == role.MacOS {
+		// A Mac's root shows the same Xcode a compile reads: the program
+		// loads Swift Testing from its platform.
+		chain, err := confinedToolchain(env, writable...)
+		if err != nil {
+			return RunEnvironment{}, err
+		}
+		return RunEnvironment{
+			Swiftc: chain.swiftc, Isolated: true, Root: chain.root,
+			Variables: chain.variables, RuntimeVariables: chain.runtimeVariables,
+			Toolchain: filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))),
+		}, nil
+	}
 	root, err := linuxroot.TestRun.Root(ctx, env)
 	if err != nil {
 		return RunEnvironment{}, err

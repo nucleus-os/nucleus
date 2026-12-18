@@ -508,6 +508,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	}
 	args = append(args, chain.swiftTarget...)
 	args = append(args, c.swiftFlags(env.Workspace)...)
+	args = append(args, chain.swiftMap...)
 	if testing {
 		args = append(args, chain.testing...)
 	}
@@ -621,6 +622,7 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 // cFlags are the flags a C or C++ module's sources compile with.
 func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain, root string, paths []string) ([]string, error) {
 	flags := append(slices.Clone(chain.clangTarget), "-fPIC", "-g", "-ffile-prefix-map="+env.Workspace+"=.")
+	flags = append(flags, chain.clangMap...)
 	if c.Package == "" {
 		flags = append(flags, "-Werror")
 	}

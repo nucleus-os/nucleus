@@ -327,6 +327,10 @@ var sanitized = []struct {
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
 var appleGPUTests = []string{"GPUMetalTests", "RendererMetalTests", "GPUViewportTests"}
 
+// metalTests render through whatever GPU the Mac has, a hosted runner's
+// software one included, so they run on the host beside its drivers.
+var metalTests = []string{"SkiaGraphiteTests"}
+
 // sessionTests run the shipped session: on the test seat in the session-kms
 // lane, on the machine's own seat in the session-seat lane. Each test
 // declares the tiers it runs on, so both lanes run the whole suite.
@@ -384,7 +388,10 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	}
 	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {
-		lane := testlane.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}}
+		lane := testlane.Lane{
+			Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite},
+			Metal: slices.Contains(metalTests, suite),
+		}
 		if slices.Contains(appleGPUTests, suite) {
 			lane.Name = "test.apple-gpu." + suite + "." + role.MacOS
 			lane.Hardware = "an Apple GPU family"

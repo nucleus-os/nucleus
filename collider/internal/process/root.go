@@ -15,7 +15,8 @@ const (
 
 // Root is the filesystem one command runs in: its usr and etc layered from
 // environment trees, the host directories bound into it, and nothing else
-// of the host.
+// of the host. On macOS the signed system volume stands in the trees'
+// place, and a bind shows a path only where the host holds it.
 type Root struct {
 	// Trees are the roots of assembled trees, the lowest first. Where two
 	// hold the same path the later one's entry is seen.
@@ -27,6 +28,9 @@ type Root struct {
 	// certificate authorities. Acquisition alone sets it: a pinned tool
 	// that fetches what its own pins verify.
 	Network bool
+	// Services are the Mach services a macOS command looks up, each with
+	// its reason. A root reaches no other.
+	Services []Service
 }
 
 // The host files a root with the network reads: acquisition trusts what

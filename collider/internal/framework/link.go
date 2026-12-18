@@ -12,7 +12,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -237,7 +236,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 		// bundle records the library's path as given.
 		if err := env.Execute(ctx, []task.Action{{
 			Name: name + ".symbols", Class: task.Link,
-			Command: process.Command{Path: "/usr/bin/xcrun", Args: []string{"dsymutil", filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)}, Dir: directory, Env: chain.variables},
+			Command: chain.symbols(directory, filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)),
 		}}); err != nil {
 			return nil, err
 		}
@@ -549,6 +548,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	defer release()
 	args = append(args, "-module-cache-path", shared)
 	args = append(args, c.swiftFlags(env.Workspace)...)
+	args = append(args, chain.swiftMap...)
 	command := chain.compileCommand(chain.swiftc, env.Workspace)
 	importer, err := c.clangImporter(ctx, chain, env)
 	if err != nil {
