@@ -73,9 +73,6 @@ type Module struct {
 	PkgConfig string
 	// Product is an executable's file name, when it differs from Name.
 	Product string
-	// Resources are directories, relative to Path, of resources the module
-	// processes into its bundle.
-	Resources []string
 	// Platforms limit a test suite or executable to these platforms. Every
 	// other module builds wherever a module that imports it does.
 	Platforms []Platform
@@ -131,10 +128,7 @@ type Import struct {
 // Use distinguishes dependencies that grant no Swift import.
 type Use string
 
-const (
-	LinkOnly Use = "link"
-	Header   Use = "header"
-)
+const LinkOnly Use = "link"
 
 // Setting is a group of arguments, on every platform or on Platforms.
 type Setting struct {

@@ -179,11 +179,6 @@ func Account(owners []Owner, files []string) error {
 					}
 				}
 			}
-			for _, resources := range m.Resources {
-				if !holds(path.Join(m.Path, resources)) {
-					return fmt.Errorf("%s (%s): no resources in %s", m.Name, m.Path, resources)
-				}
-			}
 			switch m.Kind {
 			case framework.SystemLibrary:
 				if !exists(path.Join(m.Path, "module.modulemap")) {

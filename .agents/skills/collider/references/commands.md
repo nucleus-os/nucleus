@@ -412,9 +412,8 @@ host's key.
 With --install, setup initializes missing Tracy and Swift Java submodules,
 installs the collider command in ~/.local/bin, and on Linux installs the
 packages that are missing through apt and, with sudo, the test seat the GPU
-and session test lanes run on; on macOS it downloads the selected Xcode's
-Metal Toolchain when it is missing. On macOS, select the declared Xcode
-with xcode-select or DEVELOPER_DIR.
+and session test lanes run on. On macOS, select the declared Xcode with
+xcode-select or DEVELOPER_DIR.
 
 Usage: `collider setup [flags]`
 

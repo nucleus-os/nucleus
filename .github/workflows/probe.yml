@@ -3,9 +3,9 @@ name: Probe suspended roles
 # A runner role the hosted availability policy suspends runs no check, and
 # this workflow only looks at it: a runner of the role prepares the role's
 # declared toolchain, as a job of the role would, and says whether it could.
-# For the macOS role that selects the declared Xcode by version and build and
-# verifies its Metal tools. The probe decides nothing. Removing the role's
-# entry from collider/hosted-availability.json is what resumes it.
+# For the macOS role that selects the declared Xcode by version and build.
+# The probe decides nothing. Removing the role's entry from
+# collider/hosted-availability.json is what resumes it.
 #
 # It runs apart from a push's verification, so a role whose runners cannot
 # be had holds no verification run waiting on one.
@@ -78,7 +78,7 @@ jobs:
         with:
           # The probe compares the runner with the role and builds nothing.
           files: 'false'
-      - name: Select the declared Xcode and verify its Metal tools
+      - name: Select the declared Xcode
         id: xcode
         if: runner.os == 'macOS'
         continue-on-error: true

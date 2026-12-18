@@ -388,8 +388,8 @@ runs daily and on dispatch, apart from every verification run, so a role
 whose runners cannot be had holds no run waiting. For each suspended role
 a runner prepares the role's declared toolchain as a job of the role would
 and reports whether it could. On the macOS role that selects the declared
-Xcode by version and build and verifies its Metal tools. The probe decides
-nothing: only removing the entry resumes the role.
+Xcode by version and build. The probe decides nothing: only removing the
+entry resumes the role.
 
 ### Release qualification
 

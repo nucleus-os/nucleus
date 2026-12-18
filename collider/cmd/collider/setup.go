@@ -67,9 +67,8 @@ func setupCommand() *cobra.Command {
 			"With --install, setup initializes missing Tracy and Swift Java submodules,\n" +
 			"installs the collider command in ~/.local/bin, and on Linux installs the\n" +
 			"packages that are missing through apt and, with sudo, the test seat the GPU\n" +
-			"and session test lanes run on; on macOS it downloads the selected Xcode's\n" +
-			"Metal Toolchain when it is missing. On macOS, select the declared Xcode\n" +
-			"with xcode-select or DEVELOPER_DIR.",
+			"and session test lanes run on. On macOS, select the declared Xcode with\n" +
+			"xcode-select or DEVELOPER_DIR.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -96,7 +95,6 @@ func setupCommand() *cobra.Command {
 			table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 			fmt.Fprintln(table, "FACT\tDECLARED\tTHIS HOST\t")
 			var packages, lacking []string
-			metal := true
 			for _, fact := range facts {
 				observed, mark := fact.Observed, "differs"
 				if observed == "" {
@@ -108,8 +106,6 @@ func setupCommand() *cobra.Command {
 				fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", fact.Name, fact.Declared, observed, mark)
 				switch {
 				case fact.Matches:
-				case fact.Name == plan.MetalToolchain:
-					metal = false
 				case fact.Name == plan.Bubblewrap && fact.Observed == "":
 					packages = append(packages, "bubblewrap")
 				case plan.Remedy(fact.Name) != "":
@@ -163,11 +159,6 @@ func setupCommand() *cobra.Command {
 			if host == role.MacOS {
 				if !facts[0].Matches {
 					fmt.Fprintf(out, "\nSelect %s with xcode-select or DEVELOPER_DIR to build under the declared keys.\n", facts[0].Declared)
-				}
-				if !metal && install {
-					return run(cmd, workspace, "xcodebuild", "-downloadComponent", "MetalToolchain")
-				} else if !metal {
-					fmt.Fprintln(out, "\nInstall the Metal Toolchain: xcodebuild -downloadComponent MetalToolchain\nOr run collider setup --install.")
 				}
 				return nil
 			}

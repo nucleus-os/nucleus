@@ -176,12 +176,6 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 			return nil, err
 		}
 		testing = testing || facts.Testing
-		resources := filepath.Join(extracted, "resources")
-		if exists(resources) {
-			if err := os.CopyFS(filepath.Join(lib, member.Module+".resources"), os.DirFS(resources)); err != nil {
-				return nil, err
-			}
-		}
 	}
 	linked, err := linkFlags(ctx, env, chain, l.variant, l.Runpath, l.Units, l.System, own)
 	if err != nil {

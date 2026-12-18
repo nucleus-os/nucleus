@@ -94,13 +94,6 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if module.PublicHeaders != "" {
 		args = append(args, "publicHeadersPath: "+strconv.Quote(module.PublicHeaders))
 	}
-	if len(module.Resources) > 0 {
-		var resources []string
-		for _, resource := range module.Resources {
-			resources = append(resources, ".process("+strconv.Quote(resource)+")")
-		}
-		args = append(args, "resources: ["+strings.Join(resources, ", ")+"]")
-	}
 	var c, swift, linker, unsafe []string
 	for _, define := range values(module.Defines, platform) {
 		c = append(c, renderDefine(define))

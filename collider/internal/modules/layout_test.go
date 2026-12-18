@@ -96,7 +96,6 @@ func TestAccount(t *testing.T) {
 		{"C library without headers", owners(placed("WidgetC", CLibrary, "ui", "frameworks/ui/Sources/WidgetC")), []string{"frameworks/ui/Sources/WidgetC/widget.c"}, "no public headers"},
 		{"C library with its own header root", owners(Module{Name: "WidgetC", Kind: CLibrary, Domain: "ui", Path: "frameworks/ui/Sources/WidgetC", PublicHeaders: "."}),
 			[]string{"frameworks/ui/Sources/WidgetC/widget.h"}, ""},
-		{"resources", owners(Module{Name: "Widget", Kind: Library, Domain: "ui", Path: widget.Path, Resources: []string{"Shaders"}}), []string{source}, "no resources in Shaders"},
 		{"pinned sources", owners(Module{Name: "Widget", Kind: Library, Domain: "ui", Path: widget.Path, Checkout: Checkout{Submodule: "third-party/widgets", Directory: "public"}}),
 			[]string{source, "third-party/widgets"}, ""},
 		{"unpinned sources", owners(Module{Name: "Widget", Kind: Library, Domain: "ui", Path: widget.Path, Checkout: Checkout{Submodule: "third-party/widgets", Directory: "public"}}),

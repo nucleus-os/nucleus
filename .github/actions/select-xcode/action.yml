@@ -1,5 +1,5 @@
 name: Select the declared Xcode
-description: Use the macOS role's Xcode and ensure its Metal toolchain is installed
+description: Use the macOS role's Xcode
 # collider/roles.json is the only place the macOS role's system and Xcode
 # are declared. The hosted xcode-27 image rolls a new Xcode out over days,
 # and a job lands on the old image or the new one until it has: each
@@ -27,6 +27,3 @@ runs:
         fi
         echo "$actual"
         printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
-        if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
-          xcodebuild -downloadComponent MetalToolchain
-        fi

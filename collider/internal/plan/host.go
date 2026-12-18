@@ -73,21 +73,6 @@ func observedXcode(ctx context.Context) (string, error) {
 	return fmt.Sprintf("%s (%s)", lines[0], strings.TrimPrefix(lines[1], "Build version ")), nil
 }
 
-// MetalToolchain names the selected Xcode's Metal Toolchain component, which
-// Xcode installs on request rather than with itself.
-const MetalToolchain = "metal toolchain"
-
-// observedMetalToolchain reports the Metal compiler's version, empty when the
-// selected Xcode lacks the component.
-func observedMetalToolchain(ctx context.Context) string {
-	output, err := exec.CommandContext(ctx, "xcrun", "-sdk", "macosx", "metal", "--version").Output()
-	if err != nil {
-		return ""
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
-	return first
-}
-
 // packages reads each Debian package's installed version once for a
 // resolution: every task that names a package compares the same fact, and
 // asking the package database once per task is most of what a resolution
@@ -166,19 +151,15 @@ type Fact struct {
 }
 
 // Survey compares every declared fact of the host's role with this host:
-// the selected Xcode and its Metal Toolchain on macOS, and on Linux the
-// role's capabilities and then the packages its host-run tasks name.
+// the selected Xcode on macOS, and on Linux the role's capabilities and then
+// the packages its host-run tasks name.
 func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, error) {
 	if host == role.MacOS {
 		xcode, err := observedXcode(ctx)
 		if err != nil {
 			return nil, err
 		}
-		metal := observedMetalToolchain(ctx)
-		return []Fact{
-			{"xcode", baseline.MacOS.Xcode, xcode, xcode == baseline.MacOS.Xcode},
-			{MetalToolchain, "installed", metal, metal != ""},
-		}, nil
+		return []Fact{{"xcode", baseline.MacOS.Xcode, xcode, xcode == baseline.MacOS.Xcode}}, nil
 	}
 	facts := Capabilities(ctx)
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {

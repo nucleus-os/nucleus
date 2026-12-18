@@ -52,9 +52,6 @@ type compilation struct {
 	// pinned submodule its sources include from, relative to the checkout.
 	Defines []string `json:"defines,omitempty"`
 	Include string   `json:"include,omitempty"`
-	// Resources are processed into the module's bundle where the platform
-	// compiles them.
-	Resources []string `json:"resources,omitempty"`
 	// The configuration's flags.
 	Swift         []string `json:"swift"`
 	BinaryImports bool     `json:"binaryImports,omitempty"`
@@ -100,11 +97,6 @@ func (build Build) compilation(module Module) compilation {
 			c.Swift[i] = "-Onone"
 		}
 		c.Swift = append(c.Swift, "-enable-batch-mode", "-driver-batch-count", "4")
-	}
-	// Resources are Metal shaders, which only macOS compiles; elsewhere the
-	// module's Metal code compiles out.
-	if platform == MacOS {
-		c.Resources = module.Resources
 	}
 	names := build.CompileDependencies(module)
 	for _, name := range names {
@@ -474,13 +466,6 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 			return nil, err
 		}
 	}
-	if len(c.Resources) > 0 {
-		accessor, err := c.resources(ctx, env, chain, root, objects)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, accessor)
-	}
 	testing, err := importsTesting(files)
 	if err != nil {
 		return nil, err
@@ -721,73 +706,3 @@ func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
-
-// resources compiles a module's Metal shaders into default.metallib under
-// objects/resources and returns the accessor that finds them beside the
-// module's library.
-func (c compilation) resources(ctx context.Context, env *task.Env, chain toolchain, root, objects string) (string, error) {
-	resources := filepath.Join(objects, "resources")
-	if err := os.MkdirAll(resources, 0755); err != nil {
-		return "", err
-	}
-	var shaders []string
-	for _, directory := range c.Resources {
-		found, err := filepath.Glob(filepath.Join(root, directory, "*.metal"))
-		if err != nil {
-			return "", err
-		}
-		shaders = append(shaders, found...)
-	}
-	var actions []task.Action
-	var air []string
-	for _, shader := range shaders {
-		output := filepath.Join(objects, strings.TrimSuffix(filepath.Base(shader), ".metal")+".air")
-		air = append(air, output)
-		actions = append(actions, task.Action{
-			Name: c.task() + "." + filepath.Base(shader), Class: task.Compile,
-			Command: process.Command{
-				Path: "/usr/bin/xcrun", Args: []string{"-sdk", "macosx", "metal", "-c", shader, "-o", output},
-				Dir: root, Env: chain.variables,
-			},
-		})
-	}
-	library := c.task() + ".metallib"
-	var after []string
-	for _, action := range actions {
-		after = append(after, action.Name)
-	}
-	actions = append(actions, task.Action{
-		Name: library, After: after, Class: task.Package,
-		Command: process.Command{
-			Path: "/usr/bin/xcrun", Args: append([]string{"-sdk", "macosx", "metallib", "-o", filepath.Join(resources, "default.metallib")}, air...),
-			Dir: root, Env: chain.variables,
-		},
-	})
-	if err := env.Execute(ctx, actions); err != nil {
-		return "", err
-	}
-	accessor := filepath.Join(filepath.Dir(objects), "resource-accessor.swift")
-	if err := os.WriteFile(accessor, fmt.Appendf(nil, resourceAccessor, c.Module), 0644); err != nil {
-		return "", err
-	}
-	return accessor, nil
-}
-
-// resourceAccessor finds a module's resources beside the library that
-// holds its code.
-const resourceAccessor = `import Foundation
-
-extension Foundation.Bundle {
-    static let module: Bundle = {
-        var info = unsafe Dl_info()
-        guard unsafe dladdr(#dsohandle, &info) != 0, let path = unsafe info.dli_fname else {
-            fatalError("%[1]s cannot locate its library")
-        }
-        let library = URL(fileURLWithPath: unsafe String(cString: path))
-        guard let bundle = Bundle(url: library.deletingLastPathComponent().appendingPathComponent("%[1]s.resources")) else {
-            fatalError("%[1]s cannot open its resources")
-        }
-        return bundle
-    }()
-}
-`

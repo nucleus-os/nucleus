@@ -202,10 +202,6 @@ func Validate(g framework.Graph) error {
 				if g.Module(e.Name).Kind == framework.Executable {
 					return fmt.Errorf("%s cannot link runtime helper %s", m.Name, e.Name)
 				}
-			case framework.Header:
-				if len(m.Resources) == 0 || g.Module(e.Name).Kind != framework.CLibrary {
-					return fmt.Errorf("%s: no resource compiler consumes %s", m.Name, e.Name)
-				}
 			default:
 				return fmt.Errorf("%s: invalid dependency use %q", m.Name, e.Use)
 			}

@@ -59,7 +59,6 @@ func TestSDKRejectsEveryReachIntoAProduct(t *testing.T) {
 		"direct":     {policy, library("SDK", "sdk/Sources/SDK", framework.Import{Name: "Policy"})},
 		"transitive": {policy, library("Middle", "frameworks/Sources/Middle", framework.Import{Name: "Policy"}), library("SDK", "sdk/Sources/SDK", framework.Import{Name: "Middle"})},
 		"link-only":  {policy, library("SDK", "sdk/Sources/SDK", framework.Import{Name: "Policy", Use: framework.LinkOnly})},
-		"header":     {policy, library("SDK", "sdk/Sources/SDK", framework.Import{Name: "Policy", Use: framework.Header})},
 		"native": {
 			{Name: "PamC", Kind: framework.CLibrary, Path: "desktop/shell/Sources/PamC"},
 			library("SDK", "sdk/Sources/SDK", framework.Import{Name: "PamC"}),

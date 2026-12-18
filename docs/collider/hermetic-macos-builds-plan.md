@@ -23,8 +23,12 @@ receive the user's home and temporary directory and find their tools
 through `xcrun` and the host's Xcode selection. The [Skia SDK](../../collider/internal/skiasdk/task.go)
 and [Vulkan generation](../../collider/internal/vulkan/task.go) recipes pass
 the caller's whole environment, less the [credentials](collider-architecture.md#execution)
-Collider withholds from every process. The [host survey](../../collider/internal/plan/host.go)
-checks that the Metal Toolchain is installed, and its version enters no key.
+Collider withholds from every process. No task runs the Metal compiler: an
+application compiles its shaders through the SDK's shader plugin or at run
+time, so the role needs no Metal Toolchain. When the
+[shader plugin](../graphics/nucleus-gpu-plan.md) compiles Metal libraries on
+macOS, the consumer check's host needs the toolchain as an application
+developer's Mac does, and that work declares it for the host.
 
 [Mac link relocation](collider-build-qualification.md#mac-link-relocation)
 holds a product to the same bytes from any checkout directory on one host.
@@ -83,7 +87,7 @@ of Phase 1 counts what they found.
 | Foundation's temporary and home directories | The temporary directory is the per-user one under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike. The home follows `CFFIXED_USER_HOME` and not `HOME`. Clang and the Swift driver keep their temporaries under `TMPDIR`. |
 | `xcrun` inside the profile | It writes its lookup cache to the per-user temporary directory whatever `TMPDIR` names. Refused there, it reported an unaccepted Xcode license. |
 | A compile without a module cache path | The compiler chose the per-user cache directory and was refused. |
-| The Metal compiler | It belongs to a toolchain with a version of its own, mounted under `/var/run/com.apple.security.cryptexd/mnt/` in a directory whose name ends in a random suffix. |
+| The Metal compiler | It belongs to a toolchain with a version of its own, mounted under `/var/run/com.apple.security.cryptexd/mnt/` in a directory whose name ends in a random suffix. No task runs it, and the profile leaves the mount out. |
 | The compiler's default header search | Xcode's toolchain and SDK alone. A Homebrew header named by an explicit search path was refused by name. |
 
 ## Phase 1 — Inventory inputs and define the host boundary
@@ -108,7 +112,7 @@ Every operation has a class, keeping the [Linux classes](collider-architecture.m
 
 | Operation | Owner and inputs |
 | --- | --- |
-| Bootstrap and acquisition | The host. The launcher, the pinned Go, Git, downloads, the Xcode survey and the Metal Toolchain's installation. |
+| Bootstrap and acquisition | The host. The launcher, the pinned Go, Git, downloads and the Xcode survey. |
 | Compilation, linking, packaging and isolated tests | Offline actions under the profile with the selected Xcode, declared sources and products, private scratch and explicit outputs. Sixteen of the hosted selection's 17 lanes are isolated. |
 | Metal and window server tests | Native host for the GPU and the window server. Bind results to the tested digests and host facts. `SkiaGraphiteTests` joins the three lanes that need an Apple GPU family. |
 | Applications and external consumers | Keep `collider run`, `collider lsp` and stock SwiftPM consumer qualification on the host. |
@@ -136,9 +140,9 @@ profile's text is part of the recipe, so changing it changes keys.
 The profile denies by default and names resolved paths.
 
 - **Reads.** The system volume without `/usr/local`, the selected developer
-  directory, the Metal Toolchain's mount, declared sources, consumed
-  products, the tools Collider pins and the action's own directory. No
-  other Xcode, no Command Line Tools, no `/Library/Developer`, no home.
+  directory, declared sources, consumed products, the tools Collider pins
+  and the action's own directory. No other Xcode, no Command Line Tools, no
+  Metal Toolchain, no `/Library/Developer`, no home.
 - **Writes.** The action's own directory.
 - **Reach.** No network and no Mach service. An action that needs a service
   names it with the reason.
@@ -169,14 +173,12 @@ documentation is a product: the prototype shows whether SwiftPM runs under
 the profile, and otherwise takes the manifest's facts and the symbols from
 the compiler directly.
 
-Recipes map the developer directory, the SDK and the Metal Toolchain's
-mount out of what they write, as the link recipe maps the checkout. The
-Swift compiler keeps macro expansions under the temporary directory and
-writes the path of a nested one into the expansion's text. The prototype
-shows whether a prefix map reaches that text. If none does, a compile's
-temporary directory takes a name that follows from its key alone. The role
-declares the Metal Toolchain's version beside Xcode's, and the tasks that
-compile shaders key on it.
+Recipes map the developer directory and the SDK out of what they write, as
+the link recipe maps the checkout. The Swift compiler keeps macro
+expansions under the temporary directory and writes the path of a nested
+one into the expansion's text. The prototype shows whether a prefix map
+reaches that text. If none does, a compile's temporary directory takes a
+name that follows from its key alone.
 
 The OS build stays out of keys. Products come from Xcode's tools and SDK,
 and the system supplies only what those tools load. A system program whose
@@ -188,10 +190,9 @@ action's processes and prints each path with the failure.
 
 **Gate.** Build a Swift framework, a C++ bridge, the Skia prebuilt, the SDK
 slice, the documentation and an isolated lane under the profile, on a
-hosted runner and on a developer's Mac whose Xcode matches the role. No
-module of the repository holds a Metal shader, so a fixture module supplies
-the Metal library. Compare plans, resolved keys, output digests and run
-records across independent cold caches. Repeat with Xcode at another path,
+hosted runner and on a developer's Mac whose Xcode matches the role.
+Compare plans, resolved keys, output digests and run records across
+independent cold caches. Repeat with Xcode at another path,
 another user, a changed checkout path, a second Xcode selected for the
 host, Homebrew and the Command Line Tools present and absent, and a
 caller's environment that sets `SDKROOT`, `TOOLCHAINS`, `CPATH` and
@@ -212,14 +213,14 @@ recorded: an isolated lane runs under the profile, and a Metal or window
 server lane stays native.
 
 Replace the macOS role's survey with the facts the keys use and the
-capabilities the confinement needs: Xcode's version and build, the Metal
-Toolchain's version, `sandbox-exec`, System Integrity Protection, the
-authenticated root and `/bin/bash` as the shell `/var/select/sh` names,
-which `/bin/sh` starts. A host whose system volume is not sealed proves
-nothing about `/System` and `/usr`, so it builds under keys of its own and
-publishes nothing. The consumer check stays on the host, where SwiftPM's
-build service asks the host's Xcode selection whatever a recipe passes: the
-check requires the host to select the role's Xcode, and the
+capabilities the confinement needs: Xcode's version and build,
+`sandbox-exec`, System Integrity Protection, the authenticated root and
+`/bin/bash` as the shell `/var/select/sh` names, which `/bin/sh` starts. A
+host whose system volume is not sealed proves nothing about `/System` and
+`/usr`, so it builds under keys of its own and publishes nothing. The
+consumer check stays on the host, where SwiftPM's build service asks the
+host's Xcode selection whatever a recipe passes: the check requires the
+host to select the role's Xcode, and the
 [Xcode selection step](../../.github/actions/select-xcode/action.yml)
 switches a runner to it. Update setup, that step, the generated Collider
 skill and the diagnostics together. Remove the prototype's alternative
@@ -234,7 +235,7 @@ changes separately from these subsequent edits.
 | A Homebrew package, or a file under `/usr/local`, `/Library` or the home | No change to any macOS task. |
 | A second Xcode installed, or selected for the host | No change to any key while the role's Xcode is present. The consumer check refuses a host that selects another. |
 | A variable in the caller's environment | No change. |
-| The Metal Toolchain's version | The tasks that compile shaders and their consumers change. Other keys remain. |
+| The Metal Toolchain installed, removed or updated | No change to any macOS task. |
 | Xcode's version or build | Every task that reads Xcode changes. Linux, Android and portable keys remain. |
 | The profile | Revalidate every recipe whose visible inputs or execution change. |
 | A missing declared input | The action fails and names the path. Never substitute a host file. |
@@ -248,9 +249,9 @@ Run protected and contributor verification, the sanitizers and the
 reproduction sweep. Check native application loading, the external SDK and
 [hardware qualification](hosted-ci-plan.md) separately.
 
-Document how to move the role to another Xcode and Metal Toolchain, and
-what a system update requires. Exercise an Xcode update and the return to
-the previous one. A Mac that keeps another Xcode still builds under
+Document how to move the role to another Xcode, and what a system update
+requires. Exercise an Xcode update and the return to the previous one. A
+Mac that keeps another Xcode still builds under
 [keys of its own](collider-build-qualification.md#hosts-that-differ-from-their-role).
 
 **Gate.** Record the two-host results, update reach, missing capabilities,
