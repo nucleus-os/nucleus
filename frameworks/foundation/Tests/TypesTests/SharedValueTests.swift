@@ -4,6 +4,8 @@ import NucleusGraphics
 import Testing
 
 @Suite struct SharedValueTests {
+    // Exercise: a contributor's change to one test source, built and run in
+    // the Linux environment's roots on a pull request's runner.
     @Test func colorNormalizesEveryConstructionPath() {
         let color = Color(-1, .nan, .infinity, 2)
         #expect(color == Color(0, 0, 0, 1))
