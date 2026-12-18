@@ -22,7 +22,9 @@ the products Collider delegates to them.
   proof that protected-main CI built them; a product without one is not a
   product.
 - **Builds are offline.** Acquisition fetches pinned inputs on the host
-  before any build action runs; Linux build actions run without a network.
+  before any build action runs; a Linux build action runs without a network,
+  in a root that holds pinned trees and its declared inputs and nothing else
+  of the host.
 - **Storage is reconstructible.** Deleting every Collider cache and build tree
   loses no authoritative input or output: a cold build reproduces every
   product from the checkout and its pins.
@@ -39,40 +41,179 @@ Setup preserves submodules that are already checked out.
 ## Roles
 
 `collider/roles.json` declares the build roles: `macos-arm64`, built with a
-declared Xcode, and `linux-x86_64`, built with the Swift release
-`collider/toolchain/toolchain-inputs.json` pins, the declared Ubuntu package versions,
-and the Android NDK. A task names the one role that executes its miss; a task
-with no role reads no toolchain, and any host executes it.
+declared Xcode, and `linux-x86_64`, built in roots of the
+[Linux environment's](#linux-environment) pinned trees. A task names the one
+role that executes its miss; a task with no role reads no toolchain, and any
+host executes it.
 
-Linux Swift is identified by the release its compiler names, as Xcode is by
-its version and build: every installation of one release shares its compiler
-and runtime, so swiftly's matches the swift.org archive CI installs. Collider
-asks the `swift` on PATH for its toolchain's location, so a version manager's
-proxies lead to the toolchain they select.
+Published keys use the declared inputs. A Mac that matches its role builds
+under the declared keys and, in protected-main CI, publishes. A Mac that
+differs, such as a developer's with a newer Xcode, builds under keys of its
+own toolchain and keeps those results in its local cache. Its other tasks
+still fetch published products, because their keys are the declared ones.
+Publication and reproduction refuse a host that differs from its role.
 
-Published keys use the declared toolchains. A host that matches its
-role builds under the declared keys and, in protected-main CI, publishes. A
-host that differs, such as a developer's Mac with a newer Xcode, builds under
-keys of its own toolchains and keeps those results in its local cache. Its
-other tasks still fetch published products, because their keys are the
-declared ones. `collider setup` compares the host with its role and installs
-what is missing: the collider command and, on Linux, the declared packages
-that are not installed. It installs no Swift toolchain and replaces no
-installed package; a newer one is the host's own. On macOS it names the
-Xcode to select. A Linux host is Debian-based, because its keys record
-dpkg's package versions, and setup rejects another distribution.
+A Linux build's key names no fact of its host. Its actions see the trees of
+their root and the inputs they declare, so every Linux x86_64 host that can
+start a root derives the declared keys and writes the declared bytes,
+whatever its distribution installs. The role declares host packages only
+for what it starts on the host itself: the lanes that need a display, a
+seat or a GPU's own driver, the SDK consumer check, which builds as an
+application developer does, and the Wayland benchmarks, which measure the
+host beside its own input and X11 libraries. A hosted runner holds the
+declared packages and none of the development packages, so a task hosted
+CI runs on the host names every package its programs load beyond the base
+system. Such a task keys on the declared version of
+each package it names, and a host whose package differs runs it under a key
+of its own. A package declared without a Debian revision names a
+compatibility baseline: every revision of that upstream version matches, so
+a security update rekeys nothing.
 
-A package declared without a Debian revision names a compatibility
-baseline: every revision of that upstream version matches, so a security
-update to a system header rekeys nothing. A declaration with a revision,
-as each compiler has, matches that revision alone. Publication and
-reproduction refuse a host that differs from its role.
+`collider setup` compares the host with its role and installs what is
+missing: the `collider` command and, on Linux, bubblewrap and the declared
+host packages that are not installed. It installs no toolchain and replaces
+no installed package; a newer one is the host's own. On macOS it names the
+Xcode to select. On Linux it checks what a root needs of the host and names
+the remedy for each capability the host lacks:
 
-The [hermetic Linux build plan](hermetic-linux-builds-plan.md) qualifies
-an alternative to the host package survey using verified system and tool
-inputs mounted by Collider. The [hermetic macOS build plan](hermetic-macos-builds-plan.md)
-confines a Mac action to the selected Xcode, the system volume and its
-declared inputs.
+- bubblewrap 0.11.0 or later, which layers a root's trees;
+- unprivileged user namespaces;
+- on a kernel that restricts those namespaces by AppArmor, a profile that
+  grants them to `/usr/bin/bwrap`, which is why bubblewrap stays a host
+  tool: a copy elsewhere cannot configure its namespace;
+- the user service manager, which starts a session test's delegated
+  services.
+
+The first Linux task a command executes checks the first three again and
+refuses to run without them. Setup also reports the development packages of
+the compiler and native trees. No build reads the host's copies. The
+editor's compiler does, beside the pinned Swift toolchain, and so does a
+program a lane or `collider run` starts on the host: any version serves, and
+none enters a key. A host that is not Debian-based installs them with its
+own package manager.
+
+No host installs a Swift toolchain. `collider toolchain PROGRAM` runs a
+program of the one the host builds with: Xcode's through `xcrun`, and on
+Linux the pinned Swift tree's, which the hygiene check formats with.
+
+The [hermetic macOS build plan](hermetic-macos-builds-plan.md) confines a
+Mac action to the selected Xcode, the system volume and its declared
+inputs.
+
+## Linux environment
+
+A Linux action runs in a root that holds its environment's trees, the
+inputs it declares and private scratch, and nothing else of the host.
+[`internal/linuxroot`](../../collider/internal/linuxroot/root.go) names the
+trees and the environments recipes build roots from.
+[`internal/environment`](../../collider/internal/environment/checkout.go)
+owns the pins, the lock and the assembly, and no recipe imports it.
+
+Eleven trees hold Ubuntu packages and layer as a root's `/usr` and `/etc`,
+the lowest first.
+
+| Tree | Holds |
+| --- | --- |
+| `environment.runtime` | The shell, the core utilities, the root's accounts, the C and C++ runtime libraries and the shared libraries the Swift toolchain's programs load. |
+| `environment.compiler` | The linker, the C library's headers and the one GCC installation whose C++ library and start files every Clang uses. |
+| `environment.native` | The headers and libraries of the system packages the frameworks compile and link against, which the programs they make load when they run. |
+| `environment.llvm` | The distribution's Clang, LLD and LLVM tools. |
+| `environment.llvm-development` | LLVM 22's CMake packages, headers and libraries, which the browser's Swift runtime configures against. |
+| `environment.tools` | CMake, Ninja, Meson, pkg-config, Git and Python. |
+| `environment.test` | What an isolated test starts, and what it loads beyond the libraries it links: the message bus, the accessibility registry, Xwayland and Mesa's software drivers. |
+| `environment.java` | The JDK that compiles the Android project and runs Gradle. |
+| `environment.node` | The JavaScript runtime Emscripten's tools and the Wasm checks run under. |
+| `environment.browser` | The shared libraries and fonts the pinned headless browser loads. |
+| `environment.fonts` | The fallback font the Web application distributes. |
+
+Five trees are upstream distributions, each mounted whole at one path: the
+Swift toolchain at `/opt/swift`, the Android NDK at `/opt/android-ndk`, an
+Android SDK of the pinned platform and build tools at `/opt/android-sdk`,
+Gradle at `/opt/gradle`, and at `/opt/maven` a Maven repository of exactly
+the artifacts the Gradle project's verification metadata pins. A compiler
+writes its own path into what it produces, so each path is the same on
+every host.
+
+`collider/toolchain/linux-environment.json` declares the package trees: the
+dated Ubuntu snapshot whose signed indices resolve them, its suites and the
+`amd64` architecture, the archive's current pool, and for each tree its
+packages, the trees beneath it and the links and files generated into it.
+A tree holds none of the packages of the trees beneath it, so a root
+layers it only over all of them.
+`collider/toolchain/toolchain-inputs.json` pins each upstream archive by
+address and SHA-256. `collider environment pin` reads each suite's index
+and accepts it only under a signature of the checked-in keyring, resolves
+every tree's packages and their dependencies without what the trees
+beneath it hold, assembles every tree, and writes
+`linux-environment.lock.json`: each package's version, path and SHA-256,
+and for each tree a digest of its pins beside the digest of its bytes.
+Review the lock's change as a dependency update.
+
+A task that reads a tree consumes the digest the lock declares of it.
+Every role reads that digest from the lock, so a Mac derives a Linux
+task's key without the tree's bytes and no run looks a tree up in the
+product store. A lock written for other pins than the checkout holds
+declares nothing: planning refuses it until `collider environment pin`
+has run. A tree's pins therefore reach exactly the tasks whose roots hold
+that tree, on every role alike.
+
+No tree is published, because [their terms](../distribution/source-and-product-licensing.md#build-inputs)
+forbid or leave unreviewed the redistribution of what they hold. Each host
+assembles a tree in its account cache when a task first reads it.
+Acquisition fetches every pinned file by its digest, several at a time: a
+package from the archive's current pool, and from the snapshot once the
+pool no longer holds its version; a Maven artifact from the first declared
+repository that serves its bytes. The assembly unpacks them, seals the
+tree as its archive would extract and compares its digest with the lock's.
+An assembly that differs is refused and not kept, so every host that holds
+a tree under a digest holds the same bytes. The account keeps the tree
+extracted and discards the files it was assembled from. No build hashes a
+tree it mounts. `collider environment verify` assembles the trees from
+their pins in scratch, compares each and any copy the account holds with
+the lock, discards a copy that no longer holds its bytes, and keeps the
+fetched files and no tree; `collider environment provision` assembles
+trees in the account without a build.
+
+[`internal/process`](../../collider/internal/process/root.go) starts a
+root's command under the host's bubblewrap with every namespace unshared
+and no network. The trees' `usr` and `etc` are read-only overlay layers,
+an upstream tree is bound read-only at its path, and the root has its own
+`/proc`, `/dev`, an empty `/tmp` and an empty home for the one account the
+runtime tree names. The recipe binds what the action declares: the sources
+it reads, read-only, and the task's directory, writable. A compiler reads
+the checkout at its own path and maps that prefix out of what it writes; a
+tool that records the paths it reads and cannot map them reads the checkout
+at `/mnt/nucleus`. Only an acquisition step, a pinned tool fetching what its
+own pins verify, is given the host's network, resolver and certificate
+authorities.
+
+An environment names the layers and mounts of one kind of action, and a
+recipe wraps its task in the environment's `Reads`, which keys the task on
+those trees and takes every host tool from it. `Compile` holds the runtime,
+compiler, native and tools trees with the Swift toolchain; `System` holds
+the distribution's Clang instead of the Swift toolchain, whose `clang`
+would otherwise be found first; `Cross` holds the runtime and the Swift
+toolchain for a target whose SDK the recipe supplies; `TestRun` holds the
+test tree over the native tree and the trees beneath it, with the Swift
+runtime, so a test loads the system libraries its program was linked
+against; the Android environments
+add the NDK, and for the Gradle build the JDK, the Android SDK, Gradle and
+the Maven repository; the Web environments run the recipes' own pinned
+compilers on the tools and Node trees. A change to an environment is a
+change to `internal/linuxroot`, which every recipe that builds a root
+imports, so it revalidates each of them.
+
+Before any environment exists the host starts the launcher's `bash`,
+`awk`, `git`, `curl`, `shasum` and `tar`, the pinned Go, Collider itself
+and, from Collider, `git`, `bwrap` and `systemd-run`. The launcher builds
+Collider without cgo, so the program is the same whether or not the host
+has a C compiler. Four kinds of work stay on the host, each with the Swift
+toolchain from its tree: a lane that needs a GPU's render node, a display,
+a seat or a session, or that measures the host; `collider run`; the
+language server; and the SDK consumer check, with the stock toolchain and
+the packages the SDK's README names. Every other lane runs in a root, which
+holds no device of the host: its Vulkan loader finds Mesa's software driver
+in the test tree, and its result holds on every host.
 
 ### Mac release frameworks on a newer Xcode
 
@@ -203,8 +344,12 @@ A key is the SHA-256 of a canonical description of:
   pinned submodules, and its arguments. A module that compiles upstream
   code in place declares the submodule directory it includes from, and
   its compile keys on the files the submodule's working tree holds there;
-- **the toolchains**: the declared versions of every tool the task names;
-- **the consumed products**: the digest of every producer output it reads.
+- **the toolchains**: the declared versions of every tool the task names,
+  which is Xcode on macOS and, for a Linux task that runs on the host
+  itself, the host packages it loads;
+- **the consumed products**: the digest of every producer output it reads,
+  and of every [environment tree](#linux-environment) its root holds, as the
+  lock declares it.
 
 `collider plan` shows each task's key, state, and canonical inputs, and
 `--results` writes them as JSON.
@@ -463,9 +608,9 @@ declares, swift-java's thunks and a statically linked Swift runtime.
 Local staging preserves unchanged files. A fresh runner
 can reuse the verified bindings tree across renderer and host edits.
 `android.project` verifies and packages the result with Gradle's
-`verifyDebug`. The role declares the NDK revision. A host provides it at
-`ANDROID_NDK_LATEST_HOME`, as hosted runners do, or under its Android
-SDK, and another revision keys that host's own results. The [native framework architecture](../frameworks/native-framework-architecture.md)
+`verifyDebug`, offline from an empty home, against the Maven tree. The NDK,
+the Android SDK, Gradle and the JDK are [environment trees](#linux-environment),
+so no Android task reads a host's installation. The [native framework architecture](../frameworks/native-framework-architecture.md)
 defines the public modules and the layer order.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
@@ -577,8 +722,9 @@ before deciding whether to proceed with the
 The account cache is shared by every checkout of the user: on macOS under
 `~/Library/Caches/Nucleus/Collider`, on Linux under
 `$XDG_CACHE_HOME/nucleus/collider`. Its sections hold verified downloads,
-bare Git repositories, product payloads, this account's local results,
-and the Swift Android SDK. Entries are content-addressed and immutable,
+bare Git repositories, the [Linux environment's](#linux-environment) trees,
+product payloads, this account's local results, and the Swift Android SDK.
+Entries are content-addressed and immutable,
 except a local result: it is named by its task key, names the payloads
 its execution wrote, and is replaced when the key executes again. A
 command installs or evicts an entry under an exclusive kernel lock on the
@@ -605,7 +751,12 @@ again. The results follow the same budget as the payloads they name.
 
 After every command that
 fills the cache, idle entries are reclaimed least recently used first toward
-a 32 GiB budget. There is no `clean`: `collider cache usage` lists the
+a 32 GiB budget. A Linux host's budget is 10 GiB larger, the size of the
+environment's trees extracted: a role installed on the host never counted
+against it, and a tree every build reads is never the least recently used,
+so the trees would otherwise take their room from the products. An
+assembled tree's fetched files leave the downloads at once, since the tree
+holds their bytes. There is no `clean`: `collider cache usage` lists the
 entries, and `collider cache prune` reclaims on request, toward that budget
 or a smaller `--budget`. It skips an entry in use, which a later prune
 reclaims. Both run while another command builds or prunes: an entry that
@@ -731,9 +882,13 @@ Commands in separate checkouts, such as two worktrees, run at once. A task that 
 resource takes its checkout first and then the resource's lock in the account
 cache, so commands that wait for each other never deadlock. A task's actions
 run in owned process groups (`internal/supervise`) that bound silence and total
-time and record each action's output. On Linux every build action runs in a
-bubblewrap sandbox with no network (`--unshare-net`) that otherwise sees the
-host at its real paths. A sandboxed test run also has an empty `/tmp` of its
+time and record each action's output. On Linux a build action runs in a
+[root](#linux-environment): under bubblewrap with every namespace unshared,
+over its environment's trees and the paths its recipe binds, and with
+nothing else of the host. What runs on the host itself, a lane that needs
+its devices and the SDK consumer's build, keeps bubblewrap's network
+isolation (`--unshare-net`) and sees the host at its real paths. Such a
+test run also has an empty `/tmp` of its
 own, so lanes that run at once never take each other's machine-wide names
 there, such as an X display's lock; a measurement lane keeps the host's, as
 its references were taken. A delegated test that starts sessions receives
@@ -741,7 +896,8 @@ a short, private host directory as `TMPDIR`. A bind mount makes that
 directory visible inside the sandbox at the same path so the user manager
 can open application logs and working directories. The lane removes it
 after the runner exits. The lane recipes select the test mounts. A
-framework compiler has none: it sees the checkout as it is.
+framework compiler's root binds the checkout at its own path, read-only,
+and its task's directory.
 The shared process implementation applies the ordered mounts and owns
 network isolation. A policy change in the framework leaves Skia reusable.
 

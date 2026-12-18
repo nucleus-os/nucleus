@@ -1,6 +1,6 @@
 # Hermetic Linux builds
 
-Status: active. Phases 1, 2 and 3 are complete. Phase 4 is next.
+Status: active. Phases 1 to 4 are complete. Phase 5 is next.
 
 ## Invariant
 
@@ -10,15 +10,15 @@ with exactly its declared tools, system files and dependencies. Native
 execution, device qualification and external consumers still exercise
 the environments where the products run.
 
-Today the [Linux role](collider-architecture.md#roles) compares installed
-packages with declared versions. The [host comparison](collider-build-qualification.md#hosts-that-differ-from-their-role)
+Before Phase 4 the Linux role compared installed packages with declared
+versions. The [host comparison](collider-build-qualification.md#hosts-that-differ-from-their-role)
 found different packages on Ubuntu 26.10 even with matching Swift and NDK.
-The [sandbox](../../collider/internal/process/command.go) isolates networking
-while exposing the host filesystem. A [fresh Ubuntu 26.04](collider-build-qualification.md#fresh-linux-host)
-derives every declared key and still writes other bytes, because the
-toolchain's directory and the archive's architecture variant reach the
-outputs under keys that name neither. Preserve the existing key
-distinctions until Phase 4 replaces the build path.
+The sandbox isolated networking while exposing the host filesystem. A
+[fresh Ubuntu 26.04](collider-build-qualification.md#fresh-linux-host)
+derived every declared key and still wrote other bytes, because the
+toolchain's directory and the archive's architecture variant reached the
+outputs under keys that named neither. The [Linux environment](collider-architecture.md#linux-environment)
+now supplies every build action, and Phase 5 qualifies it on clean hosts.
 
 ## Phase 1 — Qualify the shared account cache
 
@@ -222,52 +222,76 @@ took four minutes.
 
 ## Phase 4 — Replace the host filesystem in build actions
 
-Make the [prototype's root](#phase-3--prototype-reproducible-tool-and-system-inputs)
-the sole Linux build path. Move every [command that finds a tool through the caller's environment](#phase-2--inventory-inputs-and-define-the-host-boundary)
-to it. Migrate the Web, Wasm and Windows cross-build mounts with it:
-Emscripten's tools run under the Node tree, and the browser check loads
-the browser tree. Keep the Windows SDK read-only and local and preserve
-the existing opt-in task scope. Preserve native runtime isolation, socket
-restrictions and hardware requirements. A lane that runs on the host, the
-language server and `collider run` take the Swift toolchain from its tree,
-so no host installs one.
+Complete. The [root](collider-architecture.md#linux-environment) is the
+only Linux build path. Every action the role builds, generates, checks or
+tests with runs in one, and no command finds a tool through the caller's
+environment. The Web and Wasm cross-builds and their browser checks moved
+with it: Emscripten's tools run under the Node tree, the pinned browser
+loads the browser tree, and the browser's Swift runtime configures against
+a tree of LLVM's development files. The Windows Dispatch products
+configure and compile in the same roots with the Microsoft SDK bound
+read-only, and keep their opt-in scope. Sixteen trees serve all of it.
 
-Provision each tree on the host that reads it and publish none. The lock
-declares each tree's digest beside its pins, and `collider environment pin`
-writes it. Every role takes a tree's digest from the lock, so a host
-derives the keys of another role's tasks without the tree's bytes, and no
-run looks a tree up in the product store. A host assembles a tree from its
-pins, rejects one whose bytes differ from the lock, and keeps it extracted
-alone, without the archive beside it. It acquires a tree's packages
-several at a time, from the archive's current pool first and from the
-snapshot once the pool no longer holds a version: the pinned digest
-verifies either.
+No Linux key names a fact of its host. The distribution, Swift and NDK
+facts are gone, and with them the package survey, Debian revision matching
+for builds and the toolchain installer. The role declares 22 host packages
+for the five tasks that start programs on the host itself: the three
+device lanes, the SDK consumer check and the Wayland benchmarks. Setup
+checks bubblewrap, its AppArmor profile, user namespaces and the user
+service manager, and the first Linux task a command executes checks the
+first three again. A lane on the host, the language server, `collider run`
+and `collider toolchain` take the Swift toolchain from its tree, so no
+host installs one. The launcher builds Collider without cgo.
 
-Replace the build role's package version survey, Debian revision matching,
-distribution check and installation of build dependencies with verified
-inputs and explicit host capability checks: bubblewrap, its AppArmor
-profile, user namespaces and the user service manager. Replace the
-image-specific host package setup for builds, the role's toolchain cache
-and the workflow's Gradle cache with one cache of acquired bytes, which a
-job verifies by digest before it assembles from them. Preserve setup for
-genuine host dependencies, the test seat and independent SDK consumers.
-Build Collider with `CGO_ENABLED=0` in the launcher. Update launcher and
-setup help, the generated Collider skill, CI preparation, cache keys and
-diagnostics together. The prototype changed the recipes themselves, so no
-alternative execution path remains to remove.
+No tree is published. The lock declares each tree's digest beside its
+pins, `collider environment pin` writes it, and every role reads it there,
+so a Mac derives a Linux key without the tree's bytes and no run looks a
+tree up in the product store. A host assembles a tree from its pins when a
+task first reads it, several packages at a time from the archive's current
+pool before the snapshot, refuses one whose bytes differ from the lock,
+and keeps it extracted alone: the files it was assembled from leave the
+account once the tree is sealed. `collider environment verify` assembles
+trees in scratch and compares them and the account's copies with the lock.
+The account budget is 10 GiB larger on Linux for the 9.5 GiB the trees
+extract to.
 
-**Gate.** Extend the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
-and compare actual executions against it. Record the initial Linux key
-changes separately from these subsequent edits.
+A hosted job restores two caches in place of the role's packages, the
+toolchain and Gradle's home: the 3.2 GB of files the trees are assembled
+from, under the lock's digest, and the role's host packages. The prepare
+job fills the first with `collider environment verify`.
 
-| Edit | Required effect |
+The roots exposed more inputs no key named. Skia's Web build probed the
+host's `gcc`, and the browser's Swift runtime read the host's libedit. An
+isolated test loaded the host's copies of the libraries its program links:
+its root now layers the native tree, so it loads the ones it was linked
+against. The Wayland benchmarks load the host's libinput, libseat and XCB
+libraries, which a hosted runner held only because the old role installed
+every development package, and the role now declares them. No host here
+holds a Windows SDK, so the Windows Dispatch products are compiled for
+their keys and not built.
+
+**Gate.** Passed on 2026-12-17. The [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
+holds each edit on its fixture product and on the real catalog, and
+[build qualification](collider-build-qualification.md#linux-environment-replacement)
+holds the executions compared with it.
+
+| Edit | Result |
 | --- | --- |
-| Host package outside the mounted inputs | No change to hermetic tasks. |
-| Node or an Android SDK component | Only recipes using that component and their affected consumers change. |
-| Native header, compiler or shared runtime | Revalidate each task that can read it. Preserve unrelated tools and macOS keys. |
-| Mount policy | Revalidate every recipe whose visible inputs or execution change. |
-| A tree's pins | Only that tree and the tasks that read it change, on every role alike. |
-| Missing or corrupt tree, or one whose bytes differ from the lock | Reject the input or restore its exact verified bytes. Never substitute host files. |
+| Host package outside the mounted inputs | No key of a task in a root changes. Five tasks name a host package and none of them layers a tree. |
+| Node or an Android SDK component | No framework, test or sanitizer key changes. `android.project` alone reads the JDK, the Android SDK, Gradle and the Maven repository, four tasks read the NDK, the ten browser checks read the browser tree and no hosted task reads Node. |
+| Native header, compiler or shared runtime | Every Linux key changes and no macOS key. |
+| Mount policy | Every key of a recipe that builds a root changes, its macOS tasks included: a recipe has one identity on both roles. |
+| A tree's pins | The Swift tree's digest changes every Linux key and no macOS key, and the test tree's changes the lanes alone. Both roles read the digest from the lock. |
+| Missing or corrupt tree, or one whose bytes differ from the lock | A missing tree is assembled from its pins. An assembly that differs from the lock is refused and not kept. Verification discards an account's copy that no longer holds its bytes. A root that lacks a tree starts nothing and names it. |
+
+The initial change is apart from these edits: landing the environment
+rekeys every task of both roles once, a Linux task because its recipe and
+its tool facts changed and a macOS task because it shares those recipes.
+The hosted plan selects all 1,652 tasks, 303 of them macOS.
+
+Hosted restoration, a hosted job's Gradle build and a runner's free disk
+are unmeasured until a hosted run reads the trees. Phase 5 records them
+with the cost comparison.
 
 ## Phase 5 — Qualify clean hosts and pin updates
 
@@ -289,7 +313,8 @@ pin set. Retain inputs for supported releases and rollback cohorts.
 reproduction and the final cost comparison, with a hosted job's
 restoration and its Gradle build beside today's. Repeat the store inventory
 and record the decision on [collection](product-store-collection-plan.md).
-Transfer the rules to [Collider](collider-architecture.md), [CI](ci-architecture.md)
-and the runtime toolchain policy. Reconcile the hosted and contributor
+[Collider](collider-architecture.md#linux-environment), [CI](ci-architecture.md)
+and the runtime toolchain policy describe the environment since Phase 4:
+transfer what this phase adds to them. Reconcile the hosted and contributor
 plans, preserve repeatable checks in [build qualification](collider-build-qualification.md)
 and retire this plan.

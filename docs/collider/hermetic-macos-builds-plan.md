@@ -1,8 +1,8 @@
 # Hermetic macOS builds
 
 Status: active. Phase 1 is next. [Hermetic Linux builds](hermetic-linux-builds-plan.md)
-passed its Phase 3 gate, which settled how a recipe declares what an action
-reads, writes and reaches.
+passed its Phase 4 gate, which made a recipe's declaration of what an
+action reads, writes and reaches the sole Linux build path.
 
 ## Invariant
 

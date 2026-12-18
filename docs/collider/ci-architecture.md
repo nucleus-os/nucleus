@@ -26,36 +26,48 @@ one version is promoted from them.
   family run on a developer's Mac with `collider test 'apple-gpu.*'`.
   Separate lanes cover the GPU device, renderer and viewport exchange.
   Hosted runners check device unavailability when Metal 4 is absent.
-- **Linux x86_64** runs on the standard `ubuntu-26.04` runner with swift.org's
-  pinned Swift, the declared Ubuntu packages, and the image's Android NDK:
-  every Linux and Android task, offline in a bubblewrap sandbox. The
-  `gpu-loader` lane, `gpu-headless` on lavapipe and the pinned libwayland
-  lanes run there, against packages the role declares. The
+- **Linux x86_64** runs on the standard `ubuntu-26.04` runner: every Linux
+  and Android task, offline in a root of the [Linux environment's](collider-architecture.md#linux-environment)
+  pinned trees. The runner's own compilers, SDKs, Java and Android NDK are
+  outside every root. The `gpu-loader` lane, `gpu-headless` on lavapipe and
+  the pinned libwayland lanes run there, against the test tree. The
   `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
   `collider setup --install` adds, and run by hand.
 
 The [Linux role workflow](../../.github/workflows/linux-role.yml) prepares
-one environment once the plan leaves the Linux role running. Pin it to the
-hosted image version,
-architecture, role declarations, Swift distribution and installation
-recipes. An exact cache hit skips preparation. On a miss verify and
-unpack Swift, resolve the Ubuntu dependency set once, record its archive
-digests and prove installation offline before saving the environment.
-Collider tests, hygiene, product builds and SDK consumers
-[select the entry for their own Linux image](../../.github/actions/linux-role/action.yml).
-During hosted rollouts a runner may differ from the preparation job.
-On a miss run the same preparation locally and save under that runner's key.
-Check the image and entire archive set before activating it with downloads
-disabled. Keep dpkg triggers, the user systemd manager and sandbox on the
-host. Each build still checks its own toolchain facts and planned keys.
-The environment contains no checkout, built products or credentials.
+the role once the plan leaves it running, as two caches a job
+[restores](../../.github/actions/linux-role/action.yml).
 
-The Linux installer uses the hosted image's Ubuntu sources for package
-index updates, candidate checks and installation. If the image lacks
-that file it supplies the signed Ubuntu archive for the runner's release
-for this invocation. Unrelated repositories on the runner do not
-participate. A failed Ubuntu index fetch or missing candidate still
-blocks installation.
+- **The fetched files** are every file the environment's trees are
+  assembled from, under the key of `linux-environment.lock.json`, whose
+  pins cover the packages, the upstream archives and the Maven artifacts.
+  On a miss the preparation runs `collider environment verify`: it fetches
+  each file from its origin, assembles every tree once and requires the
+  digest the lock declares, so a pin an origin no longer serves fails here
+  and not in a build. A job assembles the trees its tasks read from the
+  restored files, each used only under the digest that pins it, and the
+  account drops a tree's files once it holds the tree. A job that finds no
+  entry fetches what it reads from the origins. A job that only derives
+  keys and fetches products restores none.
+- **The host's packages** are bubblewrap and the packages the role declares
+  for what it starts on the host itself, under the key of the hosted image
+  version, architecture, role declarations and installation recipe. On a
+  miss the preparation resolves the Ubuntu dependency set once, records its
+  archive digests and proves installation offline before saving. During
+  hosted rollouts a runner may differ from the preparation job; on a miss it
+  runs the same preparation and saves under its own key. A job checks the
+  image and the entire archive set before activating them with downloads
+  disabled. The installer uses the hosted image's Ubuntu sources for index
+  updates, candidate checks and installation, and supplies the signed
+  Ubuntu archive for the runner's release when the image lacks that file.
+  Unrelated repositories on the runner do not participate. A failed index
+  fetch or missing candidate blocks installation.
+
+Keep dpkg triggers, the user systemd manager and bubblewrap on the host.
+Each build still checks the host's capabilities and its planned keys.
+Neither cache contains a checkout, built products or credentials, and no
+cache holds an assembled tree: a restored tree would be bytes no digest
+checked.
 
 Tasks without a role run in the job of their first need with an available
 role, or in the Linux role's main job. A task's key names its toolchains by their
@@ -135,14 +147,19 @@ both roles would make everything after it wait for both.
 
 - `collider (ubuntu-26.04)` and `collider (xcode-27)` run the race suite and
   check the launcher, one job for each role the plan leaves running. Each
-  reports its runner against its role. Reuse compiled packages.
+  reports its runner against its role. A test acquires nothing and skips
+  without the tree it reads, as on a host that has built nothing yet. The
+  Linux job sets `COLLIDER_TEST_ASSEMBLE`, under which each test assembles
+  the trees it reads from the fetched files, so none is skipped and the
+  runner holds no tree no test reads. Each job reports the disk it leaves
+  free. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
-- `linux-role` supplies the prepared environment to CI and reproduction.
+- `linux-role` supplies the prepared role to CI and reproduction.
   It has read-only repository access and needs no signing identity.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree on the Linux
-  role with the pinned Swift, so its swift-format formats as every
-  developer's does.
+  role with `collider toolchain swift-format`, the pinned Swift tree's, so
+  it formats as every developer's does.
   The licenses section checks pinned components, vendored files and
   Skia archive coverage against the [inventory](../../third-party/inventory.json).
   The docs section checks local inline links and headings, domain paths,
@@ -680,10 +697,13 @@ reproduces it, written to fail with the defect put back.
 
 The repository's Actions cache, 10 GB evicted least recently used, holds
 each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
-since Go's build cache reuses what is unchanged within it, and Gradle's
-distributions and dependency cache for the jobs that build the Android
-project. The prepared Linux role uses an exact cache entry without
-prefix restoration. A missing or incompatible entry fails activation.
+since Go's build cache reuses what is unchanged within it, and the Linux
+role's two entries: the files its trees are assembled from, 3.2 GB under
+the lock's key, and the host's packages for one image. Each is an exact
+entry without prefix restoration, so a changed lock fetches every file from
+its origin once and an entry never accumulates files no pin names. A
+missing or incompatible package entry fails activation. Gradle keeps no
+cache: its distribution and every artifact it resolves are trees.
 Swift builds keep no Actions cache: a job fetches every framework
 product whose key is unchanged and compiles only the frameworks a change
 touches.

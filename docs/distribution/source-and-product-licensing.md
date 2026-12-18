@@ -68,7 +68,7 @@ channels exist. No package manager artifact is produced today.
 
 ## Build inputs
 
-Collider's [Linux environment](../collider/hermetic-linux-builds-plan.md)
+Collider's [Linux environment](../collider/collider-architecture.md#linux-environment)
 reads upstream's own bytes, pinned by digest, and publishes none of them.
 Every host acquires them from their origins.
 

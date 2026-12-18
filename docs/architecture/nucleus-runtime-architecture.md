@@ -1024,9 +1024,11 @@ runtime state never migrates, and no aliases or dual reads are added.
 
 macOS uses the Xcode `collider/roles.json` declares, and the Mac runs no
 containers. Linux x86_64 builds natively with swift.org's pinned toolchain
-inside Collider's bubblewrap sandbox on Ubuntu 26.04, and Android builds in the
-same Linux x86_64 role with the official Android Swift SDK; CI runs both on
-GitHub-hosted runners as the [CI architecture](../collider/ci-architecture.md) describes.
+in roots of Collider's [Linux environment](../collider/collider-architecture.md#linux-environment):
+pinned trees of the toolchain and of Ubuntu 26.04's packages, which every
+Linux x86_64 host assembles to the same bytes whatever it installs. Android
+builds in the same Linux x86_64 role with the official Android Swift SDK; CI
+runs both on GitHub-hosted runners as the [CI architecture](../collider/ci-architecture.md) describes.
 Nucleus never builds a Swift compiler, Swift driver, LLVM, Clang, a Swift
 runtime, or Linux host tools, and there is no builder image or target Swift
 SDK.
@@ -1151,12 +1153,12 @@ production and repositories are owned by the
 
 #### glibc baseline and dependency closure
 
-Linux builds natively on the hosted `ubuntu-26.04` runner (and on the
-developer's Linux machine) inside Collider's bubblewrap sandbox, with the
-runner image's toolchain plus declared Ubuntu packages, and link against
-Ubuntu 26.04's packages. There is no builder image, target Swift SDK, or
-separate sysroot: what a product may link against is Ubuntu 26.04's package
-set, and what it may import is the declared ABI baseline, a separate statement
+Linux builds natively on the hosted `ubuntu-26.04` runner and on the
+developer's Linux machine, in roots of the Linux environment's trees, and
+links against the Ubuntu 26.04 packages the native tree pins. There is no
+builder image, target Swift SDK, or separate sysroot: what a product may
+link against is the native tree's package set, and what it may import is
+the declared ABI baseline, a separate statement
 that `validateGlibcImports` enforces. The baseline follows the link release's
 glibc, 2.43, because the official Swift runtime itself binds symbols glibc 2.43
 re-versioned (thirteen libm functions among them); holding a lower ceiling

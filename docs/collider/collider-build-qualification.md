@@ -25,7 +25,15 @@ framework's interface and binary module stay as they were, which is what
 the compiler writes for an edit its clients cannot see.
 `TestCatalogKeys` in `collider/internal/catalog` derives every key without a
 store. Its declaration and independent edit cases share one checkout
-snapshot. The repeat case reads the checkout again. `TestResolutionsAgree`
+snapshot. The repeat case reads the checkout again. Its environment case
+reads from every key what the task can see of the system: only a Linux
+task reads a tree, a task that names a host package layers none, the
+tasks that name one are the SDK consumer check, the Wayland benchmarks and
+the three device lanes, and the JDK, the Android SDK, Gradle, the Maven
+repository, the NDK and the browser's libraries are each read by their own
+tasks alone. `TestEveryRootLayersTheTreesItsLayersAreOver` in
+`collider/internal/environment` holds each environment to its trees'
+declaration. `TestResolutionsAgree`
 requires each task's key and its run to read one description on both roles.
 
 | Change | Reaches | Leaves |
@@ -45,7 +53,10 @@ requires each task's key and its run to read one description on both roles.
 | Planner, catalog, command and declaration sources | Nothing | Every key |
 | Hosted availability policy, or the targets a task is for | Nothing | Every key |
 | Checkout layout: the directory a task executes in, or the one a tree is extracted to | Every key | Nothing |
-| Toolchain | The role that builds with it | The other role |
+| Toolchain: the declared Xcode, or the Swift tree's digest in the lock | The role that builds with it | The other role |
+| One environment tree's digest in the lock | The Linux tasks whose roots hold that tree and what consumes them: a system header reaches every compile, and the test tree reaches the lanes alone | Tasks whose roots hold other trees alone, and every macOS key. Node, the JDK, the NDK and the Android SDK reach no framework, test or sanitizer task |
+| A host package's declared version | The lanes that run on the host and name it, and the SDK consumer check for the packages its README names | Every task that runs in a root |
+| An environment's layers or mounts in `internal/linuxroot` | Every recipe that builds a root | Recipes that import no root |
 | Configuration flags | That configuration's tasks | Other configurations |
 | Import on Linux alone | The importing module's Linux tasks and what consumes them | Every macOS key, the Android host, unrelated Linux frameworks |
 | Import on every platform | The importing module on each role, and the package Android builds | Frameworks that do not consume it |
@@ -652,15 +663,19 @@ navigation from the consumer checkout with its own index.
 ### Linux compiler reproduction
 
 Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`
-from `collider/` on Linux with the pinned Swift toolchain. The test builds
+from `collider/` on Linux. The test reads the environment's trees from
+the account and is skipped on a host that has assembled none:
+`collider environment provision` assembles them. The test builds
 a native library, a Swift framework importing it and a Swift Testing
 program in release, AddressSanitizer and UndefinedBehaviorSanitizer
 configurations. The library's header carries checked arithmetic, whose
 report names the header. The test keeps every plan open, so the next
 resolution of a checkout runs beside the one before it, then
-repeats in another checkout. Each resolution uses an empty account
-cache and an empty product registry. Both programs must report the
-checkout-relative source path. Every key and every output digest must agree.
+repeats in another checkout. Each resolution uses an account cache that
+holds the trees alone and an empty product registry. Both programs must
+report the checkout-relative source path. Every key and every output
+digest must agree. On 2026-12-17 the three resolutions agreed on 60 keys
+and output digests in roots.
 
 For a mismatch, compare the object archives before following changed
 link keys. Inspect ELF sections and DWARF compilation units. In the
@@ -2355,12 +2370,14 @@ vulkan.generate failed: this host differs from collider/roles.json, so its resul
   swift: declared Xcode 27.2 (27B52), this host has Xcode 27.3 (27C5035i)
 ```
 
-Publication takes the same refusal, which the planner's tests hold. An
-Ubuntu 26.10 host whose packages are newer than the declared ones builds
-its Linux tasks under its own keys the same way. `collider setup` lists
-each fact as declared and as the host has it: a package declared by its
-upstream version matches every Debian revision of that version, and a
-compiler matches its declared revision alone.
+Publication takes the same refusal, which the planner's tests hold. A
+Linux host differs from its role only in the host packages a task names
+when it runs on the host itself: an Ubuntu 26.10 host whose packages are
+newer than the declared ones builds every task that runs in a root under
+the declared keys, and runs the SDK consumer check and the device lanes
+under its own. `collider setup` lists each fact as declared and as the host
+has it: a package declared by its upstream version matches every Debian
+revision of that version.
 
 With both roles on Swift 6.4.4, run `collider setup` and compare the
 plan and resolved keys for each role's `sdk.consumer`, `sdk.release-check`
@@ -2401,9 +2418,9 @@ bytes. Check it where nothing but the role is installed.
    one. Mount the checkout as a copy-on-write layer and keep `.nucleus` on
    a disk, because a full selection extracts tens of gigabytes of trees.
 2. Follow the fresh-clone path as an unprivileged account:
-   `tools/collider setup --install`, then the pinned toolchain with
-   `tools/install-swift-toolchain-linux.sh`. Plan every task the Linux role
-   hosts with `--expect-keys` against the keys `collider ci jobs` wrote.
+   `tools/collider setup --install`, which installs no toolchain. Plan
+   every task the Linux role hosts with `--expect-keys` against the keys
+   `collider ci jobs` wrote.
 3. Run `collider build --reproduce` over the hosted selection. A
    reproduction repeats the closure of what it names and compares each
    output with the stored one.
@@ -2461,8 +2478,10 @@ Lanes that failed there name what else a host supplies:
 | Eleven `sanitize.address.*` lanes | The tracer. |
 | `test.CompositorWaylandRuntimeTests` | It ended on SIGPIPE. The [lane comparison](#lane-comparison) already shows this lane failing and passing under one key. |
 
-An Ubuntu 26.10 workstation with the declared Swift and NDK differs in 21
-of the 45 declared packages and builds its Linux tasks under its own keys.
+An Ubuntu 26.10 workstation with the declared Swift and NDK differed in 21
+of the 45 packages the role then declared and built its Linux tasks under
+its own keys. The [Linux environment](collider-architecture.md#linux-environment)
+removed every one of those facts from a build's key.
 
 ### Linux environment baseline
 
@@ -2586,6 +2605,70 @@ among them. A host therefore holds each tree twice.
 | The Android platform and build tools | 133 MB | 283 MB |
 | Gradle | 140 MB | 156 MB |
 | The Maven repository, 557 artifacts | 353 MB | 353 MB |
+
+### Linux environment replacement
+
+[Phase 4](hermetic-linux-builds-plan.md#phase-4--replace-the-host-filesystem-in-build-actions)
+made the root the only Linux build path. Repeat these checks after a
+change to a tree, an environment, the role's host packages or a recipe
+that builds a root.
+
+1. Run Collider's tests. The [invalidation matrix](#invalidation-matrix)
+   holds the reach of a host package, of each tree and of the mount policy
+   on its fixture product and on the real catalog. The environment's tests
+   hold what a host does with a tree that is missing, that differs from the
+   lock or that no longer holds its bytes. The [compiler reproduction](#linux-compiler-reproduction)
+   builds in roots from three cold accounts.
+2. Run `collider setup` and read each capability and each host package
+   against the role.
+3. On a host whose packages differ from the role's, build every task the
+   hosted Linux jobs run, as `collider ci jobs` names them, without the
+   benchmark lanes. Every task resolves under the declared key but the
+   ones that name a host package.
+4. Plan the benchmark and device lanes and read why each runs under the
+   key it does.
+5. Read a hosted run for the restoration of the fetched files, the Android
+   job's Gradle action and the disk each Linux job leaves free, which its
+   last step reports.
+
+On 2026-12-17 the workstation ran Ubuntu 26.10 on 32 cores. Ten of the
+role's 22 host packages differed there, and none of the host's Swift
+toolchain, NDK or JDK entered a build. Another track's builds and the
+desktop's applications shared it.
+
+| Check | Result |
+| --- | --- |
+| Collider's tests | 45 packages passed. The reproduction agreed on 60 keys and output digests. |
+| Setup | The four capabilities held: bubblewrap 0.12.0, user namespaces, bubblewrap's AppArmor profile and the user service manager. |
+| `collider environment verify` | Assembled the sixteen trees from fetched files in 45 s, matched each with the lock and with the copy the account held, and left no tree in scratch. |
+| The hosted Linux selection | Runs `20261218T004737.050Z-974102886` and `20261218T005209.615Z-2633516148` resolved the 1,346 tasks and all passed, 1,343 executed in them and three reused from a run of the same keys before them: 1,182 framework tasks, the 84 test lanes, the 18 sanitizer lanes, 34 Wasm tasks, both Skia prebuilts, CEF, Slang, the Tracy receivers, the Wayland, Android and SDK tasks and the runtime images. `sdk.consumer.linux-x86_64` alone ran under the host's own key. |
+| Wall | 2 m 49 s for the test lanes' 558 tasks and 5 m 44 s for the other 785, from an account that held the trees. |
+| `android.project` | 39.8 s, from an empty Gradle home against the Maven tree. |
+| The benchmark lanes | `benchmark.core` plans under the declared key. `benchmark.wayland` plans under the host's, for `libinput10` and `libseat1`. |
+| A linked executable | `x86-64-baseline`, where a hosted build once required `x86-64-v3`. |
+| The account | 38,160,646,144 of its 45,097,156,608 bytes, 11 GB of them trees, a superseded one included. |
+
+The lanes had not run in a root before, and two inputs surfaced. An
+isolated test found no `libfontconfig.so.1`: the test root held the
+services and drivers a test starts and none of the libraries its program
+links, which the host had supplied. `TestRun` now layers the native tree,
+and `TestEveryRootLayersTheTreesItsLayersAreOver` holds every environment
+to the trees its layers are declared over. `benchmark.wayland` runs on the
+host and loads libinput, libseat and five XCB libraries, which a hosted
+runner held only while the role installed every development package. The
+role declares them and the lane names them.
+
+The files the trees are assembled from are 3,079 MiB: 706 MiB of packages,
+the 1,071 MiB toolchain, the 704 MiB NDK, 127 MiB of Android platform and
+build tools, Gradle's 134 MiB and the Maven repository's 337 MiB. The
+sixteen trees extract to 9.5 GiB, the toolchain 3,591 MiB and the NDK
+2,239 MiB of it. A host that has assembled a tree holds it once.
+
+Unmeasured: the hosted restoration of the fetched files against the
+1,189,452,898 bytes and 74 seconds of the [baseline](#linux-environment-baseline),
+a hosted job's Gradle action and a hosted runner's free disk. No hosted
+job had read the trees. The Windows Dispatch products were not built: no
+host here holds a Windows SDK.
 
 ## Reliability controls
 
@@ -2957,11 +3040,13 @@ none listed and the 84 MiB archive.
   whole check on the pinned environment in Phase 5 of
   [hermetic Linux builds](hermetic-linux-builds-plan.md), where no host
   package may matter.
-- **The processor a Linux executable needs.** Hosted builds link the
-  `amd64v3` start files, so every published Linux executable requires
-  x86-64-v3 while its own code is compiled for the baseline. Decide the
-  requirement and state it. The [environment's pins](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
-  name the variant either way.
+- **The processor a Linux executable needs.** Before the Linux environment,
+  hosted builds linked the image's `amd64v3` start files, so every published
+  Linux executable required x86-64-v3 while its own code was compiled for
+  the baseline. The [environment's pins](hermetic-linux-builds-plan.md#phase-3--prototype-reproducible-tool-and-system-inputs)
+  name the `amd64` packages, and an executable linked in a root carries
+  `x86-64-baseline`. Decide the supported processor and state it where a
+  user reads the requirements. Raising it is a change to the pins.
 - **[Product store inventory](#product-store-inventory).** Every protected
   attempt and successful sweep now records its inventory. A partial, a
   running, an interrupted and a complete attempt are read, and the complete
