@@ -81,45 +81,21 @@ extension View {
     }
 
     package func invalidateDisplay(_ rect: Rect) {
-        guard let damage = normalizedDisplayDamage(rect) else { return }
-        if !displayNeedsUpdate {
-            pendingDisplayDamage = damage
-        } else if damage == .zero {
-            pendingDisplayDamage = .zero
-        } else if let pendingDisplayDamage,
-            pendingDisplayDamage != .zero
-        {
-            self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
+        switch rect.coverage(of: bounds) {
+        case .empty: return
+        case .full: pendingDisplayDamage = .zero
+        case .partial(let damage):
+            if !displayNeedsUpdate {
+                pendingDisplayDamage = damage
+            } else if let pendingDisplayDamage, pendingDisplayDamage != .zero {
+                self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
+            }
         }
         displayNeedsUpdate = true
-        uiContext.requestFrame()
-        parentView?.markSubtreeNeedsDisplay()
-    }
-
-    private func normalizedDisplayDamage(_ rect: Rect) -> Rect? {
-        guard rect.isFinite, !rect.isEmpty else { return nil }
-        let bounds = self.bounds
-        // Resizing usually invalidates the entire view. At the origin
-        // this is exactly the full-damage sentinel, without clipping.
-        if rect == bounds, rect.origin == .zero { return .zero }
-        guard bounds.isFinite, !bounds.isEmpty else { return nil }
-        let left = max(rect.origin.x, bounds.origin.x)
-        let top = max(rect.origin.y, bounds.origin.y)
-        let right = min(
-            rect.origin.x + rect.size.width,
-            bounds.origin.x + bounds.size.width)
-        let bottom = min(
-            rect.origin.y + rect.size.height,
-            bounds.origin.y + bounds.size.height)
-        guard right > left, bottom > top else { return nil }
-        let clipped = Rect(
-            x: left - bounds.origin.x,
-            y: top - bounds.origin.y,
-            width: right - left,
-            height: bottom - top)
-        return clipped.origin == .zero && clipped.size == bounds.size
-            ? .zero
-            : clipped
+        if !uiContext.frameRequestPending { uiContext.requestFrame() }
+        if let parent = invalidationParent, !parent.subtreeDisplayNeedsUpdate {
+            parent.markSubtreeNeedsDisplay()
+        }
     }
 
     /// Resolves the connected layout once before invoking manual layout hooks.

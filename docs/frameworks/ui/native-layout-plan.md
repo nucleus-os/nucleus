@@ -321,8 +321,10 @@ measured the remaining costs. [Phase 14](native-layout-qualification.md#constrai
 reused flex constraints. [Phase 15](native-layout-qualification.md#hierarchy-repair-on-linux)
 preserved independent placements across hierarchy edits.
 [Phase 16](native-layout-qualification.md#wrap-and-grid-repair-on-linux)
-retained wrapping breaks and grid contributions. Continue with
-[geometry transactions](aufbau-redesign-plan.md#phase-17--publish-geometry-in-transactions)
+retained wrapping breaks and grid contributions.
+[Phase 17](native-layout-qualification.md#geometry-transactions-on-linux)
+batched geometry damage. Continue with
+[first-use costs](aufbau-redesign-plan.md#phase-18--reduce-first-use-and-small-layout-costs)
 and keep Phase 4 open through [final qualification](aufbau-redesign-plan.md#phase-20--final-qualification).
 Keep [same-view substitution](native-layout-qualification.md#reference-engines-on-the-same-views)
 separate from the original retained-frame targets. Follow the

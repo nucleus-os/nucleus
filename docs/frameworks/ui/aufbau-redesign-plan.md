@@ -8,7 +8,8 @@ Phase 12 [attributed the remaining costs](native-layout-qualification.md#executi
 Phase 14 [reused flex constraints](native-layout-qualification.md#constraint-reuse-on-linux).
 Phase 15 [repaired independent lines](native-layout-qualification.md#hierarchy-repair-on-linux).
 Phase 16 [retained line breaks and grid contributions](native-layout-qualification.md#wrap-and-grid-repair-on-linux).
-Phase 17 is next. Phase 20 owns final qualification.
+Phase 17 [batched geometry damage](native-layout-qualification.md#geometry-transactions-on-linux).
+Phase 18 is next. Phase 20 owns final qualification.
 Phases 9A–9D preceded 8A–8C to isolate sustained edits and
 resize before changing construction and teardown.
 This plan completes the cost work in
@@ -529,19 +530,15 @@ all four dirty grid operations.
 
 ## Phase 17 — Publish geometry in transactions
 
-Extend Phase 7's ordered delivery groups to describe a translated range
-or a contiguous set of new rectangles. Use one transaction to apply
-eligible updates to views and layers and propagate shared damage.
-Split ranges wherever custom arrangement, animation policy, clipping,
-manual children or changed metadata require individual handling.
-Preserve sibling reads at each callback, deferred edits, accessibility
-and text input geometry. Keep the observable commit order unchanged.
+Phase 7's ordered delivery groups now carry native indices through
+arrangement. The layer publisher consumes contiguous damage together
+with sparse edits. Custom arrangement and per-view policy still run
+in order. Structural mutations invalidate the indices.
 
-**Gate.** Run the [delivery checks](native-layout-qualification.md#construction-and-delivery-checks).
-Measure first and last of 256, all feed rows, wrapping and 341-view
-resize through display readiness. Include encoding and consuming
-ranges. Show lower delivery cost without shifting work into the next
-pass, first accessibility access or teardown.
+**Linux result.** The [delivery checks](native-layout-qualification.md#geometry-transactions-on-linux)
+covered callback visibility, active input, first accessibility publication,
+retry and a clean next pass. Delivery fell on all five targets.
+Keep first-access timing and teardown tails in final qualification.
 
 ## Phase 18 — Reduce first-use and small-layout costs
 

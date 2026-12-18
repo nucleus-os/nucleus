@@ -38,6 +38,24 @@ import Testing
         #expect(replaced.color == Color(0, 0, 0, 1))
     }
 
+    @Test func rectangleChangesAndLocalCoveragePreserveFractionalBounds() {
+        let bounds = Rect(x: 1.5, y: -4, width: 30, height: 40)
+        #expect(bounds.change(from: bounds) == .unchanged)
+        #expect(Rect(width: 30, height: 40).change(from: bounds) == .translated)
+        #expect(Rect.zero.change(from: bounds) == .resized)
+        #expect(Rect(width: -1).change(from: bounds) == .invalid)
+        #expect(Rect(x: .infinity).change(from: bounds) == .invalid)
+        guard case .full = bounds.coverage(of: bounds),
+            case .empty = Rect(x: .nan, width: 5, height: 5).coverage(of: bounds),
+            case .empty = Rect(x: 31.5, width: 5, height: 5).coverage(of: bounds),
+            case .partial(let clipped) = Rect(width: 4, height: 70).coverage(of: bounds)
+        else {
+            Issue.record("unexpected rectangle coverage")
+            return
+        }
+        #expect(clipped == Rect(x: 0, y: 4, width: 2.5, height: 36))
+    }
+
     @Test func rectangleSemanticsIgnoreInvalidAndEmptyInputs() {
         var rect = Rect(x: 10, y: 20, width: 30, height: 40)
         #expect(rect.insetBy(dx: 100, dy: 100) == Rect(x: 25, y: 40, width: 0, height: 0))

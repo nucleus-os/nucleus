@@ -80,6 +80,39 @@ public struct Rect: Swift.Equatable, Swift.Sendable {
         x.isFinite && y.isFinite && width.isFinite && height.isFinite
     }
 
+    package enum Change {
+        case invalid, unchanged, translated, resized
+    }
+
+    // Classify a rectangle in one read of its components, including
+    // when the caller cannot see the stored representation.
+    package func change(from previous: Rect) -> Change {
+        guard isFinite, width >= 0, height >= 0 else { return .invalid }
+        if width != previous.width || height != previous.height { return .resized }
+        return x == previous.x && y == previous.y ? .unchanged : .translated
+    }
+
+    package enum Coverage {
+        case empty, full, partial(Rect)
+    }
+
+    // Express the intersection relative to the bounds origin. Preserve
+    // the endpoint arithmetic for large or fractional scroll offsets.
+    package func coverage(of bounds: Rect) -> Coverage {
+        guard isFinite, !isEmpty, bounds.isFinite, !bounds.isEmpty else { return .empty }
+        if self == bounds, x == 0, y == 0 { return .full }
+        let left = Swift.max(x, bounds.x)
+        let top = Swift.max(y, bounds.y)
+        let right = Swift.min(x + width, bounds.x + bounds.width)
+        let bottom = Swift.min(y + height, bounds.y + bounds.height)
+        guard right > left, bottom > top else { return .empty }
+        let clipped = Rect(
+            x: left - bounds.x, y: top - bounds.y,
+            width: right - left, height: bottom - top)
+        if clipped.origin == .zero, clipped.size == bounds.size { return .full }
+        return .partial(clipped)
+    }
+
     public func insetBy(dx: Swift.Double, dy: Swift.Double) -> Rect {
         let insetWidth = Swift.max(0, width - dx * 2)
         let insetHeight = Swift.max(0, height - dy * 2)

@@ -99,12 +99,24 @@ import Testing
     }
 
     @Test func arrangedOrderAndFocusSurviveResizingAndReordering() throws {
+        final class InputObserver: TextInputAdapter {
+            var origins: [Double] = []
+            func textInputDidActivate(_ client: any TextInputClient) {}
+            func textInputDidDeactivate(_ client: any TextInputClient) {}
+            func textInputDidChangeState(
+                _ client: any TextInputClient, cause: TextInputChangeCause
+            ) {
+                if let field = client as? TextField { origins.append(field.frame.origin.x) }
+            }
+        }
         let root = View(flow: .row, sizing: .equal)
         root.isAccessibilityElement = true
         let field = TextField()
         let button = Button(title: "Apply")
         root.setArrangedBody { [field, button] }
         let (scene, window) = makeScene(root: root)
+        let input = InputObserver()
+        window.installTextInputAdapter(input)
         scene.makeKey(window)
         try #require(window.makeFirstResponder(field))
         let tree = scene.accessibilityTree
@@ -124,6 +136,13 @@ import Testing
                 button.accessibilityID, field.accessibilityID,
             ])
         #expect(tree.snapshot.nodes[field.accessibilityID]?.frameInScene.origin.x == 125.75)
+        window.setFrame(Rect(x: 0, y: 0, width: 224, height: 32))
+        input.origins = []
+        root.layoutIfNeeded()
+        #expect(input.origins.contains(112))
+        tree.publish()
+        #expect(tree.snapshot.nodes[field.accessibilityID]?.frameInScene.origin.x == 112)
+        #expect(tree.publish().updated.isEmpty)
     }
 
     @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {

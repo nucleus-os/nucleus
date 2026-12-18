@@ -40,7 +40,11 @@ open class View: Responder, Accessible, ~Sendable {
     package weak var owningViewController: ViewController?
     package var childViews: [View]
     package var childViewIndices: [ViewID: Int]
-    package var dirtyChildViewIDs: Set<ViewID>
+    private var dirtyChildViewIDs = Set<ViewID>()
+    // Native indices are valid until a structure mutation, which makes
+    // the publisher visit every child. Disjoint edits keep their IDs.
+    private var geometryStart: Int32 = 0
+    private var geometryEnd: Int32 = 0
     package var intrinsicContentSizeNeedsUpdate: Bool
     package var layoutNeedsUpdate: Bool
     package var displayNeedsUpdate: Bool
@@ -132,7 +136,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.semanticBackdropMaterial = .none
         self.childViews = []
         self.childViewIndices = [:]
-        self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
@@ -177,7 +180,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.semanticBackdropMaterial = layerDescriptor.backdropMaterial
         self.childViews = []
         self.childViewIndices = [:]
-        self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
@@ -389,13 +391,14 @@ open class View: Responder, Accessible, ~Sendable {
                 uiContext.layoutEdits.append { self.frame = newValue }
                 return
             }
-            precondition(
-                newValue.isFinite
-                    && newValue.size.width >= 0
-                    && newValue.size.height >= 0,
-                "a view frame must be finite with nonnegative dimensions")
-            guard newValue != storedFrame else { return }
-            let sizeChanged = newValue.size != storedFrame.size
+            let sizeChanged: Bool
+            switch newValue.change(from: storedFrame) {
+            case .invalid:
+                preconditionFailure("a view frame must be finite with nonnegative dimensions")
+            case .unchanged: return
+            case .translated: sizeChanged = false
+            case .resized: sizeChanged = true
+            }
             storedFrame = newValue
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.frameWrites += 1
@@ -637,9 +640,9 @@ open class View: Responder, Accessible, ~Sendable {
         let generation = context.allocateGeneration()
         dirtyGenerations.geometry = generation
         recordActionPolicy(.geometry)
-        parent.markDirtyChild(id)
+        parent.markDeliveredChild(id, at: context.deliveryIndex)
         context.pendingGeometryGeneration = generation
-        context.requestFrame()
+        if !context.frameRequestPending { context.requestFrame() }
         invalidateActiveTextInputGeometry(in: context.deliveryWindow)
     }
 
@@ -666,6 +669,55 @@ open class View: Responder, Accessible, ~Sendable {
         #endif
     }
 
+    private func markDeliveredChild(_ child: ViewID, at index: Int) {
+        guard index >= 0 else { return markDirtyChild(child) }
+        let ordinal = Int32(index)
+        if geometryStart == geometryEnd {
+            geometryStart = ordinal
+            geometryEnd = ordinal + 1
+        } else if ordinal == geometryEnd {
+            geometryEnd += 1
+        } else if ordinal + 1 == geometryStart {
+            geometryStart = ordinal
+        } else if ordinal < geometryStart || ordinal >= geometryEnd {
+            return markDirtyChild(child)
+        } else {
+            return
+        }
+        #if LAYOUT_DIAGNOSTICS
+        if !dirtyChildViewIDs.contains(child) {
+            ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
+        }
+        #endif
+    }
+
+    func clearDirtyChildren() {
+        geometryEnd = 0
+        geometryStart = 0
+        dirtyChildViewIDs.removeAll(keepingCapacity: true)
+    }
+
+    // Append in reverse native order for the publisher's traversal stack.
+    // Only sparse edits need an index lookup and sort. A child can also
+    // be dirty for a non-geometry domain, so exclude overlaps.
+    func visitDirtyChildren(scratch: inout [Int], _ visit: (Int, View) -> Void) {
+        let start = Int(geometryStart)
+        let end = Int(geometryEnd)
+        scratch.removeAll(keepingCapacity: true)
+        for id in dirtyChildViewIDs {
+            if let index = childViewIndices[id], index < start || index >= end {
+                scratch.append(index)
+            }
+        }
+        scratch.sort()
+        while let index = scratch.last, index >= end {
+            visit(index, childViews[index])
+            scratch.removeLast()
+        }
+        for index in (start..<end).reversed() { visit(index, childViews[index]) }
+        for index in scratch.reversed() { visit(index, childViews[index]) }
+    }
+
     func propagateGeometry(_ generation: UInt64) {
         var current = self
         while true {
@@ -681,6 +733,10 @@ open class View: Responder, Accessible, ~Sendable {
 
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {
+        if domain == .structure {
+            geometryStart = 0
+            geometryEnd = 0
+        }
         if domain == .geometry { uiContext.flushGeometry() }
         let generation = uiContext.allocateGeneration()
         uiContext.requestFrame()
@@ -905,7 +961,7 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// Assigns a local frame. The enclosing layout pass settles nested participants.
     open func arrange(in rect: Rect) {
-        if frame != rect { frame = rect }
+        if uiContext.arrangingViewID == id || frame != rect { frame = rect }
         if !uiContext.deferringLayoutChanges { layoutIfNeeded() }
     }
 
@@ -924,8 +980,14 @@ open class View: Responder, Accessible, ~Sendable {
     open func setNeedsLayout() {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
-        uiContext.requestFrame()
-        if !subtreeLayoutNeedsUpdate { parentView?.scheduleLayoutChild(id) }
+        if !uiContext.frameRequestPending { uiContext.requestFrame() }
+        if !subtreeLayoutNeedsUpdate { invalidationParent?.scheduleLayoutChild(id) }
+    }
+
+    // The delivery transaction already holds this parent strongly.
+    // Other views invalidated by a callback must follow their own link.
+    var invalidationParent: View? {
+        uiContext.deliveryRecipient == id ? uiContext.deliveryParent : parentView
     }
 
     open func setNeedsDisplay() {

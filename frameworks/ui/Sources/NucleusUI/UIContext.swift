@@ -98,6 +98,7 @@ public final class UIContext: ~Sendable {
     var arrangingViewID: ViewID?
     var deliveryParent: View?
     var deliveryRecipient: ViewID?
+    var deliveryIndex = -1
     var deliveryWindow: Window?
     var pendingGeometryParent: View?
     var pendingGeometryGeneration: UInt64 = 0

@@ -384,9 +384,9 @@ consumer before verifying published packages.
    Phase 14 [reused flex constraints](frameworks/ui/native-layout-qualification.md#constraint-reuse-on-linux).
    Phase 15 [repaired hierarchy edits](frameworks/ui/native-layout-qualification.md#hierarchy-repair-on-linux).
    Phase 16 [repaired wrapping lines and grid tracks](frameworks/ui/native-layout-qualification.md#wrap-and-grid-repair-on-linux).
-   [Publish geometry in transactions](frameworks/ui/aufbau-redesign-plan.md#phase-17--publish-geometry-in-transactions)
-   in Phase 17, reduce
-   first-use costs in Phase 18 and specialize measured kernels in Phase 19.
+   Phase 17 [batched geometry damage](frameworks/ui/native-layout-qualification.md#geometry-transactions-on-linux).
+   [Reduce first-use costs](frameworks/ui/aufbau-redesign-plan.md#phase-18--reduce-first-use-and-small-layout-costs)
+   in Phase 18 and specialize measured kernels in Phase 19.
    Run [final qualification](frameworks/ui/aufbau-redesign-plan.md#phase-20--final-qualification)
    against the original [live targets](frameworks/ui/native-layout-qualification.md#linux-scorecard).
    Establish Linux leadership before macOS confirmation. In platform Phase 2, complete

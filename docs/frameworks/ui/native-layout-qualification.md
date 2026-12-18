@@ -2606,6 +2606,86 @@ at 2.66× / 2.67× median. Shaped resize kept its lead. All six grid
 solves lost to unrounded Taffy. The median grid ratio narrowed from
 2.15× to 2.03× / 2.02×.
 
+### Geometry transactions on Linux
+
+Each [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+validates the attachment and membership revision before using native
+child indices. Commit frames in callback order. Only an actual frame
+write contributes damage. Keep clipping, action policy, custom
+arrangement and text input invalidation per view. Share the parent
+reference and ancestor propagation until the parent changes or an
+observer needs the committed prefix.
+
+Each parent retains one contiguous interval of dirty child indices
+(two 32-bit bounds). Mixed and disjoint edits use IDs. Layer traversal
+merges the interval with sorted sparse indices in native order and
+visits overlaps once. A structure mutation discards the interval and
+requires a full child walk. A rejected publication retains damage
+for retry. Only acceptance clears it. Classify frame changes and clip
+display damage in NucleusGeometry, where the rectangle representation
+is visible. Skip duplicate frame requests while one is pending.
+
+All 847 UI and 16 foundation type tests passed. Coverage includes
+sibling reads during arrangement, a held frame, manual children,
+overlapping sparse damage, rejection and retry, removal, active input
+geometry and the first accessibility snapshot followed by a clean one.
+All four replay controls matched Phase 16. Across 931 diagnostic rows,
+28,374 deliveries, 29,074 frame writes, 22,642 scheduler visits and
+17,243 measurements held row by row. Frame requests fell from 87,801
+to 15,210. The replay has no host handler. The callback test observed
+one notification. Dirty child insertions rose from 14,466 to 14,758
+across 14 rows, including rebuilt membership.
+
+- `rect17-cpu6` [solve](../../../integration-tests/layout/Reference/solve-rect17-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rect17-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rect17-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-rect17-linux-x86_64.csv).
+- `rect17b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-rect17b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rect17b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rect17b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-rect17b-linux-x86_64.csv).
+
+Each Linux release report matched 43 keys on CPU 6. Compare p50 in
+µs with `range16b-cpu6`. Delivery comes from the split solve driver.
+Live includes encoding and consuming the changes through display
+readiness. The last column gives the repeat's fastest standalone
+reference. Neither driver times actual compositing or the first
+accessibility query. Check those separately before final qualification.
+
+| Operation | Prior delivery | Delivery pair | Prior live | Live pair | Fastest reference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First of 256 | 58.38 | 43.82 / 43.70 | 94.61 | 80.22 / 80.15 | Taffy unrounded 18.00 |
+| Last of 256 | 0.869 | 0.780 / 0.779 | 3.303 | 3.162 / 3.170 | Taffy unrounded 18.03 |
+| All feed rows | 69.20 | 59.26 / 58.93 | 236.82 | 224.43 / 224.18 | Starlight 48.39 |
+| Wrap resize | 54.36 | 40.96 / 40.97 | 91.08 | 78.14 / 78.01 | Taffy unrounded 23.45 |
+| Resize 341 | 58.16 | 48.58 / 48.53 | 112.96 | 103.21 / 103.12 | Taffy unrounded 44.37 |
+
+Live p99 fell on all five rows twice. Wrap leaf p99 fell from 113.50
+to 95.78 / 89.08 µs. In the separate stock replay, local wrap
+translation fell from 49.05 to 41.93 µs. Narrow drag p50 rose from
+66.98 to 67.43 µs while p99 fell from 173.84 to 157.16 µs.
+
+Cold mount took 24.15 / 24.74 ms against 25.58 ms. Median mount
+allocation requests fell from 23,461 to 20,387 and heap growth from
+16,845,312 to 16,785,568 bytes. The layout record stayed at 632 bytes.
+Cold teardown p50 fell from 2.78 to 2.60 / 2.70 ms. Its p99 took
+2.77 / 4.08 ms against 4.11 ms and missed budget once. Feed teardown
+missed twice. Keep teardown tails and first edits open for Phase 18.
+
+Live passed 33 / 32 of 38 budgets. The 31 repeated passes include all
+27 previous passes plus bar clean, first of four, tree leaf and tracks
+resize. Both runs led two of 36 common operations, lost 32 and left two
+unresolved at 4.36× / 4.32× median. Clean spans led on grid, clean
+tracks stayed unresolved and four lost. Common solves led four of 33,
+lost 27 and left two unresolved at 2.67× / 2.65× median. All six grid
+solves lost.
+
+In the separate [same-view comparison](#reference-engines-on-the-same-views),
+`rect17v-cpu6` matched all 43 keys. Aufbau led 19 of 36 common
+operations, lost 12 and left five unresolved at 0.905× median. It led
+one grid operation, lost three and left two unresolved. First of 256
+took 80.31 µs against 88.74 for unrounded Taffy, 96.99 for rounded
+Taffy, 114.70 for Starlight and 132.35 for Yoga. All feed rows still
+took 224.80 µs against Starlight's 169.60. This single run includes
+adapter overhead and does not replace the standalone comparisons.
+See the [comparisons](../../../integration-tests/layout/Reference/views-rect17v-linux-x86_64.csv),
+[scorecard](../../../integration-tests/layout/Reference/views-scorecard-rect17v-linux-x86_64.csv)
+and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-rect17v-linux-x86_64.csv).
+
 ## Run the controls
 
 Run on each host with no other builds or measurements in progress.
@@ -3487,8 +3567,10 @@ clean siblings skipped immediately. `hookCalls` counts actual `layout()`
 calls. `frameWrites` counts assignments that change the stored frame,
 including the viewport. `ancestorMarks` counts ancestors visited by
 `recordMutation` across all domains. `dirtyChildInsertions` counts new
-entries in ancestors' dirty sets. `frameRequests` counts calls before
-coalescing. `hostNotifications` counts actual calls to an installed
+entries in ancestors' sparse sets and extensions of geometry intervals
+for children outside the sparse set. A structural edit can discard an
+interval before publication. `frameRequests` counts calls that reach
+the coalescer. `hostNotifications` counts actual calls to an installed
 frame request handler. The in-memory replay has no such handler.
 
 `isolatedChanges` counts individual attachments, including changed

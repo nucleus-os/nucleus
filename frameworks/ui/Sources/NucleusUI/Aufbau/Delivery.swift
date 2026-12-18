@@ -1,3 +1,5 @@
+import NucleusGeometry
+
 // Native child indices identify a run only for this attachment and this
 // membership revision. Mixed slots and changes without a known parent
 // keep the exact view and its attachment instead.
@@ -19,12 +21,16 @@ struct LayoutDelivery {
     }
 
     func forEach(_ body: (View, View?, LayoutFrame) -> Void) {
+        visit { node, parent, _, frame in body(node, parent, frame) }
+    }
+
+    fileprivate func visit(_ body: (View, View?, Int, LayoutFrame) -> Void) {
         guard let attachment = owner.layoutAttachment, attachment.token.generation == generation
         else { return }
         let store = attachment.store
         if start < 0 {
             if let frame = store.committedFrame(attachment.token) {
-                body(owner, owner.parentView, frame)
+                body(owner, owner.parentView, -1, frame)
             }
             return
         }
@@ -38,7 +44,7 @@ struct LayoutDelivery {
             guard let current = child.layoutAttachment, current.store === store,
                 let frame = store.committedFrame(current.token)
             else { continue }
-            body(child, owner, frame)
+            body(child, owner, index, frame)
         }
     }
 }
@@ -84,6 +90,35 @@ struct LayoutChanges: ~Copyable {
 
     func forEach(_ body: (View, View?, LayoutFrame) -> Void) {
         for entry in entries { entry.forEach(body) }
+    }
+
+    // Publish one rectangle at a time. An override can read or publish
+    // the prefix already arranged, or decline to apply its own frame.
+    func deliver(to root: View) {
+        let context = root.uiContext
+        context.deliveryWindow = root.window
+        for entry in entries {
+            entry.visit { node, parent, index, frame in
+                guard node !== root, parent?.isArrangedSubviewExiting(node) != true else { return }
+                context.arrangingViewID = node.id
+                context.deliveryRecipient = node.id
+                context.deliveryIndex = index
+                if context.deliveryParent !== parent { context.deliveryParent = parent }
+                #if LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.arrange(node)
+                #endif
+                node.arrange(
+                    in: Rect(
+                        x: frame.x, y: frame.y,
+                        width: frame.size.width, height: frame.size.height))
+            }
+        }
+        context.arrangingViewID = nil
+        context.deliveryRecipient = nil
+        context.deliveryIndex = -1
+        context.deliveryParent = nil
+        context.deliveryWindow = nil
+        context.flushGeometry()
     }
 
     consuming func recycle(in store: LayoutStore) {

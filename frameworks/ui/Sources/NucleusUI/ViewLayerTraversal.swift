@@ -96,7 +96,7 @@ extension ViewLayerPublisher {
         structurallyPresent: inout Set<ViewID>,
         metrics: inout ViewPublicationMetrics
     ) {
-        var dirtyChildren: [(index: Int, view: View)] = []
+        var dirtyChildren: [Int] = []
         while let item = work.popLast() {
             let view = item.view
             metrics.nodesVisited &+= 1
@@ -182,19 +182,13 @@ extension ViewLayerPublisher {
                 continue
             }
 
-            dirtyChildren.removeAll(keepingCapacity: true)
-            for childID in view.dirtyChildViewIDs {
-                guard let index = view.childViewIndices[childID] else { continue }
-                dirtyChildren.append((index, view.childViews[index]))
-            }
-            dirtyChildren.sort { $0.index > $1.index }
-            for child in dirtyChildren {
+            view.visitDirtyChildren(scratch: &dirtyChildren) { index, child in
                 work.append(
                     TraversalWorkItem(
-                        view: child.view,
+                        view: child,
                         parentViewID: view.id,
                         rootPlacementID: nil,
-                        siblingIndex: UInt32(clamping: child.index),
+                        siblingIndex: UInt32(clamping: index),
                         hierarchy: .compare))
             }
         }

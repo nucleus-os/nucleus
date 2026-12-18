@@ -208,6 +208,13 @@ import UITestSupport
         #expect(b.frame == custom && b.layoutResult?.frame.x == 24)
     }
 
+    private func dirtyChildren(_ view: View) -> [ViewID] {
+        var scratch = [Int]()
+        var ids = [ViewID]()
+        view.visitDirtyChildren(scratch: &scratch) { _, child in ids.append(child.id) }
+        return ids.reversed()
+    }
+
     @Test func geometryIsObservableDuringDeliveryAndRequestsOneHostFrame() {
         let root = View(flow: .column)
         let row = View(flow: .row, alignment: .start)
@@ -221,12 +228,12 @@ import UITestSupport
         var notifications = 0
         context.frameRequestHandler = { notifications += 1 }
         defer { context.frameRequestHandler = nil }
-        row.dirtyChildViewIDs.removeAll()
-        root.dirtyChildViewIDs.removeAll()
-        a.onArrange = {
+        row.clearDirtyChildren()
+        root.clearDirtyChildren()
+        a.onArrange = { [self] in
             #expect(root.subtreeDirtyGenerations.geometry == a.dirtyGenerations.geometry)
-            #expect(root.dirtyChildViewIDs == [row.id])
-            #expect(row.dirtyChildViewIDs == [a.id])
+            #expect(dirtyChildren(root) == [row.id])
+            #expect(dirtyChildren(row) == [a.id])
         }
         a.desired.width += 2
         a.invalidateIntrinsicContentSize()
@@ -234,7 +241,7 @@ import UITestSupport
         context.frameRequestPending = false
         root.layoutIfNeeded()
         #expect(notifications == 1)
-        #expect(row.dirtyChildViewIDs == [a.id, b.id, c.id])
+        #expect(dirtyChildren(row) == [a.id, b.id, c.id])
         #expect(root.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
         #expect(row.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
         #expect(c.dirtyGenerations.geometry > b.dirtyGenerations.geometry)

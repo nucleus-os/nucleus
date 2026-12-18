@@ -240,24 +240,7 @@ extension View {
         #elseif LAYOUT_DIAGNOSTICS
         changed.record(in: ViewLayoutDiagnostics.current)
         #endif
-        uiContext.deliveryWindow = window
-        changed.forEach { node, parent, frame in
-            guard node !== self, parent?.isArrangedSubviewExiting(node) != true else { return }
-            uiContext.arrangingViewID = node.id
-            uiContext.deliveryRecipient = node.id
-            if uiContext.deliveryParent !== parent { uiContext.deliveryParent = parent }
-            #if LAYOUT_DIAGNOSTICS
-            ViewLayoutDiagnostics.current.arrange(node)
-            #endif
-            node.arrange(
-                in: Rect(x: frame.x, y: frame.y, width: frame.size.width, height: frame.size.height)
-            )
-        }
-        uiContext.arrangingViewID = nil
-        uiContext.deliveryRecipient = nil
-        uiContext.deliveryParent = nil
-        uiContext.deliveryWindow = nil
-        uiContext.flushGeometry()
+        changed.deliver(to: self)
         #if LAYOUT_SOLVE
         LayoutSolveTiming.applied()
         #endif

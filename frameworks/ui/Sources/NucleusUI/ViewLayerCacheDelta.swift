@@ -121,8 +121,7 @@ extension ViewLayerPublisher {
             if let children = update.children {
                 visualLayers.values[index].childViewIDs = children
             }
-            update.view.dirtyChildViewIDs.removeAll(
-                keepingCapacity: true)
+            update.view.clearDirtyChildren()
         }
 
         hiddenVisualLayerCount += cacheDelta.hiddenLayerCountDelta
