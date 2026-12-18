@@ -277,6 +277,10 @@ type planner struct {
 	lookup      func(ctx context.Context, key string) (product.VerifiedProduct, error)
 	materialize func(ctx context.Context, output oci.Descriptor, destination string) error
 	observe     func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error)
+	// sandboxed says why this host cannot start a Linux build action's
+	// root, once for the resolution. A planner that executes no Linux
+	// task has none.
+	sandboxed func(ctx context.Context) error
 }
 
 // Session holds the local outputs of one resolution until Close.
@@ -318,7 +322,7 @@ func (session Session) Close() error {
 	if p.leave != nil {
 		p.leave()
 	}
-	if reclaim := p.treeUse.close(cache.Budget); reclaim != nil {
+	if reclaim := p.treeUse.close(extractedBudget); reclaim != nil {
 		fmt.Fprintf(p.Log, "warning: reclaim extracted trees: %v\n", reclaim)
 		err = errors.Join(err, reclaim)
 	}
@@ -369,6 +373,14 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	}
 	p := newPlanner(options, host, baseline, kept)
 	p.leave = leave
+	if host == role.Linux {
+		var once sync.Once
+		var lacking error
+		p.sandboxed = func(ctx context.Context) error {
+			once.Do(func() { lacking = sandboxed(ctx) })
+			return lacking
+		}
+	}
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		p.producing = func(ctx context.Context) (cirun.Run, bool) {
 			return producingRevision(ctx, options.Workspace)
@@ -1389,7 +1401,8 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 	tools := map[string]string{"go": baseline.Go}
 	switch t.Role {
 	case role.Linux:
-		tools["system"] = baseline.Linux.System
+		// A Linux task reads its environment's trees, which it consumes
+		// by digest, and no system: the tools it names are host packages.
 	case role.MacOS:
 		tools["system"] = baseline.MacOS.System
 	case "":
@@ -1402,15 +1415,8 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 	}
 	for _, name := range t.Tools {
 		switch {
-		case name == "swift":
-			tools[name], err = baseline.Swift(t.Role)
-		case name == "xcode" && t.Role == role.MacOS:
+		case t.Role == role.MacOS && (name == "swift" || name == "xcode"):
 			tools[name] = baseline.MacOS.Xcode
-		case name == role.AndroidNDKTool && t.Role == role.Linux:
-			tools[name] = baseline.Linux.AndroidNDK
-			if tools[name] == "" {
-				err = fmt.Errorf("the linux-x86_64 baseline declares no Android NDK")
-			}
 		case t.Role == role.Linux:
 			tools[name], err = baseline.Package(name)
 		default:
@@ -1808,6 +1814,14 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	reason := result.Cause
 	if result.Local {
 		reason += ", this host's toolchains"
+	}
+	// A Linux task's actions start in roots, which the host must be able
+	// to make: a host that cannot is told what it lacks before the first
+	// action fails on it.
+	if t.Role == role.Linux && p.sandboxed != nil {
+		if err := p.sandboxed(ctx); err != nil {
+			return result, err
+		}
 	}
 	// A task executes in its own directory of the checkout, so the command
 	// takes the checkout before the task's first step, whether or not that

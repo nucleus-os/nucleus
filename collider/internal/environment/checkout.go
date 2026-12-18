@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
@@ -134,8 +135,10 @@ func (checkout *Checkout) build(ctx context.Context, origin Origin, root string)
 // nothing fetches one: every host reads the origins the checkout pins. An
 // assembly whose bytes are not the ones the lock declares is refused and
 // not kept, so every host that holds a tree under a digest holds the same
-// bytes. assembling, when given, is called as an assembly starts, and what
-// it returns as the assembly ends.
+// bytes. The account keeps a tree it assembled alone: the files it was
+// assembled from leave the account's downloads, which would hold every
+// tree's bytes a second time. assembling, when given, is called as an
+// assembly starts, and what it returns as the assembly ends.
 func (checkout *Checkout) Provision(ctx context.Context, tree string, assembling func() func(error)) (cache.Lease, error) {
 	digest, err := checkout.Digest(tree)
 	if err != nil {
@@ -149,7 +152,8 @@ func (checkout *Checkout) Provision(ctx context.Context, tree string, assembling
 	if err != nil {
 		return cache.Lease{}, err
 	}
-	return store.Use(ctx, strings.TrimPrefix(digest, "sha256:"),
+	kept := false
+	lease, err := store.Use(ctx, strings.TrimPrefix(digest, "sha256:"),
 		// The store installs an entry whole or not at all.
 		func(entry string) bool {
 			info, err := os.Stat(entry)
@@ -165,11 +169,113 @@ func (checkout *Checkout) Provision(ctx context.Context, tree string, assembling
 				return err
 			}
 			if assembled != digest {
-				return fmt.Errorf("%s assembles to %s, and %s declares %s: an origin serves other bytes under a pin, or the assembly changed; "+
-					"run `collider environment pin` and review the lock's change", tree, assembled, LockFile, digest)
+				return checkout.differs(tree, assembled, digest)
 			}
+			kept = true
 			return nil
 		})
+	if err != nil || !kept {
+		return lease, err
+	}
+	if err := checkout.discard(origin); err != nil {
+		lease.Release()
+		return cache.Lease{}, fmt.Errorf("discard the files %s was assembled from: %w", tree, err)
+	}
+	return lease, nil
+}
+
+func (checkout *Checkout) differs(tree, assembled, declared string) error {
+	return fmt.Errorf("%s assembles to %s, and %s declares %s: an origin serves other bytes under a pin, or the assembly changed; "+
+		"run `collider environment pin` and review the lock's change", tree, assembled, LockFile, declared)
+}
+
+// discard removes the files a tree was assembled from from the account's
+// downloads. One another command reads stays until a budget evicts it.
+func (checkout *Checkout) discard(origin Origin) error {
+	files, err := origin.Files(checkout)
+	if err != nil {
+		return err
+	}
+	downloads, err := cache.Open(acquire.Section)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if _, err := downloads.Discard(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Verify assembles a tree from its pins in a directory of its own under
+// scratch, requires the digest the lock declares, and removes it. The
+// account keeps the files it fetched and no tree: a host that verified
+// every tree assembles each without its origins, and a cache of those
+// files serves the hosts that restore it. A copy of the tree the account
+// already holds is read through as well. One that no longer holds the
+// bytes it is kept under is discarded and reported, and the next task that
+// reads the tree assembles it again: no build hashes a tree it mounts.
+func (checkout *Checkout) Verify(ctx context.Context, tree, scratch string) error {
+	declared, err := checkout.Digest(tree)
+	if err != nil {
+		return err
+	}
+	origin, err := checkout.origin(tree)
+	if err != nil {
+		return err
+	}
+	assembled, err := checkout.scratch(ctx, origin, scratch)
+	if err != nil {
+		return err
+	}
+	if assembled != declared {
+		return checkout.differs(tree, assembled, declared)
+	}
+	return held(ctx, tree, declared)
+}
+
+// held reads the account's copy of a tree, when it holds one, and discards
+// a copy whose bytes are not the ones it is kept under.
+func held(ctx context.Context, tree, declared string) error {
+	store, err := cache.Open(Section)
+	if err != nil {
+		return err
+	}
+	name := strings.TrimPrefix(declared, "sha256:")
+	lease, found, err := store.Find(ctx, name, func(entry string) bool {
+		info, err := os.Stat(entry)
+		return err == nil && info.IsDir()
+	})
+	if err != nil || !found {
+		return err
+	}
+	holds, err := archive.Digest(lease.Path)
+	lease.Release()
+	if err != nil {
+		return fmt.Errorf("read the account's copy of %s: %w", tree, err)
+	}
+	if holds == declared {
+		return nil
+	}
+	state := "another command still reads it"
+	if gone, err := store.Discard(name); err != nil {
+		return fmt.Errorf("discard the account's copy of %s, which holds %s under %s: %w", tree, holds, declared, err)
+	} else if gone {
+		state = "it is discarded, and the next task that reads the tree assembles it again"
+	}
+	return fmt.Errorf("the account's copy of %s holds %s, not the %s it is kept under: %s", tree, holds, declared, state)
+}
+
+// scratch assembles a tree in a directory of its own under scratch,
+// removes it and returns the digest of what it held.
+func (checkout *Checkout) scratch(ctx context.Context, origin Origin, scratch string) (string, error) {
+	directory := filepath.Join(scratch, origin.Name)
+	if err := errors.Join(os.RemoveAll(directory), os.MkdirAll(directory, 0755)); err != nil {
+		return "", err
+	}
+	digest, err := checkout.build(ctx, origin, filepath.Join(directory, "tree"))
+	return digest, errors.Join(err, os.RemoveAll(directory))
 }
 
 // Relock resolves the declared packages against the archive's signed
@@ -202,12 +308,8 @@ func relock(ctx context.Context, workspace, scratch string, archive Archive, ori
 		if err != nil {
 			return Lock{}, err
 		}
-		directory := filepath.Join(scratch, origin.Name)
-		if err := errors.Join(os.RemoveAll(directory), os.MkdirAll(directory, 0755)); err != nil {
-			return Lock{}, err
-		}
-		digest, err := checkout.build(ctx, origin, filepath.Join(directory, "tree"))
-		if err := errors.Join(err, os.RemoveAll(directory)); err != nil {
+		digest, err := checkout.scratch(ctx, origin, scratch)
+		if err != nil {
 			return Lock{}, err
 		}
 		lock.Assembled[origin.Name] = Assembled{Pins: pins, Digest: digest}

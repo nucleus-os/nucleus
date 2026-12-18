@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 )
 
 // TestPublishedSDK verifies public resolution independently of the staged
@@ -194,8 +197,23 @@ func checkSDKRevision(t *testing.T, dir, want string) {
 // machine that has never seen the SDK does.
 func isolatedSwift(t *testing.T, state, dir, op string, args ...string) *exec.Cmd {
 	opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", filepath.Join(state, "cache"), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
-	cmd := exec.CommandContext(t.Context(), "swift", append(opts, args...)...)
+	cmd := stockSwift(t, append(opts, args...)...)
 	cmd.Dir = dir
+	return cmd
+}
+
+// stockSwift is the swift an application developer's build starts. On
+// macOS that is the selected Xcode's. On Linux it is the stock toolchain of
+// the Swift tree, first on the path as an installation puts its own, with
+// the host's own packages beneath: no host installs another.
+func stockSwift(t *testing.T, args ...string) *exec.Cmd {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return exec.CommandContext(t.Context(), "swift", args...)
+	}
+	bin := filepath.Join(environmenttest.Provisioned(t, linuxroot.Swift), "usr", "bin")
+	cmd := exec.CommandContext(t.Context(), filepath.Join(bin, "swift"), args...)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return cmd
 }
 

@@ -75,6 +75,9 @@ jobs:
         if: runner.os == 'Linux'
         continue-on-error: true
         uses: ./.github/actions/linux-role
+        with:
+          # The probe compares the runner with the role and builds nothing.
+          files: 'false'
       - name: Select the declared Xcode and verify its Metal tools
         id: xcode
         if: runner.os == 'macOS'

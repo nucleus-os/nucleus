@@ -36,6 +36,12 @@ runs:
         # directory included, and compiler tests invoke external tools.
         # Reuse builds, always run the tests.
         git submodule update --init -- third-party/tracy
+        # A test acquires nothing and skips without the tree it reads, as
+        # on a host that has built nothing yet: assemble the role's trees
+        # from the fetched files first, so none of them is skipped here.
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          tools/collider environment provision
+        fi
         tools/collider --go-tool test -race -count=1 ./...
         # Setup reports this runner against its role from a subdirectory.
         (cd collider/cmd && ../../tools/collider setup)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/environment"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -49,16 +49,26 @@ func setupCommand() *cobra.Command {
 		Use:   "setup",
 		Short: "Compare this host with its declared role, and install what is missing",
 		Long: "Setup compares this host with the role collider/roles.json declares for it.\n" +
-			"A host that matches builds under the declared keys and can publish; one that\n" +
-			"differs builds under its own toolchains' keys and keeps those results local.\n" +
+			"On macOS that is the selected Xcode: a host that matches builds under the\n" +
+			"declared keys and can publish; one that differs builds under its own\n" +
+			"toolchain's keys and keeps those results local.\n" +
+			"The Linux role builds in roots of pinned trees, which Collider assembles in\n" +
+			"the account's cache when a task first reads one, so setup installs no\n" +
+			"compiler, Swift toolchain or build tool. It checks what a root asks of the\n" +
+			"host: bubblewrap, unprivileged user namespaces and, where AppArmor restricts\n" +
+			"those, a profile that grants them to bubblewrap; and the user's service\n" +
+			"manager, which the tests that start sessions run in. It then compares the\n" +
+			"host's own packages: the ones the role declares, which the tests on the\n" +
+			"host's devices and the SDK's consumer check load, and the development\n" +
+			"packages the editor's compiler reads beside the pinned Swift toolchain. A\n" +
+			"task that names a declared package this host has at another version runs\n" +
+			"under this host's key.\n" +
 			"With --install, setup initializes missing Tracy and Swift Java submodules,\n" +
-			"installs the collider command in ~/.local/bin, and\n" +
-			"on Linux installs the declared packages that are missing through apt and,\n" +
-			"with sudo, the test seat the GPU and session test lanes run on; on macOS it\n" +
-			"downloads the selected Xcode's Metal Toolchain when it is missing. Setup\n" +
-			"installs no Swift toolchain: on macOS, select the declared Xcode with\n" +
-			"xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release\n" +
-			"first on PATH, for example with swiftly.",
+			"installs the collider command in ~/.local/bin, and on Linux installs the\n" +
+			"packages that are missing through apt and, with sudo, the test seat the GPU\n" +
+			"and session test lanes run on; on macOS it downloads the selected Xcode's\n" +
+			"Metal Toolchain when it is missing. On macOS, select the declared Xcode\n" +
+			"with xcode-select or DEVELOPER_DIR.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -70,20 +80,22 @@ func setupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if host == role.Linux {
-				if err := requireDebian(); err != nil {
-					return err
-				}
-			}
 			facts, err := plan.Survey(cmd.Context(), baseline, host)
 			if err != nil {
 				return err
 			}
+			if host == role.Linux {
+				development, err := developmentPackages(cmd.Context(), workspace, baseline)
+				if err != nil {
+					return err
+				}
+				facts = append(facts, development...)
+			}
 			out := cmd.OutOrStdout()
 			table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 			fmt.Fprintln(table, "FACT\tDECLARED\tTHIS HOST\t")
-			var packages []string
-			swift, ndk, metal := true, true, true
+			var packages, lacking []string
+			metal := true
 			for _, fact := range facts {
 				observed, mark := fact.Observed, "differs"
 				if observed == "" {
@@ -95,13 +107,13 @@ func setupCommand() *cobra.Command {
 				fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", fact.Name, fact.Declared, observed, mark)
 				switch {
 				case fact.Matches:
-				case fact.Name == "swift":
-					swift = false
-				case fact.Name == role.AndroidNDKTool:
-					ndk = false
 				case fact.Name == plan.MetalToolchain:
 					metal = false
-				case fact.Name != "xcode" && fact.Observed == "":
+				case fact.Name == plan.Bubblewrap && fact.Observed == "":
+					packages = append(packages, "bubblewrap")
+				case plan.Remedy(fact.Name) != "":
+					lacking = append(lacking, fact.Name)
+				case host == role.Linux && fact.Observed == "":
 					// An installed package of another version is this
 					// host's own: apt installs only what is missing.
 					packages = append(packages, fact.Name)
@@ -158,21 +170,17 @@ func setupCommand() *cobra.Command {
 				}
 				return nil
 			}
-			if _, err := exec.LookPath("bwrap"); err != nil {
-				packages = append(packages, "bubblewrap")
+			for _, capability := range lacking {
+				fmt.Fprintf(out, "\n%s\n", plan.Remedy(capability))
 			}
-			if !ndk {
-				fmt.Fprintf(out, "\nInstall NDK %s with the Android SDK manager: sdkmanager \"ndk;%s\"\n", baseline.Linux.AndroidNDK, baseline.Linux.AndroidNDK)
-			}
-			if len(packages) > 0 && !install {
+			if _, err := exec.LookPath("apt-get"); len(packages) > 0 && err != nil {
+				fmt.Fprintf(out, "\nInstall these with the host's package manager, under the names it gives them: %s\n", strings.Join(packages, " "))
+			} else if len(packages) > 0 && !install {
 				fmt.Fprintf(out, "\nInstall the missing packages: sudo apt-get install %s\nOr run collider setup --install.\n", strings.Join(packages, " "))
 			} else if len(packages) > 0 {
 				if err := run(cmd, workspace, "sudo", append([]string{"apt-get", "install", "-y"}, packages...)...); err != nil {
 					return err
 				}
-			}
-			if !swift {
-				fmt.Fprintf(out, "\nPut Swift %s first on PATH, for example with swiftly, to build under the declared keys.\n", baseline.SwiftLinux)
 			}
 			// The test seat the GPU and session lanes run on.
 			if err := testlane.TestSeatReady(workspace); err != nil {
@@ -193,7 +201,7 @@ func setupCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&install, "install", false, "Initialize missing build submodules, install the collider command, and on Linux the declared packages that are missing and the test seat")
+	command.Flags().BoolVar(&install, "install", false, "Initialize missing build submodules, install the collider command, and on Linux the host packages that are missing and the test seat")
 	return command
 }
 
@@ -206,23 +214,26 @@ lanes run on, apart from the desktop on seat0:
   - the unit template that unplugs one of a device's connectors
   - a polkit rule letting this user start and stop those templates only`
 
-// requireDebian rejects Linux hosts whose package versions dpkg cannot
-// report, since those versions are what such a host's keys record.
-func requireDebian() error {
-	file, err := os.Open("/etc/os-release")
+// developmentPackages compares the host with the packages the frameworks
+// compile and link against. A root holds the pinned ones, so no build
+// reads the host's. The editor's compiler does, beside the pinned Swift
+// toolchain, and so does a program a lane or collider run starts on the
+// host itself: any version serves, and none is part of a key.
+func developmentPackages(ctx context.Context, workspace string, baseline role.Baseline) ([]plan.Fact, error) {
+	declaration, err := environment.ReadDeclaration(workspace)
 	if err != nil {
-		return fmt.Errorf("read /etc/os-release: %w", err)
+		return nil, err
 	}
-	defer file.Close()
-	lines := bufio.NewScanner(file)
-	for lines.Scan() {
-		key, value, _ := strings.Cut(lines.Text(), "=")
-		value = strings.Trim(value, `"`)
-		if (key == "ID" || key == "ID_LIKE") && strings.Contains(" "+value+" ", " debian ") || key == "ID" && value == "ubuntu" {
-			return nil
+	var facts []plan.Fact
+	for _, name := range declaration.Development() {
+		// A package the role declares is compared at its version above.
+		if _, declared := baseline.Linux.Packages[name]; declared {
+			continue
 		}
+		version, installed := plan.InstalledPackage(ctx, name)
+		facts = append(facts, plan.Fact{Name: name, Declared: "installed", Observed: version, Matches: installed})
 	}
-	return fmt.Errorf("Linux development hosts are Debian-based: their keys record dpkg's package versions")
+	return facts, nil
 }
 
 func run(cmd *cobra.Command, directory, name string, args ...string) error {

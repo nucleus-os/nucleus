@@ -3,7 +3,6 @@ package fixture
 import (
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -33,7 +32,7 @@ func TestStagedClient(t *testing.T) {
 	swift := func(op string, args ...string) {
 		t.Helper()
 		opts := []string{op, "--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
-		cmd := exec.CommandContext(t.Context(), "swift", append(opts, args...)...)
+		cmd := stockSwift(t, append(opts, args...)...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)

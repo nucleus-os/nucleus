@@ -18,6 +18,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
+// Section is the account cache section that holds fetched files, each
+// under its SHA-256.
+const Section = "downloads"
+
 // Fetch leases a file pinned by SHA-256 in the account cache's downloads,
 // fetching it on a miss. The caller reads it at the lease's path and
 // releases the lease when done.
@@ -25,7 +29,7 @@ func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
 	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
 		return cache.Lease{}, fmt.Errorf("invalid pinned SHA-256 %q", sum)
 	}
-	store, err := cache.Open("downloads")
+	store, err := cache.Open(Section)
 	if err != nil {
 		return cache.Lease{}, err
 	}

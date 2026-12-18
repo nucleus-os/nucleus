@@ -84,6 +84,14 @@ func repository(name, verification string) Origin {
 			digest := sha256.Sum256(data)
 			return []string{hex.EncodeToString(digest[:])}, err
 		},
+		Files: func(checkout *Checkout) ([]string, error) {
+			artifacts, err := readVerification(filepath.Join(checkout.Workspace, verification))
+			files := make([]string, len(artifacts))
+			for index, pinned := range artifacts {
+				files[index] = pinned.SHA256
+			}
+			return files, err
+		},
 		Assemble: func(ctx context.Context, checkout *Checkout, root string) error {
 			artifacts, err := readVerification(filepath.Join(checkout.Workspace, verification))
 			if err != nil {

@@ -21,7 +21,7 @@ func rootCommand() *cobra.Command {
 	root.AddCommand(
 		buildCommand(), testCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), setupCommand(),
 		runsCommand(), logsCommand(), reportCommand(), explainCommand(), cacheCommand(), environmentCommand(), ciCommand(),
-		bspCommand(), lspCommand(),
+		bspCommand(), lspCommand(), toolchainCommand(),
 	)
 	root.CompletionOptions.DisableDefaultCmd = true
 	markFillers(root)

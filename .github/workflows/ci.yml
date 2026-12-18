@@ -20,8 +20,9 @@ concurrency:
 
 jobs:
   # The plan says which roles the hosted availability policy leaves running.
-  # The Linux role is the Ubuntu runner with the declared Swift and packages:
-  # its preparation, hygiene and the Linux Collider check follow the role,
+  # The Linux role is the Ubuntu runner with bubblewrap, the host packages the
+  # role declares and the files its pinned trees are assembled from: its
+  # preparation, hygiene and the Linux Collider check follow the role,
   # whatever the policy says of the linux-x86_64 target. Planning itself
   # needs only the runner. A plan that failed names no roles, and then every
   # role's own checks still run.
@@ -41,7 +42,8 @@ jobs:
     if: ${{ !cancelled() && needs.linux-role.result == 'success' }}
     name: collider (ubuntu-26.04)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    # The check assembles every tree of the role before its tests.
+    timeout-minutes: 30
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -65,12 +67,13 @@ jobs:
         uses: ./.github/actions/collider-check
 
   # The whole tree's hygiene, as the pre-push hook checks a push's changes.
-  # The pinned Swift's swift-format formats as every developer's does.
+  # The pinned Swift tree's swift-format formats as every developer's does:
+  # the check assembles that tree from the role's fetched files.
   hygiene:
     needs: linux-role
     if: ${{ !cancelled() && needs.linux-role.result == 'success' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -186,18 +189,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      # Gradle resolves the Android Gradle plugin and its dependencies from
-      # Maven Central, which rate-limits a runner that fetches them cold.
-      - name: Restore Gradle's distributions and dependency cache
-        if: contains(matrix.tasks, 'android.project')
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('platforms/android/gradle/**/*.gradle.kts', 'platforms/android/gradle/gradle/**') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
@@ -732,9 +723,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       # Collider resolves the release on this runner's role, so the runner
-      # is prepared as that role even though nothing is built.
+      # is prepared as that role even though nothing is built: its host
+      # packages enter the keys of what runs on a host, and no tree is read.
       - uses: ./.github/actions/linux-role
         if: steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true'
+        with:
+          files: 'false'
       - name: Retrieve only the attested release the qualification names
         if: steps.delivery.outputs.ready == 'true' && steps.delivery.outputs.complete != 'true'
         env:

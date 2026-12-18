@@ -25,7 +25,6 @@ func TestCheckScope(t *testing.T) {
 		{"collider/toolchain/pkgconfig/nucleus-compositor-drm.pc", "all"},
 		{"collider/cmd/collider/jobs.go", "all"},
 		{"tools/install-go.sh", "all"},
-		{"tools/install-swift-toolchain-linux.sh", "all"},
 		{"tools/install-linux-role-packages.sh", "all"},
 		{"collider/internal/plan/fixture.sh", "Linux Go race suite,Linux Catalog race tests,Linux Launcher and setup,macOS Go race suite,macOS Catalog race tests,macOS Launcher and setup,go,skills,shell,licenses,docs"},
 		{".github/workflows/ci.yml", "all"},

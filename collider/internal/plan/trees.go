@@ -13,6 +13,10 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
+// extractedBudget is the allocated bytes a checkout keeps of the product
+// trees it extracted.
+const extractedBudget int64 = 32 << 30
+
 // Extracted trees have stable checkout paths. Keep one shared lease
 // through Session.Close, including commands that use the environment
 // after resolution. Retaining a descriptor per digest can exhaust the

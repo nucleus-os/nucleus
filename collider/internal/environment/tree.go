@@ -22,6 +22,14 @@ type Tree struct {
 	Files map[string]string `json:"files,omitempty"`
 }
 
+// Development returns the packages the frameworks compile and link against,
+// as the declaration names them: the compiler tree's and the native
+// tree's. A root holds the pinned ones. A compiler that runs on the host
+// itself, as the editor's does, reads the host's own installation of them.
+func (declaration Declaration) Development() []string {
+	return slices.Concat(declaration.Trees["compiler"].Packages, declaration.Trees["native"].Packages)
+}
+
 // Pin fixes one package of a tree by its bytes.
 type Pin struct {
 	Name    string `json:"name"`

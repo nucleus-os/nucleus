@@ -2,6 +2,8 @@ package environment
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -9,8 +11,46 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
+
+// fetched names the one file a planted origin is assembled from.
+var fetched = strings.Repeat("f", 64)
+
+// fetch puts the file a planted origin is assembled from in the account's
+// downloads, as an assembly's fetch leaves it.
+func fetch(t *testing.T) {
+	t.Helper()
+	downloads, err := cache.Open(acquire.Section)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := downloads.Use(context.Background(), fetched,
+		func(path string) bool { _, err := os.Stat(path); return err == nil },
+		func(staging string) error { return os.WriteFile(staging, []byte("archive"), 0600) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+}
+
+// fileKept reports whether the account's downloads hold that file.
+func fileKept(t *testing.T) bool {
+	t.Helper()
+	downloads, err := cache.Open(acquire.Section)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, found, err := downloads.Find(context.Background(), fetched, func(string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found {
+		lease.Release()
+	}
+	return found
+}
 
 // planted is an origin that writes the files it is given and is pinned to
 // their contents. It counts its assemblies in assemblies, when given.
@@ -24,6 +64,7 @@ func planted(name string, files map[string]string, assemblies *int) Origin {
 			}
 			return pins, nil
 		},
+		Files: func(*Checkout) ([]string, error) { return []string{fetched}, nil },
 		Assemble: func(_ context.Context, _ *Checkout, root string) error {
 			if assemblies != nil {
 				*assemblies++
@@ -96,12 +137,17 @@ func TestProvisionKeepsOnlyTheBytesTheLockDeclares(t *testing.T) {
 	var ended []error
 	assembling := func() func(error) { return func(err error) { ended = append(ended, err) } }
 
+	fetch(t)
 	lease, err := checkout.Provision(ctx, "environment.tools", assembling)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(filepath.Join(lease.Path, "usr/bin/tool")); err != nil || string(data) != "#!/bin/sh\n" {
 		t.Fatalf("the tree's tool holds %q: %v", data, err)
+	}
+	// The account keeps the tree alone, without what it was assembled from.
+	if fileKept(t) {
+		t.Fatal("the account kept the file the tree was assembled from beside the tree")
 	}
 	// The account keeps the tree sealed: as its archive would extract.
 	if info, err := os.Stat(filepath.Join(lease.Path, "usr/bin")); err != nil || info.Mode().Perm() != 0755 {
@@ -123,9 +169,14 @@ func TestProvisionKeepsOnlyTheBytesTheLockDeclares(t *testing.T) {
 	other := &Checkout{Workspace: checkout.Workspace, origins: checkout.origins, Lock: Lock{Assembled: map[string]Assembled{
 		"environment.tools": {Pins: checkout.Lock.Assembled["environment.tools"].Pins, Digest: "sha256:" + absent},
 	}}}
+	fetch(t)
 	_, err = other.Provision(ctx, "environment.tools", assembling)
 	if err == nil || !strings.Contains(err.Error(), "environment.tools assembles to "+checkout.Lock.Assembled["environment.tools"].Digest) {
 		t.Fatalf("an assembly the lock does not declare: %v", err)
+	}
+	// What a refused assembly read is still there for whoever looks into it.
+	if !fileKept(t) {
+		t.Fatal("a refused assembly took the file it read with it")
 	}
 	store, err := cache.Open(Section)
 	if err != nil {
@@ -137,6 +188,89 @@ func TestProvisionKeepsOnlyTheBytesTheLockDeclares(t *testing.T) {
 	}
 	if len(ended) != 2 || ended[1] == nil {
 		t.Fatalf("the refused assembly was reported as %v", ended)
+	}
+}
+
+func TestVerifyKeepsTheFetchedFilesAndNoTree(t *testing.T) {
+	isolateAccount(t)
+	checkout := declaring(t, planted("environment.tools", map[string]string{"usr/bin/tool": "#!/bin/sh\n"}, nil))
+	ctx := context.Background()
+	scratch := filepath.Join(t.TempDir(), "scratch")
+	fetch(t)
+	if err := checkout.Verify(ctx, "environment.tools", scratch); err != nil {
+		t.Fatal(err)
+	}
+	if !fileKept(t) {
+		t.Fatal("verifying the tree discarded the file it is assembled from")
+	}
+	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
+		t.Fatalf("the verification left %v behind: %v", left, err)
+	}
+	store, err := cache.Open(Section)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.TrimPrefix(checkout.Lock.Assembled["environment.tools"].Digest, "sha256:")
+	if kept, found, err := store.Find(ctx, digest, func(string) bool { return true }); err != nil || found {
+		kept.Release()
+		t.Fatalf("the account kept the verified tree: %v", err)
+	}
+
+	// A lock that declares other bytes for the same pins fails, and so does
+	// a tree the environment does not have.
+	other := &Checkout{Workspace: checkout.Workspace, origins: checkout.origins, Lock: Lock{Assembled: map[string]Assembled{
+		"environment.tools": {Pins: checkout.Lock.Assembled["environment.tools"].Pins, Digest: "sha256:" + strings.Repeat("0", 64)},
+	}}}
+	err = other.Verify(ctx, "environment.tools", scratch)
+	if err == nil || !strings.Contains(err.Error(), "environment.tools assembles to "+checkout.Lock.Assembled["environment.tools"].Digest) {
+		t.Fatalf("an assembly the lock does not declare: %v", err)
+	}
+	if err := checkout.Verify(ctx, "environment.other", scratch); err == nil {
+		t.Fatal("verified a tree the environment does not have")
+	}
+}
+
+func TestVerifyDiscardsACopyThatNoLongerHoldsItsBytes(t *testing.T) {
+	isolateAccount(t)
+	var assemblies int
+	checkout := declaring(t, planted("environment.tools", map[string]string{"usr/bin/tool": "#!/bin/sh\n"}, &assemblies))
+	ctx := context.Background()
+	scratch := filepath.Join(t.TempDir(), "scratch")
+	lease, err := checkout.Provision(ctx, "environment.tools", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Release()
+	// The copy the account holds is read as it is and left alone.
+	if err := checkout.Verify(ctx, "environment.tools", scratch); err != nil {
+		t.Fatal(err)
+	}
+	again, err := checkout.Provision(ctx, "environment.tools", nil)
+	if err != nil || again.Path != lease.Path {
+		t.Fatalf("a verified copy was replaced, now at %s: %v", again.Path, err)
+	}
+	again.Release()
+
+	tool := filepath.Join(lease.Path, "usr/bin/tool")
+	if err := errors.Join(os.Chmod(tool, 0755), os.WriteFile(tool, []byte("#!/bin/sh\nexit 1\n"), 0755)); err != nil {
+		t.Fatal(err)
+	}
+	err = checkout.Verify(ctx, "environment.tools", scratch)
+	if err == nil || !strings.Contains(err.Error(), "the account's copy of environment.tools holds") || !strings.Contains(err.Error(), "discarded") {
+		t.Fatalf("a copy whose tool was rewritten: %v", err)
+	}
+	if _, err := os.Stat(lease.Path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the account still holds the rewritten copy: %v", err)
+	}
+	// The next reader assembles the declared bytes again.
+	assemblies = 0
+	restored, err := checkout.Provision(ctx, "environment.tools", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Release()
+	if data, err := os.ReadFile(filepath.Join(restored.Path, "usr/bin/tool")); err != nil || string(data) != "#!/bin/sh\n" || assemblies != 1 {
+		t.Fatalf("the restored tool holds %q after %d assemblies: %v", data, assemblies, err)
 	}
 }
 

@@ -1,43 +1,71 @@
 name: Prepare or activate the Linux role
-description: Share verified Swift and offline Ubuntu packages across runners with the same image
+description: >-
+  Give a runner what the Linux role asks of its host, and share what the role
+  fetches across runners. The role builds in roots of pinned trees, which
+  Collider assembles from files it fetches by digest: one cache holds those
+  files for every job, and Collider uses a restored file only under the digest
+  that pins it. The host's own packages, bubblewrap and the ones the role
+  declares for the programs it starts on the host itself, are resolved once
+  for a runner image and installed offline.
 inputs:
   prepare-only:
-    description: Warm the cache without downloading an existing entry
+    description: Fill the caches without downloading an existing entry
     default: 'false'
+  files:
+    description: >-
+      Restore the files the trees are assembled from. A job that only derives
+      keys and fetches products reads no tree and leaves them out.
+    default: 'true'
 runs:
   using: composite
   steps:
     - id: role
       shell: bash
       env:
-        INPUTS: ${{ hashFiles('collider/toolchain/toolchain-inputs.json', 'collider/roles.json', 'tools/install-*.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
-      run: echo "key=linux-role-$RUNNER_ARCH-${ImageVersion:?}-${INPUTS:?}" >> "$GITHUB_OUTPUT"
+        HOST: ${{ hashFiles('collider/roles.json', 'tools/install-linux-role-packages.sh', '.github/workflows/linux-role.yml', '.github/actions/linux-role/action.yml') }}
+        # The lock pins every file a tree is assembled from.
+        PINS: ${{ hashFiles('collider/toolchain/linux-environment.lock.json') }}
+      run: |
+        echo "host=linux-host-$RUNNER_ARCH-${ImageVersion:?}-${HOST:?}" >> "$GITHUB_OUTPUT"
+        echo "acquired=linux-acquired-${PINS:?}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      id: restore
+      id: host
       with:
         path: ~/.cache/nucleus/linux-role
-        key: ${{ steps.role.outputs.key }}
+        key: ${{ steps.role.outputs.host }}
         lookup-only: ${{ inputs.prepare-only }}
-    - name: Resolve packages and verify Swift for this runner image
-      if: steps.restore.outputs.cache-hit != 'true'
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      id: acquired
+      if: inputs.files == 'true'
+      with:
+        path: ~/.cache/nucleus/collider/downloads
+        key: ${{ steps.role.outputs.acquired }}
+        lookup-only: ${{ inputs.prepare-only }}
+    - name: Resolve the host's packages for this runner image
+      if: steps.host.outputs.cache-hit != 'true'
       shell: bash
-      run: |
-        role=$HOME/.cache/nucleus/linux-role
-        tools/install-swift-toolchain-linux.sh collider/toolchain/toolchain-inputs.json "$role/swift" &
-        swift=$!
-        tools/install-linux-role-packages.sh prepare "$role/packages"
-        wait "$swift"
-    - name: Activate system packages offline and select Swift
-      if: inputs.prepare-only != 'true' || steps.restore.outputs.cache-hit != 'true'
+      run: tools/install-linux-role-packages.sh prepare "$HOME/.cache/nucleus/linux-role/packages"
+    - name: Install the host's packages offline
+      if: inputs.prepare-only != 'true' || steps.host.outputs.cache-hit != 'true'
       shell: bash
-      run: |
-        role=$HOME/.cache/nucleus/linux-role
-        tools/install-linux-role-packages.sh activate "$role/packages"
-        "$role/swift/usr/bin/swift" --version
-        echo "$role/swift/usr/bin" >> "$GITHUB_PATH"
-    - name: Save the verified environment for this image
-      if: steps.restore.outputs.cache-hit != 'true'
+      run: tools/install-linux-role-packages.sh activate "$HOME/.cache/nucleus/linux-role/packages"
+    - name: Save the host's packages for this image
+      if: steps.host.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/.cache/nucleus/linux-role
-        key: ${{ steps.role.outputs.key }}
+        key: ${{ steps.role.outputs.host }}
+    # Only the preparing job fills the cache of fetched files. It assembles
+    # every tree once and keeps none, so each reaches the digest the lock
+    # declares on a runner before any job builds in it. A job that finds no
+    # entry fetches what it reads from the origins.
+    - name: Fetch the environment's pinned files and verify what they assemble to
+      if: inputs.prepare-only == 'true' && steps.acquired.outputs.cache-hit != 'true'
+      shell: bash
+      run: tools/collider environment verify
+    - name: Save the fetched files
+      if: inputs.prepare-only == 'true' && steps.acquired.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/nucleus/collider/downloads
+        key: ${{ steps.role.outputs.acquired }}

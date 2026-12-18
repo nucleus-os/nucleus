@@ -71,11 +71,13 @@ runners.
 ## Setup and verification
 
 Clone with submodules, then set up Collider once. Setup compares the machine
-with its build role in `collider/roles.json`: on macOS the declared Xcode; on
-Linux, Ubuntu 26.04 or newer on x86_64 with the declared packages, which
-`--install` installs when they are missing, and the declared Swift release,
-from swiftly or swift.org. A machine that differs builds what it cannot
-fetch under its own toolchains' keys:
+with its build role in `collider/roles.json`. On macOS that is the declared
+Xcode, and a Mac that differs builds what it cannot fetch under its own
+toolchain's keys. A Linux x86_64 host installs no toolchain: every build runs
+in a root of pinned trees that Collider assembles, so setup checks only that
+the host can start one (bubblewrap 0.11 or newer and unprivileged user
+namespaces) and reports the packages its editor and its host-run tests read,
+which `--install` installs when they are missing:
 
 ```sh
 git clone --recurse-submodules git@github.com:nucleus-os/nucleus.git

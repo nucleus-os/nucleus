@@ -1,7 +1,7 @@
 name: Produce role products
 description: >-
-  Resolve the selected tasks on this runner's role. A full hit skips toolchain
-  installation and execution; otherwise build the named tasks this role
+  Resolve the selected tasks on this runner's role. A full hit skips the
+  role's preparation and execution; otherwise build the named tasks this role
   owns, publishing and proving each as it finishes, and await every other
   task's product from the job that names it. In reproduce mode, rebuild the
   named tasks this role owns from stored inputs and compare their outputs
@@ -80,7 +80,7 @@ runs:
           printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           printf 'COLLIDER_EXPECT_KEYS=%s\n' "$RUNNER_TEMP/keys.json" >> "$GITHUB_ENV"
         fi
-        # Only a task this host must execute needs the toolchain: plan says
+        # Only a task this host must execute needs the role: plan says
         # whether any does, without fetching or failing on a miss.
         if [[ "$MODE" != reproduce ]]; then
           # shellcheck disable=SC2086
@@ -90,13 +90,11 @@ runs:
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
           fi
         fi
+    # What a task builds with is its root's trees, which Collider assembles
+    # from the fetched files the role's cache restores: the runner's own
+    # compilers, SDKs and Java are outside every root.
     - uses: ./.github/actions/linux-role
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
-    - name: Select the Android project's Java
-      if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
-      shell: bash
-      run: |
-        printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
     - name: Run the runner user's systemd manager
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash

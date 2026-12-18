@@ -53,6 +53,16 @@ func Seal(root string) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum), stamp(root, modified(sum))
 }
 
+// Digest returns the SHA-256 digest of a tree's archive and changes
+// nothing: what Seal returned of the tree, while it holds what Seal left.
+func Digest(root string) (string, error) {
+	digest := sha256.New()
+	if err := write(root, digest, nil); err != nil {
+		return "", err
+	}
+	return "sha256:" + hex.EncodeToString(digest.Sum(nil)), nil
+}
+
 // write streams root's archive to output. recorded, when given, receives
 // each directory and file with the mode it holds and the mode the archive
 // records for it.

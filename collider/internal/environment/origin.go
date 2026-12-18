@@ -26,6 +26,9 @@ type Origin struct {
 	// tree's bytes follow from. An address is none: a pinned digest holds
 	// whichever origin serves it.
 	Pins func(checkout *Checkout) ([]string, error)
+	// Files lists the SHA-256 of each file the tree is assembled from,
+	// which the account's downloads hold until the account keeps the tree.
+	Files func(checkout *Checkout) ([]string, error)
 	// Assemble writes the tree at root, which does not exist yet, from its
 	// pins. The directory root is in is the assembly's own to write.
 	Assemble func(ctx context.Context, checkout *Checkout, root string) error
@@ -87,6 +90,14 @@ func packages(name, tree string) Origin {
 				pinned = append(pinned, pin.Name+" "+pin.Version+" "+pin.SHA256)
 			}
 			return pinned, nil
+		},
+		Files: func(checkout *Checkout) ([]string, error) {
+			_, pins, err := read(checkout)
+			files := make([]string, len(pins))
+			for index, pin := range pins {
+				files[index] = pin.SHA256
+			}
+			return files, err
 		},
 		Assemble: func(ctx context.Context, checkout *Checkout, root string) error {
 			declared, pins, err := read(checkout)
@@ -163,6 +174,14 @@ func archives(name, holds string, inputs ...string) Origin {
 				}
 			}
 			return pinned, err
+		},
+		Files: func(checkout *Checkout) ([]string, error) {
+			archives, err := read(checkout.Workspace)
+			files := make([]string, len(archives))
+			for index, entry := range archives {
+				files[index] = entry.SHA256
+			}
+			return files, err
 		},
 		Assemble: func(ctx context.Context, checkout *Checkout, root string) error {
 			archives, err := read(checkout.Workspace)

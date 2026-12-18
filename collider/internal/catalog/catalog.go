@@ -315,10 +315,10 @@ var groups = map[string]string{
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a
-// test product, or harness executables, with the role's packages they run.
+// test product, or harness executables.
 var sanitized = []struct {
 	sanitizer, name, product, suite string
-	executables, tools              []string
+	executables                     []string
 }{
 	{sanitizer: "address", name: "wayland-wire", product: "WaylandWireTests", suite: "WaylandWireTests"},
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
@@ -327,7 +327,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "linux-dbus", product: "LinuxDBusTests", suite: "DBusConnectionTests"},
 	{sanitizer: "address", name: "linux-accessibility-wire", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "CompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
-	{sanitizer: "address", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
+	{sanitizer: "address", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "CompositorInputTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
@@ -335,7 +335,7 @@ var sanitized = []struct {
 	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "RenderModelTests", suite: "RawPixelBufferTests"},
 	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "CompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
-	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
+	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
 	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
 		"CoreThreadSanitizerHarness", "LinuxThreadSanitizerHarness",
@@ -414,7 +414,6 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		lanes = append(lanes, testlane.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: skips},
-			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland", "libegl1", "libegl-mesa0"},
 		})
 	}
 	lanes = append(lanes,
@@ -427,7 +426,6 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		testlane.Lane{
 			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
-			Tools:     []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware. A virtual display on the
@@ -503,7 +501,6 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		lane := testlane.Lane{
 			Name:  "sanitize." + workload.sanitizer + "." + workload.name + "." + role.Linux,
 			Build: linux(configurations[workload.sanitizer]), Executables: workload.executables,
-			Tools: workload.tools,
 		}
 		if workload.product != "" {
 			lane.Suites = []string{workload.product}

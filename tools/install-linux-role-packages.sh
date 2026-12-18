@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Prepare the hosted image's Linux role once. Each disposable runner
-# activates exactly those packages locally so dpkg, triggers and systemd
-# see a normal installation.
+# Prepare the hosted image's own packages for the Linux role once: bubblewrap,
+# which every build's root starts under, and the packages the role declares
+# for the programs it starts on the host itself. What a build reads is its
+# root's pinned trees, never these. Each disposable runner activates exactly
+# those packages locally so dpkg, triggers and systemd see a normal
+# installation.
 #
 # Use the runner's Ubuntu mirror for every operation. Extra feeds on the
 # hosted image can fail independently and supply none of the role inputs.

@@ -39,7 +39,7 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	executions := 0
 	recipe := task.Task{
 		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
-		Outputs: []string{"out"}, Tools: []string{"clang-21"},
+		Outputs: []string{"out"}, Tools: []string{"kitty"},
 		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
 			executions++
 			output := filepath.Join(directory, "out")
@@ -56,7 +56,7 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 				observed[name] = value
 			}
 			if differences != nil {
-				observed["clang-21"] = "clang-21=22-1"
+				observed["kitty"] = "kitty=22-1"
 			}
 			return observed, differences, nil
 		}
@@ -80,8 +80,8 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 			for name, value := range declared {
 				observed[name] = value
 			}
-			observed["clang-21"] = "clang-21=22-1"
-			return observed, []string{"clang-21: declared clang-21=21, this host has clang-21=22-1"}, nil
+			observed["kitty"] = "kitty=22-1"
+			return observed, []string{"kitty: declared kitty=21, this host has kitty=22-1"}, nil
 		}
 		return p.resolve(context.Background(), recipe)
 	}
@@ -119,7 +119,7 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 		t.Fatalf("unchanged rerun on a declared host: %+v, %v, %d executions", again, err, executions)
 	}
 
-	differences = []string{"clang-21: declared clang-21=21, this host has clang-21=22-1"}
+	differences = []string{"kitty: declared kitty=21, this host has kitty=22-1"}
 	local, err := resolve(Options{})
 	if err != nil || local.State != StateExecuted || !local.Local || local.Key == declared.Key || executions != 2 {
 		t.Fatalf("first run on a differing host: %+v, %v, %d executions", local, err, executions)
@@ -217,8 +217,7 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 			t.Fatal(err)
 		}
 	}
-	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
-	write(role.ToolchainInputs, `{"snapshot":"swift-6.4.3-RELEASE"}`)
+	write("collider/roles.json", `{"linux-x86_64":{"packages":{"kitty":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\n")
 	write("collider/internal/layout/layout.go", "package layout\n")
@@ -311,7 +310,7 @@ func TestRunArtifactsCarryUnpublishedResultsBetweenJobs(t *testing.T) {
 	recipe := func(fail bool) task.Task {
 		return task.Task{
 			Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
-			Outputs: []string{"out"}, Tools: []string{"clang-21"},
+			Outputs: []string{"out"}, Tools: []string{"kitty"},
 			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
 				return identity.Inputs{Arguments: []string{fmt.Sprint(fail)}}, nil
 			},

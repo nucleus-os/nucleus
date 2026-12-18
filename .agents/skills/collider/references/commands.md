@@ -12,7 +12,7 @@ Subcommands:
 - `build`: Fetch, reuse, or build the tasks whose names match
 - `cache`: Inspect and reclaim the account cache
 - `ci`: Product and SDK plumbing for hosted CI
-- `environment`: Maintain the Linux build environment's pins
+- `environment`: Maintain the Linux build environment's pins and trees
 - `explain`: Show which inputs changed a task's key, down to the first change on each path
 - `generate`: Write generated sources into the checkout
 - `graph`: Show direct dependencies, affected roots and shortest paths for a target
@@ -24,6 +24,7 @@ Subcommands:
 - `runs`: List recent Collider runs, with each run's failed and blocked tasks
 - `setup`: Compare this host with its declared role, and install what is missing
 - `test`: Run the test lanes whose names match, reusing passing records
+- `toolchain`: Run a program of the Swift toolchain this host builds with
 
 ## `collider bsp`
 
@@ -71,7 +72,7 @@ Usage: `collider cache prune [flags]`
 
 Flags:
 
-- `--budget` `<int64>`: Byte budget to reclaim toward (default `34359738368`)
+- `--budget` `<int64>`: Byte budget to reclaim toward (default `45097156608`)
 
 ## `collider cache usage`
 
@@ -243,17 +244,31 @@ Flags:
 
 ## `collider environment`
 
-Maintain the Linux build environment's pins
+Maintain the Linux build environment's pins and trees
 
 Subcommands:
 
 - `pin`: Resolve the declared Linux environment, assemble its trees and write its lock
+- `provision`: Assemble the Linux environment's trees in this account
+- `verify`: Assemble the Linux environment's trees from their pins and compare each with the lock
 
 ## `collider environment pin`
 
 Read collider/toolchain/linux-environment.json, fetch the signed index of each suite of the dated archive it names, and accept each only under a signature of collider/toolchain/ubuntu-archive-keyring.asc. Resolve every declared tree's packages and their dependencies from the package lists those indices record. Then assemble every tree of the environment from its pins, the upstream archives of collider/toolchain/toolchain-inputs.json and the Maven artifacts of platforms/android/gradle/gradle/verification-metadata.xml among them, and write each package's version, path and SHA-256 and each tree's digest to collider/toolchain/linux-environment.lock.json. A task that reads a tree keys on that digest, and a host refuses an assembly that differs from it, so review the lock's changes as a dependency update. Run it on a Linux host after changing any of those pins.
 
 Usage: `collider environment pin`
+
+## `collider environment provision`
+
+Assemble the named trees, or every tree of the environment, in the account's cache from the checkout's pins, as a build does when a task first reads one. Each pinned file the account lacks is fetched from its origin, and a file is used only under the digest that pins it. A tree must assemble to the digest collider/toolchain/linux-environment.lock.json declares; the account then keeps it without the files it was assembled from, and a tree it already holds is left as it is. No build needs this first. It gives a host its trees before the host goes offline, and Collider's own tests the trees they skip without.
+
+Usage: `collider environment provision [TREE]...`
+
+## `collider environment verify`
+
+Assemble the named trees, or every tree of the environment, from the checkout's pins, each in a directory of its own that is removed again, and require the digest collider/toolchain/linux-environment.lock.json declares of it. Each pinned file the account lacks is fetched from its origin, and a file is used only under the digest that pins it. The account keeps those files and no tree, so a host that verified a tree assembles it without its origins. A build assembles a tree when a task first reads it and keeps the tree without its files, so none needs this first: it shows that every origin still serves its pins, and fills the cache of fetched files CI's jobs restore.
+
+Usage: `collider environment verify [TREE]...`
 
 ## `collider explain`
 
@@ -379,22 +394,32 @@ Flags:
 ## `collider setup`
 
 Setup compares this host with the role collider/roles.json declares for it.
-A host that matches builds under the declared keys and can publish; one that
-differs builds under its own toolchains' keys and keeps those results local.
+On macOS that is the selected Xcode: a host that matches builds under the
+declared keys and can publish; one that differs builds under its own
+toolchain's keys and keeps those results local.
+The Linux role builds in roots of pinned trees, which Collider assembles in
+the account's cache when a task first reads one, so setup installs no
+compiler, Swift toolchain or build tool. It checks what a root asks of the
+host: bubblewrap, unprivileged user namespaces and, where AppArmor restricts
+those, a profile that grants them to bubblewrap; and the user's service
+manager, which the tests that start sessions run in. It then compares the
+host's own packages: the ones the role declares, which the tests on the
+host's devices and the SDK's consumer check load, and the development
+packages the editor's compiler reads beside the pinned Swift toolchain. A
+task that names a declared package this host has at another version runs
+under this host's key.
 With --install, setup initializes missing Tracy and Swift Java submodules,
-installs the collider command in ~/.local/bin, and
-on Linux installs the declared packages that are missing through apt and,
-with sudo, the test seat the GPU and session test lanes run on; on macOS it
-downloads the selected Xcode's Metal Toolchain when it is missing. Setup
-installs no Swift toolchain: on macOS, select the declared Xcode with
-xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release
-first on PATH, for example with swiftly.
+installs the collider command in ~/.local/bin, and on Linux installs the
+packages that are missing through apt and, with sudo, the test seat the GPU
+and session test lanes run on; on macOS it downloads the selected Xcode's
+Metal Toolchain when it is missing. On macOS, select the declared Xcode
+with xcode-select or DEVELOPER_DIR.
 
 Usage: `collider setup [flags]`
 
 Flags:
 
-- `--install`: Initialize missing build submodules, install the collider command, and on Linux the declared packages that are missing and the test seat
+- `--install`: Initialize missing build submodules, install the collider command, and on Linux the host packages that are missing and the test seat
 
 ## `collider test`
 
@@ -423,3 +448,9 @@ Flags:
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--wait-for-ci` `<duration>`: When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it (default `0s`)
+
+## `collider toolchain`
+
+Replace this process with a program of the Swift toolchain this host's role builds with, in the caller's directory and environment: Xcode's on macOS, through xcrun, and on Linux a program of the pinned Swift toolchain tree, which the command assembles first when the account holds none and puts first on the program's PATH. Everything after the program's name is the program's own. A Linux host installs no Swift toolchain: `collider toolchain swift-format lint` is how the hygiene check formats.
+
+Usage: `collider toolchain PROGRAM [ARGUMENT]...`

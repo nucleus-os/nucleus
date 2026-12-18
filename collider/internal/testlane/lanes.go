@@ -62,7 +62,9 @@ type Lane struct {
 	// in front back afterwards.
 	OwnSeat  bool
 	Hardware string
-	// Tools are what the runs need beyond the build.
+	// Tools are the host's own packages the runs load, for a lane that
+	// runs on the host. An isolated lane names none: its root holds the
+	// test tree.
 	Tools []string
 }
 
@@ -202,9 +204,6 @@ func (lane Lane) Task() task.Task {
 	isolated := lane.isolated(described)
 	tools := append(build.RequiredTools(), lane.Tools...)
 	var needs []string
-	if isolated {
-		tools = nil
-	}
 	for _, root := range lane.Roots() {
 		needs = append(needs, build.ProductTask(root))
 	}

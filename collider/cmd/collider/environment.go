@@ -15,7 +15,7 @@ import (
 )
 
 func environmentCommand() *cobra.Command {
-	command := &cobra.Command{Use: "environment", Short: "Maintain the Linux build environment's pins"}
+	command := &cobra.Command{Use: "environment", Short: "Maintain the Linux build environment's pins and trees"}
 	pin := &cobra.Command{
 		Use:   "pin",
 		Short: "Resolve the declared Linux environment, assemble its trees and write its lock",
@@ -53,6 +53,89 @@ func environmentCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.AddCommand(pin)
+	verify := &cobra.Command{
+		Use:   "verify [TREE]...",
+		Short: "Assemble the Linux environment's trees from their pins and compare each with the lock",
+		Long: "Assemble the named trees, or every tree of the environment, from the checkout's pins, " +
+			"each in a directory of its own that is removed again, and require the digest " +
+			environment.LockFile + " declares of it. Each pinned file the account lacks is fetched " +
+			"from its origin, and a file is used only under the digest that pins it. The account " +
+			"keeps those files and no tree, so a host that verified a tree assembles it without its " +
+			"origins. A build assembles a tree when a task first reads it and keeps the tree without " +
+			"its files, so none needs this first: it shows that every origin still serves its pins, " +
+			"and fills the cache of fetched files CI's jobs restore.",
+		RunE: func(cmd *cobra.Command, trees []string) error {
+			checkout, trees, err := environmentTrees(trees)
+			if err != nil {
+				return err
+			}
+			scratch := filepath.Join(checkout.Workspace, ".nucleus", "environment-verify")
+			defer os.RemoveAll(scratch)
+			for _, tree := range trees {
+				if err := checkout.Verify(cmd.Context(), tree, scratch); err != nil {
+					return err
+				}
+				digest, err := checkout.Digest(tree)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%-30s %s\n", tree, digest)
+			}
+			return nil
+		},
+	}
+	provision := &cobra.Command{
+		Use:   "provision [TREE]...",
+		Short: "Assemble the Linux environment's trees in this account",
+		Long: "Assemble the named trees, or every tree of the environment, in the account's cache from " +
+			"the checkout's pins, as a build does when a task first reads one. Each pinned file the " +
+			"account lacks is fetched from its origin, and a file is used only under the digest that " +
+			"pins it. A tree must assemble to the digest " + environment.LockFile + " declares; the " +
+			"account then keeps it without the files it was assembled from, and a tree it already " +
+			"holds is left as it is. No build needs this first. It gives a host its trees before the " +
+			"host goes offline, and Collider's own tests the trees they skip without.",
+		RunE: func(cmd *cobra.Command, trees []string) error {
+			checkout, trees, err := environmentTrees(trees)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			for _, tree := range trees {
+				state := "held"
+				lease, err := checkout.Provision(cmd.Context(), tree, func() func(error) {
+					fmt.Fprintf(out, "%-30s assembling from its pins\n", tree)
+					state = "assembled"
+					return func(error) {}
+				})
+				if err != nil {
+					return fmt.Errorf("provision %s: %w", tree, err)
+				}
+				lease.Release()
+				fmt.Fprintf(out, "%-30s %s\n", tree, state)
+			}
+			return nil
+		},
+	}
+	command.AddCommand(pin, verify, provision)
 	return command
+}
+
+// environmentTrees opens the checkout's environment on the host that
+// assembles it and returns the trees a command names, or every tree.
+func environmentTrees(named []string) (*environment.Checkout, []string, error) {
+	if host, err := role.Host(); err != nil {
+		return nil, nil, err
+	} else if host != role.Linux {
+		return nil, nil, fmt.Errorf("the Linux environment's trees assemble on a Linux host")
+	}
+	checkout, err := environment.Open(os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(named) == 0 {
+		for _, origin := range environment.Origins() {
+			named = append(named, origin.Name)
+		}
+	}
+	return checkout, named, nil
 }

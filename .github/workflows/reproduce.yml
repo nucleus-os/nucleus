@@ -128,18 +128,6 @@ jobs:
           ref: ${{ github.sha }}
           path: reproduction
           persist-credentials: false
-      # Gradle resolves the Android Gradle plugin and its dependencies from
-      # Maven Central, which rate-limits a runner that fetches them cold.
-      - name: Restore Gradle's distributions and dependency cache
-        if: contains(matrix.tasks, 'android.project')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('platforms/android/gradle/**/*.gradle.kts', 'platforms/android/gradle/gradle/**') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
       - name: Rebuild and compare this job's tasks
         uses: ./.github/actions/products
         with:
@@ -179,8 +167,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # Nothing is built here, so no tree is read.
       - uses: ./.github/actions/linux-role
         if: runner.os == 'Linux'
+        with:
+          files: 'false'
       - uses: ./.github/actions/select-xcode
         if: runner.os == 'macOS'
       - name: Restore the Go toolchain, modules, and build cache

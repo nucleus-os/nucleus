@@ -17,7 +17,10 @@ import (
 // observe returns the facts of this host for the tools t reads, in the form
 // declared carries them, and the tools whose facts differ. A fact that
 // matches its declaration keeps the declared value, so a conforming host
-// derives the declared key. installed reads a Debian package's version.
+// derives the declared key. A macOS task reads the selected Xcode. A Linux
+// task that builds reads its environment's trees and names no tool: the
+// ones a Linux task names are the host packages a program it starts on the
+// host itself loads, and installed reads such a package's version.
 func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared map[string]string, installed func(ctx context.Context, name string) (string, bool)) (map[string]string, []string, error) {
 	if runtime.Version() != baseline.Go {
 		return nil, nil, fmt.Errorf("Collider runs on %s, the checkout declares %s", runtime.Version(), baseline.Go)
@@ -35,24 +38,12 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 	}
 	for _, name := range t.Tools {
 		switch {
-		case name == "xcode", name == "swift" && t.Role == role.MacOS:
+		case t.Role == role.MacOS:
 			xcode, err := observedXcode(ctx)
 			if err != nil {
 				return nil, nil, err
 			}
 			differ(name, xcode)
-		case name == "swift":
-			swift, err := role.FindLinuxToolchain(ctx)
-			if err != nil {
-				return nil, nil, err
-			}
-			differ(name, swift.Release)
-		case name == role.AndroidNDKTool:
-			_, revision, err := baseline.AndroidNDK()
-			if err != nil {
-				return nil, nil, err
-			}
-			differ(name, revision)
 		default:
 			// A missing package is a difference like any other: the plan
 			// before installation reports what this host would execute.
@@ -123,16 +114,17 @@ func (packages *packages) installed(ctx context.Context, name string) (string, b
 		packages.read[name] = read
 	}
 	packages.mu.Unlock()
-	read.once.Do(func() { read.version, read.installed = installedPackage(ctx, name) })
+	read.once.Do(func() { read.version, read.installed = InstalledPackage(ctx, name) })
 	return read.version, read.installed
 }
 
-// installedPackage returns the installed version of a Debian package. A
+// InstalledPackage returns the installed version of a Debian package, and
+// false for one that is not installed or on a host without dpkg. A
 // package installed for several architectures, as 32-bit graphics drivers
 // are, reports each architecture's version; one version they share is the
 // package's, and versions that disagree are all reported, so they match no
 // declaration.
-func installedPackage(ctx context.Context, name string) (string, bool) {
+func InstalledPackage(ctx context.Context, name string) (string, bool) {
 	output, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${db:Status-Abbrev}${Version}\n", name).Output()
 	if err != nil {
 		return "", false
@@ -153,9 +145,9 @@ func installedPackage(ctx context.Context, name string) (string, bool) {
 
 // matches compares a declared Debian package version with the installed one.
 // A declaration without a Debian revision names a compatibility baseline: any
-// revision of that upstream version matches, so security updates to system
-// headers do not invalidate products. A declaration with a revision, as
-// compilers use, must match exactly.
+// revision of that upstream version matches, so a security update to a host
+// library leaves the results of the programs that load it in place. A
+// declaration with a revision must match exactly.
 func matches(declared, observed string) bool {
 	if strings.Contains(declared, "-") {
 		return declared == observed
@@ -166,14 +158,16 @@ func matches(declared, observed string) bool {
 	return observed == declared
 }
 
-// Fact compares one declared fact of this host's role with what the host
-// has. Observed is empty for a package that is not installed.
+// Fact compares one thing a role asks of its host with what the host has.
+// Observed is empty for a program or package the host lacks.
 type Fact struct {
 	Name, Declared, Observed string
 	Matches                  bool
 }
 
-// Survey compares every declared fact of the host's role with this host.
+// Survey compares every declared fact of the host's role with this host:
+// the selected Xcode and its Metal Toolchain on macOS, and on Linux the
+// role's capabilities and then the packages its host-run tasks name.
 func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, error) {
 	if host == role.MacOS {
 		xcode, err := observedXcode(ctx)
@@ -186,24 +180,10 @@ func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, e
 			{MetalToolchain, "installed", metal, metal != ""},
 		}, nil
 	}
-	var facts []Fact
-	declaredSwift, err := baseline.Swift(role.Linux)
-	if err != nil {
-		return nil, err
-	}
-	var swift string
-	if toolchain, err := role.FindLinuxToolchain(ctx); err == nil {
-		swift = toolchain.Release
-	}
-	facts = append(facts, Fact{"swift", declaredSwift, swift, swift == declaredSwift})
-	_, ndk, err := baseline.AndroidNDK()
-	if err != nil {
-		ndk = ""
-	}
-	facts = append(facts, Fact{role.AndroidNDKTool, baseline.Linux.AndroidNDK, ndk, ndk == baseline.Linux.AndroidNDK})
+	facts := Capabilities(ctx)
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {
 		declared := baseline.Linux.Packages[name]
-		installed, ok := installedPackage(ctx, name)
+		installed, ok := InstalledPackage(ctx, name)
 		facts = append(facts, Fact{name, declared, installed, ok && matches(declared, installed)})
 	}
 	return facts, nil

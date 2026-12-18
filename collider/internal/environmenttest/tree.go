@@ -1,6 +1,7 @@
 // Package environmenttest gives a test the environment trees the account
-// already holds. A test acquires nothing: one that needs a tree no build on
-// this host has assembled yet is skipped.
+// already holds. A test of Collider acquires nothing: one that needs a tree
+// no build on this host has assembled yet is skipped. A qualification that
+// someone names to run is no such test and assembles the tree it needs.
 package environmenttest
 
 import (
@@ -40,6 +41,28 @@ func Tree(t *testing.T, tree string) string {
 	}
 	if !found {
 		t.Skipf("the account holds no %s: a build on this host assembles it", tree)
+	}
+	t.Cleanup(lease.Release)
+	return lease.Path
+}
+
+// Provisioned returns the account's copy of a tree for a qualification
+// that cannot be judged without it, and holds it until the test ends. It
+// assembles the tree from the checkout's pins when the account holds none,
+// as a task that reads the tree does, so a skipped run never stands for a
+// passing one.
+func Provisioned(t *testing.T, tree string) string {
+	t.Helper()
+	checkout, err := environment.Open(workspace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := checkout.Provision(t.Context(), tree, func() func(error) {
+		t.Logf("assembling %s from its pins", tree)
+		return func(error) {}
+	})
+	if err != nil {
+		t.Fatalf("provision %s: %v", tree, err)
 	}
 	t.Cleanup(lease.Release)
 	return lease.Path

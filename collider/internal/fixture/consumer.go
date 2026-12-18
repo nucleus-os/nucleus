@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
@@ -43,11 +43,14 @@ var LinuxPackages = []string{
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
 // swift build, and runs the headless clients. On Linux, dependency resolution
-// reaches the network and the build and run are offline.
+// reaches the network and the build and run are offline. It runs on the
+// host itself, as an application developer's build does: on Linux with the
+// stock toolchain of the Swift tree and the host's own installation of the
+// packages the README names.
 func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
 	if owner == role.Linux {
-		tools = append(tools, LinuxPackages...)
+		tools = LinuxPackages
 	}
 	return task.Task{
 		Name:    name,
@@ -61,8 +64,14 @@ func Consumer(name, owner, slice string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			consumed := map[string]string{"package": pkg}
+			if owner == role.Linux {
+				if err := linuxroot.Toolchain.Consume(env, consumed); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{consumer})
-			return identity.Inputs{Sources: sources, Consumed: map[string]string{"package": pkg}}, err
+			return identity.Inputs{Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			pkg, err := env.Fetch(ctx, slice, "package")
@@ -77,9 +86,13 @@ func Consumer(name, owner, slice string) task.Task {
 			if err := os.CopyFS(work, os.DirFS(filepath.Join(env.Workspace, consumer))); err != nil {
 				return nil, err
 			}
-			swift, err := exec.LookPath("swift")
-			if err != nil {
-				return nil, err
+			swift := "/usr/bin/swift"
+			if owner == role.Linux {
+				tree, err := env.Environment(ctx, linuxroot.Swift)
+				if err != nil {
+					return nil, err
+				}
+				swift = filepath.Join(tree, "usr", "bin", "swift")
 			}
 			// SwiftPM clones the mirror with git from PATH. The consumer
 			// resolves as a fresh machine does: the account's fingerprint store

@@ -25,8 +25,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Budget is the account cache's byte budget.
-const Budget int64 = 32 << 30
+// Budget is the account cache's byte budget: 32 GiB for what commands fetch
+// and build, and beside it what the Linux environment's trees take
+// extracted on the host that holds them. A role installed on the host
+// never counted against the budget, and a tree every build reads is never
+// the least recently used, so without that share the trees would take it
+// from the products.
+const Budget int64 = 32<<30 + environments
 
 // Sections are the cache's content stores.
 var Sections = []string{"downloads", "environments", "git", "module-cache", "products", "results", "swift-android-sdk"}
@@ -168,6 +173,32 @@ func (s Store) Find(ctx context.Context, name string, valid func(path string) bo
 		_ = os.Chtimes(path, now, now)
 		return Lease{Path: path, file: file}, true, nil
 	}
+}
+
+// Discard removes the entry name with its lock file, and reports whether
+// the store holds it no longer. It leaves an entry a command uses or
+// installs. What discards an entry knows that nothing reads it again: a
+// budget evicts the rest, least recently used first.
+func (s Store) Discard(name string) (bool, error) {
+	path, err := s.entry(name)
+	if err != nil {
+		return false, err
+	}
+	// Nothing to remove leaves nothing behind, not even a lock file.
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	file, held, err := alone(path)
+	if err != nil || !held {
+		return false, err
+	}
+	defer file.Close()
+	if err := os.RemoveAll(path); err != nil {
+		return false, err
+	}
+	return true, discard(path)
 }
 
 // entry is the path of the entry name.

@@ -45,11 +45,15 @@ fi
 # it refreshes only when Go replaces the link output's inode. The hard link
 # keeps the inode it was cloned from alive, so a reused inode number cannot
 # masquerade as the current one.
+#
+# Collider is Go alone. Built without cgo it is the same program on every
+# host, whether or not the host has a C compiler, and loads none of the
+# host's libraries.
 bin_dir="$root/.nucleus/bin"
 bin="$bin_dir/collider"
 link="$bin_dir/collider.link"
 mkdir -p "$bin_dir"
-GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$link" ./cmd/collider
+CGO_ENABLED=0 GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$link" ./cmd/collider
 if [[ ! -x "$bin" || ! "$link" -ef "$bin_dir/collider.cloned" ]]; then
   cp -c "$link" "$bin.next" 2>/dev/null || cp --reflink=auto "$link" "$bin.next"
   mv -f "$bin.next" "$bin"

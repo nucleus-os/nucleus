@@ -55,8 +55,8 @@ esac
 		{"lld-21", "", false},
 		{"absent", "", false},
 	} {
-		if version, installed := installedPackage(ctx, test.name); version != test.version || installed != test.installed {
-			t.Errorf("installedPackage(%s) = %q, %v; want %q, %v", test.name, version, installed, test.version, test.installed)
+		if version, installed := InstalledPackage(ctx, test.name); version != test.version || installed != test.installed {
+			t.Errorf("InstalledPackage(%s) = %q, %v; want %q, %v", test.name, version, installed, test.version, test.installed)
 		}
 	}
 	if matches("26.2.4", "26.2.4-1ubuntu1, 26.2.3-1") {

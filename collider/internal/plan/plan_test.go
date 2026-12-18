@@ -24,8 +24,7 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
-	write(role.ToolchainInputs, `{"snapshot":"swift-6.4.3-RELEASE"}`)
+	write("collider/roles.json", `{"linux-x86_64":{"packages":{"kitty":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\nimport _ \""+identity.Module+"/internal/helper\"\n")
 	write("collider/internal/helper/helper.go", "package helper\n")
@@ -47,7 +46,7 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 	var p *planner
 	recipe := task.Task{
 		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
-		Outputs: []string{"out"}, Tools: []string{"clang-21"},
+		Outputs: []string{"out"}, Tools: []string{"kitty"},
 	}
 	key := func() string {
 		t.Helper()
@@ -56,7 +55,9 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if inputs.Tools["clang-21"] != "clang-21=21" || inputs.Tools["system"] != "ubuntu" || inputs.Tools["go"] != "go1.27.5" {
+		// A Linux task names the host packages it loads and no system:
+		// what it builds with are its environment's trees.
+		if _, system := inputs.Tools["system"]; system || inputs.Tools["kitty"] != "kitty=21" || inputs.Tools["go"] != "go1.27.5" {
 			t.Fatalf("tools %v do not carry the declarations", inputs.Tools)
 		}
 		key, _, err := inputs.Key()

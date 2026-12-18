@@ -361,6 +361,43 @@ func TestFindLeasesWhatTheStoreHoldsAndInstallsNothing(t *testing.T) {
 	}
 }
 
+func TestDiscardRemovesAnEntryNoCommandUses(t *testing.T) {
+	store := At(t.TempDir())
+	ctx := context.Background()
+	if gone, err := store.Discard("entry"); err != nil || !gone {
+		t.Fatalf("an entry the store never held: gone %t, %v", gone, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("discarding a missing entry left %v", left)
+	}
+	lease, err := store.Use(ctx, "entry", exists, write("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := store.Discard("entry"); err != nil || gone {
+		t.Fatalf("an entry in use: gone %t, %v", gone, err)
+	}
+	if data, err := os.ReadFile(lease.Path); err != nil || string(data) != "payload" {
+		t.Fatalf("the leased entry reads %q, %v", data, err)
+	}
+	lease.Release()
+	if gone, err := store.Discard("entry"); err != nil || !gone {
+		t.Fatalf("an idle entry: gone %t, %v", gone, err)
+	}
+	if left, _ := os.ReadDir(store.root); len(left) != 0 {
+		t.Fatalf("the empty store still holds %v", left)
+	}
+	// The next user installs it again.
+	again, err := store.Use(ctx, "entry", exists, write("again"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Release()
+	if data, err := os.ReadFile(again.Path); err != nil || string(data) != "again" {
+		t.Fatalf("the entry installed after a discard reads %q, %v", data, err)
+	}
+}
+
 // An entry that reached the store without a lock file is leased like any
 // other, and a prune then waits for its user.
 func TestFindLeasesAnEntryThatHasNoLockFile(t *testing.T) {
