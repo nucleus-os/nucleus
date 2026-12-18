@@ -1,6 +1,6 @@
 # Aufbau retained computation plan
 
-Status: active. Phase 2 passed on Linux. Phase 3 is next.
+Status: active. Phase 3 passed on Linux. Phase 4 is next.
 The cost gate for [native layout Phase 4](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Optimize on Linux x86_64. Resume macOS confirmation
 after Linux leads the original live comparisons.
@@ -134,24 +134,16 @@ grid tracks in [Phase 5](#phase-5--track-value-dependencies).
 
 ## Phase 3 — Give simple leaves compact storage
 
-For a definite, unmeasured leaf without independent baseline, inset,
-overflow or descendant work, let its region own the assignment. Retain
-the view, stable identity and observable geometry. Allocate additional
-state when a query, style, measurement provider or child requires it.
-Preserve published geometry and pending work during promotion. Reclaim
-unused storage after simplification without repeated allocation churn.
+**Complete on Linux.** [Published geometry](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
+keeps the frame and visibility inline. Extended boxes share an immutable
+snapshot across translations. Preserve the old assignment during sizing
+and discard extended storage when the next plain box commits.
 
-Measure actual field use and strides. Compare compact records with
-contiguous columns for identity, execution and geometry. Keep optional
-measurements, extended results and program data out of ordinary leaf
-scans. Charge indexing and compaction. Remove redundant proposals or
-rectangles only after documenting who needs each value during a query,
-commit, callback or detach.
-
-**Gate.** Reduce bytes per plain leaf and working set on broad solves.
-Verify promotion and demotion, baseline providers, detached frame reads,
-slot reuse and mixed subtrees. Report allocations, peak and retained
-bytes on tiny, wide and deep roots before and after repeated shrinking.
+Records fell from 632 to 504 bytes. The 931-step replay and work counts
+held. Four contraction cycles preserved the surviving assignment.
+[Live comparisons](native-layout-qualification.md#latest-accepted-results)
+gained shaped resize and clean tracks. Check tiny-root heap overhead
+and extended-box allocations again during subtree reservation.
 
 ## Phase 4 — Manage attachment storage by subtree
 

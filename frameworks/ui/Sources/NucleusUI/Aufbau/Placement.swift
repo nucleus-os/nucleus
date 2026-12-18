@@ -1295,7 +1295,7 @@ extension LayoutState {
         let atOrigin = previous.frame.x == 0 && previous.frame.y == 0
         if !dirty {
             if atOrigin { return .clean }
-            result = previous.at(x: 0, y: 0)
+            translateFrame(to: previous.at(x: 0, y: 0).frame)
             return .moved
         }
         if atOrigin, let edge = affectedChild { return .follow(edge) }
@@ -1310,7 +1310,7 @@ extension LayoutState {
         ordinal = Int32(index)
         if old.frame.x == x && old.frame.y == y { return (old, false, assignedOverflow) }
         let moved = old.at(x: x, y: y)
-        result = moved
+        translateFrame(to: moved.frame)
         return (moved, true, assignedOverflow)
     }
 
@@ -1326,7 +1326,7 @@ extension LayoutState {
                 return .placed(previous, changed: false)
             }
             let moved = previous.at(x: x, y: y)
-            result = moved
+            translateFrame(to: moved.frame)
             return .placed(moved, changed: true)
         }
         guard key.visibility != .excluded, let cached = lookup(key.proposal) else {
@@ -1375,15 +1375,5 @@ extension LayoutState {
             contentInsets: LayoutInsets(), overflow: overflow,
             firstBaseline: metrics.firstBaseline, lastBaseline: metrics.lastBaseline)
         return .placed(box, changed: publish(box, key: key))
-    }
-
-    fileprivate mutating func publish(_ result: LayoutResult, key: PlacementKey)
-        -> Bool
-    {
-        placement = key
-        finishAssignment()
-        guard self.result != result else { return false }
-        self.result = result
-        return true
     }
 }

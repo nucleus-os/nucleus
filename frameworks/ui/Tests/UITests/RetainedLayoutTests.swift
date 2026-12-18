@@ -695,6 +695,62 @@ import UITestSupport
         #expect(last.frame.origin.x == 16)
     }
 
+    @Test func extendedGeometrySurvivesQueriesAndDetachUntilTheNextCommit() throws {
+        let row = View(flow: .row, alignment: .start)
+        let leaf = item(20)
+        row.addArrangedSubview(leaf)
+        let bounds = Rect(x: 0, y: 0, width: 80, height: 24)
+        row.arrange(in: bounds)
+        let plain = try #require(leaf.layoutResult)
+        leaf.layoutStyle.padding = LayoutInsets(left: 2)
+        _ = row.measure(.unconstrained)
+        #expect(leaf.layoutResult == plain)
+        row.arrange(in: bounds)
+        let padded = try #require(leaf.layoutResult)
+        #expect(padded.contentInsets.left == 2 && padded.frame == plain.frame)
+        leaf.layoutStyle.padding = LayoutInsets()
+        row.replaceArrangedSubviews(with: [])
+        #expect(leaf.layoutResult == padded)
+        row.addArrangedSubview(leaf)
+        #expect(leaf.layoutResult == padded)
+        row.arrange(in: bounds)
+        #expect(leaf.layoutResult == plain)
+    }
+
+    @Test func repeatedContractionPreservesTheSurvivingAssignment() throws {
+        for (width, depth) in [(4, 1), (256, 1), (1, 64)] {
+            let root = View(flow: .column)
+            let survivor = item(12)
+            root.addArrangedSubview(survivor)
+            let store = try #require(root.layoutAttachment?.store)
+            let token = survivor.layoutAttachment?.token
+            let bounds = Rect(x: 0, y: 0, width: 80, height: 100)
+            var retained = 0
+            var peak = 0
+            for _ in 0..<4 {
+                var parent = root
+                for _ in 0..<depth {
+                    for _ in 0..<width {
+                        let child = View(flow: .column)
+                        parent.addArrangedSubview(child)
+                        if depth > 1 { parent = child }
+                    }
+                }
+                root.arrange(in: bounds)
+                peak = max(peak, store.capacityBytes + store.scratchBytes)
+                root.replaceArrangedSubviews(with: [survivor])
+                root.arrange(in: bounds)
+                #expect(store.count == 2 && survivor.layoutAttachment?.token == token)
+                #expect(survivor.layoutResult?.frame.size.width == 12)
+                let bytes = store.capacityBytes + store.scratchBytes
+                // Small roots keep a partial page and bounded scratch.
+                #expect(bytes < 16 * 1024)
+                retained = bytes
+            }
+            print("Layout contraction \(width)x\(depth) peak \(peak) retained \(retained)")
+        }
+    }
+
     @Test func storeReclaimsCapacityAfterLargeBatchRemoval() throws {
         let root = View(flow: .column)
         weak var released: View?
@@ -706,7 +762,7 @@ import UITestSupport
         let store = try #require(root.layoutAttachment?.store)
         let peak = store.capacityBytes
         let count = store.count
-        #expect(peak < count * MemoryLayout<LayoutState>.stride * 3 / 2)
+        #expect(peak < count * MemoryLayout<LayoutStore.Record>.stride * 11 / 10)
         let survivor = root.subviews[0]
         let token = try #require(survivor.layoutAttachment?.token)
         root.replaceArrangedSubviews(with: [survivor])

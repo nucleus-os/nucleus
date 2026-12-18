@@ -186,7 +186,7 @@ final class LayoutStore {
             let page = index / Self.width
             let offset = index % Self.width
             guard pages[page][offset].token == token else { return nil }
-            return pages[page][offset].state.result?.frame
+            return pages[page][offset].state.committedFrame
         }
 
         mutating func withState<Result>(
@@ -369,7 +369,7 @@ final class LayoutStore {
         let token = LayoutToken(slot: slot, generation: view.uiContext.allocateGeneration())
         records.append(Record(token: token, parent: parent, rules: view.authoredLayout.rules))
         if let published = result ?? view.detachedLayout?.result {
-            records[records.count - 1].state.result = published
+            records[records.count - 1].state.install(published)
             view.detachedLayout = nil
         }
         view.layoutAttachment = LayoutAttachment(store: self, token: token)

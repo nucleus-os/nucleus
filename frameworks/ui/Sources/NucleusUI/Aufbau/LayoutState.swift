@@ -48,10 +48,82 @@ struct MeasurementPayload: Sendable {
     }
 }
 
+// Only extended boxes need more than a frame and visibility. Keep the
+// snapshot independent of the next assignment and of edits to the rules.
+private final class BoxDetails: Sendable {
+    let insets: LayoutInsets
+    let overflow: LayoutInsets
+    let first: Double?
+    let last: Double?
+    let inherited: LayoutFrame?
+
+    init(_ box: LayoutResult, inherited: LayoutFrame?) {
+        insets = box.contentInsets
+        overflow = box.overflow
+        first = box.firstBaseline
+        last = box.lastBaseline
+        self.inherited = inherited
+    }
+}
+
 /// Cache and published geometry for one attachment in a root's dense store.
 struct LayoutState: Sendable {
-    /// The most recent placement, preserved across invalidation and sizing queries.
-    var result: LayoutResult?
+    private var frame = LayoutFrame(x: 0, y: 0, size: LayoutSize())
+    private var visibility: LayoutVisibility?
+    private var details: BoxDetails?
+    // A new sizing can precede publication. Keep the committed offer
+    // until placement has checked whether descendants can stay put.
+    private var offer: LayoutProposal?
+    var committedFrame: LayoutFrame? { visibility == nil ? nil : frame }
+
+    var result: LayoutResult? {
+        guard let visibility else { return nil }
+        return LayoutResult(
+            visibility: visibility, frame: frame, contentInsets: details?.insets ?? LayoutInsets(),
+            overflow: details?.overflow ?? LayoutInsets(), firstBaseline: details?.first,
+            lastBaseline: details?.last)
+    }
+
+    var placement: PlacementKey? {
+        guard let offer else { return nil }
+        return PlacementKey(proposal: offer, visibility: visibility!, inherited: details?.inherited)
+    }
+
+    mutating func translateFrame(to value: LayoutFrame) {
+        frame = value
+    }
+
+    mutating func publish(_ box: LayoutResult, key: PlacementKey) -> Bool {
+        offer = key.proposal
+        finishAssignment()
+        return install(box, inherited: key.inherited)
+    }
+
+    // Transfers restore only observable geometry. An inherited block
+    // change alone affects reuse but never produces a view callback.
+    @discardableResult
+    mutating func install(_ box: LayoutResult, inherited: LayoutFrame? = nil) -> Bool {
+        let changed = visibility != box.visibility || frame != box.frame
+        visibility = box.visibility
+        frame = box.frame
+        if inherited == nil, box.firstBaseline == nil, box.lastBaseline == nil,
+            box.contentInsets == LayoutInsets(), box.overflow == LayoutInsets()
+        {
+            guard let previous = details else { return changed }
+            details = nil
+            return changed || previous.first != nil || previous.last != nil
+                || previous.insets != LayoutInsets() || previous.overflow != LayoutInsets()
+        }
+        let same =
+            details?.first == box.firstBaseline && details?.last == box.lastBaseline
+            && (details?.insets ?? LayoutInsets()) == box.contentInsets
+            && (details?.overflow ?? LayoutInsets()) == box.overflow
+        if !same || details?.inherited != inherited {
+            details = BoxDetails(box, inherited: inherited)
+        }
+        return changed || !same
+    }
+
     private(set) var changes: LayoutChange = .assignment
     var dirty: Bool { !changes.isEmpty }
     // Ordinals belong to the parent's committed membership. Its children
@@ -70,7 +142,6 @@ struct LayoutState: Sendable {
     enum Region: Sendable { case unknown, leaves, nested, fixed }
     var region = Region.unknown
     var sizing: Sizing?
-    var placement: PlacementKey?
     private var measurements: [MeasurementPayload] = []
     var assignedVisibility = LayoutVisibility.visible
     var assignedOverflow = LayoutOverflow.visible
@@ -254,7 +325,7 @@ struct LayoutState: Sendable {
         staleSizing = false
         sizing = nil
         measurements = []
-        if !keepingOffer { placement = nil }
+        if !keepingOffer { offer = nil }
         publishedLine = false
         region = .unknown
     }

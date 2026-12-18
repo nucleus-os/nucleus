@@ -15,23 +15,23 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair is [retained computation Phase 2](#latest-accepted-results).
+pair is [retained computation Phase 3](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 3 / 31 / 2 | 3 / 31 / 2 | 3/36 |
-| Live grid | 1 / 4 / 1 | 1 / 4 / 1 | 1/6 |
-| Same views common | 19 / 10 / 7 | 18 / 11 / 7 | 18/36 |
-| Same views grid | 2 / 0 / 4 | 2 / 0 / 4 | 2/6 |
+| Live common | 4 / 31 / 1 | 4 / 31 / 1 | 4/36 |
+| Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
+| Same views common | 18 / 11 / 7 | 16 / 11 / 9 | 16/36 |
+| Same views grid | 3 / 0 / 3 | 3 / 0 / 3 | 3/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
-| Solver grid | 1 / 5 / 0 | 1 / 5 / 0 | 1/6 |
+| Solver grid | 1 / 4 / 1 | 0 / 4 / 2 | 0/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation was 2.92× / 2.89×. Live common wins against individual
-providers were 8 / 9 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
-6 / 6 versus Starlight and 13 / 13 versus Yoga. A loss against any
+operation was 2.85× / 2.86×. Live common wins against individual
+providers were 8 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
+8 / 8 versus Starlight and 13 / 13 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
@@ -75,82 +75,81 @@ experiments in repository history. Never overwrite the frozen targets.
 
 ### Latest accepted results
 
-Retained computation Phase 2 on Linux x86_64, Swift 6.4.4, CPU 6.
-All 181 check keys matched replanning. UI passed 867 tests in 83
-suites. The 931-step replay, direct geometry and change record,
-Chromium and shaping matched Phase 1. Tests compare fresh results
-around fractional clamp transitions, shrink and restore, a direction
-change, queries, callback order, eviction, overflow and a moving
-wrap and grid with a spanning cell. Keep the deep-chain check.
+Retained computation Phase 3 on Linux x86_64, Swift 6.4.4, CPU 6.
+UI passed 869 tests in 83 suites. All 181 check keys matched
+replanning. All 931 replay steps, direct geometry and delivery,
+Chromium, shaping and every non-timing counter matched Phase 2.
 
-| Replay work | Phase 1 | Phase 2 |
+A [record](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+fell from 632 to 504 bytes and its state from 456 to 328. A full
+64-entry page needs 32,256 bytes instead of 40,448. Splitting the
+same fields into identity, execution and geometry columns could
+narrow frame-only reads. At equal capacity it saves no field bytes
+and needs three coordinated moves on swap removal. Keep one page
+lookup and one move. The column comparison models storage only.
+
+The region computes sibling origins. Delivery reads the token and
+committed frame directly. A query or measurement callback can see
+the previous result while the next offer is being sized. Keep both
+offers until placement checks descendant reuse. Visibility belongs
+to the published frame. Store nonzero insets, overflow, baselines and
+the inherited containing block in one optional immutable snapshot.
+Reuse it on translation and drop it on return to plain geometry.
+Detach preserves observable fields only. Test padding changes around
+a query and reattachment, label baselines, mixed children and slot reuse.
+
+| Mount, Phase 2 → 3 | Allocations | Heap delta, bytes | After removal, bytes | Peak RSS, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Four siblings | 82 → 82 | 13,520 → 13,776 | 4,832 → 5,712 | 23.4 → 23.4 |
+| 256 siblings | 633 → 633 | 588,304 → 544,016 | 8,208 → 8,736 | 23.8 → 23.6 |
+| Stretch depth 64 | 535 → 535 | 227,616 → 207,856 | 20,000 → 20,000 | 23.6 → 23.7 |
+| 5,461 views | 20,375 → 20,373 | 10,688,176 → 9,980,384 | 19,488 → 19,968 | 34.7 → 33.8 |
+
+Use the repeat process for RSS. Heap deltas include allocator
+retention. Tiny roots can cost more. Limits and spans each added
+one mount allocation. Check extended boxes before widening the
+snapshot. In four grow/shrink cycles with one survivor, store plus
+scratch capacity in bytes peaked and finished as follows. These
+capacities exclude heap objects and views. Check a bound after
+each contraction because spare capacity can vary between cycles.
+
+| Added views | Phase 2 peak / final | Phase 3 peak / final |
 | --- | ---: | ---: |
-| Root sizing frames | 595 | 397 |
-| Temporary child plans | 29,602 | 29,038 |
-| State accesses | 100,485 | 99,015 |
-| Host calls | 260,227 | 256,513 |
-| Page accesses | 112,522 | 111,572 |
+| Four siblings | 8,384 / 8,384 | 7,360 / 7,360 |
+| 256 siblings | 339,344 / 6,248 | 294,672 / 5,224 |
+| Chain of 64 | 121,768 / 9,672 | 101,672 / 8,648 |
 
-Read `regionChecks` as lines inspected during eligibility checks and
-`regionLines` as lines evaluated together. A tag replaces the leaf
-flag in the 456-byte state. All measured strides held. The proof
-reuses existing arrays and retains no new buffers. On a percentage
-drag the first resize checks two lines and visits 19 states. Later
-widths need 15 accesses against 22 before and zero plans against two.
-On 341 views a suffix edit initially forced fallback after 327
-accesses. Rechecking trailing overflow on the edited line lets all
-21 lines run together in 196 accesses against 243 before, with zero
-plans against 86. Never infer a clean prefix from a partial fold.
+Live shaped resize and clean tracks joined the repeated wins.
+Mount plus first edit on 5,461 views fell from 19.48 / 19.57 to
+18.77 / 18.72 ms. The first edit alone still missed both budgets
+at p50 16.64 / 16.61 and p99 20.79 / 21.38 µs against 7.41 and 8.94.
+Mount through resize on 341 views fell from 1,087 / 1,086 to
+1,066 / 1,066 µs. Live resize took 83.63 / 83.67 µs. On repeat it
+beat Yoga at 94.06 and trailed Starlight at 73.16, Taffy 1× at
+56.50 and unrounded Taffy at 44.37.
 
-| Live p50 in µs | Phase 1 | Phase 2 | Fastest control on repeat |
-| --- | ---: | ---: | ---: |
-| Nested percentages | 6.19 / 6.19 | 5.72 / 5.72 | Taffy unrounded 0.76 |
-| Resize 341 | 103.60 / 103.68 | 85.80 / 85.89 | Taffy unrounded 44.50 |
-| Mount 341 plus first edit | 1,001 / 999 | 999 / 998 | Diagnostic |
-| Mount 341 through resize | 1,107 / 1,104 | 1,087 / 1,086 | Diagnostic |
+Solver-only resize 341 fell from 30.36 µs twice to 27.92 / 27.87.
+It beat unrounded Taffy at 43.97 µs on repeat. All 12 common leads
+held. Spans resize improved from 30.01 / 29.83 to 29.53 / 29.24 µs
+but lost its repeated lead. Against rounded Taffy the repeat paired
+interval of −12.32 to −11.92 µs fell inside the 21.81 µs threshold.
+Keep it unresolved. Inbox totals fell from 51.16 / 51.09 to
+49.87 / 50.00 ms. Sustained percentage drags fell from 5.87 / 5.88
+to 5.72 / 5.73 µs. Mount plus first drag was mixed at 140 / 149 µs
+against 143 / 141. Wrap launch totals stayed within 1%.
 
-First edit on the cold tree was the sole budget miss. Its p50 was
-18.95 / 19.27 µs and p99 was 30.56 / 32.44 against 7.41 and 8.94.
-The other recovered p99 budgets include operations outside joined
-lines. Recheck tails before attributing those changes to the solver.
-Bar insertion, last of 256, the tree leaf and clean spans repeated
-their leads. Live resize 341 beat Yoga at 94.39 µs on repeat and
-trailed Starlight at 73.24 and both Taffy modes.
+Same-view resize 341 took 83.44 / 83.79 µs against 112.95 / 112.92
+for unrounded Taffy. Bar detach and reorder lost repeated leads.
+On repeat they rose from 17.39 and 17.00 to 17.76 and 17.44 µs.
+Rounded Taffy took 24.92 and 24.87 µs but the decision thresholds
+exceeded 10 µs. Recheck both operations in Phase 4. All six report
+exports matched 43 keys and output digests each. Both supplemental
+runs matched 146 keys.
 
-An early version allocated eight extra objects per percentage resize
-and 42 per 341-view resize. The optimized library boxed local function
-captures. Pass the placement fold explicitly and use a nonescaping
-closure for assignment. Both final allocation replays held or improved
-every live sample relative to the Phase 1 repeat. Maximum heap delta
-held at 10,688,240 bytes.
-
-Solver-only resize 341 took 30.36 µs twice. On repeat it beat
-unrounded Taffy at 43.98, Taffy 1× at 56.09, Starlight at 72.42
-and Yoga at 92.24 µs. Both the resize and the previously unresolved
-341-view leaf now lead twice. Percentage resize still lost at 2.73
-against 0.73 µs for unrounded Taffy. Solver limits grow rose from
-1.73 to 1.77 µs. Monitor that small-line cost in Phase 3.
-
-In the supplemental drag, percentage mount plus first resize fell
-from 151 / 154 to 143 / 141 µs. Sustained steps fell from 6.38 / 6.36
-to 5.87 / 5.88 µs. Median full launches fell from 1,397 / 1,403 to
-1,294 / 1,288 µs. There was no observed extra preparation to repay.
-The ranked percentage fixture's mount plus first resize was mixed
-at 162 / 163 against 161 / 158 µs. Keep short-trace payback unresolved.
-Inbox measured totals fell from 51.79 / 51.75 to 51.16 / 51.09 ms.
-No region activates there. Wrap and limits steps rose even though
-full launches remained within 1% of Phase 1.
-
-Same-view resize 341 led twice. On repeat it took 85.76 µs
-against 112.73 for unrounded Taffy. Clean tree won once. Percentage
-resize at 5.73 µs was unresolved against Yoga and trailed Starlight
-and both Taffy modes. All six report exports matched 43 keys and
-output digests each. Both supplemental runs matched 146 keys.
-
-- `joined2-cpu6` [solve](../../../integration-tests/layout/Reference/solve-joined2-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-joined2-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-joined2-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-joined2-linux-x86_64.csv).
-- `joined2b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-joined2b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-joined2b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-joined2b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-joined2b-linux-x86_64.csv).
-- `joined2v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-joined2v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-joined2v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-joined2v-linux-x86_64.csv).
-- `joined2w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-joined2w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-joined2w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-joined2w-linux-x86_64.csv).
+- `leaf3-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf3-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf3-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf3-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf3-linux-x86_64.csv).
+- `leaf3b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-leaf3b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-leaf3b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-leaf3b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-leaf3b-linux-x86_64.csv).
+- `leaf3v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf3v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf3v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf3v-linux-x86_64.csv).
+- `leaf3w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-leaf3w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-leaf3w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-leaf3w-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
