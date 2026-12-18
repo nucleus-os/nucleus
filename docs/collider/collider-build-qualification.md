@@ -341,6 +341,7 @@ read each row from the run and from the public repository:
 | The same package is published again without a record of its consumer | The publisher reports the tag already published, and the consumer runs and records its result. |
 | `main` advances before the publisher starts | The publisher publishes nothing and the consumer is skipped. |
 | The publisher stops before pushing the tag | No tag exists, and the next publication completes it. |
+| A release's asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
 | The public consumer fails | The publication is recorded without a consumption, and `collider ci publication` fails naming it. |
 
 From `collider/`, set `NUCLEUS_SDK_REVISION` to the public commit and
@@ -359,7 +360,9 @@ beside the versions.
 publisher against a local repository: a digest that does not match the
 archive, an interrupted push and its retry, a repeated publication, five
 simultaneous publishers, a tag that already holds another tree, and a
-version published beside the platform tags. The tests in
+version published beside the platform tags. `TestPublishedAssetIsAwaited`
+serves an asset on the third request and requires its digest, and requires
+a server error to fail on the first. The tests in
 `collider/internal/product` hold that a publication and a consumption are
 read only for their own release, package and consumer and only under
 protected main's proof.
@@ -420,6 +423,18 @@ and consumption
 `collider ci publication` at that revision reported `sdk.package.macos` and
 `sdk.release` unqualified. Both Linux tags and the macOS tag stand beside
 the versions.
+
+[Run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+at `f3a3c75c` built and reproduced every macOS task under
+[Xcode 27.3](#hosts-that-differ-from-their-role), and `publish-macos`
+failed after verifying 37 assets. It created the release that holds
+`Tracy.xcframework.zip` and read the asset's public address one second
+later, which answered 404. The release and the asset were complete. The
+publisher now waits for a missing asset as the table states.
+[Run 50235528070](https://github.com/nucleus-os/nucleus/actions/runs/50235528070)
+at `b981107a` published `platform/macos-arm64/8ca837fb…` at SDK commit
+`70bd5bc49cd63bd63fa3bdbc15077b41786fa534` and `0.32.0` at
+`e8a7dea01867dfe8ca5a3d6e31d55aae8be5e282`. The consumers of both passed.
 
 No protected run has failed `plan`, `hygiene` or the Linux Collider check
 since the chains landed, and none has failed a Mac job while Linux
@@ -2411,7 +2426,10 @@ both select. Planned against the store, the declaration left all 1,349
 Linux, Android, Wasm and portable keys unchanged and changed every one of
 the 303 macOS tasks. The 30 that read sources alone derived new keys on a
 Linux host, and the 273 that consume them have none until a Mac builds
-those.
+those. [Run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+built all 303 on image `20261216.0451.1`, and a second runner of that image
+rebuilt them to the same bytes. A developer's Mac with the same Xcode
+[matched 191 of them](#macos-environment-baseline).
 
 ### Fresh Linux host
 
@@ -2828,6 +2846,244 @@ Collider's tests hold the cases no live archive can stage: an index the
 keyring did not sign, a package list the signed index does not record, a
 Maven artifact no origin serves and an assembly that differs from the
 lock.
+
+### macOS environment baseline
+
+[Hermetic macOS builds](hermetic-macos-builds-plan.md) confines Mac actions
+that today run as ordinary processes of the caller. These are the records
+it starts from, read on 2026-12-17 at `f3a3c75c`, where both a hosted
+runner and a developer's Mac hold the role's Xcode 27.3 build `27C47`.
+
+A developer's Mac repeats what the hosted runner built with
+`collider build --reproduce` from an empty `COLLIDER_CACHE`, which rebuilds
+each named task from its stored inputs and compares every output with the
+stored product:
+
+```sh
+COLLIDER_CACHE=/absolute/empty/cache collider build --reproduce --results results.json TASK...
+```
+
+Over the 303 tasks of the hosted macOS job, run
+`20261218T051010.828Z-2904366495` on a 24-core Mac Studio rebuilt 307 tasks
+in 2 minutes 38 seconds and fetched the 84 Linux products they consume.
+
+| Tasks | Result |
+| --- | --- |
+| 191: every link, public check, lane, package and generated source, the Skia prebuilt, the SDK slice and the documentation | The stored bytes. |
+| 116: every task that compiles objects, in the release and shipping configurations | Only `objects` diverged: 264 object files, each differing in `__DWARF` sections alone. |
+
+Their string tables differ in 2,999 strings, which name two host paths.
+
+| Host path | Where it enters | Strings |
+| --- | --- | --- |
+| Xcode's directory. The runner selects `/Applications/Xcode_27.3.app`, a link to `Xcode_27.3_Release_Candidate.app`, whose name the compilers record. The Mac holds `/Applications/Xcode.app`. | Each unit's `DW_AT_LLVM_sysroot`, and the directory of every SDK header, module and interface its debug information names. | 2,997 |
+| The per-user temporary directory under `/var/folders` | The source range a macro expansion nested in another records: the compiler keeps expansion buffers in `swift-generated-sources` there. | 2 |
+
+Hosted reproduction sees neither: every runner of an image holds Xcode at
+one path and runs one user. An image that moves the same Xcode build to
+another directory changes these bytes under unchanged keys.
+
+The confinement is measured against these limits. The hosted figures are
+the steps of [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+that built and rebuilt the selection, each on one `xcode-27` runner. The
+Mac Studio's are the run above, three warm builds, and 300 starts of
+`/usr/bin/true` in each of three trials, at a load average of 4 from the
+system's own services. No hosted job has run a warm selection or timed a
+start: the prototype's job measures both paths on one runner.
+
+| Measure | Hosted runner | Mac Studio |
+| --- | --- | --- |
+| Cold selection, built and published | 21 m 55 s | Unmeasured: a developer's Mac publishes nothing. |
+| Cold selection, rebuilt and compared | 18 m 49 s | 2 m 37 s. Its 480 actions took 15 m 34 s, 126 compiles among them 7 m 31 s. Resolving the host's toolchain took 34 s over 307 tasks. |
+| Warm selection, every task a hit | Unmeasured | 6.3 to 6.7 s. Nothing is fetched or run. |
+| A program's start | Unmeasured | 2.0 ms alone and 3.0 ms behind `env`. Behind `sandbox-exec` it took 8.3 to 8.5 ms, under a profile that allows everything and under one that denies by default. |
+
+### macOS environment inventory
+
+[Phase 1](hermetic-macos-builds-plan.md#phase-1--inventory-inputs-and-define-the-host-boundary)
+gives everything a Mac build touches one owner, and Endpoint Security
+names what it touches. As root, from a terminal that holds Full Disk
+Access, two loggers record while the selection rebuilds from an empty
+`COLLIDER_CACHE`:
+
+```sh
+eslogger exec fork exit > processes.json
+eslogger open create rename unlink link clone copyfile truncate \
+  xpc_connect bootstrap_look_up uipc_connect uipc_bind iokit_open > events.json
+sh -c 'exec collider build --reproduce --results results.json "$@"' MARKER TASK...
+```
+
+1. Start each logger in a process group of its own. `eslogger` records
+   nothing of its own process group, so a build started beside it in one
+   script leaves an empty recording.
+2. Wait until both recordings hold an event made after the build ended.
+   The logger encodes about 12,000 events a second on the Mac Studio and
+   queues the rest without loss: its sequence numbers skip only its own
+   group's events.
+3. Keep the processes that descend from the one whose arguments hold the
+   marker. Name each one's action by the `.nucleus/work/<task>` directory
+   in its arguments or working directory, which its children inherit, and
+   a lane by its program under `.nucleus/trees`. What neither names is
+   Collider's own work: its bootstrap, planning, acquisition, host survey
+   and stores.
+4. Give each path one owner. Then delete the recordings, which hold every
+   process's arguments and environment.
+5. Record one task of each recipe again with `stat access readlink readdir
+   getattrlist chdir` added: the paths a tool asks about without opening
+   them.
+
+Endpoint Security reports a question only about a path that exists, and
+no TCP connection: a name lookup shows as a connection to the socket of
+`mDNSResponder`. It shows the variables a program receives and not the
+ones it reads. The profile of Phase 2 denies what the recording could not
+show.
+
+On 2026-12-17 the Mac Studio recorded the selection at `f3a3c75c`, two
+tasks at a time. It runs macOS 27.3 with one Xcode at
+`/Applications/Xcode.app`, Homebrew under `/opt/homebrew` and the Command
+Line Tools, and its caller arrived over SSH with no `TMPDIR`. The build
+took 6 m 25 s and the recording was complete 9 s later. Its 23,954
+processes started 15,744 programs and performed 3,525,312 operations. The
+second recording, of 24 tasks and what they consume, held 10.6 million
+events and was complete 12 minutes after its build of 2 m 54 s.
+
+| Owner | Build actions | Lanes | Collider outside an action |
+| --- | --- | --- | --- |
+| Programs started | 11,663 | 17 | 4,064 |
+| The selected Xcode | 1,954,166 read | 68 read | 159,922 read |
+| The system volume | 103,697 read | 93 read | 324,822 read |
+| The Metal Toolchain | 35 read | | |
+| The checkout's sources | 11,365 read | | 9,875 read |
+| The checkout's Git metadata | 245 read, 19 written | | 7,922 read, 1,521 written |
+| Action directories | 322,448 read, 167,398 written | | 81,265 read, 155,018 written |
+| Consumed products | 1,913 read | 520 read | 1,249 read |
+| Collider's state in the checkout | 120 read | | 2,149 read, 5,051 written |
+| The account cache | 14,310 read, 4,186 written | | 2,213 read, 3,030 written |
+| `/dev` | 6,817 read, 15,607 written | 34 read, 17 written | 4,675 read, 7,554 written |
+| Mach services | 35,772 lookups of 21 | 130 of 12 | 22,790 of 12 |
+| The host | 26,440 read, 51,060 written | 116 read, 161 written | 18,438 read, 1,076 written |
+| All operations | 2,715,601 | 1,141 | 808,570 |
+
+A build action's programs are Xcode's in 5,925 starts, the system's in
+5,720 and 18 others: twelve from its own directory and six package
+manifests that SwiftPM compiles into the per-user temporary directory. The
+account cache it touches is the Swift module cache its compile leases. No
+task runs the Metal compiler, because no module of the repository holds a
+`.metal` source: `xcrun`, `xcodebuild` and SwiftPM read the toolchain as
+they list toolchains.
+
+Outside an action, Collider started `xcrun` 1,160 times and `xcodebuild`
+298 times to resolve the host's toolchain for each task, and `git` 826
+times. Its bootstrap reads the pinned Go and Go's caches under the home,
+its acquisition reads `~/.gitconfig` and the system's certificates, and its
+verification keeps a trust root under `~/.sigstore`. These stay the host's.
+The only name lookups in the recording are Collider's own and those of
+`git-remote-http`.
+
+Each row below is what a build action reached on the host, with the
+decision Phase 2 implements. Counts are opens in the selection, and
+questions come from the second recording.
+
+| What the host owns | Reached by | Operations | Decision |
+| --- | --- | --- | --- |
+| The per-user temporary directory | `docc` stages every archive there. SwiftPM, the Swift driver, `dsymutil`, the linker and the compilers keep temporaries, manifests, locks and macro expansions there. | 16,995 read, 50,803 written | An action's temporary files stay in its own directory. `TMPDIR` moves Clang's and the Swift driver's. Foundation answered the per-user directory under `TMPDIR`, `HOME` and `CFFIXED_USER_HOME` alike, and `docc` stages through it. The prototype finds what moves the rest. |
+| `xcrun_db` in that directory | `xcrun`, `xcodebuild` and the `/usr/bin` shims | 1,960 read, 139 written | Leaves with them: no action runs one. |
+| The per-user cache directory | `xcodebuild` keeps its caches there. The compilers that SwiftPM and Vulkan generation start use `clang/ModuleCache`. The consumer check's GPU client writes Metal's shader cache. | 408 read, 92 written | Every compile names a module cache. `xcodebuild`'s leave with it, and the consumer check stays on the host. |
+| `~/.CFUserTextEncoding` | Every program that loads CoreFoundation | 4,434 read | A private home. `CFFIXED_USER_HOME` moves Foundation's home and `HOME` does not, so the fixed environment sets both. |
+| `~/.swiftpm`, `~/Library/org.swift.swiftpm` and `~/Library/Caches/org.swift.swiftpm` | SwiftPM in `sdk.docs`, `sdk.release-check` and `sdk.consumer`, each of which sets `HOME` to its own directory | 9 read, 26 written | The private home. |
+| `~/Library/Android/sdk` | SwiftPM and its build service, which then pass `ANDROID_HOME` to 460 compiler starts | 35 read | The private home. |
+| `~/Library/Developer`, `/Library/Developer` and `/Library/Preferences/com.apple.dt.Xcode.plist` | `xcodebuild`, which loads the simulator and device frameworks whatever it is asked | 2,206 read | Leave with `xcodebuild`. |
+| The checkout's ancestors | `dsymutil` opens each. Every tool asks about them as it resolves a path. | 247 read, 30,408 asked | Their metadata, and none of their other entries. |
+| The checkout's Git metadata | `git`, which SwiftPM starts in a package inside the checkout. It finds the checkout's repository and its submodules' and refreshes their indexes. | 245 read, 19 written | Denied. `GIT_CEILING_DIRECTORIES` names the action's directory. |
+| `/var/select/developer_dir` | `xcrun` and the shims | 1,918 asked | Leaves with them. It is the host's Xcode selection. |
+| `/var/select/sh` | `/bin/sh`, which ninja starts for each of Skia's 1,767 commands and which starts the shell the link names | 1,776 asked | Allowed. The role's survey requires `/bin/bash`. |
+| `/usr/local` | SwiftPM, and compilers started through `xcrun`. When `xcrun` resolves a tool through `xcodebuild` it adds `CPATH=/usr/local/include` and `LIBRARY_PATH=/usr/local/lib`, which 58 Swift and 32 Clang starts received. | 68 asked | Denied. The variables leave with `xcrun`. |
+| `/opt`, and the directories of the caller's `PATH` | SwiftPM, its build service and the compilers they start list `/opt`. A recipe that passes the caller's environment asks about its `PATH`. | 11 read, 63 asked | Denied. Nothing passes from the caller. |
+| `/etc/passwd` | SwiftPM, its build service and the Swift driver, as they look the account up | 13 read | Denied with the directory service. |
+| `/var/db/timezone` and `/etc/localtime` | `git`, `codesign` and gn's Python | 45 read | Denied. The fixed environment sets `TZ=UTC`. |
+| `/Library/Preferences/com.apple.networkd.plist` | SwiftPM | 18 read | Denied. |
+
+Three recipes pass the caller's whole environment: Vulkan generation, the
+Skia SDK and the CEF check. In them 13 Clang starts, 7 of the Swift
+compiler and 7 of the generator received the caller's `PATH`, Homebrew's
+variables and the SSH session's. A framework action receives the caller's
+`HOME`, `PATH=/usr/bin:/bin`, and `TMPDIR` and `DEVELOPER_DIR` when the
+caller sets them. `xcrun` and the shims add `SDKROOT` and `MANPATH` to the
+tool they start. No host path reaches a key. Two reach an output, as the
+[baseline](#macos-environment-baseline) found: Xcode's directory and the
+per-user temporary directory.
+
+These are the system's programs a build action starts.
+
+| Program | Starts | Decision |
+| --- | --- | --- |
+| The shims `/usr/bin/clang++`, `clang`, `git`, `libtool`, `python3` and `swift`, which resolve Xcode's tool through the host's selection | 1,796 | An action runs the path Collider resolved. Skia's build receives its compilers by path. |
+| `/usr/bin/xcrun` | 117 | The same. |
+| `/usr/bin/xcodebuild` | 1, and `xcrun` starts it when its cache misses | Collider writes the Skia XCFramework. |
+| `/bin/sh` and `/bin/bash` | 1,791 each | Allowed: ninja's commands. |
+| `/usr/bin/touch` | 57 | Allowed: ninja's stamps. |
+| `/usr/bin/sandbox-exec` | 65 | The compiler starts it around each macro plugin and SwiftPM around each manifest. Both run unsandboxed inside the action's profile. |
+| `/usr/bin/codesign`, `derq` and `xcode-select` | 92 | SwiftPM's, in the consumer check and the documentation's symbol build. The prototype shows what the second needs. |
+| `/usr/bin/bsdtar` | 12 | Acquisition, on the host: it unpacks the files of a pinned commit that Collider exports from Git. |
+
+No action needs a Mach service to compile or link: the
+[probe](hermetic-macos-builds-plan.md#observations) did both with none.
+
+| Service | Asked by | Decision |
+| --- | --- | --- |
+| `com.apple.logd`, `com.apple.system.notification_center`, `com.apple.system.opendirectoryd.libinfo` and `.membership` | Every program, as the system library starts: 54,706 lookups in the selection | None. |
+| `com.apple.cfprefsd.agent` and `.daemon`, `com.apple.CoreServices.coreservicesd` | The Swift driver, SwiftPM, `docc`, `codesign` and the Vulkan generator | None. The prototype shows whether `docc` needs one. |
+| `com.apple.analyticsd` | The linker and `codesign`, reporting their use | None. |
+| The socket `/var/run/syslog` | The compiler's plugin server, once for each macro plugin | None. |
+| `com.apple.lsd.mapdb`, `com.apple.SystemConfiguration.configd`, `com.apple.FSEvents`, `com.apple.distributed_notifications`, the simulator, asset and cryptex services, and the `AppleImage4UserClient` device | `xcodebuild` | Leave with it. |
+| `com.apple.security.syspolicy`, `com.apple.tccd.system`, `com.apple.windowserver.active` and the GPU's devices | SwiftPM, `codesign` and the GPU client of the consumer check | The consumer check stays on the host. |
+
+Each of the selection's 17 lanes asks for `com.apple.logd`,
+`com.apple.system.notification_center` and
+`com.apple.system.opendirectoryd.libinfo`, and reads
+`~/.CFUserTextEncoding`. Fourteen reach nothing else.
+
+| Lane | Beyond that | Class |
+| --- | --- | --- |
+| `ResourceOwnershipTests`, `DiagnosticsTests`, `GPUCoreTests`, `TypesTests`, `RenderModelTests`, `TextEditingTests`, `FramePlanningTests`, `HeadlessFoundationTests`, `RenderHostTests`, `RuntimeGraphTests`, `AppTests`, `UIEmbedderTests`, `ApplicationUmbrellaTests` and `MacHostTests` | Nothing. `MacHostTests` loads AppKit and reaches no window server. | Isolated |
+| `RendererTests` | Images it writes and reads in the per-user temporary directory | Isolated |
+| `UITests` | The font service, preferences and distributed notifications, the time zone, and image fixtures in the per-user temporary directory | Isolated, naming `com.apple.fonts` for the system's fonts |
+| `SkiaGraphiteTests` | The GPU through `AGXDeviceUserClient` and `IOSurfaceRootUserClient`, the window server, `com.apple.tccd.system`, the font service, Metal's shader cache in the per-user cache directory and fixtures in the temporary one | Native: it opens a Metal device. A hosted runner supplies one, so the lane declares the device and no Apple GPU family. |
+| `GPUMetalTests`, `RendererMetalTests` and `GPUViewportTests` | Declared to need an Apple GPU family, and outside the hosted selection | Native |
+
+Among the action families, `sdk.consumer` builds and runs stock SwiftPM
+clients, one of which opens the GPU and the window server: it stays on the
+host. The CEF check runs the client it links, which read only its own
+directory and the system volume.
+
+On 2026-12-17 a hosted `xcode-27` runner recorded the same selection in
+[run 50240617568](https://github.com/nucleus-os/nucleus/actions/runs/50240617568).
+Image `20261216.0451.1` runs macOS 27.0.1 on three cores. It holds Xcode
+27.0 to 27.3, the Command Line Tools with two SDKs, and Homebrew, whose
+`git` comes first on the caller's `PATH`. The host selects Xcode 27.1. The
+role's 27.3 arrives as `DEVELOPER_DIR`, a link to
+`Xcode_27.3_Release_Candidate.app`, and the caller sets `TMPDIR` to the
+per-user directory. The build took 30 m 5 s under the loggers against
+18 m 49 s without them, the recording was complete 35 s later and all 303
+tasks reproduced. Its 23,028 processes started 14,897 programs and
+performed 3,614,479 operations: 2,748,818 by build actions, which started
+11,518 programs, 1,079 by the 17 lanes and 864,582 by Collider outside an
+action, which started 3,362.
+
+The owners and decisions above hold there. A build action read the
+selected Xcode 1,986,846 times and the system volume 101,701 times, and
+`docc` staged the same 49,218 files through the per-user temporary
+directory. What an action read on the host grew from 26,440 to 68,645 by
+what the runner holds and the Mac Studio does not.
+
+| What the runner holds | What reached it | Operations | Decision |
+| --- | --- | --- | --- |
+| Another Xcode, which the host selects | The role's `xcodebuild` opens two frameworks inside the selected Xcode at each start. SwiftPM's build service starts its tools with `PATH` and its own variables alone, so three starts of the Swift driver in the consumer check asked `xcrun` with no `DEVELOPER_DIR`. The selected Xcode's `xcodebuild` answered three times, in 2,687 reads of that Xcode. No compiler or linker of that Xcode ran. | 2,754 read by actions, 812 by Collider | Denied to an action. The consumer check stays on the host and requires the host to select the role's Xcode, which the selection step switches. |
+| The Command Line Tools' two SDKs | The 1,907 starts of a shim or `xcrun`, each of which read both SDKs' settings. The Mac Studio's, whose caller sets no `DEVELOPER_DIR`, read none. | 39,028 read | Leaves with the shims. |
+| Homebrew's `git` | Collider's own `git`: 864 starts outside an action, and 12 that prepare the package repository of the consumer check and of the documentation. It reads `/opt/homebrew/etc/gitconfig`. The Mac Studio's is Xcode's, through the shim. | 10,979 read | Stays the host's with acquisition. The documentation and the consumer check held the same bytes on both hosts. |
+| The caller's environment | The three recipes that pass it gave their compilers 117 variables, 39 of them GitHub's and 8 the runner's. CI's build step also holds the registry token, which on protected main writes the product store. A framework action received the caller's `TMPDIR` in 1,691 starts. | | Nothing passes from the caller. |
+| `/usr/local` and Homebrew's prefix | `CPATH=/usr/local/include` and `LIBRARY_PATH=/usr/local/lib` reached 62 Swift and 34 Clang starts. No compiler opened a file under either. | | Denied. |
+| A paravirtual GPU | `SkiaGraphiteTests`, the consumer check's GPU client and `xcodebuild` open `AppleParavirtDeviceUserClient` and `IOSurfaceRootUserClient`, and the lane asks for `MTLCompilerService`. | 6 opened | The lanes' classes hold: the other sixteen reached the same services on both hosts. |
 
 ## Reliability controls
 

@@ -416,8 +416,11 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Start [hermetic macOS builds](collider/hermetic-macos-builds-plan.md) at
-   its input inventory. Its confinement of Mac actions follows the
+1. Continue [hermetic macOS builds](collider/hermetic-macos-builds-plan.md)
+   at its confinement prototype. Its input inventory is
+   [recorded](collider/collider-build-qualification.md#macos-environment-inventory)
+   for a hosted runner and a developer's Mac. Its confinement of Mac
+   actions follows the
    [Linux environment](collider/collider-architecture.md#linux-environment),
    which is complete and [qualified](collider/collider-build-qualification.md#linux-environment-replacement)
    on hosted runners, a clean host and a workstation.
