@@ -61,8 +61,13 @@ for what it starts on the host itself: the lanes that need a display, a
 seat or a GPU's own driver, the suite that starts sessions, whose
 supervisor starts the host's bus daemon and reads its AT-SPI
 configuration, the SDK consumer check, which builds as an application
-developer does, and the Wayland benchmarks, which measure the host beside
-its own input and X11 libraries. A hosted runner holds the declared
+developer does, with the stock toolchain's own demands of a host beside the
+packages the SDK's README names, and the Wayland benchmarks, which measure
+the host beside its own input and X11 libraries. The toolchain's programs
+load the host's curses, curl, SQLite and XML libraries, link with its
+linker and read its C library's and GCC's development files, so the
+language server and `collider run` need the same packages on a host that
+is otherwise clean. A hosted runner holds the declared
 packages and none of the development packages, so a task hosted CI runs on
 the host names every package its programs load, start or read beyond the
 base system. Such a task keys on the declared version of

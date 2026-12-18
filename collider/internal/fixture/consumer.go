@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
@@ -40,17 +41,28 @@ var LinuxPackages = []string{
 	"libwayland-dev", "libxkbcommon-dev", "mesa-vulkan-drivers", "pkgconf", "zlib1g-dev",
 }
 
+// toolchainPackages are what the stock Swift toolchain asks of an Ubuntu
+// host beyond its base system to resolve, compile and link a package: the
+// shared libraries SwiftPM and the driver load, the linker its clang
+// starts, and the C library's and GCC's development files. The toolchain's
+// own installation instructions name them. SwiftPM also starts git, which
+// the launcher requires before any task runs.
+var toolchainPackages = []string{
+	"binutils", "libc6-dev", "libcurl4t64", "libgcc-15-dev", "libncurses6", "libsqlite3-0", "libstdc++-15-dev",
+	"libxml2-16",
+}
+
 // Consumer resolves the platform's SDK slice as the published package,
 // builds the consumer fixture against it with the role's plain
 // swift build, and runs the headless clients. On Linux, dependency resolution
 // reaches the network and the build and run are offline. It runs on the
 // host itself, as an application developer's build does: on Linux with the
-// stock toolchain of the Swift tree and the host's own installation of the
-// packages the README names.
+// stock toolchain of the Swift tree and the host's own installation of what
+// that toolchain asks of a host and of the packages the README names.
 func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
 	if owner == role.Linux {
-		tools = LinuxPackages
+		tools = slices.Concat(toolchainPackages, LinuxPackages)
 	}
 	return task.Task{
 		Name:    name,
