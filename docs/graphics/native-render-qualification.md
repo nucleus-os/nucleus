@@ -1297,6 +1297,56 @@ sessions and sampled board readings include background activity and
 the post-motion hold. Repeat under matched load with on-demand controls
 before drawing energy conclusions or choosing a single floor.
 
+##### Wake and target selection
+
+Without input, the [lease](../../desktop/compositor/Sources/RenderServerRuntime/GPUPerformanceLease.swift)
+counts four composed submissions within eight refreshes. The
+[desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift)
+reports composition after submission. In the three unkeyed lease rounds
+the median first request arrived 0.31 ms after loop entry, the latch at
+3.88 ms, submission at 4.51 ms and readiness at 23.28 ms. GPU execution
+alone took 18.36 ms against an 8.33 ms period. Advancing the latch alone
+cannot cover that cost.
+
+The feedback-paced client initially produced one submission every three
+refreshes. Four submissions span nine refreshes at that rate. Slide a
+four-frame window over consecutive composed submissions and compare the
+last minus first submit timestamp with 66.67 ms. The first qualifying
+windows ended at frames 11, 14 and 13 (233, 317 and 284 ms from loop
+entry). GPU execution first fell below one refresh at frames 10, 14
+and 12. These timestamps estimate eligibility, not service acknowledgement.
+Test an earlier signal of imminent composition and measure the lead it
+needs. Widening the sustained window alone still leaves the first frame
+unprotected.
+
+For each reattachment, take the previous feedback timestamp as zero.
+Match the single `Wayland SHM commit to pixels (ns)` counter between
+flips. It covers snapshot request through completion on the main actor,
+including queueing. Reconstruct the fixed
+[clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+cutoff from the preceding 64 scheduled-to-ready costs. Subtract the
+larger of the latest and second highest costs, clamped to 1–7.333 ms,
+from one period. Comparing request time with this cutoff reproduced
+all 2304 first versus later target choices. The cutoff is inferred.
+
+| Reattachments | Count | Snapshot ms | Request ms | Cutoff ms | Request to scheduled start ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Memory, first refresh | 312 | 2.22 | 2.46 | 3.16 | 0.00 |
+| Memory, later refresh | 264 | 5.19 | 5.60 | 1.90 | 3.63 |
+| Graphics, later refresh | 53 | 1.60 | 1.81 | 1.00 | 6.52 |
+
+Values are medians. For 259 of the 264 later memory targets the snapshot
+completion counter followed the cutoff. Starting immediately at request
+with the observed scheduled-to-ready duration would fit only 13 in one
+refresh and none with 1 ms reserved. Separate worker queueing, snapshot
+read and actor delivery under matched load before changing admission.
+
+All 53 later graphics targets occurred at the start of the fresh sequence
+while repeated expensive resident frames still occupied the cost window.
+All 53 would fit with 1 ms reserved under the same calculation. This
+sensitivity check assumes unchanged work and wake delay. Verify that
+pattern under the current policy before changing how repeated costs age.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the

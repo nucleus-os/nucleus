@@ -351,6 +351,10 @@ is unavailable. Never poll or retain raw input for prediction.
 Use the [physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
 as the baseline for wake from idle. Sweep the lead from zero through
 150 ms and measure first presentation separately from sustained cost.
+Include a client paced by presentation feedback after idle. Check
+[when the sustained trigger first qualifies](../../graphics/native-render-qualification.md#wake-and-target-selection)
+against the first drop in GPU execution time. Compare advance notice
+of animation with redraws that have no advance signal.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
