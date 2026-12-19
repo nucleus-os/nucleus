@@ -201,6 +201,9 @@ func executor(ctx context.Context, env *task.Env, dir, name string, build framew
 			libraries = append(libraries, probe)
 			command.Env = append(command.Env, "LAYOUT_MEMORY_PATH="+output+".memory")
 		}
+		if mode == train {
+			command.Env = append(command.Env, "LLVM_PROFILE_FILE="+output+".profraw")
+		}
 		if len(libraries) > 0 {
 			loadLibraries(&command, libraries, linux)
 		}
@@ -322,7 +325,7 @@ func (times timings) record(raw *bytes.Buffer, host string, f fixture, launch, o
 				return fmt.Errorf("step %d (%s): cannot rank %d placements with %d ns delivery", j, e.label, parts[5], apply)
 			}
 		}
-		swiftView := engine == "Retained"
+		swiftView := engine == "Retained" || strings.HasPrefix(engine, "Retained-")
 		if (e.label != "mount" && build != 0) || (e.label == "remove" && (mutation != 0 || apply != 0)) || (swiftView && apply != 0) {
 			return fmt.Errorf("unexpected timing phases at step %d (%s): %v", j, e.label, parts)
 		}

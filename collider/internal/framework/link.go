@@ -355,6 +355,11 @@ type program struct {
 	Sanitizer string   `json:"sanitizer,omitempty"`
 	Units     []string `json:"units,omitempty"`
 	System    []string `json:"system,omitempty"`
+	// Members are the libraries a static program links by their objects,
+	// in place of Units.
+	Members []member `json:"members,omitempty"`
+	LTO     string   `json:"lto,omitempty"`
+	Static  []string `json:"static,omitempty"`
 	// Executables are the programs a runner's tests launch from beside it.
 	Executables []string `json:"executables,omitempty"`
 }
@@ -366,13 +371,26 @@ func (build Build) program(module Module) program {
 	if product == "" {
 		product = module.Name
 	}
-	return program{
+	p := program{
 		variant: build.variant(), Module: module.Name, Kind: module.Kind, Product: product,
 		Link:  settings(module.Link, build.Platform()),
 		Swift: build.Configuration.Swift, Cxx: module.Cxx, Sanitizer: build.Configuration.Sanitizer,
 		Units: build.units(dependencies), System: build.system(dependencies),
 		Executables: build.executables(module),
 	}
+	if build.Configuration.Static {
+		p.Units, p.LTO, p.Static = nil, build.Configuration.LTO, build.Configuration.Link
+		for _, name := range dependencies {
+			dependency := build.Graph.Module(name)
+			if dependency.Skia {
+				panic("a static program links no Skia: " + name)
+			}
+			if dependency.Kind == Library || dependency.Kind == CLibrary {
+				p.Members = append(p.Members, member{Module: name, Link: settings(dependency.Link, build.Platform())})
+			}
+		}
+	}
+	return p
 }
 
 // product links an executable or a test suite's runner from its objects as
@@ -383,6 +401,9 @@ func (build Build) product(module Module) task.Task {
 	needs := []string{p.objectsTask(p.Module)}
 	for _, unit := range p.Units {
 		needs = append(needs, p.linkTask(unit))
+	}
+	for _, member := range p.Members {
+		needs = append(needs, p.compileTask(member.Module))
 	}
 	for _, executable := range p.Executables {
 		needs = append(needs, p.productTask(executable))
@@ -397,6 +418,11 @@ func (build Build) product(module Module) task.Task {
 			}
 			for _, unit := range p.Units {
 				if err := Consume(env, consumed, "tree", p.linkTask(unit)); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			for _, member := range p.Members {
+				if err := Consume(env, consumed, "objects", p.compileTask(member.Module)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -445,7 +471,20 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	if err != nil {
 		return nil, err
 	}
-	linked, err := linkFlags(ctx, env, chain, p.variant, "", p.Units, p.System, p.Link)
+	own := slices.Clone(p.Link)
+	for _, member := range p.Members {
+		_, found, err := extractObjects(ctx, env, p.compileTask(member.Module), directory)
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, found...)
+		own = append(own, member.Link...)
+	}
+	if len(p.Members) > 0 && chain.platform == Linux {
+		// C++ members no longer bring the library their own links named.
+		own = append(own, "-lstdc++")
+	}
+	linked, err := linkFlags(ctx, env, chain, p.variant, "", p.Units, p.System, own)
 	if err != nil {
 		return nil, err
 	}
@@ -489,15 +528,24 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, linked...)
 	args = append(args, objects...)
 	args = append(args, debugMap(chain.platform, directory)...)
-	args = append(args, processorMark(chain.platform)...)
+	args = append(args, p.Static...)
+	if p.LTO != "" {
+		args = append(args, "-lto="+p.LTO, "-use-ld=lld")
+	} else {
+		args = append(args, processorMark(chain.platform)...)
+	}
 	if err := env.Execute(ctx, []task.Action{{
 		Name: p.productTask(p.Module) + ".link", Class: task.Link,
 		Command: chain.command(compiler, directory, args...),
 	}}); err != nil {
 		return nil, err
 	}
-	if err := requireProcessor(chain.platform, filepath.Join(directory, "tree", "bin", p.Product)); err != nil {
-		return nil, err
+	// LLD cannot mark the processor an image needs, so a program it links
+	// is fit only for this machine's measurements.
+	if p.LTO == "" {
+		if err := requireProcessor(chain.platform, filepath.Join(directory, "tree", "bin", p.Product)); err != nil {
+			return nil, err
+		}
 	}
 	output := filepath.Join(directory, "tree.tar")
 	return map[string]string{"tree": output}, archive.Write(filepath.Join(directory, "tree"), output)
@@ -589,7 +637,11 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	outputs := map[string]map[string]string{}
 	for i, file := range files {
 		object := fmt.Sprintf("%03d-%s.o", i, strings.TrimSuffix(filepath.Base(file), ".swift"))
+		// Under LTO the driver writes bitcode where the object would go.
 		outputs[file] = map[string]string{"object": filepath.Join(outputRoot, object)}
+		if c.LTO != "" {
+			outputs[file] = map[string]string{"llvm-bc": filepath.Join(outputRoot, object)}
+		}
 	}
 	encoded, err := json.Marshal(outputs)
 	if err != nil {

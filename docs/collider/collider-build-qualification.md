@@ -701,6 +701,51 @@ their replacements pass. The extra frontend flag in All showed no
 consistent advantage. Keep Package out of ordinary development builds.
 It increased recompilation in the body edit without a comparable runtime gain.
 
+### Static programs and the Swift runtime
+
+The Package and All columns of the [preceding study](#cross-module-optimization-across-native-frameworks)
+measured other builds than they name. Swift 6.4.4's driver drops
+`-allow-non-resilient-access`, `-package-cmo` and the `-ir-profile`
+flags without a diagnostic unless each follows `-Xfrontend`. It honors
+`-enable-cmo-everything` only when given directly: behind `-Xfrontend`,
+or beside `-cross-module-optimization`, the other mode wins. Package
+therefore repeated Release, and All repeated Cross. Check a compiler
+policy by its effect on a client's undefined symbols, never by a
+passing build.
+
+`benchmark.layout-policy.linux-x86_64` runs one layout driver under each
+[policy](../../collider/internal/layoutbench/policy.go) beside the
+reference engines, in rotating order over 20 trials. The table gives the
+geometric mean, over the 60 operations that do work, of each median of
+trial medians divided by Release's. Runs used CPU 6 of an i9-13900KF on
+2026-12-18 with Swift 6.4.4. Separate rounds share the Release control.
+
+| Policy | Ratio |
+| --- | ---: |
+| Package, flags passed to the frontend, test access on / off | 0.894 / 0.771 |
+| Cross, test access on | 0.885 |
+| `-enable-cmo-everything` without evolution, test access on | 0.882 |
+| Release without test access | 0.863, 0.865 |
+| Cross without test access | 0.761, 0.761 |
+| Cross, one static image | 0.775, 0.776 |
+| Cross, static image and static Swift runtime | 0.649, 0.648 |
+| The same with thin LTO | 0.624, 0.620 |
+| The same with full LTO | 0.615, 0.613 |
+| The same with a profile, without LTO | 0.620, 0.615 |
+
+The profile came from the live view workloads, which share no trace with
+the ranked ones. It slowed the first edit of the large tree by about a
+third. `-enable-cmo-everything` without test access does not compile:
+the compiler rejects `View.acceptTranslation` in a client for the linkage
+of a function it calls. LLD, which LTO needs, cannot mark an image as
+needing x86-64-v3, so those programs are fit only for measurement.
+
+The static runtime replaces each `swift_retain` call through the
+procedure linkage table with a direct call and adds about 21 MB of code
+to the program. A process must then hold all its Swift in that image.
+These ratios describe layout, not a frame. Repeat them on the compositor
+and shell before choosing a policy.
+
 ### Linux compiler reproduction
 
 Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`

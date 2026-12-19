@@ -42,7 +42,10 @@ binary modules they load. Compare `-O -wmo -cross-module-optimization`
 with `-O -wmo` on the same libraries wherever both compile. Preserve
 the configured optimization, test access and instrumentation of
 programs, debug builds and sanitizer lanes. Exclude
-`-enable-cmo-everything` from the candidate. Check direct imports and
+`-enable-cmo-everything` from the candidate: it
+[matched aggressive optimization](collider-build-qualification.md#static-programs-and-the-swift-runtime)
+on layout and does not compile without test access. Compare static
+programs with a static Swift runtime for the desktop. Check direct imports and
 C++ mode through test helpers, starting with `WaylandTestSupport` and
 `WaylandServer`. Keep C++ implementation dependencies out of public APIs.
 

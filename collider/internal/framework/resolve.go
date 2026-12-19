@@ -26,7 +26,22 @@ type Configuration struct {
 	// PackageOptimization applies only to first-party Swift libraries.
 	// Cross-module optimizations make imported binary modules inputs.
 	PackageOptimization []string
-	DisableTesting      bool
+	// Bundled builds first-party Swift for a product that ships with its
+	// own frameworks: without library evolution or textual interfaces.
+	// Clients compile in the layouts and bodies they import, so they key
+	// on binary modules.
+	Bundled bool
+	// Static links every library a program reaches into the program.
+	Static bool
+	// LTO is the Swift driver's link-time optimization mode, for Static
+	// programs. LLD links them.
+	LTO string
+	// Link are the flags of a Static program's link alone.
+	Link []string
+	// Profile is a task whose "profile" output guides the optimization of
+	// first-party Swift libraries.
+	Profile        string
+	DisableTesting bool
 	// Layout resolves a unit's installed paths before key derivation.
 	Layout func(unit string) LibraryLayout
 	// Sanitizer is the sanitizer the configuration instruments with.
@@ -158,7 +173,7 @@ func (build Build) Tasks(roots []string) []task.Task {
 			if module.Kind != SystemLibrary {
 				units[build.Graph.unit(name)] = true
 			}
-			if module.Kind == Library && module.Public {
+			if module.Kind == Library && module.Public && !build.Configuration.Bundled {
 				checks = append(checks, build.public(module))
 			}
 		}
