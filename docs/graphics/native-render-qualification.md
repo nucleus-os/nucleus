@@ -230,8 +230,98 @@ Submission 6 began immediately with 1.534 ms remaining and took 2.166 ms.
 Submission 10 spent 14.424 ms snapping the frame recording, including
 14.319 ms in a Vulkan image allocation during Graphite resource
 preparation. Dispatch blocked for 14.053 ms. Neither paint nor shadow
-missed. Identify the image and its reuse constraints before changing
-allocation policy.
+missed.
+
+### Titlebar blur and GPU clock contention
+
+Separate the reason Graphite needs an image from the reason allocation
+waits. Match the installed shell opening by 682,520 damaged pixels,
+ten operations and the order of the two image allocations. Submission
+numbers vary. The 214904 UTC trace has no image descriptors. Two
+December 19 replays of `nativeFrameResponse` on the same RTX 4090
+recorded successful Graphite `vkCreateImage` descriptors on the calling
+thread (215528 and 215649 UTC). The latter also recorded device clip
+bounds and sigma on filtered image draws. Both passed the application
+pixel checks. Perf skipped 19 and 17 samples respectively. The
+`graphite.image` and `graphite.imageBlur` markers below exist only in
+those diagnostic captures.
+
+The [titlebar](../../desktop/compositor/Sources/CompositorWindowScene/WindowSceneAuthor.swift)
+uses a [backdrop image filter](../../backends/skia/Sources/Renderer/render/Backdrop.swift).
+In the installed shell replay the sigma-9 clip grew from 782 × 28
+to 786 × 29. The first 29-pixel clip in both processes coincided
+with a new 512 × 32 RGBA16F color image and D16 depth attachment.
+Earlier passes had 512 × 16 storage. Skia's `GetApproxSize` rounds
+small backing dimensions to powers of two with a minimum of 16.
+`VulkanCaps::buildKeyForTexture` includes both dimensions and format.
+`ResourceProvider::findOrCreateTexture` therefore cannot reuse either
+smaller image for the taller pass. Later clips of both heights needed
+no further 512 × 32 pair.
+
+The first allocation in each matched replay was color (0.132 and
+0.081 ms), followed by depth (0.029 and 0.028 ms). This identifies
+color as the likely 14.319 ms call by replay. The original descriptor
+is unknown.
+
+```sql
+SELECT s.upid,s.submission,s.damage_pixels,s.operations,z.name,z.dur
+FROM nucleus_stages s JOIN nucleus_dispatch_windows w USING(request_id)
+JOIN thread_track t ON t.utid=w.utid
+JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
+WHERE s.damage_pixels=682520 AND (z.name GLOB '*allocateImageMemory*'
+  OR z.name GLOB 'graphite.*')
+ORDER BY z.ts;
+SELECT s.upid,s.submission,s.damage_pixels,z.name,count(*) calls FROM nucleus_stages s
+JOIN nucleus_dispatch_windows w USING(request_id)
+JOIN thread_track t ON t.utid=w.utid
+JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
+WHERE (z.name GLOB 'graphite.*lur clip=*' OR z.name GLOB 'graphite.image 512x*') AND s.submission BETWEEN 2 AND 14 GROUP BY 1,2,3,4 ORDER BY 1,2;
+```
+
+In the original capture all four uninterruptible waits inside the
+allocation ended with wake-ups from `nucleus-gpu-performance` (14.053 ms
+total). All 14 samples of that service thread during allocation include
+NVML, the NVIDIA ioctl and GPU system processor polling. The service
+also woke the compositor during the 12.968 and 8.970 ms allocations at
+212230 UTC and the 8.845 ms allocation at 212652 UTC. Other waits in
+those traces ended with wake-ups from Chrome or `nvidia-smi`.
+
+Use the first query on any of these traces. The second uses the service
+thread and allocation interval from 214904 UTC only.
+
+```sql
+WITH alloc AS (
+  SELECT z.id,z.ts,z.dur,t.utid,h.upid
+  FROM slice z JOIN thread_track t ON t.id=z.track_id JOIN thread h USING(utid)
+  WHERE z.name GLOB '*allocateImageMemory*' AND z.dur>1000000
+)
+SELECT a.upid,a.id,a.dur,p.name,count(*) AS wakes,sum(b.dur) AS blocked_ns
+FROM alloc a JOIN thread_state b ON b.utid=a.utid AND b.ts>=a.ts
+  AND b.ts+b.dur<=a.ts+a.dur AND b.state='D'
+JOIN thread_state r ON r.utid=b.utid AND r.ts=b.ts+b.dur AND r.state='R'
+LEFT JOIN thread w ON w.utid=r.waker_utid LEFT JOIN process p ON p.upid=w.upid
+GROUP BY a.id,p.upid;
+WITH RECURSIVE stack(id) AS (
+  SELECT callsite_id FROM perf_sample WHERE utid=556
+    AND ts BETWEEN 437672234180560 AND 437672248499154
+  UNION ALL
+  SELECT c.parent_id FROM stack s JOIN stack_profile_callsite c ON c.id=s.id
+)
+SELECT f.name,m.name,count(*) FROM stack s
+JOIN stack_profile_callsite c ON c.id=s.id
+JOIN stack_profile_frame f ON f.id=c.frame_id
+JOIN stack_profile_mapping m ON m.id=f.mapping
+GROUP BY 1,2 ORDER BY 3 DESC LIMIT 32;
+```
+
+The evidence points to driver contention during the
+[clock lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+It does not identify a specific driver lock or NVML operation. Trace
+lease request, graphics and memory clock calls and reply separately.
+Compare the same opening with an already active lease and one triggered
+by sustained composition. Check idle release and first-frame readiness
+before changing lease timing. Preserve the blur footprint and image
+keys in that comparison.
 
 ## Graphics launch and packaging
 
