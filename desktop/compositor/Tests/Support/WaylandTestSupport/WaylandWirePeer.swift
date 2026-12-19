@@ -192,6 +192,17 @@ package final class WaylandTestClient: WaylandSocketPeer {
         }
     }
 
+    /// Dispatch until no storage work is pending. The worker can be the last
+    /// to let go of its reservation, which then returns on the main actor:
+    /// only a wait that gives the actor up sees it.
+    package func settleStorage() async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while display.hasPendingStorage && ContinuousClock.now < deadline {
+            display.dispatch()
+            try await Task.sleep(for: .microseconds(100))
+        }
+    }
+
     /// Descriptors can precede their event. Preserve their stream order
     /// separately and let tests consume them according to the event schema.
     package func receiveEvents() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {

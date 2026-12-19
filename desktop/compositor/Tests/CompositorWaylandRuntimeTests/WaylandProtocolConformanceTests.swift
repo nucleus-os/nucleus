@@ -252,7 +252,7 @@ struct WaylandProtocolConformanceTests {
     enum KeymapTransition: CaseIterable { case unchanged, lockCycle, revoke }
 
     @Test(arguments: KeymapTransition.allCases)
-    func pendingKeymapRequiresOriginalAuthority(_ transition: KeymapTransition) throws {
+    func pendingKeymapRequiresOriginalAuthority(_ transition: KeymapTransition) async throws {
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         let runtime = try #require(graph.routerRuntime(author: author))
         let keyboard = try #require(XkbKeyboard())
@@ -296,6 +296,7 @@ struct WaylandProtocolConformanceTests {
         case .revoke:
             graph.host.revokeTrustedSyntheticInputClient()
         }
+        try await trusted.settleStorage()
         trusted.pump()
         #expect(!runtime.hasPendingStorage)
         // Installation creates fresh keyboard state. Stale work must leave
