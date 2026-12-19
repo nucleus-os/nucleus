@@ -42,9 +42,14 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     if let missing = base.firstMissing {
         throw .deviceUnavailable("Missing \(missing.rawValue)")
     }
+    guard let vkEnumerateInstanceVersion = unsafe base.vkEnumerateInstanceVersion,
+        let vkCreateInstance = unsafe base.vkCreateInstance
+    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
     var version: UInt32 = 0
-    try checked(unsafe base.vkEnumerateInstanceVersion!(&version), "vkEnumerateInstanceVersion")
-    guard version >= minimumVersion else { throw .deviceUnavailable("Vulkan 1.4 loader required") }
+    try checked(unsafe vkEnumerateInstanceVersion(&version), "vkEnumerateInstanceVersion")
+    guard VK.supportsVersion(version, minimum: minimumVersion) else {
+        throw .deviceUnavailable("Vulkan 1.4 loader required")
+    }
     var app = unsafe VkApplicationInfo()
     unsafe app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO
     unsafe app.apiVersion = minimumVersion
@@ -53,11 +58,14 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     var handle: VkInstance?
     let created = withUnsafePointer(to: &app) { pointer in
         unsafe info.pApplicationInfo = pointer
-        return unsafe base.vkCreateInstance!(&info, nil, &handle)
+        return unsafe vkCreateInstance(&info, nil, &handle)
     }
-    try checked(created, "Vulkan 1.4 instance")
+    try checked(created, "vkCreateInstance")
+    guard let handle = unsafe handle else {
+        throw .deviceUnavailable("vkCreateInstance returned no instance")
+    }
     let api = unsafe VK.InstanceDispatch(
-        handle!,
+        handle,
         commands: [
             .vkDestroyInstance, .vkCreateDevice, .vkGetDeviceProcAddr, .vkEnumeratePhysicalDevices,
             .vkGetPhysicalDeviceProperties2,
@@ -69,13 +77,21 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
         unsafe (api.vkDestroyInstance ?? vkDestroyInstance)(handle, nil)
         throw .deviceUnavailable("Missing \(missing.rawValue)")
     }
-    let instance = unsafe VulkanInstanceLifetime(adopting: handle!, dispatch: api)
+    guard let destroyInstance = unsafe api.vkDestroyInstance else {
+        unsafe vkDestroyInstance(handle, nil)
+        throw .deviceUnavailable("Missing vkDestroyInstance")
+    }
+    let instance = unsafe VulkanInstanceLifetime(
+        adopting: handle, dispatch: api, destroy: destroyInstance)
+    guard let vkEnumeratePhysicalDevices = unsafe api.vkEnumeratePhysicalDevices,
+        let vkGetPhysicalDeviceProperties2 = unsafe api.vkGetPhysicalDeviceProperties2
+    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
     let devices: [VkPhysicalDevice?]
     do {
         unsafe devices = try VkEnumerate.array(
             VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
         ) { count, out in
-            unsafe api.vkEnumeratePhysicalDevices!(instance.handle, count, out)
+            unsafe vkEnumeratePhysicalDevices(instance.handle, count, out)
         }
     } catch {
         throw .deviceUnavailable("\(error)")
@@ -83,12 +99,9 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     for i in unsafe devices.indices {
         guard let physical = unsafe devices[i] else { continue }
         var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
-        unsafe drm.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
         var props = unsafe VkPhysicalDeviceProperties2()
-        unsafe props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-        withUnsafeMutablePointer(to: &drm) {
-            unsafe props.pNext = UnsafeMutableRawPointer($0)
-            unsafe api.vkGetPhysicalDeviceProperties2!(physical, &props)
+        unsafe VK.withOutput(&props, &drm) {
+            unsafe vkGetPhysicalDeviceProperties2(physical, $0.pointer)
         }
         guard unsafe drm.hasRender != 0 else { continue }
         let major = unsafe UInt64(drm.renderMajor)
@@ -98,7 +111,7 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
             unsafe drm.hasPrimary != 0
             && UInt64(drm.primaryMajor) << 8 | UInt64(drm.primaryMinor) == renderDevice
         guard primary || number == renderDevice else { continue }
-        guard unsafe props.properties.apiVersion >= minimumVersion else {
+        guard unsafe VK.supportsVersion(props.properties.apiVersion, minimum: minimumVersion) else {
             throw .deviceUnavailable("The selected DRM node requires Vulkan 1.4")
         }
         return (try unsafe createDevice(instance, physical), unsafe props.properties)
@@ -130,10 +143,17 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     throws(GPUError) -> VulkanDeviceLifetime
 {
     let api = instance.dispatch
+    guard
+        let vkGetPhysicalDeviceQueueFamilyProperties =
+            unsafe api.vkGetPhysicalDeviceQueueFamilyProperties,
+        let vkGetPhysicalDeviceFeatures2 = unsafe api.vkGetPhysicalDeviceFeatures2,
+        let vkCreateDevice = unsafe api.vkCreateDevice,
+        let vkGetDeviceProcAddr = unsafe api.vkGetDeviceProcAddr
+    else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
     var count: UInt32 = 0
-    unsafe api.vkGetPhysicalDeviceQueueFamilyProperties!(gpu, &count, nil)
+    unsafe vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nil)
     var queues = [VkQueueFamilyProperties](repeating: VkQueueFamilyProperties(), count: Int(count))
-    unsafe api.vkGetPhysicalDeviceQueueFamilyProperties!(gpu, &count, &queues)
+    unsafe vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, &queues)
     guard
         let family = queues.firstIndex(where: {
             $0.queueFlags & VK_QUEUE_GRAPHICS_BIT.rawValue != 0
@@ -148,7 +168,7 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
     ]
     var supported = AdapterFeatures()
     supported.withChain { chain in
-        unsafe chain.query { unsafe api.vkGetPhysicalDeviceFeatures2!(gpu, $0) }
+        unsafe chain.query { unsafe vkGetPhysicalDeviceFeatures2(gpu, $0) }
     }
     let required = unsafe [
         ("shaderDrawParameters", supported.v11.shaderDrawParameters),
@@ -187,15 +207,18 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
                         unsafe info.pQueueCreateInfos = queue
                         unsafe info.ppEnabledExtensionNames = pointers
                         unsafe info.enabledExtensionCount = count
-                        return unsafe api.vkCreateDevice!(gpu, &info, nil, &device)
+                        return unsafe vkCreateDevice(gpu, &info, nil, &device)
                     }
                 }
             }
         }
     }
     try checked(result, "vkCreateDevice")
+    guard let device = unsafe device else {
+        throw .deviceUnavailable("vkCreateDevice returned no device")
+    }
     let dispatch = unsafe VK.DeviceDispatch(
-        device!,
+        device,
         commands: [
             .vkDestroyDevice, .vkDeviceWaitIdle, .vkGetDeviceQueue, .vkQueueSubmit2,
             .vkAllocateMemory, .vkFreeMemory, .vkMapMemory, .vkUnmapMemory,
@@ -212,15 +235,23 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
             .vkDestroyPipeline, .vkCreatePipelineLayout, .vkDestroyPipelineLayout,
             .vkCreateDescriptorSetLayout, .vkDestroyDescriptorSetLayout,
             .vkCreateShaderModule, .vkDestroyShaderModule,
-        ], loader: api.vkGetDeviceProcAddr!)
+        ], loader: vkGetDeviceProcAddr)
     if let missing = dispatch.firstMissing {
         unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
         throw .deviceUnavailable("Missing \(missing.rawValue)")
     }
     var graphics: VkQueue?
-    unsafe dispatch.vkGetDeviceQueue!(device!, UInt32(family), 0, &graphics)
+    if let getQueue = unsafe dispatch.vkGetDeviceQueue {
+        unsafe getQueue(device, UInt32(family), 0, &graphics)
+    }
+    guard let graphics = unsafe graphics, let wait = unsafe dispatch.vkDeviceWaitIdle,
+        let destroy = unsafe dispatch.vkDestroyDevice
+    else {
+        unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
+        throw .deviceUnavailable("vkGetDeviceQueue returned no queue")
+    }
     return unsafe VulkanDeviceLifetime(
-        adopting: device!, dispatch: dispatch, instance: instance,
-        physicalDevice: gpu, graphicsQueue: graphics!, graphicsQueueFamily: UInt32(family))
+        adopting: device, dispatch: dispatch, waitIdle: wait, destroy: destroy, instance: instance,
+        physicalDevice: gpu, graphicsQueue: graphics, graphicsQueueFamily: UInt32(family))
 }
 #endif

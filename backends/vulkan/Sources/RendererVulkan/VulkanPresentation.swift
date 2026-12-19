@@ -22,15 +22,20 @@ package typealias VulkanQueuePresentationProbe = (
     let handle: VkSurfaceKHR
     /// Released after the `VkSurfaceKHR` is destroyed.
     private let nativeOwner: AnyObject
+    private let destroy: PFN_vkDestroySurfaceKHR
 
-    init(instance: VulkanInstanceLifetime, handle: VkSurfaceKHR, nativeOwner: AnyObject) {
+    init(
+        instance: VulkanInstanceLifetime, handle: VkSurfaceKHR, nativeOwner: AnyObject,
+        destroy: @escaping PFN_vkDestroySurfaceKHR
+    ) {
+        unsafe self.destroy = destroy
         self.instance = instance
         unsafe self.handle = handle
         self.nativeOwner = nativeOwner
     }
 
     isolated deinit {
-        unsafe instance.dispatch.vkDestroySurfaceKHR?(instance.handle, handle, nil)
+        unsafe destroy(instance.handle, handle, nil)
     }
 }
 
@@ -80,10 +85,11 @@ package final class VulkanBootstrap {
         _ factory: (VkInstance, borrowing VK.InstanceDispatch) -> VkSurfaceKHR?
     ) -> VulkanSurface? {
         guard !finalized, contract.presentation == .androidSwapchain,
+            let destroy = unsafe instance.dispatch.vkDestroySurfaceKHR,
             let handle = unsafe factory(instance.handle, instance.dispatch)
         else { return nil }
         return unsafe VulkanSurface(
-            instance: instance, handle: handle, nativeOwner: nativeOwner)
+            instance: instance, handle: handle, nativeOwner: nativeOwner, destroy: destroy)
     }
 }
 #endif

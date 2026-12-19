@@ -92,10 +92,36 @@ covered incomplete count and fill calls, growth, shrinkage, an empty
 result, an overreported count and an unknown driver error.
 `RendererVulkanTests` exercised optional presentation timing selection.
 
-These checks cover device features and the shared enumeration helper.
-Keep the remaining matrix open for operation-specific command groups,
-DMA-BUF and presentation chains, misuse diagnostics and device execution
-on Android.
+The completed migration generated 686,708 bytes. The macOS role checked
+the result byte for byte. A recording loader exercised the production
+device creation path with headless, DMA-BUF and Android swapchain
+contracts. It observed the enabled extensions, feature tags, one lookup
+per command and one device destruction, including when a missing
+required or timing command prevented queue acquisition. Independent C
+probes read timed presentation inputs and wrote surface capabilities.
+The Linux tests checked that thrown errors detach both chains and that
+short modifier lists and paired time domains return only written values.
+
+Linux run `20261219T082048.614Z-311732213` passed 17 binding, 22 renderer,
+two loader, 34 headless, 17 DRM compositor and 44 Linux window tests.
+The four borrow tests passed under both sanitizers and the six DMA-BUF
+failure tests passed under undefined-behavior sanitization. The RTX 4090
+run used a virtual display. The validation layer caught a missing
+`VkSemaphoreGetFdInfoKHR` tag during migration. After correction, only
+the deliberate null-count control reported a validation error. The SDK
+consumer built and ran its GPU, foundation and desktop clients.
+
+Repeat with Collider on Linux using `test.VulkanTests.linux-x86_64`,
+`test.RendererVulkanTests.linux-x86_64`, the GPU loader, headless and
+DRM lanes, `sanitize.address.vulkan-borrows.linux-x86_64`,
+`sanitize.undefined.vulkan-borrows.linux-x86_64` and
+`sanitize.undefined.core-boundaries.linux-x86_64`. From `collider/`,
+run `collider --go-tool test -count=1 -run '^TestVulkanBorrowDiagnostics$' ./internal/framework`.
+The valid client compiled. The compiler rejected mixed image and buffer
+kinds, an owner copy, an escaping borrow, a wrong root and a duplicate
+member. The Android host linked the generated calls. There was no
+attached Android device. Repeat acquisition, timed and untimed present,
+and swapchain replacement with validation on a supported Android device.
 
 Use fake instance and device loaders that record the requested name,
 parent and call count. Supply distinct addresses for distinct devices.

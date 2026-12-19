@@ -7,7 +7,7 @@ extension VulkanDevice {
     /// Identifies the recording slot throughout a render encoder's lifetime.
     public typealias RenderPass = UInt64
 
-    private var api: VK.DeviceDispatch { queue.gpu.dispatch }
+    private var api: QueueCommands { queue.api }
     private var cmd: VkCommandBuffer { unsafe queue.current.command }
 
     // Exported images have foreign ownership between frames. The host release
@@ -43,7 +43,7 @@ extension VulkanDevice {
             unsafe dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO
             unsafe dependency.imageMemoryBarrierCount = 1
             unsafe dependency.pImageMemoryBarriers = ptr
-            unsafe api.vkCmdPipelineBarrier2!(cmd, &dependency)
+            unsafe api.vkCmdPipelineBarrier2(cmd, &dependency)
         }
         target.layout = layout
     }
@@ -93,7 +93,7 @@ extension VulkanDevice {
                 unsafe info.colorAttachmentCount = 1
                 unsafe info.pColorAttachments = c
                 if d.depth != nil { unsafe info.pDepthAttachment = z }
-                unsafe api.vkCmdBeginRendering!(cmd, &info)
+                unsafe api.vkCmdBeginRendering(cmd, &info)
             }
         }
         setViewport(x: 0, y: 0, width: d.width, height: d.height, pass: queue.serial)
@@ -104,7 +104,7 @@ extension VulkanDevice {
     /// Publish stored sampled attachments to later passes or release the presentation image.
     public mutating func endRender(_ pass: UInt64) {
         precondition(pass == queue.serial)
-        unsafe api.vkCmdEndRendering!(cmd)
+        unsafe api.vkCmdEndRendering(cmd)
         let color = queue.colorAttachment!
         if color.external != nil {
             transition(color, to: VK_IMAGE_LAYOUT_GENERAL, release: true)
@@ -130,7 +130,7 @@ extension VulkanDevice {
                 && state.usesDepth == (queue.depthAttachment != nil)
                 && geometry.textureMask == 0 && fragment.textureMask == state.textureMask
                 && geometry.samplerMask | fragment.samplerMask == 0)
-        unsafe api.vkCmdBindPipeline!(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle)
+        unsafe api.vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.pipeline.handle)
         var images = fragment.textureMask
         while images != 0 {
             let slot = images.trailingZeroBitCount
@@ -150,7 +150,7 @@ extension VulkanDevice {
                 unsafe write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
                 unsafe write.descriptorCount = 1
                 unsafe write.pImageInfo = pointer
-                unsafe api.vkCmdPushDescriptorSet!(
+                unsafe api.vkCmdPushDescriptorSet(
                     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle, 0, 1, &write)
             }
         }
@@ -191,7 +191,7 @@ extension VulkanDevice {
                     ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                 unsafe write.descriptorCount = 1
                 unsafe write.pBufferInfo = pointer
-                unsafe api.vkCmdPushDescriptorSet!(
+                unsafe api.vkCmdPushDescriptorSet(
                     cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, state.layout.handle, 0, 1, &write)
             }
         }
@@ -202,7 +202,7 @@ extension VulkanDevice {
         var viewport = VkViewport(
             x: Float(x), y: Float(y + height), width: Float(width),
             height: -Float(height), minDepth: 0, maxDepth: 1)
-        unsafe api.vkCmdSetViewport!(cmd, 0, 1, &viewport)
+        unsafe api.vkCmdSetViewport(cmd, 0, 1, &viewport)
         setScissor(x: x, y: y, width: width, height: height, pass: pass)
     }
 
@@ -211,18 +211,18 @@ extension VulkanDevice {
         var rect = VkRect2D(
             offset: VkOffset2D(x: Int32(x), y: Int32(y)),
             extent: VkExtent2D(width: UInt32(width), height: UInt32(height)))
-        unsafe api.vkCmdSetScissor!(cmd, 0, 1, &rect)
+        unsafe api.vkCmdSetScissor(cmd, 0, 1, &rect)
     }
 
     /// Select the front-facing winding.
     public mutating func setFrontFace(_ winding: Winding, pass: UInt64) {
-        unsafe api.vkCmdSetFrontFace!(
+        unsafe api.vkCmdSetFrontFace(
             cmd, winding == .clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE)
     }
 
     private func topology(_ primitive: PrimitiveType) {
         precondition(primitive == .triangle || primitive == .triangleStrip)
-        unsafe api.vkCmdSetPrimitiveTopology!(
+        unsafe api.vkCmdSetPrimitiveTopology(
             cmd,
             primitive == .triangle
                 ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP)
@@ -233,7 +233,7 @@ extension VulkanDevice {
         primitive: PrimitiveType, vertexCount: Int, instanceCount: Int, pass: UInt64
     ) {
         topology(primitive)
-        unsafe api.vkCmdDraw!(cmd, UInt32(vertexCount), UInt32(instanceCount), 0, 0)
+        unsafe api.vkCmdDraw(cmd, UInt32(vertexCount), UInt32(instanceCount), 0, 0)
     }
 
     /// Draw indexed triangles using a 16-bit or 32-bit index stream.
@@ -247,10 +247,10 @@ extension VulkanDevice {
         precondition(
             firstIndex >= 0 && indexCount >= 0
                 && firstIndex + indexCount <= buffer.length / indexType.size)
-        unsafe api.vkCmdBindIndexBuffer!(
+        unsafe api.vkCmdBindIndexBuffer(
             cmd, buffer.buffer.handle, 0,
             indexType == .uint32 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16)
-        unsafe api.vkCmdDrawIndexed!(
+        unsafe api.vkCmdDrawIndexed(
             cmd, UInt32(indexCount), UInt32(instanceCount),
             UInt32(firstIndex), Int32(baseVertex), 0)
     }

@@ -10,6 +10,16 @@ package import VulkanC
 
 import Glibc
 
+/// Only the driver's copied DRM values leave the physical-device probe.
+@unsafe package func vulkanDRMProperties(
+    _ physicalDevice: VkPhysicalDevice, query: PFN_vkGetPhysicalDeviceProperties2
+) -> VkPhysicalDeviceDrmPropertiesEXT {
+    var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
+    var properties = unsafe VkPhysicalDeviceProperties2()
+    unsafe VK.withOutput(&properties, &drm) { unsafe query(physicalDevice, $0.pointer) }
+    return unsafe drm
+}
+
 private func logDmaBufImportFailure(_ descriptor: DmaBufImageDescriptor, _ stage: String) {
     NucleusLogger(subsystem: "dmabuf-import").error(
         "failed stage=\(stage) size=\(descriptor.width)x\(descriptor.height) "
@@ -78,28 +88,9 @@ package func queryDmaBufFormats(
     for drmFormat in drmFormats {
         let vulkanFormat = vulkanFormatForDrm(drmFormat)
         guard vulkanFormat != VK_FORMAT_UNDEFINED else { continue }
-        var list = unsafe VkDrmFormatModifierPropertiesList2EXT()
-        unsafe list.sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT
-
-        var props = unsafe VkFormatProperties2()
-        unsafe props.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2
-        withUnsafeMutablePointer(to: &list) { listPtr in
-            unsafe props.pNext = UnsafeMutableRawPointer(listPtr)
-            unsafe getFormatProperties(physicalDevice, vulkanFormat, &props)
+        let modifiers = unsafe drmModifiers {
+            unsafe getFormatProperties(physicalDevice, vulkanFormat, $0)
         }
-        guard unsafe list.drmFormatModifierCount > 0 else { continue }
-
-        var modifiers = unsafe [VkDrmFormatModifierProperties2EXT](
-            repeating: VkDrmFormatModifierProperties2EXT(),
-            count: Int(list.drmFormatModifierCount))
-        modifiers.withUnsafeMutableBufferPointer { buffer in
-            unsafe list.pDrmFormatModifierProperties = buffer.baseAddress
-            withUnsafeMutablePointer(to: &list) { listPtr in
-                unsafe props.pNext = UnsafeMutableRawPointer(listPtr)
-                unsafe getFormatProperties(physicalDevice, vulkanFormat, &props)
-            }
-        }
-
         for modifier in modifiers {
             let features = modifier.drmFormatModifierTilingFeatures
             if features & use.requiredFeatures != use.requiredFeatures { continue }
@@ -136,43 +127,33 @@ package func withDmaBufImportImageInfo<R>(
         layout.rowPitch = plane.rowPitch
         return layout
     }
-    return layouts.withUnsafeBufferPointer { layoutBuffer -> R in
+    // A validated DMA-BUF has one to four planes.
+    precondition((1...4).contains(layouts.count))
+    return unsafe withVulkanArray(layouts.span) { count, pointer -> R in
         var modifierInfo = unsafe VkImageDrmFormatModifierExplicitCreateInfoEXT()
-        unsafe modifierInfo.sType =
-            VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT
         unsafe modifierInfo.drmFormatModifier = descriptor.modifier
-        unsafe modifierInfo.drmFormatModifierPlaneCount = UInt32(descriptor.planes.count)
-        unsafe modifierInfo.pPlaneLayouts = layoutBuffer.baseAddress
-
-        return withUnsafePointer(to: &modifierInfo) { modifierPtr -> R in
-            var externalInfo = unsafe VkExternalMemoryImageCreateInfo()
-            unsafe externalInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO
-            unsafe externalInfo.pNext = unsafe UnsafeRawPointer(modifierPtr)
-            unsafe externalInfo.handleTypes = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
-
-            return withUnsafePointer(to: &externalInfo) { externalPtr -> R in
-                var info = unsafe VkImageCreateInfo()
-                unsafe info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
-                unsafe info.pNext = unsafe UnsafeRawPointer(externalPtr)
-                let planeFds = descriptor.planes.map { $0.fd >= 0 ? $0.fd : descriptor.fd }
-                if Set(planeFds).count > 1 {
-                    unsafe info.flags = VK.ImageCreateFlags.disjointBit.rawValue
-                }
-                unsafe info.imageType = VK_IMAGE_TYPE_2D
-                unsafe info.format = vulkanFormatForDrm(descriptor.drmFormat)
-                unsafe info.extent = VkExtent3D(
-                    width: descriptor.width, height: descriptor.height, depth: 1)
-                unsafe info.mipLevels = 1
-                unsafe info.arrayLayers = 1
-                unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
-                unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
-                unsafe info.usage = descriptor.use.usage.rawValue
-                unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
-                unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
-                return withUnsafePointer(to: &info) { unsafe body($0) }
-            }
+        unsafe modifierInfo.drmFormatModifierPlaneCount = count
+        unsafe modifierInfo.pPlaneLayouts = pointer
+        var externalInfo = unsafe VkExternalMemoryImageCreateInfo()
+        unsafe externalInfo.handleTypes = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
+        var info = unsafe VkImageCreateInfo()
+        let planeFds = descriptor.planes.map { $0.fd >= 0 ? $0.fd : descriptor.fd }
+        if Set(planeFds).count > 1 {
+            unsafe info.flags = VK.ImageCreateFlags.disjointBit.rawValue
         }
-    }
+        unsafe info.imageType = VK_IMAGE_TYPE_2D
+        unsafe info.format = vulkanFormatForDrm(descriptor.drmFormat)
+        unsafe info.extent = VkExtent3D(
+            width: descriptor.width, height: descriptor.height, depth: 1)
+        unsafe info.mipLevels = 1
+        unsafe info.arrayLayers = 1
+        unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
+        unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
+        unsafe info.usage = descriptor.use.usage.rawValue
+        unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
+        unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
+        return unsafe VK.withInput(&info, &externalInfo, &modifierInfo) { unsafe body($0.pointer) }
+    }!
 }
 
 /// Import a DMA-BUF as a Vulkan image: create the image with the modifier chain,
@@ -346,27 +327,19 @@ func importDmaBufImage(
         let memoryTypeIndex = UInt32(typeBits.trailingZeroBitCount)
 
         var dedicated = unsafe VkMemoryDedicatedAllocateInfo()
-        unsafe dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
-        unsafe dedicated.image = unsafe image
-
+        unsafe dedicated.image = image
+        var importInfo = unsafe VkImportMemoryFdInfoKHR()
+        unsafe importInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
+        unsafe importInfo.fd = fd
+        var allocInfo = unsafe VkMemoryAllocateInfo()
+        unsafe allocInfo.allocationSize = requirements.size
+        unsafe allocInfo.memoryTypeIndex = memoryTypeIndex
         var memory: VkDeviceMemory? = nil
-        let allocated = withUnsafeMutablePointer(to: &dedicated) { dedicatedPtr -> Bool in
-            var importInfo = unsafe VkImportMemoryFdInfoKHR()
-            unsafe importInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR
-            unsafe importInfo.pNext = UnsafeRawPointer(dedicatedPtr)
-            unsafe importInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
-            unsafe importInfo.fd = fd
-            return withUnsafePointer(to: &importInfo) { importPtr -> Bool in
-                var allocInfo = unsafe VkMemoryAllocateInfo()
-                unsafe allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
-                unsafe allocInfo.pNext = unsafe UnsafeRawPointer(importPtr)
-                unsafe allocInfo.allocationSize = requirements.size
-                unsafe allocInfo.memoryTypeIndex = memoryTypeIndex
-                return unsafe allocateMemory(device, &allocInfo, nil, &memory) == VK_SUCCESS
-            }
+        let allocated = unsafe VK.withInput(&allocInfo, &importInfo, &dedicated) {
+            unsafe allocateMemory(device, $0.pointer, nil, &memory)
         }
-        guard allocated, let memory = unsafe memory else {
-            logDmaBufImportFailure(descriptor, "vkAllocateMemory")
+        guard allocated == VK_SUCCESS, let memory = unsafe memory else {
+            logDmaBufImportFailure(descriptor, "vkAllocateMemory-result-\(allocated.rawValue)")
             return nil
         }
         consumedFds.insert(fd)
@@ -378,18 +351,15 @@ func importDmaBufImage(
         var planeInfos: [VkBindImagePlaneMemoryInfo] = unsafe []
         for i in descriptor.planes.indices {
             var planeReq = unsafe VkImagePlaneMemoryRequirementsInfo()
-            unsafe planeReq.sType = VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO
             unsafe planeReq.planeAspect = dmaBufPlaneAspect(i)
 
             var reqInfo = unsafe VkImageMemoryRequirementsInfo2()
-            unsafe reqInfo.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2
             unsafe reqInfo.image = unsafe image
 
             var req2 = unsafe VkMemoryRequirements2()
             unsafe req2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2
-            withUnsafeMutablePointer(to: &planeReq) { planeReqPtr in
-                unsafe reqInfo.pNext = UnsafeRawPointer(planeReqPtr)
-                unsafe getImageMemoryRequirements2(device, &reqInfo, &req2)
+            unsafe VK.withInput(&reqInfo, &planeReq) {
+                unsafe getImageMemoryRequirements2(device, $0.pointer, &req2)
             }
 
             guard
@@ -402,25 +372,21 @@ func importDmaBufImage(
             unsafe memories.append(memory)
 
             var planeInfo = unsafe VkBindImagePlaneMemoryInfo()
-            unsafe planeInfo.sType = VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO
             unsafe planeInfo.planeAspect = dmaBufPlaneAspect(i)
             unsafe planeInfos.append(planeInfo)
 
             var bind = unsafe VkBindImageMemoryInfo()
-            unsafe bind.sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO
             unsafe bind.image = unsafe image
             unsafe bind.memory = unsafe memory
             unsafe bind.memoryOffset = 0
             unsafe binds.append(bind)
         }
-        let bindResult = planeInfos.withUnsafeMutableBufferPointer { planeBuffer in
-            for i in unsafe binds.indices {
-                unsafe binds[i].pNext = unsafe UnsafeRawPointer(
-                    planeBuffer.baseAddress!.advanced(by: i))
-            }
-            return binds.withUnsafeMutableBufferPointer { bindBuffer in
-                unsafe bindImageMemory2(device, UInt32(bindBuffer.count), bindBuffer.baseAddress)
-            }
+        let bindResult = unsafe VK.withPlaneBindings(&binds, planes: &planeInfos) {
+            unsafe bindImageMemory2(device, $0, $1.pointer)
+        }
+        guard let bindResult else {
+            for unsafe m in unsafe memories { unsafe freeMemory(device, m, nil) }
+            return nil
         }
         guard bindResult == VK_SUCCESS else {
             logDmaBufImportFailure(descriptor, "vkBindImageMemory2-result-\(bindResult.rawValue)")

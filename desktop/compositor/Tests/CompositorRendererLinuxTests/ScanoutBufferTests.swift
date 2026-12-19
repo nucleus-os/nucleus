@@ -185,14 +185,7 @@ import VulkanC
         belongsToRenderNode identity: (major: Int64, minor: Int64),
         getProperties: PFN_vkGetPhysicalDeviceProperties2
     ) -> Bool {
-        var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
-        unsafe drm.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
-        var properties = unsafe VkPhysicalDeviceProperties2()
-        unsafe properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-        withUnsafeMutablePointer(to: &drm) { pointer in
-            unsafe properties.pNext = UnsafeMutableRawPointer(pointer)
-            unsafe getProperties(physicalDevice, &properties)
-        }
+        let drm = unsafe vulkanDRMProperties(physicalDevice, query: getProperties)
         return unsafe drm.hasRender != 0
             && drm.renderMajor == identity.major
             && drm.renderMinor == identity.minor

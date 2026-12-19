@@ -36,17 +36,7 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
     matchesRenderDevice deviceID: UInt64,
     getProperties: PFN_vkGetPhysicalDeviceProperties2
 ) -> Bool {
-    var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
-    unsafe drm.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
-    var properties = unsafe VkPhysicalDeviceProperties2()
-    unsafe properties.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-    withUnsafeMutablePointer(to: &drm) { drmPointer in
-        unsafe properties.pNext = UnsafeMutableRawPointer(drmPointer)
-        unsafe getProperties(
-            physicalDevice, &properties)
-    }
+    let drm = unsafe vulkanDRMProperties(physicalDevice, query: getProperties)
     let target = linuxDeviceNumbers(deviceID)
     let hasRender = unsafe drm.hasRender != 0
     let renderMajor = unsafe drm.renderMajor

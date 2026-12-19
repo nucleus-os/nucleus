@@ -314,6 +314,8 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "CompositorInputTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
+	{sanitizer: "address", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
+	{sanitizer: "undefined", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
 	{sanitizer: "undefined", name: "core-boundaries", product: "RendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},
 	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "RenderModelTests", suite: "RawPixelBufferTests"},
 	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},

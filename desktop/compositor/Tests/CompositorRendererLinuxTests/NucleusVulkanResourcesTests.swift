@@ -206,10 +206,12 @@ import VulkanC
 private func inertDeviceLifetime() -> VulkanDeviceLifetime {
     let instance = unsafe VulkanInstanceLifetime(
         adopting: OpaquePointer(bitPattern: 0x1111)!,
-        dispatch: VK.InstanceDispatch(nil, commands: [], loader: { _, _ in nil }))
+        dispatch: VK.InstanceDispatch(nil, commands: [], loader: { _, _ in nil }),
+        destroy: { _, _ in })
     return unsafe VulkanDeviceLifetime(
         adopting: OpaquePointer(bitPattern: 0xDEAD_BEEF)!,
         dispatch: VK.DeviceDispatch(nil, commands: [], loader: { _, _ in nil }),
-        instance: instance, physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
+        waitIdle: { _ in VK_SUCCESS }, destroy: { _, _ in }, instance: instance,
+        physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
         graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
 }

@@ -7,8 +7,12 @@ extension VulkanDeviceLifetime {
     func allocate(_ requirements: VkMemoryRequirements, flags: UInt32)
         throws(GPUError) -> VkOwned<VkDeviceMemory>
     {
+        guard
+            let vkGetPhysicalDeviceMemoryProperties = unsafe instance.dispatch
+                .vkGetPhysicalDeviceMemoryProperties
+        else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
         var props = VkPhysicalDeviceMemoryProperties()
-        unsafe instance.dispatch.vkGetPhysicalDeviceMemoryProperties!(physicalDevice, &props)
+        unsafe vkGetPhysicalDeviceMemoryProperties(physicalDevice, &props)
         let index = withUnsafeBytes(of: props.memoryTypes) { bytes in
             let types = unsafe bytes.bindMemory(to: VkMemoryType.self)
             return (0..<Int(props.memoryTypeCount)).first {
@@ -33,9 +37,16 @@ extension VulkanDeviceLifetime {
     let buffer: VkOwned<VkBuffer>
     let memory: VkOwned<VkDeviceMemory>
     let contents: UnsafeMutableRawPointer
+    private let unmap: PFN_vkUnmapMemory
     let length: Int
 
     init(_ gpu: VulkanDeviceLifetime, size: Int) throws(GPUError) {
+        guard let vkGetBufferMemoryRequirements = unsafe gpu.dispatch.vkGetBufferMemoryRequirements,
+            let vkBindBufferMemory = unsafe gpu.dispatch.vkBindBufferMemory,
+            let vkMapMemory = unsafe gpu.dispatch.vkMapMemory,
+            let vkUnmapMemory = unsafe gpu.dispatch.vkUnmapMemory
+        else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
+        unsafe unmap = vkUnmapMemory
         guard size > 0 else { throw .invalidResource }
         var info = unsafe VkBufferCreateInfo()
         unsafe info.size = UInt64(size)
@@ -47,25 +58,25 @@ extension VulkanDeviceLifetime {
             throw .allocationFailed(label: "buffer", bytes: size)
         }
         var req = VkMemoryRequirements()
-        unsafe gpu.dispatch.vkGetBufferMemoryRequirements!(gpu.handle, b.handle, &req)
+        unsafe vkGetBufferMemoryRequirements(gpu.handle, b.handle, &req)
         let allocation = try unsafe gpu.allocate(
             req,
             flags: VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT.rawValue
                 | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT.rawValue)
         try unsafe checked(
-            gpu.dispatch.vkBindBufferMemory!(gpu.handle, b.handle, allocation.handle, 0),
-            "bind buffer")
+            vkBindBufferMemory(gpu.handle, b.handle, allocation.handle, 0),
+            "vkBindBufferMemory")
         var address: UnsafeMutableRawPointer?
         try unsafe checked(
-            gpu.dispatch.vkMapMemory!(gpu.handle, allocation.handle, 0, info.size, 0, &address),
-            "map buffer")
+            vkMapMemory(gpu.handle, allocation.handle, 0, info.size, 0, &address),
+            "vkMapMemory")
         unsafe self.contents = address!
         length = size
         unsafe self.buffer = b
         unsafe self.memory = allocation
     }
 
-    deinit { unsafe memory.device.dispatch.vkUnmapMemory!(memory.device.handle, memory.handle) }
+    deinit { unsafe unmap(memory.device.handle, memory.handle) }
 }
 
 @safe final class Target {
@@ -127,12 +138,16 @@ extension VulkanDeviceLifetime {
             if sampled { unsafe info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT.rawValue }
             guard let d = unsafe gpu.createImage(info: info) else { throw .invalidResource }
             var req = VkMemoryRequirements()
-            unsafe gpu.dispatch.vkGetImageMemoryRequirements!(gpu.handle, d.handle, &req)
+            guard
+                let vkGetImageMemoryRequirements = unsafe gpu.dispatch.vkGetImageMemoryRequirements,
+                let vkBindImageMemory = unsafe gpu.dispatch.vkBindImageMemory
+            else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
+            unsafe vkGetImageMemoryRequirements(gpu.handle, d.handle, &req)
             let memory = try unsafe gpu.allocate(
                 req, flags: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.rawValue)
             try unsafe checked(
-                gpu.dispatch.vkBindImageMemory!(gpu.handle, d.handle, memory.handle, 0),
-                "bind private target")
+                vkBindImageMemory(gpu.handle, d.handle, memory.handle, 0),
+                "vkBindImageMemory")
             unsafe self.image = d.handle
             unsafe self.owned = consume d
             unsafe self.allocation = consume memory

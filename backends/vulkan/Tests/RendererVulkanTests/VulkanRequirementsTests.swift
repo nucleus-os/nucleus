@@ -7,6 +7,64 @@ import VulkanC
 
 @Suite("Vulkan requirements")
 struct VulkanRequirementsTests {
+    @Test func versionFloorExcludesOtherVariants() {
+        let minimum = VkRequirements.minimumApiVersion.raw
+        #expect(
+            !VK.supportsVersion(VkVersion(major: 1, minor: 3, patch: 4095).raw, minimum: minimum))
+        #expect(VK.supportsVersion(VkVersion(major: 1, minor: 4).raw, minimum: minimum))
+        #expect(VK.supportsVersion(VkVersion(major: 1, minor: 4, patch: 1).raw, minimum: minimum))
+        #expect(
+            !VK.supportsVersion(VkVersion(variant: 1, major: 1, minor: 4).raw, minimum: minimum))
+    }
+
+    @Test func presentationFenceStartsSignaled() {
+        var fence: VkFence?
+        let result = unsafe presentFence(
+            on: OpaquePointer(bitPattern: 1)!,
+            create: { _, info, _, _ in
+                guard let info = unsafe info,
+                    unsafe info.pointee.sType == VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+                    unsafe info.pointee.flags == VK_FENCE_CREATE_SIGNALED_BIT.rawValue,
+                    unsafe info.pointee.pNext == nil
+                else { return VK_ERROR_UNKNOWN }
+                return VK_SUCCESS
+            }, result: &fence)
+        #expect(result == VK_SUCCESS)
+    }
+
+    @Test func operationSpecificResults() {
+        #expect(SwapchainAcquisition(VK_TIMEOUT) == .retry)
+        #expect(SwapchainAcquisition(VK_NOT_READY) == .retry)
+        #expect(SwapchainAcquisition(VK_SUBOPTIMAL_KHR) == .acquired)
+        #expect(SwapchainAcquisition(VK_ERROR_OUT_OF_DATE_KHR) == .recreate)
+        #expect(SwapchainPresentation(VK_SUBOPTIMAL_KHR) == .suboptimal)
+        #expect(SwapchainPresentation(VK_ERROR_OUT_OF_DATE_KHR) == .outOfDate)
+        let unknown = VkResult(rawValue: -12345678)
+        #expect(SwapchainAcquisition(unknown) == .failed(-12345678))
+        #expect(SwapchainPresentation(unknown) == .failed(-12345678))
+    }
+
+    @Test func pairedTimeDomains() throws {
+        var attempts = 0
+        let pairs = try unsafe presentTimeDomains { root in
+            guard let domains = unsafe root.pointee.pTimeDomains,
+                let ids = unsafe root.pointee.pTimeDomainIds
+            else {
+                attempts += 1
+                unsafe root.pointee.timeDomainCount = UInt32(attempts)
+                return VK_SUCCESS
+            }
+            unsafe domains[0] = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
+            unsafe ids[0] = UInt64(attempts)
+            unsafe root.pointee.timeDomainCount = 1
+            return attempts == 1 ? VK_INCOMPLETE : VK_SUCCESS
+        }
+        #expect(attempts == 2)
+        #expect(pairs.count == 1)
+        #expect(pairs.first?.id == 2)
+        #expect(pairs.first?.domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR)
+    }
+
     @Test("Optional timing needs every extension, feature and presentation route")
     func timingSelection() {
         let timing: Set<String> = [

@@ -58,16 +58,13 @@ import VulkanC
 
         var buffer: VkBuffer? = nil
         var external = unsafe VkExternalMemoryBufferCreateInfo()
-        unsafe external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO
         unsafe external.handleTypes = dmaBuf
-        let created = withUnsafePointer(to: &external) { externalPointer -> VkResult in
-            var info = unsafe VkBufferCreateInfo()
-            unsafe info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
-            unsafe info.pNext = UnsafeRawPointer(externalPointer)
-            unsafe info.size = VkDeviceSize(byteCount)
-            unsafe info.usage = VkBufferUsageFlags(VK_BUFFER_USAGE_TRANSFER_SRC_BIT.rawValue)
-            unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
-            return unsafe createBuffer(handle, &info, nil, &buffer)
+        var bufferInfo = unsafe VkBufferCreateInfo()
+        unsafe bufferInfo.size = VkDeviceSize(byteCount)
+        unsafe bufferInfo.usage = VkBufferUsageFlags(VK_BUFFER_USAGE_TRANSFER_SRC_BIT.rawValue)
+        unsafe bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE
+        let created = unsafe VK.withInput(&bufferInfo, &external) {
+            unsafe createBuffer(handle, $0.pointer, nil, &buffer)
         }
         guard created == VK_SUCCESS, let buffer = unsafe buffer else { return nil }
         var memory: VkDeviceMemory? = nil
@@ -86,15 +83,12 @@ import VulkanC
                 device: device, allowed: requirements.memoryTypeBits, host: true)
         else { return nil }
         var export = unsafe VkExportMemoryAllocateInfo()
-        unsafe export.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO
         unsafe export.handleTypes = dmaBuf
-        let allocated = withUnsafePointer(to: &export) { exportPointer -> VkResult in
-            var info = unsafe VkMemoryAllocateInfo()
-            unsafe info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
-            unsafe info.pNext = UnsafeRawPointer(exportPointer)
-            unsafe info.allocationSize = requirements.size
-            unsafe info.memoryTypeIndex = typeIndex
-            return unsafe allocateMemory(handle, &info, nil, &memory)
+        var memoryInfo = unsafe VkMemoryAllocateInfo()
+        unsafe memoryInfo.allocationSize = requirements.size
+        unsafe memoryInfo.memoryTypeIndex = typeIndex
+        let allocated = unsafe VK.withInput(&memoryInfo, &export) {
+            unsafe allocateMemory(handle, $0.pointer, nil, &memory)
         }
         guard allocated == VK_SUCCESS, let bound = unsafe memory,
             unsafe bindMemory(handle, buffer, bound, 0) == VK_SUCCESS
@@ -185,6 +179,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 @MainActor
 @safe private final class TransferTimestamps {
     private let device: VulkanDeviceLifetime
+    private let api: TimestampCommands
     private let pool: VkQueryPool
     private let period: Double
     private let mask: UInt64
@@ -195,11 +190,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         guard let properties = unsafe api.vkGetPhysicalDeviceProperties,
             let families = unsafe api.vkGetPhysicalDeviceQueueFamilyProperties,
             let create = unsafe dispatch.vkCreateQueryPool,
-            unsafe dispatch.vkDestroyQueryPool != nil,
-            unsafe dispatch.vkCmdResetQueryPool != nil,
-            unsafe dispatch.vkCmdWriteTimestamp != nil,
-            unsafe dispatch.vkGetQueryPoolResults != nil
+            let api = TimestampCommands(dispatch)
         else { return nil }
+        self.api = api
         var count: UInt32 = 0
         unsafe families(device.physicalDevice, &count, nil)
         var queues = Array(repeating: VkQueueFamilyProperties(), count: Int(count))
@@ -224,13 +217,13 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     @unsafe func start(_ commands: VkCommandBuffer) {
-        unsafe device.dispatch.vkCmdResetQueryPool?(commands, pool, 0, 2)
-        unsafe device.dispatch.vkCmdWriteTimestamp?(
+        unsafe api.vkCmdResetQueryPool(commands, pool, 0, 2)
+        unsafe api.vkCmdWriteTimestamp(
             commands, VK_PIPELINE_STAGE_TRANSFER_BIT, pool, 0)
     }
 
     @unsafe func stop(_ commands: VkCommandBuffer) {
-        unsafe device.dispatch.vkCmdWriteTimestamp?(
+        unsafe api.vkCmdWriteTimestamp(
             commands, VK_PIPELINE_STAGE_TRANSFER_BIT, pool, 1)
     }
 
@@ -238,7 +231,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         // No WAIT flag. A missing result must never delay reuse of this slot.
         var times: [UInt64] = [0, 0]
         guard
-            unsafe device.dispatch.vkGetQueryPoolResults?(
+            unsafe api.vkGetQueryPoolResults(
                 device.handle, pool, 0, 2,
                 16, &times, 8, VkQueryResultFlags(VK_QUERY_RESULT_64_BIT.rawValue)) == VK_SUCCESS
         else { return nil }
@@ -246,7 +239,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         return UInt64(exactly: ns.rounded())
     }
 
-    isolated deinit { unsafe device.dispatch.vkDestroyQueryPool?(device.handle, pool, nil) }
+    isolated deinit { unsafe api.vkDestroyQueryPool(device.handle, pool, nil) }
 }
 
 /// The transfers of client images into their textures: one submission a
@@ -257,6 +250,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 @MainActor
 @safe final class ClientTransfers {
     private let device: VulkanDeviceLifetime
+    private let api: TransferCommands
+    private let copyImage: PFN_vkCmdCopyBufferToImage
     private let pool: VkCommandPool
     /// The texture each client surface displays.
     private var textures: [UInt64: ClientTexture] = [:]
@@ -294,7 +289,10 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     private var submitted: [Submission] = []
 
     init?(device: VulkanDeviceLifetime) {
-        guard let createPool = unsafe device.dispatch.vkCreateCommandPool else { return nil }
+        guard let api = TransferCommands(device.dispatch),
+            let copyImage = unsafe device.dispatch.vkCmdCopyBufferToImage,
+            let createPool = unsafe device.dispatch.vkCreateCommandPool
+        else { return nil }
         var info = unsafe VkCommandPoolCreateInfo()
         unsafe info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
         unsafe info.flags = VkCommandPoolCreateFlags(
@@ -305,6 +303,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             let pool = unsafe pool
         else { return nil }
         self.device = device
+        self.api = api
+        unsafe self.copyImage = copyImage
         unsafe self.pool = pool
     }
 
@@ -357,22 +357,15 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         let transfers = batch
         batch.removeAll(keepingCapacity: true)
         poll()
-        let dispatch = device.dispatch
-        guard let resetFences = unsafe dispatch.vkResetFences,
-            let begin = unsafe dispatch.vkBeginCommandBuffer,
-            let end = unsafe dispatch.vkEndCommandBuffer,
-            let barrier = unsafe dispatch.vkCmdPipelineBarrier,
-            let copy = unsafe dispatch.vkCmdCopyBufferToImage,
-            let queueSubmit = unsafe dispatch.vkQueueSubmit,
-            var slot = idle.popLast() ?? makeSlot()
+        guard var slot = idle.popLast() ?? makeSlot()
         else { return false }
         var fence: VkFence? = unsafe slot.fence
         var beginInfo = unsafe VkCommandBufferBeginInfo()
         unsafe beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
         unsafe beginInfo.flags = VkCommandBufferUsageFlags(
             VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.rawValue)
-        guard unsafe resetFences(device.handle, 1, &fence) == VK_SUCCESS,
-            unsafe begin(slot.commands, &beginInfo) == VK_SUCCESS
+        guard unsafe api.vkResetFences(device.handle, 1, &fence) == VK_SUCCESS,
+            unsafe api.vkBeginCommandBuffer(slot.commands, &beginInfo) == VK_SUCCESS
         else {
             idle.append(slot)
             return false
@@ -408,7 +401,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             unsafe toTransfer.subresourceRange = VkImageSubresourceRange(
                 aspectMask: color, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0,
                 layerCount: 1)
-            unsafe barrier(
+            unsafe api.vkCmdPipelineBarrier(
                 slot.commands, filled ? fragmentStage : topOfPipe, transferStage, 0, 0,
                 nil, 0, nil, 1, &toTransfer)
 
@@ -425,7 +418,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
                         width: width, height: UInt32(rows.count), depth: 1)
                     unsafe regions.initializeElement(at: index, to: region)
                 }
-                unsafe copy(
+                unsafe copyImage(
                     slot.commands, transfer.staging.buffer, texture.image.handle,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, UInt32(transfer.rows.count),
                     regions.baseAddress)
@@ -436,11 +429,11 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
             unsafe toSampled.dstAccessMask = VkAccessFlags(VK_ACCESS_SHADER_READ_BIT.rawValue)
             unsafe toSampled.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
             unsafe toSampled.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-            unsafe barrier(
+            unsafe api.vkCmdPipelineBarrier(
                 slot.commands, transferStage, fragmentStage, 0, 0, nil, 0, nil, 1, &toSampled)
         }
         if measure != nil { unsafe slot.timestamps?.stop(slot.commands) }
-        guard unsafe end(slot.commands) == VK_SUCCESS else {
+        guard unsafe api.vkEndCommandBuffer(slot.commands) == VK_SUCCESS else {
             idle.append(slot)
             return false
         }
@@ -451,7 +444,7 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         unsafe info.commandBufferCount = 1
         let result = withUnsafePointer(to: &commands) { buffers in
             unsafe info.pCommandBuffers = buffers
-            return unsafe queueSubmit(device.graphicsQueue, 1, &info, slot.fence)
+            return unsafe api.vkQueueSubmit(device.graphicsQueue, 1, &info, slot.fence)
         }
         guard result == VK_SUCCESS else {
             idle.append(slot)
@@ -473,10 +466,10 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     /// See which submissions finished and release what their transfers read.
     func poll() {
-        guard let status = unsafe device.dispatch.vkGetFenceStatus else { return }
         var finished = 0
         for submission in submitted {
-            guard unsafe status(device.handle, submission.slot.fence) == VK_SUCCESS else { break }
+            guard unsafe api.vkGetFenceStatus(device.handle, submission.slot.fence) == VK_SUCCESS
+            else { break }
             finish(submission)
             finished += 1
         }
@@ -517,10 +510,9 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
     }
 
     private func waitForSubmissions() {
-        guard let wait = unsafe device.dispatch.vkWaitForFences else { return }
         for submission in submitted {
             var fence: VkFence? = unsafe submission.slot.fence
-            _ = unsafe wait(device.handle, 1, &fence, VK_TRUE, UInt64.max)
+            _ = unsafe api.vkWaitForFences(device.handle, 1, &fence, VK_TRUE, UInt64.max)
             finish(submission)
         }
         submitted.removeAll()
@@ -635,11 +627,10 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
 
     isolated deinit {
         waitForSubmissions()
-        let dispatch = device.dispatch
         for slot in idle {
-            unsafe dispatch.vkDestroyFence?(device.handle, slot.fence, nil)
+            unsafe api.vkDestroyFence(device.handle, slot.fence, nil)
         }
-        unsafe dispatch.vkDestroyCommandPool?(device.handle, pool, nil)
+        unsafe api.vkDestroyCommandPool(device.handle, pool, nil)
     }
 }
 #endif

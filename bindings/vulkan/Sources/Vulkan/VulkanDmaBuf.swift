@@ -50,36 +50,28 @@ package import VulkanC
 
         // The image, in one of the listed modifiers, exportable as a DMA-BUF.
         var image: VkImage? = nil
-        let created = modifiers.withUnsafeBufferPointer { list -> VkResult in
+        let created = unsafe withVulkanArray(modifiers.span) { count, list -> VkResult in
             var modifierList = unsafe VkImageDrmFormatModifierListCreateInfoEXT()
-            unsafe modifierList.sType =
-                VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT
-            unsafe modifierList.drmFormatModifierCount = UInt32(list.count)
-            unsafe modifierList.pDrmFormatModifiers = list.baseAddress
-            return withUnsafePointer(to: &modifierList) { modifierPointer in
-                var external = unsafe VkExternalMemoryImageCreateInfo()
-                unsafe external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO
-                unsafe external.pNext = UnsafeRawPointer(modifierPointer)
-                unsafe external.handleTypes =
-                    VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
-                return withUnsafePointer(to: &external) { externalPointer in
-                    var info = unsafe VkImageCreateInfo()
-                    unsafe info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
-                    unsafe info.pNext = UnsafeRawPointer(externalPointer)
-                    unsafe info.imageType = VK_IMAGE_TYPE_2D
-                    unsafe info.format = format
-                    unsafe info.extent = VkExtent3D(width: width, height: height, depth: 1)
-                    unsafe info.mipLevels = 1
-                    unsafe info.arrayLayers = 1
-                    unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
-                    unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
-                    unsafe info.usage = usage
-                    unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
-                    unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
-                    return unsafe createImage(handle, &info, nil, &image)
-                }
+            unsafe modifierList.drmFormatModifierCount = count
+            unsafe modifierList.pDrmFormatModifiers = list
+            var external = unsafe VkExternalMemoryImageCreateInfo()
+            unsafe external.handleTypes = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
+            var info = unsafe VkImageCreateInfo()
+            unsafe info.imageType = VK_IMAGE_TYPE_2D
+            unsafe info.format = format
+            unsafe info.extent = VkExtent3D(width: width, height: height, depth: 1)
+            unsafe info.mipLevels = 1
+            unsafe info.arrayLayers = 1
+            unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
+            unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
+            unsafe info.usage = usage
+            unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
+            unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
+            return unsafe VK.withInput(&info, &external, &modifierList) {
+                unsafe createImage(handle, $0.pointer, nil, &image)
             }
         }
+        guard let created else { report("modifier count exceeds UInt32"); return nil }
         guard created == VK_SUCCESS, let image = unsafe image else {
             report("vkCreateImage for export failed: \(created.rawValue)")
             return nil
@@ -104,34 +96,34 @@ package import VulkanC
             return nil
         }
         var dedicated = unsafe VkMemoryDedicatedAllocateInfo()
-        unsafe dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
         unsafe dedicated.image = image
-        let allocated = withUnsafePointer(to: &dedicated) { dedicatedPointer -> VkResult in
-            var export = unsafe VkExportMemoryAllocateInfo()
-            unsafe export.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO
-            unsafe export.pNext = UnsafeRawPointer(dedicatedPointer)
-            unsafe export.handleTypes = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
-            return withUnsafePointer(to: &export) { exportPointer in
-                var info = unsafe VkMemoryAllocateInfo()
-                unsafe info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
-                unsafe info.pNext = UnsafeRawPointer(exportPointer)
-                unsafe info.allocationSize = requirements.size
-                unsafe info.memoryTypeIndex = typeIndex
-                return unsafe allocateMemory(handle, &info, nil, &memory)
-            }
+        var export = unsafe VkExportMemoryAllocateInfo()
+        unsafe export.handleTypes = VK.ExternalMemoryHandleTypeFlags.dmaBufBitEXT.rawValue
+        var info = unsafe VkMemoryAllocateInfo()
+        unsafe info.allocationSize = requirements.size
+        unsafe info.memoryTypeIndex = typeIndex
+        let allocated = unsafe VK.withInput(&info, &export, &dedicated) {
+            unsafe allocateMemory(handle, $0.pointer, nil, &memory)
         }
-        guard allocated == VK_SUCCESS, let boundMemory = unsafe memory,
-            unsafe bindImageMemory(handle, image, boundMemory, 0) == VK_SUCCESS
-        else {
-            report("allocating or binding exported memory failed: \(allocated.rawValue)")
+        guard allocated == VK_SUCCESS, let boundMemory = unsafe memory else {
+            report("vkAllocateMemory failed: \(allocated.rawValue)")
+            return nil
+        }
+        let binding = unsafe bindImageMemory(handle, image, boundMemory, 0)
+        guard binding == VK_SUCCESS else {
+            report("vkBindImageMemory failed: \(binding.rawValue)")
             return nil
         }
 
         // The modifier the driver chose, and each memory plane's layout.
         var properties = unsafe VkImageDrmFormatModifierPropertiesEXT()
         unsafe properties.sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_PROPERTIES_EXT
-        guard unsafe getModifier(handle, image, &properties) == VK_SUCCESS,
-            unsafe modifiers.contains(properties.drmFormatModifier),
+        let queried = unsafe getModifier(handle, image, &properties)
+        guard queried == VK_SUCCESS else {
+            report("vkGetImageDrmFormatModifierPropertiesEXT failed: \(queried.rawValue)")
+            return nil
+        }
+        guard unsafe modifiers.contains(properties.drmFormatModifier),
             let planeCount = unsafe modifierPlaneCount(
                 device: device, format: format, modifier: properties.drmFormatModifier),
             (1...4).contains(planeCount)
@@ -156,8 +148,9 @@ package import VulkanC
         unsafe getFd.memory = boundMemory
         unsafe getFd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
         var fd: Int32 = -1
-        guard unsafe getMemoryFd(handle, &getFd, &fd) == VK_SUCCESS, fd >= 0 else {
-            report("exporting the image's memory failed")
+        let exported = unsafe getMemoryFd(handle, &getFd, &fd)
+        guard exported == VK_SUCCESS, fd >= 0 else {
+            report("vkGetMemoryFdKHR failed: \(exported.rawValue)")
             return nil
         }
 
@@ -243,25 +236,26 @@ package import VulkanC
             let getFormatProperties = unsafe device.instance.dispatch
                 .vkGetPhysicalDeviceFormatProperties2
         else { return [] }
-        var list = unsafe VkDrmFormatModifierPropertiesList2EXT()
-        unsafe list.sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT
-        var properties = unsafe VkFormatProperties2()
-        unsafe properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2
-        withUnsafeMutablePointer(to: &list) { listPointer in
-            unsafe properties.pNext = UnsafeMutableRawPointer(listPointer)
-            unsafe getFormatProperties(device.physicalDevice, format, &properties)
-        }
-        var entries = unsafe [VkDrmFormatModifierProperties2EXT](
-            repeating: VkDrmFormatModifierProperties2EXT(),
-            count: Int(list.drmFormatModifierCount))
-        entries.withUnsafeMutableBufferPointer { buffer in
-            unsafe list.pDrmFormatModifierProperties = buffer.baseAddress
-            withUnsafeMutablePointer(to: &list) { listPointer in
-                unsafe properties.pNext = UnsafeMutableRawPointer(listPointer)
-                unsafe getFormatProperties(device.physicalDevice, format, &properties)
-            }
-        }
-        return entries
+        return unsafe drmModifiers { unsafe getFormatProperties(device.physicalDevice, format, $0) }
+    }
+}
+
+/// The second call may write fewer modifiers. The driver never owns the array.
+@unsafe package func drmModifiers(
+    _ query: (UnsafeMutablePointer<VkFormatProperties2>) -> Void
+) -> [VkDrmFormatModifierProperties2EXT] {
+    var list = unsafe VkDrmFormatModifierPropertiesList2EXT()
+    var root = unsafe VkFormatProperties2()
+    unsafe VK.withOutput(&root, &list) { unsafe query($0.pointer) }
+    let capacity = unsafe Int(list.drmFormatModifierCount)
+    guard capacity > 0 else { return [] }
+    return unsafe [VkDrmFormatModifierProperties2EXT](unsafeUninitializedCapacity: capacity) {
+        buffer, written in
+        unsafe list.pDrmFormatModifierProperties = buffer.baseAddress
+        defer { unsafe list.pDrmFormatModifierProperties = nil }
+        unsafe VK.withOutput(&root, &list) { unsafe query($0.pointer) }
+        let count = unsafe Int(list.drmFormatModifierCount)
+        written = count <= capacity ? count : 0
     }
 }
 
@@ -276,21 +270,15 @@ package import VulkanC
 ) -> Bool {
     var externalInfo =
         unsafe VkPhysicalDeviceExternalImageFormatInfo()
-    unsafe externalInfo.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO
     unsafe externalInfo.handleType =
         VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
 
     var modifierInfo =
         unsafe VkPhysicalDeviceImageDrmFormatModifierInfoEXT()
-    unsafe modifierInfo.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT
     unsafe modifierInfo.drmFormatModifier = modifier
     unsafe modifierInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE
 
     var imageInfo = unsafe VkPhysicalDeviceImageFormatInfo2()
-    unsafe imageInfo.sType =
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2
     unsafe imageInfo.format = format
     unsafe imageInfo.type = VK_IMAGE_TYPE_2D
     unsafe imageInfo.tiling =
@@ -299,30 +287,10 @@ package import VulkanC
 
     var externalProperties =
         unsafe VkExternalImageFormatProperties()
-    unsafe externalProperties.sType =
-        VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES
     var imageProperties = unsafe VkImageFormatProperties2()
-    unsafe imageProperties.sType =
-        VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2
-    let result = withUnsafePointer(to: &externalInfo) {
-        externalPointer in
-        unsafe modifierInfo.pNext =
-            UnsafeRawPointer(externalPointer)
-        return withUnsafePointer(to: &modifierInfo) {
-            modifierPointer in
-            unsafe imageInfo.pNext =
-                UnsafeRawPointer(modifierPointer)
-            return withUnsafeMutablePointer(
-                to: &externalProperties
-            ) { externalPropertiesPointer in
-                unsafe imageProperties.pNext =
-                    UnsafeMutableRawPointer(
-                        externalPropertiesPointer)
-                return unsafe getImageFormatProperties(
-                    physicalDevice,
-                    &imageInfo,
-                    &imageProperties)
-            }
+    let result = unsafe VK.withInput(&imageInfo, &modifierInfo, &externalInfo) { input in
+        unsafe VK.withOutput(&imageProperties, &externalProperties) { output in
+            unsafe getImageFormatProperties(physicalDevice, input.pointer, output.pointer)
         }
     }
     guard result == VK_SUCCESS else { return false }

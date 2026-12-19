@@ -8,6 +8,12 @@ package import VulkanC
 // MARK: - Base dispatch bootstrap
 
 extension VK {
+    /// The high three bits identify the API variant. A different variant
+    /// cannot satisfy a version requirement by sorting after Vulkan.
+    package static func supportsVersion(_ reported: UInt32, minimum: UInt32) -> Bool {
+        reported >> 29 == minimum >> 29 && reported >= minimum
+    }
+
     /// Bootstrap the base dispatch table from the process-linked
     /// `vkGetInstanceProcAddr` exported by the Vulkan loader. Declared in the VK
     /// scope (not BaseDispatch) so the loader symbol is not shadowed by the

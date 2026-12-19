@@ -33,6 +33,122 @@ final class Emitter {
         self.vulkanExts = vulkanExts
     }
 
+    // Emit exactly the legal call shapes we consume. No generic link operation
+    // can append the same tag twice or mix explicit and list DRM modifiers.
+    private func renderChains() {
+        let paths = [
+            [
+                "VkImageCreateInfo", "VkExternalMemoryImageCreateInfo",
+                "VkImageDrmFormatModifierExplicitCreateInfoEXT",
+            ],
+            [
+                "VkImageCreateInfo", "VkExternalMemoryImageCreateInfo",
+                "VkImageDrmFormatModifierListCreateInfoEXT",
+            ],
+            ["VkMemoryAllocateInfo", "VkImportMemoryFdInfoKHR", "VkMemoryDedicatedAllocateInfo"],
+            [
+                "VkMemoryAllocateInfo", "VkExportMemoryAllocateInfo",
+                "VkMemoryDedicatedAllocateInfo",
+            ],
+            ["VkMemoryAllocateInfo", "VkExportMemoryAllocateInfo"],
+            ["VkBufferCreateInfo", "VkExternalMemoryBufferCreateInfo"],
+            ["VkSemaphoreCreateInfo", "VkExportSemaphoreCreateInfo"],
+            ["VkSemaphoreCreateInfo", "VkSemaphoreTypeCreateInfo"],
+            ["VkImageMemoryRequirementsInfo2", "VkImagePlaneMemoryRequirementsInfo"],
+            ["VkBindImageMemoryInfo", "VkBindImagePlaneMemoryInfo"],
+            [
+                "VkPhysicalDeviceImageFormatInfo2", "VkPhysicalDeviceImageDrmFormatModifierInfoEXT",
+                "VkPhysicalDeviceExternalImageFormatInfo",
+            ],
+            ["VkImageFormatProperties2", "VkExternalImageFormatProperties"],
+            ["VkFormatProperties2", "VkDrmFormatModifierPropertiesList2EXT"],
+            ["VkPhysicalDeviceProperties2", "VkPhysicalDeviceDrmPropertiesEXT"],
+            ["VkPhysicalDeviceProperties2", "VkPhysicalDeviceDriverProperties"],
+            [
+                "VkSurfaceCapabilities2KHR", "VkPresentTimingSurfaceCapabilitiesEXT",
+                "VkSurfaceCapabilitiesPresentId2KHR",
+            ],
+            ["VkCalibratedTimestampInfoKHR", "VkSwapchainCalibratedTimestampInfoEXT"],
+            ["VkPresentInfoKHR", "VkSwapchainPresentFenceInfoKHR"],
+            [
+                "VkPresentInfoKHR", "VkPresentTimingsInfoEXT", "VkPresentId2KHR",
+                "VkSwapchainPresentFenceInfoKHR",
+            ],
+            ["VkGraphicsPipelineCreateInfo", "VkPipelineRenderingCreateInfo"],
+            ["VkInstanceCreateInfo", "VkDebugUtilsMessengerCreateInfoEXT"],
+        ]
+        for path in paths {
+            let root = path[0]
+            var tags: [String] = []
+            var input = false
+            for (i, name) in path.enumerated() {
+                guard case .aggregate(let node)? = declMap[name], !node.isUnion,
+                    i == 0 || node.chainRoots.contains(root),
+                    let tag = node.members.first(where: { $0.name == "sType" })?.values,
+                    node.allowsDuplicates || !tags.contains(tag),
+                    let next = node.members.first(where: { $0.name == "pNext" }),
+                    next.pointerDepth == 1, next.type == "void"
+                else { fail("\(name): invalid chain for \(root)") }
+                if i == 0 { input = next.constLevels.first == true }
+                tags.append(tag)
+            }
+            if root == "VkBindImageMemoryInfo" {
+                // The command takes one contiguous array. A scalar overload
+                // would let an address escape its borrow while building it.
+                guard input, path.count == 2 else { fail("invalid plane binding shape") }
+                out += """
+                    package static func withPlaneBindings<R>(
+                        _ roots: inout [\(root)], planes: inout [\(path[1])],
+                        _ body: (UInt32, borrowing VulkanBorrow<UnsafePointer<\(root)>>) throws -> R
+                    ) rethrows -> R? {
+                        guard let count = unsafe vulkanCount(roots.count, matching: planes.count), count > 0
+                        else { return nil }
+                        return try planes.withUnsafeMutableBufferPointer { nodes in
+                            try roots.withUnsafeMutableBufferPointer { buffer in
+                                for i in buffer.indices {
+                                    unsafe nodes[i].sType = \(tags[1])
+                                    unsafe nodes[i].pNext = nil
+                                    unsafe buffer[i].sType = \(tags[0])
+                                    unsafe buffer[i].pNext = UnsafeRawPointer(nodes.baseAddress!.advanced(by: i))
+                                }
+                                defer {
+                                    for i in buffer.indices { unsafe buffer[i].pNext = nil }
+                                }
+                                let base = unsafe UnsafePointer(buffer.baseAddress!)
+                                return try unsafe body(count, VulkanBorrow(base))
+                            }
+                        }
+                    }
+
+                    """
+                continue
+            }
+            let kind = input ? "Input" : "Output"
+            let pointer = input ? "UnsafePointer" : "UnsafeMutablePointer"
+            let raw = input ? "UnsafeRawPointer" : "UnsafeMutableRawPointer"
+            out += "    package static func with\(kind)<R>(\n"
+            for (i, name) in path.enumerated() {
+                out += "        _ n\(i): inout \(name),\n"
+            }
+            out += "        _ body: (borrowing VulkanBorrow<\(pointer)<\(root)>>) throws -> R\n"
+            out += "    ) rethrows -> R {\n"
+            for i in path.indices {
+                out += "        unsafe n\(i).sType = \(tags[i])\n"
+            }
+            out += "        unsafe n\(path.count - 1).pNext = nil\n"
+            for i in path.indices.reversed() {
+                out += "        return try with\(pointer)(to: &n\(i)) { p\(i) in\n"
+                if i > 0 {
+                    out += "            unsafe n\(i - 1).pNext = \(raw)(p\(i))\n"
+                    out += "            defer { unsafe n\(i - 1).pNext = nil }\n"
+                }
+            }
+            out += "            return try unsafe body(VulkanBorrow(p0))\n"
+            for _ in path { out += "        }\n" }
+            out += "    }\n"
+        }
+    }
+
     func render(_ registry: Registry) -> String {
         for decl in registry.decls { declMap[decl.name] = decl.type }
 
@@ -65,6 +181,7 @@ final class Emitter {
 
         renderInventory(registry)
         renderDispatchTables(registry)
+        renderChains()
 
         out += "}\n"
         // Only structures legal on both sides of feature negotiation.

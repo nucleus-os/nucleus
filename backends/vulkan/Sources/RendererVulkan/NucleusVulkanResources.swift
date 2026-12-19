@@ -152,8 +152,13 @@ extension VulkanInstanceLifetime {
             let enumerateExtensions = unsafe base.vkEnumerateInstanceExtensionProperties
         else { return nil }
         var loaderVersion: UInt32 = 0
-        guard unsafe enumerateVersion(&loaderVersion) == VK_SUCCESS,
-            VkVersion(raw: loaderVersion) >= contract.minimumApiVersion,
+        let result = unsafe enumerateVersion(&loaderVersion)
+        guard result == VK_SUCCESS else {
+            NucleusLogger(subsystem: "vulkan-loader").error(
+                "vkEnumerateInstanceVersion failed: \(result.rawValue)")
+            return nil
+        }
+        guard VK.supportsVersion(loaderVersion, minimum: contract.minimumApiVersion.raw),
             unsafe supportsExtensions(
                 contract.instanceExtensions,
                 enumerate: { count, out in
@@ -172,7 +177,10 @@ extension VulkanInstanceLifetime {
                 case .warning: log.warning(message)
                 }
             } : nil
-        var messengerInfo = unsafe validation?.messengerCreateInfo
+        // The loader may report through pUserData even on failed creation.
+        // A successful lifetime retains the report through instance destruction.
+        defer { withExtendedLifetime(validation) {} }
+        let messengerInfo = unsafe validation?.messengerCreateInfo
 
         // Create inside the borrowed-CString scopes, but capture only the
         // (copyable) handle out — a noncopyable owner cannot be returned through
@@ -195,18 +203,18 @@ extension VulkanInstanceLifetime {
                         unsafe ci.enabledLayerCount = layerCount
                         unsafe ci.ppEnabledLayerNames = unsafe layerPtr
 
-                        func create() {
-                            var inst: VkInstance? = nil
-                            if unsafe createFn(&ci, nil, &inst) == VK_SUCCESS {
-                                unsafe created = unsafe inst
+                        let result: VkResult
+                        if var messenger = unsafe messengerInfo {
+                            result = unsafe VK.withInput(&ci, &messenger) {
+                                unsafe createFn($0.pointer, nil, &created)
                             }
+                        } else {
+                            result = unsafe createFn(&ci, nil, &created)
                         }
-                        // A messenger chained here reports while the instance
-                        // itself is created and destroyed.
-                        guard unsafe messengerInfo != nil else { return create() }
-                        unsafe withUnsafePointer(to: &messengerInfo!) { messenger in
-                            unsafe ci.pNext = UnsafeRawPointer(messenger)
-                            create()
+                        if result != VK_SUCCESS {
+                            unsafe created = nil
+                            NucleusLogger(subsystem: "vulkan-instance").error(
+                                "vkCreateInstance failed: \(result.rawValue)")
                         }
                     }
                 }
@@ -227,20 +235,27 @@ extension VulkanInstanceLifetime {
             unsafe (dispatch.vkDestroyInstance ?? vkDestroyInstance)(inst, nil)
             return nil
         }
+        guard let destroy = unsafe dispatch.vkDestroyInstance else {
+            unsafe vkDestroyInstance(inst, nil)
+            return nil
+        }
         guard var messengerInfo = unsafe messengerInfo else {
-            return unsafe VulkanInstanceLifetime(adopting: inst, dispatch: dispatch)
+            return unsafe VulkanInstanceLifetime(
+                adopting: inst, dispatch: dispatch, destroy: destroy)
         }
         var messenger: VkDebugUtilsMessengerEXT? = nil
         guard
+            let destroyMessenger = unsafe dispatch.vkDestroyDebugUtilsMessengerEXT,
             let createMessenger = unsafe dispatch.vkCreateDebugUtilsMessengerEXT,
             unsafe createMessenger(inst, &messengerInfo, nil, &messenger) == VK_SUCCESS,
             let messenger = unsafe messenger
         else {
-            unsafe dispatch.vkDestroyInstance?(inst, nil)
+            unsafe destroy(inst, nil)
             return nil
         }
         return unsafe VulkanInstanceLifetime(
-            adopting: inst, dispatch: dispatch, validation: validation, messenger: messenger)
+            adopting: inst, dispatch: dispatch, destroy: destroy, validation: validation,
+            messenger: (messenger, destroyMessenger))
     }
 }
 
@@ -303,8 +318,9 @@ extension VulkanDeviceLifetime {
                 let end = unsafe bytes.firstIndex(of: 0) ?? bytes.endIndex
                 return unsafe String(decoding: bytes[..<end], as: UTF8.self)
             }
-            guard VkVersion(raw: properties.apiVersion) >= contract.minimumApiVersion else {
-                log.info("\(name) is below the required Vulkan version")
+            guard VK.supportsVersion(properties.apiVersion, minimum: contract.minimumApiVersion.raw)
+            else {
+                log.info("\(name) does not support the required Vulkan version")
                 continue
             }
             let available: [VkExtensionProperties]
@@ -437,13 +453,21 @@ extension VulkanDeviceLifetime {
             return nil
         }
         var queue: VkQueue? = nil
-        unsafe dispatch.vkGetDeviceQueue?(device, selection.graphicsQueueFamily, 0, &queue)
+        guard let getQueue = unsafe dispatch.vkGetDeviceQueue,
+            let wait = unsafe dispatch.vkDeviceWaitIdle,
+            let destroy = unsafe dispatch.vkDestroyDevice
+        else {
+            unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
+            return nil
+        }
+        unsafe getQueue(device, selection.graphicsQueueFamily, 0, &queue)
         guard let queue = unsafe queue else {
-            unsafe dispatch.vkDestroyDevice?(device, nil)
+            unsafe destroy(device, nil)
             return nil
         }
         return unsafe VulkanDeviceLifetime(
-            adopting: device, dispatch: dispatch, instance: instance,
+            adopting: device, dispatch: dispatch, waitIdle: wait, destroy: destroy,
+            instance: instance,
             physicalDevice: selection.physicalDevice,
             graphicsQueue: queue, graphicsQueueFamily: selection.graphicsQueueFamily)
     }

@@ -63,16 +63,11 @@ package struct VulkanDeviceIdentity: Sendable, Equatable, CustomStringConvertibl
             return nil
         }
         var driver = unsafe VkPhysicalDeviceDriverProperties()
-        unsafe driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES
         var properties = unsafe VkPhysicalDeviceProperties2()
-        unsafe properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-        return withUnsafeMutablePointer(to: &driver) { driverPointer in
-            unsafe properties.pNext = UnsafeMutableRawPointer(driverPointer)
-            unsafe getProperties2(physicalDevice, &properties)
-            unsafe properties.pNext = nil
-            return unsafe VulkanDeviceIdentity(
-                properties: properties.properties, driver: driverPointer.pointee)
+        unsafe VK.withOutput(&properties, &driver) {
+            unsafe getProperties2(physicalDevice, $0.pointer)
         }
+        return unsafe VulkanDeviceIdentity(properties: properties.properties, driver: driver)
     }
 }
 

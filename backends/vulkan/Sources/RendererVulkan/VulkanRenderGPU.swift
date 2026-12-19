@@ -67,6 +67,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// presentation backend that shares this device (the WSI swapchain
     /// presenter, DRM scanout) creates its resources on it and submits and
     /// presents on its queue.
+    private let waitQueue: PFN_vkQueueWaitIdle
     package let device: VulkanDeviceLifetime
     /// The selected device and its driver, recorded as qualification evidence.
     package let deviceIdentity: VulkanDeviceIdentity
@@ -143,10 +144,12 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     private let pipelineCache: VulkanPipelineCache?
 
     private init(
-        device: VulkanDeviceLifetime, deviceIdentity: VulkanDeviceIdentity,
+        device: VulkanDeviceLifetime, waitQueue: @escaping PFN_vkQueueWaitIdle,
+        deviceIdentity: VulkanDeviceIdentity,
         presentsAtAbsoluteTime: Bool, pipelineCache: VulkanPipelineCache?,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
+        unsafe self.waitQueue = waitQueue
         self.device = device
         self.deviceIdentity = deviceIdentity
         self.pipelineCache = pipelineCache
@@ -213,8 +216,9 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                     "\(path), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
                         + (pipelineCacheSource.flatMap { $0 == path ? nil : " from \($0)" } ?? "")
                 } ?? "none"))
+        guard let waitQueue = unsafe device.dispatch.vkQueueWaitIdle else { return nil }
         return unsafe VulkanRenderGPU(
-            device: device, deviceIdentity: selection.identity,
+            device: device, waitQueue: waitQueue, deviceIdentity: selection.identity,
             presentsAtAbsoluteTime: selection.contract.presentsAtAbsoluteTime,
             pipelineCache: bootstrap.pipelineCache,
             context: context, vulkanContract: selection.contract)
@@ -663,7 +667,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     #endif
 
     package func waitForIdle() {
-        _ = unsafe device.dispatch.vkQueueWaitIdle?(device.graphicsQueue)
+        _ = unsafe waitQueue(device.graphicsQueue)
     }
 
     /// Waits for the queue before its stored properties release: client

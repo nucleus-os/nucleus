@@ -17,25 +17,28 @@ package import VulkanC
     /// What the Khronos validation layer reported; nil when the instance runs
     /// without it.
     package let validation: VulkanValidationReport?
-    private let messenger: VkDebugUtilsMessengerEXT?
+    private let destroy: PFN_vkDestroyInstance
+    private let messenger: (VkDebugUtilsMessengerEXT, PFN_vkDestroyDebugUtilsMessengerEXT)?
 
     /// Takes ownership of `handle`, created with entry points `dispatch`
     /// resolves, and of `messenger`, which reports to `validation`.
     @unsafe package init(
         adopting handle: VkInstance, dispatch: VK.InstanceDispatch,
-        validation: VulkanValidationReport? = nil, messenger: VkDebugUtilsMessengerEXT? = nil
+        destroy: @escaping PFN_vkDestroyInstance, validation: VulkanValidationReport? = nil,
+        messenger: (VkDebugUtilsMessengerEXT, PFN_vkDestroyDebugUtilsMessengerEXT)? = nil
     ) {
         unsafe self.handle = handle
         self.dispatch = dispatch
         self.validation = validation
+        unsafe self.destroy = destroy
         unsafe self.messenger = messenger
     }
 
     deinit {
         if let messenger = unsafe messenger {
-            unsafe dispatch.vkDestroyDebugUtilsMessengerEXT?(handle, messenger, nil)
+            unsafe messenger.1(handle, messenger.0, nil)
         }
-        unsafe dispatch.vkDestroyInstance?(handle, nil)
+        unsafe destroy(handle, nil)
     }
 }
 
@@ -109,14 +112,19 @@ package import VulkanC
     /// The queue every submission and present uses, borrowed from the device.
     package let graphicsQueue: VkQueue
     package let graphicsQueueFamily: UInt32
+    private let waitIdle: PFN_vkDeviceWaitIdle
+    private let destroy: PFN_vkDestroyDevice
 
     /// Takes ownership of `handle`, created on `physicalDevice` of `instance`
     /// with `graphicsQueue` in `graphicsQueueFamily`.
     @unsafe package init(
         adopting handle: VkDevice, dispatch: VK.DeviceDispatch,
+        waitIdle: @escaping PFN_vkDeviceWaitIdle, destroy: @escaping PFN_vkDestroyDevice,
         instance: VulkanInstanceLifetime, physicalDevice: VkPhysicalDevice,
         graphicsQueue: VkQueue, graphicsQueueFamily: UInt32
     ) {
+        unsafe self.waitIdle = waitIdle
+        unsafe self.destroy = destroy
         self.instance = instance
         unsafe self.physicalDevice = physicalDevice
         unsafe self.handle = handle
@@ -126,8 +134,8 @@ package import VulkanC
     }
 
     deinit {
-        _ = unsafe dispatch.vkDeviceWaitIdle?(handle)
-        unsafe dispatch.vkDestroyDevice?(handle, nil)
+        _ = unsafe waitIdle(handle)
+        unsafe destroy(handle, nil)
     }
 }
 #endif

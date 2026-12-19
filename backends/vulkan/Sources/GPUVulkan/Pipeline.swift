@@ -60,7 +60,13 @@ private extension BlendOperation {
         colorFormat = d.colorFormats[0]
         usesDepth = d.depthStencil != nil
         textureMask = sampled.reduce(UInt32.zero) { $0 | (1 << $1) }
-        let api = gpu.dispatch
+        guard let vkCreateDescriptorSetLayout = unsafe gpu.dispatch.vkCreateDescriptorSetLayout,
+            let vkDestroyDescriptorSetLayout = unsafe gpu.dispatch.vkDestroyDescriptorSetLayout,
+            let vkCreateShaderModule = unsafe gpu.dispatch.vkCreateShaderModule,
+            let vkDestroyShaderModule = unsafe gpu.dispatch.vkDestroyShaderModule,
+            let vkCreateGraphicsPipelines = unsafe gpu.dispatch.vkCreateGraphicsPipelines,
+            let vkDestroyPipeline = unsafe gpu.dispatch.vkDestroyPipeline
+        else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
         let p = Parameters()
         defer { withExtendedLifetime(p) {} }
         var slots: [VkDescriptorSetLayoutBinding] = unsafe []
@@ -90,10 +96,10 @@ private extension BlendOperation {
         if unsafe !slots.isEmpty { unsafe set.pBindings = p.array(slots) }
         var descriptorSet: VkDescriptorSetLayout?
         try unsafe checked(
-            api.vkCreateDescriptorSetLayout!(gpu.handle, &set, nil, &descriptorSet),
-            "descriptor layout")
+            vkCreateDescriptorSetLayout(gpu.handle, &set, nil, &descriptorSet),
+            "vkCreateDescriptorSetLayout")
         unsafe bindings = VkOwned(adopting: descriptorSet!, device: gpu) { device, handle in
-            unsafe api.vkDestroyDescriptorSetLayout!(device, handle, nil)
+            unsafe vkDestroyDescriptorSetLayout(device, handle, nil)
         }
         var info = unsafe VkPipelineLayoutCreateInfo()
         unsafe info.setLayoutCount = 1
@@ -106,7 +112,7 @@ private extension BlendOperation {
         var stages: [VkPipelineShaderStageCreateInfo] = unsafe []
         defer {
             for i in 0..<(unsafe stages.count) {
-                unsafe api.vkDestroyShaderModule!(gpu.handle, stages[i].module, nil)
+                unsafe vkDestroyShaderModule(gpu.handle, stages[i].module, nil)
             }
         }
         for (code, stage) in [
@@ -124,12 +130,12 @@ private extension BlendOperation {
             unsafe entry.stage = stage
             unsafe entry.pName = p.array("main".utf8CString.map { $0 })
             try unsafe checked(
-                api.vkCreateShaderModule!(gpu.handle, &shader, nil, &entry.module), "SPIR-V module")
+                vkCreateShaderModule(gpu.handle, &shader, nil, &entry.module),
+                "vkCreateShaderModule")
             unsafe stages.append(entry)
         }
 
         var format = unsafe VkPipelineRenderingCreateInfo()
-        unsafe format.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO
         unsafe format.colorAttachmentCount = 1
         let color =
             colorFormat == .rgba16Float ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_B8G8R8A8_SRGB
@@ -184,8 +190,6 @@ private extension BlendOperation {
         ])
 
         var ci = unsafe VkGraphicsPipelineCreateInfo()
-        unsafe ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
-        unsafe ci.pNext = UnsafeRawPointer(p.copy(format))
         unsafe ci.stageCount = 2
         unsafe ci.pStages = p.array(stages)
         unsafe ci.pVertexInputState = UnsafePointer(p.copy(input))
@@ -198,12 +202,14 @@ private extension BlendOperation {
         unsafe ci.pDynamicState = UnsafePointer(p.copy(dynamic))
         unsafe ci.layout = layout.handle
         var output: VkPipeline?
-        let result = unsafe api.vkCreateGraphicsPipelines!(gpu.handle, nil, 1, &ci, nil, &output)
+        let result = unsafe VK.withInput(&ci, &format) {
+            unsafe vkCreateGraphicsPipelines(gpu.handle, nil, 1, $0.pointer, nil, &output)
+        }
         guard result == VK_SUCCESS, let handle = unsafe output else {
             throw .pipeline(name: d.label, message: "vkCreateGraphicsPipelines: \(result.rawValue)")
         }
         unsafe pipeline = VkOwned(adopting: handle, device: gpu) { device, handle in
-            unsafe api.vkDestroyPipeline!(device, handle, nil)
+            unsafe vkDestroyPipeline(device, handle, nil)
         }
     }
 }

@@ -67,7 +67,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         storage = storageBuffers
     }
 
-    deinit { _ = unsafe queue.gpu.dispatch.vkDeviceWaitIdle!(queue.gpu.handle) }
+    deinit { _ = unsafe queue.api.vkDeviceWaitIdle(queue.gpu.handle) }
 
     private mutating func register<K: GPUResourceKind>() -> GPUHandle<K> {
         let next = allocationID.wrappingAdd(1, ordering: .relaxed).oldValue
@@ -180,8 +180,8 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
 
     /// Wait for outstanding submissions and reclaim retired resources.
     public mutating func waitIdle() {
-        let result = unsafe queue.gpu.dispatch.vkDeviceWaitIdle!(queue.gpu.handle)
-        precondition(result == VK_SUCCESS)
+        let result = unsafe queue.api.vkDeviceWaitIdle(queue.gpu.handle)
+        precondition(result == VK_SUCCESS, "vkDeviceWaitIdle failed: \(result.rawValue)")
         collect()
     }
 

@@ -1,8 +1,8 @@
 # Swift Vulkan bindings
 
-Status: active. Phases 1 and 2 are complete in [binding qualification](../architecture/system-architecture-qualification.md#graphics-independence).
-Phase 3 is in progress. Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
-Phase 2 and before its device owner moves in Phase 3. Open render Phase 4
+Status: active. Phases 1 through 3 are complete. Next complete Phase 4
+on the current executor before [render concurrency Phase 3](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
+moves device ownership. Open render Phase 4
 with Phase 5. Complete Phase 6 immediately before the
 [native compositor experiment](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
@@ -110,28 +110,26 @@ generated command. The host owns native window acquisition. Both Vulkan
 adapters now borrow typed device feature chains. The shared enumeration
 helper checks written counts and preserves the failing command and result.
 
-Finish handing validated groups of nonoptional functions to each
-operation. Keep optional groups explicit. A resolved address alone cannot
-establish feature enablement. Preserve enough bootstrap dispatch to
-unwind every partial creation.
+The queue, transfers, timestamps and swapchain use validated nonoptional
+functions. The timing group requires both enabled features and extensions.
+The instance keeps the validation callback alive through destruction.
+Partial creation keeps the functions needed to release acquired handles.
 
-Initialize imported structures with the correct `sType`. Generate scoped
-input and writable output chains with checked roots, legal members and
-stable aligned storage. Check exclusions the registry cannot express in
-the adapter. Give temporary views nonescapable lifetimes. Use borrowed
-`Span` inputs and scoped writable storage where their representation
-matches the ABI. Validate count units, shared lengths and narrowing.
-Copy returned values out without dangling chain or array pointers.
-Treat retained callbacks and user data as explicit owned lifetimes.
+Generated chain overloads check registry roots and tags and limit the
+allowed combinations. A nonescapable view borrows aligned imported
+structures for a synchronous call. Links detach even on a thrown error.
+DMA-BUF import and export share modifier enumeration, check plane counts
+and keep parallel bindings together. Swapchain enumeration retries
+incomplete results. Acquisition treats timeout as a retry. Presentation
+arms the fence for a suboptimal image before requesting replacement.
+Unknown results retain their numeric code.
 
-Next migrate DMA-BUF import and export, then presentation chains.
-Preserve raw result codes including unknown values.
-Interpret timeout, incomplete enumeration and suboptimal presentation at
-their operation boundaries. Preserve the failing command in diagnostics.
-
-**Gate.** Pass the [dispatch and borrowing matrix](swift-vulkan-qualification.md#dispatch-and-borrowing)
-and repeat Phase 1 through real generated calls. Exercise the same
-feature set before and after migration on every affected target.
+**Evidence.** The [dispatch and borrowing matrix](swift-vulkan-qualification.md#dispatch-and-borrowing)
+covers generated device creation for all three presentation modes, C
+layout probes, invalid Swift clients and both memory sanitizers. Linux
+ran the real loader, headless renderer and DRM/window integration suites.
+Android cross-compiled the host. Live Android presentation remains device
+qualification.
 
 ## Phase 4 — Separate handle ownership from in-flight use
 

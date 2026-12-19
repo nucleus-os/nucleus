@@ -8,6 +8,10 @@ generated from the Khronos registry (`vk.xml`).
   `VK.DeviceDispatch`). Select commands with the matching dispatch table's
   `Command` cases and check `firstMissing` before use. Device feature queries
   and enablement borrow imported structures through `VulkanFeatureChain`.
+  Use the generated `VK.withInput`, `VK.withOutput` and
+  `VK.withPlaneBindings` overloads for extension chains. Their views
+  are nonescapable. Extract a raw pointer only for a synchronous C call
+  that retains no addresses. Keep callbacks and user data alive separately.
   Includes a hand-written ergonomics layer
   (`VulkanErgonomics.swift`): `VkOwned<T>` RAII wrapper,
   `VkOwnedImageBox`, `VK.loadBaseDispatch()`, `VkEnumerate.array()`,

@@ -130,8 +130,9 @@ verification below.
    to check snapshot lifetime and reclamation. Preserve the
    [Web handoff constraints](platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
    in render Phase 3 contracts.
-   After publishing immutable revisions, complete Swift Vulkan Phases 3
-   and 4 on the existing executor. Then separate the scene, GPU and
+   With immutable revisions and scoped Vulkan borrows in place, complete
+   [Swift Vulkan Phase 4](graphics/swift-vulkan-bindings-plan.md#phase-4--separate-handle-ownership-from-in-flight-use)
+   on the existing executor. Then separate the scene, GPU and
    display owners in render Phase 3. Finish that phase with display
    composition Phases 2 and 3. Preserve display diagnostics, stabilize
    allocation feedback, reuse client imports and restore idle windows

@@ -17,6 +17,9 @@ package import VulkanC
 /// waits for its last copy before it releases its objects.
 @safe package final class DmaBufImageCopy {
     private let device: VulkanDeviceLifetime
+    private let api: TransferCommands
+    private let copyImage: PFN_vkCmdCopyImage
+    private let resetPool: PFN_vkResetCommandPool
     private let pool: VkCommandPool
     private let commandBuffer: VkCommandBuffer
     private let fence: VkFence
@@ -26,7 +29,10 @@ package import VulkanC
 
     package init?(device: VulkanDeviceLifetime) {
         let dispatch = device.dispatch
-        guard let createPool = unsafe dispatch.vkCreateCommandPool,
+        guard let api = TransferCommands(dispatch),
+            let copyImage = unsafe dispatch.vkCmdCopyImage,
+            let resetPool = unsafe dispatch.vkResetCommandPool,
+            let createPool = unsafe dispatch.vkCreateCommandPool,
             let allocate = unsafe dispatch.vkAllocateCommandBuffers,
             let createFence = unsafe dispatch.vkCreateFence,
             let destroyPool = unsafe dispatch.vkDestroyCommandPool
@@ -61,6 +67,9 @@ package import VulkanC
             unsafe destroyPool(device.handle, pool, nil)
             return nil
         }
+        self.api = api
+        unsafe self.copyImage = copyImage
+        unsafe self.resetPool = resetPool
         self.device = device
         unsafe self.pool = pool
         unsafe self.commandBuffer = commandBuffer
@@ -76,19 +85,9 @@ package import VulkanC
         source: VkImage, destination: VkImage, width: UInt32, height: UInt32,
         waitingOn renderedSemaphore: VkSemaphore, signal: VkSemaphore
     ) -> UInt64? {
-        let dispatch = device.dispatch
-        guard let resetFences = unsafe dispatch.vkResetFences,
-            let resetPool = unsafe dispatch.vkResetCommandPool,
-            let begin = unsafe dispatch.vkBeginCommandBuffer,
-            let end = unsafe dispatch.vkEndCommandBuffer,
-            let barrier = unsafe dispatch.vkCmdPipelineBarrier,
-            let copy = unsafe dispatch.vkCmdCopyImage,
-            let queueSubmit = unsafe dispatch.vkQueueSubmit
-        else { return nil }
-
         guard hasCompleted(submissions) else { return nil }
         var fence: VkFence? = unsafe self.fence
-        guard unsafe resetFences(device.handle, 1, &fence) == VK_SUCCESS,
+        guard unsafe api.vkResetFences(device.handle, 1, &fence) == VK_SUCCESS,
             unsafe resetPool(device.handle, pool, 0) == VK_SUCCESS
         else { return nil }
 
@@ -96,7 +95,9 @@ package import VulkanC
         unsafe beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
         unsafe beginInfo.flags = VkCommandBufferUsageFlags(
             VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.rawValue)
-        guard unsafe begin(commandBuffer, &beginInfo) == VK_SUCCESS else { return nil }
+        guard unsafe api.vkBeginCommandBuffer(commandBuffer, &beginInfo) == VK_SUCCESS else {
+            return nil
+        }
 
         let colorRange = VkImageSubresourceRange(
             aspectMask: VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT.rawValue),
@@ -115,7 +116,8 @@ package import VulkanC
         unsafe acquire.dstQueueFamilyIndex = device.graphicsQueueFamily
         unsafe acquire.image = destination
         unsafe acquire.subresourceRange = colorRange
-        unsafe barrier(commandBuffer, transfer, transfer, 0, 0, nil, 0, nil, 1, &acquire)
+        unsafe api.vkCmdPipelineBarrier(
+            commandBuffer, transfer, transfer, 0, 0, nil, 0, nil, 1, &acquire)
 
         let layers = VkImageSubresourceLayers(
             aspectMask: VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT.rawValue),
@@ -124,7 +126,7 @@ package import VulkanC
         region.srcSubresource = layers
         region.dstSubresource = layers
         region.extent = VkExtent3D(width: width, height: height, depth: 1)
-        unsafe copy(
+        unsafe copyImage(
             commandBuffer, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region)
 
@@ -138,11 +140,11 @@ package import VulkanC
         unsafe release.dstQueueFamilyIndex = foreign
         unsafe release.image = destination
         unsafe release.subresourceRange = colorRange
-        unsafe barrier(
+        unsafe api.vkCmdPipelineBarrier(
             commandBuffer, transfer,
             VkPipelineStageFlags(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT.rawValue), 0, 0, nil, 0,
             nil, 1, &release)
-        guard unsafe end(commandBuffer) == VK_SUCCESS else { return nil }
+        guard unsafe api.vkEndCommandBuffer(commandBuffer) == VK_SUCCESS else { return nil }
 
         var waitSemaphore: VkSemaphore? = unsafe renderedSemaphore
         var waitStage = transfer
@@ -161,7 +163,7 @@ package import VulkanC
                         unsafe info.pWaitDstStageMask = stages
                         unsafe info.pSignalSemaphores = signals
                         unsafe info.pCommandBuffers = buffers
-                        return unsafe queueSubmit(device.graphicsQueue, 1, &info, self.fence)
+                        return unsafe api.vkQueueSubmit(device.graphicsQueue, 1, &info, self.fence)
                     }
                 }
             }
@@ -176,7 +178,7 @@ package import VulkanC
     /// the fence of the last one signaled.
     package func hasCompleted(_ submission: UInt64) -> Bool {
         guard submission == submissions, pending else { return true }
-        guard unsafe device.dispatch.vkGetFenceStatus?(device.handle, fence) == VK_SUCCESS
+        guard unsafe api.vkGetFenceStatus(device.handle, fence) == VK_SUCCESS
         else { return false }
         pending = false
         return true
@@ -189,7 +191,7 @@ package import VulkanC
         guard pending else { return true }
         var fence: VkFence? = unsafe self.fence
         guard
-            unsafe device.dispatch.vkWaitForFences?(device.handle, 1, &fence, VK_TRUE, UInt64.max)
+            unsafe api.vkWaitForFences(device.handle, 1, &fence, VK_TRUE, UInt64.max)
                 == VK_SUCCESS
         else { return false }
         pending = false
@@ -197,10 +199,9 @@ package import VulkanC
     }
 
     deinit {
-        let dispatch = device.dispatch
         waitForLastCopy()
-        unsafe dispatch.vkDestroyFence?(device.handle, self.fence, nil)
-        unsafe dispatch.vkDestroyCommandPool?(device.handle, pool, nil)
+        unsafe api.vkDestroyFence(device.handle, self.fence, nil)
+        unsafe api.vkDestroyCommandPool(device.handle, pool, nil)
     }
 }
 #endif

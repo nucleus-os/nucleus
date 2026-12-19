@@ -37,13 +37,15 @@ package enum SwapchainStatus: Sendable {
     /// Owns one acquire semaphore and completion fence. Releasing it waits
     /// for its submission, then destroys both; each retains the device.
     @safe private final class FrameSlot {
+        let commands: SwapchainCommands
         private let acquire: VkOwned<VkSemaphore>
         private let completion: VkOwned<VkFence>
         var acquireSemaphore: VkSemaphore { unsafe acquire.handle }
         var completionFence: VkFence { unsafe completion.handle }
         var inFlight = false
 
-        init?(device: VulkanDeviceLifetime) {
+        init?(device: VulkanDeviceLifetime, commands: SwapchainCommands) {
+            self.commands = commands
             guard let acquire = unsafe device.createSemaphore(),
                 let completion = unsafe device.createFence(signaled: true)
             else { return nil }
@@ -52,7 +54,9 @@ package enum SwapchainStatus: Sendable {
         }
 
         deinit {
-            if inFlight { unsafe waitForFence(completionFence, on: completion.device) }
+            if inFlight {
+                unsafe waitForFence(completionFence, on: completion.device, commands: commands)
+            }
         }
     }
 
@@ -62,6 +66,7 @@ package enum SwapchainStatus: Sendable {
     /// handles and the swapchain.
     @safe private final class Generation {
         let device: VulkanDeviceLifetime
+        let commands: SwapchainCommands
         private let surface: VulkanSurface
         let swapchain: VkSwapchainKHR
         let images: [VkImage?]
@@ -76,9 +81,11 @@ package enum SwapchainStatus: Sendable {
         /// one present semaphore and fence per image. Returns nil, destroying
         /// the swapchain, when any of them fails.
         init?(
-            device: VulkanDeviceLifetime, surface: VulkanSurface, swapchain: VkSwapchainKHR,
+            device: VulkanDeviceLifetime, commands: SwapchainCommands, surface: VulkanSurface,
+            swapchain: VkSwapchainKHR,
             presentTimeDomain: PresentTimeDomain?
         ) {
+            self.commands = commands
             self.device = device
             self.surface = surface
             unsafe self.swapchain = swapchain
@@ -88,42 +95,41 @@ package enum SwapchainStatus: Sendable {
             var fences: [VkFence] = unsafe []
             func destroyPartial() {
                 for unsafe value in unsafe semaphores {
-                    unsafe device.dispatch.vkDestroySemaphore?(device.handle, value, nil)
+                    unsafe commands.vkDestroySemaphore(device.handle, value, nil)
                 }
                 for unsafe value in unsafe fences {
-                    unsafe device.dispatch.vkDestroyFence?(device.handle, value, nil)
+                    unsafe commands.vkDestroyFence(device.handle, value, nil)
                 }
-                unsafe device.dispatch.vkDestroySwapchainKHR?(device.handle, swapchain, nil)
+                unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
             }
-            if let getImages = unsafe device.dispatch.vkGetSwapchainImagesKHR,
-                let createSemaphore = unsafe device.dispatch.vkCreateSemaphore,
-                let createFence = unsafe device.dispatch.vkCreateFence
-            {
-                var count: UInt32 = 0
-                if unsafe getImages(device.handle, swapchain, &count, nil) == VK_SUCCESS,
-                    count > 0
-                {
-                    unsafe images = [VkImage?](repeating: nil, count: Int(count))
-                    if unsafe getImages(device.handle, swapchain, &count, &images) != VK_SUCCESS {
-                        unsafe images = []
-                    }
+            do {
+                unsafe images = try VkEnumerate.array(
+                    VK.DeviceDispatch.Command.vkGetSwapchainImagesKHR.rawValue
+                ) {
+                    unsafe commands.vkGetSwapchainImagesKHR(device.handle, swapchain, $0, $1)
                 }
+            } catch {
+                NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+                destroyPartial()
+                return nil
+            }
+            do {
                 var semaphoreInfo = unsafe VkSemaphoreCreateInfo()
                 unsafe semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
-                var fenceInfo = unsafe VkFenceCreateInfo()
-                unsafe fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
-                unsafe fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT.rawValue
                 for unsafe _ in unsafe images {
                     var semaphore: VkSemaphore? = nil
                     guard
-                        unsafe createSemaphore(device.handle, &semaphoreInfo, nil, &semaphore)
+                        unsafe commands.vkCreateSemaphore(
+                            device.handle, &semaphoreInfo, nil, &semaphore)
                             == VK_SUCCESS,
                         let semaphore = unsafe semaphore
                     else { break }
                     unsafe semaphores.append(semaphore)
                     var fence: VkFence? = nil
                     guard
-                        unsafe createFence(device.handle, &fenceInfo, nil, &fence) == VK_SUCCESS,
+                        unsafe presentFence(
+                            on: device.handle, create: commands.vkCreateFence, result: &fence)
+                            == VK_SUCCESS,
                         let fence = unsafe fence
                     else { break }
                     unsafe fences.append(fence)
@@ -141,25 +147,22 @@ package enum SwapchainStatus: Sendable {
 
         deinit {
             for index in unsafe presentFences.indices where presentFenceArmed[index] {
-                unsafe waitForFence(presentFences[index], on: device)
+                unsafe waitForFence(presentFences[index], on: device, commands: commands)
             }
             for unsafe semaphore in unsafe presentSemaphores {
-                unsafe device.dispatch.vkDestroySemaphore?(device.handle, semaphore, nil)
+                unsafe commands.vkDestroySemaphore(device.handle, semaphore, nil)
             }
             for unsafe fence in unsafe presentFences {
-                unsafe device.dispatch.vkDestroyFence?(device.handle, fence, nil)
+                unsafe commands.vkDestroyFence(device.handle, fence, nil)
             }
-            unsafe device.dispatch.vkDestroySwapchainKHR?(device.handle, swapchain, nil)
+            unsafe commands.vkDestroySwapchainKHR(device.handle, swapchain, nil)
         }
 
         /// Whether every armed presentation has completed.
         var presentationsComplete: Bool {
-            guard let getFenceStatus = unsafe device.dispatch.vkGetFenceStatus else {
-                return false
-            }
             return unsafe presentFences.indices.allSatisfy {
                 unsafe !presentFenceArmed[$0]
-                    || getFenceStatus(device.handle, presentFences[$0]) == VK_SUCCESS
+                    || commands.vkGetFenceStatus(device.handle, presentFences[$0]) == VK_SUCCESS
             }
         }
     }
@@ -180,7 +183,9 @@ package enum SwapchainStatus: Sendable {
 
     /// The device every handle is created on; it presents on its queue.
     private let device: VulkanDeviceLifetime
-    private let presentsAtAbsoluteTime: Bool
+    private let commands: SwapchainCommands
+    private let timingCommands: PresentTimingCommands?
+    private var presentsAtAbsoluteTime: Bool { timingCommands != nil }
     private var nextPresentID: UInt64 = 0
 
     private let surface: VulkanSurface
@@ -210,11 +215,18 @@ package enum SwapchainStatus: Sendable {
     ) {
         self.outputID = outputID
         self.device = gpu.device
-        self.presentsAtAbsoluteTime = gpu.presentsAtAbsoluteTime
+        guard let commands = SwapchainCommands(gpu.device.dispatch) else { return nil }
+        self.commands = commands
+        if gpu.presentsAtAbsoluteTime {
+            guard let timing = PresentTimingCommands(gpu.device.dispatch) else { return nil }
+            timingCommands = timing
+        } else {
+            timingCommands = nil
+        }
         guard surface.instance === gpu.device.instance else { return nil }
         self.surface = surface
         for _ in 0..<2 {
-            guard let slot = FrameSlot(device: gpu.device) else { return nil }
+            guard let slot = FrameSlot(device: gpu.device, commands: commands) else { return nil }
             frameSlots.append(slot)
         }
     }
@@ -243,8 +255,7 @@ package enum SwapchainStatus: Sendable {
         guard acquired == nil,
             let getCaps = unsafe device.instance.dispatch.vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
             let getFormats = unsafe device.instance.dispatch.vkGetPhysicalDeviceSurfaceFormatsKHR,
-            let getSupport = unsafe device.instance.dispatch.vkGetPhysicalDeviceSurfaceSupportKHR,
-            let createSwapchain = unsafe device.dispatch.vkCreateSwapchainKHR
+            let getSupport = unsafe device.instance.dispatch.vkGetPhysicalDeviceSurfaceSupportKHR
         else {
             lastStatus = .invalidSurface
             return false
@@ -266,21 +277,19 @@ package enum SwapchainStatus: Sendable {
             lastStatus = .invalidSurface
             return false
         }
-        var formatCount: UInt32 = 0
-        guard unsafe getFormats(device.physicalDevice, surface, &formatCount, nil) == VK_SUCCESS,
-            formatCount > 0
-        else {
+        let formats: [VkSurfaceFormatKHR]
+        do {
+            formats = try unsafe VkEnumerate.array(
+                VK.InstanceDispatch.Command.vkGetPhysicalDeviceSurfaceFormatsKHR.rawValue
+            ) {
+                unsafe getFormats(device.physicalDevice, surface, $0, $1)
+            }
+        } catch {
+            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
             lastStatus = .invalidSurface
             return false
         }
-        var formats = [VkSurfaceFormatKHR](repeating: VkSurfaceFormatKHR(), count: Int(formatCount))
-        guard
-            unsafe getFormats(device.physicalDevice, surface, &formatCount, &formats)
-                == VK_SUCCESS
-        else {
-            lastStatus = .invalidSurface
-            return false
-        }
+        guard !formats.isEmpty else { lastStatus = .invalidSurface; return false }
         let newFormat =
             formats.first {
                 $0.format == VK_FORMAT_B8G8R8A8_UNORM
@@ -297,7 +306,7 @@ package enum SwapchainStatus: Sendable {
                 height: clampU32(
                     UInt32(max(0, height)), caps.minImageExtent.height, caps.maxImageExtent.height))
         }
-        var imageCount = caps.minImageCount + 1
+        var imageCount = caps.minImageCount == .max ? caps.minImageCount : caps.minImageCount + 1
         if caps.maxImageCount > 0 { imageCount = min(imageCount, caps.maxImageCount) }
         let requiredUsage = Self.requiredImageUsage.rawValue
         guard caps.supportedUsageFlags & requiredUsage == requiredUsage else {
@@ -334,7 +343,8 @@ package enum SwapchainStatus: Sendable {
         }
 
         var handle: VkSwapchainKHR? = nil
-        guard unsafe createSwapchain(device.handle, &info, nil, &handle) == VK_SUCCESS,
+        guard
+            unsafe commands.vkCreateSwapchainKHR(device.handle, &info, nil, &handle) == VK_SUCCESS,
             let handle = unsafe handle
         else {
             lastStatus = .invalidSurface
@@ -342,7 +352,7 @@ package enum SwapchainStatus: Sendable {
         }
         guard
             let generation = unsafe Generation(
-                device: device, surface: self.surface, swapchain: handle,
+                device: device, commands: commands, surface: self.surface, swapchain: handle,
                 presentTimeDomain: timed ? presentTimeDomain(of: handle) : nil)
         else {
             lastStatus = .invalidSurface
@@ -400,24 +410,13 @@ package enum SwapchainStatus: Sendable {
         unsafe surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR
         unsafe surfaceInfo.surface = surface
         var presentId2 = unsafe VkSurfaceCapabilitiesPresentId2KHR()
-        unsafe presentId2.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR
         var timing = unsafe VkPresentTimingSurfaceCapabilitiesEXT()
-        unsafe timing.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT
         var capabilities = unsafe VkSurfaceCapabilities2KHR()
-        unsafe capabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR
-        return withUnsafeMutablePointer(to: &presentId2) { id2 in
-            withUnsafeMutablePointer(to: &timing) { timingPointer in
-                unsafe timingPointer.pointee.pNext = UnsafeMutableRawPointer(id2)
-                unsafe capabilities.pNext = UnsafeMutableRawPointer(timingPointer)
-                guard
-                    unsafe getCapabilities(device.physicalDevice, &surfaceInfo, &capabilities)
-                        == VK_SUCCESS
-                else { return false }
-                return unsafe timingPointer.pointee.presentTimingSupported != 0
-                    && timingPointer.pointee.presentAtAbsoluteTimeSupported != 0
-                    && id2.pointee.presentId2Supported != 0
-            }
+        let result = unsafe VK.withOutput(&capabilities, &timing, &presentId2) {
+            unsafe getCapabilities(device.physicalDevice, &surfaceInfo, $0.pointer)
         }
+        return unsafe result == VK_SUCCESS && timing.presentTimingSupported != 0
+            && timing.presentAtAbsoluteTimeSupported != 0 && presentId2.presentId2Supported != 0
     }
 
     /// The time domain `swapchain` takes present times in: `CLOCK_MONOTONIC`,
@@ -425,34 +424,24 @@ package enum SwapchainStatus: Sendable {
     /// first-pixel-out stage's or its own clock, which a present calibrates
     /// against the monotonic clock. Nil when it offers none of them.
     private func presentTimeDomain(of swapchain: VkSwapchainKHR) -> PresentTimeDomain? {
-        guard let getDomains = unsafe device.dispatch.vkGetSwapchainTimeDomainPropertiesEXT
+        guard let timingCommands
         else { return nil }
-        var properties = unsafe VkSwapchainTimeDomainPropertiesEXT()
-        unsafe properties.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT
-        guard unsafe getDomains(device.handle, swapchain, &properties, nil) == VK_SUCCESS,
-            unsafe properties.timeDomainCount > 0
-        else { return nil }
-        let count = unsafe Int(properties.timeDomainCount)
-        var domains = [VkTimeDomainKHR](repeating: VkTimeDomainKHR(rawValue: 0), count: count)
-        var ids = [UInt64](repeating: 0, count: count)
-        let result = domains.withUnsafeMutableBufferPointer { domainBuffer in
-            ids.withUnsafeMutableBufferPointer { idBuffer in
-                unsafe properties.pTimeDomains = domainBuffer.baseAddress
-                unsafe properties.pTimeDomainIds = idBuffer.baseAddress
-                let result = unsafe getDomains(device.handle, swapchain, &properties, nil)
-                unsafe properties.pTimeDomains = nil
-                unsafe properties.pTimeDomainIds = nil
-                return result
+        let pairs: [(domain: VkTimeDomainKHR, id: UInt64)]
+        do {
+            pairs = try unsafe presentTimeDomains {
+                unsafe timingCommands.vkGetSwapchainTimeDomainPropertiesEXT(
+                    device.handle, swapchain, $0, nil)
             }
+        } catch {
+            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+            return nil
         }
-        guard result == VK_SUCCESS || result == VK_INCOMPLETE else { return nil }
-        let filled = unsafe min(count, Int(properties.timeDomainCount))
         for preferred in [
             VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT,
             VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT,
         ] {
-            if let index = (0..<filled).first(where: { domains[$0] == preferred }) {
-                return PresentTimeDomain(domain: preferred, id: ids[index])
+            if let pair = pairs.first(where: { $0.domain == preferred }) {
+                return PresentTimeDomain(domain: preferred, id: pair.id)
             }
         }
         return nil
@@ -464,11 +453,11 @@ package enum SwapchainStatus: Sendable {
 
     package func isReadyToPresent(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, acquired == nil, activeGeneration != nil,
-            !frameSlots.isEmpty, let getFenceStatus = unsafe device.dispatch.vkGetFenceStatus
+            !frameSlots.isEmpty
         else { return false }
         let slot = frameSlots[nextFrameSlot]
         return unsafe !slot.inFlight
-            || getFenceStatus(device.handle, slot.completionFence) == VK_SUCCESS
+            || commands.vkGetFenceStatus(device.handle, slot.completionFence) == VK_SUCCESS
     }
 
     /// The swapchain presents sRGB whatever its content's range.
@@ -482,7 +471,6 @@ package enum SwapchainStatus: Sendable {
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard outputID == self.outputID, acquired == nil,
             let generation = activeGeneration,
-            let acquireNextImage = unsafe device.dispatch.vkAcquireNextImageKHR,
             isReadyToPresent(outputID)
         else { return nil }
         collectRetiredGenerations()
@@ -490,21 +478,25 @@ package enum SwapchainStatus: Sendable {
         let slotIndex = nextFrameSlot
         let slot = frameSlots[slotIndex]
         var imageIndex: UInt32 = 0
-        let result = unsafe acquireNextImage(
+        let result = unsafe commands.vkAcquireNextImageKHR(
             device.handle, generation.swapchain, 0, slot.acquireSemaphore, nil, &imageIndex)
-        if result == VK_NOT_READY || result == VK_TIMEOUT {
+        switch SwapchainAcquisition(result) {
+        case .retry:
             lastStatus = .none
             return nil
-        }
-        if result == VK_ERROR_OUT_OF_DATE_KHR {
+        case .recreate:
             _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
             lastStatus = .recreated
             return nil
+        case .failed(let raw):
+            NucleusLogger(subsystem: "vulkan-swapchain").error(
+                "vkAcquireNextImageKHR failed: \(raw)")
+            lastStatus = .acquireFailed
+            return nil
+        case .acquired: break
         }
-        guard result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR,
-            unsafe Int(imageIndex) < generation.images.count,
-            let image = unsafe generation.images[Int(imageIndex)],
-            let resetFences = unsafe device.dispatch.vkResetFences
+        guard unsafe Int(imageIndex) < generation.images.count,
+            let image = unsafe generation.images[Int(imageIndex)]
         else {
             lastStatus = .acquireFailed
             return nil
@@ -515,7 +507,7 @@ package enum SwapchainStatus: Sendable {
             withUnsafePointer(
                 to: &completionFence,
                 {
-                    unsafe resetFences(device.handle, 1, $0) == VK_SUCCESS
+                    unsafe commands.vkResetFences(device.handle, 1, $0) == VK_SUCCESS
                 })
         else {
             releaseImage(generation: generation, imageIndex: imageIndex)
@@ -540,13 +532,15 @@ package enum SwapchainStatus: Sendable {
     }
 
     package func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, var acquired,
-            let submit = unsafe device.dispatch.vkQueueSubmit
+        guard outputID == self.outputID, var acquired
         else { return false }
         let slot = frameSlots[acquired.slotIndex]
         acquired.rendererSubmitted = true
         self.acquired = acquired
-        guard unsafe submit(device.graphicsQueue, 0, nil, slot.completionFence) == VK_SUCCESS else {
+        guard
+            unsafe commands.vkQueueSubmit(device.graphicsQueue, 0, nil, slot.completionFence)
+                == VK_SUCCESS
+        else {
             lastStatus = .renderFailed
             return false
         }
@@ -555,20 +549,17 @@ package enum SwapchainStatus: Sendable {
         return true
     }
 
-    /// Runs `body` with the head of a present's `pNext` chain: `next`, behind
-    /// the frame's target presentation when the swapchain presents at an
-    /// absolute time. The target is the refresh the frame was rendered for,
-    /// so the swapchain presents at the refresh nearest it rather than
-    /// rounding a stamp that falls just past it to the next. Every pointer
-    /// lives only for `body`.
-    private func withPresentTiming(
-        generation: Generation, target: UInt64?, next: UnsafeRawPointer,
-        _ body: (UnsafeRawPointer) -> Void
-    ) {
+    /// The fence and optional timing arrays describe the same single swapchain.
+    private func queuePresent(
+        generation: Generation, target: UInt64?, info: inout VkPresentInfoKHR,
+        fence: inout VkSwapchainPresentFenceInfoKHR
+    ) -> VkResult {
         guard let domain = generation.presentTimeDomain, let target,
             let targetTime = unsafe time(of: target, in: domain, swapchain: generation.swapchain)
         else {
-            return unsafe body(next)
+            return unsafe VK.withInput(&info, &fence) {
+                unsafe commands.vkQueuePresentKHR(device.graphicsQueue, $0.pointer)
+            }
         }
         nextPresentID &+= 1
         var presentID = nextPresentID
@@ -580,20 +571,16 @@ package enum SwapchainStatus: Sendable {
         unsafe timingInfo.timeDomainId = domain.id
         unsafe timingInfo.targetTimeDomainPresentStage =
             VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
-        withUnsafePointer(to: &presentID) { idPointer in
+        return withUnsafePointer(to: &presentID) { idPointer in
             var ids = unsafe VkPresentId2KHR()
-            unsafe ids.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR
-            unsafe ids.pNext = next
-            unsafe ids.swapchainCount = 1
+            unsafe ids.swapchainCount = info.swapchainCount
             unsafe ids.pPresentIds = idPointer
-            withUnsafePointer(to: &ids) { idsPointer in
-                withUnsafePointer(to: &timingInfo) { timingPointer in
-                    var timings = unsafe VkPresentTimingsInfoEXT()
-                    unsafe timings.sType = VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT
-                    unsafe timings.pNext = UnsafeRawPointer(idsPointer)
-                    unsafe timings.swapchainCount = 1
-                    unsafe timings.pTimingInfos = timingPointer
-                    withUnsafePointer(to: &timings) { unsafe body(UnsafeRawPointer($0)) }
+            return withUnsafePointer(to: &timingInfo) { timingPointer in
+                var timings = unsafe VkPresentTimingsInfoEXT()
+                unsafe timings.swapchainCount = info.swapchainCount
+                unsafe timings.pTimingInfos = timingPointer
+                return unsafe VK.withInput(&info, &timings, &ids, &fence) {
+                    unsafe commands.vkQueuePresentKHR(device.graphicsQueue, $0.pointer)
                 }
             }
         }
@@ -608,33 +595,31 @@ package enum SwapchainStatus: Sendable {
         guard domain.domain != VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR else {
             return monotonicNanoseconds
         }
-        guard let calibrate = unsafe device.dispatch.vkGetCalibratedTimestampsKHR else {
+        guard let timingCommands else {
             return nil
         }
         var stage = unsafe VkSwapchainCalibratedTimestampInfoEXT()
-        unsafe stage.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT
         unsafe stage.swapchain = swapchain
         unsafe stage.presentStage = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
         unsafe stage.timeDomainId = domain.id
         var timestamps: [UInt64] = [0, 0]
         var deviation: UInt64 = 0
-        let result = withUnsafePointer(to: &stage) { stagePointer in
-            var infos = unsafe [VkCalibratedTimestampInfoKHR](
-                repeating: VkCalibratedTimestampInfoKHR(), count: 2)
-            unsafe infos[0].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
-            unsafe infos[0].pNext = UnsafeRawPointer(stagePointer)
-            unsafe infos[0].timeDomain = domain.domain
-            unsafe infos[1].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
-            unsafe infos[1].timeDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
-            return unsafe calibrate(device.handle, 2, infos, &timestamps, &deviation)
+        var local = unsafe VkCalibratedTimestampInfoKHR()
+        unsafe local.timeDomain = domain.domain
+        var monotonic = unsafe VkCalibratedTimestampInfoKHR()
+        unsafe monotonic.sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
+        unsafe monotonic.timeDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
+        let result = unsafe VK.withInput(&local, &stage) { first in
+            let infos = unsafe [first.pointer.pointee, monotonic]
+            return unsafe timingCommands.vkGetCalibratedTimestampsKHR(
+                device.handle, 2, infos, &timestamps, &deviation)
         }
         guard result == VK_SUCCESS else { return nil }
         return monotonicNanoseconds &+ timestamps[0] &- timestamps[1]
     }
 
     package func present(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, let acquired, acquired.completionEnqueued,
-            let present = unsafe device.dispatch.vkQueuePresentKHR
+        guard outputID == self.outputID, let acquired, acquired.completionEnqueued
         else {
             lastStatus = .presentFailed
             return false
@@ -651,70 +636,65 @@ package enum SwapchainStatus: Sendable {
             // complete, but the acquire semaphore may be signaled after the host
             // acquire call returns. Wait here, after CPU recording overlapped that
             // completion, before resetting the presentation-owned fence.
-            unsafe waitForFence(presentFence, on: device)
+            unsafe waitForFence(presentFence, on: device, commands: commands)
             generation.presentFenceArmed[index] = false
         }
         var presentFenceOptional: VkFence? = unsafe presentFence
-        guard let resetFences = unsafe device.dispatch.vkResetFences,
+        guard
             withUnsafePointer(
                 to: &presentFenceOptional,
                 {
-                    unsafe resetFences(device.handle, 1, $0) == VK_SUCCESS
+                    unsafe commands.vkResetFences(device.handle, 1, $0) == VK_SUCCESS
                 })
         else {
-            unsafe waitForFence(frameSlots[acquired.slotIndex].completionFence, on: device)
+            unsafe waitForFence(
+                frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
             releaseImage(generation: generation, imageIndex: acquired.imageIndex)
             lastStatus = .presentFailed
             return false
         }
 
         var fenceInfo = unsafe VkSwapchainPresentFenceInfoKHR()
-        unsafe fenceInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR
         unsafe fenceInfo.swapchainCount = 1
         var waitSemaphore: VkSemaphore? = unsafe generation.presentSemaphores[index]
         var swapchain: VkSwapchainKHR? = unsafe generation.swapchain
         var imageIndex = acquired.imageIndex
-        var result = VK_SUCCESS
-        withUnsafePointer(to: &presentFenceOptional) { fencePointer in
+        let result = withUnsafePointer(to: &presentFenceOptional) { fencePointer in
             unsafe fenceInfo.pFences = fencePointer
-            withUnsafePointer(to: &fenceInfo) { fenceInfoPointer in
-                withUnsafePointer(to: &waitSemaphore) { waitPointer in
-                    withUnsafePointer(to: &swapchain) { swapchainPointer in
-                        withUnsafePointer(to: &imageIndex) { indexPointer in
-                            var info = unsafe VkPresentInfoKHR()
-                            unsafe info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
-                            unsafe info.waitSemaphoreCount = 1
-                            unsafe info.pWaitSemaphores = waitPointer
-                            unsafe info.swapchainCount = 1
-                            unsafe info.pSwapchains = swapchainPointer
-                            unsafe info.pImageIndices = indexPointer
-                            unsafe withPresentTiming(
-                                generation: generation, target: target,
-                                next: UnsafeRawPointer(fenceInfoPointer)
-                            ) { head in
-                                unsafe info.pNext = head
-                                result = unsafe present(device.graphicsQueue, &info)
-                            }
-                        }
+            return withUnsafePointer(to: &waitSemaphore) { waitPointer in
+                withUnsafePointer(to: &swapchain) { swapchainPointer in
+                    withUnsafePointer(to: &imageIndex) { indexPointer in
+                        var info = unsafe VkPresentInfoKHR()
+                        unsafe info.waitSemaphoreCount = 1
+                        unsafe info.pWaitSemaphores = waitPointer
+                        unsafe info.swapchainCount = fenceInfo.swapchainCount
+                        unsafe info.pSwapchains = swapchainPointer
+                        unsafe info.pImageIndices = indexPointer
+                        return unsafe queuePresent(
+                            generation: generation, target: target, info: &info, fence: &fenceInfo)
                     }
                 }
             }
         }
 
-        if result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR {
+        switch SwapchainPresentation(result) {
+        case .posted:
             generation.presentFenceArmed[index] = true
-        }
-        if result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR {
-            if result == VK_ERROR_OUT_OF_DATE_KHR {
-                unsafe waitForFence(frameSlots[acquired.slotIndex].completionFence, on: device)
+        case .suboptimal, .outOfDate:
+            if result == VK_SUBOPTIMAL_KHR {
+                generation.presentFenceArmed[index] = true
+            } else {
+                unsafe waitForFence(
+                    frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
                 releaseImage(generation: generation, imageIndex: acquired.imageIndex)
             }
             _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
             lastStatus = .recreated
             return result == VK_SUBOPTIMAL_KHR
-        }
-        guard result == VK_SUCCESS else {
-            unsafe waitForFence(frameSlots[acquired.slotIndex].completionFence, on: device)
+        case .failed(let raw):
+            NucleusLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
+            unsafe waitForFence(
+                frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
             releaseImage(generation: generation, imageIndex: acquired.imageIndex)
             lastStatus = .presentFailed
             return false
@@ -732,13 +712,9 @@ package enum SwapchainStatus: Sendable {
             // The renderer already queued a wait on the acquire semaphore, so it
             // must not be waited a second time. This is an exceptional recovery
             // path for failure to enqueue the fence-only completion marker.
-            _ = unsafe device.dispatch.vkQueueWaitIdle?(device.graphicsQueue)
+            _ = unsafe commands.vkQueueWaitIdle(device.graphicsQueue)
             slot.inFlight = false
         } else if !acquired.completionEnqueued {
-            guard let submit = unsafe device.dispatch.vkQueueSubmit else {
-                lastStatus = .renderFailed
-                return
-            }
             var waitSemaphore: VkSemaphore? = unsafe slot.acquireSemaphore
             var waitStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT.rawValue
             let submitted = withUnsafePointer(to: &waitSemaphore) { waitPointer in
@@ -748,7 +724,8 @@ package enum SwapchainStatus: Sendable {
                     unsafe info.waitSemaphoreCount = 1
                     unsafe info.pWaitSemaphores = waitPointer
                     unsafe info.pWaitDstStageMask = stagePointer
-                    return unsafe submit(device.graphicsQueue, 1, &info, slot.completionFence)
+                    return unsafe commands.vkQueueSubmit(
+                        device.graphicsQueue, 1, &info, slot.completionFence)
                         == VK_SUCCESS
                 }
             }
@@ -757,7 +734,9 @@ package enum SwapchainStatus: Sendable {
                 return
             }
         }
-        if slot.inFlight { unsafe waitForFence(slot.completionFence, on: device) }
+        if slot.inFlight {
+            unsafe waitForFence(slot.completionFence, on: device, commands: commands)
+        }
         releaseImage(generation: acquired.generation, imageIndex: acquired.imageIndex)
     }
 
@@ -766,10 +745,6 @@ package enum SwapchainStatus: Sendable {
     package func resumeSession() {}
 
     private func releaseImage(generation: Generation, imageIndex: UInt32) {
-        guard let release = unsafe device.dispatch.vkReleaseSwapchainImagesKHR else {
-            lastStatus = .renderFailed
-            return
-        }
         var index = imageIndex
         withUnsafePointer(to: &index) { pointer in
             var info = unsafe VkReleaseSwapchainImagesInfoKHR()
@@ -777,7 +752,9 @@ package enum SwapchainStatus: Sendable {
             unsafe info.swapchain = generation.swapchain
             unsafe info.imageIndexCount = 1
             unsafe info.pImageIndices = pointer
-            if unsafe release(device.handle, &info) != VK_SUCCESS { lastStatus = .renderFailed }
+            if unsafe commands.vkReleaseSwapchainImagesKHR(device.handle, &info) != VK_SUCCESS {
+                lastStatus = .renderFailed
+            }
         }
     }
 
@@ -787,10 +764,13 @@ package enum SwapchainStatus: Sendable {
 }
 
 /// Blocks until `fence` signals.
-private func waitForFence(_ fence: VkFence, on device: VulkanDeviceLifetime) {
-    guard let wait = unsafe device.dispatch.vkWaitForFences else { return }
+private func waitForFence(
+    _ fence: VkFence, on device: VulkanDeviceLifetime, commands: SwapchainCommands
+) {
     var optional: VkFence? = unsafe fence
-    withUnsafePointer(to: &optional) { _ = unsafe wait(device.handle, 1, $0, 1, UInt64.max) }
+    withUnsafePointer(to: &optional) {
+        _ = unsafe commands.vkWaitForFences(device.handle, 1, $0, 1, UInt64.max)
+    }
 }
 
 private func clampU32(_ value: UInt32, _ minimum: UInt32, _ maximum: UInt32) -> UInt32 {
