@@ -159,10 +159,11 @@ implementation and qualification records.
   once `git status` there is clean, use `git worktree remove --force`. Never
   run `git submodule deinit` in a worktree, because every checkout shares
   submodule registration.
-- Worktrees share the machine. Collider shares built results between them and
-  makes lanes that hold a seat take turns, but nothing else is arbitrated: run
-  benchmarks only while no other track builds, and change
-  `tools/session-testing` in one track at a time, because its installation is
+- Worktrees share the machine. Collider shares built results between them,
+  makes lanes that hold a seat take turns, and runs a benchmark lane only
+  while no other checkout's work runs. `collider locks` shows who holds or
+  waits for what. Nothing arbitrates a program started outside Collider.
+  Change `tools/session-testing` in one track at a time, because its installation is
   machine-wide and the other tracks' seat lanes refuse one that differs from
   their sources.
 - Language servers serve the repository to editors and agents: `collider lsp`

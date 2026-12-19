@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
+	"github.com/nucleus-os/nucleus/collider/internal/hold"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -233,7 +233,11 @@ func TestACommandWaitingForItsCheckoutHoldsNothing(t *testing.T) {
 	case err := <-done:
 		t.Fatalf("the command did not wait for its checkout: %v", err)
 	}
-	release, err := cache.Hold(ctx, "seat", func() {
+	machine, err := hold.Account()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := machine.Take(ctx, hold.Request{Resource: "seat"}, func([]hold.Holder) {
 		t.Error("the command holds the seat while it waits for its checkout")
 		cancel()
 	})

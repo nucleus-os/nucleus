@@ -1023,7 +1023,8 @@ heavy action active at a time, beside ordinary ones. A measurement's
 action runs alone: once it waits, no other action of the command starts,
 those already running finish, and it holds every slot until it ends, so
 no compiler, linker or second measurement shares the machine with a
-trial. Another command on the machine is not arbitrated.
+trial. Its hold on the machine, below, extends that to every command of
+the account.
 Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.
@@ -1062,12 +1063,26 @@ A verified hit can also release local consumers. Each task keeps its
 publication obligations until all its prerequisites succeed, including
 those reached through hits. The command waits for every task to settle.
 
-A command holds its checkout
-from the first task it executes, since the task's directory is the
-checkout's. A command that reuses everything never waits for that lock.
-Commands in separate checkouts, such as two worktrees, run at once. A task that holds a machine
-resource takes its checkout first and then the resource's lock in the account
-cache, so commands that wait for each other never deadlock. A task's actions
+One mechanism, [holds](../../collider/internal/hold/hold.go), arbitrates
+between commands. A run holds a named resource shared or alone, through a
+kernel lock that a run which dies releases. Requests pass a gate in turn, and
+one that waits to be alone keeps the gate closed, so later sharers cannot
+hold it off. Each request records its work and checkout: a run that waits
+names what it waits behind, and `collider locks` lists them all.
+
+- A command holds its checkout alone from the first task it executes, since
+  the task's directory is the checkout's. A command that reuses everything
+  never waits for it.
+- A task can hold a machine resource alone, such as the test seat.
+- Every action shares the machine, so commands in separate checkouts run at
+  once. A measurement's action holds it alone. An application the user runs
+  holds none of it, since it lasts as long as they use it.
+
+Take them in that order: checkout, task resource, slot, machine. An action
+waits for nothing once it holds the machine, so commands never deadlock.
+A program started outside Collider is not arbitrated.
+
+A task's actions
 run in owned process groups (`internal/supervise`) that bound silence and total
 time and record each action's output. On Linux a build action runs in a
 [root](#linux-environment): under bubblewrap with every namespace unshared,

@@ -16,6 +16,7 @@ Subcommands:
 - `explain`: Show which inputs changed a task's key, down to the first change on each path
 - `generate`: Write generated sources into the checkout
 - `graph`: Show direct dependencies, affected roots and shortest paths for a target
+- `locks`: Show what commands hold or wait for on this machine
 - `logs`: Print a recorded task log
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
@@ -292,6 +293,12 @@ Flags:
 
 - `--json`: Emit the closure, direct edges and paths as JSON
 - `--platform` `<string>`: Target platform (linux, macos, android) (default `linux`)
+
+## `collider locks`
+
+Show each hold on a machine resource, in every checkout of this account: the machine, which every action shares and a measurement has alone, and the seats session tests take. A command that died holds nothing.
+
+Usage: `collider locks`
 
 ## `collider logs`
 

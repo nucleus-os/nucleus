@@ -34,6 +34,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
+	"github.com/nucleus-os/nucleus/collider/internal/hold"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/layout"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -1499,7 +1500,7 @@ type recipeRead struct {
 // execute runs actions as the work of the task owner.
 func (p *planner) execute(ctx context.Context, owner string, actions []task.Action) error {
 	// A measurement runs alone: no compile, link or other measurement of
-	// the command executes beside it.
+	// any command executes beside it.
 	measures := p.tasks[owner].Measures
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
@@ -1535,6 +1536,17 @@ func (p *planner) open(ctx context.Context) (*execution.Session, error) {
 		p.session = session
 	}
 	return p.session, nil
+}
+
+// hold takes the resource t holds, alone, for its run.
+func (p *planner) hold(ctx context.Context, t task.Task, key string) (func(), error) {
+	machine, err := hold.Account()
+	if err != nil {
+		return nil, err
+	}
+	return machine.Take(ctx, hold.Request{Resource: t.Holds, Checkout: p.Workspace, Work: t.Name}, func(holders []hold.Holder) {
+		fmt.Fprintf(p.Log, "%-30s %s  %s\n", t.Name, key[:12], hold.Waiting(t.Holds, holders))
+	})
 }
 
 // admit admits the command to the checkout, whose task directories are then
@@ -1860,9 +1872,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		err := p.admit(ctx)
 		var release func()
 		if err == nil {
-			release, err = cache.Hold(ctx, t.Holds, func() {
-				fmt.Fprintf(p.Log, "%-30s %s  waiting for %s, which another run holds\n", t.Name, key[:12], t.Holds)
-			})
+			release, err = p.hold(ctx, t, key)
 		}
 		result.Timing.HoldSeconds = holding.end(ctx, err, trace.Event{})
 		if err != nil {

@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/admission"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
+	"github.com/nucleus-os/nucleus/collider/internal/hold"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
@@ -27,9 +29,9 @@ import (
 type Action struct {
 	Task     graph.Task
 	Priority int
-	// Alone runs the action beside no other of the session, as what it
-	// measures requires: actions already running finish first and none
-	// starts until it ends.
+	// Alone runs the action beside no other of any command on the machine,
+	// as what it measures requires: actions already running finish first
+	// and none starts until it ends.
 	Alone bool
 	// Class says what kind of work the action does, for the run's trace.
 	Class   string
@@ -63,9 +65,14 @@ type Session struct {
 	cancel    context.CancelFunc
 	slots     *admission.Queue
 
-	// admission guards lock, the checkout's, which the first action takes.
+	// admission guards leave, which releases the checkout the first action
+	// took.
 	admission sync.Mutex
-	lock      *os.File
+	leave     func()
+	// machine is where the session's actions share the machine, and waiting
+	// counts those another command keeps from it: one speaks for them all.
+	machine hold.Set
+	waiting atomic.Int32
 
 	mu      sync.Mutex
 	plan    Plan
@@ -99,6 +106,9 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 		return fail(err)
 	}
 	var err error
+	if session.machine, err = hold.Account(); err != nil {
+		return fail(err)
+	}
 	if session.dir, err = os.MkdirTemp(runs, time.Now().UTC().Format("20060102T150405.000Z-")); err != nil {
 		return fail(err)
 	}
@@ -168,19 +178,36 @@ func (session *Session) Context() context.Context { return session.ctx }
 func (session *Session) Admit(ctx context.Context) error {
 	session.admission.Lock()
 	defer session.admission.Unlock()
-	if session.lock != nil {
+	if session.leave != nil {
 		return nil
 	}
-	lock, err := os.OpenFile(filepath.Join(session.workspace, ".nucleus", "collider.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	leave, err := hold.Checkout(ctx, session.workspace, func(holders []hold.Holder) {
+		_ = session.report.note(hold.Waiting("checkout", holders))
+	})
 	if err != nil {
-		return err
-	}
-	if err := acquire(ctx, lock, session.report); err != nil {
-		lock.Close()
 		return fmt.Errorf("admit checkout execution: %w", err)
 	}
-	session.lock = lock
+	session.leave = leave
 	return nil
+}
+
+// share takes the machine for an action of owner: beside every command's
+// other actions, or alone. An action holds a slot first, so a session asks
+// to be alone only once its own actions have ended.
+func (session *Session) share(ctx context.Context, owner string, alone bool) (func(), error) {
+	waited := false
+	release, err := session.machine.Take(ctx, hold.Request{
+		Resource: hold.Machine, Shared: !alone, Checkout: session.workspace, Work: owner,
+	}, func(holders []hold.Holder) {
+		waited = true
+		if session.waiting.Add(1) == 1 {
+			_ = session.report.note(owner + " is " + hold.Waiting(hold.Machine, holders))
+		}
+	})
+	if waited {
+		session.waiting.Add(-1)
+	}
+	return release, err
 }
 
 // Run executes one group of actions for the task owner, in dependency
@@ -238,11 +265,21 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 			share = admission.Heavy
 		}
 		release, err := session.slots.Acquire(ctx, share, action.Priority)
+		if err == nil {
+			defer release()
+			// An application the user runs lasts as long as they use it, so
+			// it keeps no measurement waiting.
+			if !action.Command.Interactive {
+				var leave func()
+				if leave, err = session.share(ctx, owner, action.Alone); err == nil {
+					defer leave()
+				}
+			}
+		}
 		waiting.Fail(err, ctx.Err() != nil)
 		if err != nil {
 			return err
 		}
-		defer release()
 		if err := session.report.start(task.Name, action.Command.Interactive); err != nil {
 			return err
 		}
@@ -291,31 +328,6 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 	return errors.Join(runErr, recordErr)
 }
 
-// acquire takes the checkout's lock, waiting while another command holds
-// it, such as an editor's collider bsp preparing a module, until ctx ends.
-func acquire(ctx context.Context, lock *os.File, report *Report) error {
-	err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	if !errors.Is(err, syscall.EWOULDBLOCK) {
-		return err
-	}
-	if err := report.note("waiting for another Collider command in this checkout"); err != nil {
-		return err
-	}
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-	}
-}
-
 func (session *Session) record(event Event) error {
 	session.mu.Lock()
 	defer session.mu.Unlock()
@@ -360,8 +372,8 @@ func (session *Session) Close() error {
 		writeJSON(filepath.Join(session.dir, "summary.json"), summary))
 	session.lease.Close()
 	session.admission.Lock()
-	if session.lock != nil {
-		session.lock.Close()
+	if session.leave != nil {
+		session.leave()
 	}
 	session.admission.Unlock()
 	return errors.Join(err, maintainRuns(filepath.Dir(session.dir)))

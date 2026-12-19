@@ -466,8 +466,8 @@ func TestFindReportsAnEntryEvictedWhileItWaited(t *testing.T) {
 }
 
 // An isolated cache holds a command's content apart from the account's,
-// while a machine resource is still held for the whole account.
-func TestAnIsolatedCacheStillSharesTheMachinesResources(t *testing.T) {
+// while the account's root, where machine resources are held, stays.
+func TestAnIsolatedCacheLeavesTheAccountsRoot(t *testing.T) {
 	account := t.TempDir()
 	t.Setenv("HOME", account)
 	t.Setenv("XDG_CACHE_HOME", account)
@@ -480,13 +480,8 @@ func TestAnIsolatedCacheStillSharesTheMachinesResources(t *testing.T) {
 	if root, err := Root(); err != nil || root != isolated || root == shared {
 		t.Fatalf("root %q, %v", root, err)
 	}
-	release, err := Hold(context.Background(), "seat", func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	if !exists(filepath.Join(shared, "holds", "seat"+lockSuffix)) || exists(filepath.Join(isolated, "holds")) {
-		t.Fatal("the resource was held in the isolated cache")
+	if root, err := AccountRoot(); err != nil || root != shared {
+		t.Fatalf("account root %q, %v", root, err)
 	}
 	t.Setenv(Isolated, "relative")
 	if _, err := Root(); err == nil {

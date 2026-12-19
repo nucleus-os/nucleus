@@ -18,6 +18,81 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
+// The sessions here hold the machine of an account of their own, so they
+// neither wait for this one's commands nor keep it from them.
+func TestMain(m *testing.M) {
+	account, err := os.MkdirTemp("", "collider-execution-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("HOME", account)
+	os.Setenv("XDG_CACHE_HOME", account)
+	code := m.Run()
+	os.RemoveAll(account)
+	os.Exit(code)
+}
+
+// A measurement in one checkout waits for another checkout's action and then
+// keeps its next one from starting. An application the user runs does
+// neither.
+func TestAMeasurementHasTheMachineAcrossCheckouts(t *testing.T) {
+	open := func(output io.Writer) *Session {
+		session, err := Open(t.Context(), t.TempDir(), NewReport(output, false), trace.Header{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	var said strings.Builder
+	builder, measurer, desktop := open(io.Discard), open(&said), open(io.Discard)
+	building, built, measuring, measured := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var alone atomic.Bool
+	var wait sync.WaitGroup
+	run := func(session *Session, actions ...Action) {
+		wait.Go(func() {
+			if err := errors.Join(session.Run(t.Context(), "task", actions), session.Close()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	act := func(name string, body func()) Action {
+		return Action{Task: graph.Task{Name: name}, Func: func(context.Context, io.Writer) error { body(); return nil }}
+	}
+	later := act("later", func() {
+		if alone.Load() {
+			t.Error("another checkout's action ran beside a measurement")
+		}
+	})
+	later.Task.Dependencies = []string{"compile"}
+	run(builder, act("compile", func() { close(building); <-built }), later)
+	<-building
+	measurement := act("measure", func() {
+		alone.Store(true)
+		close(measuring)
+		<-measured
+		alone.Store(false)
+	})
+	measurement.Alone = true
+	run(measurer, measurement)
+	select {
+	case <-measuring:
+		t.Error("a measurement ran beside another checkout's action")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(built)
+	<-measuring
+	application := act("application", func() {})
+	application.Command.Interactive = true
+	if err := errors.Join(desktop.Run(t.Context(), "application", []Action{application}), desktop.Close()); err != nil {
+		t.Error(err)
+	}
+	close(measured)
+	wait.Wait()
+	if !strings.Contains(said.String(), "waiting for the machine behind task in ") {
+		t.Errorf("the measurement did not say what it waited for: %q", said.String())
+	}
+}
+
 func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
 	if err != nil {
@@ -78,7 +153,7 @@ func TestASecondSessionWaitsForTheCheckout(t *testing.T) {
 	if err := blocked.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "waiting for another Collider command") {
+	if !strings.Contains(output.String(), "waiting for the checkout behind") {
 		t.Fatalf("the waiting session said nothing: %q", output.String())
 	}
 

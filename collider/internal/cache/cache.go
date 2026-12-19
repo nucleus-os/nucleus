@@ -63,11 +63,12 @@ func Root() (string, error) {
 		}
 		return filepath.Clean(isolated), nil
 	}
-	return account()
+	return AccountRoot()
 }
 
-// account is the account cache directory.
-func account() (string, error) {
+// AccountRoot is the account cache directory, whatever store the command
+// uses.
+func AccountRoot() (string, error) {
 	account, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
