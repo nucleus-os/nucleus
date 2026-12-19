@@ -230,9 +230,10 @@ removes that build. It then builds the full consumer package against the
 candidate, so new application APIs need no historical counterpart, and
 runs the saved executables beside the candidate's frameworks without
 rebuilding them. A candidate whose tree the newest version already holds
-is held to that same version. `lastUnrelated` in the consumer fixture
-names the newest version whose executables the next need not run: 0.7.0,
-which delivered sources alone. A deliberate break of the interface the two
+is held to that same version. The first version has none before it, and its
+candidate runs no older executable. `lastUnrelated` in the consumer fixture
+names the newest version whose executables the next need not run, and is
+zero while there is none. A deliberate break of the interface the two
 executables link names the newest public version there in the same change.
 Compare framework checksums before attributing a pass to binary changes.
 Phase 3 of the [native Swift deployment plan](native-swift-deployment-plan.md)
@@ -359,8 +360,7 @@ held that version through a macOS role suspension while the Linux package
 advanced, and [run 50056053102](https://github.com/nucleus-os/nucleus/actions/runs/50056053102)
 removed the suspension and promoted `0.30.0`, which joins the package the
 suspended run published with the macOS package already public. Its second
-attempt repeated every job, found the release public and added nothing.
-Both versions and every platform pin stayed usable afterwards. The two
+attempt repeated every job, found the release public and added nothing. The two
 versions' qualifications name 177 inputs each, 172 of them the same key
 and product.
 [Run 50331752118](https://github.com/nucleus-os/nucleus/actions/runs/50331752118)
@@ -370,11 +370,11 @@ that chain stays [open](#open).
 
 #### First binary release
 
-[SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) came
-from `d37442af` in [protected verification](https://github.com/nucleus-os/nucleus/actions/runs/49620988921).
+The [retired](../distribution/swift-sdk-distribution.md#publication-contract)
+SDK 0.8.0 came from `d37442af` in [protected verification](https://github.com/nucleus-os/nucleus/actions/runs/49620988921).
 Its sample jobs were cancelled. Independent clean resolutions of the
 [pinned samples](https://github.com/nucleus-os/samples/tree/7f1eba9997297cb0916a0a8248d907324889888a)
-passed on Linux and Xcode 27.3. The [macOS manifest](https://github.com/nucleus-os/nucleus-sdk/blob/0.8.0/Package.swift)
+passed on Linux and Xcode 27.3. The macOS manifest
 declared 39 binary targets and zero Swift source targets.
 Four applications built on both hosts.
 The persistence test passed.
@@ -382,10 +382,8 @@ The GPU example built and passed 36 tests on macOS. The GPU and Foundation
 clients ran on both hosts. Linux also ran the desktop and session
 client. Both saved macOS clients passed the same-tag replacement control.
 The [Pages root](https://nucleus-os.github.io/nucleus-sdk/) selected
-0.8.0, [NucleusUI.Rect](https://nucleus-os.github.io/nucleus-sdk/0.8.0/documentation/nucleusui/rect/)
-linked to [NucleusGeometry.Rect](https://nucleus-os.github.io/nucleus-sdk/0.8.0/documentation/nucleusgeometry/rect/)
-and [0.7.0](https://nucleus-os.github.io/nucleus-sdk/0.7.0/documentation/)
-remained available.
+0.8.0, its `NucleusUI.Rect` page linked to `NucleusGeometry.Rect`, and the
+0.7.0 site remained available.
 
 A standalone Ubuntu build of the samples found `xf86drm.h` missing, which
 the complete Linux role had supplied: install `libdrm-dev`, `libgbm-dev`

@@ -155,30 +155,30 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refuse("refs/tags/0.1.0")
+	refuse("refs/tags/0.0.1")
 	publish("", "", false)
 	if git("for-each-ref") != "" {
 		t.Fatal("a version without its tag reached the remote")
 	}
 	accept()
-	first, digest := publish("", "published 0.1.0", true)
-	exposes(first, "0.1.0")
-	if text := git("show", "0.1.0:Package.swift"); text != manifest("first", "0.1.0") {
+	first, digest := publish("", "published 0.0.1", true)
+	exposes(first, "0.0.1")
+	if text := git("show", "0.0.1:Package.swift"); text != manifest("first", "0.0.1") {
 		t.Fatalf("the version does not download from its own release:\n%s", text)
 	}
-	if message := git("cat-file", "-p", "refs/tags/0.1.0"); !strings.Contains(message, "Release: sha256:"+digest) ||
+	if message := git("cat-file", "-p", "refs/tags/0.0.1"); !strings.Contains(message, "Release: sha256:"+digest) ||
 		!strings.Contains(message, "nucleus-os/nucleus@"+strings.Repeat("a", 40)) {
 		t.Fatalf("the version does not record its release and source:\n%s", message)
 	}
 	// A retry publishes nothing and names the same version.
 	before := git("show-ref")
-	retried, _ := publish("", "unchanged since 0.1.0", true)
-	exposes(retried, "0.1.0")
-	if git("show-ref") != before || git("show", "0.1.0:.hidden") != "keep" {
+	retried, _ := publish("", "unchanged since 0.0.1", true)
+	exposes(retried, "0.0.1")
+	if git("show-ref") != before || git("show", "0.0.1:.hidden") != "keep" {
 		t.Fatal("retry changed publication")
 	}
 	// A manifest that downloads a binary from elsewhere is no version.
-	write("stage/package/Package.swift", manifest("second", "0.1.0"))
+	write("stage/package/Package.swift", manifest("second", "0.0.1"))
 	publish("", "does not download each asset from the version's release", false)
 	if git("show-ref") != before {
 		t.Fatal("a manifest of another version's downloads advanced the remote")
@@ -203,27 +203,27 @@ func TestPublication(t *testing.T) {
 	}
 	// A release judged against another version than the newest would take
 	// the wrong number.
-	publish("", "was compared with no version, and the newest is 0.1.0", false)
+	publish("", "was compared with no version, and the newest is 0.0.1", false)
 	if git("show-ref") != before {
 		t.Fatal("a release compared with another version advanced the remote")
 	}
-	compared(`{"follows": "0.1.0", "breaks": ["class Spacer has been removed"], "commits": []}`)
+	compared(`{"follows": "0.0.1", "breaks": ["class Spacer has been removed"], "commits": []}`)
 	// A publication that stops after its tag is completed by the next,
 	// under the same version: the tree is exposed once.
 	refuse("refs/heads/gh-pages")
-	publish("", "published 0.2.0", false)
-	if git("show", "0.2.0:Package.swift") != manifest("second", "0.2.0") {
+	publish("", "published 0.1.0", false)
+	if git("show", "0.1.0:Package.swift") != manifest("second", "0.1.0") {
 		t.Fatal("version did not advance")
 	}
 	accept()
 	interrupted := git("for-each-ref", "refs/tags", "refs/heads/main")
-	completed, _ := publish("", "unchanged since 0.2.0", true)
-	exposes(completed, "0.2.0")
+	completed, _ := publish("", "unchanged since 0.1.0", true)
+	exposes(completed, "0.1.0")
 	if git("for-each-ref", "refs/tags", "refs/heads/main") != interrupted {
 		t.Fatal("completing an interrupted publication published again")
 	}
-	const broke = "Breaks 0.1.0:\n\n- class Spacer has been removed\n"
-	if message := git("cat-file", "-p", "refs/tags/0.2.0"); !strings.Contains(message, broke) {
+	const broke = "Breaks 0.0.1:\n\n- class Spacer has been removed\n"
+	if message := git("cat-file", "-p", "refs/tags/0.1.0"); !strings.Contains(message, broke) {
 		t.Fatalf("the version does not list what it breaks:\n%s", message)
 	}
 	// A release that breaks nothing advances the patch alone. A file or a
@@ -231,11 +231,11 @@ func TestPublication(t *testing.T) {
 	// versions before it.
 	write("stage/package/Sources/Layout/Grid.swift", "grid")
 	write("stage/package/Sources/Layout.swift", "layout")
-	compared(`{"follows": "0.2.0", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
-	added, _ := publish("", "published 0.2.1", true)
-	exposes(added, "0.2.1")
-	const changed = "Changes since 0.2.0:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
-	if message := git("cat-file", "-p", "refs/tags/0.2.1"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
+	compared(`{"follows": "0.1.0", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
+	added, _ := publish("", "published 0.1.1", true)
+	exposes(added, "0.1.1")
+	const changed = "Changes since 0.1.0:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+	if message := git("cat-file", "-p", "refs/tags/0.1.1"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
 		t.Fatalf("a compatible version does not list its changes alone:\n%s", message)
 	}
 	for _, path := range []string{"Sources/Layout", ".hidden"} {
@@ -248,22 +248,22 @@ func TestPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("stage/"+RecordFile, string(data))
-	compared(`{"follows": "0.2.1", "breaks": [], "commits": []}`)
-	removed, _ := publish("", "published 0.2.2", true)
-	exposes(removed, "0.2.2")
-	if files := git("ls-tree", "-r", "--name-only", "0.2.2"); files != "Package.swift\nSources/Layout.swift" {
+	compared(`{"follows": "0.1.1", "breaks": [], "commits": []}`)
+	removed, _ := publish("", "published 0.1.2", true)
+	exposes(removed, "0.1.2")
+	if files := git("ls-tree", "-r", "--name-only", "0.1.2"); files != "Package.swift\nSources/Layout.swift" {
 		t.Fatalf("the version still carries what its package removed:\n%s", files)
 	}
-	if git("show", "0.2.1:Sources/Layout/Grid.swift") != "grid" {
+	if git("show", "0.1.1:Sources/Layout/Grid.swift") != "grid" {
 		t.Fatal("a removal changed an earlier version")
 	}
-	// Versions are ordered by number: 0.2.10 follows 0.2.9.
-	git("update-ref", "refs/tags/0.2.9", git("rev-parse", "0.2.1^{commit}"))
-	git("update-ref", "refs/tags/0.2.10", git("rev-parse", "0.2.1^{commit}"))
-	compared(`{"follows": "0.2.10", "breaks": ["class Layout has been removed"], "commits": []}`)
-	next, _ := publish("", "published 0.3.0", true)
-	exposes(next, "0.3.0")
-	for _, tag := range []string{"0.1.0", "0.2.0", "0.2.1", "0.2.2", "0.3.0"} {
+	// Versions are ordered by number: 0.1.10 follows 0.1.9.
+	git("update-ref", "refs/tags/0.1.9", git("rev-parse", "0.1.1^{commit}"))
+	git("update-ref", "refs/tags/0.1.10", git("rev-parse", "0.1.1^{commit}"))
+	compared(`{"follows": "0.1.10", "breaks": ["class Layout has been removed"], "commits": []}`)
+	next, _ := publish("", "published 0.2.0", true)
+	exposes(next, "0.2.0")
+	for _, tag := range []string{"0.0.1", "0.1.0", "0.1.1", "0.1.2", "0.2.0"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
 		}

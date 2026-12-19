@@ -33,7 +33,7 @@ on the command line.
   every platform's downloads.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
-- Since 0.8.0 macOS consumes verified XCFrameworks and Linux
+- macOS consumes verified XCFrameworks and Linux
   consumes sources plus native artifact bundles. Verify every downloaded
   asset by digest before making its version available.
 
@@ -178,8 +178,13 @@ on a native version.
   after it leaves a tag whose draft is whole, which the next publishes.
 - An application downloads a version's binaries anew even when they equal
   the last version's, because the address names the version.
-- The releases of versions through 0.40.0 must stay. Their manifests
-  download from releases named for a binary or a platform.
+- Numbering starts at 0.0.1. The 40 versions published before it, through
+  0.40.0, were deleted with their tags, downloads and documentation. A
+  version above 0.0.1 that another document records as evidence is one of
+  those unless it was published later. Their commits stay in the SDK
+  repository's `main`, and their promotions, from 0.29.0, stay in the product
+  store. A promotion exists once for a number, so delete the old ones before
+  the numbering reaches 0.29.0 again.
 - Only a delivery publishes, and only the newest revision of `main` that
   qualified. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again
@@ -207,9 +212,7 @@ on a native version.
   and fails when the two name different commits. Last, the monorepo revision
   receives the tag `sdk-<version>`.
 - Nucleus CI requires no sample revision, checkout or credentials.
-- A version never moves. The `platform/<target>/<digest>` tags that older
-  deliveries published stay where they are, so an application that pinned
-  one still resolves it.
+- A version never moves.
 - Each version tag starts the public samples. The package carries a
   [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
   `sdk/package/.github/workflows/samples.yml`, which calls the samples

@@ -233,7 +233,7 @@ have independent keys. The host key covers the destination modules.
 
 ## GPU product and viewport
 
-[SDK 0.7.0](https://github.com/nucleus-os/nucleus-sdk/blob/0.7.0/Package.swift)
+The retired SDK 0.7.0
 exported NucleusEngine. NucleusGPU replaces it intentionally. GPUCore,
 GPUMath and GPUProfile replace the corresponding Engine modules. GPUMetal
 supplies the Metal backend. Remove shader modules from the application

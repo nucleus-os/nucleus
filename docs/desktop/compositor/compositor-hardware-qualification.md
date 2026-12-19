@@ -350,7 +350,7 @@ stable motion and normal colors. This qualifies that device and allocation.
 It does not establish the cause of the earlier cast or validate NVIDIA
 plane conversion, other drivers, physical HDR or cross-device promotion.
 
-The [published SDK 0.24.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.24.0)
+The published SDK 0.24.0
 passed [clean consumer checks](https://github.com/nucleus-os/nucleus/actions/runs/49946042318)
 and [independent builds](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49948499503).
 Repeating the physical checks with that SDK gave 631 fullscreen attachments

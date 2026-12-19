@@ -117,7 +117,7 @@ def latest_version(tags):
 def next_version(latest, breaks):
     """Numbers the version after `latest`: a new minor when it breaks anything."""
     if latest is None:
-        return "0.1.0"
+        return "0.0.1"
     minor, patch = version_key(latest)
     return f"0.{minor + 1}.0" if breaks else f"0.{minor}.{patch + 1}"
 

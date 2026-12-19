@@ -24,11 +24,11 @@ import (
 var binaryProbes = []string{"GPUConsumer", "FoundationConsumer"}
 
 // lastUnrelated is the newest public version whose executables the version
-// after it need not run: 0.7.0 delivered sources and no binaries. A change
+// after it need not run, and zero while every version's must. A change
 // that deliberately breaks the interface the probes link names the newest
 // public version here, and the version it becomes starts over with no
 // predecessor.
-var lastUnrelated = cijobs.Version{Minor: 7}
+var lastUnrelated = cijobs.Version{}
 
 // precedes says whether executables linked with a public version must keep
 // running beside the frameworks of the version that follows it.
@@ -37,10 +37,15 @@ func precedes(tag string) (bool, error) {
 	return version.Compare(lastUnrelated) > 0, err
 }
 
-func TestOnlyABinaryVersionPrecedesTheNext(t *testing.T) {
-	for version, want := range map[string]bool{"0.6.9": false, "0.7.0": false, "0.7.1": true, "0.8.0": true, "0.33.0": true} {
-		if got, err := precedes(version); err != nil || got != want {
-			t.Errorf("%s precedes the next version: %t, %v, want %t", version, got, err, want)
+func TestAVersionAfterTheLastUnrelatedPrecedesTheNext(t *testing.T) {
+	last := lastUnrelated
+	later := []cijobs.Version{{Minor: last.Minor, Patch: last.Patch + 1}, {Minor: last.Minor + 1}}
+	if got, err := precedes(last.String()); err != nil || got {
+		t.Errorf("%s precedes the next version: %t, %v", last, got, err)
+	}
+	for _, version := range later {
+		if got, err := precedes(version.String()); err != nil || !got {
+			t.Errorf("%s does not precede the next version: %v", version, err)
 		}
 	}
 	for _, version := range []string{"1.0.0", "0.9", "0.09.0", "0.9.01", "main"} {
@@ -167,6 +172,14 @@ func TestCandidateSDK(t *testing.T) {
 // when no public version precedes the candidate.
 func linkWithPrecedingVersion(t *testing.T, source, saved string) string {
 	t.Helper()
+	tags, err := exec.CommandContext(t.Context(), "git", "ls-remote", "--tags", "--refs", sdkURL, "0.*").Output()
+	if err != nil {
+		t.Fatalf("list the public versions: %v", err)
+	}
+	if len(tags) == 0 {
+		t.Log("no public version precedes the candidate")
+		return ""
+	}
 	state := t.TempDir()
 	dir := filepath.Join(state, "consumer")
 	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
