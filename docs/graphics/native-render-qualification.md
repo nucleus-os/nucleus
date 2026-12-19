@@ -140,6 +140,60 @@ These are diagnostic runs on a shared RTX 4090 with virtual KMS,
 driver 620.73.04 and concurrent build activity. They establish reuse
 during scaling. They do not bound allocation latency during a resize.
 
+### Allocation cost at window opening
+
+Do Vulkan allocations explain the remaining misses? Load the frame
+inspector on each December 19 `test.session-timing.linux-x86_64.pftrace`
+above. Count completed Skia allocator calls on the dispatch thread
+inside each output request. These intervals can overlap producer and
+submission stages. Never add them to those stage totals. Check frees
+against the last valid flip in each compositor process separately.
+
+```sql
+WITH allocations AS (
+  SELECT t.utid,z.ts,z.dur FROM slice z JOIN thread_track t ON t.id=z.track_id
+  WHERE z.name GLOB '*VulkanAMDMemoryAllocator::allocate*Memory(*' AND z.dur>=0
+)
+SELECT s.upid,s.submission,c.boundary,c.budget_ns,c.accepted_ns,c.ready_ns,
+       count(a.ts) AS calls,sum(a.dur) AS alloc_ns,max(a.dur) AS peak_ns,
+       d.blocked_ns
+FROM nucleus_stages s JOIN nucleus_dispatch_windows w USING(request_id)
+JOIN nucleus_dispatch_cost d USING(request_id)
+JOIN nucleus_render_controls c USING(upid,output,generation,submission)
+LEFT JOIN allocations a ON a.utid=w.utid AND a.ts>=w.ts AND a.ts+a.dur<=w.ts+w.dur
+GROUP BY s.request_id
+HAVING c.boundary!='ready by target' OR calls>0 ORDER BY 1,2;
+SELECT upid,submission,target-scheduled AS lead_ns,wake_delay_ns,latch_ns,
+       target-scene AS budget_ns,ready_margin_ns
+FROM nucleus_frames WHERE submission IN (2,3,4,47);
+SELECT h.upid,count(*),min(z.ts-f.last_flip),max(z.dur)
+FROM slice z JOIN thread_track t ON t.id=z.track_id JOIN thread h USING(utid)
+JOIN (SELECT upid,max(flip_ns) AS last_flip FROM nucleus_frames GROUP BY upid) f USING(upid)
+WHERE z.name GLOB '*VulkanAMDMemoryAllocator::freeMemory*' AND z.dur>1000000
+GROUP BY h.upid;
+```
+
+The fixture missed submission 2 in all three captures. Its 21 image
+and buffer allocations took 0.496, 0.565 and 1.007 ms respectively.
+Even subtracting all of that time from scene to acceptance leaves
+1.375, 1.606 and 2.779 ms against budgets of 0.739, 0.675 and 0.672 ms.
+The earlier captures also show individual allocations above 8 ms on
+submission 6. In the cached run no allocation inside any of the 109
+dispatches exceeded 0.178 ms. All 13 compositor frees over 1 ms began
+at least 228 ms after the last flip of their process.
+
+In the cached run both compositors scheduled submission 2 with 1 ms
+of lead. The installed shell case missed that submission without
+allocating. Its submission 3 spent 0.703 ms in 27 allocations and
+crossed the fence target by 0.150 ms. Submission 47 allocated nothing
+and crossed by 0.213 ms. None of the four late dispatches blocked.
+These measurements cover the host allocator on the dispatch thread.
+They cannot attribute the fence delays to GPU work or contention.
+
+Check the first scheduled lead after modeset against cold scene cost
+before changing memory policy. Reopen allocator work if long calls
+recur during actual bounds changes or sustained composition.
+
 ## Graphics launch and packaging
 
 Use the same external Swift application and scene for all
