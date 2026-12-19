@@ -1229,6 +1229,74 @@ cannot separate link speed from GPU and memory clocks. Even resident
 frames missed on the RTX 4090 before input and after release. All 432
 resident frames on the RTX 4070 Ti met their targets.
 
+#### Physical output clock comparison
+
+The RTX 4090 rendered and drove a physical 3840 × 2160 HDMI output at
+120 Hz with driver 620.73.04. A temporary delivery client probe ran
+one traced seat session per policy, in order of current lease, automatic,
+graphics floor alone and memory floor alone. Disable the compositor's
+lease for the last three. Hold each single range throughout its session,
+including idle (900–3120 MHz graphics or 5001–10501 MHz memory). Reset
+each range before the next test. The current lease raises both floors
+on demand.
+
+Run six rounds with a key in rounds 2, 3 and 6. Present a static progress
+message and wait ten seconds each round. For keyed rounds send one key
+and wait 150 ms after its reply. Time the first update from loop entry
+to presentation, excluding this lead. Change opacity in steps of
+65536 / (2³² − 1), first down for 96 resident frames, then back up for
+96 full-damage reattachments of the same 4K shared memory buffer.
+Wait for presentation feedback between updates and buffer release for
+reuse. Match feedback timestamps to the [frame inspector](../../tools/frame-inspector.sql)
+by exact flip time.
+
+```sql
+SELECT f.flip_ns, f.ready_margin_ns, f.ready_ns - f.latch AS work_ns, d.gpu_ns
+FROM nucleus_frames f LEFT JOIN nucleus_deadlines d
+  USING (upid, output, generation, submission)
+WHERE f.flip_ns IS NOT NULL ORDER BY f.flip_ns;
+```
+
+Times are medians in ms. Resident covers frames 17–96 and fresh covers
+all 96 reattachments, both from latch to ready. Late counts negative
+ready margins among 288 resident frames per row. Gaps count presentation
+intervals over 12.5 ms among 573 within-round intervals, including the
+transition to fresh frames. Sample board power every 250 ms and average
+the two seconds before and eight seconds from the key or unkeyed start.
+
+| Policy | Key | First flip | First GPU | Resident | Fresh | Late | Gaps | Idle W | Next 8 s W |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Automatic | No | 24.72 | 17.72 | 0.82 | 2.17 | 36 | 33 | 12.30 | 41.87 |
+| Automatic | Yes | 25.21 | 17.68 | 0.83 | 2.17 | 42 | 38 | 12.09 | 43.15 |
+| Current lease | No | 24.80 | 18.36 | 0.81 | 2.18 | 33 | 30 | 12.66 | 50.31 |
+| Current lease | Yes | 7.65 | 1.15 | 1.45 | 2.81 | 0 | 0 | 12.78 | 43.36 |
+| Graphics | No | 16.47 | 7.71 | 0.84 | 2.18 | 65 | 27 | 24.04 | 45.69 |
+| Graphics | Yes | 15.92 | 7.71 | 0.85 | 2.19 | 103 | 58 | 23.85 | 46.49 |
+| Memory | No | 7.74 | 3.61 | 3.78 | 5.49 | 1 | 192 | 39.42 | 42.83 |
+| Memory | Yes | 8.44 | 3.61 | 3.59 | 4.54 | 1 | 73 | 39.61 | 43.11 |
+
+With key lead the current lease eliminated long intervals while holding
+900/5001 MHz graphics/memory during motion. Automatic clocks rose from
+210/405 to 2535/10501 MHz and delivered lower steady costs once awake.
+Without lead the current lease left the first update as slow as automatic.
+Measure how much warning a real interaction provides before changing the
+trigger. Include animation that starts without input.
+
+The single floors changed other clocks too. Graphics alone idled at
+900/810 MHz. Memory alone idled at 225/5001 and typically ran at 255/5001
+during motion. It recovered first presentation, yet 264 of its 265 long
+intervals ended on reattachments. In all 264 the target itself was over
+12.5 ms after the previous flip. Only three fresh frames had negative
+ready margins, all under memory alone. Check target selection and buffer
+turnaround together when investigating these gaps.
+
+Across 4608 matched dispatches no traced Vulkan allocator call fell
+wholly inside its dispatch on the same thread. Maximum blocked time was
+under 0.46 ms. An SDK build overlapped the memory session. These single
+sessions and sampled board readings include background activity and
+the post-motion hold. Repeat under matched load with on-demand controls
+before drawing energy conclusions or choosing a single floor.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the

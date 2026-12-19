@@ -1,7 +1,14 @@
 # Render benchmarking
 
-The display clock paces KMS page flips. Use release-built headless lanes for
-throughput and the session tiers for presentation. Keep other builds and
+For performance decisions that depend on GPU behavior, measure with the
+physical display active on the GPU driving it. Record the output mode,
+render and scanout devices, clock policy and background load. Use the
+physical seat for presentation timing. Headless and virtual runs can
+check correctness, stress a path or isolate a cost. Confirm the effect
+on [physical output](native-render-qualification.md#physical-output-clock-comparison)
+before using it to choose a policy.
+
+The display clock paces KMS page flips. Keep other builds and
 competing measurements off the host during a benchmark. From the
 repository root, select the lanes with
 

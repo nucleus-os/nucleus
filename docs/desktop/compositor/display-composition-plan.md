@@ -348,6 +348,9 @@ hold times and avoid repeated wake and release during short gaps. Release
 on idle, revocation and device replacement. Preserve service when a lease
 is unavailable. Never poll or retain raw input for prediction.
 
+Use the [physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
+as the baseline for wake from idle. Sweep the lead from zero through
+150 ms and measure first presentation separately from sustained cost.
 Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
 on each placement through lease expiry. Correlate readiness with link
 speed and clocks. A faster link can coincide with higher GPU clocks,
