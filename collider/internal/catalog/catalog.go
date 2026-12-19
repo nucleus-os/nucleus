@@ -91,6 +91,9 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
 			build := framework.Build{Graph: graph, Role: owner, Configuration: test}
+			if owner == role.Linux {
+				build.Skia = skia.Prebuilt(skia.Linux).Name
+			}
 			local = append(local, layoutbench.Tasks(build)...)
 			local = append(local, layoutbench.PolicyTasks(build)...)
 			if owner == role.Linux {

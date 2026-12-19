@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -92,6 +93,12 @@ func trainTasks(build framework.Build, name string) []task.Task {
 	}))
 }
 
+// desktop are the programs a policy must also build, and the benchmarks
+// that measure the libraries they share. No lane runs them here.
+var desktop = []string{"NucleusCompositor", "NucleusShell", "HeadlessBenchmarks", "LinuxBenchmarks"}
+
+const wayland = "WaylandBenchmarks"
+
 // PolicyTasks run one driver built under each compiler policy beside the
 // references, whose products Tasks declares. Only the compiler flags of
 // first-party Swift differ between the retained runners.
@@ -107,7 +114,17 @@ func PolicyTasks(build framework.Build) []task.Task {
 	for _, configuration := range policies(build.Configuration, profile) {
 		variant := build
 		variant.Configuration = configuration
-		tasks = append(tasks, variant.Tasks([]string{swift})...)
+		roots := []string{swift}
+		if build.Role == role.Linux {
+			roots = append(roots, desktop...)
+		}
+		tasks = append(tasks, variant.Tasks(roots)...)
+		if configuration.Name == "layout-runtime" && build.Role == role.Linux {
+			// The Wayland benchmarks reach into the compositor's runtime.
+			testable := variant
+			testable.Configuration.Name, testable.Configuration.DisableTesting = "layout-testable", false
+			tasks = append(tasks, testable.Tasks([]string{wayland})...)
+		}
 		product := variant.ProductTask(swift)
 		needs = append(needs, product)
 		if !configuration.Static {

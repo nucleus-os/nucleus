@@ -360,6 +360,8 @@ type program struct {
 	Members []member `json:"members,omitempty"`
 	LTO     string   `json:"lto,omitempty"`
 	Static  []string `json:"static,omitempty"`
+	// Skia is the prebuilt a static program links beside its members.
+	Skia string `json:"skia,omitempty"`
 	// Executables are the programs a runner's tests launch from beside it.
 	Executables []string `json:"executables,omitempty"`
 }
@@ -382,8 +384,8 @@ func (build Build) program(module Module) program {
 		p.Units, p.LTO, p.Static = nil, build.Configuration.LTO, build.Configuration.Link
 		for _, name := range dependencies {
 			dependency := build.Graph.Module(name)
-			if dependency.Skia {
-				panic("a static program links no Skia: " + name)
+			if build.Graph.unit(name) == SkiaUnit {
+				p.Skia = build.Skia
 			}
 			if dependency.Kind == Library || dependency.Kind == CLibrary {
 				p.Members = append(p.Members, member{Module: name, Link: settings(dependency.Link, build.Platform())})
@@ -405,6 +407,9 @@ func (build Build) product(module Module) task.Task {
 	for _, member := range p.Members {
 		needs = append(needs, p.compileTask(member.Module))
 	}
+	if p.Skia != "" {
+		needs = append(needs, p.Skia)
+	}
 	for _, executable := range p.Executables {
 		needs = append(needs, p.productTask(executable))
 	}
@@ -423,6 +428,11 @@ func (build Build) product(module Module) task.Task {
 			}
 			for _, member := range p.Members {
 				if err := Consume(env, consumed, "objects", p.compileTask(member.Module)); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			if p.Skia != "" {
+				if err := Consume(env, consumed, "tree", p.Skia); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -483,6 +493,19 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	if len(p.Members) > 0 && chain.platform == Linux {
 		// C++ members no longer bring the library their own links named.
 		own = append(own, "-lstdc++")
+		// The toolchain keeps its C++ overlays' archives beside the shared
+		// runtime alone. Reach those two without that directory, where a
+		// static runtime's link would find the shared libraries.
+		overlays := filepath.Join(directory, "overlays")
+		if err := os.Mkdir(overlays, 0755); err != nil {
+			return nil, err
+		}
+		for _, name := range []string{"libswiftCxx.a", "libswiftCxxStdlib.a"} {
+			if err := os.Symlink(filepath.Join(chain.runtime, name), filepath.Join(overlays, name)); err != nil {
+				return nil, err
+			}
+		}
+		own = append(own, "-L", overlays)
 	}
 	linked, err := linkFlags(ctx, env, chain, p.variant, "", p.Units, p.System, own)
 	if err != nil {
@@ -527,6 +550,19 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, "-o", filepath.Join("tree", "bin", p.Product))
 	args = append(args, linked...)
 	args = append(args, objects...)
+	if p.Skia != "" {
+		tree, err := env.Tree(ctx, p.Skia)
+		if err != nil {
+			return nil, err
+		}
+		// swiftc moves plain -l options ahead of the archives' group.
+		for _, flag := range skiaLink(chain.platform, filepath.Join(tree, "lib")) {
+			if strings.HasPrefix(flag, "-l") {
+				args = append(args, "-Xlinker")
+			}
+			args = append(args, flag)
+		}
+	}
 	args = append(args, debugMap(chain.platform, directory)...)
 	args = append(args, p.Static...)
 	if p.LTO != "" {
