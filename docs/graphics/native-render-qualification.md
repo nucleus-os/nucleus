@@ -1412,11 +1412,41 @@ of `ready_ns - scheduled` over preceding submissions in the burst.
 Require `request + maximum + 1000000 <= target - 8333333`. Wake lead
 already covered a full refresh, so the earlier start was the request.
 
-Keep the live clock unchanged. This replay fixes later requests and
-costs even when an earlier presentation would change client pacing.
-Repeat with an independent physical workload under controlled load
-before testing a live cutoff. Check repeated slow frames within a burst
-separately. Discarding pre-idle history cannot help those frames.
+##### Independent strip updates after idle
+
+Test the burst maximum plus 1 ms on a separate workload with the live
+clock unchanged. On the same physical RTX 4090 output at 4K 120 Hz,
+use a temporary delivery client to repaint a progress bar in a full-width
+SHM strip. Run four pairs of rounds with strip heights 64, 256, 64 and
+256 pixels. Present a static message and wait eight seconds each round.
+Start the first round of each pair without input and the second 100 ms
+after a key reply. Submit 32 updates per round. Wait for presentation
+feedback and buffer release. For updates after the first, cycle through
+1.25, 2, 2.75 and 3.5 ms from the preceding flip before painting.
+No competing Collider work appeared in lock checks. Sampled decoder
+utilization was zero.
+
+All 256 updates matched composed frames with readiness timestamps.
+The replay reproduced 255 target and start pairs exactly. Exclude the
+first update of round five from comparison. All 248 within-round
+intervals targeted the second refresh. Count gaps over 12.5 ms from
+presentation feedback independently of the target.
+
+| Input | Intervals | Observed gaps | Late ready | Earlier targets in replay | Smallest modeled reserve on advanced frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| None | 124 | 77 | 13 | 0 | — |
+| Key | 124 | 64 | 0 | 124 | 1.73 ms |
+
+The same 124 qualified with idle thresholds of 0.5, 1 and 5 seconds.
+All four keyed rounds retained the reserve. In each, 15 updates already
+presented within 12.5 ms despite the later target. The replay fixes
+subsequent requests and costs even when an earlier flip would change
+client pacing. It cannot establish how many gaps would disappear.
+
+Compare the candidate live against this workload before adopting it.
+Keep the first admission and wake history intact. Check actual gaps,
+ready margins and new misses separately, including the unkeyed rounds
+where expensive frames in the current burst still govern admission.
 
 ### Moving the physical output
 
