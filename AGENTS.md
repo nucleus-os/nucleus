@@ -159,12 +159,15 @@ implementation and qualification records.
   upstream.
 - Parallel tracks each take a Git worktree on their own branch, since `main` is
   checked out once. Run `collider setup --install` in a new worktree for its
-  submodules. Land a track by rebasing it onto `origin/main`, rerunning the
-  checks the rebase affects, and pushing `HEAD:main`; then remove the worktree
-  and its branch. Git refuses to remove a worktree that holds submodules:
-  once `git status` there is clean, use `git worktree remove --force`. Never
-  run `git submodule deinit` in a worktree, because every checkout shares
-  submodule registration.
+  submodules. Land a track through the local `main`: in the main checkout run
+  `git pull`, rebasing any unpublished commits it holds, rebase the track onto
+  `main` and rerun the checks the rebase affects, then in the main checkout run
+  `git merge --ff-only <track>` and `git push`. The push publishes those
+  commits too. Stop and say so only if uncommitted changes there block a step.
+  Then remove the worktree and its branch. Git refuses to remove a worktree
+  that holds submodules: once `git status` there is clean, use
+  `git worktree remove --force`. Never run `git submodule deinit` in a
+  worktree, because every checkout shares submodule registration.
 - Worktrees share the machine. Collider shares built results between them,
   makes lanes that hold a seat take turns, and runs a benchmark lane only
   while no other checkout's work runs. `collider locks` shows who holds or
