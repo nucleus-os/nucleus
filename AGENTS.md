@@ -207,6 +207,10 @@ implementation and qualification records.
   mechanical, regenerating the skill. Never bypass the hook with `--no-verify`
   to push a failure. Keep repository-wide reformatting out of functional
   changes.
+- Never check in the records a benchmark or profile exports. Write them below
+  `.nucleus/` and record the findings in the owning document. Git ignores
+  `*.csv`: only a file that a build or check reads earns an exception in
+  `.gitignore`.
 - Test behavior and runtime contracts, never source shape or whether a
   declaration exists.
 - Containers never reach external networks: acquisition runs on the host first.

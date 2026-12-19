@@ -28,6 +28,19 @@ Desktop.ini
 !.env.example
 .direnv/
 
+# Measurements. A run's records stay on the machine, under .nucleus, and its
+# findings go into the owning document. Each record the repository keeps is
+# named here.
+*.csv
+!/integration-tests/layout/Reference/targets.csv
+!/integration-tests/session/Reference/wayland-composition-3840x2160.csv
+!/integration-tests/session/Reference/wayland-composition-verification.csv
+!/integration-tests/session/Reference/wayland-delivery.csv
+!/integration-tests/session/Reference/wayland-full-3840x2160.csv
+!/integration-tests/session/Reference/wayland-full-800x600.csv
+!/integration-tests/session/Reference/wayland-full-verification.csv
+!/integration-tests/session/Reference/wayland-pressure.csv
+
 # SwiftPM and generated Swift bindings
 **/.build/
 **/.swiftpm/
