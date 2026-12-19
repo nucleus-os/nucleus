@@ -15,23 +15,23 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers the [replaced solver core](#solver-core).
+pair runs the replaced solver core as a [static program](#static-programs).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 8 / 24 / 4 | 8 / 24 / 4 | 8/36 |
-| Live grid | 5 / 0 / 1 | 5 / 0 / 1 | 5/6 |
-| Same views common | 26 / 2 / 8 | 27 / 3 / 6 | 26/36 |
+| Live common | 15 / 16 / 5 | 15 / 16 / 5 | 15/36 |
+| Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
+| Same views common | 29 / 0 / 7 | 29 / 0 / 7 | 29/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
-| Solver common | 13 / 14 / 6 | 14 / 14 / 5 | 13/33 |
-| Solver grid | 4 / 1 / 1 | 4 / 1 / 1 | 4/6 |
+| Solver common | 22 / 5 / 6 | 23 / 7 / 3 | 22/33 |
+| Solver grid | 6 / 0 / 0 | 5 / 0 / 1 | 5/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation fell from 2.081× / 2.125× to 1.481× / 1.514×. Live common wins
-against individual providers were 13 / 13 versus unrounded Taffy, 19 / 19
-versus Taffy 1×, 15 / 15 versus Starlight and 20 / 19 versus Yoga. A loss against any
+operation fell from 1.481× / 1.514× to 0.993× / 0.994×. Live common wins
+against individual providers were 19 / 19 versus unrounded Taffy, 24 / 24
+versus Taffy 1×, 21 / 21 versus Starlight and 30 / 30 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
@@ -111,9 +111,50 @@ and removal within each cycle before taking the median. Cold mount
 allocations fell from 17,639 to 14,902. Same-view wins rose to 19/36
 common and 4/6 grid. Keep [construction and retirement checks](#view-construction-and-retirement-on-linux).
 
+### Static programs
+
+On Linux the ranked lanes build the Swift drivers in the `deployed`
+configuration, the one the [desktop ships in](../../collider/collider-build-qualification.md#static-programs-and-the-swift-runtime):
+one image with a static Swift runtime, optimized across modules. Runs
+before `st120a` used shared release libraries, so compare them with later
+ones only as a change of build. macOS ranks the release build.
+
+Both runs (`st120a` / `st120b`) used CPU 6, and no other build overlapped
+either. Live and same-view time fell by 37% in the geometric mean over
+ranked operations, and solver time by about 25%. Reference engines are
+separate processes and held still on the live and solver rows. On the
+same views they drive the static views too, and gained with them.
+
+| Live operation | Shared p50 µs | Static p50 µs | Static p99 µs | Fastest p50 µs |
+| --- | ---: | ---: | ---: | ---: |
+| Cold mount | 10,847 / 10,733 | 7,770 / 7,848 | 9,187 / 9,164 | 2,806 |
+| Cold first edit | 8.18 / 8.07 | 5.92 / 6.22 | 20.21 / 16.26 | 17.31 |
+| Cold removal | 1,673 / 1,664 | 1,074 / 1,077 | 1,277 / 1,375 | 158 |
+| 341 mount | 494 / 492 | 317 / 317 | 343 / 375 | 92 |
+| 341 resize | 40.42 / 40.28 | 29.97 / 30.16 | 33.12 / 40.14 | 44.55 |
+| First of 256 | 23.75 / 23.84 | 13.51 / 13.05 | 15.47 / 15.41 | 17.94 |
+| Full feed | 75.42 / 75.18 | 53.69 / 53.62 | 57.92 / 60.47 | 49.06 |
+| Single feed row | 4.71 / 4.68 | 3.01 / 3.01 | 3.23 / 3.69 | 4.93 |
+| Limits grow | 1.96 / 1.94 | 1.08 / 1.08 | 1.41 / 1.42 | 0.57 |
+| Percentage resize | 2.48 / 2.48 | 1.46 / 1.47 | 1.93 / 1.93 | 0.76 |
+| Bar reorder | 7.49 / 7.49 | 5.00 / 4.99 | 6.22 / 5.72 | 3.79 |
+| Wrap leaf | 25.21 / 25.27 | 14.66 / 14.41 | 16.59 / 16.70 | 18.54 |
+
+Sixteen live rows still lose twice: six mounts and removals, three
+limits, percentage resize, full feed, first of four, bar detach and
+reorder and both recycling directions. No same-view row loses. In the
+solver, cold mount, the three limits and the clean bar lose twice.
+
+Cold first edit now meets its 7.409 µs p50 target. Its p99 rose and
+misses 8.942 µs, the only budget missed. The cause is not yet known.
+
+- `st120a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-st120a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-st120a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-st120a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-st120a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-st120a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-st120a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-st120a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-st120a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-st120a-linux-x86_64.csv).
+- `st120b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-st120b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-st120b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-st120b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-st120b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-st120b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-st120b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-st120b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-st120b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-st120b-linux-x86_64.csv).
+
 ### Latest accepted results
 
-Linux x86_64, Swift 6.4.4, CPU 6. Compare the previous solver
+These runs accepted the solver core over shared release libraries. Linux
+x86_64, Swift 6.4.4, CPU 6. Compare the previous solver
 (`rd90a` / `rd90b`) with the [solver core](#solver-core) that replaced it
 (`rd110a` / `rd110c`). Median p50 over 42 ranked operations fell on every
 row. The median reduction on common and grid rows was 24% and 42% live
@@ -467,8 +508,8 @@ estimate. Adapter probes are separate from timed observations.
 
 ### Solver comparison inside NucleusUI
 
-The `layout-solve` configuration adds only `-DLAYOUT_SOLVE` to release
-Swift flags. `RetainedSolve` records the end of logical placement before
+The `layout-solve` configuration adds only `-DLAYOUT_SOLVE` to the
+ranked build's Swift flags. `RetainedSolve` records the end of logical placement before
 enumerating changed views and the end of frame assignment before draining
 deferred edits. Both stamps use the driver's monotonic clock. The
 [reader](../../../collider/internal/layoutbench/benchmark.go) rejects
@@ -535,7 +576,7 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 26 | 31 leads |
+| Common edits, mount and removal | 31 | 29 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |

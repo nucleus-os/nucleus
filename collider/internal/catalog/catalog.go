@@ -95,7 +95,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			if owner == role.Linux {
 				build.Skia = skia.Prebuilt(skia.Linux).Name
 			}
-			local = append(local, layoutbench.Tasks(build)...)
+			local = Merge(local, layoutbench.Tasks(build))
 			local = Merge(local, layoutbench.PolicyTasks(build))
 			if owner == role.Linux {
 				local = append(local, layoutbench.ViewTasks(build)...)
@@ -103,7 +103,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			}
 			opportunities := owner == role.Linux && slices.Contains(patterns, "layout.opportunities."+owner)
 			if opportunities || slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
-				local = append(local, layoutbench.WorkloadTasks(build)...)
+				local = Merge(local, layoutbench.WorkloadTasks(build))
 			}
 			local = append(local, layoutreport.Retained(owner), layoutreport.Solver(owner))
 			if opportunities {

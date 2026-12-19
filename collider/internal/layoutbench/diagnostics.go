@@ -19,17 +19,18 @@ import (
 const nativeViews = "LayoutWorkloads"
 
 // WorkloadTasks isolates per-visit accounting from the phase clocks.
-// The timed and memory processes both load the ordinary release libraries.
+// The timed and memory processes both run the shipped build.
 func WorkloadTasks(build framework.Build) []task.Task {
 	modules := []string{swift, nativeViews}
-	var tasks []task.Task
+	build = shipped(build)
+	tasks := build.Tasks(modules)
 	check := "layout.diagnose." + build.Role
 	shaping := reference.Shaping(build.Role).Name
 	needs := []string{shaping}
 	drivers := map[string][]runner{}
-	for _, config := range []string{"release", "layout-diagnostics", "layout-phases"} {
+	for _, config := range []string{"shipped", "layout-diagnostics", "layout-phases"} {
 		variant := build
-		if config != "release" {
+		if config != "shipped" {
 			variant.Configuration.Name = config
 			define := strings.ToUpper(strings.ReplaceAll(config, "-", "_"))
 			variant.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D"+define)
@@ -92,14 +93,14 @@ func WorkloadTasks(build framework.Build) []task.Task {
 	}
 	name := "benchmark.layout-workloads." + build.Role
 	driver := runner{"Retained", build.ProductTask(nativeViews), "bin/" + nativeViews, nil}
-	release := []string{driver.producer}
+	products := []string{driver.producer}
 	for _, unit := range build.RuntimeLibraries([]string{nativeViews}) {
-		release = append(release, build.LinkTask(unit))
+		products = append(products, build.LinkTask(unit))
 	}
 	tools := build.RequiredTools()
 	bench := task.Task{
 		Name: name, Role: build.Role, Configuration: build.Configuration.Name, Group: "benchmark", Measures: true,
-		Recipe: identity.Module + "/internal/layoutbench", Needs: append(slices.Clone(release), check), Tools: tools,
+		Recipe: identity.Module + "/internal/layoutbench", Needs: append(slices.Clone(products), check), Tools: tools,
 		Outputs: []string{"summary", "samples", "memory"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
@@ -110,10 +111,10 @@ func WorkloadTasks(build framework.Build) []task.Task {
 			if err := framework.Consume(env, inputs.Consumed, "work", check); err != nil {
 				return inputs, err
 			}
-			return inputs, framework.Consume(env, inputs.Consumed, "tree", release...)
+			return inputs, framework.Consume(env, inputs.Consumed, "tree", products...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			run, err := executor(ctx, env, dir, name, build, release, "", true)
+			run, err := executor(ctx, env, dir, name, build, products, "", true)
 			if err != nil {
 				return nil, err
 			}
@@ -177,7 +178,7 @@ func (v *viewEvidence) replayWork(dir string, f fixture, common bool, drivers []
 			continue
 		}
 		if len(body) == 0 || !bytes.Equal(expected, body) {
-			return fmt.Errorf("diagnostic and release deliveries differ")
+			return fmt.Errorf("diagnostic and shipped deliveries differ")
 		}
 		if driver.name == solver {
 			continue

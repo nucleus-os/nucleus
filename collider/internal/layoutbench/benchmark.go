@@ -25,6 +25,15 @@ import (
 const swift = "LayoutBenchmarks"
 const solver = "RetainedSolve"
 
+// shipped builds the Swift drivers as the role ships its programs, so a
+// ranking describes what people run.
+func shipped(build framework.Build) framework.Build {
+	if build.Role == role.Linux {
+		build.Configuration = framework.Deployed
+	}
+	return build
+}
+
 func solveBuild(build framework.Build) framework.Build {
 	build.Configuration.Name = "layout-solve"
 	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SOLVE")
@@ -57,7 +66,9 @@ func Tasks(build framework.Build) []task.Task {
 	if build.Role == role.Linux {
 		products = append(products, browserTask())
 	}
-	// Run the placement clock in a separate release executable. Both lanes
+	build = shipped(build)
+	products = append(products, build.Tasks([]string{swift})...)
+	// Run the placement clock in a separate executable. Both lanes
 	// rotate their own reference trials, sharing only the input products.
 	split := solveBuild(build)
 	products = append(products, split.Tasks([]string{swift})...)
@@ -82,6 +93,7 @@ func Tasks(build framework.Build) []task.Task {
 // ViewTasks runs the same Swift driver in separate processes. Only the
 // reference processes load an adapter, never the shipped UI library.
 func ViewTasks(build framework.Build) []task.Task {
+	build = shipped(build)
 	build.Configuration.Name = "layout-views"
 	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SUBSTITUTION")
 	products := build.Tasks([]string{swift})

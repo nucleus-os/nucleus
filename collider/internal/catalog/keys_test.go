@@ -113,6 +113,10 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 	for _, owner := range []string{role.Linux, role.MacOS} {
 		check := "layout.diagnose." + owner
 		views := "benchmark.layout-workloads." + owner
+		shipped := framework.Release.Name
+		if owner == role.Linux {
+			shipped = framework.Deployed.Name
+		}
 		tasks := Local(framework.Release, []string{views})
 		if got := selected(tasks); !slices.Equal(got, []string{"layout-reference.shaping." + owner, check, views}) {
 			t.Errorf("%s unexpectedly selected %v", views, got)
@@ -120,7 +124,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		for _, candidate := range tasks {
 			if candidate.Name == views {
 				for _, input := range candidate.Needs {
-					if input != check && !strings.HasSuffix(input, ".release."+owner) {
+					if input != check && !strings.HasSuffix(input, "."+shipped+"."+owner) {
 						t.Errorf("timed driver can load instrumented product %s", input)
 					}
 				}
