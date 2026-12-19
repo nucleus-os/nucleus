@@ -266,26 +266,29 @@ func TestCatalogKeys(t *testing.T) {
 	t.Run("Environment", func(t *testing.T) {
 		checkEnvironment(t, derived)
 	})
-	t.Run("ShippingPolicy", func(t *testing.T) {
+	t.Run("SDKPolicy", func(t *testing.T) {
 		workspace, err := filepath.Abs("../../..")
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, edit := range []string{"compile", "link"} {
-			config := appleShipping()
-			layout := config.Layout
-			if edit == "compile" {
-				config.PackageOptimization = nil
-			} else {
-				config.Layout = func(unit string) framework.LibraryLayout {
-					l := layout(unit)
-					if unit == "Nucleus" {
-						l.Runpath = "@loader_path/../Frameworks"
+			edited := func(owner string) framework.Configuration {
+				config := sdkConfiguration(owner)
+				layout := config.Layout
+				if edit == "compile" {
+					config.PackageOptimization = nil
+				} else if layout != nil {
+					config.Layout = func(unit string) framework.LibraryLayout {
+						l := layout(unit)
+						if unit == "Nucleus" {
+							l.Runpath = "@loader_path/../Frameworks"
+						}
+						return l
 					}
-					return l
 				}
+				return config
 			}
-			after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, config), plan.EveryOutputFollowsItsKey)
+			after, err := plan.Keys(ctx, workspace, fromConfigurations(Graph(), framework.Release, edited), plan.EveryOutputFollowsItsKey)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -294,17 +297,17 @@ func TestCatalogKeys(t *testing.T) {
 			for _, name := range names {
 				switch name {
 				case "sdk.release", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.consumer.macos-arm64":
-				case "sdk.surface.macos-arm64":
+				case "sdk.surface.macos-arm64", "sdk.surface.linux-x86_64", "sdk.release-check.linux-x86_64", "sdk.package.linux":
 					if edit == "link" {
-						t.Error("link layout invalidated public descriptors")
+						t.Errorf("link layout reached %s", name)
 					}
 				default:
-					if !strings.HasSuffix(name, ".shipping.macos-arm64") || edit == "link" && name != "framework.Nucleus.library.shipping.macos-arm64" {
+					if !strings.Contains(name, ".sdk.") || edit == "link" && name != "framework.Nucleus.library.sdk.macos-arm64" {
 						t.Errorf("%s reached %s", edit, name)
 					}
 				}
 			}
-			for _, name := range []string{"framework.Nucleus.library.shipping.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.release"} {
+			for _, name := range []string{"framework.Nucleus.library.sdk.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.release"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("%s missed %s", edit, name)
 				}

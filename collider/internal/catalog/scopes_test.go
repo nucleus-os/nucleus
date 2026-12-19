@@ -51,7 +51,7 @@ func TestScopesFollowWhatATaskIsFor(t *testing.T) {
 		"sdk.release-check.linux-x86_64":                   {LinuxTarget},
 		"test.AppTests.macos-arm64":                        {MacOSTarget},
 		"sdk.slice.macos":                                  {MacOSTarget},
-		"framework.Nucleus.public.shipping.macos-arm64":    {MacOSTarget},
+		"framework.Nucleus.public.sdk.macos-arm64":         {MacOSTarget},
 		"android.project":                                  {AndroidTarget},
 		"skia.prebuilt.android-arm64":                      {AndroidTarget},
 		"test.wasm-app.linux-x86_64":                       {WasmTarget},

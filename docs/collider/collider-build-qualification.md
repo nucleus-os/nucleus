@@ -44,8 +44,8 @@ requires each task's key and its run to read one description on both roles.
 | Change | Reaches | Leaves |
 | --- | --- | --- |
 | None, or documentation only | Nothing | Every key |
-| Mac shipping package optimization | First-party shipping Swift compiles and their consumers | Development, Linux, Android and DocC |
-| Mac shipping install path for one unit | Its shipping link and consumers of its tree | Compiles, interface reports and other configurations |
+| SDK package optimization | First-party SDK Swift compiles of both roles and their consumers | Development, deployed, Android and DocC |
+| Mac SDK install path for one unit | Its SDK link and consumers of its tree | Compiles, interface reports and other configurations |
 | XCFramework staging implementation | Mac SDK slice, its checks and the release join | Framework builds, Linux slice and DocC |
 | Private body, compiler inputs unchanged for clients | The framework's compile and library on every role and configuration, the links of programs above it, their lanes | Every program's objects, every other framework's compile, the public-interface checks |
 | Public or package interface, serialized body | Every compile, link and lane that consumes the framework | Frameworks below it and beside it |
@@ -198,9 +198,9 @@ and check reuse. Keep these checks separate from the staged public
 ### Native SDK delivery
 
 Compare `collider plan` and the run record for `sdk.consumer` and
-`sdk.release-check` on each role. On macOS follow the shipping compiles
+`sdk.release-check` on each role. On macOS follow the `sdk` compiles
 through the public interface report, framework links and `sdk.slice.macos`.
-Changing a consumed module body can invalidate shipping clients even
+Changing a consumed module body can invalidate SDK clients even
 when development release clients reuse their interface keys. Editing
 only the SDK README should reuse all framework products and both surface
 reports. Verify both consumers again when the package digest changes.
@@ -473,7 +473,7 @@ library inputs for repeating the experiment.
 | All | No | `-cross-module-optimization -Xfrontend -enable-cmo-everything` |
 
 Use loaded module keys for all except Release. The Mac probes repeat
-Package and All with testing disabled, using the shipping compiler
+Package and All with testing disabled, using the SDK compiler
 settings in the first case and the same development link layout in both.
 These programs measure compiler policy. They cannot establish SDK binary
 compatibility or the cost of installing an XCFramework.
@@ -661,7 +661,7 @@ or beside `-cross-module-optimization`, the other mode wins. Package
 therefore repeated Release, and All repeated Cross. Check a compiler
 policy by its effect on a client's undefined symbols, never by a
 passing build. `TestPackageOptimizationInlinesAcrossModules` does so for
-the shipping configuration's flags on either host. Shipping builds before
+the `sdk` configuration's flags on either host. SDK builds before
 2026-12-19 carried neither flag, so they measured no package optimization.
 
 `benchmark.layout-policy.linux-x86_64` runs one layout driver under each
@@ -1084,10 +1084,10 @@ waits that began after publication and report clock inversions separately.
 | Job roots are the unresolved tasks | A warm recovery made 495 verified hits to execute seven tasks. Each job's roots are [limited](ci-architecture.md#jobs) to what the complete plan leaves unresolved. |
 | Signed results replaced detached proofs | [Signed result transport](#signed-result-transport) cut the registry starts of a broad Linux rebuild from 27,508 to 7,347. |
 
-`TestCatalogKeys/ShippingPolicy` holds the reach of the shipping
+`TestCatalogKeys/SDKPolicy` holds the reach of the `sdk`
 configuration with every output following its key: package optimization
-changed 97 keys of the 1,642-task graph and a single facade's run path
-five. Enforce the affected products instead of freezing the graph's size.
+changed 190 keys of the 1,950-task graph, over both native roles, and a
+single facade's macOS run path six. Enforce the affected products instead of freezing the graph's size.
 
 ### Runtime assembly
 
@@ -2049,7 +2049,7 @@ included, and neither downloaded a product: a hit verifies the stored
 product's proof, and its bytes arrive when a task that executes consumes
 them. The edit fetched what its 19 tasks consume, and the cache then held
 431 MB of products on the Mac Studio. The 19 are the framework's two
-compiles, the shipping compiles and test objects of what imports it, and
+compiles, the SDK compiles and test objects of what imports it, and
 the documentation. Sixteen wrote the bytes they had, which ended the edit
 there: no library, link or lane ran. The edited build's 302 keys and 647
 output digests are the same on both hosts.

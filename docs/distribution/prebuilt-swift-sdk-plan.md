@@ -1,6 +1,6 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phase 1 is next. The [published SDK](swift-sdk-distribution.md)
+Status: active. Phase 1 is complete and Phase 2 is next. The [published SDK](swift-sdk-distribution.md)
 keeps its macOS frameworks and Linux sources until the phases below replace them.
 
 ## Invariant
@@ -59,15 +59,15 @@ a client with plain `swift run`: no compiler or linker arguments, no
 ## Evidence
 
 Trials on Swift 6.4.4 with stock SwiftPM and its default build system.
-The macOS trial links the same published `shipping` objects both ways on an
-M2 Ultra with Xcode 27.3, on 2026-12-19.
+The macOS trial links the same published objects both ways on an M2 Ultra
+with Xcode 27.3, on 2026-12-19, before Phase 1 froze any layout.
 
 | Trial | Result |
 | --- | --- |
 | Linux, no flags | The GPU, Foundation, layout and desktop clients build and pass in debug and release. A clean build of the whole consumer takes 9 to 10 s, against 22 s debug and 42 s release from source. |
 | Linux, Swift 6.4.3 client | The same four pass in release against an archive built by 6.4.4. |
 | Linux, static Swift runtime | Passes with LLD and explicit flags. The default linker leaves Foundation symbols undefined. |
-| Linux, public API benchmark | 1.04 of the source build's time overall. Frame reads in a tight loop take 1.57. |
+| Linux, public API benchmark | 0.96 of the source build's time overall, with the [Phase 1](#phase-1--build-the-sdks-objects-once-on-every-role) layouts. |
 | Linux, download | 54 MB for the archive, without Slang. |
 | macOS static, no linker settings | The GPU, Foundation and layout clients build and pass in debug and release. Xcode builds the windowed client, which was not launched. A hardened, ad hoc signed bundle of the layout client runs. LLDB prints Nucleus values and stops in NucleusUI with file and line. |
 | macOS static against dynamic, public API benchmark | 0.97 over 20 alternating rounds. Frame reads take 0.89, and the other four operations 0.98 to 1.00. |
@@ -82,22 +82,34 @@ does not qualify native Windows.
 
 ## Phase 1 — Build the SDK's objects once on every role
 
-Replace the macOS `shipping` configuration with one `sdk` configuration for
-both native roles: `-O`, library evolution, package optimization, no test
-access and no framework install names or runpaths. It stays apart from the
-development and `deployed` configurations, so an SDK setting rekeys neither.
+Complete. One [`sdk` configuration](../../collider/internal/catalog/sdkbuild.go)
+serves both native roles: `-O`, library evolution, package optimization and
+no test access. It stays apart from the development and `deployed`
+configurations, so an SDK setting rekeys neither. Linux builds objects and
+links no library. macOS keeps its framework install names until Phase 3
+replaces the frameworks. The same Linux objects link with either Swift
+runtime. Both roles measure their public interface reports on this build.
 
-Declare hidden storage on `RendererVulkan` and `NucleusWindowClientHost`,
-which fail to compile under package optimization without it. Give `GPUMath`
-the Windows C library import it lacks.
+`Point`, `Size` and `Rect` are [frozen](../frameworks/native-framework-architecture.md#abi-and-performance-policy)
+with inline initializers, `origin` and `size`.
 
-Measure the frame-read loop and the rest of the public API benchmark against
-the source SDK. Decide `@frozen` and `@inlinable` from that under the
-[framework policy](../frameworks/native-framework-architecture.md#abi-and-performance-policy).
+**Gate evidence.** Every SDK module compiles and every public interface loads
+alone in a fresh cache, on Linux in `20261219T225520.054Z-1784170308` and on
+macOS in `20261219T225931.379Z-2060022261`. The public API benchmark against
+the source SDK, over 15 rotating rounds with desktop activity:
 
-**Gate.** Both roles build every SDK module in this configuration. Every
-public interface loads in a fresh cache that can reach no private module.
-The benchmark's regressions are fixed or accepted by name.
+| Operation | Before freezing | After |
+| --- | ---: | ---: |
+| construct | 1.06 | 1.07 |
+| resize | 0.84 | 0.81 |
+| edit-one | 0.99 | 0.99 |
+| style-get-set | 0.93 | 0.95 |
+| idle-read | 1.58 | 1.02 |
+| geometric mean | 1.06 | 0.96 |
+
+Construction is accepted. Its median equals the source SDK's, 221 µs, over
+12,000 repetitions, and 6% more instructions are spread across copies of
+layout styles with no dominant function.
 
 ## Phase 2 — Ship the Linux archive
 

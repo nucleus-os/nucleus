@@ -154,10 +154,10 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 // what that task reads of it, so no recipe holds the declarations and a
 // task's key changes exactly when its own description does.
 func From(graph framework.Graph, test framework.Configuration) []task.Task {
-	return fromConfigurations(graph, test, appleShipping())
+	return fromConfigurations(graph, test, sdkConfiguration)
 }
 
-func fromConfigurations(graph framework.Graph, test, shipping framework.Configuration) []task.Task {
+func fromConfigurations(graph framework.Graph, test framework.Configuration, sdkBuild func(owner string) framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
@@ -291,11 +291,13 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 	}
 	if test.Name == framework.Release.Name {
 		applecontract.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
-		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: shipping, Skia: macOSPrebuilt.Name}
+		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: sdkBuild(role.MacOS), Skia: macOSPrebuilt.Name}
+		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild(role.Linux), Skia: linuxPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
+		tasks = Merge(tasks, linux.Tasks(sdk.Products(graph, framework.Linux)))
 		tasks = append(tasks, applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
 		macOSReport := surface.Report(apple)
-		linuxReport := surface.Report(framework.Build{Graph: graph, Role: role.Linux, Configuration: test})
+		linuxReport := surface.Report(linux)
 		tasks = append(tasks,
 			macOSReport, release.Check(macOSSlice, macOSReport),
 			linuxReport, release.Check(linuxSlice, linuxReport),

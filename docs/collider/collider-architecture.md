@@ -776,12 +776,13 @@ Use Swift tools 6.4 for first-party packages. Target macOS 27 in
 framework builds, the SDK, the documentation host
 and their SwiftPM consumers. The deployment target controls access to
 the Swift runtime even with the same compiler.
-The catalog declares macOS shipping flags and resolves each link unit's
+The catalog declares one `sdk` configuration for both native roles. Linux
+builds its objects and links no library. macOS resolves each link unit's
 layout. Compile and link keys read these values independently. The
 `internal/applesdk` recipe owns XCFramework packaging. Linux packaging,
 DocC and the shared compiler recipes do not import it.
 Package optimization for first-party Swift keys those compiles on
-imported binary modules. The shipping build links
+imported binary modules. The macOS SDK build links
 framework install names, collecting dSYMs while the objects are available.
 Each SwiftPM product lists its complete link closure. Only public
 frameworks include textual interfaces. The separate source export for

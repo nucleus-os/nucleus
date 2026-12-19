@@ -5,6 +5,8 @@
 internal import Darwin
 #elseif canImport(Glibc)
 internal import Glibc
+#elseif os(Windows)
+internal import CRT
 #endif
 
 /// A floating-point scalar with the transcendental functions the math needs (the platform's

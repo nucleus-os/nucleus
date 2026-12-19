@@ -29,18 +29,18 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"frameworks/ui/Sources/NucleusUI/Aufbau/LayoutValues.swift",
 			[]string{"framework.Nucleus.release" + linux, "test.UITests" + linux, "test.UITests" + mac, "wasm.app", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs", "sdk.surface" + linux, "sdk.surface" + mac},
 			[]string{"framework.NucleusGeometry.release" + linux, android}, true},
-		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
+		{"collider/internal/framework/compile.go", []string{"framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac}, []string{"package.swift-system", "package.swift-binary-parsing", "android.generator", "android.bindings"}, true},
 		{"collider/internal/packageinput/source.go", []string{"package.swift-system", "package.swift-binary-parsing", "framework.BinaryParsing.release" + linux}, []string{"framework.NucleusGeometry.release" + linux}, true},
 		{"collider/internal/product/proof.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "test.UITests" + linux, "sdk.slice.linux", "sdk.slice.macos"}, true},
 		// The planner hands every run its paths. The layout names them, so
 		// it reaches every task, and the planner that uses it reaches none.
 		{"collider/internal/layout/layout.go",
-			[]string{"package.swift-system", "framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac, "skia.prebuilt.android-arm64", "android.generator", "android.bindings", "vulkan.generate", "sdk.release"},
+			[]string{"package.swift-system", "framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac, "skia.prebuilt.android-arm64", "android.generator", "android.bindings", "vulkan.generate", "sdk.release"},
 			nil, true},
 		{"collider/internal/plan/work.go", nil, []string{"package.swift-system", "framework.Nucleus.release" + linux, "android.bindings", "sdk.release"}, true},
 		{"collider/internal/applesdk/apple.go",
 			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.consumer" + mac, "sdk.package.macos", "sdk.release"},
-			[]string{"sdk.slice.linux", "sdk.package.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.shipping" + mac, "framework.Nucleus.release" + linux}, true},
+			[]string{"sdk.slice.linux", "sdk.package.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.sdk" + mac, "framework.Nucleus.release" + linux}, true},
 		// A baseline is what one role's check compares with. The package
 		// carries the interfaces its build measured, never the baseline.
 		{"sdk/abi/linux-x86_64.api.json.gz",
@@ -67,7 +67,7 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 			[]string{"sdk.slice.macos", "sdk.package.macos", "sdk.surface" + mac, "sdk.documentation-sources", "framework.Nucleus.release" + linux, "test.ApplicationUmbrellaTests" + linux, android}, true},
 		{"sdk/Sources/NucleusGPU/NucleusGPU.swift",
 			[]string{"sdk.slice.linux", "sdk.slice.macos", "sdk.package.linux", "sdk.package.macos", "sdk.release", "sdk.surface" + linux, "sdk.surface" + mac, "test.apple-gpu.GPUViewportTests" + mac},
-			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.shipping" + mac, "framework.NucleusDesktop.release" + linux, "runtime" + linux, android}, true},
+			[]string{"framework.Nucleus.release" + linux, "framework.Nucleus.sdk" + mac, "framework.NucleusDesktop.release" + linux, "runtime" + linux, android}, true},
 		{"desktop/session/packaging/nucleus.pam.in",
 			[]string{"shell.runtime" + linux}, []string{"runtime" + linux}, false},
 		{"desktop/session/packaging/nucleus-wayland.desktop",

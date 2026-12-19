@@ -535,7 +535,9 @@ public frameworks in the shipping build gave 8.903, 12.265, 1.147
 and 44.248 ms respectively. In `20261215T072906.345Z-17824807`,
 freezing Point, Size and Rect with inline initializers and rectangle
 accessors gave 8.624, 11.844, 1.205 and 40.791 ms in ordinary release.
-Preserve the existing public layouts and compiler policy.
+These programs sit inside the package, so neither probe measures a client.
+The [prebuilt SDK](../distribution/prebuilt-swift-sdk-plan.md#phase-1--build-the-sdks-objects-once-on-every-role)
+later froze the three layouts for frame reads across its boundary.
 
 ### Retained tree transactions
 
@@ -1107,7 +1109,7 @@ Capture the effective release flags for both sides, including whole-module
 optimization, library evolution and cross-module optimization. Hold the
 target, toolchain, hardware, workload and flags fixed across the pair.
 Compare any compiler policy change separately. The [framework ABI policy](../frameworks/native-framework-architecture.md#abi-and-performance-policy)
-owns the comparison with the shipping SDK configuration.
+owns the comparison with the `sdk` configuration.
 
 Exercise the changed call through its [runtime consumer](#runtime-witnesses).
 Keep the benchmark caller on the same side of the boundary as production.

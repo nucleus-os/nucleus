@@ -12,11 +12,14 @@ import WasmLibc
 import CRT
 #endif
 
+// Point, Size and Rect cross the SDK boundary on every frame read. Their
+// coordinates are their whole meaning, so clients read them in place.
+
 /// A location in a two-dimensional coordinate space.
-public struct Point: Swift.Equatable, Swift.Sendable {
+@frozen public struct Point: Swift.Equatable, Swift.Sendable {
     public var x: Swift.Double
     public var y: Swift.Double
-    public init(x: Swift.Double = 0, y: Swift.Double = 0) {
+    @inlinable public init(x: Swift.Double = 0, y: Swift.Double = 0) {
         self.x = x
         self.y = y
     }
@@ -26,10 +29,10 @@ public struct Point: Swift.Equatable, Swift.Sendable {
 }
 
 /// A two-dimensional extent in the caller's coordinate space.
-public struct Size: Swift.Equatable, Swift.Sendable {
+@frozen public struct Size: Swift.Equatable, Swift.Sendable {
     public var width: Swift.Double
     public var height: Swift.Double
-    public init(width: Swift.Double = 0, height: Swift.Double = 0) {
+    @inlinable public init(width: Swift.Double = 0, height: Swift.Double = 0) {
         self.width = width
         self.height = height
     }
@@ -39,12 +42,12 @@ public struct Size: Swift.Equatable, Swift.Sendable {
 }
 
 /// An axis-aligned rectangle with a half-open containment rule.
-public struct Rect: Swift.Equatable, Swift.Sendable {
+@frozen public struct Rect: Swift.Equatable, Swift.Sendable {
     public var x: Swift.Double
     public var y: Swift.Double
     public var width: Swift.Double
     public var height: Swift.Double
-    public init(
+    @inlinable public init(
         x: Swift.Double = 0, y: Swift.Double = 0, width: Swift.Double = 0, height: Swift.Double = 0
     ) {
         self.x = x
@@ -53,13 +56,13 @@ public struct Rect: Swift.Equatable, Swift.Sendable {
         self.height = height
     }
 
-    public init(origin: Point, size: Size) {
+    @inlinable public init(origin: Point, size: Size) {
         self.init(x: origin.x, y: origin.y, width: size.width, height: size.height)
     }
 
     public static let zero = Rect()
 
-    public var origin: Point {
+    @inlinable public var origin: Point {
         get { Point(x: x, y: y) }
         set {
             x = newValue.x
@@ -67,7 +70,7 @@ public struct Rect: Swift.Equatable, Swift.Sendable {
         }
     }
 
-    public var size: Size {
+    @inlinable public var size: Size {
         get { Size(width: width, height: height) }
         set {
             width = newValue.width

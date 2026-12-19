@@ -10,7 +10,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
-func TestShippingKeysFollowLoadedModules(t *testing.T) {
+func TestOptimizedKeysFollowLoadedModules(t *testing.T) {
 	graph, err := NewGraph(Declarations{Modules: []Module{
 		{Name: "Base", Kind: Library},
 		{Name: "Face", Kind: Library, Imports: Imports("Base")},

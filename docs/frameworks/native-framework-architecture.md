@@ -38,11 +38,11 @@ that applications, engine users, and third-party developers build against.
     frameworks, so a compile is keyed by the `package` interfaces it imports:
     an edit inside a framework recompiles that framework alone, and its
     clients relink and retest.
-  - The shipping configuration passes `-allow-non-resilient-access` and
+  - The `sdk` configuration passes `-allow-non-resilient-access` and
     `-package-cmo` to the compiler's frontend, since the driver drops
     them: frameworks inside the package access each other's types
     directly and inline across modules, while clients outside it still see
-    resilient boundaries. A shipping compile is keyed by the binary modules
+    resilient boundaries. An SDK compile is keyed by the binary modules
     it imports, since their layouts compile in.
     A type that stores a value from an `internal` import cannot be laid out
     by a client that does not load that module: the compiler warns and leaves
@@ -70,7 +70,7 @@ that applications, engine users, and third-party developers build against.
   into the `NucleusSkia` library, which every Skia client links.
 - **Distribution follows the platform.**
   - On macOS the SDK ships each public framework as an XCFramework of its
-    shipping build with its public `.swiftinterface`, a remote `binaryTarget`
+    `sdk` build with its public `.swiftinterface`, a remote `binaryTarget`
     in the SDK's package: an application compiles none of Nucleus and bundles its matching runtime.
   - Linux development prefixes include public interfaces beside the
     libraries the session and shell load. Independently installed
@@ -189,7 +189,7 @@ A native framework product for one configuration holds:
 Use release for development, optimized tests, benchmarks and the
 development runtime. Debug builds support stepping through unoptimized
 code. Each sanitizer configuration links its own instrumented frameworks.
-Build the macOS SDK with the separate shipping configuration. It omits
+Build the SDK with the separate `sdk` configuration on every role. It omits
 test access and retains resilient public interfaces.
 
 ## ABI and performance policy
@@ -236,6 +236,11 @@ Verify that a shared application needs no conditional imports.
   passed with resilient texture, blend, stencil and resource creation
   values. Keep their initializers out of client code. Group the exceptions
   by the work they perform.
+  - Freeze Point, Size and Rect. Inline their initializers and the
+    rectangle's origin and size, since every frame a client reads crosses
+    the SDK boundary. Resilient layouts made those reads
+    [1.58 times](../distribution/prebuilt-swift-sdk-plan.md#phase-1--build-the-sdks-objects-once-on-every-role)
+    as slow.
   - Freeze GPUMath's Matrix3x3, Matrix4x4 and Quaternion. Inline their
     constructors and arithmetic, scalar operations and vector helpers
     so generic transforms specialize to the client's SIMD element type.
@@ -255,8 +260,8 @@ Verify that a shared application needs no conditional imports.
   - Inline device frame entry and encoder recording methods so calls
     specialize to the concrete backend. Inline GPUProfile.zone so a
     disabled zone reduces to its body.
-- **Package optimization in the shipping build.** The SDK's shipping
-  build passes `-allow-non-resilient-access` and
+- **Package optimization in the SDK build.** The `sdk`
+  configuration passes `-allow-non-resilient-access` and
   `-package-cmo` to the frontend, and its compiles key on the binary modules they import.
   Keep ordinary release builds keyed on package interfaces. The
   [native release comparison](../architecture/system-architecture-qualification.md#native-release-comparison)
