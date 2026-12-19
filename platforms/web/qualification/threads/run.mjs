@@ -10,7 +10,11 @@ const page = `<!doctype html><script type="module">
 try {
     if (!crossOriginIsolated) throw Error("isolation headers missing")
     const {default: create} = await import("./probe.mjs")
-    const app = await create({onAbort: reason => fetch("/fail", {method:"POST", body:String(reason)})})
+    const diagnostics = []
+    const app = await create({
+        print: line => diagnostics.push(line),
+        onAbort: reason => fetch("/fail", {method:"POST", body:[...diagnostics, reason].join("\\n")})
+    })
     if ((typeof app._countVisits === "function") !== ${task === "web.threads.swift"})
         throw Error("wrong fixture")
     const initial = app.HEAPU8.buffer.byteLength
@@ -20,12 +24,18 @@ try {
     let result
     do {
         await new Promise(resolve => setTimeout(resolve, 1))
-        result = app._pollProbe()
+        try { result = app._pollProbe() }
+        catch (error) { throw Error([...diagnostics, error.stack].join("\\n")) }
     } while (!result)
-    if (app.HEAPU8.buffer.byteLength <= initial) throw Error("heap did not grow")
+    if (${task !== "web.threads.snapshot"} && app.HEAPU8.buffer.byteLength <= initial) throw Error("heap did not grow")
     if (result !== 40000) throw Error("worker result " + result)
+    const scenes = ${task === "web.threads.snapshot"} ? [1000, 10000].map((layers, i) => ({
+        layers, baselineBytes: app._sceneMetric(4*i), peakExtraBytes: app._sceneMetric(4*i+1),
+        detachedPages: app._sceneMetric(4*i+2), detachedInlineBytes: app._sceneMetric(4*i+3),
+        drainTurns: app._sceneMetric(8+i)
+    })) : undefined
     const next = await fetch("/pass", {method:"POST", body:JSON.stringify({
-        initialBytes: initial, grownBytes: app.HEAPU8.buffer.byteLength, visits: result
+        initialBytes: initial, grownBytes: app.HEAPU8.buffer.byteLength, visits: result, scenes
     })})
     if (await next.text() === "again") location.reload()
 } catch (error) {

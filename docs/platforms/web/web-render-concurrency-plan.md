@@ -1,7 +1,7 @@
 # Web render concurrency
 
-Status: active. Phase 1 passed in Chromium. Phase 2 can now test the
-[shared publication](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-2--publish-an-immutable-render-snapshot).
+Status: active. Phases 1 and 2 passed in Chromium. Worker graphics follow
+alongside [render Phase 3](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
 The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
 delivery independently. Threaded SDK delivery remains open.
 
@@ -67,24 +67,20 @@ explicit worker executor. The ordinary SDK retains unshared memory.
 
 ## Phase 2 — Transfer immutable revisions
 
-Exercise the [snapshot lease and release queue](../../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
-with a worker consuming the revision in shared memory. First reproduce
-the [held-reader controls](../../graphics/render-benchmarking.md#held-revision-publication)
-in an isolated page. Return the final lease from the worker and verify
-that the document owner reclaims the shared pages in batches. Establish the executor for Swift tasks and callbacks explicitly.
-Use synchronized publication and return capacity asynchronously. Keep
-worker transport details out of the snapshot type.
+Complete. The [shared snapshot checks](web-platform-qualification.md#shared-snapshot-handoff)
+passed across two isolated Chromium loads. A pthread read real immutable
+revisions while the document retained the scene owner. The publication
+owner recovered capacity after cancellation before joining the worker.
+Replacing the worker and closing the publisher both preserved the final
+eligible edit. Sharing a Swift object required no transport fields on the
+snapshot. Reclamation finished in bounded batches on the document owner.
 
-Audit the shared path starting with [Lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift).
-Its wasm32 guard assumes a single owner. Select synchronization by runtime
-capability before sharing state. Verify mutual exclusion under contention
-and publication ordering without waiting on the document thread.
-
-**Gate.** Hold an old reader through edits, cancel preparation, saturate
-capacity and stop either owner. Require stable reads, bounded storage,
-exactly-once release and eventual progress on the latest eligible revision.
-Verify unchanged payload stays shared. Retry a failed handoff after the
-ownership or runtime issue has a focused fix.
+Preserve the explicit pthread ABI, single-owner mutation, asynchronous
+credit return and owner-local retirement in render Phase 3. The document
+must be able to decline a busy lock and yield. Keep the retirement owner
+alive until all readers have returned their leases. These checks cover
+cooperative cancellation at a checkpoint. They give no guarantee that
+abruptly terminating a worker will run finalizers or release GPU uses.
 
 ## Phase 3 — Establish worker graphics
 

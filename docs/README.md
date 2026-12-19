@@ -127,10 +127,9 @@ verification below.
    Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
    Phase 1 run on the existing executor. Use the
    [held-reader control](graphics/render-benchmarking.md#held-revision-publication)
-   to check snapshot lifetime and reclamation. Investigate snapshot handoff in
-   [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
-   Phase 2. Review the runtime and handoff results
-   or a demonstrated blocker before freezing render Phase 3 contracts.
+   to check snapshot lifetime and reclamation. Preserve the
+   [Web handoff constraints](platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
+   in render Phase 3 contracts.
    After publishing immutable revisions, complete Swift Vulkan Phases 3
    and 4 on the existing executor. Then separate the scene, GPU and
    display owners in render Phase 3. Finish that phase with display
@@ -192,8 +191,8 @@ owning contracts change. Keep the native desktop sequence above.
    evidence. Neither waits for full browser delivery.
 
 [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
-passed the threaded runtime checks in Chromium. Follow the [decision order](platforms/web/web-render-concurrency-plan.md#decision-order)
-for the handoff review. Test worker graphics alongside
+passed the threaded runtime and snapshot handoff checks in Chromium.
+Test worker graphics alongside
 render Phase 3, integrate after it and compare independent progress as
 render Phases 4 through 7 land. Decide threaded SDK delivery last. Keep
 the single-threaded Web SDK independent of threaded delivery.

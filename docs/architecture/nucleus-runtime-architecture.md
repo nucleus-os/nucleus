@@ -1161,10 +1161,13 @@ The browser Wasm baseline uses a single owner. Collider checks for unshared
 wasm32 memory before execution. The lock rejects recursive access before
 projecting the value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
-This guard cannot synchronize concurrent workers. The isolated
-[threaded runtime controls](../platforms/web/web-platform-qualification.md#threaded-runtime-controls)
-use pthread mutexes and Swift atomics. Shared application state requires
-its own [handoff checks](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions).
+The [threaded Web assembly](../../collider/internal/webthreads/probe.go)
+declares `NUCLEUS_WASM_PTHREADS` together with the pthread runtime,
+atomics and shared memory. That ABI uses pthread mutexes. The presence
+of Swift's Synchronization module alone does not imply pthread support.
+Keep contended work on workers. The document can try a lock or consume
+a release notification after the worker unlocks. Never wait for a worker
+in a document callback.
 
 `NucleusLogging.install` selects a synchronous receiver for bounded
 UTF-8 lines. The registry snapshots the receiver before delivery and

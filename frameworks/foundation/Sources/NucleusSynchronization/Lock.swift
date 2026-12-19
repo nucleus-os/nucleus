@@ -6,6 +6,8 @@ import Glibc
 import Android
 #elseif os(Windows)
 import WinSDK
+#elseif arch(wasm32) && NUCLEUS_WASM_PTHREADS
+import WasmLibc
 #endif
 
 /// A lock that guards one value, the way `Synchronization.Mutex` does, on
@@ -17,11 +19,12 @@ import WinSDK
 /// Android and `os_unfair_lock` on Apple platforms, which the sanitizer
 /// intercepts, so a race it reports under a `Lock` is a real one, and
 /// `SRWLOCK` on Windows. The lock lives at a stable heap address, which
-/// every one of these primitives requires. The browser Wasm target
-/// has one executor and unshared memory. Reject synchronous reentry
+/// every one of these primitives requires. Collider declares the pthread
+/// ABI alongside the shared Wasm runtime and atomics. The unshared
+/// browser runtime has one executor and rejects synchronous reentry
 /// before projecting the value, even in optimized builds.
 @safe package final class Lock<Value: ~Copyable> {
-    #if arch(wasm32)
+    #if arch(wasm32) && !NUCLEUS_WASM_PTHREADS
     private var occupied = false
     #elseif canImport(Darwin)
     private let primitive: UnsafeMutablePointer<os_unfair_lock>
@@ -35,7 +38,7 @@ import WinSDK
     /// Creates a lock guarding `initialValue`.
     package init(_ initialValue: consuming sending Value) {
         value = initialValue
-        #if !arch(wasm32)
+        #if !arch(wasm32) || NUCLEUS_WASM_PTHREADS
         unsafe primitive = .allocate(capacity: 1)
         #if canImport(Darwin)
         unsafe primitive.initialize(to: os_unfair_lock())
@@ -51,7 +54,7 @@ import WinSDK
     }
 
     deinit {
-        #if !arch(wasm32)
+        #if !arch(wasm32) || NUCLEUS_WASM_PTHREADS
         // An SRWLOCK needs no destruction.
         #if !canImport(Darwin) && !os(Windows)
         _ = unsafe pthread_mutex_destroy(primitive)
@@ -65,7 +68,7 @@ import WinSDK
     package func withLock<Result: ~Copyable, E: Error>(
         _ body: (inout sending Value) throws(E) -> sending Result
     ) throws(E) -> sending Result {
-        #if arch(wasm32)
+        #if arch(wasm32) && !NUCLEUS_WASM_PTHREADS
         precondition(!occupied, "reentrant access to a single-owner value")
         occupied = true
         #elseif canImport(Darwin)
@@ -84,7 +87,7 @@ import WinSDK
     package func withLockIfAvailable<Result, E: Error>(
         _ body: (inout sending Value) throws(E) -> sending Result
     ) throws(E) -> sending Result? {
-        #if arch(wasm32)
+        #if arch(wasm32) && !NUCLEUS_WASM_PTHREADS
         guard !occupied else { return nil }
         occupied = true
         #elseif canImport(Darwin)
@@ -101,7 +104,7 @@ import WinSDK
     }
 
     private func release() {
-        #if arch(wasm32)
+        #if arch(wasm32) && !NUCLEUS_WASM_PTHREADS
         occupied = false
         #elseif canImport(Darwin)
         unsafe os_unfair_lock_unlock(primitive)

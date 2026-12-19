@@ -39,13 +39,13 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	if len(control) != 1 || control[0].Name != webthreads.Control {
 		t.Fatal("pthread control pulled in the Swift runtime")
 	}
-	for _, name := range []string{webthreads.Swift, "web.distribution"} {
+	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution"} {
 		var baseline, threaded bool
 		for _, product := range selectWeb(name) {
 			baseline = baseline || product.Name == websdk.Name
 			threaded = threaded || product.Name == websdk.Threaded
 		}
-		if baseline != (name == "web.distribution") || threaded != (name == webthreads.Swift) {
+		if baseline != (name == "web.distribution") || threaded != (name != "web.distribution") {
 			t.Fatalf("%s resolved incorrect runtimes: baseline=%t threaded=%t", name, baseline, threaded)
 		}
 	}

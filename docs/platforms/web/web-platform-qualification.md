@@ -140,15 +140,16 @@ unavailable observations explicitly and name the change needed to retry.
 ### Threaded runtime controls
 
 Run on Linux x86_64. These exact-name Collider tasks stay outside hosted
-selection and the Web SDK dependency graph. Only the Swift probe adds
+selection and the Web SDK dependency graph. Only the Swift probes add
 the Swift compiler and a threaded runtime built from the
 [SDK pins](../../../collider/internal/websdk/sdk.go).
 
 ```sh
-collider plan web.threads.control web.threads.swift
-collider build web.threads.control web.threads.swift \
+collider plan web.threads.control web.threads.swift web.threads.snapshot
+collider build web.threads.control web.threads.swift web.threads.snapshot \
   --output web.threads.control:record=.nucleus/control.json \
-  --output web.threads.swift:record=.nucleus/swift.json
+  --output web.threads.swift:record=.nucleus/swift.json \
+  --output web.threads.snapshot:record=.nucleus/scenes.json
 ```
 
 Check the run for executed versus reused tasks. The [runner](../../../platforms/web/qualification/threads/run.mjs)
@@ -191,6 +192,53 @@ patch. The cancellation result covers an explicit executor with one job.
 General task scheduling, actor hops, suspension, browser callbacks and
 worker graphics remain unverified. Emscripten warns about the cost of
 growing shared memory for JavaScript access. This check measures no timing.
+
+### Shared snapshot handoff
+
+Use the [threaded controls](#threaded-runtime-controls) above. The
+[handoff fixture](../../../platforms/web/qualification/threads/Snapshot.swift)
+compiles the real RenderModel closure against the threaded SDK. Force one
+worker to hold a Nucleus lock until the document has tried and declined
+it. Count 40,000 protected mutations across two workers. Require the
+portable frame and ordinary browser builds to retain single-owner locking.
+Selecting pthreads by importing Synchronization failed this control.
+The portable SDK has that module but lacks pthread mutex functions.
+
+Run the [held-reader control](../../graphics/render-benchmarking.md#held-revision-publication)
+at both sizes. Transfer one retained Swift object through the
+[pthread entry](../../../platforms/web/qualification/threads/snapshot.cpp).
+Only that worker can release the transferred reference. Check order,
+opacity, damage and paint and image identities between groups of 32 edits.
+After 512 edits, require 15 detached layer slots and storage entries
+proportional to changed pages. Fill three revision slots and replace the
+image under its existing handle. The blocked edit must survive cancellation
+and the original worker must still see the old image.
+
+Require the release notification to permit revision 514 before the old
+worker can exit. Close the publisher and consume the last revision on
+a replacement worker in the small case and the original worker in the
+large case. Check two finalizers, one wake, preserved content damage,
+zero outstanding leases, no retained paint and zero remaining charges.
+Only the worker waits. The document polls completion and processes at
+most 128 release edges per drain turn.
+
+Run `20261219T052731.900Z-3885842125` reused threaded runtime
+`3457ad11f01f` and executed snapshot task `29fb128bd224` with the
+compiler and browser above. Both page loads produced identical results.
+Each scene detached 15 layer slots. Peak extra storage includes the
+oldest reader and replacements during the 512 sparse edits.
+
+| Layers | Baseline bytes | Peak extra bytes | Detached pages | Detached inline bytes | Final drain turns |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1,020,287 | 29,568 | 3 | 14,640 | 2 |
+| 10,000 | 10,124,423 | 30,288 | 4 | 15,000 | 11 |
+
+The probe measured 3,040,889 raw Wasm bytes. Shared linear memory grew
+from 16,777,216 to 24,248,320 bytes. The table counts retained payload
+and publication metadata separately from heap capacity. It measures no
+GPU residency or frame latency. These controls use explicit pthread
+entry points, cooperative shutdown and a polling browser harness.
+Worker graphics, general executor scheduling and forced teardown remain open.
 
 ## Portable frame preparation
 
@@ -783,9 +831,9 @@ serving. No Nucleus command launches or drives the applications.
 
 ### Retained controls
 
-Collider run `20261219T050738.996Z-2240805868` resolved Web distribution
-`d1336baac727`, portable frame `b03154273785` and returning application
-`81abc7876e35`. The external counter built from that archive and its pinned
+Collider run `20261219T052731.900Z-3885842125` resolved Web distribution
+`254eff2af4d1`, portable frame `a459a9155c63` and returning application
+`2cb7b1828f78`. The external counter built from that archive and its pinned
 native dependency. The Web compiler used the December 11, 2026 Swift
 development snapshot and native used Swift 6.4.4.
 

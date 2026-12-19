@@ -259,12 +259,12 @@ Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Before freezing executor contracts, apply the
-[Web feasibility review](../platforms/web/web-render-concurrency-plan.md#decision-order).
-Check whether the same immutable handoff, cancellation and retirement
-rules work across Wasm threads. Record constraints even if a toolchain
-blocker precludes the handoff. Keep browser deployment and worker selection
-in host assembly. The review can close with a documented blocker.
+The [Web handoff review](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions)
+passed on full Swift Wasm. Keep the immutable snapshot independent of
+worker transport. Return publication credit asynchronously after unlocking,
+allow cancellation at explicit checkpoints and drain outstanding leases
+on their owner after publication stops. Never require the document to
+wait for a worker. Host assembly selects the runtime and executor.
 
 Before moving ownership, complete [Swift Vulkan](swift-vulkan-bindings-plan.md)
 Phases 3 and 4 in order. Verify dispatch, scoped borrows and handle
