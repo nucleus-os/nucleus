@@ -343,6 +343,33 @@ func (session Session) Stored(task string) (product.VerifiedProduct, bool) {
 	return verified, found
 }
 
+// Produced returns the digests of the outputs held for key, by slot, from
+// this account's results or the product store, or none when neither has it.
+func (session Session) Produced(ctx context.Context, key string) (map[string]string, error) {
+	local, err := product.Recorded(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	outputs := map[string]string{}
+	if local != nil {
+		for slot, descriptor := range local {
+			outputs[slot] = descriptor.Digest.String()
+		}
+		return outputs, nil
+	}
+	verified, err := session.planner.lookup(ctx, key)
+	if errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for slot, output := range verified.Outputs {
+		outputs[slot] = output.Digest.String()
+	}
+	return outputs, nil
+}
+
 // Results reports every selected task in dependency order, including fetch
 // costs incurred after Run returned.
 func (session Session) Results() []Result {

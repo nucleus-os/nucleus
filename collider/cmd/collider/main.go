@@ -19,7 +19,7 @@ const fillsCache = "fills-cache"
 func rootCommand() *cobra.Command {
 	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
 	root.AddCommand(
-		buildCommand(), testCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), setupCommand(),
+		buildCommand(), testCommand(), affectedCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), setupCommand(),
 		runsCommand(), logsCommand(), locksCommand(), reportCommand(), explainCommand(), cacheCommand(), environmentCommand(), ciCommand(),
 		bspCommand(), lspCommand(), toolchainCommand(),
 	)
@@ -53,7 +53,7 @@ func main() {
 func markFillers(command *cobra.Command) {
 	for _, child := range command.Commands() {
 		switch child.Name() {
-		case "build", "test", "generate", "run", "fetch":
+		case "build", "test", "affected", "generate", "run", "fetch":
 			if child.Annotations == nil {
 				child.Annotations = map[string]string{}
 			}

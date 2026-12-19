@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/runstore"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -45,7 +47,8 @@ func resolveCommand(mode mode) *cobra.Command {
 	var repositoryName, trustedRoot, resultsPath, expectPath string
 	var shareWithRun bool
 	var outputs []string
-	var asJSON, debug, interruptDesktop, trace bool
+	var asJSON, debug, interruptDesktop, trace, changed, downstream bool
+	var since string
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
 	case modeBuild:
@@ -56,11 +59,22 @@ func resolveCommand(mode mode) *cobra.Command {
 			"the declared key when it matches collider/roles.json and under a local key " +
 			"of its own toolchains otherwise. Patterns use shell glob syntax over task names."
 	case modeTest:
-		command.Use, command.Short = "test LANE...", "Run the test lanes whose names match, reusing passing records"
+		command.Use, command.Short = "test {LANE... | --changed}", "Run the test lanes whose names match, reusing passing records"
 		command.Long = "Run each test lane whose name, after test., matches a pattern, as " +
 			"build resolves tasks: a lane whose passing record exists for its sources, " +
 			"products, and selection runs no test. Filters and skips use the test tool's " +
-			"syntax and enter only the lanes' keys."
+			"syntax and enter only the lanes' keys. With --changed, run the lanes that " +
+			"judge the checkout's changes instead, as collider affected sorts them, and " +
+			"list the lanes left out."
+		command.Args = func(cmd *cobra.Command, args []string) error {
+			if changed {
+				return cobra.NoArgs(cmd, args)
+			}
+			if downstream || cmd.Flags().Changed("since") {
+				return errors.New("--since and --downstream go with --changed")
+			}
+			return cobra.MinimumNArgs(1)(cmd, args)
+		}
 	case modePlan:
 		command.Use, command.Short = "plan PATTERN...", "Show what build would fetch, reuse, and execute, and why"
 		command.Long = "Resolve like build without executing. Each task reports its key, " +
@@ -147,6 +161,23 @@ func resolveCommand(mode mode) *cobra.Command {
 				patterns[i] = "test." + pattern
 			}
 		}
+		if changed {
+			// The modules build as any build does; only the lanes take the
+			// test selection.
+			building := plan.Options{Workspace: options.Workspace, Repository: options.Repository, Verifier: options.Verifier, Log: options.Log}
+			report, err := findAffected(cmd.Context(), building, configuration(debug), since)
+			if err != nil {
+				return err
+			}
+			writeAffected(cmd.OutOrStdout(), report, downstream)
+			host, err := role.Host()
+			if err != nil {
+				return err
+			}
+			if patterns = chosen(report, host, downstream); len(patterns) == 0 {
+				return nil
+			}
+		}
 		options.Confirm = func(t task.Task) (bool, error) {
 			return confirmInterruption(cmd, t, interruptDesktop)
 		}
@@ -208,6 +239,11 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it")
 		flags.BoolVar(&interruptDesktop, "interrupt-desktop", false, "Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part")
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")
+	}
+	if mode == modeTest {
+		flags.BoolVar(&changed, "changed", false, "Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface")
+		flags.StringVar(&since, "since", mainline, "With --changed, compare with the merge base of HEAD and this revision")
+		flags.BoolVar(&downstream, "downstream", false, "With --changed, also run the lanes that only link the change")
 	}
 	if mode != modeBuild {
 		flags.Uint64Var(&options.Test.Seed, "seed", 0, "Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)")

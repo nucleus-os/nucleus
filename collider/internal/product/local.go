@@ -143,7 +143,17 @@ func saveLocal(ctx context.Context, payloads, results, key string, outputs map[s
 	return result, nil
 }
 
-func loadLocal(ctx context.Context, payloads, results, key string) (HeldResult, Presence, error) {
+// Recorded returns the digests of the outputs the account recorded for key,
+// by slot, whether or not it still holds their payloads, or none.
+func Recorded(ctx context.Context, key string) (LocalResult, error) {
+	_, results, err := localRoots()
+	if err != nil {
+		return nil, err
+	}
+	return recorded(ctx, results, key)
+}
+
+func recorded(ctx context.Context, results, key string) (LocalResult, error) {
 	var result LocalResult
 	// An index that does not read as one is no result: the task executes,
 	// and what it saves replaces the index.
@@ -160,10 +170,17 @@ func loadLocal(ctx context.Context, payloads, results, key string) (HeldResult, 
 		return true
 	})
 	if err != nil || !found {
+		return nil, err
+	}
+	index.Release()
+	return result, nil
+}
+
+func loadLocal(ctx context.Context, payloads, results, key string) (HeldResult, Presence, error) {
+	result, err := recorded(ctx, results, key)
+	if err != nil || result == nil {
 		return HeldResult{}, Absent, err
 	}
-	// The index is read; only the payloads need to last.
-	index.Release()
 	held := HeldResult{Outputs: result, leases: make(map[string]cache.Lease, len(result))}
 	for slot, descriptor := range result {
 		lease, found, err := cache.At(payloads).Find(ctx, descriptor.Digest.Encoded(), func(path string) bool {

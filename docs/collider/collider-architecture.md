@@ -1194,6 +1194,44 @@ while it differs. The swift-cxx-interop skill renders from a pinned commit
 of `swiftlang/swift-org-website`, and updating it moves the pin. No check
 reads the network or follows an upstream branch.
 
+## Choosing tests
+
+A test program links what it tests, so a lane's key changes with any code
+beneath it. The key says what may no longer be assumed. It does not say
+what is worth running first. `collider affected` compares the checkout with
+where its work left `origin/main` and
+[sorts the lanes](../../collider/internal/affected/affected.go) the change
+reaches:
+
+| Group | The lane covers | `collider test --changed` |
+| --- | --- | --- |
+| Direct | a module whose files changed | runs it |
+| Contract | a module whose own code compiled differently against a changed interface | runs it |
+| Downstream | only code that stayed as it was, linked with the change | lists it, and `--downstream` runs it |
+
+A lane that needs a GPU, a seat, a quiet machine or a sanitizer build runs
+only by name, whatever its group. The report names every lane it leaves out
+that has no passing record. Downstream lanes can fail, so hosted CI still
+runs every lane whose key changed.
+
+- **Nothing declares coverage.** A suite covers the modules it imports from
+  its own area, the directory that holds `Sources` and `Tests`. A module
+  its area has no suite for is covered by the suites that import it, or
+  else by those that cover its importers.
+- **The base is never built or checked out.** A key hashes a task's inputs.
+  Putting back the base's sources, and what its producers wrote then, gives
+  the base's key, and the account or the product store says what that key
+  built. Both the interface and the objects compare by digest.
+- **Importers compile before they are ruled out.** When an interface
+  changes, the command compiles each importer and compares its objects. One
+  that never used the changed declaration compiles to the same bytes, and
+  the change stops there. One that no longer compiles fails the command.
+- **Missing evidence counts as change.** An importer that nothing built at
+  the base is selected and reported as such. Protected main records its
+  builds, so this follows from comparing with an unpublished commit.
+
+The sorting enters no key and no hosted job reads it.
+
 ## Observation
 
 A run reports every failure its selection has. A failed task blocks its

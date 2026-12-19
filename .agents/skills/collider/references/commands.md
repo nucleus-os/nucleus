@@ -8,6 +8,7 @@ Build, test, and operate the Nucleus repository
 
 Subcommands:
 
+- `affected`: Show which test lanes the checkout's changes reach, and how closely
 - `bsp`: Serve this host's frameworks to SourceKit-LSP over the Build Server Protocol
 - `build`: Fetch, reuse, or build the tasks whose names match
 - `cache`: Inspect and reclaim the account cache
@@ -26,6 +27,17 @@ Subcommands:
 - `setup`: Compare this host with its declared role, and install what is missing
 - `test`: Run the test lanes whose names match, reusing passing records
 - `toolchain`: Run a program of the Swift toolchain this host builds with
+
+## `collider affected`
+
+Compare the checkout, uncommitted files included, with where its work left origin/main, and sort the test lanes the change reaches. A direct lane covers a module whose files changed. A contract lane covers one whose own code compiled differently against a changed interface. A downstream lane only links the change. A suite covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed modules, and those that import a changed interface, to compare them with what they were, and runs no test: collider test --changed runs the direct and contract lanes.
+
+Usage: `collider affected [flags]`
+
+Flags:
+
+- `--json`: Print the report as JSON
+- `--since` `<string>`: Compare with the merge base of HEAD and this revision (default `origin/main`)
 
 ## `collider bsp`
 
@@ -425,14 +437,16 @@ Flags:
 
 ## `collider test`
 
-Run each test lane whose name, after test., matches a pattern, as build resolves tasks: a lane whose passing record exists for its sources, products, and selection runs no test. Filters and skips use the test tool's syntax and enter only the lanes' keys.
+Run each test lane whose name, after test., matches a pattern, as build resolves tasks: a lane whose passing record exists for its sources, products, and selection runs no test. Filters and skips use the test tool's syntax and enter only the lanes' keys. With --changed, run the lanes that judge the checkout's changes instead, as collider affected sorts them, and list the lanes left out.
 
-Usage: `collider test LANE... [flags]`
+Usage: `collider test {LANE... | --changed} [flags]`
 
 Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
+- `--changed`: Run the lanes that judge the checkout's changes: those that cover a changed module, or one that compiles against a changed interface
 - `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
+- `--downstream`: With --changed, also run the lanes that only link the change
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
@@ -446,6 +460,7 @@ Flags:
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
+- `--since` `<string>`: With --changed, compare with the merge base of HEAD and this revision (default `origin/main`)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
