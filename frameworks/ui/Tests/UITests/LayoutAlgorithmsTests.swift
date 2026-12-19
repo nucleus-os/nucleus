@@ -946,6 +946,26 @@ import UITestSupport
         #expect(b.layoutResult?.frame.size.height == 60)
     }
 
+    @Test func anEditInsideAnExcludedSubtreeAppliesWhenItReturns() {
+        var style = LayoutStyle(flow: .row)
+        let root = add(nil, style)
+        let group = add(root, style)
+        let inner = add(group, style)
+        let leaf = add(inner, LayoutStyle(width: .points(47), height: .points(10)))
+        LayoutSolver.layout(root)
+        #expect(group.layoutResult?.frame.size.width == 47)
+        leaf.layoutStyle.width = .points(20)
+        style.visibility = .excluded
+        group.layoutStyle = style
+        LayoutSolver.layout(root)
+        style.visibility = .visible
+        group.layoutStyle = style
+        LayoutSolver.layout(root)
+        #expect(leaf.layoutResult?.frame.size.width == 20)
+        #expect(inner.layoutResult?.frame.size.width == 20)
+        #expect(group.layoutResult?.frame.size.width == 20)
+    }
+
     @Test func intrinsicQueriesIndefinitePercentagesAndBoundedImplicitPlacement() {
         let root = add(nil, LayoutStyle(flow: .row))
         var child = LayoutStyle(width: .percent(0.5))

@@ -98,6 +98,9 @@ struct LayoutState: Sendable {
         LayoutDiagnostics.record { $0.resultComparisons += 1 }
         #endif
         offer = key.proposal
+        // An excluded box publishes without resolving the edits below it.
+        // Its outdated answer must not become current again.
+        if staleSizing { sizing = nil }
         finishAssignment()
         return install(box, inherited: key.inherited)
     }
