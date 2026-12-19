@@ -1,5 +1,7 @@
 internal import NucleusSynchronization
 
+// Exercise: a contributor's change to one framework source.
+
 public enum NucleusLogLevel: String, Sendable {
     case debug
     case info
