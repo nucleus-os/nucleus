@@ -625,7 +625,9 @@ default executable into `bin/`. Each lane consumes both archive digests.
 `collider run` starts the session on this machine's seat from the
 runtime of the selected build: debug, Tracy, a sanitizer, or under
 Valgrind. `--profile` records the session with the Tracy receivers and
-summarizes the capture. Hosted CI builds the default runtime and the
+summarizes the capture. `collider build runtime.tracy.linux-x86_64
+shell.runtime.tracy.linux-x86_64` builds what it installs without starting
+a session. Hosted CI builds the default runtime and the
 receivers. Starting a session needs a seat and stays a developer check.
 
 Validate names on the complete graph before selecting a workload.

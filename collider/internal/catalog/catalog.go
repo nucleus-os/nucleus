@@ -31,6 +31,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftjava"
+	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
@@ -86,7 +87,7 @@ func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
-	local := windispatch.Tasks()
+	local := append(windispatch.Tasks(), swifttesting.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
 		for _, owner := range []string{role.Linux, role.MacOS} {
@@ -95,7 +96,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 				build.Skia = skia.Prebuilt(skia.Linux).Name
 			}
 			local = append(local, layoutbench.Tasks(build)...)
-			local = append(local, layoutbench.PolicyTasks(build)...)
+			local = Merge(local, layoutbench.PolicyTasks(build))
 			if owner == role.Linux {
 				local = append(local, layoutbench.ViewTasks(build)...)
 				local = append(local, layoutreport.Views(owner))
@@ -109,6 +110,15 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 				local = append(local, layoutreport.Opportunities(owner, local))
 			}
 		}
+	}
+	if test.Name == framework.Release.Name {
+		local = Merge(local, deployedTests(graph, patterns))
+		// collider run --profile builds these runtimes.
+		traced, err := devruntime.Tasks(graph, devruntime.Selection{Tracy: true}, skia.Prebuilt(skia.Linux).Name)
+		if err != nil {
+			panic(err)
+		}
+		local = Merge(local, traced)
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
@@ -132,7 +142,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	for _, candidate := range local {
 		if wanted[candidate.Name] {
-			tasks = append(tasks, candidate)
+			tasks = Merge(tasks, []task.Task{candidate})
 		}
 	}
 	return tasks

@@ -754,15 +754,20 @@ The same policy builds the compositor and the shell, each about 160 MB on
 disk with its own Skia and Swift runtime.
 It is the `deployed` configuration of the default runtime, which
 `collider test session-kms.linux-x86_64` runs the session suite over and
-`session-seat.linux-x86_64` runs on the machine's own display. Test
-suites keep the release configuration, because the toolchain ships no
-static Testing library. Its source builds one: swift-testing at
-`swift-6.4.4-RELEASE`, configured with `BUILD_SHARED_LIBS=OFF` and the
-toolchain's own macro plugin, gave archives whose static test program ran
-async, parameterized, failing and exit tests. Upstream
-[declined to ship that](https://github.com/swiftlang/swift-testing/pull/1815).
-Compared before it became the default, on
-2026-12-18 and 19:
+`session-seat.linux-x86_64` runs on the machine's own display.
+
+Test suites build in `release`. `collider test deployed-SUITE.linux-x86_64`
+repeats a suite as one such image, with test access: use it when a
+change to these flags, the compiler or a library's boundary could
+change what optimizing across modules does. It runs only by exact name
+and no hosted job runs it. The toolchain ships Swift Testing as a shared
+library alone, so `swift-testing.static.linux-x86_64` builds its archives
+from the release of the same compiler, unpatched, and fails when the
+versions differ. Move the revision in `internal/swifttesting` with the
+toolchain. On 2026-12-19 every unit suite and GPU lane of the Linux role
+passed this way, 70 in all.
+
+Compared before it became the default, on 2026-12-18 and 19:
 
 | Measurement | Static against Release |
 | --- | --- |

@@ -362,6 +362,8 @@ type program struct {
 	Static  []string `json:"static,omitempty"`
 	// Skia is the prebuilt a static program links beside its members.
 	Skia string `json:"skia,omitempty"`
+	// Testing is the static Swift Testing a static suite links.
+	Testing string `json:"testing,omitempty"`
 	// Executables are the programs a runner's tests launch from beside it.
 	Executables []string `json:"executables,omitempty"`
 }
@@ -382,6 +384,7 @@ func (build Build) program(module Module) program {
 	}
 	if build.Configuration.Static {
 		p.Units, p.LTO, p.Static = nil, build.Configuration.LTO, build.Configuration.Link
+		p.Testing = build.Configuration.Testing
 		for _, name := range dependencies {
 			dependency := build.Graph.Module(name)
 			if build.Graph.unit(name) == SkiaUnit {
@@ -407,8 +410,10 @@ func (build Build) product(module Module) task.Task {
 	for _, member := range p.Members {
 		needs = append(needs, p.compileTask(member.Module))
 	}
-	if p.Skia != "" {
-		needs = append(needs, p.Skia)
+	for _, tree := range []string{p.Skia, p.Testing} {
+		if tree != "" {
+			needs = append(needs, tree)
+		}
 	}
 	for _, executable := range p.Executables {
 		needs = append(needs, p.productTask(executable))
@@ -431,9 +436,11 @@ func (build Build) product(module Module) task.Task {
 					return identity.Inputs{}, err
 				}
 			}
-			if p.Skia != "" {
-				if err := Consume(env, consumed, "tree", p.Skia); err != nil {
-					return identity.Inputs{}, err
+			for _, tree := range []string{p.Skia, p.Testing} {
+				if tree != "" {
+					if err := Consume(env, consumed, "tree", tree); err != nil {
+						return identity.Inputs{}, err
+					}
 				}
 			}
 			for _, executable := range p.Executables {
@@ -455,6 +462,9 @@ func (build Build) product(module Module) task.Task {
 func (p program) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 	chain, err := newToolchain(ctx, env, p.Role, directory)
 	if err != nil {
+		return nil, err
+	}
+	if err := chain.staticTesting(ctx, env, p.Testing); err != nil {
 		return nil, err
 	}
 	bin := filepath.Join(directory, "tree", "bin")
@@ -550,6 +560,12 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 	args = append(args, "-o", filepath.Join("tree", "bin", p.Product))
 	args = append(args, linked...)
 	args = append(args, objects...)
+	if facts.Testing && chain.testingArchive != "" {
+		// The driver reads which libraries an input needs, and not what those
+		// named by -l do: a suite need not import all that Testing does. It
+		// writes what it read beside its first input, an object.
+		args = append(args, chain.testingArchive)
+	}
 	if p.Skia != "" {
 		tree, err := env.Tree(ctx, p.Skia)
 		if err != nil {

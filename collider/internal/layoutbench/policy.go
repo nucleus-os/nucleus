@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench/reference"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -122,7 +123,7 @@ func PolicyTasks(build framework.Build) []task.Task {
 		if configuration.Name == framework.Deployed.Name && build.Role == role.Linux {
 			// The Wayland benchmarks reach into the compositor's runtime.
 			testable := variant
-			testable.Configuration.Name, testable.Configuration.DisableTesting = "layout-testable", false
+			testable.Configuration = framework.DeployedTests(swifttesting.Static)
 			tasks = append(tasks, testable.Tasks([]string{wayland})...)
 		}
 		product := variant.ProductTask(swift)

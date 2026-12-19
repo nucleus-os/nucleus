@@ -58,6 +58,7 @@ type compilation struct {
 	Bundled       bool     `json:"bundled,omitempty"`
 	LTO           string   `json:"lto,omitempty"`
 	Profile       string   `json:"profile,omitempty"`
+	StaticTesting string   `json:"staticTesting,omitempty"`
 	C             []string `json:"c"`
 	Sanitizer     string   `json:"sanitizer,omitempty"`
 	// Dependencies are the modules on its search paths, lowest first, and
@@ -81,6 +82,9 @@ func (build Build) compilation(module Module) compilation {
 	c.LTO = build.Configuration.LTO
 	if c.Kind == Library && c.Package == "" {
 		c.Profile = build.Configuration.Profile
+	}
+	if (c.Kind == Library || c.program()) && c.Package == "" {
+		c.StaticTesting = build.Configuration.Testing
 	}
 	if module.Checkout != (Checkout{}) {
 		c.Include = module.Checkout.Path()
@@ -152,6 +156,9 @@ func (c compilation) needs() []string {
 	if c.Profile != "" {
 		needs = append(needs, c.Profile)
 	}
+	if c.StaticTesting != "" {
+		needs = append(needs, c.StaticTesting)
+	}
 	return needs
 }
 
@@ -222,6 +229,11 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 			return identity.Inputs{}, err
 		}
 	}
+	if c.StaticTesting != "" {
+		if err := Consume(env, consumed, "tree", c.StaticTesting); err != nil {
+			return identity.Inputs{}, err
+		}
+	}
 	definitions, err := definitions(ctx, env, c.system())
 	if err != nil {
 		return identity.Inputs{}, err
@@ -270,6 +282,9 @@ func (build Build) objects(module Module) task.Task {
 func (c compilation) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 	chain, err := newToolchain(ctx, env, c.Role, directory)
 	if err != nil {
+		return nil, err
+	}
+	if err := chain.staticTesting(ctx, env, c.StaticTesting); err != nil {
 		return nil, err
 	}
 	root, err := c.root(ctx, env)

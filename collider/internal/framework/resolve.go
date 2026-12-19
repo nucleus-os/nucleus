@@ -40,7 +40,10 @@ type Configuration struct {
 	Link []string
 	// Profile is a task whose "profile" output guides the optimization of
 	// first-party Swift libraries.
-	Profile        string
+	Profile string
+	// Testing is a task whose tree is a static Swift Testing, for programs
+	// that hold the Swift runtime.
+	Testing        string
 	DisableTesting bool
 	// Layout resolves a unit's installed paths before key derivation.
 	Layout func(unit string) LibraryLayout
@@ -73,6 +76,14 @@ var (
 	Thread    = sanitized("thread")
 	Undefined = sanitized("undefined")
 )
+
+// DeployedTests is Deployed for programs that reach internals, such as test
+// suites: with test access, and the static Swift Testing testing builds.
+func DeployedTests(testing string) Configuration {
+	c := Deployed
+	c.Name, c.DisableTesting, c.Testing = "deployed-tests", false, testing
+	return c
+}
 
 // PackageOptimization lets first-party libraries inline and lay out each
 // other's package declarations while clients outside the package keep
