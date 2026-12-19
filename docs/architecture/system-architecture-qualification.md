@@ -317,13 +317,18 @@ against the [GPU split](#gpu-product-and-viewport) and the removals below.
 Do not infer binary compatibility with NucleusEngine.
 
 For each native role, export the two `sdk.surface` reports to scratch
-files. Compare them with the decompressed `sdk/package/abi/ROLE.api.json.gz`
+files. Compare them with the decompressed `sdk/abi/ROLE.api.json.gz`
 and `ROLE.abi.json.gz`. Review intentional changes before replacing those
-files with `gzip -n -9` output. Check both native release checks and staged
+files with `gzip -n -9` output. The baselines make a break deliberate in the
+checkout. The package ships the reports themselves, which
+[number its version](../distribution/swift-sdk-distribution.md#publication-contract).
+Check both native release checks and staged
 clients. Run the release package's `TestCompatibility` through Collider's
 Go tool. It removes a function from a real Swift module, exercises each
 compressed baseline separately and requires a diagnostic naming the
-function. Recording the change must pass. The catalog independence
+function. Recording the change must pass. `TestBreaks` beside it requires a
+removal, a removed platform and a break of one platform alone to be named,
+and an addition to count for nothing. The catalog independence
 fixture covers edits to each role's baseline.
 
 The [retained layout migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)

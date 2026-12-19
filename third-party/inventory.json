@@ -254,10 +254,10 @@
     "wayland/wayland.xml": "MIT"
   },
   "tools": {
-    "sdk/package/abi/linux-x86_64.abi.json.gz": "Apache-2.0",
-    "sdk/package/abi/linux-x86_64.api.json.gz": "Apache-2.0",
-    "sdk/package/abi/macos-arm64.abi.json.gz": "Apache-2.0",
-    "sdk/package/abi/macos-arm64.api.json.gz": "Apache-2.0",
+    "sdk/abi/linux-x86_64.abi.json.gz": "Apache-2.0",
+    "sdk/abi/linux-x86_64.api.json.gz": "Apache-2.0",
+    "sdk/abi/macos-arm64.abi.json.gz": "Apache-2.0",
+    "sdk/abi/macos-arm64.api.json.gz": "Apache-2.0",
     "platforms/android/gradle/gradle/wrapper/gradle-wrapper.jar": "Apache-2.0",
     "platforms/android/gradle/gradlew": "Apache-2.0",
     "platforms/android/gradle/gradlew.bat": "Apache-2.0",

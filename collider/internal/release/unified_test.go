@@ -65,9 +65,13 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 			t.Fatal(err)
 		}
 	}
+	for _, mode := range contracts {
+		outputs[mode] = filepath.Join(dir, mode+".json")
+		write(dir, map[string]string{mode + ".json": owner + " " + mode})
+	}
 	env := &task.Env{Fetch: func(_ context.Context, producer, slot string) (string, error) { return outputs[slot], nil }}
 	slice := Slice{Owner: owner, Task: "sdk.slice." + platform.Name, Platform: platform}
-	produced, err := Package("sdk.package."+platform.Name, slice).Run(t.Context(), env, filepath.Join(dir, "work"))
+	produced, err := Package("sdk.package."+platform.Name, slice, "sdk.surface."+owner).Run(t.Context(), env, filepath.Join(dir, "work"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,9 +130,9 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 		}
 		return files
 	}
-	macOS := platformPackage(t, sdk.MacOS, role.MacOS, with(map[string]string{"abi/macos.json": "{}\n"}),
+	macOS := platformPackage(t, sdk.MacOS, role.MacOS, shared,
 		map[string]string{"Nucleus.xcframework.zip": "nucleus", "NucleusSkia.xcframework.zip": "skia"})
-	linux := platformPackage(t, sdk.Linux, role.Linux, with(map[string]string{"Sources/Wayland/Client.swift": "// client\n", "abi/linux.json": "{}\n"}),
+	linux := platformPackage(t, sdk.Linux, role.Linux, with(map[string]string{"Sources/Wayland/Client.swift": "// client\n"}),
 		map[string]string{sdk.Linux.Asset(): "skia", sdk.Slang.Asset(): "slang"})
 	site := filepath.Join(t.TempDir(), "site.tar")
 	if err := os.WriteFile(site, []byte("documentation"), 0644); err != nil {
@@ -182,11 +186,19 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 	// The sources are the union of the packages', and nothing a slice held
 	// in place for a local consumer.
 	for name, text := range map[string]string{
-		"package/README.md": "Nucleus\n", "package/abi/macos.json": "{}\n", "package/abi/linux.json": "{}\n",
-		"package/Sources/Wayland/Client.swift": "// client\n",
+		"package/README.md": "Nucleus\n", "package/Sources/Wayland/Client.swift": "// client\n",
 	} {
 		if got := read(release, name); got != text {
 			t.Errorf("%s holds %q", name, got)
+		}
+	}
+	// It holds the interfaces measured of each platform's own build.
+	for _, owner := range []string{role.MacOS, role.Linux} {
+		for _, mode := range contracts {
+			measured, err := readContract(filepath.Join(release, "package", "abi", contractFile(owner, mode)))
+			if err != nil || string(measured) != owner+" "+mode {
+				t.Errorf("the version records the %s %s as %q: %v", owner, mode, measured, err)
+			}
 		}
 	}
 	for _, bundle := range []string{sdk.MacOS.Bundle, sdk.Linux.Bundle} {

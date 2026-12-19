@@ -41,12 +41,14 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"collider/internal/applesdk/apple.go",
 			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.consumer" + mac, "sdk.package.macos", "sdk.release"},
 			[]string{"sdk.slice.linux", "sdk.package.linux", "sdk.release-check" + linux, "sdk.documentation-sources", "sdk.surface" + mac, "framework.Nucleus.shipping" + mac, "framework.Nucleus.release" + linux}, true},
-		{"sdk/package/abi/linux-x86_64.api.json.gz",
-			[]string{"sdk.slice.linux", "sdk.release-check" + linux, "sdk.package.linux", "sdk.release"},
-			[]string{"sdk.slice.macos", "sdk.package.macos", "sdk.release-check" + mac, "sdk.surface" + linux, "sdk.surface" + mac}, false},
-		{"sdk/package/abi/macos-arm64.abi.json.gz",
-			[]string{"sdk.slice.macos", "sdk.release-check" + mac, "sdk.package.macos", "sdk.release"},
-			[]string{"sdk.slice.linux", "sdk.package.linux", "sdk.release-check" + linux, "sdk.surface" + linux, "sdk.surface" + mac}, false},
+		// A baseline is what one role's check compares with. The package
+		// carries the interfaces its build measured, never the baseline.
+		{"sdk/abi/linux-x86_64.api.json.gz",
+			[]string{"sdk.release-check" + linux},
+			[]string{"sdk.slice.linux", "sdk.slice.macos", "sdk.package.macos", "sdk.release-check" + mac, "sdk.surface" + linux, "sdk.surface" + mac}, false},
+		{"sdk/abi/macos-arm64.abi.json.gz",
+			[]string{"sdk.release-check" + mac},
+			[]string{"sdk.slice.linux", "sdk.slice.macos", "sdk.package.linux", "sdk.release-check" + linux, "sdk.surface" + linux, "sdk.surface" + mac}, false},
 		// The package carries the facades its products reach and the files
 		// of its own directory. A test beside the facades stays in the
 		// checkout, and each facade reaches only the slices that ship it,

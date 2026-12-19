@@ -6,7 +6,7 @@ run-name: SDK ${{ inputs.version || github.ref_name }}
 # moment a version exists, and its tag carries the result.
 on:
   push:
-    tags: ['0.*.0']
+    tags: ['0.*.*']
   workflow_dispatch:
     inputs:
       version:

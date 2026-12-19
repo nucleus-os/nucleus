@@ -294,17 +294,13 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: shipping, Skia: macOSPrebuilt.Name}
 		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
 		tasks = append(tasks, applesdk.Slice(apple, macOSSlice.Task), fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task))
-		for _, slice := range []release.Slice{macOSSlice, linuxSlice} {
-			target := framework.Build{Graph: graph, Role: slice.Owner, Configuration: test}
-			if slice.Owner == role.MacOS {
-				target = apple
-			}
-			report := surface.Report(target)
-			tasks = append(tasks, report, release.Check(slice, report))
-		}
+		macOSReport := surface.Report(apple)
+		linuxReport := surface.Report(framework.Build{Graph: graph, Role: role.Linux, Configuration: test})
 		tasks = append(tasks,
-			release.Package(linuxPackage, linuxSlice),
-			release.Package(macOSPackage, macOSSlice),
+			macOSReport, release.Check(macOSSlice, macOSReport),
+			linuxReport, release.Check(linuxSlice, linuxReport),
+			release.Package(linuxPackage, linuxSlice, linuxReport.Name),
+			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
 			release.Unified(sdkRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
 	}
 	for index := range tasks {

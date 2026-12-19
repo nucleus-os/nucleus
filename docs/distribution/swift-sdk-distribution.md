@@ -81,9 +81,11 @@ qualification proceed on their existing gates.
   manifest and links the native libraries Collider supplies; only the
   generated manifest declares binary targets.
 - **Co-development.** A consumer's manifest names only the published URL. A
-  developer changing Nucleus and a consumer together points that URL at a local
-  export with a SwiftPM mirror or `swift package edit`, both per-machine
-  configuration outside the consumer's committed sources.
+  developer changing Nucleus and a consumer together replaces that package
+  with an unpacked local export through `swift package edit`, per-machine
+  state outside the consumer's committed sources. An edited package answers
+  no version requirement. A SwiftPM mirror does, so the exports Collider's
+  own fixtures mirror, versioned `0.9999.<n>`, satisfy `from:` alone.
 
 ## macOS binary frameworks
 
@@ -123,7 +125,7 @@ on a native version.
   platform pins the commit with `.package(url:, revision:)`. The package
   identity, products and imports are those of every version, and the
   manifest fails on any other platform with the one it supports. A pin
-  never updates: the application returns to `from: "0.N.0"` once a version
+  never updates: the application returns to a version requirement once a version
   carries the change. The package's README says so.
 - The same bytes are published once. The digest names the tag, so a retry,
   a rerun and a later revision that assembles an identical package find the
@@ -170,9 +172,23 @@ on a native version.
   version it becomes then has no predecessor, and the one after it is held
   to it.
 - The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
-  and an annotated tag `0.N.0`, where `N` is one more than the highest
-  published. The tag's message names the monorepo revision and the release
-  digest. Until 1.0 every release may break source compatibility.
+  and an annotated tag `0.N.P`. The commit replaces the whole tree, so a file
+  or directory the package no longer carries leaves the repository with it
+  and stays in the versions before. The tag's message names the monorepo
+  revision and the release digest.
+- The number says whether a version is safe to take. A release that breaks
+  the version it follows becomes `0.N+1.0`, and any other `0.N.P+1`. The
+  commit and the tag list each break. Applications require
+  `.upToNextMinor(from:)`, which SwiftPM holds below the next break. Before 1.0
+  a release may break anything, and its number always says so.
+- Breaks are found, never declared. Each package carries in `abi/` the API and
+  ABI `sdk.surface` measured of its own build. `collider ci breaks` compares
+  them with the newest public version's for every platform: a removed or
+  changed declaration, a removed module and a platform no longer supported
+  are breaks, and an addition is none. The publisher refuses a comparison
+  made with any version but the newest. The comparison reads interfaces
+  alone. It does not see a product removed from the manifest while its
+  modules remain, a raised deployment target or a change in behavior.
 - One release is one version. A tree identical to the latest version's
   publishes nothing: that version is the release's, and a retry, a rerun
   and a publication interrupted after its tag are reconciled with it. A
@@ -295,7 +311,7 @@ site root redirecting to the newest version.
   `nucleus-sdk` skill for agents building on the SDK, and the Claude Code
   plugin manifests that make the SDK repository a marketplace. Each published
   version carries the skill matching its API, so a project pins both with
-  `nucleus-os/nucleus-sdk#0.N.0`. The plugin has no version field: Claude Code
+  `nucleus-os/nucleus-sdk#<version>`. The plugin has no version field: Claude Code
   identifies it by commit, and a stamped version would make every publication
   differ from the last. A generated API index joins the skill with the
   documentation pass that follows engine core Phase 3, when coverage makes it

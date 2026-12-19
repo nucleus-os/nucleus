@@ -49,6 +49,12 @@ Foundation-only clients can use plain Swift. Missing C++ settings can cause
 clang dependency scanning errors such as
 `'cstdint' file not found` or `module 'TextBackendNative' requires feature 'cplusplus'`.
 
+Start on the latest version. This prints it:
+
+```sh
+git ls-remote --refs --tags --sort=-v:refname https://github.com/nucleus-os/nucleus-sdk '0.*' | head -1
+```
+
 ```swift
 // swift-tools-version: 6.4
 import PackageDescription
@@ -57,7 +63,7 @@ let package = Package(
     name: "MyApp",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.8.0")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", .upToNextMinor(from: "<latest version>"))
     ],
     targets: [
         .executableTarget(
@@ -91,17 +97,23 @@ let package = Package(
 - On Linux, `App.main()` opens Wayland windows through any compositor with xdg-shell, viewporter,
   and fractional-scale support; the window renders with Vulkan at the compositor's preferred
   scale. Input, text input, the clipboard, and external images on Linux are still to come.
-- Depend with `from:`, not `exact:`. Versions are `0.N.0` tags, one per protected-main revision
-  that changed the SDK. Ship the matching runtime from the resolved SDK.
-  Use Swift availability for OS APIs. It cannot check a Nucleus version.
+- Depend with `.upToNextMinor(from:)`. A version that removes or changes public API raises the middle
+  number, `0.N.P` to `0.N+1.0`, and one that does not raises the last. `swift package update` then
+  takes compatible versions alone. `from:` accepts every version below 1.0, the breaking ones
+  included, and `exact:` takes no update at all.
+- To move to a version that breaks the API, read what it breaks in its tag's message and in that of
+  each `0.N.0` between, change the requirement, then fix the code:
+  `gh api repos/nucleus-os/nucleus-sdk/commits/<version> --jq .commit.message`.
+- Ship the matching runtime from the resolved SDK. Use Swift availability for OS APIs. It cannot
+  check a Nucleus version.
 - One platform's package is published ahead of the version for both, under the tag
   `platform/<target>/<package digest>` (`linux-x86_64` or `macos-arm64`). Only an app for that one
   platform that needs a change before its version pins the tag's commit with `revision:`. The
   products and imports are the same, and the package fails to load on the other platform. Go back
-  to `from:` and `swift package update` once a version carries the change.
-- Developing against a local Nucleus checkout: its local SDK exports are versioned `0.9999.<n>`,
-  above every published version, and a SwiftPM mirror points the package URL at the export.
-  `swift package update` picks up a new export.
+  to the version requirement and `swift package update` once a version carries the change.
+- Developing against a local Nucleus checkout: `swift package edit nucleus-sdk --path <export>` builds
+  the app with an unpacked local SDK export, whatever version the manifest requires.
+  `swift package unedit nucleus-sdk` returns to the published version.
 
 ## An app
 

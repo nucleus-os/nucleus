@@ -6,12 +6,21 @@
 > and the SDK's `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt`.
 
 The Swift package for building apps and games on [Nucleus](https://github.com/nucleus-os/nucleus).
-It is generated from a verified revision of the Nucleus repository and published as `0.N.0`
+It is generated from a verified revision of the Nucleus repository and published as version
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
+Use the latest version, which the [API documentation](https://nucleus-os.github.io/nucleus-sdk/)
+names:
+
 ```swift
-.package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.8.0")
+.package(url: "https://github.com/nucleus-os/nucleus-sdk", .upToNextMinor(from: "<latest version>"))
 ```
+
+`swift package update` then takes only versions that keep the API you build
+against. A version that removes or changes public API raises the middle
+number, and you move to it by changing the requirement. The message of its
+[commit](https://github.com/nucleus-os/nucleus-sdk/commits/main) lists what
+it breaks. `from:` would accept every version below 1.0, the breaking ones included.
 
 Build and distribute the app with the runtime from the same resolved SDK.
 The package does not check the version of a separately installed runtime.
@@ -28,8 +37,8 @@ from. An app for that one platform can pin the commit:
 
 The package identity, products and imports are the same, and the package
 fails to load on any other platform, naming the one it supports. A pinned
-revision never updates. Replace it with `from: "0.N.0"` once a version
-carries the change, and run `swift package update`.
+revision never updates. Replace it with the version requirement above once a
+version carries the change, and run `swift package update`.
 
 Products:
 
@@ -99,4 +108,4 @@ agent to build on the SDK:
 /plugin install nucleus-sdk@nucleus-os
 ```
 
-Add `#0.N.0` to the marketplace to pin the skill to the SDK version a project uses.
+Add `#<version>` to the marketplace to pin the skill to the SDK version a project uses.

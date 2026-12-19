@@ -250,7 +250,8 @@ package, [qualified alone](ci-architecture.md#release-qualification). Export
 one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
 Its manifest names one platform and fails on any other with the platform it
 supports. It carries the products, usage instructions, SDK skill, notices
-and that target's ABI baselines and assets, and no documentation site.
+and that target's measured API and ABI and its assets, and no documentation
+site.
 
 Read `releases` in `collider ci jobs` for each release's gates, checks and
 inputs. A package's checks hold every task of its own target with the
@@ -262,6 +263,7 @@ task is built, so build the Linux package to see what the edit reaches.
 | --- | --- | --- |
 | A public member of a shared framework | Both slices, both surfaces, both release checks and consumers, the documentation | The prebuilt Skia bundles |
 | A Linux implementation that ships as source | `sdk.slice.linux`, its release check and consumer, `sdk.package.linux` | Every macOS task, the documentation and, once built, `sdk.surface.linux-x86_64` |
+| A role's baseline in `sdk/abi` | That role's release check | Both slices, both surfaces, the other role's release check and package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
 
 Suspend a role and require the other target's package to qualify with its
@@ -311,7 +313,7 @@ other host it requires the package to fail naming the platform it
 supports. Read `collider ci publication RELEASE REVISION` for the
 qualification, the public tag and commit, and each consumer's result.
 Resolve a client that declares `from:` afterwards: it must still select
-the newest `0.N.0`, and `git ls-remote --tags` must show the platform tags
+the newest version, and `git ls-remote --tags` must show the platform tags
 beside the versions.
 
 `TestPlatformPublication` in `collider/internal/release` drives the
@@ -367,7 +369,10 @@ and from `collider ci versions`:
 
 | Event | Required result |
 | --- | --- |
-| Both packages and the release qualify at the revision and the release is new | `candidate` passes on both roles beside the packages' consumers, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` starts after all of them and pushes exactly one `0.N.0`. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
+| Both packages and the release qualify at the revision and the release is new | `candidate` passes on both roles beside the packages' consumers, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` starts after all of them and pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
+| The release removes or changes public API of the newest version | `collider ci breaks` lists each break on the Linux candidate. The version is `0.N+1.0`, and its commit and tag list the same breaks. |
+| The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
+| The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
 | A later revision assembles the same release | `select` finds it published. No candidate or publisher runs and no version appears. |
 | A native target is suspended | `sdk.release` is held and no candidate runs. The last version stays while the other platform publishes its package. |
 | The suspension is removed | The first complete run promotes one version, which joins the package each platform publishes at that revision. |

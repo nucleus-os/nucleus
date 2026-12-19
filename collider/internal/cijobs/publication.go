@@ -1,8 +1,10 @@
 package cijobs
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"strconv"
 )
 
 var packageDigest = regexp.MustCompile(`^sha256:([0-9a-f]{64})$`)
@@ -21,11 +23,33 @@ func PlatformTag(target, pkg string) (string, error) {
 	return "platform/" + target + "/" + named[1], nil
 }
 
-var versionTag = regexp.MustCompile(`^0\.(0|[1-9][0-9]{0,8})\.0$`)
+// A Version is a public version of the SDK, 0.Minor.Patch. The minor
+// advances when a version breaks the interfaces of the one before it, and
+// the patch when it does not.
+type Version struct{ Minor, Patch int }
 
-// IsVersion says whether a public reference is a version of the SDK, which
-// advances one minor at a time.
-func IsVersion(tag string) bool { return versionTag.MatchString(tag) }
+var versionTag = regexp.MustCompile(`^0\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+// ParseVersion reads a public reference that names a version.
+func ParseVersion(tag string) (Version, error) {
+	named := versionTag.FindStringSubmatch(tag)
+	if named == nil {
+		return Version{}, fmt.Errorf("%q is no version 0.N.P", tag)
+	}
+	minor, err := strconv.Atoi(named[1])
+	if err != nil {
+		return Version{}, err
+	}
+	patch, err := strconv.Atoi(named[2])
+	return Version{minor, patch}, err
+}
+
+func (v Version) String() string { return fmt.Sprintf("0.%d.%d", v.Minor, v.Patch) }
+
+// Compare orders versions, the oldest first.
+func (v Version) Compare(other Version) int {
+	return cmp.Or(cmp.Compare(v.Minor, other.Minor), cmp.Compare(v.Patch, other.Patch))
+}
 
 // Package is the digest of what a qualified release publishes: the one
 // output of its own task, which its qualification holds among the inputs.

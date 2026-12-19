@@ -24,8 +24,11 @@ cannot resolve:
 4. Each asset is downloaded through its public URL and its checksum compared.
    The URL of a release published a moment ago may not answer yet, so a
    missing asset is asked for again for up to a minute.
-5. Only then is the annotated version tag `0.N.0` pushed. Its message names
-   the source revision and the release digest.
+5. Only then is the annotated version tag pushed. `--breaks` names what
+   `collider ci breaks` found the release to break of the newest version: the
+   tag is `0.N+1.0` when it breaks anything and `0.N.P+1` when it does not.
+   Its message lists the breaks and names the source revision and the release
+   digest. A comparison made with any other version publishes nothing.
 6. The version's documentation joins the `gh-pages` branch, which GitHub
    Pages serves: the newest DOCS_KEPT versions' sites, a root page
    redirecting to the newest, and `.nojekyll`, as one commit with no
@@ -80,7 +83,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION_TAG = re.compile(r"^0\.(\d+)\.0$")
+VERSION_TAG = re.compile(r"^0\.(\d+)\.(\d+)$")
 PLATFORM_TARGETS = ("linux-x86_64", "macos-arm64")
 ARCHIVE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
@@ -118,14 +121,32 @@ def sha256(stream):
     return digest.hexdigest()
 
 
-def next_version(tags):
-    numbers = [int(m.group(1)) for t in tags if (m := VERSION_TAG.match(t))]
-    return f"0.{max(numbers, default=0) + 1}.0"
+def version_key(name):
+    match = VERSION_TAG.match(name)
+    return tuple(int(number) for number in match.groups()) if match else (-1, -1)
 
 
 def latest_version(tags):
-    numbered = [(int(m.group(1)), t) for t in tags if (m := VERSION_TAG.match(t))]
-    return max(numbered)[1] if numbered else None
+    return max((tag for tag in tags if VERSION_TAG.match(tag)), key=version_key, default=None)
+
+
+def next_version(latest, breaks):
+    """Numbers the version after `latest`: a new minor when it breaks anything."""
+    if latest is None:
+        return "0.1.0"
+    minor, patch = version_key(latest)
+    return f"0.{minor + 1}.0" if breaks else f"0.{minor}.{patch + 1}"
+
+
+def load_breaks(path, latest):
+    """Reads what the release breaks, which must be judged against `latest`."""
+    comparison = json.loads(path.read_text())
+    follows, breaks = comparison["follows"], comparison["breaks"]
+    if follows != (latest or ""):
+        raise SystemExit(f"the release was compared with {follows or 'no version'}, and the newest is {latest or 'none'}")
+    if not isinstance(breaks, list) or not all(isinstance(entry, str) and entry.isprintable() for entry in breaks):
+        raise SystemExit(f"{path} lists no breaks as collider ci breaks writes them")
+    return breaks
 
 
 class Repository:
@@ -236,11 +257,6 @@ def ensure_assets(record, bundle, target, token):
         if digest != asset["checksum"]:
             raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
         print(f"verified {name}")
-
-
-def version_key(name):
-    match = VERSION_TAG.match(name)
-    return int(match.group(1)) if match else -1
 
 
 def unpack(archive_path, destination, mode):
@@ -417,8 +433,9 @@ def publish_platform(options, token):
 
 
 def publish_version(options, token):
-    """Publishes the release for every platform as the next version `0.N.0`."""
+    """Publishes the release for every platform as the next version."""
     named_archive(options)
+    breaks = []
     source = f"nucleus-os/nucleus@{options.revision}"
     with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
         bundle = Path(unpacked) / "release"
@@ -447,8 +464,12 @@ def publish_version(options, token):
             if not options.skip_releases:
                 ensure_assets(record, bundle, commit, token)
         else:
-            version, state = next_version(tags), "published"
-            message = f"Nucleus SDK {version}\n\nGenerated from {source}."
+            breaks = load_breaks(options.breaks, latest)
+            version, state = next_version(latest, breaks), "published"
+            message = f"Nucleus SDK {version}\n\n"
+            if breaks:
+                message += f"Breaks {latest}:\n\n" + "".join(f"- {entry}\n" for entry in breaks) + "\n"
+            message += f"Generated from {source}."
             repository.git("commit", "--quiet", "--allow-empty", "-m", message)
             commit = repository.git("rev-parse", "HEAD", capture=True)
             repository.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
@@ -465,6 +486,8 @@ def publish_version(options, token):
             with open(summary, "a") as handle:
                 if state == "published":
                     handle.write(f"Published Nucleus SDK `{version}` from `{options.revision}`.\n")
+                    if breaks:
+                        handle.write(f"\nIt breaks {latest}:\n\n" + "".join(f"- {entry}\n" for entry in breaks))
                 else:
                     handle.write(f"Nucleus SDK `{version}` already exposes the package of `{options.revision}`.\n")
 
@@ -475,12 +498,15 @@ def main():
     parser.add_argument("--revision", required=True, help="the monorepo revision the archive came from")
     parser.add_argument("--digest", required=True, help="the digest the archive must have, as its qualification records it")
     parser.add_argument("--platform", default=None, help="publish this target's package and no version")
+    parser.add_argument("--breaks", type=Path, default=None, help="what collider ci breaks found the release to break, which numbers its version")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
     options = parser.parse_args()
 
     if not re.fullmatch(r"[0-9a-f]{40}", options.revision):
         raise SystemExit("--revision must be a full commit hash")
+    if bool(options.platform) == bool(options.breaks):
+        raise SystemExit("a version is numbered by --breaks, and a platform's package has no number")
     if options.skip_releases != bool(options.remote) or (options.remote and not Path(options.remote).is_absolute()):
         raise SystemExit("git-only tests require an absolute local repository")
     token = "" if options.skip_releases else os.environ.get("GH_TOKEN", "")

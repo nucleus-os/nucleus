@@ -77,6 +77,14 @@ func TestPublication(t *testing.T) {
 	// digest, or under named when the test gives another. The publisher
 	// must say want, and end as succeeds says. It returns the step's
 	// outputs and the digest of the archive.
+	comparison := filepath.Join(root, "breaks.json")
+	compared := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(comparison, []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	compared(`{"follows": "", "breaks": []}`)
 	publish := func(named, want string, succeeds bool) (map[string]string, string) {
 		t.Helper()
 		release := filepath.Join(root, "release.tar")
@@ -94,7 +102,7 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-			"--revision", strings.Repeat("a", 40), "--digest", "sha256:"+named, "--skip-releases", "--remote", repo)
+			"--revision", strings.Repeat("a", 40), "--digest", "sha256:"+named, "--breaks", comparison, "--skip-releases", "--remote", repo)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != succeeds || !strings.Contains(string(out), want) {
 			t.Fatalf("%v: %s", err, out)
@@ -154,6 +162,13 @@ func TestPublication(t *testing.T) {
 	if err := os.Rename(filepath.Join(root, DocsAsset), filepath.Join(stage, DocsAsset)); err != nil {
 		t.Fatal(err)
 	}
+	// A release judged against another version than the newest would take
+	// the wrong number.
+	publish("", "was compared with no version, and the newest is 0.1.0", false)
+	if git("show-ref") != before {
+		t.Fatal("a release compared with another version advanced the remote")
+	}
+	compared(`{"follows": "0.1.0", "breaks": ["class Spacer has been removed"]}`)
 	// A publication that stops after its tag is completed by the next,
 	// under the same version: the tree is exposed once.
 	hook := filepath.Join(repo, "hooks", "pre-receive")
@@ -173,7 +188,47 @@ func TestPublication(t *testing.T) {
 	if git("for-each-ref", "refs/tags", "refs/heads/main") != interrupted {
 		t.Fatal("completing an interrupted publication published again")
 	}
-	for _, tag := range []string{"0.1.0", "0.2.0"} {
+	const broke = "Breaks 0.1.0:\n\n- class Spacer has been removed\n"
+	if message := git("cat-file", "-p", "refs/tags/0.2.0"); !strings.Contains(message, broke) {
+		t.Fatalf("the version does not list what it breaks:\n%s", message)
+	}
+	// A release that breaks nothing advances the patch alone. A file or a
+	// directory it no longer carries leaves the version, and stays in the
+	// versions before it.
+	write("stage/package/Sources/Layout/Grid.swift", "grid")
+	write("stage/package/Sources/Layout.swift", "layout")
+	compared(`{"follows": "0.2.0", "breaks": []}`)
+	added, _ := publish("", "published 0.2.1", true)
+	exposes(added, "0.2.1")
+	if message := git("cat-file", "-p", "refs/tags/0.2.1"); strings.Contains(message, "Breaks") {
+		t.Fatalf("a compatible version lists breaks:\n%s", message)
+	}
+	for _, path := range []string{"Sources/Layout", ".hidden"} {
+		if err := os.RemoveAll(filepath.Join(stage, "package", path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record.PackageEntries = []string{"Package.swift", "Sources"}
+	if data, err = json.Marshal(record); err != nil {
+		t.Fatal(err)
+	}
+	write("stage/"+RecordFile, string(data))
+	compared(`{"follows": "0.2.1", "breaks": []}`)
+	removed, _ := publish("", "published 0.2.2", true)
+	exposes(removed, "0.2.2")
+	if files := git("ls-tree", "-r", "--name-only", "0.2.2"); files != "Package.swift\nSources/Layout.swift" {
+		t.Fatalf("the version still carries what its package removed:\n%s", files)
+	}
+	if git("show", "0.2.1:Sources/Layout/Grid.swift") != "grid" {
+		t.Fatal("a removal changed an earlier version")
+	}
+	// Versions are ordered by number: 0.2.10 follows 0.2.9.
+	git("update-ref", "refs/tags/0.2.9", git("rev-parse", "0.2.1^{commit}"))
+	git("update-ref", "refs/tags/0.2.10", git("rev-parse", "0.2.1^{commit}"))
+	compared(`{"follows": "0.2.10", "breaks": ["class Layout has been removed"]}`)
+	next, _ := publish("", "published 0.3.0", true)
+	exposes(next, "0.3.0")
+	for _, tag := range []string{"0.1.0", "0.2.0", "0.2.1", "0.2.2", "0.3.0"} {
 		if git("show", "gh-pages:"+tag+"/documentation/index.html") != "/"+tag+"/" {
 			t.Fatal("bad site", tag)
 		}
@@ -380,8 +435,12 @@ func TestPlatformPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	comparison := filepath.Join(root, "breaks.json")
+	if err := os.WriteFile(comparison, []byte(`{"follows": "", "breaks": []}`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	out, err := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-		"--revision", strings.Repeat("e", 40), "--digest", "sha256:"+releaseDigest, "--skip-releases", "--remote", repo).CombinedOutput()
+		"--revision", strings.Repeat("e", 40), "--digest", "sha256:"+releaseDigest, "--breaks", comparison, "--skip-releases", "--remote", repo).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "published 0.1.0") {
 		t.Fatalf("%v: %s", err, out)
 	}

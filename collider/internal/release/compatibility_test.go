@@ -1,13 +1,13 @@
 package release
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,7 +83,9 @@ func TestCompatibility(t *testing.T) {
 			must("swift-api-digester", args...)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(dir, "abi"), 0755); err != nil {
+	// The comparison reads its baselines from the checkout it is given.
+	env.Workspace = dir
+	if err := os.MkdirAll(filepath.Join(dir, Baselines), 0755); err != nil {
 		t.Fatal(err)
 	}
 	// Change one baseline at a time so a failure in the first check cannot
@@ -95,23 +97,11 @@ func TestCompatibility(t *testing.T) {
 				if mode == changed {
 					method = "distance"
 				}
-				data, err := os.ReadFile(filepath.Join(dir, method+"."+mode+".json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var buf bytes.Buffer
-				w := gzip.NewWriter(&buf)
-				if _, err := w.Write(data); err != nil {
-					t.Fatal(err)
-				}
-				if err := w.Close(); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "abi", owner+"."+mode+".json.gz"), buf.Bytes(), 0644); err != nil {
+				if err := compress(filepath.Join(dir, method+"."+mode+".json"), filepath.Join(dir, Baselines, contractFile(owner, mode))); err != nil {
 					t.Fatal(err)
 				}
 			}
-			err := compare(t.Context(), env, tools, "check", owner, "report", dir, dir)
+			err := compare(t.Context(), env, tools, "check", owner, "report", dir)
 			if changed == "recorded" {
 				if err != nil {
 					t.Fatal(err)
@@ -126,15 +116,93 @@ func TestCompatibility(t *testing.T) {
 func TestFacadeCompatibility(t *testing.T) {
 	one := []byte(`{"ABIRoot":{"children":[{"kind":"Import","moduleName":"Shapes"}]}}`)
 	both := []byte(`{"ABIRoot":{"children":[{"kind":"Import","moduleName":"Shapes"},{"kind":"Import","moduleName":"Drawing"}]}}`)
-	if err := checkModules(one, both); err != nil {
-		t.Fatal(err)
+	if removed, err := removedModules(one, both); err != nil || len(removed) > 0 {
+		t.Fatal(removed, err)
 	}
-	if err := checkModules(both, one); err == nil || !strings.Contains(err.Error(), "Drawing") {
-		t.Fatalf("expected the missing facade, got %v", err)
+	if removed, err := removedModules(both, one); err != nil || !slices.Equal(removed, []string{"Drawing"}) {
+		t.Fatalf("expected the missing facade, got %v, %v", removed, err)
 	}
 	for _, bad := range []string{"", "{}", "null"} {
-		if err := checkModules([]byte(bad), one); err == nil {
+		if _, err := removedModules([]byte(bad), one); err == nil {
 			t.Fatalf("accepted invalid baseline %q", bad)
 		}
+	}
+}
+
+// What a package breaks decides the number its version takes, so a removal
+// must be named, an addition must not count, and a comparison that was never
+// made must not pass for a compatible one.
+func TestBreaks(t *testing.T) {
+	var digester string
+	switch runtime.GOOS {
+	case "linux":
+		digester = filepath.Join(environmenttest.Tree(t, linuxroot.Swift), "usr/bin/swift-api-digester")
+	case "darwin":
+		path, err := exec.Command("xcrun", "--find", "swift-api-digester").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		digester = strings.TrimSpace(string(path))
+	default:
+		t.Skip("a Swift toolchain is required")
+	}
+	root := t.TempDir()
+	// pkg is an unpacked package whose roles each declare these functions.
+	pkg := func(name string, roles map[string][]string) string {
+		t.Helper()
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Join(dir, "abi"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		for owner, functions := range roles {
+			children := []string{`{"kind":"Import","name":"Swift","printedName":"Swift","declKind":"Import","moduleName":"Shapes"}`}
+			for _, function := range functions {
+				symbol := fmt.Sprintf("s6Shapes%d%sSiyF", len(function), function)
+				children = append(children, fmt.Sprintf(`{"kind":"Function","name":%q,"printedName":"%s()",`+
+					`"children":[{"kind":"TypeNominal","name":"Int","printedName":"Swift.Int","usr":"s:Si"}],`+
+					`"declKind":"Func","usr":"s:%s","mangledName":"$%s","moduleName":"Shapes","funcSelfKind":"NonMutating"}`,
+					function, function, symbol[1:], symbol))
+			}
+			plain := filepath.Join(root, "descriptor.json")
+			text := `{"ABIRoot":{"kind":"Root","name":"Shapes","printedName":"Shapes","children":[` + strings.Join(children, ",") +
+				`],"json_format_version":8},"ConstValues":[]}`
+			if err := os.WriteFile(plain, []byte(text), 0644); err != nil {
+				t.Fatal(err)
+			}
+			for _, mode := range contracts {
+				if err := compress(plain, filepath.Join(dir, "abi", contractFile(owner, mode))); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return dir
+	}
+	both := func(functions ...string) map[string][]string {
+		return map[string][]string{role.Linux: functions, role.MacOS: functions}
+	}
+	previous := pkg("previous", both("area", "length"))
+	for name, test := range map[string]struct {
+		roles map[string][]string
+		want  []string
+	}{
+		"same":     {both("area", "length"), nil},
+		"addition": {both("area", "length", "width"), nil},
+		"removal":  {both("area"), []string{"func length() has been removed"}},
+		"one role": {map[string][]string{role.Linux: {"area"}, role.MacOS: {"area", "length"}}, []string{"func length() has been removed on linux-x86_64"}},
+		"platform": {map[string][]string{role.Linux: {"area", "length"}}, []string{"the platform is no longer supported on macos-arm64"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Breaks(t.Context(), digester, previous, pkg("candidate "+name, test.roles))
+			if err != nil || !slices.Equal(got, test.want) {
+				t.Fatalf("got %q, %v, want %q", got, err, test.want)
+			}
+		})
+	}
+	changed := pkg("changed", both("area"))
+	if got, err := Breaks(t.Context(), "/usr/bin/false", previous, changed); err == nil {
+		t.Fatalf("a digester that failed reported %q", got)
+	}
+	if got, err := Breaks(t.Context(), digester, t.TempDir(), changed); err == nil {
+		t.Fatalf("a package without interfaces was compared: %q", got)
 	}
 }

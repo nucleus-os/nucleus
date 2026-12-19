@@ -59,13 +59,14 @@ func (slice Slice) check() string { return "sdk.release-check." + slice.Owner }
 
 // Package assembles one platform's complete SDK package from its slice: a
 // release tree whose manifest declares that platform alone, the slice's
-// sources, and the platform's binary as a download. It carries no site,
-// which documents the SDK of every platform. It reads no tools.
-func Package(name string, slice Slice) task.Task {
+// sources, the interfaces report measured of the platform's build, and the
+// platform's binary as a download. It carries no site, which documents the
+// SDK of every platform. It reads no tools.
+func Package(name string, slice Slice, report string) task.Task {
 	platform := slice.Platform
 	return task.Task{
 		Name:    name,
-		Needs:   []string{slice.Task, slice.check()},
+		Needs:   []string{slice.Task, slice.check(), report},
 		Recipe:  recipe,
 		Outputs: []string{"release"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -76,6 +77,11 @@ func Package(name string, slice Slice) task.Task {
 			}
 			for _, slot := range []string{"package", "assets", "section"} {
 				if consumed[platform.Name+"-"+slot], err = env.Digest(slice.Task, slot); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			for _, mode := range contracts {
+				if consumed[platform.Name+"-"+mode], err = env.Digest(report, mode); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -102,6 +108,18 @@ func Package(name string, slice Slice) task.Task {
 			}
 			if err := merge(unpacked, pkg, inPlace); err != nil {
 				return nil, fmt.Errorf("stage the %s slice: %w", platform.Name, err)
+			}
+			if err := os.Mkdir(filepath.Join(pkg, "abi"), 0755); err != nil {
+				return nil, err
+			}
+			for _, mode := range contracts {
+				measured, err := env.Fetch(ctx, report, mode)
+				if err != nil {
+					return nil, err
+				}
+				if err := compress(measured, filepath.Join(pkg, "abi", contractFile(slice.Owner, mode))); err != nil {
+					return nil, err
+				}
 			}
 			assets, err := env.Fetch(ctx, slice.Task, "assets")
 			if err != nil {

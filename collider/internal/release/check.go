@@ -23,12 +23,13 @@ import (
 // The package entries that are not targets: the manifest, license terms, README
 // and agent skill a consumer reads, and the workflow that has the public
 // samples test each version the SDK repository tags.
-var documentation = []string{".claude-plugin", ".github", "abi", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
+var documentation = []string{".claude-plugin", ".github", "Package.swift", "README.md", "skills", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
 
 // Check evaluates a platform's slice with its host's SwiftPM as the release
 // declares it, its binary a download, and records the paths its targets
 // declare: the slice must carry each of them and nothing beyond them and
-// its documentation.
+// its documentation. The interfaces report measures must break none of the
+// role's baselines.
 func Check(slice Slice, report task.Task) task.Task {
 	name, owner := slice.check(), slice.Owner
 	check := task.Task{
@@ -51,7 +52,11 @@ func Check(slice Slice, report task.Task) task.Task {
 					return identity.Inputs{}, err
 				}
 			}
-			return identity.Inputs{Consumed: consumed}, nil
+			sources, err := identity.GitSources(ctx, env.Workspace, baselines(owner))
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			return identity.Inputs{Consumed: consumed, Sources: sources}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			tree, err := env.Fetch(ctx, slice.Task, "package")
@@ -102,7 +107,7 @@ func Check(slice Slice, report task.Task) task.Task {
 			if err := carriesOnly(pkg, declared); err != nil {
 				return nil, err
 			}
-			if err := compare(ctx, env, tools, name, owner, report.Name, pkg, directory); err != nil {
+			if err := compare(ctx, env, tools, name, owner, report.Name, directory); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "targets.json")

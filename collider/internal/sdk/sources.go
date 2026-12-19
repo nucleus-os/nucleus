@@ -75,10 +75,6 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 			if strings.HasPrefix(path, "Plugins/NucleusShaders/") && platform != framework.Linux {
 				continue
 			}
-			// A baseline change affects only the slice that checks it.
-			if strings.HasPrefix(path, "abi/") && !strings.HasPrefix(path, "abi/"+string(platform)+"-") {
-				continue
-			}
 			staged[source.Path] = []string{path}
 			continue
 		}

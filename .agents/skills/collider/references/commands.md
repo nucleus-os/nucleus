@@ -99,6 +99,7 @@ Product and SDK plumbing for hosted CI
 
 Subcommands:
 
+- `breaks`: List what a release breaks of the newest public SDK version
 - `consumed`: Record that an external application used a platform's public package on its role
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
@@ -112,6 +113,12 @@ Subcommands:
 - `undelivered`: Find the newest qualified revision and what is left to deliver of it
 - `verify`: Verify a product's protected-main provenance
 - `versions`: List the public SDK versions and the promotion recorded behind each
+
+## `collider ci breaks`
+
+Compare the interfaces an exported sdk.release archive carries with those of the newest version the public SDK repository publishes, and print that version and what the release breaks of it: each removed or changed declaration, each removed module and each platform no longer supported. A break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. An addition breaks nothing. The publisher advances the minor version for a release that breaks anything and the patch version for one that does not. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
+
+Usage: `collider ci breaks ARCHIVE`
 
 ## `collider ci consumed`
 
@@ -197,7 +204,7 @@ Flags:
 
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
-- `--version` `<string>`: The version 0.N.0 that exposes the release for every platform
+- `--version` `<string>`: The version that exposes the release for every platform
 
 ## `collider ci qualified`
 

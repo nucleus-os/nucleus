@@ -256,12 +256,26 @@ jobs:
         env:
           NUCLEUS_SDK_CANDIDATE: ${{ runner.temp }}/release.tar
         run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture
+      # One toolchain compares every platform's interfaces, so one role does.
+      - name: Find what the release breaks of the newest public version
+        if: runner.os == 'Linux'
+        run: tools/collider ci breaks "$RUNNER_TEMP/release.tar" | tee "$RUNNER_TEMP/breaks.json"
+      - name: Hand the comparison to the publisher
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: breaks
+          path: ${{ runner.temp }}/breaks.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
   # One version covers every native target. It follows the candidate on every
   # role and every platform package's own consumer, so each package it joins
   # is public and has run in an external application. The release is the one
-  # its qualification names. A tree the latest version already exposes
-  # publishes none, and its version is this release's.
+  # its qualification names. What the candidate's comparison found decides
+  # whether the minor or the patch version advances. A tree the latest version
+  # already exposes publishes none, and its version is this release's.
   publish-sdk:
     needs: [select, consumer, candidate]
     if: >-
@@ -291,6 +305,11 @@ jobs:
         with:
           name: release
           path: ${{ runner.temp }}
+      - name: Receive what it breaks
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: breaks
+          path: ${{ runner.temp }}
       - name: Take the SDK repository's credential
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
@@ -305,7 +324,8 @@ jobs:
           RELEASE: ${{ needs.select.outputs.release }}
           REVISION: ${{ needs.select.outputs.revision }}
         run: |
-          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/release.tar" --revision "$REVISION" --digest "$RELEASE"
+          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/release.tar" --revision "$REVISION" --digest "$RELEASE" \
+            --breaks "$RUNNER_TEMP/breaks.json"
 
   # The public version is read back: a fresh application selects it from the
   # public URL as any application does, and must pin the publisher's commit.

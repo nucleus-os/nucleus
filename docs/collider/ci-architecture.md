@@ -329,10 +329,13 @@ delivered since: retry with `gh workflow run deliver.yml --ref main`.
   publishes no version. This is the version's only build: the published tree
   and downloads are the ones it ran. No candidate runs while a package the
   release joins is not qualified at the same revision as the bytes it
-  joins, or once the store records the release as published.
+  joins, or once the store records the release as published. The Linux
+  candidate also runs `collider ci breaks`, which compares the release's
+  interfaces for every platform with those of the newest public version.
 - `publish-sdk` waits for every candidate and every consumer, so each package
   the version joins is public and ran in an external application on its own
-  role, and advances the version from the archive the qualification names. A
+  role, and advances the version from the archive the qualification names: the
+  minor when the comparison found a break and the patch when it found none. A
   tree the latest version already exposes publishes none and is reconciled
   with that version.
 - `sdk-publication` reads the public version back on one Linux runner. A

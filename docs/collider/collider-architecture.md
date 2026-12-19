@@ -790,12 +790,14 @@ with a Skia artifact bundle. Its development prefixes install public
 interfaces beside the libraries selected for each prefix.
 Each release role runs `sdk.surface` over the public textual interfaces
 reachable from its products. The role's `sdk.release-check` compares those
-API and ABI reports with the matching compressed descriptors shipped in
-its slice. Identical bytes require no diagnostic process. For changed
+API and ABI reports with the role's compressed baselines in `sdk/abi`.
+Identical bytes require no diagnostic process. For changed
 reports, require the original modules including re-export-only facades
 and run Swift's semantic diagnostics. The release assembly depends on
-both successful checks. A baseline edit leaves the other slice and both
-interface reports reusable.
+both successful checks. Each package ships the reports, never the
+baselines, which gain an addition only when a break replaces them. A
+baseline edit reaches that role's check alone and leaves both slices and
+both interface reports reusable.
 
 On Linux, [`android.generator`](../../collider/internal/swiftjava/generator.go)
 builds the pinned Swift Java tools separately from the Android SDK,

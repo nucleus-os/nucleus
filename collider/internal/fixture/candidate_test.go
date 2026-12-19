@@ -1,18 +1,16 @@
 package fixture
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
@@ -22,35 +20,29 @@ import (
 // the consumer exercises what a release adds.
 var binaryProbes = []string{"GPUConsumer", "FoundationConsumer"}
 
-// lastUnrelated is the minor of the newest public version whose executables
-// the version after it need not run: 0.7.0 delivered sources and no
-// binaries. A change that deliberately breaks the interface the probes link
-// names the newest public version here, and the version it becomes starts
-// over with no predecessor.
-const lastUnrelated = 7
-
-var minorVersion = regexp.MustCompile(`^0\.(0|[1-9][0-9]{0,8})\.0$`)
+// lastUnrelated is the newest public version whose executables the version
+// after it need not run: 0.7.0 delivered sources and no binaries. A change
+// that deliberately breaks the interface the probes link names the newest
+// public version here, and the version it becomes starts over with no
+// predecessor.
+var lastUnrelated = cijobs.Version{Minor: 7}
 
 // precedes says whether executables linked with a public version must keep
 // running beside the frameworks of the version that follows it.
-func precedes(version string) (bool, error) {
-	named := minorVersion.FindStringSubmatch(version)
-	if named == nil {
-		return false, fmt.Errorf("the public version %q is no 0.N.0", version)
-	}
-	minor, err := strconv.Atoi(named[1])
-	return minor > lastUnrelated, err
+func precedes(tag string) (bool, error) {
+	version, err := cijobs.ParseVersion(tag)
+	return version.Compare(lastUnrelated) > 0, err
 }
 
 func TestOnlyABinaryVersionPrecedesTheNext(t *testing.T) {
-	for version, want := range map[string]bool{"0.7.0": false, "0.8.0": true, "0.33.0": true} {
+	for version, want := range map[string]bool{"0.6.9": false, "0.7.0": false, "0.7.1": true, "0.8.0": true, "0.33.0": true} {
 		if got, err := precedes(version); err != nil || got != want {
 			t.Errorf("%s precedes the next version: %t, %v, want %t", version, got, err, want)
 		}
 	}
-	for _, version := range []string{"1.0.0", "0.9.1", "0.09.0", "main"} {
+	for _, version := range []string{"1.0.0", "0.9", "0.09.0", "0.9.01", "main"} {
 		if _, err := precedes(version); err == nil {
-			t.Errorf("%s was read as a version 0.N.0", version)
+			t.Errorf("%s was read as a version", version)
 		}
 	}
 }

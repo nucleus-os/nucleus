@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
@@ -84,8 +83,8 @@ func delivered(ctx context.Context, trustedRoot, release, revision string) (*cij
 // the tag its digest names.
 func publicTag(delivery *cijobs.Delivery, version string) (string, error) {
 	if delivery.Release == catalog.VersionedRelease {
-		if !cijobs.IsVersion(version) {
-			return "", fmt.Errorf("%s is published as a version 0.N.0, and --version is %q", delivery.Release, version)
+		if _, err := cijobs.ParseVersion(version); err != nil {
+			return "", fmt.Errorf("%s is published as a version: --version %w", delivery.Release, err)
 		}
 		return version, nil
 	}
@@ -219,7 +218,7 @@ func publishedCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.StringVar(&version, "version", "", "The version 0.N.0 that exposes the release for every platform")
+	flags.StringVar(&version, "version", "", "The version that exposes the release for every platform")
 	flags.BoolVar(&record, "record", false, "Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
 	return command
 }
@@ -381,6 +380,27 @@ type publicVersion struct {
 	Publication *cijobs.Publication `json:"publication,omitempty"`
 }
 
+// publicVersions lists the versions the public SDK repository tags, oldest
+// first, each with the commit it names.
+func publicVersions(ctx context.Context) ([]publicVersion, error) {
+	commits, err := publicTags(ctx, "0.*")
+	if err != nil {
+		return nil, err
+	}
+	var numbered []cijobs.Version
+	for tag := range commits {
+		if version, err := cijobs.ParseVersion(tag); err == nil {
+			numbered = append(numbered, version)
+		}
+	}
+	slices.SortFunc(numbered, cijobs.Version.Compare)
+	var versions []publicVersion
+	for _, version := range numbered {
+		versions = append(versions, publicVersion{Version: version.String(), Commit: commits[version.String()]})
+	}
+	return versions, nil
+}
+
 // versionsCommand reconciles the public versions with the store's records.
 func versionsCommand() *cobra.Command {
 	var trustedRoot string
@@ -405,21 +425,10 @@ func versionsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			commits, err := publicTags(cmd.Context(), "0.*")
+			versions, err := publicVersions(cmd.Context())
 			if err != nil {
 				return err
 			}
-			var versions []publicVersion
-			for version, commit := range commits {
-				if cijobs.IsVersion(version) {
-					versions = append(versions, publicVersion{Version: version, Commit: commit})
-				}
-			}
-			minor := func(version publicVersion) int {
-				number, _ := strconv.Atoi(strings.Split(version.Version, ".")[1])
-				return number
-			}
-			slices.SortFunc(versions, func(a, b publicVersion) int { return minor(a) - minor(b) })
 			var moved []string
 			for index := range versions {
 				version := &versions[index]
