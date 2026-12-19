@@ -928,12 +928,13 @@ struct AssignedLine {
             // ordered subtractions leave zero free space.
             var used = 0.0
             var remaining = target
-            var shrinks = false
-            for rule in rules {
-                let size = rule.preferred.length(main)!
-                used = sum(used, size)
-                remaining = coordinate(remaining - size)
-                shrinks = shrinks || rule.shrink > 0
+            let shrinks = rules.contains { $0.shrink > 0 }
+            if shrinks {
+                for rule in rules {
+                    let size = rule.preferred.length(main)!
+                    used = sum(used, size)
+                    remaining = coordinate(remaining - size)
+                }
             }
             if !shrinks || used < target || remaining == 0 {
                 #if LAYOUT_DIAGNOSTICS

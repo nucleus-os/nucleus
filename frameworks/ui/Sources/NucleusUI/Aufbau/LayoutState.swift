@@ -136,6 +136,7 @@ struct LayoutState: Sendable {
     var ordinal: Int32 = -1
     private var prefix = Int32.max
     var singleProposal = false
+    private var addedMember = false
     private(set) var firstAffected = -1
     var nextAffected = -1
     private(set) var staleSizing = false
@@ -150,16 +151,26 @@ struct LayoutState: Sendable {
     var assignedOverflow = LayoutOverflow.visible
     private var suffix = Int32.max
 
-    mutating func editMembership(start: Int, tail: Int) {
+    mutating func editMembership(start: Int, tail: Int, adding: Bool) {
+        if adding { addedMember = true }
         prefix = min(prefix, Int32(start))
         suffix = min(suffix, Int32(tail))
     }
 
-    var unchangedEnds: (start: Int, tail: Int)? {
+    struct Membership {
+        let start: Int
+        let tail: Int
+        let onlyMovesAndRemovals: Bool
+    }
+
+    var unchangedEnds: Membership? {
         guard staleSizing, changes.contains(.children), prefix != .max else { return nil }
         // A pending descendant can now occupy a different ordinal. Inspect
         // the whole current order, still reusing clean measurements.
-        return changes == .children ? (Int(prefix), Int(suffix)) : (0, 0)
+        if changes != .children {
+            return Membership(start: 0, tail: 0, onlyMovesAndRemovals: false)
+        }
+        return Membership(start: Int(prefix), tail: Int(suffix), onlyMovesAndRemovals: !addedMember)
     }
 
     #if LAYOUT_DIAGNOSTICS
@@ -176,6 +187,14 @@ struct LayoutState: Sendable {
         (sizing == nil ? 0 : 1) + measurements.count
     }
     #endif
+
+    // A sibling can join a line already invalidated in this drain.
+    // A query may have repopulated the cache, so check it before stopping.
+    mutating func prependToInvalidatedLine(_ ordinal: Int) -> Bool {
+        guard changes == .descendant, staleSizing, measurements.isEmpty else { return false }
+        firstAffected = ordinal
+        return true
+    }
 
     // Link a newly dirty branch once. Repeated invalidation after a
     // query still has to drop any measurements made since the last edit.
@@ -227,6 +246,7 @@ struct LayoutState: Sendable {
 
     mutating func finishAssignment() {
         changes = []
+        addedMember = false
         prefix = .max
         suffix = .max
         firstAffected = -1

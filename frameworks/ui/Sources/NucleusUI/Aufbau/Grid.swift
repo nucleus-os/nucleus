@@ -577,7 +577,7 @@ extension SizingScratch {
                     item.style.insets == LayoutInsets()
                 {
                     let child = frame.node.layoutChild(at: item.plan.index)
-                    fixed = child.layoutChildCount == 0 && !(child is any LayoutBaselineProviding)
+                    fixed = child.layoutChildCount == 0 && child.layoutBaselineProvider == nil
                 } else {
                     fixed = false
                 }

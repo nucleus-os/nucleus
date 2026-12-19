@@ -25,10 +25,12 @@ extension LayoutConstraints {
             if axis.available == .minContent { return axis.minimum }
             return .infinity
         }
-        self.init(
-            minWidth: offer.width.definite ?? offer.width.minimum, maxWidth: maximum(offer.width),
-            minHeight: offer.height.definite ?? offer.height.minimum,
-            maxHeight: maximum(offer.height))
+        // LayoutAxis already canonicalized the range. Intrinsic minimum
+        // content collapses to the lower bound even when it is positive.
+        minWidth = offer.width.definite ?? offer.width.minimum
+        minHeight = offer.height.definite ?? offer.height.minimum
+        maxWidth = max(minWidth, maximum(offer.width))
+        maxHeight = max(minHeight, maximum(offer.height))
     }
 }
 
@@ -77,8 +79,18 @@ extension View {
         ViewLayoutDiagnostics.current.measure(self, proposal)
         #endif
         let constraints = LayoutConstraints(proposal)
-        let size = constraints.constrain(measure(constraints))
-        let baseline = (self as? any LayoutBaselineProviding)?.layoutBaselines(for: size)
+        // Even a tight offer must run the callback before reading baselines.
+        let measured = measure(constraints)
+        #if LAYOUT_DIAGNOSTICS
+        if constraints.hasTightWidth && constraints.hasTightHeight {
+            ViewLayoutDiagnostics.current.tightMeasurements += 1
+        }
+        #endif
+        let size =
+            constraints.hasTightWidth && constraints.hasTightHeight
+            ? Size(width: constraints.minWidth, height: constraints.minHeight)
+            : constraints.constrain(measured)
+        let baseline = layoutBaselineProvider?.layoutBaselines(for: size)
         return LayoutMetrics(
             size: LayoutSize(width: size.width, height: size.height),
             firstBaseline: baseline?.firstFromTop,
@@ -134,8 +146,15 @@ extension View {
                 uiContext.layoutEdits.append { self.layoutStyle = newValue }
                 return
             }
-            let old = authoredLayout.style
-            guard old != newValue else { return }
+            // A changed dimension proves inequality without expanding
+            // the previous authored style. Preserve exact authored equality
+            // for gaps and other fields that can compile to the same rules.
+            let old = authoredLayout.rules
+            if old.width == newValue.width, old.height == newValue.height,
+                authoredLayout.style == newValue
+            {
+                return
+            }
             storeLayoutStyle(newValue)
             if let attachment = layoutAttachment {
                 #if LAYOUT_PHASES

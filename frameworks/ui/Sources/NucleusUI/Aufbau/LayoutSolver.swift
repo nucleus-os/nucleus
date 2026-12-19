@@ -91,10 +91,9 @@ struct Sizing: Sendable {
     // A resolved proposal has already consumed the percentage bases.
     // For an unpadded leaf the content and outer proposals are identical.
     static func leaf(_ measured: LayoutMetrics, key: LayoutProposal) -> Sizing {
-        let metrics = LayoutMetrics(
-            size: key.constrain(measured.size), firstBaseline: measured.firstBaseline,
-            lastBaseline: measured.lastBaseline)
-        return Sizing(key: key, metrics: metrics, reuse: .plainLeaf)
+        // View.measureLeaf already applied this exact offer. Only a
+        // padded leaf has a distinct outer proposal to resolve.
+        Sizing(key: key, metrics: measured, reuse: .plainLeaf)
     }
 
     @MainActor

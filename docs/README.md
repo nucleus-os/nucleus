@@ -357,12 +357,12 @@ consumer before verifying published packages.
    and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
    on Linux. Phase 2 reduced [View lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
    Phase 3 connected [placement and delivery](frameworks/ui/native-layout-qualification.md#solver-handoff-on-linux).
-   Phases 4–5 reduced clean entry costs and [reassessed the remaining gaps](frameworks/ui/native-layout-qualification.md#latest-accepted-results).
-   Continue with [first dirty paths](frameworks/ui/aufbau-performance-redesign-plan.md#phase-6--shorten-the-first-dirty-path),
-   short lines, dense edits, membership and lifetime in Phases 6–9.
-   Recheck delivery and the structural threshold in Phase 10 before
-   conditional kernel tuning in Phase 11 and
-   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-12--final-qualification) in Phase 12.
+   Phases 4–9 reduced scheduling, dirty path, line and attachment costs.
+   The [Phase 10 review](frameworks/ui/native-layout-qualification.md#latest-accepted-results)
+   keeps kernel tuning conditional. Continue with [first use](frameworks/ui/aufbau-performance-redesign-plan.md#phase-11--isolate-first-use-and-bypass-repeated-descent),
+   retained line inputs and View lifetime in Phases 11–13. Recheck the
+   structural threshold before tuning in Phase 14 and
+   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-15--final-qualification) in Phase 15.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.

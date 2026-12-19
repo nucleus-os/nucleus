@@ -113,6 +113,41 @@ import UITestSupport
         }
     }
 
+    @Test func canonicalOffersConstrainLeafMetricsBeforeBaselines() {
+        final class Leaf: View, LayoutBaselineProviding {
+            var offers = [LayoutConstraints]()
+            var baselineSizes = [Size]()
+
+            override func measure(_ constraints: LayoutConstraints) -> Size {
+                offers.append(constraints)
+                return Size(width: .infinity, height: 200)
+            }
+
+            func layoutBaselines(for size: Size) -> LayoutBaselineMetrics {
+                baselineSizes.append(size)
+                return LayoutBaselineMetrics(firstFromTop: 3, lastFromBottom: 2)
+            }
+        }
+        let leaf = Leaf()
+        let key = LayoutProposal(
+            width: LayoutAxis(minimum: 12, available: .minContent),
+            height: LayoutAxis(minimum: 8, available: .limited(20)))
+        let first = leaf.measureLeaf(proposal: key)
+        #expect(first.size == LayoutSize(width: 12, height: 20))
+        #expect(first.lastBaseline == 18)
+        let tight = LayoutProposal(
+            width: LayoutAxis(definite: 15), height: LayoutAxis(definite: 10))
+        let next = leaf.measureLeaf(proposal: tight)
+        #expect(next.size == LayoutSize(width: 15, height: 10))
+        #expect(next.lastBaseline == 8)
+        #expect(
+            leaf.offers == [
+                LayoutConstraints(minWidth: 12, maxWidth: 12, minHeight: 8, maxHeight: 20),
+                .tight(Size(width: 15, height: 10)),
+            ])
+        #expect(leaf.baselineSizes == [Size(width: 12, height: 20), Size(width: 15, height: 10)])
+    }
+
     @Test func tightGridCellsFollowChangedAreasUntilTheyReadContent() {
         let grid = View(grid: LayoutGrid(columns: [.percent(0.25), .fraction(1)]))
         let label = Probe()
@@ -334,6 +369,45 @@ import UITestSupport
         }
     }
 
+    @Test func reorderingPreservesIndicesAndNewOrDirtyOperands() {
+        let row = View(flow: .row, alignment: .start)
+        var children = (0..<16).map { _ in item(10) }
+        for child in children { row.addArrangedSubview(child) }
+        row.arrange(in: Rect(width: 240, height: 20))
+
+        func check() {
+            row.layoutIfNeeded()
+            var x = 0.0
+            for (index, child) in children.enumerated() {
+                #expect(row.indexOfChild(child.id) == index)
+                #expect(child.frame.x == x)
+                x += child.frame.width
+            }
+            #expect(!row.needsLayout)
+        }
+
+        row.insertSubview(children[7], at: 4)
+        let moved = children.remove(at: 7)
+        children.insert(moved, at: 4)
+        check()
+        #expect(children.allSatisfy { $0.measurements == 1 })
+
+        let added = item(17)
+        row.addArrangedSubview(added)
+        children.insert(added, at: 3)
+        row.replaceArrangedSubviews(with: children)
+        check()
+        #expect(added.frame.width == 17)
+
+        children[10].layoutStyle.width = .points(18)
+        _ = row.measure(.unconstrained)
+        children.swapAt(4, 5)
+        row.replaceArrangedSubviews(with: children)
+        children[12].layoutStyle.width = .points(19)
+        check()
+        #expect(children[10].frame.width == 18 && children[12].frame.width == 19)
+    }
+
     @Test func membershipEditsKeepUntouchedEndsAndUseCurrentOrdinals() {
         let row = View(flow: .row, alignment: .start)
         let a = item(10), b = item(0), c = item(0), d = item(14), e = item(15)
@@ -535,6 +609,25 @@ import UITestSupport
         #expect(root.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
         #expect(row.subtreeDirtyGenerations.geometry == c.dirtyGenerations.geometry)
         #expect(c.dirtyGenerations.geometry > b.dirtyGenerations.geometry)
+    }
+
+    @Test func clearedDamageStartsAgainAtNextDeliveredSibling() {
+        let row = View(flow: .row, alignment: .start)
+        let a = Probe()
+        let b = Probe()
+        let c = Probe()
+        row.replaceArrangedSubviews(with: [a, b, c])
+        row.arrange(in: Rect(x: 0, y: 0, width: 120, height: 20))
+        row.clearDirtyChildren()
+        b.onArrange = { [self] in
+            #expect(dirtyChildren(row) == [a.id, b.id])
+            row.clearDirtyChildren()
+        }
+        defer { b.onArrange = nil }
+        a.desired.width += 2
+        a.invalidateIntrinsicContentSize()
+        row.layoutIfNeeded()
+        #expect(dirtyChildren(row) == [c.id])
     }
 
     @Test func mixedShiftsRespectDeclinedAndRepeatedArrangement() {

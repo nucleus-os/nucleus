@@ -13,22 +13,27 @@ open class View: Responder, Accessible, ~Sendable {
     var attachmentGeneration: UInt64 = 0
     package let semanticLayerKind: Layers.LayerKind
     package var semanticBackdropMaterial: BackdropMaterial
-    package weak var parentView: View? {
-        didSet { updateAppearanceInheritance() }
+    private weak var storedParent: View?
+    package final var parentView: View? {
+        get { storedParent }
+        set {
+            storedParent = newValue
+            updateAppearanceInheritance(from: newValue)
+        }
     }
 
     // A false value proves that both lookups can go straight to the
     // environment. Losing a weak parent can leave a conservative true.
     private(set) var hasAppearanceOverrides = false
 
-    private func updateAppearanceInheritance() {
+    private func updateAppearanceInheritance(from parent: View?) {
         let active =
             appearance != nil || paletteOverride != nil
-            || parentView?.hasAppearanceOverrides == true
+            || parent?.hasAppearanceOverrides == true
         guard active != hasAppearanceOverrides else { return }
         hasAppearanceOverrides = active
         for child in childViews {
-            child.updateAppearanceInheritance()
+            child.updateAppearanceInheritance(from: self)
         }
     }
 
@@ -253,6 +258,15 @@ open class View: Responder, Accessible, ~Sendable {
     final var layoutAttachment: LayoutAttachment?
     final var detachedLayout: DetachedLayout?
     var measuringLayout = false
+    // Conformance is a property of the concrete view, independent of
+    // membership and offers. Never cache the provider or its metrics here.
+    private var lacksLayoutBaselines = false
+    final var layoutBaselineProvider: (any LayoutBaselineProviding)? {
+        if lacksLayoutBaselines { return nil }
+        let provider = self as? any LayoutBaselineProviding
+        if provider == nil { lacksLayoutBaselines = true }
+        return provider
+    }
     final var layoutMemberCount = 0
     final var layoutRevision: UInt64 = 0
     final var layoutUsesNativePrefix = true
@@ -262,7 +276,7 @@ open class View: Responder, Accessible, ~Sendable {
     public var appearance: Appearance? {
         didSet {
             guard appearance != oldValue else { return }
-            updateAppearanceInheritance()
+            updateAppearanceInheritance(from: parentView)
             notifyEffectiveAppearanceChanged()
         }
     }
@@ -271,7 +285,7 @@ open class View: Responder, Accessible, ~Sendable {
         set {
             guard newValue != paletteOverride?.value else { return }
             Override.store(newValue, in: &paletteOverride)
-            updateAppearanceInheritance()
+            updateAppearanceInheritance(from: parentView)
             notifyEffectiveAppearanceChanged()
         }
     }
@@ -397,7 +411,7 @@ open class View: Responder, Accessible, ~Sendable {
         if let currentIndex {
             childViews.remove(at: currentIndex)
             childViews.insert(child, at: index)
-            reindexChildren(startingAt: min(currentIndex, index))
+            reindexChildren(startingAt: min(currentIndex, index), through: max(currentIndex, index))
             layoutMembershipChanged(
                 from: min(currentIndex, index),
                 keepingLast: childViews.count - max(currentIndex, index) - 1)

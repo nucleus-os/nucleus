@@ -1,6 +1,6 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–5 are complete on Linux. Phase 6 is next.
+Status: active. Phases 0–10 are complete on Linux. Phase 11 is next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -17,7 +17,7 @@ boundary. Swift and NitroUI use the same views.
 
 ## Execution order
 
-Run Phases 0–12 in order. Supporting plans number their own steps.
+Run Phases 0–15 in order. Supporting plans number their own steps.
 Use the [Linux scorecard](native-layout-qualification.md#linux-scorecard)
 and [execution cost checks](native-layout-qualification.md#execution-cost-checks)
 for baselines and targets. At each change predict the work reduction,
@@ -82,88 +82,143 @@ Phases 6–10 address the structural gaps before dedicated kernel tuning.
 
 ## Phase 6 — Shorten the first dirty path
 
-Start with cold first edit, the 341-view leaf and sustained tree edits.
-Separate first-use and warm state access, invalidation, refit, placement
-and scheduler descent. Match slow samples to CPU time and count visited
-pages, state accesses and branches between required hooks. Check whether
-the solver and scheduler independently rediscover the same path.
+**Complete on Linux.** A fresh single edit carries up to nine validated
+child ordinals from invalidation to refit. A query, branch, different
+root, ambiguous offer or deeper path uses ordinary traversal. The
+scheduler consumes single-child links up to a hook or fork without
+stacking intermediate work. It still clears every link.
 
-Test carrying a validated destination and ancestor positions from
-invalidation through the next pass. Try skipping intermediate scheduler
-nodes only when the pending chain has one recipient and no intervening
-hook. Invalidate that proof on another edit, reparenting, slot reuse or
-a callback that queues more work. Compare each change separately.
-Keep the authoritative pending list and synchronous callback order.
-
-**Gate.** Reduce measured path work and repeat the whole-edit gain.
-Check the cold p50 and p99 budgets separately. Charge path preparation
-to mount and measure the full cycle, retained bytes, deep chains,
-two dirty siblings and a second edit after a deferred assignment.
+The large tree edit dropped from 19 state accesses to 13 and from
+seven scheduler entries to two. The path alone took 4.06 µs sustained.
+With both changes (`rd61a` / `rd61b`) it took 3.89 / 3.90 µs, previously
+4.14 / 4.15. Cold cycle medians reached 16.74 / 16.75 ms. Cold first
+edit remained unresolved at 14.89 / 14.84 µs and missed both targets.
+Keep cold pages and first-use state separate from warm traversal.
 
 ## Phase 7 — Reduce fixed costs on short lines
 
-Compare limit changes, percentage resize and both four-sibling edits.
-Measure rule refresh, proposal setup, refit and change recording on
-the same samples. For definite lines test retaining the input positions
-and constraints needed to evaluate a changed axis directly. For a
-single fixed edit reuse the validated path from Phase 6 where available.
-Keep full distribution for changed eligibility or uncertain dependencies.
+**Complete on Linux.** Reuse canonical axis bounds, measure even under
+tight constraints and read baselines after constraining the result once.
+Remember absence of a baseline provider on the View. Percentage lines
+without shrink resolve each preferred extent once. The existing line
+rules retain positions and constraints without a second operand table.
 
-**Gate.** Require fewer state accesses or rebuilt operands and repeated
-end-to-end gains. Check clamp crossings, reversed edits, baselines, text,
-default shrink and stretch, and both ends of 256 siblings. Count bytes
-and warm edits needed to repay any additional preparation.
+Three tight measurements per limits or percentage edit and one per fixed
+sibling edit avoided duplicate clamping. Limits grow went from 3.11 to
+3.04 / 3.05 µs, percentage resize from 4.49 to 4.42 / 4.44 and last of
+four from 2.36 to 2.31 / 2.31 (`rd71a` / `rd71b`). No additional
+mounted bytes or preparation pass. First of 256 was slightly slower
+and remains a delivery control. These gains did not close the short-line gaps.
 
 ## Phase 8 — Coalesce dense edits and membership changes
 
-Measure repeated work between the first write and flush on full feed
-updates. Test collecting changed operands once per affected line while
-publishing each style immediately. Force pending dependencies current
-before measurement, a synchronous query or a membership change.
-For bar and window edits measure index repair and invalidation separately.
-Test limiting repair to the affected range when stable identities prove
-the other bindings remain valid. Treat grid intrinsic contribution
-changes separately if track dependency checks show avoidable work.
+**Complete on Linux.** Later siblings link into an invalidated line
+unless a query repopulated it. Changed dimensions prove an authored
+style changed without rebuilding the previous value. Reorders repair
+only affected index positions. Moves and removals with no new or dirty
+members skip the preliminary scan. Combined edits retain validation.
 
-**Gate.** Reduce repeated invalidations, repaired positions or track
-evaluations. Check full feed against a single row, reorder against
-insert and detach, both recycling directions, spans and text reflow.
-Include the next pass, stale deliveries and live callback order.
+Full feed visited 97 invalidations instead of 128. That alone left
+the median nearly flat. With the style change the full edit fell from
+169.35 / 169.59 to 166.64 / 166.67 µs (`rd81a` / `rd81b`). Reorder
+and detach used 51 and 50 state accesses instead of 99 and 97. Reorder
+fell from 9.71 / 9.68 to 9.48 / 9.49 µs. Recycling both moves and
+remeasures a row. It still scans and rose about 1%. Reopen with a
+validated mapping for simultaneous moves and metric edits. Intrinsic
+track changes moved all 96 recipients, leaving no stationary range.
 
 ## Phase 9 — Reduce attachment and retirement costs
 
-Separate ordinary View destruction, membership repair, page release and
-external engine teardown on cold, feed and 341-view cycles. Compare
-fresh native insertion with ordinary insertion on identical views.
-Test amortizing slot setup for consecutive fresh children and removing
-redundant per-member bookkeeping as pages retire. Keep every View,
-immediate queries, independent generations and last results for surviving
-branches. Release each page when its last member leaves.
+**Complete on Linux.** Fresh insertion bypasses transfer and forwards
+the known parent to appearance inheritance. Unqueried prefixes defer
+revision bookkeeping until binding. Retirement reads live slots
+directly, preserves survivors’ results and releases pages synchronously.
 
-**Gate.** Reduce operations per attachment or retirement and improve
-the complete cycle twice. Check partial detach, cross-root transfer,
-weak release and memory after teardown. Never shift release to the
-next operation or assume a descendant has no external owner.
+Cold mount skipped 5,460 prefix updates and removal retired 5,461 direct
+slots. Comparing `rd81` with `rd90`, median mount plus first edit plus
+removal fell from 16.48 / 16.51 to 15.43 / 15.46 ms. The 341-view cycle
+fell from 853 / 852 to 803 / 801 µs and feed from 524 / 523 to 495 / 496 µs.
+Mount drove the gain. Removal stayed nearly flat. Cold mount still
+allocated 14,902 times and median residual heap stayed near 32 KB.
+Transfer, partial detach, weak release and surviving branch checks passed.
 
 ## Phase 10 — Recheck delivery and structural gaps
 
-Recompute the [delivery comparison](native-layout-qualification.md#frame-delivery-attribution).
-Separate per-recipient frame writes, geometry propagation and remaining
-hooks. For wide changes test sharing validated parent and damage work
-across overrides only up to the next observable read or callback.
-Preserve declined and repeated writes, host notifications, animation
-and hit testing. Measure layer publication independently. Reopen clean
-entry only for measured work above the clock and driver floor.
+**Complete on Linux.** The [competitive review](native-layout-qualification.md#structural-review)
+found 19/36 repeated common same-view leads and 4/6 grid. The live
+comparison held 5/36 and 2/6. Only cold first edit missed budget.
+Work after placement alone exceeded the fastest full live reference
+on 14 then 13 of 32 active rows. Sharing parent and ordinal lookup
+and testing existing damage first failed to improve wide changes
+consistently. Removed the trial and kept callback coverage. Measure
+[publication separately](native-layout-qualification.md#delivery-and-publication).
 
-**Gate.** Repeat the [competitive review](native-layout-qualification.md#competitive-gap-review).
-Aim for 31/31 active common and 4/4 active grid same-view leads. Require
-30/36 repeated common same-view leads before dedicated kernel tuning.
-Below that checkpoint revise the structural plan again. Keep every
-unresolved result open and distinguish shared costs from engine gaps.
+The 30/36 checkpoint remains open. Phases 11–13 address first use,
+the 12 remaining active common same-view gaps and the cost of delivering
+to actual Views. Keep all seven clean comparisons in the totals.
 
-## Phase 11 — Specialize measured numerical kernels
+## Phase 11 — Isolate first use and bypass repeated descent
 
-Select candidates from the Phase 10 profiles. Estimate the best possible
+Start with fresh processes and compare the first edit to a second
+identical-path edit and a different cold branch. Attribute the remaining
+[first-use allocation](native-layout-qualification.md#retained-computation-phase-0-on-linux),
+page touches, mutation, descent, assignment and hooks. Match samples
+by launch and step. Keep all initialization in the charged cycle.
+
+Test jumping to the affected line directly from the invalidation drain.
+Use a short-lived reference from the edited branch and validated store
+indices for ancestor repair. Discard the proof on a query, ambiguous
+proposal, root or membership change, overflow escape or second branch.
+Keep no new strong back edge. Stop borrowing records before callbacks.
+
+**Gate.** Target 7.409 µs p50 and 8.942 µs p99 on the first cold edit.
+Require fewer child reads and two faster cycles before retaining the
+change. Check sustained and 341 leaf edits, arbitrary depth, transfer,
+survivors, page release and memory. Record any residual miss separately.
+
+## Phase 12 — Retain line inputs through assignment
+
+Measure how much of each short line goes to rebuilding inputs, querying
+leaves and committing results. Test one retained line program mapping
+changed dimensions to the affected constraints and destinations. Keep
+resolved operands only while proposal, style and membership remain valid.
+Exercise limits in both directions, percentage changes, first and last
+of four, and the first edit after a query. Preserve tight measurements,
+baseline order and width-sensitive text.
+
+Extend the same dependency tracking to dense feed rows only if sparse
+edits stay cheap. Drain changed children once in native order and carry
+their inputs through assignment. Invalidate the program on mixed
+membership changes until a current ordinal mapping is proven. Check
+both recycling directions, bar changes, grid dependencies and inbox.
+
+**Gate.** Require fewer input reads and repeated through-delivery gains.
+Charge compilation, added storage, edits and disposal. Reject savings
+that rely on skipping an observable callback or penalize one-row edits.
+
+## Phase 13 — Reconcile View lifetime and delivery costs
+
+Compare the three complete cycles on identical views. Attribute ordinary
+View creation, weak links, effective appearance, record binding, survivor
+preservation and destruction against each adapter. Test reserving dense
+child ranges at a known-size insertion and separating dead records from
+survivor data. Reject deferred teardown or a duplicate hierarchy.
+
+For wide edits measure accepted writes, unchanged recipients, translation
+runs, hooks and the remaining flush. Reopen batching only for work that
+can cross a proven callback-free region. Keep observable damage, host
+requests and active input geometry current at every override. Report
+layer publication separately. Repeat the [competitive review](native-layout-qualification.md#competitive-gap-review).
+
+**Gate.** Target all 31 active common and four active grid same-view
+leads. Require 30/36 repeated common same-view leads before dedicated
+kernel work. Below that threshold revise the structural phases against
+the remaining measured costs. Keep unresolved and clean rows in the
+original scorecard.
+
+## Phase 14 — Specialize measured numerical kernels
+
+Select candidates from the Phase 13 profiles. Estimate the best possible
 whole-operation gain by removing the measured kernel time. Skip a trial
 when even that bound cannot move the targeted result beyond noise.
 
@@ -186,7 +241,7 @@ actor. Retain the [Highway and GPU criteria](native-layout-plan.md#cpu-and-gpu-e
 precision and callback order. Record code size, memory, small cases
 and tail latency. Drop unsuccessful variants and record the evidence.
 
-## Phase 12 — Final qualification
+## Phase 15 — Final qualification
 
 Compare the complete engine with the [original integrated baseline](native-layout-qualification.md#integrated-qualification-on-linux) and report the
 [competitive targets](native-layout-qualification.md#execution-cost-checks).

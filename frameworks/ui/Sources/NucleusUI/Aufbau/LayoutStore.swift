@@ -63,6 +63,14 @@ private struct LayoutQueue: ~Copyable {
     }
 }
 
+// A fresh single edit already visited the branch in reverse. Consume
+// the proof before any callback, never across a query or another edit.
+struct RefitPath {
+    var ordinals: InlineArray<9, Int32> = .init(repeating: -1)
+    var count = 0
+    var root: LayoutToken?
+}
+
 /// The native hierarchy owns the views. This index owns only derived data.
 @MainActor
 final class LayoutStore {
@@ -215,24 +223,34 @@ final class LayoutStore {
         // Once the root is gone, no slot in this store can be reused.
         // Leave live records in place for survivors and release each page
         // together when its last attachment retires.
+        @MainActor
         mutating func retire(_ token: LayoutToken) {
-            directCount = 0
+            // Retirement never compacts. The direct prefix stays valid for
+            // survivors, and stale tokens still fail denseIndex via slots.
+            #if LAYOUT_DIAGNOSTICS
+            if token.slot < directCount { ViewLayoutDiagnostics.current.directRetirements += 1 }
+            #endif
+            let index = token.slot < directCount ? token.slot : slots[token.slot]
+            assert(self[index].token == token)
+            slots[token.slot] = -1
+            count -= 1
+            if count == 0 {
+                directCount = 0
+                slots = UniqueArray()
+                pages = UniqueArray()
+                remaining = UniqueArray()
+                return
+            }
+            // A single page shares the store lifetime. Only a multi-page
+            // store needs separate counts to free empty pages early.
+            guard pages.count > 1 else { return }
             if remaining.isEmpty {
                 remaining.reserveCapacity(pages.count)
                 for index in pages.indices { remaining.append(UInt8(pages[index].count)) }
             }
-            let index = slots[token.slot]
-            assert(self[index].token == token)
-            slots[token.slot] = -1
-            count -= 1
             let page = index / Self.width
             remaining[page] -= 1
             if remaining[page] == 0 { pages[page] = UniqueArray() }
-            if count == 0 {
-                slots = UniqueArray()
-                pages = UniqueArray()
-                remaining = UniqueArray()
-            }
         }
 
         mutating func removeLast(filling index: Int) -> Record {
@@ -300,8 +318,10 @@ final class LayoutStore {
     // Flush before either read of the measurement cache. No callbacks run
     // here. A query consumes invalidations but leaves every branch marked
     // for assignment, so the next flush can merge or extend that path.
-    func flushEdits() {
-        guard queue.count != 0 else { return }
+    @discardableResult
+    func flushEdits() -> RefitPath {
+        var path = RefitPath()
+        guard queue.count != 0 else { return path }
         #if canImport(Tracy)
         let invalidation = Trace.enabled ? Trace.beginZone("nucleus.layout.invalidate") : nil
         defer { invalidation?.end() }
@@ -313,6 +333,7 @@ final class LayoutStore {
             LayoutDiagnostics.record { $0.drainTime += elapsed }
         }
         #endif
+        let single = queue.count == 1
         while queue.count > 0 {
             let last = queue.count - 1
             let entry = queue[last]
@@ -322,35 +343,56 @@ final class LayoutStore {
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record { $0.drainedEdits += 1 }
             #endif
-            invalidateBranch(at: index, change: entry.changes)
+            invalidateBranch(at: index, change: entry.changes, single: single, path: &path)
         }
         queue.trim(to: pathLimit)
+        return path
     }
 
-    private func invalidateBranch(at index: Int, change: LayoutChange) {
+    private func invalidateBranch(
+        at index: Int, change: LayoutChange, single: Bool, path: inout RefitPath
+    ) {
         var current = index
         var reason = change
-        var child = -1
+        var ordinal = -1
+        var tracing = single
         while true {
             let fresh = !records[current].state.dirty
-            let ordinal = child < 0 ? -1 : Int(records[child].state.ordinal)
-            if ordinal >= 0 {
-                records[child].state.nextAffected = records[current].state.firstAffected
-            }
             #if LAYOUT_DIAGNOSTICS
             LayoutDiagnostics.record {
                 $0.invalidationVisits += 1
                 if fresh { $0.dirtyBranches += 1 }
             }
             #endif
-            guard records[current].state.invalidate(reason, child: ordinal),
-                let parent = records[current].parent, let next = denseIndex(parent)
-            else { break }
+            guard records[current].state.invalidate(reason, child: ordinal) else { break }
+            tracing =
+                tracing && fresh
+                && (current == index || records[current].state.affectedChild == ordinal)
+            guard let parent = records[current].parent else {
+                if tracing && path.count > 0 { path.root = records[current].token }
+                break
+            }
+            guard let next = denseIndex(parent) else { break }
             // A queued style replacement discards the entire parent
             // program. Its own entry propagates before the next read.
             let pending = records[next].queued
             if pending >= 0, queue[pending].changes.contains(.style) { break }
-            child = fresh ? current : -1
+            ordinal = fresh ? Int(records[current].state.ordinal) : -1
+            if ordinal >= 0 {
+                let sibling = records[next].state.firstAffected
+                records[current].state.nextAffected = sibling
+                if sibling >= 0, records[next].state.prependToInvalidatedLine(ordinal) { break }
+                if tracing && sibling < 0 && records[current].state.singleProposal
+                    && path.count < path.ordinals.count
+                {
+                    path.ordinals[path.count] = Int32(ordinal)
+                    path.count += 1
+                } else {
+                    tracing = false
+                }
+            } else {
+                tracing = false
+            }
             current = next
             reason = .descendant
         }
@@ -499,6 +541,17 @@ final class LayoutStore {
     func updateChildren(
         of parent: View, appending child: View? = nil, edit: (start: Int, tail: Int)? = nil
     ) {
+        // Native ordinals are the binding for a pure prefix. Before the
+        // first query there is no prior program or mixed index to repair.
+        if !hasQueries, parent.layoutUsesNativePrefix,
+            parent.layoutMemberCount == parent.childViews.count
+        {
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.nativePrefixUpdates += 1
+            #endif
+            parent.layoutRevision += 1
+            return
+        }
         let index = records.slots[parent.layoutAttachment!.token.slot]
         // Native order already supplies a range of attached slots in
         // pure containers. Trailing manual children leave it intact.
@@ -529,7 +582,7 @@ final class LayoutStore {
                 start = members.prefix { $0.nativeIndex < edit.start }.count
                 tail = members.count - members.prefix { $0.nativeIndex < end }.count
             }
-            records[index].state.editMembership(start: start, tail: tail)
+            records[index].state.editMembership(start: start, tail: tail, adding: child != nil)
         }
     }
 
@@ -591,7 +644,11 @@ extension View {
             existing.store.attachRoot(existing.token, to: layoutAttachment!.token)
         } else {
             let attachment = ensureLayoutAttachment()
-            child.moveLayout(to: attachment.store, parent: attachment.token)
+            if child.layoutAttachment == nil && child.layoutMemberCount == 0 {
+                attachment.store.insert(child, parent: attachment.token)
+            } else {
+                child.moveLayout(to: attachment.store, parent: attachment.token)
+            }
         }
         layoutMemberCount += 1
         let index = childViews.last === child ? childViews.count - 1 : indexOfChild(child.id)!

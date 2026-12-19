@@ -117,7 +117,7 @@ extension View {
             lastChange = index
         }
         if let firstChange {
-            reindexChildren(startingAt: firstChange)
+            reindexChildren(startingAt: firstChange, through: lastChange)
             recordMutation(.structure)
             layoutMembershipChanged(
                 from: firstChange, keepingLast: childViews.count - lastChange - 1)
@@ -227,10 +227,13 @@ extension View {
         childViews.append(child)
     }
 
-    func reindexChildren(startingAt start: Int) {
+    func reindexChildren(startingAt start: Int, through last: Int? = nil) {
         guard start < childViews.endIndex else { return }
+        // A materialized index already knows both unchanged ends.
+        let build = childViewIndices.isEmpty
+        let end = build ? childViews.endIndex : last.map { $0 + 1 } ?? childViews.endIndex
         childViewIndices.reserveCapacity(childViews.count)
-        for index in (childViewIndices.isEmpty ? 0 : start)..<childViews.endIndex {
+        for index in (build ? 0 : start)..<end {
             let child = childViews[index]
             childViewIndices[child.id] = index
         }

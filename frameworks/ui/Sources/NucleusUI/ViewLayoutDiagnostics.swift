@@ -62,6 +62,10 @@ package final class ViewLayoutDiagnostics {
     var ruleReads = 0
     var stateAccesses = 0
     var measurements = 0
+    var tightMeasurements = 0
+    var forwardedLinks = 0
+    var nativePrefixUpdates = 0
+    var directRetirements = 0
     var measured: Set<ObjectIdentifier> = []
     var changed = 0
     var isolatedChanges = 0
@@ -146,6 +150,9 @@ package final class ViewLayoutDiagnostics {
             ("hostCalls", calls), ("countReads", countReads),
             ("childReads", childReads), ("styleReads", styleReads),
             ("stateAccesses", stateAccesses),
+            ("tightMeasurements", tightMeasurements),
+            ("forwardedLinks", forwardedLinks), ("nativePrefixUpdates", nativePrefixUpdates),
+            ("directRetirements", directRetirements),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),
             ("changed", changed), ("delivered", delivered.count), ("hookCalls", hookCalls),
             ("isolatedChanges", isolatedChanges), ("siblingRanges", siblingRanges),

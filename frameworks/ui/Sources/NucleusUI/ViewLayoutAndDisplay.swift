@@ -69,6 +69,14 @@ struct LayoutSchedule {
         }
     }
 
+    // No callback can run between these links. Stop before a hook or
+    // fork so reentrant work still observes the normal drain order.
+    private mutating func takeOnlyChild() -> ViewID? {
+        guard !needsLayout, !dense, others.isEmpty, let first else { return nil }
+        self.first = nil
+        return first
+    }
+
     // A single branch runs before every pending sibling. Keep it off
     // the stack, including at each ancestor along a deep edited path.
     fileprivate mutating func drain(_ parent: View, into work: inout LayoutWork) -> LayoutWork
@@ -83,7 +91,15 @@ struct LayoutSchedule {
             }
         } else if others.isEmpty {
             if let index = parent.indexOfChild(first) {
-                return LayoutWork.Entry(parent.childViews[index])
+                var child = parent.childViews[index]
+                while let id = child.layoutSchedule.takeOnlyChild() {
+                    #if LAYOUT_DIAGNOSTICS
+                    ViewLayoutDiagnostics.current.forwardedLinks += 1
+                    #endif
+                    guard let next = child.indexOfChild(id) else { return nil }
+                    child = child.childViews[next]
+                }
+                return LayoutWork.Entry(child)
             }
         } else {
             others.append(first)

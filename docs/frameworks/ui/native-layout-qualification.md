@@ -15,29 +15,29 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers [clean entry and scheduling](#latest-accepted-results).
+pair covers [dirty paths through retirement](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 5 / 30 / 1 | 5 / 29 / 2 | 5/36 |
+| Live common | 5 / 28 / 3 | 5 / 28 / 3 | 5/36 |
 | Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
-| Same views common | 19 / 9 / 8 | 18 / 8 / 10 | 18/36 |
+| Same views common | 19 / 8 / 9 | 19 / 8 / 9 | 19/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
-| Solver grid | 3 / 3 / 0 | 3 / 3 / 0 | 3/6 |
+| Solver grid | 3 / 2 / 1 | 3 / 3 / 0 | 3/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation changed from 2.346× / 2.390× to 2.066× / 2.120×. Live common wins
-against individual providers were 10 / 10 versus unrounded Taffy, 14 / 14
-versus Taffy 1×, 13 / 13 versus Starlight and 17 / 18 versus Yoga. A loss against any
+operation changed from 2.066× / 2.120× to 2.081× / 2.125×. Live common wins
+against individual providers were 10 / 10 versus unrounded Taffy, 15 / 15
+versus Taffy 1×, 14 / 14 versus Starlight and 18 / 18 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-36 passed both percentiles twice. Resume macOS confirmation after
+37 passed both percentiles twice. Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
@@ -55,7 +55,7 @@ edits distinct. Judge each operation on each host independently.
 
 Preserve the [original integrated comparison](#integrated-qualification-on-linux)
 and the [retained engine baseline](#retained-engine-baseline) through
-[final qualification](aufbau-performance-redesign-plan.md#phase-12--final-qualification).
+[final qualification](aufbau-performance-redesign-plan.md#phase-15--final-qualification).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
 and repeat its baseline before attributing a difference to Aufbau.
@@ -140,173 +140,157 @@ common and 4/6 grid. Keep [construction and retirement checks](#view-constructio
 
 ### Latest accepted results
 
-### Latest accepted results
-
-Linux x86_64, Swift 6.4.4, CPU 6. Compare direct handoff
-(`rd32a` / `rd32b`) with grouped scheduling and out-of-line
-deferred frame capture (`rd43a` / `rd43b`). Times below come from
-independent release runs with the same controls and timing boundaries.
-All 42 live medians were lower in both comparisons. The median reduction
-across rows was 5.3% / 5.6%. Treat sub-percent movements as inconclusive.
+Linux x86_64, Swift 6.4.4, CPU 6. Compare grouped scheduling
+(`rd43a` / `rd43b`) with [dirty paths through retirement](aufbau-performance-redesign-plan.md#phase-6--shorten-the-first-dirty-path)
+(`rd90a` / `rd90b`). Median live p50 reduction across 42 operations
+was 3.9% / 3.5%. The controls also moved. Combined live leads held
+on exactly the same operations.
 
 #### Clean entry
 
-| Live operation | Prior p50 ns | New p50 ns | New p99 ns |
-| --- | ---: | ---: | ---: |
-| Bar | 107 / 107 | 84 / 90 | 104 / 103 |
-| Tree | 100 / 101 | 84 / 84 | 90 / 100 |
-| Wrap | 113 / 111 | 96 / 94 | 122 / 113 |
-| Words | 103 / 103 | 85 / 85 | 101 / 120 |
-| Shaped | 104 / 104 | 86 / 85 | 105 / 104 |
-| Tracks | 131 / 132 | 86 / 88 | 119 / 118 |
-| Spans | 126 / 127 | 86 / 86 | 119 / 122 |
-
-The original optimized clean path made three indirect property calls.
-Making scheduling fields final reduced the ranked flush from 49–53 to
-43 ns. Reading slot, local work and pending children together reduced
-it to 34 ns. Moving deferred capture off ordinary writes kept it at
-34–35 ns and helped mutation most on grid. The isolated unchanged setter
-did not improve measurably. No duplicate dirty flag was needed.
-
-The [diagnostic probes](#replay-and-attribution) measured a 10–11 ns
-empty interval, 27 ns including an unchanged write and 29 ns including
-rectangle construction. The latter includes the clock. Root, member
-and manual flushes in a loop went from 22 / 53 / 21 to 3 / 47 / 3 ns.
-A member still resolves its connected root. All 32 clean steps had
-zero solver time, sizing, placement, frame writes, scheduler visits and
-hooks. The seven live rows allocated nothing. Keep the full operation
-including fixture access and timing in the comparison.
+Grouped scheduling reduced clean flushes from 49–53 to 34–35 ns in
+Phase 4. The latest whole clean calls cost 85–96 ns, up to 8 ns more
+than before. The isolated root, member and manual flushes still take
+3 / 47 / 3 ns in the first diagnostic run. Track and span calls lead.
+Tree remains unresolved. Bar, shaped text, words and wrap lose.
+Keep driver access and clocks charged. Reopen only if a repeatable
+increase can be isolated inside the flush.
 
 #### Dirty controls and lifetime
 
-| Live operation | Prior p50 µs | New p50 µs | New p99 µs |
+| Live operation | Prior p50 µs | Current p50 µs | Current p99 µs |
 | --- | ---: | ---: | ---: |
-| Cold mount | 15,631 / 15,678 | 14,828 / 14,986 | 15,966 / 15,794 |
-| Cold first edit | 18.08 / 17.15 | 14.84 / 16.24 | 20.29 / 26.89 |
-| Cold removal | 2,002 / 2,000 | 1,911 / 1,919 | 2,027 / 2,104 |
-| 341 mount | 779 / 779 | 742 / 741 | 772 / 826 |
-| 341 leaf | 4.21 / 4.22 | 3.86 / 3.89 | 4.45 / 5.57 |
-| 341 removal | 124 / 123 | 118 / 119 | 140 / 153 |
-| Feed mount | 470 / 469 | 448 / 447 | 479 / 487 |
-| Full feed | 178 / 178 | 170 / 170 | 191 / 200 |
-| Feed removal | 72.73 / 72.65 | 69.65 / 69.80 | 87.03 / 99.54 |
-| Last of 256 | 2.69 / 2.67 | 2.47 / 2.48 | 2.80 / 2.68 |
+| Cold mount | 14,828 / 14,986 | 13,498 / 13,528 | 14,460 / 13,913 |
+| Cold first edit | 14.84 / 16.24 | 14.63 / 14.76 | 20.65 / 18.85 |
+| Cold removal | 1,911 / 1,919 | 1,912 / 1,913 | 1,982 / 2,017 |
+| 341 leaf | 3.86 / 3.89 | 3.44 / 3.43 | 4.01 / 4.13 |
+| 341 resize | 69.62 / 69.69 | 65.82 / 65.64 | 79.56 / 73.59 |
+| First of 256 | 29.07 / 29.07 | 27.57 / 27.56 | 32.27 / 32.49 |
+| Full feed | 170.19 / 170.04 | 159.49 / 159.82 | 178.09 / 176.04 |
+| Feed removal | 69.65 / 69.80 | 70.21 / 70.18 | 89.76 / 84.41 |
+| Limits grow | 3.10 / 3.10 | 2.92 / 2.92 | 3.07 / 3.32 |
+| Percentage resize | 4.48 / 4.48 | 4.22 / 4.23 | 5.43 / 5.39 |
+| Bar reorder | 9.68 / 9.67 | 9.26 / 9.27 | 11.38 / 11.21 |
 
-Cold first edit gained a live lead but still missed both 7.41 / 8.94 µs
-targets. At the p99 sample mutation and flush took 2.70 + 17.58 and
-5.15 + 21.74 µs. For the 341-view leaf these were 0.53 + 3.92 and
-0.70 + 4.87 µs, back within budget. The separate slowest cold probes
-spent 8.27 / 9.40 µs solving, 2.78 / 3.35 delivering and under 0.05 in
-hooks. Thread time covered wall time on both trees. These probes cannot
-establish how much interruption contributed to the ranked tails.
-
-Allocation counts and heap deltas held steady. Peak cold RSS reached
-34.73 MB.
-
-| Fixture | Mount allocations | Mounted bytes above baseline | Bytes above baseline after removal |
-| --- | ---: | ---: | ---: |
-| Cold | 14,902 | 9,149,760 | 32,016 |
-| 341 | 991 | 673,328 | 35,184 |
-| Feed | 662 | 425,056 | 39,168 |
-
-Median mount + first edit + removal per cycle fell from 17.65 / 17.71
-to 16.76 / 16.93 ms on cold, 909 / 908 to 865 / 866 µs on 341 and
-554 / 552 to 528 / 527 µs on feed. Feed removal missed the repeat
-99.15 µs p99 limit in five of 480 samples across four launches.
-An additional live check (`rd43c`) measured 88.65 µs and confirmed
-5/36 and 2/6 leads. Only cold first edit missed budget in that check.
-Keep the original pair for scoring and the feed tail open.
+Adding mount, first edit and removal within each cold cycle reduced
+p50 from 16.76 / 16.93 to 15.43 / 15.46 ms and p99 from 17.90 / 17.91
+to 16.51 / 15.88 ms. For 341 views p50 fell from 865 / 866 to
+803 / 801 µs and for feed from 528 / 527 to 495 / 496 µs. Cold mount
+still made 14,902 allocations. Median residual heap was 31,952 bytes
+twice. The feed removal tail passed its 99.15 µs budget twice.
 
 #### Structural review
 
-Compare with [original integration and retained engine](#execution-cost-checks).
-The generated reports below include paired intervals, thresholds,
-omission bounds and every measured operation. No live lead was lost.
-The previous repeat estimated 16 ns of saving to lead on clean tracks
-and 44 ns on clean tree. Actual median savings of 44 and 17 ns gained
-tracks and left tree unresolved. Cold first edit gained a lead against
-unrounded Taffy at 16.24 versus 18.92 µs on repeat. Its paired interval
-was −2.78 to −2.12 µs against a 0.95 µs threshold. Changes to reference
-tails also move those thresholds.
+The 341 leaf edit saved 461 ns on repeat against the previous
+554 ns opportunity estimate. Against unrounded Taffy the paired
+advantage was 106–146 ns, below the 178 ns threshold. It moved from
+a loss to unresolved. Cold first edit beats the live controls but
+still misses both 7.409 and 8.942 µs targets. The edit sizes one node
+with 13 state accesses and two scheduler visits. Keep first use
+separate from sustained edits.
 
-The same-view median common ratio to the fastest provider was
-0.745× / 0.733×. All seven clean calls remained unresolved there.
-The 13 active common gaps below keep the 30/36 tuning checkpoint open.
+At live p99 the matched mutation and layout intervals were 2.15 + 18.50
+and 3.38 + 15.48 µs. The repeat led unrounded Taffy by 2.23–2.68 µs
+against a 1.64 µs threshold. In split runs cold first solve regressed
+2.2% / 6.1% to 12.33 / 13.17 µs. Trace first-touch state, page access
+and first-use allocation before optimizing another warm traversal.
 
-| Same-view gap | Evidence and next test |
+Solver leads stayed on the same operations. The median common ratio
+fell from 1.466× / 1.448× to 1.424× / 1.423×. Beyond the same-view
+gaps, investigate cold mount, first edit, single feed row, bar detach
+and reorder, both recycling directions and intrinsic tracks in solve.
+The seven clean rows measure entry and clocks.
+
+#### Delivery and publication
+
+First of 256 delivered 256 writes, including 255 translations.
+Instrumented arrangement took 36.78 / 36.34 µs including 9.66 / 9.60
+in geometry effects. Two remaining hooks took 41 / 40 ns. Full feed
+delivered 96 writes with 3.78 / 4.24 µs in geometry effects and
+97 hooks taking 2.35 / 1.87 µs. These nested probes include clock
+overhead. Use the split driver for [delivery attribution](#frame-delivery-attribution).
+
+Resolving parent and ordinal together and checking existing damage
+first (`rd100a` / `rd100b`) reduced the first-of-256 geometry probe
+to 9.20 µs in the first trial. Whole live p50 rose from 27.57 / 27.56
+to 27.68 / 27.68 µs. Wrap resize also rose slightly. Feed improved
+less than 1%. Discarded the trial. A regression test clears damage
+mid-delivery and requires the next sibling to start a fresh range.
+All seven independent headless publication checks passed, including
+arranged first of 256 at 2.371 ms for the publication benchmark.
+
+On the same Views the median common ratio improved from 0.745× /
+0.733× to 0.732× / 0.718×. The 341 resize regained a repeated lead.
+On repeat its paired advantage over unrounded Taffy was 32.38–32.66 µs
+against a 4.90 µs threshold, previously 70.99 µs. Reference variance
+matters. All seven clean calls remain unresolved.
+
+| Active common same-view gaps | Repeat evidence and next experiment |
 | --- | --- |
-| 341 resize | Previously led. On repeat 69.67 versus 102.23 µs, paired advantage 32.35–32.83 µs. Unrounded Taffy p99 rose to 176.30 µs and the threshold reached 70.99 µs. Watch reference variance. |
-| Limits grow, shrink and restore, percentage resize, first and last of four | All six lose in solve. Required same-view savings on repeat were 0.47–0.50, 1.04 and 0.11–0.31 µs respectively. Test short-line setup and reuse. |
-| Full feed | 111.28 µs solve including mutation against 47.77 µs. Diagnostics counted 97 visits for 97 hooks. Coalesce input work and check row latency. |
-| Feed and 341 mount | Both lose in solve. Construction and attachment alone took 167 + 263 and 282 + 401 µs on the first diagnostic run. Measure fresh binding independently of solve. |
-| Cold, feed and 341 removal | No split solver clock. Store retirement took 351, 14 and 22 µs in the first diagnostic run. Separate page retirement from shared destruction and reference teardown. |
+| Three limits, percentage resize, first and last of four | Estimated savings to lead were 463–508, 964, 81 and 258 ns respectively. Test retaining inputs through assignment. |
+| Full feed | Solve including mutation took 106.70 versus 47.83 µs. Test carrying changed operands through each line. |
+| Feed and 341 mount | Need 50 and 61 µs. Test range reservation and charge initialization. |
+| Cold, feed and 341 removal | Need 314, 11 and 19 µs. First diagnostic retirement alone took 376, 15 and 24 µs. Trace survivor preservation and shared destruction separately. |
 
-The extra same-view check (`rd43c`) led on 20/36 common and 4/6 grid.
-341 resize again led at 69.72 versus 102.37 µs with a 5.12 µs
-threshold. Clean tree led only in this check. Neither adds a repeated win.
+For the same-view mount, first edit and removal cycle Aufbau took
+15.58 / 15.61 ms against unrounded Taffy at 17.01 / 17.06 ms on cold,
+812 / 812 µs against 782 / 782 on 341 views, and 502 / 502 µs against
+Starlight at 490 / 490 on feed. These descriptive medians include
+ordinary View lifetime and external engine teardown. All drivers
+benefit from forwarding the known parent on attachment. Keep cycle
+results separate from ranked operations.
 
-The solver retained the same 12 common and three grid leads. Its median
-common ratio was 1.466× / 1.448×. Seven clean losses include entry
-and clocks without solving. Beyond the table, cold mount and first
-edit, single feed row, bar detach and reorder, both recycling directions
-and intrinsic tracks lose in solve despite same-view leads. Cold first
-edit sized one node but made 19 state accesses, seven invalidation
-visits and seven scheduler visits for two hooks. Test path reuse first.
-Measure attachment setup on mount, dirty lines on row edits, membership
-repair on bar and recycling, and dependent tracks on grid changes.
-
-Work after placement alone exceeded the fastest entire live reference
-on 17/32 mounts and updates twice, previously 19. This includes all
-three mounts, full feed, six short lines, both bar changes other than
-insert, both recycling directions, first of 256, wrap leaf and intrinsic
-tracks. Solver improvements alone cannot close those gaps at these
-medians. The remaining live deficits involve both stages. Check row
-and 341 leaf edits against dirty paths, 341 resize and wrap resize
-against wide delivery, text changes and word resize against callback
-and measurement work, and track resize and both span edits against
-grid delivery. Word resize was unresolved on repeat. Live removals
-include destruction of actual Views. Keep the timing boundary intact.
-Reopen clean bar, tree, wrap, shaped and words only for measurable
-entry work above the driver floor. All five lost or remained unresolved.
+Work after placement exceeded the entire fastest live reference on
+14 then 13 of 32 mounts and edits, previously 17 twice. Both runs
+include feed and 341 mount, full feed, limits, percentage resize,
+first of four and 256, bar detach and reorder, wrap leaf and intrinsic
+tracks. Last of four crossed only on the first run. On repeat first
+of 256 spent 22.51 µs after placement versus 17.98 µs for the reference.
+For remaining live losses, isolate cold construction, recycling and row
+inputs, resize delivery on 341 and wrap, text hooks and span and track
+assignment. Word resize remains unresolved. Removals include real Views.
 
 #### Supplemental workloads
 
-Median native total per non-warmup launch in µs, including teardown.
-The small local wrap differences are inconclusive.
+Median native total per non-warmup launch in µs including teardown.
+Occupancy changes are inconclusive.
 
 | Workload | Prior pair | Current pair |
 | --- | ---: | ---: |
-| nested-stretch-4 | 4678 / 4683 | 4441 / 4425 |
-| nested-wrap-4 | 3683 / 3701 | 3566 / 3559 |
-| nested-grid-4 | 4294 / 4288 | 4137 / 4121 |
-| nested-stretch-16 | 13623 / 13624 | 13109 / 13076 |
-| nested-wrap-16 | 15649 / 15658 | 15407 / 15315 |
-| nested-grid-16 | 16218 / 16201 | 15799 / 15737 |
-| nested-stretch-64 | 84202 / 84184 | 82605 / 81860 |
-| deferred-shrink | 25227 / 25241 | 23307 / 23297 |
-| freeze-16 | 4524 / 4522 | 4293 / 4268 |
-| freeze-64 | 15530 / 15462 | 14582 / 14464 |
-| freeze-256 | 59326 / 59232 | 55473 / 55169 |
-| occupancy-32 | 797 / 798 | 773 / 767 |
-| occupancy-128 | 813 / 820 | 783 / 778 |
-| occupancy-1024 | 636 / 641 | 604 / 596 |
-| content-rows | 33690 / 33750 | 31636 / 31660 |
-| inbox | 44993 / 45352 | 43360 / 43372 |
-| drag-wrap | 3674 / 3657 | 3555 / 3563 |
-| drag-limits | 718 / 716 | 651 / 666 |
-| drag-percentages | 1113 / 1109 | 1026 / 1039 |
-| local-wrap | 7831 / 7848 | 7819 / 7846 |
+| nested-stretch-4 | 4441 / 4425 | 4193 / 4192 |
+| nested-wrap-4 | 3566 / 3559 | 3419 / 3409 |
+| nested-grid-4 | 4137 / 4121 | 3942 / 3949 |
+| nested-stretch-16 | 13109 / 13076 | 11449 / 11422 |
+| nested-wrap-16 | 15407 / 15315 | 13891 / 13876 |
+| nested-grid-16 | 15799 / 15737 | 14105 / 14048 |
+| nested-stretch-64 | 82605 / 81860 | 60387 / 60463 |
+| deferred-shrink | 23307 / 23297 | 21914 / 21958 |
+| freeze-16 | 4293 / 4268 | 4083 / 4087 |
+| freeze-64 | 14582 / 14464 | 13866 / 13815 |
+| freeze-256 | 55473 / 55169 | 52430 / 52626 |
+| occupancy-32 | 773 / 767 | 766 / 765 |
+| occupancy-128 | 783 / 778 | 785 / 778 |
+| occupancy-1024 | 604 / 596 | 602 / 599 |
+| content-rows | 31636 / 31660 | 30236 / 30215 |
+| inbox | 43360 / 43372 | 41638 / 41644 |
+| drag-wrap | 3555 / 3563 | 3511 / 3519 |
+| drag-limits | 651 / 666 | 637 / 635 |
+| drag-percentages | 1026 / 1039 | 985 / 989 |
+| local-wrap | 7819 / 7846 | 7504 / 7503 |
 
-Both runs matched 181 check keys, 194 report keys and 146 workload
-keys after replanning. All 931 replay steps kept their non-timing
-counters. Direct, Chromium, shaping and ordered replay records matched
-byte for byte. UI passed 887 tests in 83 suites. Headless publication
-checks passed. The app, browser, embedder, shell, editing and SDK
-checks matched 206 keys. Pinned reference binaries stayed cached.
-Chrome, desktop and terminal remained open.
+Both runs matched 181 check keys, 194 report keys and 146 workload keys
+after replanning. Direct, Chromium, shaping and ordered replay records
+matched byte for byte. Across 931 diagnostic steps the approved path,
+line and scheduling changes saved 318 state accesses, 268 child reads,
+134 record page accesses, 586 host calls, 412 scheduler visits and
+79 invalidation visits. All 32 clean steps skipped solver, writes and
+hooks. Ranked clean calls allocated nothing. UI passed 890 tests in
+83 suites. The app, browser, embedder, shell, editing and SDK consumer
+checks passed with 206 matching keys. Both exports matched the measured
+reports byte for byte.
 
-- `rd43a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd43a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd43a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd43a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd43a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd43a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd43a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd43a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd43a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd43a-linux-x86_64.csv).
-- `rd43b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd43b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd43b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd43b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd43b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd43b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd43b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd43b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd43b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd43b-linux-x86_64.csv).
+- `rd90a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd90a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd90a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd90a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd90a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd90a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd90a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd90a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd90a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd90a-linux-x86_64.csv).
+- `rd90b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd90b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd90b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd90b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd90b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd90b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd90b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd90b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd90b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd90b-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
@@ -526,7 +510,7 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 18 | 31 leads |
+| Common edits, mount and removal | 31 | 19 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
@@ -793,7 +777,7 @@ for inconsistent results and keep the original observations.
 
 Use matched traces to identify removable work. Never add overlapping
 stages or subtract independent percentiles. Measure [layer publication](incremental-ui-layer-publication-plan.md#phase-1--attribute-publication-cost)
-separately. At the [Phase 5 review](aufbau-performance-redesign-plan.md#phase-5--reassess-competitive-gaps)
+separately. At each [structural review](aufbau-performance-redesign-plan.md#execution-order)
 record the next experiment or reopening condition for each gap.
 
 Use the [Collider opportunity report](#collider-opportunity-report)
@@ -941,7 +925,7 @@ took 38.93 µs after placement against 17.97 µs for the full reference
 operation. Wrap resize took 36.63 versus 23.69 µs. The raw split samples
 are local run artifacts. Regenerate them with the split driver.
 
-After the redesign the interval exceeded the fastest reference on
+At the first delivery checkpoint the interval exceeded the fastest reference on
 20/32 and 21/32 rows. First of 256 took 24.81 / 24.80 µs against
 17.91 / 17.91 µs. Wrap resize took 23.49 / 23.47 µs against
 23.53 / 23.41 µs. Keep the scheduler's dirty paths. Diagnostic visits

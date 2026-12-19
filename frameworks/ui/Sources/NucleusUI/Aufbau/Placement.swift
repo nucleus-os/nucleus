@@ -143,7 +143,7 @@ extension LayoutSolver {
         let store = attachment.store
         let cold = !store.hasQueries
         store.hasQueries = true
-        store.flushEdits()
+        let path = store.flushEdits()
         let sameRoot = store.lastRootInput?.0 == attachment.token
         // Only descendants changed under the identical raw root offer.
         // The committed placement already contains its resolved form.
@@ -258,7 +258,7 @@ extension LayoutSolver {
             if pass.bytes <= store.sizingLimit { swap(&pass, &store.planScratch) }
         }
         if case .follow(let index) = action {
-            resolveBranches(root, index, style, store, pass: &pass, changed: &changed)
+            resolveBranches(root, index, style, store, path, pass: &pass, changed: &changed)
             return changed
         }
         let sizing =
@@ -276,7 +276,7 @@ extension LayoutSolver {
     // so a reorder never follows the previous membership's dirty links.
     private static func repairLine(
         _ node: View, _ key: PlacementKey, _ style: LayoutRules, _ prior: Sizing,
-        membership: (start: Int, tail: Int)?, firstAffected: Int? = nil,
+        membership: LayoutState.Membership?, firstAffected: Int? = nil,
         changed: inout LayoutChanges
     ) -> Bool {
         let count = node.layoutChildCount
@@ -301,7 +301,7 @@ extension LayoutSolver {
                 guard let next else { return false }
                 i = next
             }
-        } else {
+        } else if membership?.onlyMovesAndRemovals != true {
             guard count - start > 1 else { return false }
             store.visitNativeStates(of: node, in: start..<count) { i, state in
                 if state.dirty { dirty |= 1 << (i - start) }
@@ -486,6 +486,7 @@ extension LayoutSolver {
     // offer. The iterative walker handles those and arbitrary depth.
     private static func refitPath(
         _ root: View, _ first: Int, _ rootStyle: LayoutRules,
+        _ path: borrowing RefitPath,
         pass: inout LayoutPass, changed: inout LayoutChanges, attempted: inout Bool
     ) -> Bool {
         #if LAYOUT_PHASES
@@ -500,18 +501,24 @@ extension LayoutSolver {
         var depth = 0
         var node = root
         var index = first
+        let verified = path.root == root.layoutAttachment!.token
         while true {
+            if verified, depth + 1 == path.count { break }
             let child = node.layoutChild(at: index)
-            let (single, next, nested) = child.withLayoutState {
-                ($0.singleProposal, $0.nextAffected, $0.affectedChild)
+            if verified {
+                index = Int(path.ordinals[path.count - depth - 2])
+            } else {
+                let (single, next, nested) = child.withLayoutState {
+                    ($0.singleProposal, $0.nextAffected, $0.affectedChild)
+                }
+                guard single, next < 0 else { return false }
+                guard let nested else { break }
+                index = nested
             }
-            guard single, next < 0 else { return false }
-            guard let nested else { break }
             guard depth < ancestors.count else { return false }
             ancestors[depth] = node
             depth += 1
             node = child
-            index = nested
         }
         let (key, previous, reuse) = node.withLayoutState {
             ($0.placement!, $0.result!, $0.sizing!.reuse)
@@ -601,13 +608,14 @@ extension LayoutSolver {
 
     private static func resolveBranches(
         _ root: View, _ first: Int, _ rootStyle: LayoutRules, _ store: LayoutStore,
+        _ path: borrowing RefitPath,
         pass: inout LayoutPass, changed: inout LayoutChanges
     ) {
         // A rejected refit may already have measured the edited child.
         // Resume ordinary distribution without probing that line twice.
         var attempted = false
         if refitPath(
-            root, first, rootStyle, pass: &pass, changed: &changed, attempted: &attempted)
+            root, first, rootStyle, path, pass: &pass, changed: &changed, attempted: &attempted)
         {
             return
         }
@@ -1435,7 +1443,7 @@ private struct RootResume {
 
 private enum RootAction {
     case clean, moved, solve
-    case repair((start: Int, tail: Int), Sizing)
+    case repair(LayoutState.Membership, Sizing)
     case follow(Int)
     case line(Sizing.Reuse, LayoutState.Region)
 }
