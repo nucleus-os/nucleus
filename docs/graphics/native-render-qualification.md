@@ -1379,6 +1379,45 @@ Perfetto lost CPU sampling records, so use the matched frame events
 for timing and repeat under controlled load before attributing CPU
 delays or choosing a lead threshold.
 
+##### Admission after idle
+
+Replay the four policy sessions and the input sweep above. Preserve
+every observed request, preceding flip and scheduled-to-ready cost.
+Use all intervening frames to maintain the 64-frame admission and
+128-frame wake histories. Reconstruct the fixed grid at 8,333,333 ns
+per refresh. Exclude three updates where request time and the preceding
+frame flip did not reproduce the recorded target or scheduled start.
+Both matched exactly for the remaining 4893 updates.
+
+Treat a request more than one second after the preceding flip as a new
+burst. Compare the usual admission cost with one computed from only the
+current burst and use the smaller. Keep the wake history intact. Unless
+stated otherwise, retain normal admission for the first frame. Move
+the observed duration to the revised scheduled start and count negative
+ready margins separately from positive margins below 1 ms.
+
+| Admission within the burst | Earlier targets | Newly late | Already late, still late | Ready with <1 ms left | ≥1 ms left |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reset before the first request | 29 | 3 | 2 | 1 | 23 |
+| Reset after the first presentation | 21 | 1 | 0 | 1 | 19 |
+| After first, add 1 ms to the burst estimate | 15 | 1 | 0 | 0 | 14 |
+| After first, use burst maximum plus 1 ms | 8 | 0 | 0 | 0 | 8 |
+
+Only the last variant preserved the reserve on every advanced frame.
+All eight came from the second 150 ms round. Seven moved to the next
+refresh and one from the third to the second. The smallest modeled
+margin was 1.22 ms. The same eight qualified with idle thresholds of
+0.5 and 5 seconds. Cross-check that round by taking the running maximum
+of `ready_ns - scheduled` over preceding submissions in the burst.
+Require `request + maximum + 1000000 <= target - 8333333`. Wake lead
+already covered a full refresh, so the earlier start was the request.
+
+Keep the live clock unchanged. This replay fixes later requests and
+costs even when an earlier presentation would change client pacing.
+Repeat with an independent physical workload under controlled load
+before testing a live cutoff. Check repeated slow frames within a burst
+separately. Discarding pre-idle history cannot help those frames.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the
