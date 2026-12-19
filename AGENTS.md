@@ -133,6 +133,10 @@ implementation and qualification records.
 - If an edit fails, reread the relevant file and retry with corrected
   context. Never fall back to shell-based edits. File size, complexity,
   convenience and token savings do not justify bypassing native tools.
+- Never combine a manual edit with the command that builds, tests,
+  benchmarks or commits it. Make the edit with the native tool first, then
+  run the command in a separate call. This holds for one-line changes and
+  when the agent's own harness permits shell edits or leaves the choice open.
 - Exceptions cover standard formatters, repository generators, dependency
   managers, semantic refactoring tools, binary asset utilities and
   repetitive bulk transformations. The same fix the compiler names at
