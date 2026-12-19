@@ -40,6 +40,7 @@ import Testing
     @Test @MainActor
     func gpuHeadless_aFramesRangeFollowsTheColorsItDraws() throws {
         var tree = LayerTree()
+        var publication = RenderPublication()
         guard case .success = TransactionApplier.apply(Self.scene(), to: &tree) else {
             Issue.record("scene setup was rejected")
             return
@@ -62,9 +63,10 @@ import Testing
                 guard case .success = TransactionApplier.apply(Self.fill(color), to: &tree) else {
                     throw VulkanLaneTestFailure.requirement("the fill was rejected")
                 }
+                let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.planFrame(
                     FrameDriver.FramePlanRequest(
-                        tree: tree, target: Self.target,
+                        snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     resolver: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(

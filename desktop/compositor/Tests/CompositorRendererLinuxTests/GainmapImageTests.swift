@@ -60,6 +60,7 @@ import Testing
     /// and redraws when the headroom changes though the paint has not.
     @Test @MainActor func gpuHeadless_paintRedrawsItsGainMapAtTheOutputsHeadroom() throws {
         var tree = LayerTree()
+        var publication = RenderPublication()
         var layer = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 32))
@@ -93,9 +94,10 @@ import Testing
                     pixelSize: PixelSize(width: 64, height: 32),
                     scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
                 target.headroom = headroom
+                let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.planFrame(
                     FrameDriver.FramePlanRequest(
-                        tree: tree, target: target,
+                        snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
                     resolver: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(

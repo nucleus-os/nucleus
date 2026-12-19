@@ -360,6 +360,7 @@ import Testing
         update.backgroundColor = Color(0.9, 0.5, 0.1, 1)
         transaction.propertyUpdates = [update]
         var tree = LayerTree()
+        var publication = RenderPublication()
         guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
             Issue.record("scene setup was rejected")
             return
@@ -375,9 +376,10 @@ import Testing
             defer { driver.shutdown() }
             let resolver = TestFrameResourceResolver()
             @MainActor func plan(_ serial: UInt64) -> FrameDriver.PlannedFrame {
-                driver.planFrame(
+                let snapshot = publication.publish(&tree, revision: serial)
+                return driver.planFrame(
                     FrameDriver.FramePlanRequest(
-                        tree: tree, target: target,
+                        snapshot: snapshot, damage: snapshot.damage, target: target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial),
                         colorPipeline: Self.sRGB8),
                     resolver: resolver)
@@ -394,9 +396,8 @@ import Testing
             try requireTrue(
                 unsafe waitForGraphiteSerial(context: context, serial: 1),
                 "the first frame did not complete")
-            // The frame presented: the store clears the layers' damage.
+            // Publication drained the structural changes. Accept the first frame.
             driver.commitSubmittedSnapshot(output: 1)
-            for id in Array(tree.layers.keys) { tree.layers[id]?.damage = DamageState() }
             #expect(driver.drawsNothingNew(plan(2)))
         }
     }

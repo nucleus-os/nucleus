@@ -38,7 +38,7 @@ import Testing
     private static let size: Int32 = 32
 
     /// One layer filling a 32 by 32 output with paint content 9.
-    private static func scene() throws -> LayerTree {
+    private static func scene() throws -> RenderSnapshot {
         var tree = LayerTree()
         var layer = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
@@ -50,16 +50,17 @@ import Testing
         guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
             throw SceneRejected()
         }
-        return tree
+        var publication = RenderPublication()
+        return publication.publish(&tree, revision: 1)
     }
 
     private struct SceneRejected: Error {}
 
-    /// Render one frame of `tree`. A frame that `submits` returns the pixel
+    /// Render one frame of `snapshot`. A frame that `submits` returns the pixel
     /// at the output's center; one that does not has its recording refused
     /// by the context and returns nil.
     private static func frame(
-        _ tree: LayerTree, serial: UInt64, submits: Bool, driver: FrameDriver,
+        _ snapshot: RenderSnapshot, serial: UInt64, submits: Bool, driver: FrameDriver,
         context: nucleus.skia.GraphiteContext, resolver: any FrameResourceResolver,
         cursor: CursorComposition = .init()
     ) throws -> [UInt8]? {
@@ -70,7 +71,7 @@ import Testing
             scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
         let planned = driver.planFrame(
             FrameDriver.FramePlanRequest(
-                tree: tree, target: target,
+                snapshot: snapshot, damage: snapshot.damage, target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
             resolver: resolver)
         let surface = unsafe driver.recorder.makeOffscreenSurface(
@@ -124,24 +125,24 @@ import Testing
     }
 
     @Test func gpuHeadless_paintDrawnInARefusedFrameIsDrawnAgain() throws {
-        let tree = try Self.scene()
+        let snapshot = try Self.scene()
         try unsafe Self.withDriver("DiscardedRecordingTests paint") { driver, context in
             let resolver = DriverImageResolver(driver: driver)
             resolver.paintContents[PaintContentHandle(raw: 9)] = Self.fill(
                 Color(r: 1, g: 0, b: 0, a: 1))
             let refused = try unsafe Self.frame(
-                tree, serial: 1, submits: false, driver: driver, context: context,
+                snapshot, serial: 1, submits: false, driver: driver, context: context,
                 resolver: resolver)
             #expect(refused == nil)
             let shown = try unsafe Self.frame(
-                tree, serial: 2, submits: true, driver: driver, context: context,
+                snapshot, serial: 2, submits: true, driver: driver, context: context,
                 resolver: resolver)
             #expect(shown == [255, 0, 0, 255])
         }
     }
 
     @Test func gpuHeadless_anImageUploadedInARefusedFrameIsUploadedAgain() throws {
-        let tree = try Self.scene()
+        let snapshot = try Self.scene()
         try unsafe Self.withDriver("DiscardedRecordingTests image") { driver, context in
             let resolver = DriverImageResolver(driver: driver)
             resolver.paintContents[PaintContentHandle(raw: 9)] = PaintContentStore.Content(
@@ -162,7 +163,7 @@ import Testing
 
             // The first frame asks for the image, which is not decoded yet.
             let before = try unsafe Self.frame(
-                tree, serial: 1, submits: true, driver: driver, context: context,
+                snapshot, serial: 1, submits: true, driver: driver, context: context,
                 resolver: resolver)
             #expect(before == [0, 0, 0, 255])
             let deadline = ContinuousClock.now.advanced(by: .seconds(10))
@@ -174,7 +175,7 @@ import Testing
 
             // Its upload is in the recording of the frame that is refused.
             let refused = try unsafe Self.frame(
-                tree, serial: 2, submits: false, driver: driver, context: context,
+                snapshot, serial: 2, submits: false, driver: driver, context: context,
                 resolver: resolver)
             #expect(refused == nil)
             var shown: [UInt8]?
@@ -182,7 +183,7 @@ import Testing
             while shown != [0, 255, 0, 255], serial < 3 + 64 {
                 driver.drainDecodedImages()
                 shown = try unsafe Self.frame(
-                    tree, serial: serial, submits: true, driver: driver, context: context,
+                    snapshot, serial: serial, submits: true, driver: driver, context: context,
                     resolver: resolver)
                 serial += 1
             }
@@ -191,7 +192,7 @@ import Testing
     }
 
     @Test func gpuHeadless_aPointerUploadedInARefusedFrameIsUploadedAgain() throws {
-        let tree = try Self.scene()
+        let snapshot = try Self.scene()
         try unsafe Self.withDriver("DiscardedRecordingTests cursor") { driver, context in
             let resolver = DriverImageResolver(driver: driver)
             resolver.paintContents[PaintContentHandle(raw: 9)] = Self.fill(
@@ -205,11 +206,11 @@ import Testing
             let pointer = OutputCursor(
                 pixels: blue, width: Self.size, height: Self.size, x: 0, y: 0, generation: 1)
             let refused = try unsafe Self.frame(
-                tree, serial: 1, submits: false, driver: driver, context: context,
+                snapshot, serial: 1, submits: false, driver: driver, context: context,
                 resolver: resolver, cursor: CursorComposition(image: pointer))
             #expect(refused == nil)
             let shown = try unsafe Self.frame(
-                tree, serial: 2, submits: true, driver: driver, context: context,
+                snapshot, serial: 2, submits: true, driver: driver, context: context,
                 resolver: resolver,
                 cursor: CursorComposition(previous: pointer, image: pointer))
             #expect(shown == [0, 0, 255, 255])

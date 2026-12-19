@@ -51,6 +51,7 @@ import Testing
     @Test @MainActor
     func gpuHeadless_aRepeatedFrameCompilesNoPipelines() throws {
         var tree = LayerTree()
+        var publication = RenderPublication()
         guard case .success = TransactionApplier.apply(Self.scene(), to: &tree) else {
             Issue.record("scene setup was rejected")
             return
@@ -74,9 +75,10 @@ import Testing
                     throw VulkanLaneTestFailure.requirement("the move was rejected")
                 }
                 let before = unsafe context.onDemandPipelineCount()
+                let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.planFrame(
                     FrameDriver.FramePlanRequest(
-                        tree: tree, target: Self.target,
+                        snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     resolver: resolver)
                 let surface = unsafe driver.recorder.makeOffscreenSurface(
@@ -105,6 +107,7 @@ import Testing
     @Test @MainActor
     func gpuHeadless_aWarmedFrameCompilesNoPipelines() throws {
         var tree = LayerTree()
+        var publication = RenderPublication()
         guard case .success = TransactionApplier.apply(Self.scene(), to: &tree) else {
             Issue.record("scene setup was rejected")
             return
@@ -133,9 +136,10 @@ import Testing
             defer { driver.shutdown() }
             let resolver = TestFrameResourceResolver()
             let before = unsafe context.onDemandPipelineCount()
+            let snapshot = publication.publish(&tree, revision: 1)
             let planned = driver.planFrame(
                 FrameDriver.FramePlanRequest(
-                    tree: tree, target: Self.target,
+                    snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                     frame: FrameInfo(outputId: 1, frameSerial: 1)),
                 resolver: resolver)
             let surface = unsafe driver.recorder.makeOffscreenSurface(
@@ -181,6 +185,7 @@ import Testing
     @Test @MainActor
     func gpuHeadless_aWarmedFrameCompilesNoPipelinesForClientColorSpaces() throws {
         var tree = LayerTree()
+        var publication = RenderPublication()
         guard case .success = TransactionApplier.apply(Self.clientSurfaceScene(), to: &tree)
         else {
             Issue.record("scene setup was rejected")
@@ -224,9 +229,10 @@ import Testing
                     buffer.withColorSpace(skia)
                 let serial = UInt64(index + 1)
                 let before = unsafe context.onDemandPipelineCount()
+                let snapshot = publication.publish(&tree, revision: serial)
                 let planned = driver.planFrame(
                     FrameDriver.FramePlanRequest(
-                        tree: tree, target: Self.target,
+                        snapshot: snapshot, damage: snapshot.damage, target: Self.target,
                         frame: FrameInfo(outputId: 1, frameSerial: serial)),
                     resolver: resolver)
                 for range in [nucleus.skia.SurfaceRange.standard, .extended] {

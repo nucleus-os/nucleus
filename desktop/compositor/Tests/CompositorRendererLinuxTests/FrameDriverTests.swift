@@ -294,6 +294,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         // Build a tree: a backdrop root with an external-content child + a paint
         // content layer.
         var tree = LayerTree()
+        var publication = RenderPublication()
         var backdropRoot = Self.layer(1, x: 0, y: 0, w: 200, h: 200)
         backdropRoot.backdropAttachment = BackdropAttachment(
             materialRole: .default, blendingMode: .behindWindow, state: .active,
@@ -366,8 +367,9 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                     handle: PlanTextureHandle(raw: 5))] = source
 
             var resolveCalls = 0
+            let snapshot = publication.publish(&tree, revision: 1)
             let firstRequest = FrameDriver.FramePlanRequest(
-                tree: tree,
+                snapshot: snapshot, damage: snapshot.damage,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 1))
             let result = try unsafe requireValue(
@@ -386,7 +388,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             // A second frame reuses the persistent accumulator (no re-create).
             resolver.textureCalls.removeAll()
             let secondRequest = FrameDriver.FramePlanRequest(
-                tree: tree,
+                snapshot: snapshot,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 2))
             let second = try unsafe requireValue(

@@ -144,8 +144,11 @@ import Testing
 
             @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
                 let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
+                var input = tree
+                var publication = RenderPublication()
+                let snapshot = publication.publish(&input, revision: serial)
                 let request = FrameDriver.FramePlanRequest(
-                    tree: tree, target: target,
+                    snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
                     driver.renderFrame(
@@ -319,8 +322,11 @@ import Testing
 
             @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
                 let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
+                var input = tree
+                var publication = RenderPublication()
+                let snapshot = publication.publish(&input, revision: serial)
                 let request = FrameDriver.FramePlanRequest(
-                    tree: tree, target: target,
+                    snapshot: snapshot, damage: snapshot.damage, target: target,
                     frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
                     driver.renderFrame(
