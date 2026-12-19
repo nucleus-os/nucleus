@@ -1984,6 +1984,13 @@ The cutover's first build on protected main changes every macOS key once.
 Against the products main held before it, 110 of the 647 outputs change,
 for the three causes the prototype found below, and the other 537 are the
 same bytes under new keys.
+[Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
+at `5db27415` was that build. Both roles rebuilt everything in 37 m 3 s,
+both reproduction jobs passed, the macOS package published and its
+consumer passed, the Linux package qualified as the bytes already public,
+and the run promoted SDK `0.34.0`. The Mac Studio then planned the 603
+macOS tasks of that revision as 600 hits under the run's keys. The other
+three are the Apple GPU lanes, which no hosted job runs.
 
 The [prototype](hermetic-macos-builds-plan.md#phase-2--prototype-the-confinement)
 ran beside the path it replaced, which `COLLIDER_CONFINED` selected
@@ -2369,16 +2376,18 @@ passed the lane on both.
   finish. Fixtures
   hold each rule except the tip check, which is a step of the publisher
   jobs. Read each row from the first protected run in which it occurs.
-- **A version promoted without its public rebuild.** No protected run has
-  promoted a version since `sdk-consumer` was removed. The first that
-  does shows the first row of [unified promotion](#unified-promotion): the
+- **A version promoted without its public rebuild.**
+  [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
+  promoted `0.34.0`, the first version since `sdk-consumer` was removed.
+  Both candidates passed, `publish-sdk` committed the version 6 m 10 s
+  after `sdk-bundle` started and `sdk-publication` ended 2 m 59 s later:
+  9 m 9 s in all, against the 11 m 10 s of
+  [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
+  4 m 3 s of them after its promotion. Its jobs' logs are unread: confirm
+  from them the first row of [unified promotion](#unified-promotion), the
   macOS candidate running the preceding version's executables beside a
   candidate that differs from it, and `sdk-publication` resolving the
-  version before it records. Record the elapsed time from `sdk-bundle` to
-  the recorded promotion beside
-  [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
-  which took 11 minutes 10 seconds from `sdk-bundle` to its last consumer,
-  4 minutes 3 seconds of them after the promotion. Three failure rows stay
+  version before it records. Three failure rows stay
   open after that, and only a run shows them: executables that fail beside
   the candidate, a version that does not resolve, and a job that stops
   between the promotion and the publication.
