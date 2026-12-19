@@ -159,7 +159,7 @@ def release_notes(record, version, message):
     body = re.sub(r"`[^`\n]*`|(?<!\w)@[\w.]+|[<*_]", literal, message.partition("\n\n")[2])
     url = f"https://github.com/{record['repository']}"
     return (f"```swift\n.package(url: \"{url}\", .upToNextMinor(from: \"{version}\"))\n```\n\n{body}\n\n"
-            "SwiftPM downloads the binaries an application needs. They are attached here for reference.\n")
+            "SwiftPM downloads the binaries an application needs from this release.\n")
 
 
 class Repository:

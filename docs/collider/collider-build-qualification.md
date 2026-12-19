@@ -348,10 +348,19 @@ proof.
 
 In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
 a release's asset answered 404 one second after the release was created,
-which is why the publisher waits for a missing asset. The runs below
-published each platform's package ahead of the version. No delivery has yet
-published a version with its downloads alone, so the rows that follow from
-that stay [open](#open).
+which is why the publisher waits for a missing asset.
+
+[Run 50537942280](https://github.com/nucleus-os/nucleus/actions/runs/50537942280)
+published [0.0.1](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.1),
+the first version with one release, from `bd07ed6e`. Verification of that
+push had started no delivery. Both candidates passed while the repository
+had no release, the one that appeared carries all 42 binaries, and the
+public read back resolved the version from it. The store holds its promotion,
+and `sdk-0.0.1` marks the revision. Its
+[samples](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50538346751)
+passed. The delivery took 6 m 46 s.
+
+The runs below published each platform's package ahead of the version.
 
 [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
 promoted `0.29.0`, the first version from published packages.
@@ -2414,11 +2423,11 @@ passed the lane on both.
   candidate that fails and a publisher that stops before or after its push.
   Fixtures hold each rule. Read
   each row from the first protected run in which it occurs.
-- **A version with one release.** `deliver.yml` runs only on protected
-  main, so only a delivery shows it. Read from the first one that exactly
-  one GitHub release appears, that the manifest downloads from it, that
-  the store accepts the records the workflow signs, and that `tag` marks the
-  revision. Then read a push during a delivery and a run started again.
+- **A version that follows another with one release each.** 0.0.1 had none
+  before it. Read from the next delivery that the macOS candidate runs the
+  executables linked with it, that the comparison lists the commits since it,
+  and that its number follows. Then read a push during a delivery and a run
+  started again.
 - **A version promoted without its public rebuild.**
   [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
   promoted `0.34.0`, the first version since `sdk-consumer` was removed.

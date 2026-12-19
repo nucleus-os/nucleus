@@ -57,10 +57,16 @@ qualification proceed on their existing gates.
 ## Decisions
 
 - **A generated repository, not the monorepo.** SwiftPM depends on source only
-  through a git repository or a package registry. Depending on the monorepo
-  would clone it with every submodule, leave it with no manifest to resolve,
-  since Collider's declarations describe Nucleus's own build, and put SDK
-  versions in the monorepo's tag namespace.
+  through a git repository or a package registry. A manifest at the
+  monorepo's root would check out every submodule, 1.2 GB for each
+  application, and would have to hold the checksums of binaries not yet built
+  from its commit. A generated commit under a tag of the monorepo avoids both:
+  SwiftPM resolved a trial of one and checked out 200 KB. It still
+  makes each application clone the monorepo's whole history, 39 MB against
+  15 MB at 0.0.1 and growing with every commit, puts SDK versions among the
+  monorepo's tags and releases, and fixes a URL that applications cannot
+  leave. One repository and one credential fewer do not repay that, since a
+  delivery maintains the generated repository alone.
 - **Not a registry.** A registry dependency resolves only after each consumer
   configures the registry for its scope, and registries serve source archives
   only, so the native binaries need asset hosting regardless. GitHub hosts no
