@@ -1,6 +1,7 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phase 0 is next. The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
+Status: active. Phases 0 and 1 are complete on Linux. Phase 2 is next.
+The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
 
@@ -28,27 +29,21 @@ reopening conditions and update the baseline after each accepted change.
 
 ## Phase 0 — Attribute competitive gaps
 
-Build the [Collider opportunity report](../../collider/layout-opportunity-report-plan.md)
-alongside [delivery attribution](ordered-frame-delivery-plan.md#phase-1--locate-the-work-after-placement).
-Separate solver, adapter, callback, propagation, scheduling and lifetime
-costs. Account for shared View work in the same-view comparison. Keep
-publication outside ranked layout time.
-
-**Gate.** Reproduce all three scorecards and budget misses. Identify
-blocking providers, removable costs or missing evidence for each gap.
-Recheck cold first edit, bar insertion, inbox and 341-view resize.
-Select the first delivery experiment from measured work.
+**Complete on Linux.** The [Collider opportunity report](native-layout-qualification.md#collider-opportunity-report)
+reproduced 4/36 live, 18/36 same-view and 12/33 solver common wins
+and 37/38 budgets. [Attribution](native-layout-qualification.md#frame-delivery-attribution)
+put work after placement above the fastest whole reference on 24/32
+updates and mounts twice. That result prioritized delivery with overrides
+and left cold first use and lifetime costs for separate measurement.
 
 ## Phase 1 — Redesign ordered frame delivery
 
-Complete [ordered delivery](ordered-frame-delivery-plan.md#phase-2--give-the-pass-one-delivery-cursor)
-steps 2–6. Scope recipient resolution to the pass, reduce observable
-write costs and batch damage across eligible siblings. Settle outstanding
-manual hooks and verify publication and retry.
-
-**Gate.** Preserve callback order, live frame reads and individual
-generations. Demonstrate whole-operation gains with overrides enabled
-and give same-view controls the same commit operation.
+**Complete on Linux.** One pass owns the delivery cursor. Both live and
+same-view drivers retain ordered callbacks, immediate writes and individual
+generations. Adjacent plain views share damage across different shifts.
+[First of 256 and wrap resize](native-layout-qualification.md#latest-accepted-results)
+improved by about 32% with overrides. Common live wins held at 4/36.
+Keep cold first edit open for Phase 2 and track publication separately.
 
 ## Phase 2 — Redesign View storage and lifecycle
 

@@ -94,7 +94,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-solve.") || strings.HasPrefix(candidate.Name, "layout.solve.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-views.") || strings.HasPrefix(candidate.Name, "layout.views.") ||
-				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") {
+				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") || strings.HasPrefix(candidate.Name, "layout.opportunities.") {
 				names = append(names, candidate.Name)
 			}
 		}
@@ -104,7 +104,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 		Tasks(framework.Release),
 		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
 		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux, "layout.solve." + role.Linux, "layout.views." + role.Linux}),
-		Local(framework.Release, []string{"layout.views." + role.MacOS}),
+		Local(framework.Release, []string{"layout.views." + role.MacOS, "layout.opportunities." + role.MacOS}),
 	} {
 		if got := selected(tasks); len(got) != 0 {
 			t.Errorf("unrequested layout toolchains: %v", got)
@@ -142,6 +142,13 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 			t.Errorf("%s must reuse the live view lane alone, selected %v", report, got)
 		}
 		if owner == role.Linux {
+			joined := "layout.opportunities." + owner
+			selection := selected(Local(framework.Release, []string{joined}))
+			for _, required := range []string{joined, check, report, "layout.views." + owner, "layout.solve." + owner} {
+				if !slices.Contains(selection, required) {
+					t.Errorf("%s missing %s", joined, required)
+				}
+			}
 			target := "layout.views." + owner
 			expected := slices.Clone(want[3 : len(want)-1])
 			for _, engine := range []string{"taffy", "starlight", "yoga"} {

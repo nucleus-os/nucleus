@@ -133,8 +133,8 @@ struct LayoutChanges: ~Copyable {
     // read or publish the prefix, or decline to apply its own frame.
     func deliver(to root: View) {
         let context = root.uiContext
-        context.deliveryWindow = root.window
         func apply(_ entry: LayoutDelivery) {
+            if entry.start >= 0 { context.selectDeliveryParent(entry.owner) }
             var run = View.TranslationRun()
             entry.visit { node, parent, index, frame in
                 guard node !== root, parent?.isArrangedSubviewExiting(node) != true else {
@@ -150,25 +150,25 @@ struct LayoutChanges: ~Copyable {
                     return
                 }
                 if run.start != run.end { entry.owner.finishTranslations(&run) }
-                context.arrangingViewID = node.id
-                context.deliveryRecipient = node.id
-                context.deliveryIndex = index
-                if context.deliveryParent !== parent { context.deliveryParent = parent }
-                node.arrange(
+                if index < 0 { context.selectDeliveryParent(parent) }
+                #if LAYOUT_PHASES
+                let start = ContinuousClock.now
+                #endif
+                context.arrange(
+                    node, at: index,
                     in: Rect(
                         x: frame.x, y: frame.y,
                         width: frame.size.width, height: frame.size.height))
+                #if LAYOUT_PHASES
+                ViewLayoutDiagnostics.current.arranging += start.duration(to: .now)
+                #endif
             }
             if run.start != run.end { entry.owner.finishTranslations(&run) }
         }
-        if let single { apply(single) }
-        for entry in entries { apply(entry) }
-        context.arrangingViewID = nil
-        context.deliveryRecipient = nil
-        context.deliveryIndex = -1
-        context.deliveryParent = nil
-        context.deliveryWindow = nil
-        context.flushGeometry()
+        context.withFrameDelivery(in: root.window) {
+            if let single { apply(single) }
+            for entry in entries { apply(entry) }
+        }
     }
 
     consuming func recycle(in store: LayoutStore) {

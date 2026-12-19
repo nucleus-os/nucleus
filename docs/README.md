@@ -353,9 +353,9 @@ consumer before verifying published packages.
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
    through 4. Close the Phase 4 cost gate through the
    [Aufbau and NucleusUI performance redesign](frameworks/ui/aufbau-performance-redesign-plan.md#execution-order).
-   Start Phase 0 with the [Collider layout opportunity report](collider/layout-opportunity-report-plan.md)
-   and [ordered frame delivery](frameworks/ui/ordered-frame-delivery-plan.md)
-   attribution. Finish delivery in Phase 1. Follow [View storage and layout
+   Phases 0 and 1 established the [Collider layout opportunity report](frameworks/ui/native-layout-qualification.md#collider-opportunity-report)
+   and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
+   on Linux. Continue with [View storage and layout
    integration](frameworks/ui/view-storage-and-layout-plan.md) in Phases 2–5.
    Reassess gaps before conditional kernel tuning in Phase 6 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-7--final-qualification) in Phase 7.

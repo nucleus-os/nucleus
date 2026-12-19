@@ -282,8 +282,14 @@ extension View {
         ViewLayoutDiagnostics.current.delivery += solved.duration(to: .now)
         ViewLayoutDiagnostics.current.solver += start.duration(to: solved)
         #endif
+        #if LAYOUT_PHASES
+        let finishing = ContinuousClock.now
+        #endif
         changed.recycle(in: layoutAttachment!.store)
         uiContext.finishLayoutPass()
+        #if LAYOUT_PHASES
+        ViewLayoutDiagnostics.current.finishingPass += finishing.duration(to: .now)
+        #endif
     }
 }
 
@@ -294,18 +300,12 @@ extension UIContext {
     // the reference engine supplies its ordered change list.
     package func deliverReferenceFrames(_ changes: [(View, Rect)], root: View) {
         deferringLayoutChanges = true
-        deliveryWindow = root.window
-        for (view, rect) in changes {
-            arrangingViewID = view.id
-            deliveryRecipient = view.id
-            deliveryParent = view.parentView
-            view.arrange(in: rect)
+        withFrameDelivery(in: root.window) {
+            for (view, rect) in changes {
+                selectDeliveryParent(view.parentView)
+                arrange(view, at: -1, in: rect)
+            }
         }
-        arrangingViewID = nil
-        deliveryRecipient = nil
-        deliveryParent = nil
-        deliveryWindow = nil
-        flushGeometry()
         finishLayoutPass()
     }
     #endif

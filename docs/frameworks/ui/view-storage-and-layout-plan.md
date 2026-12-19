@@ -1,7 +1,7 @@
 # View storage and layout integration
 
-Status: active. Begin Phase 1 after [ordered frame delivery](ordered-frame-delivery-plan.md#phase-6--decide-from-whole-operations)
-reports its surviving design. Run Phases 1–3 during [performance redesign
+Status: active. Phase 1 is next. Use the [ordered delivery results](native-layout-qualification.md#latest-accepted-results)
+as the baseline. Run Phases 1–3 during [performance redesign
 Phase 2](aufbau-performance-redesign-plan.md#phase-2--redesign-view-storage-and-lifecycle)
 and Phases 4–6 during redesign Phases 3–5 respectively on Linux x86_64.
 
@@ -22,7 +22,7 @@ feed and 341-view tree. The others cover feed updates, limits, percentages
 and four siblings. These rows identify workloads to investigate. They
 do not establish whether storage, solving or integration caused a loss.
 
-Use the [opportunity report](../../collider/layout-opportunity-report-plan.md)
+Use the [opportunity report](native-layout-qualification.md#collider-opportunity-report)
 at each phase. Name the counter expected to fall, the affected operations
 and a regression control. Compare one change at a time against the last
 accepted design. Skip an unsupported experiment and record what evidence
@@ -144,7 +144,7 @@ A clean member can have a dirty sibling. Use the connected root's existing
 authoritative state for [layoutIfNeeded](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift).
 Only introduce additional cached state if every invalidation, transfer
 and reentrant hook maintains it and dirty calls repay the bookkeeping.
-Keep traversal changes with [delivery Phase 5](ordered-frame-delivery-plan.md#phase-5--settle-layout-and-verify-publication).
+Reopen traversal only if [scheduler visits](native-layout-qualification.md#frame-delivery-attribution) exceed required hooks.
 
 **Gate.** Check all five common and two grid clean rows, a dirty sibling
 flushed through a clean member, manual hooks, nested flushes, queued

@@ -96,10 +96,14 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 				local = append(local, layoutbench.ViewTasks(build)...)
 				local = append(local, layoutreport.Views(owner))
 			}
-			if slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
+			opportunities := owner == role.Linux && slices.Contains(patterns, "layout.opportunities."+owner)
+			if opportunities || slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
 				local = append(local, layoutbench.WorkloadTasks(build)...)
 			}
 			local = append(local, layoutreport.Retained(owner), layoutreport.Solver(owner))
+			if opportunities {
+				local = append(local, layoutreport.Opportunities(owner, local))
+			}
 		}
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {

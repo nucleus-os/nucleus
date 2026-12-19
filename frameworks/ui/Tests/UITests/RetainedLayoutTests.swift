@@ -499,6 +499,57 @@ import UITestSupport
         #expect(c.dirtyGenerations.geometry > b.dirtyGenerations.geometry)
     }
 
+    @Test func mixedShiftsRespectDeclinedAndRepeatedArrangement() {
+        final class Recipient: View {
+            var decline = false
+            var repeatWrite = false
+            var observed: [UInt64] = []
+            override func arrange(in rect: Rect) {
+                guard !decline else { return }
+                super.arrange(in: rect)
+                if repeatWrite {
+                    observed.append(superview!.subtreeDirtyGenerations.geometry)
+                    var adjusted = rect
+                    adjusted.x += 0.25
+                    super.arrange(in: adjusted)
+                    observed.append(superview!.subtreeDirtyGenerations.geometry)
+                    super.arrange(in: adjusted)
+                    observed.append(superview!.subtreeDirtyGenerations.geometry)
+                }
+            }
+        }
+        let row = View(flow: .row, alignment: .start)
+        let declined = Recipient()
+        let repeated = Recipient()
+        let items = [View(), View(), View(), declined, repeated, View()]
+        for child in items {
+            child.layoutStyle.width = .points(10)
+            child.layoutStyle.height = .points(10)
+        }
+        row.replaceArrangedSubviews(with: items)
+        row.arrange(in: Rect(width: 120, height: 20))
+        row.clearDirtyChildren()
+        declined.decline = true
+        repeated.repeatWrite = true
+        items[0].layoutStyle.width = .points(11.5)
+        items[1].layoutStyle.width = .points(12)
+        LayoutScheduler.run(roots: [row])
+        #expect(items.map { $0.frame.x } == [0, 11.5, 23.5, 30, 43.75, 53.5])
+        #expect(declined.layoutResult?.frame.x == 33.5)
+        #expect(
+            dirtyChildren(row) == [items[0].id, items[1].id, items[2].id, repeated.id, items[5].id])
+        let writes = repeated.observed
+        #expect(writes.count == 3)
+        if writes.count == 3 {
+            #expect(writes[0] < writes[1] && writes[1] == writes[2])
+            #expect(writes[1] == repeated.dirtyGenerations.geometry)
+            #expect(writes[2] < items[5].dirtyGenerations.geometry)
+        }
+        #expect(!LayoutScheduler.hasPendingWork(roots: [row]))
+        LayoutScheduler.run(roots: [row])
+        #expect(repeated.observed == writes)
+    }
+
     @Test func siblingDeliveryRejectsReorderedAndTransferredAttachments() {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()

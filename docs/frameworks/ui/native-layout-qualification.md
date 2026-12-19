@@ -15,23 +15,23 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers [retained computation Phases 7 and 8](#latest-accepted-results).
+pair covers [ordered frame delivery](#latest-accepted-results).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 4 / 31 / 1 | 4 / 31 / 1 | 4/36 |
-| Live grid | 2 / 4 / 0 | 1 / 4 / 1 | 1/6 |
-| Same views common | 19 / 11 / 6 | 18 / 10 / 8 | 18/36 |
+| Live common | 4 / 31 / 1 | 4 / 30 / 2 | 4/36 |
+| Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
+| Same views common | 18 / 10 / 8 | 18 / 11 / 7 | 18/36 |
 | Same views grid | 3 / 0 / 3 | 3 / 0 / 3 | 3/6 |
 | Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
 | Solver grid | 1 / 4 / 1 | 1 / 4 / 1 | 1/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation was 2.727× / 2.734×. Live common wins against individual
-providers were 9 / 8 versus unrounded Taffy, 11 / 11 versus Taffy 1×,
-8 / 8 versus Starlight and 13 / 13 versus Yoga. A loss against any
+operation fell from 2.727× / 2.734× to 2.505× / 2.473×. Live common wins
+against individual providers were 9 / 9 versus unrounded Taffy, 14 / 14
+versus Taffy 1×, 13 / 13 versus Starlight and 14 / 14 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
@@ -105,91 +105,66 @@ The Linux reference pair is `entrypath78` and `entrypath78b`, with
 `entrypath78v` and `entrypath78w` for identical views. Phase numbers
 in those measurements refer to the completed retained computation work.
 
-### Latest accepted results
-
-Retained computation Phases 7 and 8 on Linux x86_64, Swift 6.4.4,
-CPU 6. All 879 UI tests passed in 83 suites. All 181 check keys
-matched replanning. Geometry, delivery, Chromium and shaping matched
-Phase 6 across 931 replay steps. The [cache experiment](#measurement-opportunity)
-left measurement policy unchanged.
-
-Before specialization, the first cold edit spent 22 ns acquiring plan
-storage, 310 ns resolving root rules, 721 ns selecting the strategy,
-392 ns scheduling the root and 944 ns draining edits in a diagnostic
-replay. For the first of four siblings the respective medians were
-15, 60, 77, 105 and 111 ns. These observations include clock overhead.
-A matched release build omitting the disabled layout zones measured
-3.30 / 2.74 µs on the first / last sibling, 3.74 µs on limits shrink
-and 17.77 µs on cold first edit. Keep the zones. The cold difference
-is within subsequent run variation. Clean checks precede tracing.
-
-Resume the affected branch under an identical root attachment and raw
-input. Delay plan storage until direct evaluation declines. Across the
-replay this removed 124 state accesses, page visits and host calls
-without changing measurements. Run single scheduled branches directly.
-Sending them through the inline stack instead took 5.44 / 5.43 µs on
-the warm tree edit. Keep four pending entries inline and spill wider
-batches. Limits and percentage edits fell from two allocations to zero,
-341-view resize from four to one and cold mount from 17,645 to 17,639.
-Cold first edit still allocated once.
-
-| Live p50 / p99, µs | Phase 6 | Repeat | Phases 7–8 | Repeat |
-| --- | ---: | ---: | ---: | ---: |
-| Four siblings, first | 3.39 / 3.62 | 3.38 / 3.60 | 3.30 / 3.52 | 3.31 / 3.52 |
-| Four siblings, last | 2.83 / 3.00 | 2.82 / 3.01 | 2.75 / 2.94 | 2.75 / 2.92 |
-| Limits shrink | 3.82 / 3.99 | 3.81 / 4.12 | 3.80 / 4.06 | 3.80 / 4.12 |
-| Cold first edit | 19.25 / 26.09 | 18.26 / 25.84 | 16.79 / 23.86 | 17.61 / 38.13 |
-| Warm tree leaf | 5.18 / 5.47 | 5.18 / 5.43 | 5.12 / 5.30 | 5.13 / 5.42 |
-| Bar insert | 3.20 / 3.40 | 3.20 / 3.39 | 3.25 / 3.44 | 3.26 / 3.65 |
-
-Only cold first edit missed a budget, at both percentiles on both
-runs. Its paired intervals against unrounded Taffy were −931 to −410
-and −616 to +532 ns at thresholds of 866 and 1,595 ns. Both remain
-unresolved. Bar insertion rose about 2%. Inbox totals rose from
-50.08 / 50.11 to 50.38 / 50.76 ms. Recheck setup and tail costs in
-[performance redesign Phase 0](aufbau-performance-redesign-plan.md#phase-0--attribute-competitive-gaps).
-
-All seven ranked clean operations recorded zero scheduler visits and
-solver entries. The split driver measured 51–78 ns of mutation and
-49–54 ns from mutation end through the scheduling check in the first
-run. A separate replay measured 10–11 ns for the clock pair and
-27–28 ns including the unchanged frame setter.
-
-| Clean live calls | First p50 / p99, ns | Repeat p50 / p99, ns | Against all controls |
-| --- | ---: | ---: | --- |
-| Bar | 107 / 122 | 108 / 136 | Slower twice |
-| Shaped | 103 / 131 | 103 / 134 | Slower twice |
-| Tree | 101 / 135 | 102 / 134 | Slower twice |
-| Words | 104 / 131 | 102 / 130 | Slower twice |
-| Wrap | 111 / 141 | 110 / 142 | Slower twice |
-| Spans | 128 / 146 | 129 / 195 | Faster twice |
-| Tracks | 125 / 145 | 124 / 145 | Faster, unresolved |
-
-Spans regained a repeated lead. Tracks had paired intervals of −40
-to −34 and −38 to −36 ns against unrounded Taffy at thresholds of 23
-and 36 ns. All clean operations with budgets passed twice.
-
-On the same views all clean rows were unresolved except tree, which
-won once. Repeated leads held at 18/31 common and 3/4 grid among
-operations that exercise the engine or its integration. Solver leads
-held. Live 341-view resize rose from 83.83 / 83.60 to 84.96 / 84.95 µs.
-Cold heap delta grew by 352 bytes to 9,958,912. Removal returned to
-the same 19,968 bytes and no persistent record grew.
-
-In an additional matched run (`control78` then `entrypath78c`), all
-seven clean medians improved, tracks from 142 to 126 ns and spans
-from 145 to 128 ns. Insertion rose from 3.19 to 3.24 µs. Cold first
-edit p50 / p99 changed from 19.76 / 60.49 to 19.17 / 59.39 µs.
-The control missed cold first edit and 341-view leaf. The candidate
-passed 32/38, missing those two plus p99 on clean tracks and all
-three removals. Keep tail stability open and retain the original
-pair. All six report exports matched 43 keys and output digests each.
-Both supplemental runs matched 146 keys.
+Keep clean checks before tracing. Resume a scheduled branch only under
+the same root attachment and raw input. Delay plan storage until direct
+evaluation declines. Keep four pending entries inline and spill wider
+batches. Revisit the cold path separately from warm edits. The earlier
+supplemental run `entrypath78c` measured 19.17 / 59.39 µs on cold first
+edit and passed only 32/38 budgets. Retain both original runs below.
 
 - `entrypath78-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78-linux-x86_64.csv).
 - `entrypath78b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78b-linux-x86_64.csv).
 - `entrypath78v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78v-linux-x86_64.csv).
 - `entrypath78w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78w-linux-x86_64.csv).
+
+### Latest accepted results
+
+Ordered delivery on Linux x86_64, Swift 6.4.4, CPU 6. All 881 UI
+tests passed in 83 suites. All 181 check keys matched replanning.
+Geometry, delivery, Chromium and shaping matched the retained engine
+across 931 replay steps. Both drivers use the same frame commit.
+The [delivery cursor](../../../frameworks/ui/Sources/NucleusUI/UIContext.swift)
+selects one parent per range. [Frame writes](../../../frameworks/ui/Sources/NucleusUI/View.swift)
+skip empty action policy updates and isolate explicit sizing from
+arrangement. Recheck [attribution](#frame-delivery-attribution) with
+overrides enabled before drawing conclusions from plain views.
+
+| Live p50 / p99, µs | Retained engine | Repeat | Ordered delivery | Repeat |
+| --- | ---: | ---: | ---: | ---: |
+| First of 256 | 44.41 / 48.63 | 44.48 / 48.79 | 30.32 / 34.06 | 30.31 / 35.75 |
+| Last of 256 | 2.84 / 3.06 | 2.84 / 3.11 | 2.70 / 2.95 | 2.70 / 3.14 |
+| Wrap resize | 42.82 / 49.85 | 42.81 / 49.67 | 29.32 / 33.90 | 29.27 / 34.77 |
+| Shaped resize | 17.91 / 20.44 | 17.94 / 20.67 | 12.54 / 14.92 | 12.57 / 15.62 |
+| Bar reorder | 13.42 / 17.23 | 13.43 / 16.77 | 10.77 / 12.86 | 10.76 / 12.89 |
+| Full feed | 194.55 / 220.52 | 194.13 / 220.35 | 188.25 / 215.26 | 188.49 / 217.29 |
+| Cold first edit | 16.79 / 23.86 | 17.61 / 38.13 | 19.02 / 26.58 | 18.89 / 25.59 |
+
+Cold first edit regressed at p50 and missed both frozen targets twice
+(7.41 / 8.94 µs). It allocated once. Median complete cold cycles by
+launch fell from 20.16 / 20.30 to 19.86 / 19.84 ms. Removal rose from
+2.13 / 2.14 to 2.14 / 2.15 ms. Allocation counts, heap deltas and
+measurements held across live and supplemental workloads. Cold heap
+delta remained 9,958,912 bytes and fell to 19,968 after removal. Inbox
+totals fell from 50.38 / 50.76 to 48.14 / 48.22 ms. Recheck first use
+and release in [Phase 2](aufbau-performance-redesign-plan.md#phase-2--redesign-view-storage-and-lifecycle).
+Both grid clean rows won twice. Neither exercises delivery.
+
+The [opportunity report](#collider-opportunity-report) reused the three
+timing lanes and diagnostic replay. All 194 keys matched replanning
+in each run. Exported reports matched the individual lane outputs.
+App, shell, embedder, text editing, umbrella, public source, browser
+replay and Linux SDK consumer, surface and release checks passed
+with 206 matching keys.
+
+At fixed paired thresholds, first of 256 still needs a uniform saving
+of 13.42 / 13.46 µs to lead both Taffy modes. Bar insertion retained
+its lead at 3.15 / 3.14 µs. Resize of 341 views fell from 84.96 / 84.95
+to 78.67 / 78.77 µs. Its remaining threshold gap is 36.64 / 36.72 µs.
+Cold construction alone took 10.99 / 11.01 ms. Even omitting it from
+each sample left a loss. Measure construction and layout together.
+
+- `rd1a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd1a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd1a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd1a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd1a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd1a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd1a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd1a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd1a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd1a-linux-x86_64.csv).
+- `rd1b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd1b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd1b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd1b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd1b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd1b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd1b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd1b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd1b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd1b-linux-x86_64.csv).
 
 ### Aufbau redesign results on Linux
 
@@ -267,11 +242,8 @@ run label, verify the task keys against the original run and compare
 the exported files byte for byte. Use distinct destinations for each
 trial. Keep the [frozen targets](#swift-solver-targets) read-only.
 
-**Tooling follow-up.** Have Collider resolve paired run records for each
-lane, reject incomplete or mismatched inputs, export comparison,
-scorecard and adapter files, and derive the tables above by operation
-identity. Test that two runs with equal win counts but different winners
-report only the intersection. Keep the written interpretation separate.
+Use the [opportunity report](#collider-opportunity-report) to join the
+Linux results by operation and compare independent repetitions.
 
 Run the [diagnostics](#replay-and-attribution) first. For each
 [report](../../../collider/internal/layoutreport/report.go) use the
@@ -296,6 +268,51 @@ taskset --cpu-list 6 collider build "$report" --results "$out-run.json" \
   --output "$report:scorecard=$out-scorecard.csv"
 collider plan "$report" --results "$out-post.json"
 ```
+
+### Collider opportunity report
+
+On Linux, use one fresh label across the three independent timing lanes
+and the diagnostic replay. Build each lane separately on the same core
+to keep compilation out of timed work. Keep all four run records and
+their post-run plans. The [analysis task](../../../collider/internal/layoutreport/opportunities.go)
+can reuse the measurement products after a report-only change.
+
+```sh
+host=linux-x86_64
+report=layout.opportunities.$host
+out=.nucleus/$NUCLEUS_LAYOUT_RUN
+collider plan "$report" --results "$out-plan.json"
+taskset --cpu-list 6 collider build "$report" --results "$out-run.json" \
+  --output "${report}:summary=$out-summary.csv" \
+  --output "${report}:detail=$out-detail.csv"
+collider plan "$report" --results "$out-post.json"
+```
+
+Unset `NUCLEUS_LAYOUT_REPEAT` for the first run. For the second, set it
+to the first summary path and use a distinct `NUCLEUS_LAYOUT_RUN`.
+Check the CPU, background load and task keys from the original records.
+The report checks host, measurement input signature and operation identity.
+It counts a repeated win only for the same series and operation in both
+runs. Compare different builds separately. Never feed one design to
+another as a repeat.
+
+Read the summary by budget failure, opportunity and proposed investigation.
+The fastest median can differ from the provider blocking a lead. The
+uniform saving moves the upper paired bound strictly below the negative
+threshold for every applicable provider, holding noise fixed. Detail
+shows each bound and threshold. Each optimistic omission removes one
+complete stage within each sample, then recomputes trial medians, paired
+intervals and sample percentiles. A stage qualifies only if its omission
+clears every control on its own. Mandatory work and implementation costs
+make real savings smaller. Rerun the original scorecards to establish wins.
+
+The live layout interval includes delivery. Use split clocks only for
+attribution. The diagnostic geometry clock nests inside arrangement,
+which nests inside delivery for overrides. Finishing the pass includes
+recycling and deferred edits. Clock overhead matters for tiny intervals.
+Blank cells indicate unavailable or inapplicable evidence. Teardown has
+only whole-operation timing. Shared View work has no unilateral omission
+estimate. Adapter probes are separate from timed observations.
 
 ### Solver comparison inside NucleusUI
 
@@ -637,7 +654,7 @@ stages or subtract independent percentiles. Measure [layer publication](incremen
 separately. At the [Phase 5 review](aufbau-performance-redesign-plan.md#phase-5--reassess-competitive-gaps)
 record the next experiment or reopening condition for each gap.
 
-Use the [planned Collider opportunity report](../../collider/layout-opportunity-report-plan.md)
+Use the [Collider opportunity report](#collider-opportunity-report)
 to compare predicted savings with accepted changes. Preserve measured
 scorecards independently of estimates. For [View storage and layout
 integration](view-storage-and-layout-plan.md), include the lifetime of
@@ -752,7 +769,7 @@ fanout with one dirty child and with every sibling moving.
 
 ### Frame delivery attribution
 
-For [ordered frame delivery](ordered-frame-delivery-plan.md), pair the
+For [ordered frame delivery](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity), pair the
 split solve samples with the live comparison from the same run. Select
 ranked fixture and operation pairs from the live scorecard. Exclude
 diagnostic rows, seven clean calls and three removals. For each remaining
@@ -768,6 +785,21 @@ median on 24 of 32 rows. For example, in the second run, first of 256
 took 38.93 µs after placement against 17.97 µs for the full reference
 operation. Wrap resize took 36.63 versus 23.69 µs. The raw split samples
 are local run artifacts. Regenerate them with the split driver.
+
+After the redesign the interval exceeded the fastest reference on
+20/32 and 21/32 rows. First of 256 took 24.81 / 24.80 µs against
+17.91 / 17.91 µs. Wrap resize took 23.49 / 23.47 µs against
+23.53 / 23.41 µs. Keep the scheduler's dirty paths. Diagnostic visits
+matched required hooks on first of 256 (2), wrap (1), 341-view resize
+(85) and full feed (97). All 256 recipients in the first case required
+callbacks. Reserving generations in bulk would assume how often each
+override writes. Test declined and repeated writes and a rejected
+publication followed by another edit and retry.
+
+The geometry effects clock inside those 256 callbacks fell from 21.36
+to 10.84 / 10.75 µs. Parent changes now flush outside the callback.
+Use the full delivery interval to include that work. It fell from
+38.60 µs in the first baseline run to 24.51 / 24.49 µs.
 
 This comparison locates work. It includes cleanup and scheduling, uses
 extra timing boundaries and compares live callbacks to retained frame
@@ -832,17 +864,28 @@ before projecting layout savings onto rendering.
 
 ### Sibling translations on Linux
 
-Retain one uniform shift over a consecutive native range during
-delivery. An exact `View` can accept a translation directly when its
+An exact `View` can accept a translation directly when its
 size matches, an outstanding frame request covers it, text input has
 no active client and neither an action policy nor a cancellation needs
-recording. Check that adding the delta reproduces each final coordinate.
-Write only the moving axes from the absolute target. Preserve individual
+recording. Write only the moving axes from the finite absolute target.
+Adjacent writes can differ in direction and magnitude. Preserve individual
 generations and finish the parent damage interval before calling any
-override. A resize, exit, policy change, gap or different delta splits
+override. A resize, exit, policy change or gap splits
 the run. No extra index, view field or delayed work survives delivery.
 
-Compare Phase 23 and Phase 24 on Linux x86_64 CPU 6. Both headless
+On CPU 6, [sibling translations](../../graphics/render-benchmarking.md#sibling-translations)
+passed three times with the same headless binary. Each run matched
+41 planned keys. With no reads, first of 256 fell from 4.27 to
+3.34–3.48 ms and wrap from 4.39 to 3.39–3.68 ms over 128 edits.
+Sparse and complete reads also improved on both. With publication and
+layer reads over 64 edits, first of 256 changed from 63.27 to
+65.04 / 59.98 / 62.27 ms and wrap from 60.58 to 62.53 / 57.88 / 59.86 ms.
+The initial slowdown did not repeat. Keep publication open. The
+[arranged geometry control](../../graphics/render-benchmarking.md#arranged-geometry)
+measured 919 → 912 µs for changed publication, 47 µs for readback and
+2 µs for clean publication in the first run.
+
+The earlier uniform-shift experiment compared Phases 23 and 24 on Linux x86_64 CPU 6. Both headless
 runs matched 41 keys. Each cell gives the before and after median in
 ms over three iterations. The first three columns time 128 alternating
 edits. The last times 64 including publication and all layer reads.

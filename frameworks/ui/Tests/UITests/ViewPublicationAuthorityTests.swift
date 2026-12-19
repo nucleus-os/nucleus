@@ -435,6 +435,38 @@ private final class DamagePaintView: View {
         #expect(survivor.frame == GeometryRect(x: 98, y: 0, width: 16, height: 12))
     }
 
+    @Test func rejectedDeliveryRetainsMixedDamageThroughAnotherEdit() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_127, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        let items = (0..<6).map { _ in View() }
+        for child in items {
+            child.layoutStyle.width = .points(10)
+            child.layoutStyle.height = .points(12)
+        }
+        root.replaceArrangedSubviews(with: items)
+        root.arrange(in: Rect(width: 120, height: 20))
+        _ = try publisher.publish(roots: [root])
+        let last = try #require(publisher.visualLayer(for: items[5]))
+        items[0].layoutStyle.width = .points(11.5)
+        items[2].layoutStyle.width = .points(13)
+        root.layoutIfNeeded()
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(last.frame.x == 50 && items[5].frame.x == 54.5)
+        items[3].layoutStyle.width = .points(8)
+        root.layoutIfNeeded()
+        sink.rejectsCommits = false
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.visualLayer(for: items[5]) === last)
+        #expect(last.frame.x == 52.5)
+        for item in items {
+            let layer = try #require(publisher.visualLayer(for: item))
+            #expect(layer.frame.x == item.frame.x && layer.frame.width == item.frame.width)
+        }
+    }
+
     @Test func rejectedPublicationKeepsTheAcceptedCacheAndModel() throws {
         let sink = ApplyingCommitSink()
         let context = try makeContext(id: 8_107, sink: sink)

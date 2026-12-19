@@ -19,7 +19,7 @@ resource lifetimes and completion semantics. Follow the
 Start on Linux. Run the six phases below in order. Phases 1–3 use
 existing committed frames. Phase 4 builds on the
 [Aufbau translation measurements](native-layout-qualification.md#sibling-translations-on-linux).
-[Ordered frame delivery](ordered-frame-delivery-plan.md) owns observable
+[Ordered frame delivery](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity) owns observable
 writes and pending geometry damage. Snapshot the live frame the view
 accepted, including any override, independently of the logical proposal.
 This plan owns validation and consumption through acceptance. Publication
@@ -95,10 +95,11 @@ on isolated edits. Verify completion order and action cancellation.
 
 ## Phase 4 — Consume retained sibling translations
 
-Aufbau currently finishes each proven shift during delivery. The remaining
-damage interval can span different shifts and resizes. Never infer a
-shared offset from that interval. Compare extending a proven
-range through acceptance with expanding it directly into the Phase 3
+Aufbau commits absolute origins during delivery. The remaining damage
+interval can span different shifts and resizes. Never infer a shared
+offset from that interval. If measurements justify proving a common
+offset separately, compare extending the range through acceptance
+with expanding it directly into the Phase 3
 batch. Account for retaining the proof and invalidating it on a second
 edit, including a manual frame change or a rejected publication. Preserve
 individual view and layer identity, coordinates, clips and animation

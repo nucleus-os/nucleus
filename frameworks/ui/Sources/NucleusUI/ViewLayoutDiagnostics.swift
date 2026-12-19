@@ -52,6 +52,9 @@ package final class ViewLayoutDiagnostics {
     var registering = Duration.zero
     var compiling = Duration.zero
     var retiring = Duration.zero
+    var arranging = Duration.zero
+    var geometryEffects = Duration.zero
+    var finishingPass = Duration.zero
     #endif
     var countReads = 0
     var childReads = 0
@@ -72,6 +75,8 @@ package final class ViewLayoutDiagnostics {
     var schedulerVisits = 0
     var frameWrites = 0
     var translatedFrames = 0
+    var directFrames = 0
+    var recipientChanges = 0
     var ancestorMarks = 0
     var dirtyChildInsertions = 0
     var frameRequests = 0
@@ -121,6 +126,9 @@ package final class ViewLayoutDiagnostics {
         return core.counters + [
             ("solverNs", solver.layoutNanoseconds), ("deliveryNs", delivery.layoutNanoseconds),
             ("hooksNs", hooks.layoutNanoseconds),
+            ("arrangeNs", arranging.layoutNanoseconds),
+            ("geometryEffectsNs", geometryEffects.layoutNanoseconds),
+            ("finishPassNs", finishingPass.layoutNanoseconds),
             ("constructNs", constructing.layoutNanoseconds),
             ("allocationEntryNs", allocating.layoutNanoseconds),
             ("attachNs", attaching.layoutNanoseconds),
@@ -144,6 +152,7 @@ package final class ViewLayoutDiagnostics {
             ("deliveryBytes", deliveryBytes),
             ("schedulerVisits", schedulerVisits), ("frameWrites", frameWrites),
             ("translatedFrames", translatedFrames),
+            ("directFrames", directFrames), ("recipientChanges", recipientChanges),
             ("ancestorMarks", ancestorMarks), ("frameRequests", frameRequests),
             ("dirtyChildInsertions", dirtyChildInsertions),
             ("hostNotifications", hostNotifications),

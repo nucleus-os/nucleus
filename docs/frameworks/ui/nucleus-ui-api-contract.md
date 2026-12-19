@@ -185,10 +185,10 @@ when only insets, visibility, overflow or baselines change. An exiting
 member keeps its animated frame. Inside an arrangement callback,
 `layoutResult` exposes committed geometry. A later sibling's `frame`
 still holds its previous value until that sibling is arranged. An override
-can choose a different frame. The view owns that frame across detachment
-and root retirement. Layer publication snapshots the frame the view
-accepted. A rejected transaction preserves the last accepted layer state
-and leaves the pending damage available for retry.
+can decline the write or assign multiple frames. The view owns the last
+accepted frame across detachment and root retirement. Layer publication
+snapshots that frame. A rejected transaction preserves the last accepted
+layer state and leaves the pending damage available for retry.
 Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.
 
@@ -198,10 +198,13 @@ ancestor path. A read of subtree generations during arrangement sees all
 preceding writes. The host can observe a frame request during delivery.
 Active text input follows its view synchronously. Hit testing uses fractional bounds.
 
-Sibling translations can share a delta during delivery when it reproduces
-each exact target origin. Commit each accepted frame immediately. Finish
-the range before calling an override or exposing damage to an observer.
-An interval of dirty siblings alone proves no common displacement.
+The delivery cursor scopes the window, parent and current recipient to
+one pass. Animated removal can authorize another writer without changing
+the recipient. Commit exact absolute origins immediately. Adjacent plain
+views moving by different amounts can share a damage interval. Finish
+the interval before calling an override or exposing damage to an observer.
+Flush pending propagation before switching parents and release the cursor
+before draining deferred edits. No frame read depends on the cursor.
 
 Layout requests follow the current hierarchy. A dirty child can request
 a hook without changing geometry. Run pending hooks in parent-before-child

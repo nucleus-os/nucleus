@@ -102,7 +102,7 @@ open class View: Responder, Accessible, ~Sendable {
         [AccessibilityAction:
             @MainActor (AccessibilityActionRequest) -> Bool]
     package var storedTransform: Transform { transformOverride?.value ?? .identity }
-    package var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy]
+    package final var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy]
     private final class Interaction {
         var menu: (@MainActor () -> Menu)?
         var source: DragSourceConfiguration?
@@ -155,7 +155,7 @@ open class View: Responder, Accessible, ~Sendable {
     }
     package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken]
     package var storedFadeTargetOpacity: Double?
-    package var dirtyGenerations: ViewDirtyGenerations
+    package final var dirtyGenerations: ViewDirtyGenerations
     private var subtreeGenerations = ViewDirtyGenerations()
     package var subtreeDirtyGenerations: ViewDirtyGenerations {
         // A callback may query accessibility or publish during arrangement.
@@ -484,10 +484,9 @@ open class View: Responder, Accessible, ~Sendable {
         // Overrides and animated removals may assign through the setter.
         // Only a resize outside arrangement changes the explicit size.
         if sizeChanged && !fromArrange && uiContext.arrangingViewID != id {
-            explicitSize = rect.size
-            if childSlot.participates { invalidateLayout(.assignment) }
+            assignExplicitSize(rect)
         }
-        if uiContext.deliveryRecipient == id, let parent = uiContext.deliveryParent {
+        if let parent = uiContext.deliveryParent(for: id) {
             recordDeliveredGeometry(parent)
         } else {
             recordMutation(.geometry)
@@ -496,6 +495,13 @@ open class View: Responder, Accessible, ~Sendable {
             setNeedsLayout()
             setNeedsDisplay()
         }
+    }
+
+    // Keep Size metadata and the invalidation walk off the arrangement path.
+    @inline(never)
+    private func assignExplicitSize(_ rect: borrowing Rect) {
+        explicitSize = rect.size
+        if childSlot.participates { invalidateLayout(.assignment) }
     }
 
     /// Hides and collapses a layout member. Use `layoutStyle.visibility` to reserve space.
@@ -711,28 +717,25 @@ open class View: Responder, Accessible, ~Sendable {
     // Preserve each child's identity and policy. Carry only the latest
     // generation up a shared path, even if the child was already dirty.
     private func recordDeliveredGeometry(_ parent: View) {
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer { ViewLayoutDiagnostics.current.geometryEffects += start.duration(to: .now) }
+        #endif
         let context = uiContext
-        if context.pendingGeometryParent !== parent {
-            context.flushGeometry()
-            context.pendingGeometryParent = parent
+        dirtyGenerations.geometry = context.recordGeometryWrite()
+        if context.hasActionPolicy || !storedMutationActionPolicies.isEmpty {
+            recordActionPolicy(.geometry)
         }
-        let generation = context.allocateGeneration()
-        dirtyGenerations.geometry = generation
-        recordActionPolicy(.geometry)
         parent.markDeliveredChild(id, at: context.deliveryIndex)
-        context.pendingGeometryGeneration = generation
         if !context.frameRequestPending { context.requestFrame() }
         invalidateActiveTextInputGeometry(in: context.deliveryWindow)
     }
 
-    // One contiguous native range per delivery. Keep the exact absolute
-    // origins so repeated fractional reversals never accumulate rounding.
-    // Only the parent's damage interval waits until the run ends.
+    // Only the parent's damage interval waits. Adjacent absolute writes
+    // can share damage even when they moved by different amounts.
     struct TranslationRun {
         var start = 0
         var end = 0
-        var dx = 0.0
-        var dy = 0.0
     }
 
     func acceptTranslation(
@@ -751,34 +754,16 @@ open class View: Responder, Accessible, ~Sendable {
         guard target.x.isFinite, target.y.isFinite, x != target.x || y != target.y else {
             return false
         }
-        if run.end != index || x + run.dx != target.x || y + run.dy != target.y {
-            finishTranslations(&run)
-        }
-        if run.start == run.end {
-            let dx = target.x - x
-            let dy = target.y - y
-            // Subtraction followed by addition can lose the target even
-            // for finite coordinates. Deliver that rectangle normally.
-            guard dx.isFinite, dy.isFinite, x + dx == target.x, y + dy == target.y else {
-                return false
-            }
-            if context.pendingGeometryParent !== self {
-                context.flushGeometry()
-                context.pendingGeometryParent = self
-            }
-            run.start = index
-            run.dx = dx
-            run.dy = dy
-        }
+        if run.end != index { finishTranslations(&run) }
+        if run.start == run.end { run.start = index }
         run.end = index + 1
-        if run.dx != 0 { child.storedFrame.x = target.x }
-        if run.dy != 0 { child.storedFrame.y = target.y }
-        let generation = context.allocateGeneration()
-        child.dirtyGenerations.geometry = generation
-        context.pendingGeometryGeneration = generation
+        if x != target.x { child.storedFrame.x = target.x }
+        if y != target.y { child.storedFrame.y = target.y }
+        child.dirtyGenerations.geometry = context.recordGeometryWrite()
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.frameWrites += 1
         ViewLayoutDiagnostics.current.translatedFrames += 1
+        ViewLayoutDiagnostics.current.directFrames += 1
         #endif
         return true
     }
@@ -1162,7 +1147,7 @@ open class View: Responder, Accessible, ~Sendable {
     // The delivery transaction already holds this parent strongly.
     // Other views invalidated by a callback must follow their own link.
     var invalidationParent: View? {
-        uiContext.deliveryRecipient == id ? uiContext.deliveryParent : parentView
+        uiContext.deliveryParent(for: id) ?? parentView
     }
 
     open func setNeedsDisplay() {

@@ -94,19 +94,63 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
 @MainActor
 public final class UIContext: ~Sendable {
     var deferringLayoutChanges = false
-    // The hierarchy keeps the recipient alive through the synchronous callback.
-    var arrangingViewID: ViewID?
-    var deliveryParent: View?
-    var deliveryRecipient: ViewID?
-    var deliveryIndex = -1
-    var deliveryWindow: Window?
-    var pendingGeometryParent: View?
-    var pendingGeometryGeneration: UInt64 = 0
+    // Only delivery owns the parent and window. Animated removal can
+    // temporarily permit a different writer without redirecting damage.
+    private struct DeliveryCursor {
+        var window: Window?
+        var parent: View?
+        var recipient: ViewID?
+        var index = -1
+        var generation: UInt64 = 0
+    }
+    private var delivery = DeliveryCursor()
+    var animatedWriter: ViewID?
+    var arrangingViewID: ViewID? { animatedWriter ?? delivery.recipient }
+    var deliveryWindow: Window? { delivery.window }
+    var deliveryIndex: Int { delivery.index }
+
+    func withFrameDelivery(in window: Window?, _ body: () -> Void) {
+        // Nested layout is deferred. End every borrow before user code.
+        precondition(deferringLayoutChanges && delivery.recipient == nil)
+        delivery.window = window
+        body()
+        flushGeometry()
+        delivery = DeliveryCursor()
+    }
+
+    func selectDeliveryParent(_ parent: View?) {
+        if delivery.parent !== parent {
+            flushGeometry()
+            delivery.parent = parent
+        }
+    }
+
+    func arrange(_ node: View, at index: Int, in frame: Rect) {
+        delivery.recipient = node.id
+        delivery.index = index
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.recipientChanges += 1
+        #endif
+        node.arrange(in: frame)
+    }
+
+    func deliveryParent(for id: ViewID) -> View? {
+        delivery.recipient == id ? delivery.parent : nil
+    }
+
+    func recordGeometryWrite() -> UInt64 {
+        let generation = allocateGeneration()
+        delivery.generation = generation
+        return generation
+    }
+
+    var hasActionPolicy: Bool { !actionPolicyStack.isEmpty }
 
     func flushGeometry() {
-        guard let parent = pendingGeometryParent else { return }
-        pendingGeometryParent = nil
-        parent.propagateGeometry(pendingGeometryGeneration)
+        let generation = delivery.generation
+        guard generation != 0 else { return }
+        delivery.generation = 0
+        delivery.parent?.propagateGeometry(generation)
     }
     var layoutEdits: [@MainActor () -> Void] = []
     private let namespace: UInt32
