@@ -71,12 +71,18 @@ func TestUnzipKeepsFilesTheirExecutableBitAndLinks(t *testing.T) {
 }
 
 func TestUnzipRefusesAMemberOutsideItsDestination(t *testing.T) {
-	archive := writeZip(t, zipped{name: "../escaped", content: "outside", mode: 0644})
-	parent := t.TempDir()
-	if err := unzip(archive, filepath.Join(parent, "out")); err == nil {
-		t.Fatal("extracted a member that names a path outside the archive")
-	}
-	if _, err := os.Stat(filepath.Join(parent, "escaped")); !os.IsNotExist(err) {
-		t.Fatalf("the member was written outside the destination: %v", err)
+	for name, archive := range map[string]string{
+		"by its name": writeZip(t, zipped{name: "../escaped", content: "outside", mode: 0644}),
+		"through a link": writeZip(t,
+			zipped{name: "out", content: "..", mode: fs.ModeSymlink | 0777},
+			zipped{name: "out/escaped", content: "outside", mode: 0644}),
+	} {
+		parent := t.TempDir()
+		if err := unzip(archive, filepath.Join(parent, "out")); err == nil {
+			t.Errorf("extracted a member that leaves the destination %s", name)
+		}
+		if _, err := os.Stat(filepath.Join(parent, "escaped")); !os.IsNotExist(err) {
+			t.Errorf("a member was written outside the destination %s: %v", name, err)
+		}
 	}
 }

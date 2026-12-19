@@ -30,7 +30,15 @@ var merged = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
 // A file two packages install must be the same file in both. A link to an
 // absolute path becomes relative, so the tree holds no path outside itself
 // and reads the same wherever it is mounted as the root's usr and etc.
-func unpack(deb, root string) error {
+//
+// Every entry is written through the tree's own root, so a link one package
+// installs cannot lead another's file out of the tree.
+func unpack(deb, tree string) error {
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	file, err := os.Open(deb)
 	if err != nil {
 		return err
@@ -80,17 +88,17 @@ func treePath(name string) (string, bool) {
 	return name, true
 }
 
-func place(content io.Reader, header *tar.Header, name, root string) error {
-	target := filepath.Join(root, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+func place(content io.Reader, header *tar.Header, name string, root *os.Root) error {
+	target := filepath.FromSlash(name)
+	if err := root.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return err
 	}
 	switch header.Typeflag {
 	case tar.TypeDir:
-		if info, err := os.Lstat(target); err == nil && !info.IsDir() {
+		if info, err := root.Lstat(target); err == nil && !info.IsDir() {
 			return fmt.Errorf("another package installs a file there")
 		}
-		return os.MkdirAll(target, 0755)
+		return root.MkdirAll(target, 0755)
 	case tar.TypeSymlink:
 		link := header.Linkname
 		if path.IsAbs(link) {
@@ -106,13 +114,13 @@ func place(content io.Reader, header *tar.Header, name, root string) error {
 			}
 			link = filepath.ToSlash(relative)
 		}
-		if held, err := os.Readlink(target); err == nil {
+		if held, err := root.Readlink(target); err == nil {
 			if held != link {
 				return fmt.Errorf("another package links it to %s", held)
 			}
 			return nil
 		}
-		return os.Symlink(link, target)
+		return root.Symlink(link, target)
 	case tar.TypeLink:
 		source, ok := treePath(header.Linkname)
 		if !ok {
@@ -126,10 +134,10 @@ func place(content io.Reader, header *tar.Header, name, root string) error {
 		if err != nil {
 			return err
 		}
-		if held, err := os.Readlink(target); err == nil && held == filepath.ToSlash(relative) {
+		if held, err := root.Readlink(target); err == nil && held == filepath.ToSlash(relative) {
 			return nil
 		}
-		return os.Symlink(filepath.ToSlash(relative), target)
+		return root.Symlink(filepath.ToSlash(relative), target)
 	case tar.TypeReg:
 		// A tree records what Collider's archives do: whether a file is
 		// executable, and no other permission.
@@ -137,17 +145,17 @@ func place(content io.Reader, header *tar.Header, name, root string) error {
 		if header.Mode&0111 != 0 {
 			mode = 0755
 		}
-		return write(content, target, mode)
+		return write(content, root, target, mode)
 	}
 	return fmt.Errorf("unsupported entry type %q", string(header.Typeflag))
 }
 
 // write creates the file, or confirms that the file another package wrote
 // there is the same one.
-func write(content io.Reader, target string, mode fs.FileMode) error {
-	held, err := os.Lstat(target)
+func write(content io.Reader, root *os.Root, target string, mode fs.FileMode) error {
+	held, err := root.Lstat(target)
 	if errors.Is(err, fs.ErrNotExist) {
-		output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		output, err := root.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if err != nil {
 			return err
 		}
@@ -160,7 +168,7 @@ func write(content io.Reader, target string, mode fs.FileMode) error {
 	if !held.Mode().IsRegular() {
 		return fmt.Errorf("another package installs a directory or a link there")
 	}
-	existing, err := os.ReadFile(target)
+	existing, err := root.ReadFile(target)
 	if err != nil {
 		return err
 	}

@@ -12,7 +12,7 @@ import (
 // unzip extracts a zip archive into a new directory, keeping what a tree
 // records: regular files with their executable bit, directories and
 // symbolic links. It refuses an entry that names a path outside the
-// destination or is none of those.
+// destination, itself or through a link, or is none of those.
 func unzip(archive, destination string) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
@@ -22,15 +22,16 @@ func unzip(archive, destination string) error {
 	if err := os.Mkdir(destination, 0755); err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(destination)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for _, entry := range reader.File {
-		if !filepath.IsLocal(entry.Name) {
-			return fmt.Errorf("%s names a path outside the archive", entry.Name)
-		}
-		path := filepath.Join(destination, entry.Name)
-		mode := entry.Mode()
+		path, mode := filepath.Clean(entry.Name), entry.Mode()
 		switch {
 		case mode.IsDir():
-			if err := os.MkdirAll(path, 0755); err != nil {
+			if err := root.MkdirAll(path, 0755); err != nil {
 				return err
 			}
 		case mode&fs.ModeSymlink != 0:
@@ -38,21 +39,21 @@ func unzip(archive, destination string) error {
 			if err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			if err := root.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}
-			if err := os.Symlink(string(target), path); err != nil {
+			if err := root.Symlink(string(target), path); err != nil {
 				return err
 			}
 		case mode.IsRegular():
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			if err := root.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}
 			permissions := fs.FileMode(0644)
 			if mode&0111 != 0 {
 				permissions = 0755
 			}
-			if err := unzipFile(entry, path, permissions); err != nil {
+			if err := unzipFile(entry, root, path, permissions); err != nil {
 				return err
 			}
 		default:
@@ -71,13 +72,13 @@ func linkTarget(entry *zip.File) ([]byte, error) {
 	return io.ReadAll(content)
 }
 
-func unzipFile(entry *zip.File, path string, permissions fs.FileMode) error {
+func unzipFile(entry *zip.File, root *os.Root, path string, permissions fs.FileMode) error {
 	content, err := entry.Open()
 	if err != nil {
 		return err
 	}
 	defer content.Close()
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, permissions)
+	file, err := root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, permissions)
 	if err != nil {
 		return err
 	}

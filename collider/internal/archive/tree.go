@@ -189,12 +189,21 @@ func stamp(root string, at time.Time) error {
 	})
 }
 
-// restore writes the entries of a tar stream below destination.
+// restore writes the entries of a tar stream below destination. It opens
+// each through the destination's root, which follows the links already
+// restored and refuses a path that leaves: the text of a path does not say
+// where a link on the way leads.
 func restore(reader *tar.Reader, destination string) error {
+	root, err := os.OpenRoot(destination)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var links []string
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return contained(root, links)
 		}
 		if err != nil {
 			return err
@@ -206,22 +215,18 @@ func restore(reader *tar.Reader, destination string) error {
 		if !filepath.IsLocal(name) || filepath.ToSlash(filepath.Clean(name)) != name {
 			return fmt.Errorf("invalid archive path %q", header.Name)
 		}
-		path := filepath.Join(destination, name)
 		switch header.Typeflag {
 		case tar.TypeDir:
-			err = os.MkdirAll(path, 0755)
+			err = root.MkdirAll(name, 0755)
 		case tar.TypeSymlink:
-			target := filepath.Join(filepath.Dir(name), header.Linkname)
-			if filepath.IsAbs(header.Linkname) || !filepath.IsLocal(target) {
-				return fmt.Errorf("archive symlink %q leaves the tree", header.Name)
-			}
-			err = os.Symlink(header.Linkname, path)
+			links = append(links, name)
+			err = root.Symlink(header.Linkname, name)
 		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
 				return err
 			}
 			var output *os.File
-			output, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fs.FileMode(header.Mode)&0755)
+			output, err = root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fs.FileMode(header.Mode)&0755)
 			if err == nil {
 				_, err = io.Copy(output, reader)
 				err = errors.Join(err, output.Close())
@@ -233,4 +238,16 @@ func restore(reader *tar.Reader, destination string) error {
 			return err
 		}
 	}
+}
+
+// contained requires every link to lead to a place inside root, or to
+// nothing. It reads them once the tree is whole, since an entry restored
+// after a link can change where the link leads.
+func contained(root *os.Root, links []string) error {
+	for _, link := range links {
+		if _, err := root.Stat(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("archive symlink %q does not resolve within the tree: %w", link, err)
+		}
+	}
+	return nil
 }

@@ -1,14 +1,17 @@
 package archive
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -219,6 +222,62 @@ func TestExtractRejectsEscapingSymlink(t *testing.T) {
 	}
 	if err := Extract(archive, filepath.Join(root, "restored")); err == nil {
 		t.Fatal("extracted a symlink that leaves the tree")
+	}
+}
+
+// Each path and target here stays in the tree as text. Only following the
+// links shows where the last entry leads.
+func TestExtractFollowsLinksToFindWhatLeavesTheTree(t *testing.T) {
+	link := func(name, target string) tar.Header {
+		return tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target}
+	}
+	directory := func(name string) tar.Header { return tar.Header{Typeflag: tar.TypeDir, Name: name, Mode: 0755} }
+	file := tar.Header{Typeflag: tar.TypeReg, Name: "out/escaped", Mode: 0644}
+	for name, test := range map[string]struct {
+		entries []tar.Header
+		refused bool
+	}{
+		"a file through a link placed through a link": {[]tar.Header{
+			directory("a/b"), link("a/b/up", "../.."), link("a/b/up/out", "../../.."), file}, true},
+		"a link through a link": {[]tar.Header{
+			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/../..")}, true},
+		"a link whose way out comes after it": {[]tar.Header{
+			directory("a/b"), link("out", "a/b/up/../.."), link("a/b/up", "../..")}, true},
+		"links that stay": {[]tar.Header{
+			directory("a/b"), link("a/b/up", "../.."), link("out", "a/b/up/a"), file, link("dangling", "a/none")}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			path, destination := filepath.Join(base, "tree.tar"), filepath.Join(base, "p", "q", "restored")
+			if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+				t.Fatal(err)
+			}
+			output, err := os.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer := tar.NewWriter(output)
+			for _, header := range test.entries {
+				if err := writer.WriteHeader(&header); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := errors.Join(writer.Close(), output.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if err := Extract(path, destination); (err != nil) != test.refused {
+				t.Errorf("extracted with %v, want refused %t", err, test.refused)
+			}
+			err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+				if err == nil && entry.Name() == "escaped" && !strings.HasPrefix(path, destination) {
+					t.Errorf("wrote %s, outside %s", path, destination)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
