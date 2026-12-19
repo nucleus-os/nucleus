@@ -44,7 +44,7 @@ import VulkanProbeC
 }
 
 @Test func aliasUsesItsOwnLoaderName() {
-    let dispatch = unsafe VK.DeviceDispatch(nil) { _, name in
+    let dispatch = unsafe VK.DeviceDispatch(nil, commands: [.vkBindBufferMemory2KHR]) { _, name in
         guard let name = unsafe name, unsafe String(cString: name) == "vkBindBufferMemory2KHR"
         else { return nil }
         return {}

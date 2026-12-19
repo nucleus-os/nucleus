@@ -32,17 +32,10 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
 }
 
 @unsafe private func physicalDeviceMatchesRenderDevice(
-    _ physicalDevice: VulkanPhysicalDeviceHandle,
+    _ physicalDevice: VkPhysicalDevice,
     matchesRenderDevice deviceID: UInt64,
-    instance: VulkanInstanceHandle
+    getProperties: PFN_vkGetPhysicalDeviceProperties2
 ) -> Bool {
-    guard
-        let raw = unsafe vkGetInstanceProcAddr(
-            instance.vkInstance,
-            "vkGetPhysicalDeviceProperties2")
-    else { return false }
-    let getProperties = unsafe unsafeBitCast(
-        raw, to: PFN_vkGetPhysicalDeviceProperties2.self)
     var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
     unsafe drm.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
@@ -52,7 +45,7 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
     withUnsafeMutablePointer(to: &drm) { drmPointer in
         unsafe properties.pNext = UnsafeMutableRawPointer(drmPointer)
         unsafe getProperties(
-            physicalDevice.vkPhysicalDevice, &properties)
+            physicalDevice, &properties)
     }
     let target = linuxDeviceNumbers(deviceID)
     let hasRender = unsafe drm.hasRender != 0
@@ -142,13 +135,13 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 applicationName: "Nucleus Window Client", pipelineCache: .user(),
                 presentation: .dmaBuf,
                 enableValidation: enableValidation),
-            let core = RenderCore<VulkanRenderGPU>.create(
+            let core = unsafe RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
-                qualification: .platformProbe { instance, physicalDevice, _ in
+                qualification: .platformProbe { getProperties, physicalDevice, _ in
                     unsafe physicalDeviceMatchesRenderDevice(
                         physicalDevice,
                         matchesRenderDevice: renderNode,
-                        instance: instance)
+                        getProperties: getProperties)
                 },
                 store: store,
                 resourceHost: resourceHost,

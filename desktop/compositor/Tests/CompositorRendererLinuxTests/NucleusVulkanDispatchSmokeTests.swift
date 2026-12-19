@@ -35,11 +35,10 @@ import VulkanC
         #expect(major >= 1, "version-major-ge-1")
 
         // Checked enumeration helper over the two-call protocol.
-        let exts = unsafe VkEnumerate.array { count, out in
+        let extensions = try unsafe VkEnumerate.array("vkEnumerateInstanceExtensionProperties") {
+            count, out in
             unsafe enumerateExtensions(nil, count, out)
         }
-        let extensions = try requireValue(
-            exts, "Vulkan instance-extension enumeration failed")
         // Each VkExtensionProperties carries a NUL-terminated C name array.
         for ext in extensions.prefix(1) {
             let name = withUnsafeBytes(of: ext.extensionName) { raw -> String in
@@ -49,10 +48,9 @@ import VulkanC
         }
 
         // Layer enumeration via the same helper (commonly empty).
-        let layers = unsafe VkEnumerate.array { count, out in
+        _ = try unsafe VkEnumerate.array("vkEnumerateInstanceLayerProperties") { count, out in
             unsafe enumerateLayers(count, out)
         }
-        _ = try requireValue(layers, "Vulkan layer enumeration failed")
 
         #expect(throws: VulkanLaneTestFailure.self) {
             _ = try requireValue(

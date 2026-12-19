@@ -13,36 +13,56 @@ extension VK {
     /// scope (not BaseDispatch) so the loader symbol is not shadowed by the
     /// stored property of the same name.
     package static func loadBaseDispatch() -> BaseDispatch {
-        unsafe BaseDispatch(loader: vkGetInstanceProcAddr)
+        unsafe BaseDispatch(
+            commands: [
+                .vkCreateInstance, .vkEnumerateInstanceVersion,
+                .vkEnumerateInstanceExtensionProperties, .vkEnumerateInstanceLayerProperties,
+            ], loader: vkGetInstanceProcAddr)
     }
 }
 
 // MARK: - Two-call enumeration
 
-/// Checked driver for Vulkan's two-call enumerate protocol: query the count,
-/// size storage, fill, and retry on `VK_INCOMPLETE` (the set grew between
-/// calls). Returns nil on a hard error, `[]` when the count is zero.
+package enum VkEnumerationError: Error, Equatable {
+    case driver(command: String, result: Int32)
+    case invalidCount(command: String, capacity: UInt32, returned: UInt32)
+}
+
+/// The callback must initialize the reported prefix on success and never
+/// write beyond the supplied capacity. Only trivial C values can be dropped
+/// when a partial result must be discarded.
 package enum VkEnumerate {
-    package static func array<T>(
+    @unsafe package static func array<T: BitwiseCopyable>(
+        _ command: String,
         _ body: (_ count: UnsafeMutablePointer<UInt32>, _ out: UnsafeMutablePointer<T>?) -> VkResult
-    ) -> [T]? {
+    ) throws(VkEnumerationError) -> [T] {
         while true {
             var count: UInt32 = 0
-            guard unsafe body(&count, nil) == VK_SUCCESS else { return nil }
+            let query = unsafe body(&count, nil)
+            if query == VK_INCOMPLETE { continue }
+            guard query == VK_SUCCESS else {
+                throw .driver(command: command, result: query.rawValue)
+            }
             if count == 0 { return [] }
+            guard let capacity = Int(exactly: count), capacity <= Int.max / MemoryLayout<T>.stride
+            else {
+                throw .invalidCount(command: command, capacity: 0, returned: count)
+            }
 
-            var lastResult = VK_SUCCESS
-            let items = unsafe [T](unsafeUninitializedCapacity: Int(count)) {
-                buffer, initialized in
-                var n = count
-                lastResult = unsafe body(&n, buffer.baseAddress)
-                initialized = (lastResult == VK_SUCCESS) ? Int(n) : 0
+            var result = VK_SUCCESS
+            var written = count
+            let items = unsafe [T](unsafeUninitializedCapacity: capacity) { buffer, initialized in
+                result = unsafe body(&written, buffer.baseAddress)
+                initialized = result == VK_SUCCESS && written <= count ? Int(written) : 0
             }
-            switch lastResult {
-            case VK_SUCCESS: return items
-            case VK_INCOMPLETE: continue  // grew between the count and fill calls
-            default: return nil
+            if result == VK_INCOMPLETE { continue }
+            guard result == VK_SUCCESS else {
+                throw .driver(command: command, result: result.rawValue)
             }
+            guard written <= count else {
+                throw .invalidCount(command: command, capacity: count, returned: written)
+            }
+            return items
         }
     }
 }

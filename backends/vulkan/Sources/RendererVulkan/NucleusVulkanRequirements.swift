@@ -26,14 +26,28 @@ package enum VkRequirements {
         package let instanceExtensions: [String]
         package private(set) var deviceExtensions: [String]
 
-        /// Keep optional extensions identical for device creation and Graphite.
-        func enabling(_ extensions: [String]) -> Self {
+        /// All three extensions and all feature bits must be available
+        /// before any timing commands can be resolved.
+        private static let timing = [
+            VK.Ext.extPresentTiming, VK.Ext.khrPresentId2, VK.Ext.khrCalibratedTimestamps,
+        ]
+
+        var presentsAtAbsoluteTime: Bool { deviceExtensions.contains(VK.Ext.extPresentTiming) }
+
+        func selectingTiming(available: Set<String>, supported: () -> Bool) -> Self {
+            guard requiresSwapchainMaintenance1, !presentsAtAbsoluteTime,
+                Self.timing.allSatisfy(available.contains), supported()
+            else { return self }
             var selected = self
-            selected.deviceExtensions += extensions
+            selected.deviceExtensions += Self.timing
+            selected.deviceCommands += [
+                .vkGetSwapchainTimeDomainPropertiesEXT, .vkGetCalibratedTimestampsKHR,
+            ]
             return selected
         }
-        package let requiredInstanceEntryPoints: [String]
-        package let requiredDeviceEntryPoints: [String]
+
+        let instanceCommands: [VK.InstanceDispatch.Command]
+        private(set) var deviceCommands: [VK.DeviceDispatch.Command]
         let requested: Set<Feature>
 
         package var requiresTimelineSemaphore: Bool { requested.contains(.timelineSemaphore) }
@@ -47,59 +61,67 @@ package enum VkRequirements {
     }
 
     package static func contract(for mode: PresentationMode) -> Contract {
-        let presentationEntryPoints: [String]
+        let presentationEntryPoints: [VK.DeviceDispatch.Command]
         switch mode {
         case .androidSwapchain:
             presentationEntryPoints = [
-                "vkAcquireNextImageKHR", "vkCreateSwapchainKHR", "vkDestroySwapchainKHR",
-                "vkGetSwapchainImagesKHR", "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
+                .vkAcquireNextImageKHR, .vkCreateSwapchainKHR, .vkDestroySwapchainKHR,
+                .vkGetSwapchainImagesKHR, .vkQueuePresentKHR, .vkReleaseSwapchainImagesKHR,
             ]
         case .dmaBuf:
             // Importing client and scanout buffers, and exporting render
             // targets another process samples.
             presentationEntryPoints = [
-                "vkGetImageDrmFormatModifierPropertiesEXT", "vkGetImageSubresourceLayout",
-                "vkGetMemoryFdKHR", "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR",
-                "vkImportSemaphoreFdKHR",
+                .vkGetImageDrmFormatModifierPropertiesEXT, .vkGetImageSubresourceLayout,
+                .vkGetMemoryFdKHR, .vkGetMemoryFdPropertiesKHR, .vkGetSemaphoreFdKHR,
+                .vkImportSemaphoreFdKHR,
             ]
         case .headless:
             presentationEntryPoints = []
         }
-        let commonDeviceEntryPoints = [
-            "vkAllocateCommandBuffers", "vkAllocateMemory", "vkBeginCommandBuffer",
-            "vkBindImageMemory", "vkBindImageMemory2", "vkCmdCopyImage", "vkCmdPipelineBarrier",
-            "vkCreateBuffer", "vkCreateCommandPool", "vkCreateDescriptorPool",
-            "vkCreateFence", "vkCreateImage", "vkCreateImageView",
-            "vkCreatePipelineLayout", "vkCreateSemaphore", "vkDestroyBuffer",
-            "vkDestroyCommandPool", "vkDestroyDescriptorPool", "vkDestroyDevice",
-            "vkDestroyFence", "vkDestroyImage", "vkDestroyImageView",
-            "vkDestroyPipelineLayout", "vkDestroySemaphore", "vkEndCommandBuffer", "vkFreeMemory",
-            "vkGetDeviceQueue",
-            "vkGetFenceStatus", "vkGetImageMemoryRequirements",
-            "vkGetImageMemoryRequirements2", "vkQueueSubmit", "vkQueueWaitIdle",
-            "vkResetCommandPool", "vkResetFences", "vkWaitForFences",
+        let commonDeviceEntryPoints: [VK.DeviceDispatch.Command] = [
+            .vkDeviceWaitIdle, .vkBindBufferMemory, .vkGetBufferMemoryRequirements,
+            .vkCmdCopyBufferToImage, .vkFreeCommandBuffers,
+            .vkCreateQueryPool, .vkDestroyQueryPool, .vkGetQueryPoolResults,
+            .vkCmdResetQueryPool, .vkCmdWriteTimestamp,
+            .vkAllocateCommandBuffers, .vkAllocateMemory, .vkBeginCommandBuffer,
+            .vkBindImageMemory, .vkBindImageMemory2, .vkCmdCopyImage, .vkCmdPipelineBarrier,
+            .vkCreateBuffer, .vkCreateCommandPool, .vkCreateDescriptorPool,
+            .vkCreateFence, .vkCreateImage, .vkCreateImageView,
+            .vkCreatePipelineLayout, .vkCreateSemaphore, .vkDestroyBuffer,
+            .vkDestroyCommandPool, .vkDestroyDescriptorPool, .vkDestroyDevice,
+            .vkDestroyFence, .vkDestroyImage, .vkDestroyImageView,
+            .vkDestroyPipelineLayout, .vkDestroySemaphore, .vkEndCommandBuffer, .vkFreeMemory,
+            .vkGetDeviceQueue,
+            .vkGetFenceStatus, .vkGetImageMemoryRequirements,
+            .vkGetImageMemoryRequirements2, .vkQueueSubmit, .vkQueueWaitIdle,
+            .vkResetCommandPool, .vkResetFences, .vkWaitForFences,
         ]
-        let commonInstanceEntryPoints = [
-            "vkCreateDevice", "vkDestroyInstance", "vkEnumerateDeviceExtensionProperties",
-            "vkEnumeratePhysicalDevices", "vkGetDeviceProcAddr", "vkGetPhysicalDeviceFeatures2",
-            "vkGetPhysicalDeviceFormatProperties2", "vkGetPhysicalDeviceMemoryProperties",
-            "vkGetPhysicalDeviceProperties",
-            "vkGetPhysicalDeviceQueueFamilyProperties",
+        let commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
+            .vkGetPhysicalDeviceProperties2, .vkGetPhysicalDeviceImageFormatProperties2,
+            .vkCreateDevice, .vkDestroyInstance, .vkEnumerateDeviceExtensionProperties,
+            .vkEnumeratePhysicalDevices, .vkGetDeviceProcAddr, .vkGetPhysicalDeviceFeatures2,
+            .vkGetPhysicalDeviceFormatProperties2, .vkGetPhysicalDeviceMemoryProperties,
+            .vkGetPhysicalDeviceProperties,
+            .vkGetPhysicalDeviceQueueFamilyProperties,
         ]
-        let wsiInstanceEntryPoints = [
-            "vkDestroySurfaceKHR", "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
-            "vkGetPhysicalDeviceSurfaceFormatsKHR", "vkGetPhysicalDeviceSurfaceSupportKHR",
+        var wsiInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
+            .vkGetPhysicalDeviceSurfaceCapabilities2KHR,
+            .vkDestroySurfaceKHR, .vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
+            .vkGetPhysicalDeviceSurfaceFormatsKHR, .vkGetPhysicalDeviceSurfaceSupportKHR,
         ]
+        #if os(Android)
+        wsiInstanceEntryPoints.append(.vkCreateAndroidSurfaceKHR)
+        #endif
         let requiresWSI = mode == .androidSwapchain
         return Contract(
             presentation: mode,
             minimumApiVersion: minimumApiVersion,
             instanceExtensions: instanceExtensions(for: mode),
             deviceExtensions: deviceExtensions(for: mode),
-            requiredInstanceEntryPoints: commonInstanceEntryPoints
-                + (requiresWSI ? wsiInstanceEntryPoints : [])
-                + (requiresWSI ? ["vkCreateAndroidSurfaceKHR"] : []),
-            requiredDeviceEntryPoints: commonDeviceEntryPoints + presentationEntryPoints,
+            instanceCommands: commonInstanceEntryPoints
+                + (requiresWSI ? wsiInstanceEntryPoints : []),
+            deviceCommands: commonDeviceEntryPoints + presentationEntryPoints,
             requested: requiresWSI
                 ? [.timelineSemaphore, .samplerYcbcrConversion, .swapchainMaintenance1]
                 : [.timelineSemaphore, .samplerYcbcrConversion])

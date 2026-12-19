@@ -23,9 +23,9 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .dmaBuf,
             applicationName: "GbmRenderTargetTests",
-            queueFamilyQualification: { instance, physical, _ in
+            queueFamilyQualification: { getProperties, physical, _ in
                 unsafe ScanoutBufferTests.physicalDevice(
-                    physical, belongsToRenderNode: identity, instance: instance)
+                    physical, belongsToRenderNode: identity, getProperties: getProperties)
             }
         ) { device, context, recorder in
             try unsafe Self.renderAndImport(
@@ -117,9 +117,9 @@ import VulkanC
         #expect(!node.matches(0))
         try unsafe withRequiredVulkanGraphite(
             presentation: .dmaBuf, applicationName: "GbmRenderTargetTests",
-            queueFamilyQualification: { instance, physical, _ in
+            queueFamilyQualification: { getProperties, physical, _ in
                 unsafe ScanoutBufferTests.physicalDevice(
-                    physical, belongsToRenderNode: identity, instance: instance)
+                    physical, belongsToRenderNode: identity, getProperties: getProperties)
             }
         ) { device, _, _ in
             let format = DrmFourcc.argb8888
@@ -166,9 +166,9 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .dmaBuf,
             applicationName: "GbmRenderTargetTests",
-            queueFamilyQualification: { instance, physical, _ in
+            queueFamilyQualification: { getProperties, physical, _ in
                 unsafe ScanoutBufferTests.physicalDevice(
-                    physical, belongsToRenderNode: identity, instance: instance)
+                    physical, belongsToRenderNode: identity, getProperties: getProperties)
             }
         ) { device, _, _ in
             let invalid: UInt64 = 0x00ff_ffff_ffff_fff1

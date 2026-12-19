@@ -39,7 +39,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
             slots.allSatisfy({ (0..<ArgumentTable.bufferSlots).contains($0) }),
             uniformBuffers.values.allSatisfy({ (1...65536).contains($0) })
         else { throw .invalidResource }
-        let device = try openAdapter(renderDevice: renderDevice)
+        let (device, properties) = try openAdapter(renderDevice: renderDevice)
         let supported = VulkanDmaBuf.exportModifiers(
             device: device,
             format: VK_FORMAT_B8G8R8A8_SRGB, usage: [.colorAttachmentBit, .sampledBit])
@@ -49,9 +49,6 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         // when it is the sole compatible layout.
         let tiled = negotiated.filter { $0 != 0 }
         let submissions = try Queue(device)
-        var properties = VkPhysicalDeviceProperties()
-        unsafe device.instance.dispatch.vkGetPhysicalDeviceProperties!(
-            device.physicalDevice, &properties)
         let limits = properties.limits
         guard uniformBuffers.count <= limits.maxPerStageDescriptorUniformBuffers,
             storageBuffers.count <= limits.maxPerStageDescriptorStorageBuffers,

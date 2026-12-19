@@ -159,15 +159,9 @@ package struct ImportedClientBuffer {
             return nil
         }
         guard
-            let core = RenderCore<VulkanRenderGPU>.create(
+            let core = unsafe RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
-                qualification: .platformProbe { instance, physicalDevice, _ in
-                    guard
-                        let raw = unsafe vkGetInstanceProcAddr(
-                            instance.vkInstance, "vkGetPhysicalDeviceProperties2")
-                    else { return false }
-                    let getProperties = unsafe unsafeBitCast(
-                        raw, to: PFN_vkGetPhysicalDeviceProperties2.self)
+                qualification: .platformProbe { getProperties, physicalDevice, _ in
                     var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
                     unsafe drm.sType =
                         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
@@ -175,7 +169,7 @@ package struct ImportedClientBuffer {
                     unsafe properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
                     withUnsafeMutablePointer(to: &drm) { drmPointer in
                         unsafe properties.pNext = UnsafeMutableRawPointer(drmPointer)
-                        unsafe getProperties(physicalDevice.vkPhysicalDevice, &properties)
+                        unsafe getProperties(physicalDevice, &properties)
                     }
                     let hasPrimary = unsafe drm.hasPrimary != 0
                     let hasRender = unsafe drm.hasRender != 0

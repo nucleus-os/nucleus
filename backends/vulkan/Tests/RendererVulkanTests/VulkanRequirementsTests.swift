@@ -7,6 +7,37 @@ import VulkanC
 
 @Suite("Vulkan requirements")
 struct VulkanRequirementsTests {
+    @Test("Optional timing needs every extension, feature and presentation route")
+    func timingSelection() {
+        let timing: Set<String> = [
+            VK.Ext.extPresentTiming, VK.Ext.khrPresentId2, VK.Ext.khrCalibratedTimestamps,
+        ]
+        for mode in VkRequirements.PresentationMode.allCases {
+            let contract = VkRequirements.contract(for: mode)
+            for available in [timing] + timing.map({ timing.subtracting([$0]) }) {
+                for supported in [true, false] {
+                    var queried = false
+                    let selected = contract.selectingTiming(available: available) {
+                        queried = true
+                        return supported
+                    }
+                    let eligible = mode == .androidSwapchain && available == timing
+                    let enabled = eligible && supported
+                    #expect(queried == eligible)
+                    #expect(selected.presentsAtAbsoluteTime == enabled)
+                    #expect(
+                        selected.deviceCommands.contains(.vkGetCalibratedTimestampsKHR) == enabled)
+                    #expect(
+                        selected.deviceCommands.contains(.vkGetSwapchainTimeDomainPropertiesEXT)
+                            == enabled)
+                    #expect(
+                        Set(selected.deviceExtensions).intersection(timing)
+                            == (enabled ? timing : []))
+                }
+            }
+        }
+    }
+
     @Test("Graphite WSI render targets carry its complete Vulkan usage contract")
     @MainActor
     func graphiteSwapchainImageUsage() {
@@ -37,13 +68,13 @@ struct VulkanRequirementsTests {
         ] {
             #expect(device.contains(required))
         }
-        for required in [
-            "vkGetMemoryFdKHR", "vkGetImageDrmFormatModifierPropertiesEXT",
-            "vkGetImageSubresourceLayout", "vkGetSemaphoreFdKHR", "vkImportSemaphoreFdKHR",
+        for required: VK.DeviceDispatch.Command in [
+            .vkGetMemoryFdKHR, .vkGetImageDrmFormatModifierPropertiesEXT,
+            .vkGetImageSubresourceLayout, .vkGetSemaphoreFdKHR, .vkImportSemaphoreFdKHR,
         ] {
-            #expect(contract.requiredDeviceEntryPoints.contains(required))
+            #expect(contract.deviceCommands.contains(required))
         }
-        #expect(!contract.requiredInstanceEntryPoints.contains { $0.contains("Surface") })
+        #expect(!contract.instanceCommands.contains { $0.rawValue.contains("Surface") })
     }
     #endif
 
@@ -63,13 +94,13 @@ struct VulkanRequirementsTests {
         #expect(!contract.deviceExtensions.contains("VK_EXT_external_memory_dma_buf"))
         #expect(!contract.deviceExtensions.contains("VK_EXT_image_drm_format_modifier"))
         #expect(
-            !contract.requiredInstanceEntryPoints.contains {
-                $0.contains("Surface")
+            !contract.instanceCommands.contains {
+                $0.rawValue.contains("Surface")
             })
         #expect(
-            !contract.requiredDeviceEntryPoints.contains {
-                $0.contains("Swapchain") || $0.contains("MemoryFd")
-                    || $0.contains("SemaphoreFd")
+            !contract.deviceCommands.contains {
+                $0.rawValue.contains("Swapchain") || $0.rawValue.contains("MemoryFd")
+                    || $0.rawValue.contains("SemaphoreFd")
             })
     }
 
@@ -153,31 +184,31 @@ struct VulkanRequirementsTests {
         #expect(enabled?.2 == true)
         #expect(enabled?.3 == chainEndsAtCore)
 
-        let queried: (Bool, Bool, Bool, Bool)? =
-            unsafe withRequiredFeatureQueryChain(contract: contract) { head in
-                guard let v13Raw = unsafe head.pointee.pNext else { return nil }
-                let v13 = unsafe v13Raw.assumingMemoryBound(
-                    to: VkPhysicalDeviceVulkan13Features.self)
-                guard let v12Raw = unsafe v13.pointee.pNext else { return nil }
-                let v12 = unsafe v12Raw.assumingMemoryBound(
-                    to: VkPhysicalDeviceVulkan12Features.self)
-                guard let v11Raw = unsafe v12.pointee.pNext else { return nil }
-                let v11 = unsafe v11Raw.assumingMemoryBound(
-                    to: VkPhysicalDeviceVulkan11Features.self)
-                if let next = unsafe v11.pointee.pNext {
-                    let maintenance = unsafe next.assumingMemoryBound(
-                        to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self)
-                    let value = unsafe maintenance.pointee.swapchainMaintenance1
-                    #expect(value == 0)
-                    #expect(unsafe maintenance.pointee.pNext == nil)
-                }
-                return (
-                    unsafe v13.pointee.synchronization2 == 0,
-                    unsafe v12.pointee.timelineSemaphore == 0,
-                    unsafe v11.pointee.samplerYcbcrConversion == 0,
-                    unsafe v11.pointee.pNext == nil
-                )
+        var queried: (Bool, Bool, Bool, Bool)?
+        _ = unsafe missingFeatures(contract: contract) { head in
+            guard let v13Raw = unsafe head.pointee.pNext else { return }
+            let v13 = unsafe v13Raw.assumingMemoryBound(
+                to: VkPhysicalDeviceVulkan13Features.self)
+            guard let v12Raw = unsafe v13.pointee.pNext else { return }
+            let v12 = unsafe v12Raw.assumingMemoryBound(
+                to: VkPhysicalDeviceVulkan12Features.self)
+            guard let v11Raw = unsafe v12.pointee.pNext else { return }
+            let v11 = unsafe v11Raw.assumingMemoryBound(
+                to: VkPhysicalDeviceVulkan11Features.self)
+            if let next = unsafe v11.pointee.pNext {
+                let maintenance = unsafe next.assumingMemoryBound(
+                    to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self)
+                let value = unsafe maintenance.pointee.swapchainMaintenance1
+                #expect(value == 0)
+                #expect(unsafe maintenance.pointee.pNext == nil)
             }
+            queried = (
+                unsafe v13.pointee.synchronization2 == 0,
+                unsafe v12.pointee.timelineSemaphore == 0,
+                unsafe v11.pointee.samplerYcbcrConversion == 0,
+                unsafe v11.pointee.pNext == nil
+            )
+        }
         #expect(queried?.0 == true)
         #expect(queried?.1 == true)
         #expect(queried?.2 == true)

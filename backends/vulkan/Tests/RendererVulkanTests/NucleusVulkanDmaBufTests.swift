@@ -282,10 +282,10 @@ private enum FakeDmaBufImporter {
     private var fakeDevice: VulkanDeviceLifetime {
         let instance = unsafe VulkanInstanceLifetime(
             adopting: OpaquePointer(bitPattern: 0x1111)!,
-            dispatch: VK.InstanceDispatch(nil, loader: { _, _ in nil }))
+            dispatch: VK.InstanceDispatch(nil, commands: [], loader: { _, _ in nil }))
         return unsafe VulkanDeviceLifetime(
             adopting: OpaquePointer(bitPattern: 0x3333)!,
-            dispatch: VK.DeviceDispatch(nil, loader: { _, _ in nil }),
+            dispatch: VK.DeviceDispatch(nil, commands: [], loader: { _, _ in nil }),
             instance: instance, physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
             graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
     }

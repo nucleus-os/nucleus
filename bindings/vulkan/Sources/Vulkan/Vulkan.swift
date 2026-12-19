@@ -6806,2872 +6806,4146 @@ package enum VK {
     /// Immutable process-loader function pointers. Sharing the table does not invoke
     /// Vulkan; each invocation remains unsafe and enforces Vulkan's synchronization rules.
     @safe package struct BaseDispatch: @unchecked Sendable {
+        package enum Command: String, Sendable {
+            case vkCreateInstance
+            case vkEnumerateInstanceVersion
+            case vkEnumerateInstanceLayerProperties
+            case vkEnumerateInstanceExtensionProperties
+        }
+        package private(set) var firstMissing: Command?
         package let vkGetInstanceProcAddr: PFN_vkGetInstanceProcAddr
-        package let vkCreateInstance: PFN_vkCreateInstance?
-        package let vkEnumerateInstanceVersion: PFN_vkEnumerateInstanceVersion?
-        package let vkEnumerateInstanceLayerProperties: PFN_vkEnumerateInstanceLayerProperties?
-        package let vkEnumerateInstanceExtensionProperties:
+        package private(set) var vkCreateInstance: PFN_vkCreateInstance?
+        package private(set) var vkEnumerateInstanceVersion: PFN_vkEnumerateInstanceVersion?
+        package private(set) var vkEnumerateInstanceLayerProperties:
+            PFN_vkEnumerateInstanceLayerProperties?
+        package private(set) var vkEnumerateInstanceExtensionProperties:
             PFN_vkEnumerateInstanceExtensionProperties?
-        package init(loader: PFN_vkGetInstanceProcAddr) {
+        package init(commands: [Command], loader: PFN_vkGetInstanceProcAddr) {
             unsafe self.vkGetInstanceProcAddr = loader
-            unsafe self.vkCreateInstance = vkLoad(
-                loader(nil, "vkCreateInstance"), as: PFN_vkCreateInstance.self)
-            unsafe self.vkEnumerateInstanceVersion = vkLoad(
-                loader(nil, "vkEnumerateInstanceVersion"), as: PFN_vkEnumerateInstanceVersion.self)
-            unsafe self.vkEnumerateInstanceLayerProperties = vkLoad(
-                loader(nil, "vkEnumerateInstanceLayerProperties"),
-                as: PFN_vkEnumerateInstanceLayerProperties.self)
-            unsafe self.vkEnumerateInstanceExtensionProperties = vkLoad(
-                loader(nil, "vkEnumerateInstanceExtensionProperties"),
-                as: PFN_vkEnumerateInstanceExtensionProperties.self)
+            var seen = Set<Command>()
+            for command in commands where seen.insert(command).inserted {
+                let address = command.rawValue.withCString { unsafe loader(nil, $0) }
+                guard let address else {
+                    if firstMissing == nil { firstMissing = command }
+                    continue
+                }
+                switch command {
+                case .vkCreateInstance:
+                    unsafe self.vkCreateInstance = vkLoad(address, as: PFN_vkCreateInstance.self)
+                case .vkEnumerateInstanceVersion:
+                    unsafe self.vkEnumerateInstanceVersion = vkLoad(
+                        address, as: PFN_vkEnumerateInstanceVersion.self)
+                case .vkEnumerateInstanceLayerProperties:
+                    unsafe self.vkEnumerateInstanceLayerProperties = vkLoad(
+                        address, as: PFN_vkEnumerateInstanceLayerProperties.self)
+                case .vkEnumerateInstanceExtensionProperties:
+                    unsafe self.vkEnumerateInstanceExtensionProperties = vkLoad(
+                        address, as: PFN_vkEnumerateInstanceExtensionProperties.self)
+                }
+            }
         }
     }
     /// Immutable process-loader function pointers. Sharing the table does not invoke
     /// Vulkan; each invocation remains unsafe and enforces Vulkan's synchronization rules.
     @safe package struct InstanceDispatch: @unchecked Sendable {
-        package let vkDestroyInstance: PFN_vkDestroyInstance?
-        package let vkEnumeratePhysicalDevices: PFN_vkEnumeratePhysicalDevices?
-        package let vkGetDeviceProcAddr: PFN_vkGetDeviceProcAddr?
-        package let vkGetPhysicalDeviceProperties: PFN_vkGetPhysicalDeviceProperties?
-        package let vkGetPhysicalDeviceQueueFamilyProperties:
+        package enum Command: String, Sendable {
+            case vkDestroyInstance
+            case vkEnumeratePhysicalDevices
+            case vkGetDeviceProcAddr
+            case vkGetPhysicalDeviceProperties
+            case vkGetPhysicalDeviceQueueFamilyProperties
+            case vkGetPhysicalDeviceMemoryProperties
+            case vkGetPhysicalDeviceFeatures
+            case vkGetPhysicalDeviceFormatProperties
+            case vkGetPhysicalDeviceImageFormatProperties
+            case vkCreateDevice
+            case vkEnumerateDeviceLayerProperties
+            case vkEnumerateDeviceExtensionProperties
+            case vkGetPhysicalDeviceSparseImageFormatProperties
+            #if os(Android)
+            case vkCreateAndroidSurfaceKHR
+            #endif
+            case vkGetPhysicalDeviceDisplayPropertiesKHR
+            case vkGetPhysicalDeviceDisplayPlanePropertiesKHR
+            case vkGetDisplayPlaneSupportedDisplaysKHR
+            case vkGetDisplayModePropertiesKHR
+            case vkCreateDisplayModeKHR
+            case vkGetDisplayPlaneCapabilitiesKHR
+            case vkCreateDisplayPlaneSurfaceKHR
+            case vkDestroySurfaceKHR
+            case vkGetPhysicalDeviceSurfaceSupportKHR
+            case vkGetPhysicalDeviceSurfaceCapabilitiesKHR
+            case vkGetPhysicalDeviceSurfaceFormatsKHR
+            case vkGetPhysicalDeviceSurfacePresentModesKHR
+            case vkCreateDebugReportCallbackEXT
+            case vkDestroyDebugReportCallbackEXT
+            case vkDebugReportMessageEXT
+            case vkGetPhysicalDeviceExternalImageFormatPropertiesNV
+            case vkGetPhysicalDeviceFeatures2
+            case vkGetPhysicalDeviceFeatures2KHR
+            case vkGetPhysicalDeviceProperties2
+            case vkGetPhysicalDeviceProperties2KHR
+            case vkGetPhysicalDeviceFormatProperties2
+            case vkGetPhysicalDeviceFormatProperties2KHR
+            case vkGetPhysicalDeviceImageFormatProperties2
+            case vkGetPhysicalDeviceImageFormatProperties2KHR
+            case vkGetPhysicalDeviceQueueFamilyProperties2
+            case vkGetPhysicalDeviceQueueFamilyProperties2KHR
+            case vkGetPhysicalDeviceMemoryProperties2
+            case vkGetPhysicalDeviceMemoryProperties2KHR
+            case vkGetPhysicalDeviceSparseImageFormatProperties2
+            case vkGetPhysicalDeviceSparseImageFormatProperties2KHR
+            case vkGetPhysicalDeviceExternalBufferProperties
+            case vkGetPhysicalDeviceExternalBufferPropertiesKHR
+            case vkGetPhysicalDeviceExternalSemaphoreProperties
+            case vkGetPhysicalDeviceExternalSemaphorePropertiesKHR
+            case vkGetPhysicalDeviceExternalFenceProperties
+            case vkGetPhysicalDeviceExternalFencePropertiesKHR
+            case vkReleaseDisplayEXT
+            case vkGetPhysicalDeviceSurfaceCapabilities2EXT
+            case vkEnumeratePhysicalDeviceGroups
+            case vkEnumeratePhysicalDeviceGroupsKHR
+            case vkGetPhysicalDevicePresentRectanglesKHR
+            case vkGetPhysicalDeviceMultisamplePropertiesEXT
+            case vkGetPhysicalDeviceSurfaceCapabilities2KHR
+            case vkGetPhysicalDeviceSurfaceFormats2KHR
+            case vkGetPhysicalDeviceDisplayProperties2KHR
+            case vkGetPhysicalDeviceDisplayPlaneProperties2KHR
+            case vkGetDisplayModeProperties2KHR
+            case vkGetDisplayPlaneCapabilities2KHR
+            case vkGetPhysicalDeviceCalibrateableTimeDomainsKHR
+            case vkGetPhysicalDeviceCalibrateableTimeDomainsEXT
+            case vkCreateDebugUtilsMessengerEXT
+            case vkDestroyDebugUtilsMessengerEXT
+            case vkSubmitDebugUtilsMessageEXT
+            case vkGetPhysicalDeviceCooperativeMatrixPropertiesNV
+            case vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
+            case vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR
+            case vkCreateHeadlessSurfaceEXT
+            case vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV
+            case vkGetPhysicalDeviceToolProperties
+            case vkGetPhysicalDeviceToolPropertiesEXT
+            case vkGetPhysicalDeviceFragmentShadingRatesKHR
+            case vkGetPhysicalDeviceVideoCapabilitiesKHR
+            case vkGetPhysicalDeviceVideoFormatPropertiesKHR
+            case vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR
+            case vkAcquireDrmDisplayEXT
+            case vkGetDrmDisplayEXT
+            case vkGetPhysicalDeviceOpticalFlowImageFormatsNV
+            case vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR
+            case vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV
+            case vkGetPhysicalDeviceCooperativeVectorPropertiesNV
+            case vkGetExternalComputeQueueDataNV
+            case vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM
+            case vkGetPhysicalDeviceExternalTensorPropertiesARM
+            case vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM
+            case vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM
+            case vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM
+            case vkGetPhysicalDeviceDescriptorSizeEXT
+            case vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM
+            case vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM
+        }
+        package private(set) var firstMissing: Command?
+        package private(set) var vkDestroyInstance: PFN_vkDestroyInstance?
+        package private(set) var vkEnumeratePhysicalDevices: PFN_vkEnumeratePhysicalDevices?
+        package private(set) var vkGetDeviceProcAddr: PFN_vkGetDeviceProcAddr?
+        package private(set) var vkGetPhysicalDeviceProperties: PFN_vkGetPhysicalDeviceProperties?
+        package private(set) var vkGetPhysicalDeviceQueueFamilyProperties:
             PFN_vkGetPhysicalDeviceQueueFamilyProperties?
-        package let vkGetPhysicalDeviceMemoryProperties: PFN_vkGetPhysicalDeviceMemoryProperties?
-        package let vkGetPhysicalDeviceFeatures: PFN_vkGetPhysicalDeviceFeatures?
-        package let vkGetPhysicalDeviceFormatProperties: PFN_vkGetPhysicalDeviceFormatProperties?
-        package let vkGetPhysicalDeviceImageFormatProperties:
+        package private(set) var vkGetPhysicalDeviceMemoryProperties:
+            PFN_vkGetPhysicalDeviceMemoryProperties?
+        package private(set) var vkGetPhysicalDeviceFeatures: PFN_vkGetPhysicalDeviceFeatures?
+        package private(set) var vkGetPhysicalDeviceFormatProperties:
+            PFN_vkGetPhysicalDeviceFormatProperties?
+        package private(set) var vkGetPhysicalDeviceImageFormatProperties:
             PFN_vkGetPhysicalDeviceImageFormatProperties?
-        package let vkCreateDevice: PFN_vkCreateDevice?
-        package let vkEnumerateDeviceLayerProperties: PFN_vkEnumerateDeviceLayerProperties?
-        package let vkEnumerateDeviceExtensionProperties: PFN_vkEnumerateDeviceExtensionProperties?
-        package let vkGetPhysicalDeviceSparseImageFormatProperties:
+        package private(set) var vkCreateDevice: PFN_vkCreateDevice?
+        package private(set) var vkEnumerateDeviceLayerProperties:
+            PFN_vkEnumerateDeviceLayerProperties?
+        package private(set) var vkEnumerateDeviceExtensionProperties:
+            PFN_vkEnumerateDeviceExtensionProperties?
+        package private(set) var vkGetPhysicalDeviceSparseImageFormatProperties:
             PFN_vkGetPhysicalDeviceSparseImageFormatProperties?
         #if os(Android)
-        package let vkCreateAndroidSurfaceKHR: PFN_vkCreateAndroidSurfaceKHR?
+        package private(set) var vkCreateAndroidSurfaceKHR: PFN_vkCreateAndroidSurfaceKHR?
         #endif
-        package let vkGetPhysicalDeviceDisplayPropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceDisplayPropertiesKHR:
             PFN_vkGetPhysicalDeviceDisplayPropertiesKHR?
-        package let vkGetPhysicalDeviceDisplayPlanePropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceDisplayPlanePropertiesKHR:
             PFN_vkGetPhysicalDeviceDisplayPlanePropertiesKHR?
-        package let vkGetDisplayPlaneSupportedDisplaysKHR:
+        package private(set) var vkGetDisplayPlaneSupportedDisplaysKHR:
             PFN_vkGetDisplayPlaneSupportedDisplaysKHR?
-        package let vkGetDisplayModePropertiesKHR: PFN_vkGetDisplayModePropertiesKHR?
-        package let vkCreateDisplayModeKHR: PFN_vkCreateDisplayModeKHR?
-        package let vkGetDisplayPlaneCapabilitiesKHR: PFN_vkGetDisplayPlaneCapabilitiesKHR?
-        package let vkCreateDisplayPlaneSurfaceKHR: PFN_vkCreateDisplayPlaneSurfaceKHR?
-        package let vkDestroySurfaceKHR: PFN_vkDestroySurfaceKHR?
-        package let vkGetPhysicalDeviceSurfaceSupportKHR: PFN_vkGetPhysicalDeviceSurfaceSupportKHR?
-        package let vkGetPhysicalDeviceSurfaceCapabilitiesKHR:
+        package private(set) var vkGetDisplayModePropertiesKHR: PFN_vkGetDisplayModePropertiesKHR?
+        package private(set) var vkCreateDisplayModeKHR: PFN_vkCreateDisplayModeKHR?
+        package private(set) var vkGetDisplayPlaneCapabilitiesKHR:
+            PFN_vkGetDisplayPlaneCapabilitiesKHR?
+        package private(set) var vkCreateDisplayPlaneSurfaceKHR: PFN_vkCreateDisplayPlaneSurfaceKHR?
+        package private(set) var vkDestroySurfaceKHR: PFN_vkDestroySurfaceKHR?
+        package private(set) var vkGetPhysicalDeviceSurfaceSupportKHR:
+            PFN_vkGetPhysicalDeviceSurfaceSupportKHR?
+        package private(set) var vkGetPhysicalDeviceSurfaceCapabilitiesKHR:
             PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR?
-        package let vkGetPhysicalDeviceSurfaceFormatsKHR: PFN_vkGetPhysicalDeviceSurfaceFormatsKHR?
-        package let vkGetPhysicalDeviceSurfacePresentModesKHR:
+        package private(set) var vkGetPhysicalDeviceSurfaceFormatsKHR:
+            PFN_vkGetPhysicalDeviceSurfaceFormatsKHR?
+        package private(set) var vkGetPhysicalDeviceSurfacePresentModesKHR:
             PFN_vkGetPhysicalDeviceSurfacePresentModesKHR?
-        package let vkCreateDebugReportCallbackEXT: PFN_vkCreateDebugReportCallbackEXT?
-        package let vkDestroyDebugReportCallbackEXT: PFN_vkDestroyDebugReportCallbackEXT?
-        package let vkDebugReportMessageEXT: PFN_vkDebugReportMessageEXT?
-        package let vkGetPhysicalDeviceExternalImageFormatPropertiesNV:
+        package private(set) var vkCreateDebugReportCallbackEXT: PFN_vkCreateDebugReportCallbackEXT?
+        package private(set) var vkDestroyDebugReportCallbackEXT:
+            PFN_vkDestroyDebugReportCallbackEXT?
+        package private(set) var vkDebugReportMessageEXT: PFN_vkDebugReportMessageEXT?
+        package private(set) var vkGetPhysicalDeviceExternalImageFormatPropertiesNV:
             PFN_vkGetPhysicalDeviceExternalImageFormatPropertiesNV?
-        package let vkGetPhysicalDeviceFeatures2: PFN_vkGetPhysicalDeviceFeatures2?
-        package let vkGetPhysicalDeviceFeatures2KHR: PFN_vkGetPhysicalDeviceFeatures2KHR?
-        package let vkGetPhysicalDeviceProperties2: PFN_vkGetPhysicalDeviceProperties2?
-        package let vkGetPhysicalDeviceProperties2KHR: PFN_vkGetPhysicalDeviceProperties2KHR?
-        package let vkGetPhysicalDeviceFormatProperties2: PFN_vkGetPhysicalDeviceFormatProperties2?
-        package let vkGetPhysicalDeviceFormatProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceFeatures2: PFN_vkGetPhysicalDeviceFeatures2?
+        package private(set) var vkGetPhysicalDeviceFeatures2KHR:
+            PFN_vkGetPhysicalDeviceFeatures2KHR?
+        package private(set) var vkGetPhysicalDeviceProperties2: PFN_vkGetPhysicalDeviceProperties2?
+        package private(set) var vkGetPhysicalDeviceProperties2KHR:
+            PFN_vkGetPhysicalDeviceProperties2KHR?
+        package private(set) var vkGetPhysicalDeviceFormatProperties2:
+            PFN_vkGetPhysicalDeviceFormatProperties2?
+        package private(set) var vkGetPhysicalDeviceFormatProperties2KHR:
             PFN_vkGetPhysicalDeviceFormatProperties2KHR?
-        package let vkGetPhysicalDeviceImageFormatProperties2:
+        package private(set) var vkGetPhysicalDeviceImageFormatProperties2:
             PFN_vkGetPhysicalDeviceImageFormatProperties2?
-        package let vkGetPhysicalDeviceImageFormatProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceImageFormatProperties2KHR:
             PFN_vkGetPhysicalDeviceImageFormatProperties2KHR?
-        package let vkGetPhysicalDeviceQueueFamilyProperties2:
+        package private(set) var vkGetPhysicalDeviceQueueFamilyProperties2:
             PFN_vkGetPhysicalDeviceQueueFamilyProperties2?
-        package let vkGetPhysicalDeviceQueueFamilyProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceQueueFamilyProperties2KHR:
             PFN_vkGetPhysicalDeviceQueueFamilyProperties2KHR?
-        package let vkGetPhysicalDeviceMemoryProperties2: PFN_vkGetPhysicalDeviceMemoryProperties2?
-        package let vkGetPhysicalDeviceMemoryProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceMemoryProperties2:
+            PFN_vkGetPhysicalDeviceMemoryProperties2?
+        package private(set) var vkGetPhysicalDeviceMemoryProperties2KHR:
             PFN_vkGetPhysicalDeviceMemoryProperties2KHR?
-        package let vkGetPhysicalDeviceSparseImageFormatProperties2:
+        package private(set) var vkGetPhysicalDeviceSparseImageFormatProperties2:
             PFN_vkGetPhysicalDeviceSparseImageFormatProperties2?
-        package let vkGetPhysicalDeviceSparseImageFormatProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceSparseImageFormatProperties2KHR:
             PFN_vkGetPhysicalDeviceSparseImageFormatProperties2KHR?
-        package let vkGetPhysicalDeviceExternalBufferProperties:
+        package private(set) var vkGetPhysicalDeviceExternalBufferProperties:
             PFN_vkGetPhysicalDeviceExternalBufferProperties?
-        package let vkGetPhysicalDeviceExternalBufferPropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceExternalBufferPropertiesKHR:
             PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR?
-        package let vkGetPhysicalDeviceExternalSemaphoreProperties:
+        package private(set) var vkGetPhysicalDeviceExternalSemaphoreProperties:
             PFN_vkGetPhysicalDeviceExternalSemaphoreProperties?
-        package let vkGetPhysicalDeviceExternalSemaphorePropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceExternalSemaphorePropertiesKHR:
             PFN_vkGetPhysicalDeviceExternalSemaphorePropertiesKHR?
-        package let vkGetPhysicalDeviceExternalFenceProperties:
+        package private(set) var vkGetPhysicalDeviceExternalFenceProperties:
             PFN_vkGetPhysicalDeviceExternalFenceProperties?
-        package let vkGetPhysicalDeviceExternalFencePropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceExternalFencePropertiesKHR:
             PFN_vkGetPhysicalDeviceExternalFencePropertiesKHR?
-        package let vkReleaseDisplayEXT: PFN_vkReleaseDisplayEXT?
-        package let vkGetPhysicalDeviceSurfaceCapabilities2EXT:
+        package private(set) var vkReleaseDisplayEXT: PFN_vkReleaseDisplayEXT?
+        package private(set) var vkGetPhysicalDeviceSurfaceCapabilities2EXT:
             PFN_vkGetPhysicalDeviceSurfaceCapabilities2EXT?
-        package let vkEnumeratePhysicalDeviceGroups: PFN_vkEnumeratePhysicalDeviceGroups?
-        package let vkEnumeratePhysicalDeviceGroupsKHR: PFN_vkEnumeratePhysicalDeviceGroupsKHR?
-        package let vkGetPhysicalDevicePresentRectanglesKHR:
+        package private(set) var vkEnumeratePhysicalDeviceGroups:
+            PFN_vkEnumeratePhysicalDeviceGroups?
+        package private(set) var vkEnumeratePhysicalDeviceGroupsKHR:
+            PFN_vkEnumeratePhysicalDeviceGroupsKHR?
+        package private(set) var vkGetPhysicalDevicePresentRectanglesKHR:
             PFN_vkGetPhysicalDevicePresentRectanglesKHR?
-        package let vkGetPhysicalDeviceMultisamplePropertiesEXT:
+        package private(set) var vkGetPhysicalDeviceMultisamplePropertiesEXT:
             PFN_vkGetPhysicalDeviceMultisamplePropertiesEXT?
-        package let vkGetPhysicalDeviceSurfaceCapabilities2KHR:
+        package private(set) var vkGetPhysicalDeviceSurfaceCapabilities2KHR:
             PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR?
-        package let vkGetPhysicalDeviceSurfaceFormats2KHR:
+        package private(set) var vkGetPhysicalDeviceSurfaceFormats2KHR:
             PFN_vkGetPhysicalDeviceSurfaceFormats2KHR?
-        package let vkGetPhysicalDeviceDisplayProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceDisplayProperties2KHR:
             PFN_vkGetPhysicalDeviceDisplayProperties2KHR?
-        package let vkGetPhysicalDeviceDisplayPlaneProperties2KHR:
+        package private(set) var vkGetPhysicalDeviceDisplayPlaneProperties2KHR:
             PFN_vkGetPhysicalDeviceDisplayPlaneProperties2KHR?
-        package let vkGetDisplayModeProperties2KHR: PFN_vkGetDisplayModeProperties2KHR?
-        package let vkGetDisplayPlaneCapabilities2KHR: PFN_vkGetDisplayPlaneCapabilities2KHR?
-        package let vkGetPhysicalDeviceCalibrateableTimeDomainsKHR:
+        package private(set) var vkGetDisplayModeProperties2KHR: PFN_vkGetDisplayModeProperties2KHR?
+        package private(set) var vkGetDisplayPlaneCapabilities2KHR:
+            PFN_vkGetDisplayPlaneCapabilities2KHR?
+        package private(set) var vkGetPhysicalDeviceCalibrateableTimeDomainsKHR:
             PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR?
-        package let vkGetPhysicalDeviceCalibrateableTimeDomainsEXT:
+        package private(set) var vkGetPhysicalDeviceCalibrateableTimeDomainsEXT:
             PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT?
-        package let vkCreateDebugUtilsMessengerEXT: PFN_vkCreateDebugUtilsMessengerEXT?
-        package let vkDestroyDebugUtilsMessengerEXT: PFN_vkDestroyDebugUtilsMessengerEXT?
-        package let vkSubmitDebugUtilsMessageEXT: PFN_vkSubmitDebugUtilsMessageEXT?
-        package let vkGetPhysicalDeviceCooperativeMatrixPropertiesNV:
+        package private(set) var vkCreateDebugUtilsMessengerEXT: PFN_vkCreateDebugUtilsMessengerEXT?
+        package private(set) var vkDestroyDebugUtilsMessengerEXT:
+            PFN_vkDestroyDebugUtilsMessengerEXT?
+        package private(set) var vkSubmitDebugUtilsMessageEXT: PFN_vkSubmitDebugUtilsMessageEXT?
+        package private(set) var vkGetPhysicalDeviceCooperativeMatrixPropertiesNV:
             PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesNV?
-        package let vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR:
+        package private(set) var vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR:
             PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR?
-        package let vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR:
+        package private(set) var vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR:
             PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR?
-        package let vkCreateHeadlessSurfaceEXT: PFN_vkCreateHeadlessSurfaceEXT?
-        package let vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV:
+        package private(set) var vkCreateHeadlessSurfaceEXT: PFN_vkCreateHeadlessSurfaceEXT?
+        package private(set) var vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV:
             PFN_vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV?
-        package let vkGetPhysicalDeviceToolProperties: PFN_vkGetPhysicalDeviceToolProperties?
-        package let vkGetPhysicalDeviceToolPropertiesEXT: PFN_vkGetPhysicalDeviceToolPropertiesEXT?
-        package let vkGetPhysicalDeviceFragmentShadingRatesKHR:
+        package private(set) var vkGetPhysicalDeviceToolProperties:
+            PFN_vkGetPhysicalDeviceToolProperties?
+        package private(set) var vkGetPhysicalDeviceToolPropertiesEXT:
+            PFN_vkGetPhysicalDeviceToolPropertiesEXT?
+        package private(set) var vkGetPhysicalDeviceFragmentShadingRatesKHR:
             PFN_vkGetPhysicalDeviceFragmentShadingRatesKHR?
-        package let vkGetPhysicalDeviceVideoCapabilitiesKHR:
+        package private(set) var vkGetPhysicalDeviceVideoCapabilitiesKHR:
             PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR?
-        package let vkGetPhysicalDeviceVideoFormatPropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceVideoFormatPropertiesKHR:
             PFN_vkGetPhysicalDeviceVideoFormatPropertiesKHR?
-        package let vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR:
             PFN_vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR?
-        package let vkAcquireDrmDisplayEXT: PFN_vkAcquireDrmDisplayEXT?
-        package let vkGetDrmDisplayEXT: PFN_vkGetDrmDisplayEXT?
-        package let vkGetPhysicalDeviceOpticalFlowImageFormatsNV:
+        package private(set) var vkAcquireDrmDisplayEXT: PFN_vkAcquireDrmDisplayEXT?
+        package private(set) var vkGetDrmDisplayEXT: PFN_vkGetDrmDisplayEXT?
+        package private(set) var vkGetPhysicalDeviceOpticalFlowImageFormatsNV:
             PFN_vkGetPhysicalDeviceOpticalFlowImageFormatsNV?
-        package let vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR:
+        package private(set) var vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR:
             PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR?
-        package let vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV:
+        package private(set) var vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV:
             PFN_vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV?
-        package let vkGetPhysicalDeviceCooperativeVectorPropertiesNV:
+        package private(set) var vkGetPhysicalDeviceCooperativeVectorPropertiesNV:
             PFN_vkGetPhysicalDeviceCooperativeVectorPropertiesNV?
-        package let vkGetExternalComputeQueueDataNV: PFN_vkGetExternalComputeQueueDataNV?
-        package let vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM:
+        package private(set) var vkGetExternalComputeQueueDataNV:
+            PFN_vkGetExternalComputeQueueDataNV?
+        package private(set) var vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM:
             PFN_vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM?
-        package let vkGetPhysicalDeviceExternalTensorPropertiesARM:
+        package private(set) var vkGetPhysicalDeviceExternalTensorPropertiesARM:
             PFN_vkGetPhysicalDeviceExternalTensorPropertiesARM?
-        package let vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM:
+        package private(set) var vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM:
             PFN_vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM?
-        package let vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM:
+        package private(set)
+            var vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM:
             PFN_vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM?
-        package let vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM:
+        package private(set) var vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM:
             PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM?
-        package let vkGetPhysicalDeviceDescriptorSizeEXT: PFN_vkGetPhysicalDeviceDescriptorSizeEXT?
-        package let vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM:
+        package private(set) var vkGetPhysicalDeviceDescriptorSizeEXT:
+            PFN_vkGetPhysicalDeviceDescriptorSizeEXT?
+        package private(set)
+            var vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM:
             PFN_vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM?
-        package let vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM:
+        package private(set) var vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM:
             PFN_vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM?
-        package init(_ handle: VkInstance?, loader: PFN_vkGetInstanceProcAddr) {
-            unsafe self.vkDestroyInstance = vkLoad(
-                loader(handle, "vkDestroyInstance"), as: PFN_vkDestroyInstance.self)
-            unsafe self.vkEnumeratePhysicalDevices = vkLoad(
-                loader(handle, "vkEnumeratePhysicalDevices"),
-                as: PFN_vkEnumeratePhysicalDevices.self)
-            unsafe self.vkGetDeviceProcAddr = vkLoad(
-                loader(handle, "vkGetDeviceProcAddr"), as: PFN_vkGetDeviceProcAddr.self)
-            unsafe self.vkGetPhysicalDeviceProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceProperties"),
-                as: PFN_vkGetPhysicalDeviceProperties.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyProperties"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyProperties.self)
-            unsafe self.vkGetPhysicalDeviceMemoryProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceMemoryProperties"),
-                as: PFN_vkGetPhysicalDeviceMemoryProperties.self)
-            unsafe self.vkGetPhysicalDeviceFeatures = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFeatures"),
-                as: PFN_vkGetPhysicalDeviceFeatures.self)
-            unsafe self.vkGetPhysicalDeviceFormatProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFormatProperties"),
-                as: PFN_vkGetPhysicalDeviceFormatProperties.self)
-            unsafe self.vkGetPhysicalDeviceImageFormatProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceImageFormatProperties"),
-                as: PFN_vkGetPhysicalDeviceImageFormatProperties.self)
-            unsafe self.vkCreateDevice = vkLoad(
-                loader(handle, "vkCreateDevice"), as: PFN_vkCreateDevice.self)
-            unsafe self.vkEnumerateDeviceLayerProperties = vkLoad(
-                loader(handle, "vkEnumerateDeviceLayerProperties"),
-                as: PFN_vkEnumerateDeviceLayerProperties.self)
-            unsafe self.vkEnumerateDeviceExtensionProperties = vkLoad(
-                loader(handle, "vkEnumerateDeviceExtensionProperties"),
-                as: PFN_vkEnumerateDeviceExtensionProperties.self)
-            unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSparseImageFormatProperties"),
-                as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties.self)
-            #if os(Android)
-            unsafe self.vkCreateAndroidSurfaceKHR = vkLoad(
-                loader(handle, "vkCreateAndroidSurfaceKHR"), as: PFN_vkCreateAndroidSurfaceKHR.self)
-            #endif
-            unsafe self.vkGetPhysicalDeviceDisplayPropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceDisplayPropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceDisplayPropertiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceDisplayPlanePropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceDisplayPlanePropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceDisplayPlanePropertiesKHR.self)
-            unsafe self.vkGetDisplayPlaneSupportedDisplaysKHR = vkLoad(
-                loader(handle, "vkGetDisplayPlaneSupportedDisplaysKHR"),
-                as: PFN_vkGetDisplayPlaneSupportedDisplaysKHR.self)
-            unsafe self.vkGetDisplayModePropertiesKHR = vkLoad(
-                loader(handle, "vkGetDisplayModePropertiesKHR"),
-                as: PFN_vkGetDisplayModePropertiesKHR.self)
-            unsafe self.vkCreateDisplayModeKHR = vkLoad(
-                loader(handle, "vkCreateDisplayModeKHR"), as: PFN_vkCreateDisplayModeKHR.self)
-            unsafe self.vkGetDisplayPlaneCapabilitiesKHR = vkLoad(
-                loader(handle, "vkGetDisplayPlaneCapabilitiesKHR"),
-                as: PFN_vkGetDisplayPlaneCapabilitiesKHR.self)
-            unsafe self.vkCreateDisplayPlaneSurfaceKHR = vkLoad(
-                loader(handle, "vkCreateDisplayPlaneSurfaceKHR"),
-                as: PFN_vkCreateDisplayPlaneSurfaceKHR.self)
-            unsafe self.vkDestroySurfaceKHR = vkLoad(
-                loader(handle, "vkDestroySurfaceKHR"), as: PFN_vkDestroySurfaceKHR.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceSupportKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceSupportKHR"),
-                as: PFN_vkGetPhysicalDeviceSurfaceSupportKHR.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceCapabilitiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"),
-                as: PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceFormatsKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceFormatsKHR"),
-                as: PFN_vkGetPhysicalDeviceSurfaceFormatsKHR.self)
-            unsafe self.vkGetPhysicalDeviceSurfacePresentModesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfacePresentModesKHR"),
-                as: PFN_vkGetPhysicalDeviceSurfacePresentModesKHR.self)
-            unsafe self.vkCreateDebugReportCallbackEXT = vkLoad(
-                loader(handle, "vkCreateDebugReportCallbackEXT"),
-                as: PFN_vkCreateDebugReportCallbackEXT.self)
-            unsafe self.vkDestroyDebugReportCallbackEXT = vkLoad(
-                loader(handle, "vkDestroyDebugReportCallbackEXT"),
-                as: PFN_vkDestroyDebugReportCallbackEXT.self)
-            unsafe self.vkDebugReportMessageEXT = vkLoad(
-                loader(handle, "vkDebugReportMessageEXT"), as: PFN_vkDebugReportMessageEXT.self)
-            unsafe self.vkGetPhysicalDeviceExternalImageFormatPropertiesNV = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalImageFormatPropertiesNV"),
-                as: PFN_vkGetPhysicalDeviceExternalImageFormatPropertiesNV.self)
-            unsafe self.vkGetPhysicalDeviceFeatures2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFeatures2"),
-                as: PFN_vkGetPhysicalDeviceFeatures2.self)
-            unsafe self.vkGetPhysicalDeviceFeatures2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFeatures2KHR"),
-                as: PFN_vkGetPhysicalDeviceFeatures2KHR.self)
-            unsafe self.vkGetPhysicalDeviceProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceProperties2"),
-                as: PFN_vkGetPhysicalDeviceProperties2.self)
-            unsafe self.vkGetPhysicalDeviceProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceFormatProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFormatProperties2"),
-                as: PFN_vkGetPhysicalDeviceFormatProperties2.self)
-            unsafe self.vkGetPhysicalDeviceFormatProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFormatProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceFormatProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceImageFormatProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceImageFormatProperties2"),
-                as: PFN_vkGetPhysicalDeviceImageFormatProperties2.self)
-            unsafe self.vkGetPhysicalDeviceImageFormatProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceImageFormatProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceImageFormatProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyProperties2"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyProperties2.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceMemoryProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceMemoryProperties2"),
-                as: PFN_vkGetPhysicalDeviceMemoryProperties2.self)
-            unsafe self.vkGetPhysicalDeviceMemoryProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceMemoryProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceMemoryProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties2 = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSparseImageFormatProperties2"),
-                as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties2.self)
-            unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSparseImageFormatProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceExternalBufferProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalBufferProperties"),
-                as: PFN_vkGetPhysicalDeviceExternalBufferProperties.self)
-            unsafe self.vkGetPhysicalDeviceExternalBufferPropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalBufferPropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceExternalSemaphoreProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalSemaphoreProperties"),
-                as: PFN_vkGetPhysicalDeviceExternalSemaphoreProperties.self)
-            unsafe self.vkGetPhysicalDeviceExternalSemaphorePropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalSemaphorePropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceExternalSemaphorePropertiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceExternalFenceProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalFenceProperties"),
-                as: PFN_vkGetPhysicalDeviceExternalFenceProperties.self)
-            unsafe self.vkGetPhysicalDeviceExternalFencePropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalFencePropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceExternalFencePropertiesKHR.self)
-            unsafe self.vkReleaseDisplayEXT = vkLoad(
-                loader(handle, "vkReleaseDisplayEXT"), as: PFN_vkReleaseDisplayEXT.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceCapabilities2EXT = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceCapabilities2EXT"),
-                as: PFN_vkGetPhysicalDeviceSurfaceCapabilities2EXT.self)
-            unsafe self.vkEnumeratePhysicalDeviceGroups = vkLoad(
-                loader(handle, "vkEnumeratePhysicalDeviceGroups"),
-                as: PFN_vkEnumeratePhysicalDeviceGroups.self)
-            unsafe self.vkEnumeratePhysicalDeviceGroupsKHR = vkLoad(
-                loader(handle, "vkEnumeratePhysicalDeviceGroupsKHR"),
-                as: PFN_vkEnumeratePhysicalDeviceGroupsKHR.self)
-            unsafe self.vkGetPhysicalDevicePresentRectanglesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDevicePresentRectanglesKHR"),
-                as: PFN_vkGetPhysicalDevicePresentRectanglesKHR.self)
-            unsafe self.vkGetPhysicalDeviceMultisamplePropertiesEXT = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceMultisamplePropertiesEXT"),
-                as: PFN_vkGetPhysicalDeviceMultisamplePropertiesEXT.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceCapabilities2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceCapabilities2KHR"),
-                as: PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR.self)
-            unsafe self.vkGetPhysicalDeviceSurfaceFormats2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSurfaceFormats2KHR"),
-                as: PFN_vkGetPhysicalDeviceSurfaceFormats2KHR.self)
-            unsafe self.vkGetPhysicalDeviceDisplayProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceDisplayProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceDisplayProperties2KHR.self)
-            unsafe self.vkGetPhysicalDeviceDisplayPlaneProperties2KHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceDisplayPlaneProperties2KHR"),
-                as: PFN_vkGetPhysicalDeviceDisplayPlaneProperties2KHR.self)
-            unsafe self.vkGetDisplayModeProperties2KHR = vkLoad(
-                loader(handle, "vkGetDisplayModeProperties2KHR"),
-                as: PFN_vkGetDisplayModeProperties2KHR.self)
-            unsafe self.vkGetDisplayPlaneCapabilities2KHR = vkLoad(
-                loader(handle, "vkGetDisplayPlaneCapabilities2KHR"),
-                as: PFN_vkGetDisplayPlaneCapabilities2KHR.self)
-            unsafe self.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR"),
-                as: PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR.self)
-            unsafe self.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"),
-                as: PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT.self)
-            unsafe self.vkCreateDebugUtilsMessengerEXT = vkLoad(
-                loader(handle, "vkCreateDebugUtilsMessengerEXT"),
-                as: PFN_vkCreateDebugUtilsMessengerEXT.self)
-            unsafe self.vkDestroyDebugUtilsMessengerEXT = vkLoad(
-                loader(handle, "vkDestroyDebugUtilsMessengerEXT"),
-                as: PFN_vkDestroyDebugUtilsMessengerEXT.self)
-            unsafe self.vkSubmitDebugUtilsMessageEXT = vkLoad(
-                loader(handle, "vkSubmitDebugUtilsMessageEXT"),
-                as: PFN_vkSubmitDebugUtilsMessageEXT.self)
-            unsafe self.vkGetPhysicalDeviceCooperativeMatrixPropertiesNV = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceCooperativeMatrixPropertiesNV"),
-                as: PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesNV.self)
-            unsafe self.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR = vkLoad(
-                loader(handle, "vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR"),
-                as: PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR.self)
-            unsafe self.vkCreateHeadlessSurfaceEXT = vkLoad(
-                loader(handle, "vkCreateHeadlessSurfaceEXT"),
-                as: PFN_vkCreateHeadlessSurfaceEXT.self)
-            unsafe self.vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV"),
-                as: PFN_vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV.self)
-            unsafe self.vkGetPhysicalDeviceToolProperties = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceToolProperties"),
-                as: PFN_vkGetPhysicalDeviceToolProperties.self)
-            unsafe self.vkGetPhysicalDeviceToolPropertiesEXT = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceToolPropertiesEXT"),
-                as: PFN_vkGetPhysicalDeviceToolPropertiesEXT.self)
-            unsafe self.vkGetPhysicalDeviceFragmentShadingRatesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceFragmentShadingRatesKHR"),
-                as: PFN_vkGetPhysicalDeviceFragmentShadingRatesKHR.self)
-            unsafe self.vkGetPhysicalDeviceVideoCapabilitiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceVideoCapabilitiesKHR"),
-                as: PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceVideoFormatPropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceVideoFormatPropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceVideoFormatPropertiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR.self)
-            unsafe self.vkAcquireDrmDisplayEXT = vkLoad(
-                loader(handle, "vkAcquireDrmDisplayEXT"), as: PFN_vkAcquireDrmDisplayEXT.self)
-            unsafe self.vkGetDrmDisplayEXT = vkLoad(
-                loader(handle, "vkGetDrmDisplayEXT"), as: PFN_vkGetDrmDisplayEXT.self)
-            unsafe self.vkGetPhysicalDeviceOpticalFlowImageFormatsNV = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceOpticalFlowImageFormatsNV"),
-                as: PFN_vkGetPhysicalDeviceOpticalFlowImageFormatsNV.self)
-            unsafe self.vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR"),
-                as: PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR.self)
-            unsafe self.vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV = vkLoad(
-                loader(
-                    handle, "vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV"),
-                as: PFN_vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV.self)
-            unsafe self.vkGetPhysicalDeviceCooperativeVectorPropertiesNV = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceCooperativeVectorPropertiesNV"),
-                as: PFN_vkGetPhysicalDeviceCooperativeVectorPropertiesNV.self)
-            unsafe self.vkGetExternalComputeQueueDataNV = vkLoad(
-                loader(handle, "vkGetExternalComputeQueueDataNV"),
-                as: PFN_vkGetExternalComputeQueueDataNV.self)
-            unsafe self.vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM = vkLoad(
-                loader(handle, "vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM"),
-                as: PFN_vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM.self)
-            unsafe self.vkGetPhysicalDeviceExternalTensorPropertiesARM = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceExternalTensorPropertiesARM"),
-                as: PFN_vkGetPhysicalDeviceExternalTensorPropertiesARM.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM =
-                vkLoad(
-                    loader(
-                        handle,
-                        "vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM"),
-                    as: PFN_vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM
-                        .self)
-            unsafe self.vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM = vkLoad(
-                loader(
-                    handle, "vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM"),
-                as: PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM.self)
-            unsafe self.vkGetPhysicalDeviceDescriptorSizeEXT = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceDescriptorSizeEXT"),
-                as: PFN_vkGetPhysicalDeviceDescriptorSizeEXT.self)
-            unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM =
-                vkLoad(
-                    loader(
-                        handle,
-                        "vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM"),
-                    as: PFN_vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM.self
-                )
-            unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM = vkLoad(
-                loader(handle, "vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM"),
-                as: PFN_vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM.self)
+        package init(_ handle: VkInstance?, commands: [Command], loader: PFN_vkGetInstanceProcAddr)
+        {
+            var seen = Set<Command>()
+            for command in commands where seen.insert(command).inserted {
+                let address = command.rawValue.withCString { unsafe loader(handle, $0) }
+                guard let address else {
+                    if firstMissing == nil { firstMissing = command }
+                    continue
+                }
+                switch command {
+                case .vkDestroyInstance:
+                    unsafe self.vkDestroyInstance = vkLoad(address, as: PFN_vkDestroyInstance.self)
+                case .vkEnumeratePhysicalDevices:
+                    unsafe self.vkEnumeratePhysicalDevices = vkLoad(
+                        address, as: PFN_vkEnumeratePhysicalDevices.self)
+                case .vkGetDeviceProcAddr:
+                    unsafe self.vkGetDeviceProcAddr = vkLoad(
+                        address, as: PFN_vkGetDeviceProcAddr.self)
+                case .vkGetPhysicalDeviceProperties:
+                    unsafe self.vkGetPhysicalDeviceProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceProperties.self)
+                case .vkGetPhysicalDeviceQueueFamilyProperties:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceQueueFamilyProperties.self)
+                case .vkGetPhysicalDeviceMemoryProperties:
+                    unsafe self.vkGetPhysicalDeviceMemoryProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceMemoryProperties.self)
+                case .vkGetPhysicalDeviceFeatures:
+                    unsafe self.vkGetPhysicalDeviceFeatures = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFeatures.self)
+                case .vkGetPhysicalDeviceFormatProperties:
+                    unsafe self.vkGetPhysicalDeviceFormatProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFormatProperties.self)
+                case .vkGetPhysicalDeviceImageFormatProperties:
+                    unsafe self.vkGetPhysicalDeviceImageFormatProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceImageFormatProperties.self)
+                case .vkCreateDevice:
+                    unsafe self.vkCreateDevice = vkLoad(address, as: PFN_vkCreateDevice.self)
+                case .vkEnumerateDeviceLayerProperties:
+                    unsafe self.vkEnumerateDeviceLayerProperties = vkLoad(
+                        address, as: PFN_vkEnumerateDeviceLayerProperties.self)
+                case .vkEnumerateDeviceExtensionProperties:
+                    unsafe self.vkEnumerateDeviceExtensionProperties = vkLoad(
+                        address, as: PFN_vkEnumerateDeviceExtensionProperties.self)
+                case .vkGetPhysicalDeviceSparseImageFormatProperties:
+                    unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties.self)
+                #if os(Android)
+                case .vkCreateAndroidSurfaceKHR:
+                    unsafe self.vkCreateAndroidSurfaceKHR = vkLoad(
+                        address, as: PFN_vkCreateAndroidSurfaceKHR.self)
+                #endif
+                case .vkGetPhysicalDeviceDisplayPropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceDisplayPropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceDisplayPropertiesKHR.self)
+                case .vkGetPhysicalDeviceDisplayPlanePropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceDisplayPlanePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceDisplayPlanePropertiesKHR.self)
+                case .vkGetDisplayPlaneSupportedDisplaysKHR:
+                    unsafe self.vkGetDisplayPlaneSupportedDisplaysKHR = vkLoad(
+                        address, as: PFN_vkGetDisplayPlaneSupportedDisplaysKHR.self)
+                case .vkGetDisplayModePropertiesKHR:
+                    unsafe self.vkGetDisplayModePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetDisplayModePropertiesKHR.self)
+                case .vkCreateDisplayModeKHR:
+                    unsafe self.vkCreateDisplayModeKHR = vkLoad(
+                        address, as: PFN_vkCreateDisplayModeKHR.self)
+                case .vkGetDisplayPlaneCapabilitiesKHR:
+                    unsafe self.vkGetDisplayPlaneCapabilitiesKHR = vkLoad(
+                        address, as: PFN_vkGetDisplayPlaneCapabilitiesKHR.self)
+                case .vkCreateDisplayPlaneSurfaceKHR:
+                    unsafe self.vkCreateDisplayPlaneSurfaceKHR = vkLoad(
+                        address, as: PFN_vkCreateDisplayPlaneSurfaceKHR.self)
+                case .vkDestroySurfaceKHR:
+                    unsafe self.vkDestroySurfaceKHR = vkLoad(
+                        address, as: PFN_vkDestroySurfaceKHR.self)
+                case .vkGetPhysicalDeviceSurfaceSupportKHR:
+                    unsafe self.vkGetPhysicalDeviceSurfaceSupportKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceSupportKHR.self)
+                case .vkGetPhysicalDeviceSurfaceCapabilitiesKHR:
+                    unsafe self.vkGetPhysicalDeviceSurfaceCapabilitiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR.self)
+                case .vkGetPhysicalDeviceSurfaceFormatsKHR:
+                    unsafe self.vkGetPhysicalDeviceSurfaceFormatsKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceFormatsKHR.self)
+                case .vkGetPhysicalDeviceSurfacePresentModesKHR:
+                    unsafe self.vkGetPhysicalDeviceSurfacePresentModesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfacePresentModesKHR.self)
+                case .vkCreateDebugReportCallbackEXT:
+                    unsafe self.vkCreateDebugReportCallbackEXT = vkLoad(
+                        address, as: PFN_vkCreateDebugReportCallbackEXT.self)
+                case .vkDestroyDebugReportCallbackEXT:
+                    unsafe self.vkDestroyDebugReportCallbackEXT = vkLoad(
+                        address, as: PFN_vkDestroyDebugReportCallbackEXT.self)
+                case .vkDebugReportMessageEXT:
+                    unsafe self.vkDebugReportMessageEXT = vkLoad(
+                        address, as: PFN_vkDebugReportMessageEXT.self)
+                case .vkGetPhysicalDeviceExternalImageFormatPropertiesNV:
+                    unsafe self.vkGetPhysicalDeviceExternalImageFormatPropertiesNV = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalImageFormatPropertiesNV.self)
+                case .vkGetPhysicalDeviceFeatures2:
+                    unsafe self.vkGetPhysicalDeviceFeatures2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFeatures2.self)
+                case .vkGetPhysicalDeviceFeatures2KHR:
+                    unsafe self.vkGetPhysicalDeviceFeatures2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFeatures2KHR.self)
+                case .vkGetPhysicalDeviceProperties2:
+                    unsafe self.vkGetPhysicalDeviceProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceProperties2.self)
+                case .vkGetPhysicalDeviceProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceProperties2KHR.self)
+                case .vkGetPhysicalDeviceFormatProperties2:
+                    unsafe self.vkGetPhysicalDeviceFormatProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFormatProperties2.self)
+                case .vkGetPhysicalDeviceFormatProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceFormatProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFormatProperties2KHR.self)
+                case .vkGetPhysicalDeviceImageFormatProperties2:
+                    unsafe self.vkGetPhysicalDeviceImageFormatProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceImageFormatProperties2.self)
+                case .vkGetPhysicalDeviceImageFormatProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceImageFormatProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceImageFormatProperties2KHR.self)
+                case .vkGetPhysicalDeviceQueueFamilyProperties2:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceQueueFamilyProperties2.self)
+                case .vkGetPhysicalDeviceQueueFamilyProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceQueueFamilyProperties2KHR.self)
+                case .vkGetPhysicalDeviceMemoryProperties2:
+                    unsafe self.vkGetPhysicalDeviceMemoryProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceMemoryProperties2.self)
+                case .vkGetPhysicalDeviceMemoryProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceMemoryProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceMemoryProperties2KHR.self)
+                case .vkGetPhysicalDeviceSparseImageFormatProperties2:
+                    unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties2 = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties2.self)
+                case .vkGetPhysicalDeviceSparseImageFormatProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceSparseImageFormatProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSparseImageFormatProperties2KHR.self)
+                case .vkGetPhysicalDeviceExternalBufferProperties:
+                    unsafe self.vkGetPhysicalDeviceExternalBufferProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalBufferProperties.self)
+                case .vkGetPhysicalDeviceExternalBufferPropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceExternalBufferPropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalBufferPropertiesKHR.self)
+                case .vkGetPhysicalDeviceExternalSemaphoreProperties:
+                    unsafe self.vkGetPhysicalDeviceExternalSemaphoreProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalSemaphoreProperties.self)
+                case .vkGetPhysicalDeviceExternalSemaphorePropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceExternalSemaphorePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalSemaphorePropertiesKHR.self)
+                case .vkGetPhysicalDeviceExternalFenceProperties:
+                    unsafe self.vkGetPhysicalDeviceExternalFenceProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalFenceProperties.self)
+                case .vkGetPhysicalDeviceExternalFencePropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceExternalFencePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalFencePropertiesKHR.self)
+                case .vkReleaseDisplayEXT:
+                    unsafe self.vkReleaseDisplayEXT = vkLoad(
+                        address, as: PFN_vkReleaseDisplayEXT.self)
+                case .vkGetPhysicalDeviceSurfaceCapabilities2EXT:
+                    unsafe self.vkGetPhysicalDeviceSurfaceCapabilities2EXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceCapabilities2EXT.self)
+                case .vkEnumeratePhysicalDeviceGroups:
+                    unsafe self.vkEnumeratePhysicalDeviceGroups = vkLoad(
+                        address, as: PFN_vkEnumeratePhysicalDeviceGroups.self)
+                case .vkEnumeratePhysicalDeviceGroupsKHR:
+                    unsafe self.vkEnumeratePhysicalDeviceGroupsKHR = vkLoad(
+                        address, as: PFN_vkEnumeratePhysicalDeviceGroupsKHR.self)
+                case .vkGetPhysicalDevicePresentRectanglesKHR:
+                    unsafe self.vkGetPhysicalDevicePresentRectanglesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDevicePresentRectanglesKHR.self)
+                case .vkGetPhysicalDeviceMultisamplePropertiesEXT:
+                    unsafe self.vkGetPhysicalDeviceMultisamplePropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceMultisamplePropertiesEXT.self)
+                case .vkGetPhysicalDeviceSurfaceCapabilities2KHR:
+                    unsafe self.vkGetPhysicalDeviceSurfaceCapabilities2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR.self)
+                case .vkGetPhysicalDeviceSurfaceFormats2KHR:
+                    unsafe self.vkGetPhysicalDeviceSurfaceFormats2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceSurfaceFormats2KHR.self)
+                case .vkGetPhysicalDeviceDisplayProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceDisplayProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceDisplayProperties2KHR.self)
+                case .vkGetPhysicalDeviceDisplayPlaneProperties2KHR:
+                    unsafe self.vkGetPhysicalDeviceDisplayPlaneProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceDisplayPlaneProperties2KHR.self)
+                case .vkGetDisplayModeProperties2KHR:
+                    unsafe self.vkGetDisplayModeProperties2KHR = vkLoad(
+                        address, as: PFN_vkGetDisplayModeProperties2KHR.self)
+                case .vkGetDisplayPlaneCapabilities2KHR:
+                    unsafe self.vkGetDisplayPlaneCapabilities2KHR = vkLoad(
+                        address, as: PFN_vkGetDisplayPlaneCapabilities2KHR.self)
+                case .vkGetPhysicalDeviceCalibrateableTimeDomainsKHR:
+                    unsafe self.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR.self)
+                case .vkGetPhysicalDeviceCalibrateableTimeDomainsEXT:
+                    unsafe self.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT.self)
+                case .vkCreateDebugUtilsMessengerEXT:
+                    unsafe self.vkCreateDebugUtilsMessengerEXT = vkLoad(
+                        address, as: PFN_vkCreateDebugUtilsMessengerEXT.self)
+                case .vkDestroyDebugUtilsMessengerEXT:
+                    unsafe self.vkDestroyDebugUtilsMessengerEXT = vkLoad(
+                        address, as: PFN_vkDestroyDebugUtilsMessengerEXT.self)
+                case .vkSubmitDebugUtilsMessageEXT:
+                    unsafe self.vkSubmitDebugUtilsMessageEXT = vkLoad(
+                        address, as: PFN_vkSubmitDebugUtilsMessageEXT.self)
+                case .vkGetPhysicalDeviceCooperativeMatrixPropertiesNV:
+                    unsafe self.vkGetPhysicalDeviceCooperativeMatrixPropertiesNV = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesNV.self)
+                case .vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR:
+                    unsafe self.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR =
+                        vkLoad(
+                            address,
+                            as: PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
+                                .self)
+                case .vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR = vkLoad(
+                        address,
+                        as: PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR.self)
+                case .vkCreateHeadlessSurfaceEXT:
+                    unsafe self.vkCreateHeadlessSurfaceEXT = vkLoad(
+                        address, as: PFN_vkCreateHeadlessSurfaceEXT.self)
+                case .vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV:
+                    unsafe self.vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkGetPhysicalDeviceSupportedFramebufferMixedSamplesCombinationsNV
+                                .self)
+                case .vkGetPhysicalDeviceToolProperties:
+                    unsafe self.vkGetPhysicalDeviceToolProperties = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceToolProperties.self)
+                case .vkGetPhysicalDeviceToolPropertiesEXT:
+                    unsafe self.vkGetPhysicalDeviceToolPropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceToolPropertiesEXT.self)
+                case .vkGetPhysicalDeviceFragmentShadingRatesKHR:
+                    unsafe self.vkGetPhysicalDeviceFragmentShadingRatesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceFragmentShadingRatesKHR.self)
+                case .vkGetPhysicalDeviceVideoCapabilitiesKHR:
+                    unsafe self.vkGetPhysicalDeviceVideoCapabilitiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceVideoCapabilitiesKHR.self)
+                case .vkGetPhysicalDeviceVideoFormatPropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceVideoFormatPropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceVideoFormatPropertiesKHR.self)
+                case .vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR = vkLoad(
+                        address,
+                        as: PFN_vkGetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR.self)
+                case .vkAcquireDrmDisplayEXT:
+                    unsafe self.vkAcquireDrmDisplayEXT = vkLoad(
+                        address, as: PFN_vkAcquireDrmDisplayEXT.self)
+                case .vkGetDrmDisplayEXT:
+                    unsafe self.vkGetDrmDisplayEXT = vkLoad(
+                        address, as: PFN_vkGetDrmDisplayEXT.self)
+                case .vkGetPhysicalDeviceOpticalFlowImageFormatsNV:
+                    unsafe self.vkGetPhysicalDeviceOpticalFlowImageFormatsNV = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceOpticalFlowImageFormatsNV.self)
+                case .vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR:
+                    unsafe self.vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR.self)
+                case .vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV:
+                    unsafe self.vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV
+                                .self)
+                case .vkGetPhysicalDeviceCooperativeVectorPropertiesNV:
+                    unsafe self.vkGetPhysicalDeviceCooperativeVectorPropertiesNV = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceCooperativeVectorPropertiesNV.self)
+                case .vkGetExternalComputeQueueDataNV:
+                    unsafe self.vkGetExternalComputeQueueDataNV = vkLoad(
+                        address, as: PFN_vkGetExternalComputeQueueDataNV.self)
+                case .vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM:
+                    unsafe self.vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM = vkLoad(
+                        address,
+                        as: PFN_vkEnumeratePhysicalDeviceShaderInstrumentationMetricsARM.self)
+                case .vkGetPhysicalDeviceExternalTensorPropertiesARM:
+                    unsafe self.vkGetPhysicalDeviceExternalTensorPropertiesARM = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceExternalTensorPropertiesARM.self)
+                case .vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceQueueFamilyDataGraphPropertiesARM.self)
+                case .vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM:
+                    unsafe self
+                        .vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkGetPhysicalDeviceQueueFamilyDataGraphProcessingEnginePropertiesARM
+                                .self)
+                case .vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM:
+                    unsafe self.vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM
+                                .self)
+                case .vkGetPhysicalDeviceDescriptorSizeEXT:
+                    unsafe self.vkGetPhysicalDeviceDescriptorSizeEXT = vkLoad(
+                        address, as: PFN_vkGetPhysicalDeviceDescriptorSizeEXT.self)
+                case .vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM:
+                    unsafe self
+                        .vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPropertiesARM
+                                .self)
+                case .vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM:
+                    unsafe self.vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM =
+                        vkLoad(
+                            address,
+                            as:
+                                PFN_vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM
+                                .self)
+                }
+            }
         }
     }
     /// Immutable process-loader function pointers. Sharing the table does not invoke
     /// Vulkan; each invocation remains unsafe and enforces Vulkan's synchronization rules.
     @safe package struct DeviceDispatch: @unchecked Sendable {
-        package let vkDestroyDevice: PFN_vkDestroyDevice?
-        package let vkGetDeviceQueue: PFN_vkGetDeviceQueue?
-        package let vkQueueSubmit: PFN_vkQueueSubmit?
-        package let vkQueueWaitIdle: PFN_vkQueueWaitIdle?
-        package let vkDeviceWaitIdle: PFN_vkDeviceWaitIdle?
-        package let vkAllocateMemory: PFN_vkAllocateMemory?
-        package let vkFreeMemory: PFN_vkFreeMemory?
-        package let vkMapMemory: PFN_vkMapMemory?
-        package let vkUnmapMemory: PFN_vkUnmapMemory?
-        package let vkFlushMappedMemoryRanges: PFN_vkFlushMappedMemoryRanges?
-        package let vkInvalidateMappedMemoryRanges: PFN_vkInvalidateMappedMemoryRanges?
-        package let vkGetDeviceMemoryCommitment: PFN_vkGetDeviceMemoryCommitment?
-        package let vkGetBufferMemoryRequirements: PFN_vkGetBufferMemoryRequirements?
-        package let vkBindBufferMemory: PFN_vkBindBufferMemory?
-        package let vkGetImageMemoryRequirements: PFN_vkGetImageMemoryRequirements?
-        package let vkBindImageMemory: PFN_vkBindImageMemory?
-        package let vkGetImageSparseMemoryRequirements: PFN_vkGetImageSparseMemoryRequirements?
-        package let vkQueueBindSparse: PFN_vkQueueBindSparse?
-        package let vkCreateFence: PFN_vkCreateFence?
-        package let vkDestroyFence: PFN_vkDestroyFence?
-        package let vkResetFences: PFN_vkResetFences?
-        package let vkGetFenceStatus: PFN_vkGetFenceStatus?
-        package let vkWaitForFences: PFN_vkWaitForFences?
-        package let vkCreateSemaphore: PFN_vkCreateSemaphore?
-        package let vkDestroySemaphore: PFN_vkDestroySemaphore?
-        package let vkCreateEvent: PFN_vkCreateEvent?
-        package let vkDestroyEvent: PFN_vkDestroyEvent?
-        package let vkGetEventStatus: PFN_vkGetEventStatus?
-        package let vkSetEvent: PFN_vkSetEvent?
-        package let vkResetEvent: PFN_vkResetEvent?
-        package let vkCreateQueryPool: PFN_vkCreateQueryPool?
-        package let vkDestroyQueryPool: PFN_vkDestroyQueryPool?
-        package let vkGetQueryPoolResults: PFN_vkGetQueryPoolResults?
-        package let vkResetQueryPool: PFN_vkResetQueryPool?
-        package let vkResetQueryPoolEXT: PFN_vkResetQueryPoolEXT?
-        package let vkCreateBuffer: PFN_vkCreateBuffer?
-        package let vkDestroyBuffer: PFN_vkDestroyBuffer?
-        package let vkCreateBufferView: PFN_vkCreateBufferView?
-        package let vkDestroyBufferView: PFN_vkDestroyBufferView?
-        package let vkCreateImage: PFN_vkCreateImage?
-        package let vkDestroyImage: PFN_vkDestroyImage?
-        package let vkGetImageSubresourceLayout: PFN_vkGetImageSubresourceLayout?
-        package let vkCreateImageView: PFN_vkCreateImageView?
-        package let vkDestroyImageView: PFN_vkDestroyImageView?
-        package let vkCreateShaderModule: PFN_vkCreateShaderModule?
-        package let vkDestroyShaderModule: PFN_vkDestroyShaderModule?
-        package let vkCreatePipelineCache: PFN_vkCreatePipelineCache?
-        package let vkDestroyPipelineCache: PFN_vkDestroyPipelineCache?
-        package let vkGetPipelineCacheData: PFN_vkGetPipelineCacheData?
-        package let vkMergePipelineCaches: PFN_vkMergePipelineCaches?
-        package let vkCreatePipelineBinariesKHR: PFN_vkCreatePipelineBinariesKHR?
-        package let vkDestroyPipelineBinaryKHR: PFN_vkDestroyPipelineBinaryKHR?
-        package let vkGetPipelineKeyKHR: PFN_vkGetPipelineKeyKHR?
-        package let vkGetPipelineBinaryDataKHR: PFN_vkGetPipelineBinaryDataKHR?
-        package let vkReleaseCapturedPipelineDataKHR: PFN_vkReleaseCapturedPipelineDataKHR?
-        package let vkCreateGraphicsPipelines: PFN_vkCreateGraphicsPipelines?
-        package let vkCreateComputePipelines: PFN_vkCreateComputePipelines?
-        package let vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI:
+        package enum Command: String, Sendable {
+            case vkDestroyDevice
+            case vkGetDeviceQueue
+            case vkQueueSubmit
+            case vkQueueWaitIdle
+            case vkDeviceWaitIdle
+            case vkAllocateMemory
+            case vkFreeMemory
+            case vkMapMemory
+            case vkUnmapMemory
+            case vkFlushMappedMemoryRanges
+            case vkInvalidateMappedMemoryRanges
+            case vkGetDeviceMemoryCommitment
+            case vkGetBufferMemoryRequirements
+            case vkBindBufferMemory
+            case vkGetImageMemoryRequirements
+            case vkBindImageMemory
+            case vkGetImageSparseMemoryRequirements
+            case vkQueueBindSparse
+            case vkCreateFence
+            case vkDestroyFence
+            case vkResetFences
+            case vkGetFenceStatus
+            case vkWaitForFences
+            case vkCreateSemaphore
+            case vkDestroySemaphore
+            case vkCreateEvent
+            case vkDestroyEvent
+            case vkGetEventStatus
+            case vkSetEvent
+            case vkResetEvent
+            case vkCreateQueryPool
+            case vkDestroyQueryPool
+            case vkGetQueryPoolResults
+            case vkResetQueryPool
+            case vkResetQueryPoolEXT
+            case vkCreateBuffer
+            case vkDestroyBuffer
+            case vkCreateBufferView
+            case vkDestroyBufferView
+            case vkCreateImage
+            case vkDestroyImage
+            case vkGetImageSubresourceLayout
+            case vkCreateImageView
+            case vkDestroyImageView
+            case vkCreateShaderModule
+            case vkDestroyShaderModule
+            case vkCreatePipelineCache
+            case vkDestroyPipelineCache
+            case vkGetPipelineCacheData
+            case vkMergePipelineCaches
+            case vkCreatePipelineBinariesKHR
+            case vkDestroyPipelineBinaryKHR
+            case vkGetPipelineKeyKHR
+            case vkGetPipelineBinaryDataKHR
+            case vkReleaseCapturedPipelineDataKHR
+            case vkCreateGraphicsPipelines
+            case vkCreateComputePipelines
+            case vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI
+            case vkDestroyPipeline
+            case vkCreatePipelineLayout
+            case vkDestroyPipelineLayout
+            case vkCreateSampler
+            case vkDestroySampler
+            case vkCreateDescriptorSetLayout
+            case vkDestroyDescriptorSetLayout
+            case vkCreateDescriptorPool
+            case vkDestroyDescriptorPool
+            case vkResetDescriptorPool
+            case vkAllocateDescriptorSets
+            case vkFreeDescriptorSets
+            case vkUpdateDescriptorSets
+            case vkCreateFramebuffer
+            case vkDestroyFramebuffer
+            case vkCreateRenderPass
+            case vkDestroyRenderPass
+            case vkGetRenderAreaGranularity
+            case vkGetRenderingAreaGranularity
+            case vkGetRenderingAreaGranularityKHR
+            case vkCreateCommandPool
+            case vkDestroyCommandPool
+            case vkResetCommandPool
+            case vkAllocateCommandBuffers
+            case vkFreeCommandBuffers
+            case vkBeginCommandBuffer
+            case vkEndCommandBuffer
+            case vkResetCommandBuffer
+            case vkCmdBindPipeline
+            case vkCmdSetPrimitiveRestartIndexEXT
+            case vkCmdSetAttachmentFeedbackLoopEnableEXT
+            case vkCmdSetViewport
+            case vkCmdSetScissor
+            case vkCmdSetLineWidth
+            case vkCmdSetDepthBias
+            case vkCmdSetBlendConstants
+            case vkCmdSetDepthBounds
+            case vkCmdSetStencilCompareMask
+            case vkCmdSetStencilWriteMask
+            case vkCmdSetStencilReference
+            case vkCmdBindDescriptorSets
+            case vkCmdBindIndexBuffer
+            case vkCmdBindVertexBuffers
+            case vkCmdDraw
+            case vkCmdDrawIndexed
+            case vkCmdDrawMultiEXT
+            case vkCmdDrawMultiIndexedEXT
+            case vkCmdDrawIndirect
+            case vkCmdDrawIndexedIndirect
+            case vkCmdDispatch
+            case vkCmdDispatchIndirect
+            case vkCmdSubpassShadingHUAWEI
+            case vkCmdDrawClusterHUAWEI
+            case vkCmdDrawClusterIndirectHUAWEI
+            case vkCmdUpdatePipelineIndirectBufferNV
+            case vkCmdCopyBuffer
+            case vkCmdCopyImage
+            case vkCmdBlitImage
+            case vkCmdCopyBufferToImage
+            case vkCmdCopyImageToBuffer
+            case vkCmdCopyMemoryIndirectNV
+            case vkCmdCopyMemoryIndirectKHR
+            case vkCmdCopyMemoryToImageIndirectNV
+            case vkCmdCopyMemoryToImageIndirectKHR
+            case vkCmdUpdateBuffer
+            case vkCmdFillBuffer
+            case vkCmdClearColorImage
+            case vkCmdClearDepthStencilImage
+            case vkCmdClearAttachments
+            case vkCmdResolveImage
+            case vkCmdSetEvent
+            case vkCmdResetEvent
+            case vkCmdWaitEvents
+            case vkCmdPipelineBarrier
+            case vkCmdBeginQuery
+            case vkCmdEndQuery
+            case vkCmdBeginConditionalRenderingEXT
+            case vkCmdEndConditionalRenderingEXT
+            case vkCmdBeginCustomResolveEXT
+            case vkCmdResetQueryPool
+            case vkCmdWriteTimestamp
+            case vkCmdCopyQueryPoolResults
+            case vkCmdPushConstants
+            case vkCmdBeginRenderPass
+            case vkCmdNextSubpass
+            case vkCmdEndRenderPass
+            case vkCmdExecuteCommands
+            case vkCreateSharedSwapchainsKHR
+            case vkCreateSwapchainKHR
+            case vkDestroySwapchainKHR
+            case vkGetSwapchainImagesKHR
+            case vkAcquireNextImageKHR
+            case vkQueuePresentKHR
+            case vkDebugMarkerSetObjectNameEXT
+            case vkDebugMarkerSetObjectTagEXT
+            case vkCmdDebugMarkerBeginEXT
+            case vkCmdDebugMarkerEndEXT
+            case vkCmdDebugMarkerInsertEXT
+            case vkCmdExecuteGeneratedCommandsNV
+            case vkCmdPreprocessGeneratedCommandsNV
+            case vkCmdBindPipelineShaderGroupNV
+            case vkGetGeneratedCommandsMemoryRequirementsNV
+            case vkCreateIndirectCommandsLayoutNV
+            case vkDestroyIndirectCommandsLayoutNV
+            case vkCmdExecuteGeneratedCommandsEXT
+            case vkCmdPreprocessGeneratedCommandsEXT
+            case vkGetGeneratedCommandsMemoryRequirementsEXT
+            case vkCreateIndirectCommandsLayoutEXT
+            case vkDestroyIndirectCommandsLayoutEXT
+            case vkCreateIndirectExecutionSetEXT
+            case vkDestroyIndirectExecutionSetEXT
+            case vkUpdateIndirectExecutionSetPipelineEXT
+            case vkUpdateIndirectExecutionSetShaderEXT
+            case vkCmdPushDescriptorSet
+            case vkCmdPushDescriptorSetKHR
+            case vkTrimCommandPool
+            case vkTrimCommandPoolKHR
+            case vkGetMemoryFdKHR
+            case vkGetMemoryFdPropertiesKHR
+            case vkGetMemoryRemoteAddressNV
+            case vkGetSemaphoreFdKHR
+            case vkImportSemaphoreFdKHR
+            case vkGetFenceFdKHR
+            case vkImportFenceFdKHR
+            case vkDisplayPowerControlEXT
+            case vkRegisterDeviceEventEXT
+            case vkRegisterDisplayEventEXT
+            case vkGetSwapchainCounterEXT
+            case vkGetDeviceGroupPeerMemoryFeatures
+            case vkGetDeviceGroupPeerMemoryFeaturesKHR
+            case vkBindBufferMemory2
+            case vkBindBufferMemory2KHR
+            case vkBindImageMemory2
+            case vkBindImageMemory2KHR
+            case vkCmdSetDeviceMask
+            case vkCmdSetDeviceMaskKHR
+            case vkGetDeviceGroupPresentCapabilitiesKHR
+            case vkGetDeviceGroupSurfacePresentModesKHR
+            case vkAcquireNextImage2KHR
+            case vkCmdDispatchBase
+            case vkCmdDispatchBaseKHR
+            case vkCreateDescriptorUpdateTemplate
+            case vkCreateDescriptorUpdateTemplateKHR
+            case vkDestroyDescriptorUpdateTemplate
+            case vkDestroyDescriptorUpdateTemplateKHR
+            case vkUpdateDescriptorSetWithTemplate
+            case vkUpdateDescriptorSetWithTemplateKHR
+            case vkCmdPushDescriptorSetWithTemplate
+            case vkCmdPushDescriptorSetWithTemplateKHR
+            case vkSetHdrMetadataEXT
+            case vkGetSwapchainStatusKHR
+            case vkGetRefreshCycleDurationGOOGLE
+            case vkGetPastPresentationTimingGOOGLE
+            case vkCmdSetViewportWScalingNV
+            case vkCmdSetDiscardRectangleEXT
+            case vkCmdSetDiscardRectangleEnableEXT
+            case vkCmdSetDiscardRectangleModeEXT
+            case vkCmdSetSampleLocationsEXT
+            case vkGetBufferMemoryRequirements2
+            case vkGetBufferMemoryRequirements2KHR
+            case vkGetImageMemoryRequirements2
+            case vkGetImageMemoryRequirements2KHR
+            case vkGetImageSparseMemoryRequirements2
+            case vkGetImageSparseMemoryRequirements2KHR
+            case vkGetDeviceBufferMemoryRequirements
+            case vkGetDeviceBufferMemoryRequirementsKHR
+            case vkGetDeviceImageMemoryRequirements
+            case vkGetDeviceImageMemoryRequirementsKHR
+            case vkGetDeviceImageSparseMemoryRequirements
+            case vkGetDeviceImageSparseMemoryRequirementsKHR
+            case vkCreateSamplerYcbcrConversion
+            case vkCreateSamplerYcbcrConversionKHR
+            case vkDestroySamplerYcbcrConversion
+            case vkDestroySamplerYcbcrConversionKHR
+            case vkGetDeviceQueue2
+            case vkCreateValidationCacheEXT
+            case vkDestroyValidationCacheEXT
+            case vkGetValidationCacheDataEXT
+            case vkMergeValidationCachesEXT
+            case vkGetDescriptorSetLayoutSupport
+            case vkGetDescriptorSetLayoutSupportKHR
+            case vkGetShaderInfoAMD
+            case vkSetLocalDimmingAMD
+            case vkGetCalibratedTimestampsKHR
+            case vkGetCalibratedTimestampsEXT
+            case vkSetDebugUtilsObjectNameEXT
+            case vkSetDebugUtilsObjectTagEXT
+            case vkQueueBeginDebugUtilsLabelEXT
+            case vkQueueEndDebugUtilsLabelEXT
+            case vkQueueInsertDebugUtilsLabelEXT
+            case vkCmdBeginDebugUtilsLabelEXT
+            case vkCmdEndDebugUtilsLabelEXT
+            case vkCmdInsertDebugUtilsLabelEXT
+            case vkGetMemoryHostPointerPropertiesEXT
+            case vkCmdWriteBufferMarkerAMD
+            case vkCreateRenderPass2
+            case vkCreateRenderPass2KHR
+            case vkCmdBeginRenderPass2
+            case vkCmdBeginRenderPass2KHR
+            case vkCmdNextSubpass2
+            case vkCmdNextSubpass2KHR
+            case vkCmdEndRenderPass2
+            case vkCmdEndRenderPass2KHR
+            case vkGetSemaphoreCounterValue
+            case vkGetSemaphoreCounterValueKHR
+            case vkWaitSemaphores
+            case vkWaitSemaphoresKHR
+            case vkSignalSemaphore
+            case vkSignalSemaphoreKHR
+            #if os(Android)
+            case vkGetAndroidHardwareBufferPropertiesANDROID
+            #endif
+            #if os(Android)
+            case vkGetMemoryAndroidHardwareBufferANDROID
+            #endif
+            case vkCmdDrawIndirectCount
+            case vkCmdDrawIndirectCountKHR
+            case vkCmdDrawIndirectCountAMD
+            case vkCmdDrawIndexedIndirectCount
+            case vkCmdDrawIndexedIndirectCountKHR
+            case vkCmdDrawIndexedIndirectCountAMD
+            case vkCmdSetCheckpointNV
+            case vkGetQueueCheckpointDataNV
+            case vkCmdBindTransformFeedbackBuffersEXT
+            case vkCmdBeginTransformFeedbackEXT
+            case vkCmdEndTransformFeedbackEXT
+            case vkCmdBeginQueryIndexedEXT
+            case vkCmdEndQueryIndexedEXT
+            case vkCmdDrawIndirectByteCountEXT
+            case vkCmdSetExclusiveScissorNV
+            case vkCmdSetExclusiveScissorEnableNV
+            case vkCmdBindShadingRateImageNV
+            case vkCmdSetViewportShadingRatePaletteNV
+            case vkCmdSetCoarseSampleOrderNV
+            case vkCmdDrawMeshTasksNV
+            case vkCmdDrawMeshTasksIndirectNV
+            case vkCmdDrawMeshTasksIndirectCountNV
+            case vkCmdDrawMeshTasksEXT
+            case vkCmdDrawMeshTasksIndirectEXT
+            case vkCmdDrawMeshTasksIndirectCountEXT
+            case vkCompileDeferredNV
+            case vkCreateAccelerationStructureNV
+            case vkCmdBindInvocationMaskHUAWEI
+            case vkDestroyAccelerationStructureKHR
+            case vkDestroyAccelerationStructureNV
+            case vkGetAccelerationStructureMemoryRequirementsNV
+            case vkBindAccelerationStructureMemoryNV
+            case vkCmdCopyAccelerationStructureNV
+            case vkCmdCopyAccelerationStructureKHR
+            case vkCopyAccelerationStructureKHR
+            case vkCmdCopyAccelerationStructureToMemoryKHR
+            case vkCopyAccelerationStructureToMemoryKHR
+            case vkCmdCopyMemoryToAccelerationStructureKHR
+            case vkCopyMemoryToAccelerationStructureKHR
+            case vkCmdWriteAccelerationStructuresPropertiesKHR
+            case vkCmdWriteAccelerationStructuresPropertiesNV
+            case vkCmdBuildAccelerationStructureNV
+            case vkWriteAccelerationStructuresPropertiesKHR
+            case vkCmdTraceRaysKHR
+            case vkCmdTraceRaysNV
+            case vkGetRayTracingShaderGroupHandlesKHR
+            case vkGetRayTracingShaderGroupHandlesNV
+            case vkGetRayTracingCaptureReplayShaderGroupHandlesKHR
+            case vkGetAccelerationStructureHandleNV
+            case vkCreateRayTracingPipelinesNV
+            case vkCreateRayTracingPipelinesKHR
+            case vkCmdTraceRaysIndirectKHR
+            case vkCmdTraceRaysIndirect2KHR
+            case vkGetClusterAccelerationStructureBuildSizesNV
+            case vkCmdBuildClusterAccelerationStructureIndirectNV
+            case vkGetDeviceAccelerationStructureCompatibilityKHR
+            case vkGetRayTracingShaderGroupStackSizeKHR
+            case vkCmdSetRayTracingPipelineStackSizeKHR
+            case vkGetImageViewHandleNVX
+            case vkGetImageViewHandle64NVX
+            case vkGetImageViewAddressNVX
+            case vkGetDeviceCombinedImageSamplerIndexNVX
+            case vkAcquireProfilingLockKHR
+            case vkReleaseProfilingLockKHR
+            case vkGetImageDrmFormatModifierPropertiesEXT
+            case vkGetBufferOpaqueCaptureAddress
+            case vkGetBufferOpaqueCaptureAddressKHR
+            case vkGetBufferDeviceAddress
+            case vkGetBufferDeviceAddressKHR
+            case vkGetBufferDeviceAddressEXT
+            case vkInitializePerformanceApiINTEL
+            case vkUninitializePerformanceApiINTEL
+            case vkCmdSetPerformanceMarkerINTEL
+            case vkCmdSetPerformanceStreamMarkerINTEL
+            case vkCmdSetPerformanceOverrideINTEL
+            case vkAcquirePerformanceConfigurationINTEL
+            case vkReleasePerformanceConfigurationINTEL
+            case vkQueueSetPerformanceConfigurationINTEL
+            case vkGetPerformanceParameterINTEL
+            case vkGetDeviceMemoryOpaqueCaptureAddress
+            case vkGetDeviceMemoryOpaqueCaptureAddressKHR
+            case vkGetPipelineExecutablePropertiesKHR
+            case vkGetPipelineExecutableStatisticsKHR
+            case vkGetPipelineExecutableInternalRepresentationsKHR
+            case vkCmdSetLineStipple
+            case vkCmdSetLineStippleKHR
+            case vkCmdSetLineStippleEXT
+            case vkCreateAccelerationStructureKHR
+            case vkCmdBuildAccelerationStructuresKHR
+            case vkCmdBuildAccelerationStructuresIndirectKHR
+            case vkBuildAccelerationStructuresKHR
+            case vkGetAccelerationStructureDeviceAddressKHR
+            case vkCreateDeferredOperationKHR
+            case vkDestroyDeferredOperationKHR
+            case vkGetDeferredOperationMaxConcurrencyKHR
+            case vkGetDeferredOperationResultKHR
+            case vkDeferredOperationJoinKHR
+            case vkGetPipelineIndirectMemoryRequirementsNV
+            case vkGetPipelineIndirectDeviceAddressNV
+            case vkAntiLagUpdateAMD
+            case vkCmdSetCullMode
+            case vkCmdSetCullModeEXT
+            case vkCmdSetFrontFace
+            case vkCmdSetFrontFaceEXT
+            case vkCmdSetPrimitiveTopology
+            case vkCmdSetPrimitiveTopologyEXT
+            case vkCmdSetViewportWithCount
+            case vkCmdSetViewportWithCountEXT
+            case vkCmdSetScissorWithCount
+            case vkCmdSetScissorWithCountEXT
+            case vkCmdBindIndexBuffer2
+            case vkCmdBindIndexBuffer2KHR
+            case vkCmdBindVertexBuffers2
+            case vkCmdBindVertexBuffers2EXT
+            case vkCmdSetDepthTestEnable
+            case vkCmdSetDepthTestEnableEXT
+            case vkCmdSetDepthWriteEnable
+            case vkCmdSetDepthWriteEnableEXT
+            case vkCmdSetDepthCompareOp
+            case vkCmdSetDepthCompareOpEXT
+            case vkCmdSetDepthBoundsTestEnable
+            case vkCmdSetDepthBoundsTestEnableEXT
+            case vkCmdSetStencilTestEnable
+            case vkCmdSetStencilTestEnableEXT
+            case vkCmdSetStencilOp
+            case vkCmdSetStencilOpEXT
+            case vkCmdSetPatchControlPointsEXT
+            case vkCmdSetRasterizerDiscardEnable
+            case vkCmdSetRasterizerDiscardEnableEXT
+            case vkCmdSetDepthBiasEnable
+            case vkCmdSetDepthBiasEnableEXT
+            case vkCmdSetLogicOpEXT
+            case vkCmdSetPrimitiveRestartEnable
+            case vkCmdSetPrimitiveRestartEnableEXT
+            case vkCmdSetTessellationDomainOriginEXT
+            case vkCmdSetDepthClampEnableEXT
+            case vkCmdSetPolygonModeEXT
+            case vkCmdSetRasterizationSamplesEXT
+            case vkCmdSetSampleMaskEXT
+            case vkCmdSetAlphaToCoverageEnableEXT
+            case vkCmdSetAlphaToOneEnableEXT
+            case vkCmdSetLogicOpEnableEXT
+            case vkCmdSetColorBlendEnableEXT
+            case vkCmdSetColorBlendEquationEXT
+            case vkCmdSetColorWriteMaskEXT
+            case vkCmdSetRasterizationStreamEXT
+            case vkCmdSetConservativeRasterizationModeEXT
+            case vkCmdSetExtraPrimitiveOverestimationSizeEXT
+            case vkCmdSetDepthClipEnableEXT
+            case vkCmdSetSampleLocationsEnableEXT
+            case vkCmdSetColorBlendAdvancedEXT
+            case vkCmdSetProvokingVertexModeEXT
+            case vkCmdSetLineRasterizationModeEXT
+            case vkCmdSetLineStippleEnableEXT
+            case vkCmdSetDepthClipNegativeOneToOneEXT
+            case vkCmdSetViewportWScalingEnableNV
+            case vkCmdSetViewportSwizzleNV
+            case vkCmdSetCoverageToColorEnableNV
+            case vkCmdSetCoverageToColorLocationNV
+            case vkCmdSetCoverageModulationModeNV
+            case vkCmdSetCoverageModulationTableEnableNV
+            case vkCmdSetCoverageModulationTableNV
+            case vkCmdSetShadingRateImageEnableNV
+            case vkCmdSetCoverageReductionModeNV
+            case vkCmdSetRepresentativeFragmentTestEnableNV
+            case vkCreatePrivateDataSlot
+            case vkCreatePrivateDataSlotEXT
+            case vkDestroyPrivateDataSlot
+            case vkDestroyPrivateDataSlotEXT
+            case vkSetPrivateData
+            case vkSetPrivateDataEXT
+            case vkGetPrivateData
+            case vkGetPrivateDataEXT
+            case vkCmdCopyBuffer2
+            case vkCmdCopyBuffer2KHR
+            case vkCmdCopyImage2
+            case vkCmdCopyImage2KHR
+            case vkCmdBlitImage2
+            case vkCmdBlitImage2KHR
+            case vkCmdCopyBufferToImage2
+            case vkCmdCopyBufferToImage2KHR
+            case vkCmdCopyImageToBuffer2
+            case vkCmdCopyImageToBuffer2KHR
+            case vkCmdResolveImage2
+            case vkCmdResolveImage2KHR
+            case vkCmdSetFragmentShadingRateKHR
+            case vkCmdSetFragmentShadingRateEnumNV
+            case vkGetAccelerationStructureBuildSizesKHR
+            case vkCmdSetVertexInputEXT
+            case vkCmdSetColorWriteEnableEXT
+            case vkCmdSetEvent2
+            case vkCmdSetEvent2KHR
+            case vkCmdResetEvent2
+            case vkCmdResetEvent2KHR
+            case vkCmdWaitEvents2
+            case vkCmdWaitEvents2KHR
+            case vkCmdPipelineBarrier2
+            case vkCmdPipelineBarrier2KHR
+            case vkQueueSubmit2
+            case vkQueueSubmit2KHR
+            case vkCmdWriteTimestamp2
+            case vkCmdWriteTimestamp2KHR
+            case vkCmdWriteBufferMarker2AMD
+            case vkGetQueueCheckpointData2NV
+            case vkCopyMemoryToImage
+            case vkCopyMemoryToImageEXT
+            case vkCopyImageToMemory
+            case vkCopyImageToMemoryEXT
+            case vkCopyImageToImage
+            case vkCopyImageToImageEXT
+            case vkTransitionImageLayout
+            case vkTransitionImageLayoutEXT
+            case vkCreateVideoSessionKHR
+            case vkDestroyVideoSessionKHR
+            case vkCreateVideoSessionParametersKHR
+            case vkUpdateVideoSessionParametersKHR
+            case vkGetEncodedVideoSessionParametersKHR
+            case vkDestroyVideoSessionParametersKHR
+            case vkGetVideoSessionMemoryRequirementsKHR
+            case vkBindVideoSessionMemoryKHR
+            case vkCmdDecodeVideoKHR
+            case vkCmdBeginVideoCodingKHR
+            case vkCmdControlVideoCodingKHR
+            case vkCmdEndVideoCodingKHR
+            case vkCmdEncodeVideoKHR
+            case vkCmdDecompressMemoryNV
+            case vkCmdDecompressMemoryIndirectCountNV
+            case vkGetPartitionedAccelerationStructuresBuildSizesNV
+            case vkCmdBuildPartitionedAccelerationStructuresNV
+            case vkCmdDecompressMemoryEXT
+            case vkCmdDecompressMemoryIndirectCountEXT
+            case vkCreateCuModuleNVX
+            case vkCreateCuFunctionNVX
+            case vkDestroyCuModuleNVX
+            case vkDestroyCuFunctionNVX
+            case vkCmdCuLaunchKernelNVX
+            case vkGetDescriptorSetLayoutSizeEXT
+            case vkGetDescriptorSetLayoutBindingOffsetEXT
+            case vkGetDescriptorEXT
+            case vkCmdBindDescriptorBuffersEXT
+            case vkCmdSetDescriptorBufferOffsetsEXT
+            case vkCmdBindDescriptorBufferEmbeddedSamplersEXT
+            case vkGetBufferOpaqueCaptureDescriptorDataEXT
+            case vkGetImageOpaqueCaptureDescriptorDataEXT
+            case vkGetImageViewOpaqueCaptureDescriptorDataEXT
+            case vkGetSamplerOpaqueCaptureDescriptorDataEXT
+            case vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT
+            case vkSetDeviceMemoryPriorityEXT
+            case vkWaitForPresent2KHR
+            case vkWaitForPresentKHR
+            case vkCmdBeginRendering
+            case vkCmdBeginRenderingKHR
+            case vkCmdEndRendering
+            case vkCmdEndRendering2KHR
+            case vkCmdEndRendering2EXT
+            case vkCmdEndRenderingKHR
+            case vkGetDescriptorSetLayoutHostMappingInfoVALVE
+            case vkGetDescriptorSetHostMappingVALVE
+            case vkCreateMicromapEXT
+            case vkCmdBuildMicromapsEXT
+            case vkBuildMicromapsEXT
+            case vkDestroyMicromapEXT
+            case vkCmdCopyMicromapEXT
+            case vkCopyMicromapEXT
+            case vkCmdCopyMicromapToMemoryEXT
+            case vkCopyMicromapToMemoryEXT
+            case vkCmdCopyMemoryToMicromapEXT
+            case vkCopyMemoryToMicromapEXT
+            case vkCmdWriteMicromapsPropertiesEXT
+            case vkWriteMicromapsPropertiesEXT
+            case vkGetDeviceMicromapCompatibilityEXT
+            case vkGetMicromapBuildSizesEXT
+            case vkGetShaderModuleIdentifierEXT
+            case vkGetShaderModuleCreateInfoIdentifierEXT
+            case vkGetImageSubresourceLayout2
+            case vkGetImageSubresourceLayout2KHR
+            case vkGetImageSubresourceLayout2EXT
+            case vkGetPipelinePropertiesEXT
+            case vkCmdBindTileMemoryQCOM
+            case vkGetFramebufferTilePropertiesQCOM
+            case vkGetDynamicRenderingTilePropertiesQCOM
+            case vkCreateOpticalFlowSessionNV
+            case vkDestroyOpticalFlowSessionNV
+            case vkBindOpticalFlowSessionImageNV
+            case vkCmdOpticalFlowExecuteNV
+            case vkGetDeviceFaultInfoEXT
+            case vkGetDeviceFaultReportsKHR
+            case vkGetDeviceFaultDebugInfoKHR
+            case vkCmdSetDepthBias2EXT
+            case vkReleaseSwapchainImagesKHR
+            case vkReleaseSwapchainImagesEXT
+            case vkGetDeviceImageSubresourceLayout
+            case vkGetDeviceImageSubresourceLayoutKHR
+            case vkMapMemory2
+            case vkMapMemory2KHR
+            case vkUnmapMemory2
+            case vkUnmapMemory2KHR
+            case vkCreateShadersEXT
+            case vkDestroyShaderEXT
+            case vkGetShaderBinaryDataEXT
+            case vkCmdBindShadersEXT
+            case vkSetSwapchainPresentTimingQueueSizeEXT
+            case vkGetSwapchainTimingPropertiesEXT
+            case vkGetSwapchainTimeDomainPropertiesEXT
+            case vkGetPastPresentationTimingEXT
+            case vkCmdBindDescriptorSets2
+            case vkCmdBindDescriptorSets2KHR
+            case vkCmdPushConstants2
+            case vkCmdPushConstants2KHR
+            case vkCmdPushDescriptorSet2
+            case vkCmdPushDescriptorSet2KHR
+            case vkCmdPushDescriptorSetWithTemplate2
+            case vkCmdPushDescriptorSetWithTemplate2KHR
+            case vkCmdSetDescriptorBufferOffsets2EXT
+            case vkCmdBindDescriptorBufferEmbeddedSamplers2EXT
+            case vkSetLatencySleepModeNV
+            case vkLatencySleepNV
+            case vkSetLatencyMarkerNV
+            case vkGetLatencyTimingsNV
+            case vkQueueNotifyOutOfBandNV
+            case vkCmdSetRenderingAttachmentLocations
+            case vkCmdSetRenderingAttachmentLocationsKHR
+            case vkCmdSetRenderingInputAttachmentIndices
+            case vkCmdSetRenderingInputAttachmentIndicesKHR
+            case vkCmdSetDepthClampRangeEXT
+            case vkConvertCooperativeVectorMatrixNV
+            case vkCmdConvertCooperativeVectorMatrixNV
+            case vkCmdDispatchTileQCOM
+            case vkCmdBeginPerTileExecutionQCOM
+            case vkCmdEndPerTileExecutionQCOM
+            case vkCreateExternalComputeQueueNV
+            case vkDestroyExternalComputeQueueNV
+            case vkCreateShaderInstrumentationARM
+            case vkDestroyShaderInstrumentationARM
+            case vkCmdBeginShaderInstrumentationARM
+            case vkCmdEndShaderInstrumentationARM
+            case vkGetShaderInstrumentationValuesARM
+            case vkClearShaderInstrumentationMetricsARM
+            case vkCreateTensorARM
+            case vkDestroyTensorARM
+            case vkCreateTensorViewARM
+            case vkDestroyTensorViewARM
+            case vkGetTensorMemoryRequirementsARM
+            case vkBindTensorMemoryARM
+            case vkGetDeviceTensorMemoryRequirementsARM
+            case vkCmdCopyTensorARM
+            case vkGetTensorOpaqueCaptureDescriptorDataARM
+            case vkGetTensorViewOpaqueCaptureDescriptorDataARM
+            case vkCreateDataGraphPipelinesARM
+            case vkCreateDataGraphPipelineSessionARM
+            case vkGetDataGraphPipelineSessionBindPointRequirementsARM
+            case vkGetDataGraphPipelineSessionMemoryRequirementsARM
+            case vkBindDataGraphPipelineSessionMemoryARM
+            case vkDestroyDataGraphPipelineSessionARM
+            case vkCmdDispatchDataGraphARM
+            case vkGetDataGraphPipelineAvailablePropertiesARM
+            case vkGetDataGraphPipelinePropertiesARM
+            case vkQueueSetPerfHintQCOM
+            case vkCmdSetComputeOccupancyPriorityNV
+            case vkWriteSamplerDescriptorsEXT
+            case vkWriteResourceDescriptorsEXT
+            case vkCmdBindSamplerHeapEXT
+            case vkCmdBindResourceHeapEXT
+            case vkCmdPushDataEXT
+            case vkRegisterCustomBorderColorEXT
+            case vkUnregisterCustomBorderColorEXT
+            case vkGetImageOpaqueCaptureDataEXT
+            case vkGetTensorOpaqueCaptureDataARM
+            case vkCmdCopyMemoryKHR
+            case vkCmdCopyMemoryToImageKHR
+            case vkCmdCopyImageToMemoryKHR
+            case vkCmdUpdateMemoryKHR
+            case vkCmdFillMemoryKHR
+            case vkCmdCopyQueryPoolResultsToMemoryKHR
+            case vkCmdBeginConditionalRendering2EXT
+            case vkCmdBindTransformFeedbackBuffers2EXT
+            case vkCmdBeginTransformFeedback2EXT
+            case vkCmdEndTransformFeedback2EXT
+            case vkCmdDrawIndirectByteCount2EXT
+            case vkCmdWriteMarkerToMemoryAMD
+            case vkCmdBindIndexBuffer3KHR
+            case vkCmdBindVertexBuffers3KHR
+            case vkCmdDrawIndirect2KHR
+            case vkCmdDrawIndexedIndirect2KHR
+            case vkCmdDrawIndirectCount2KHR
+            case vkCmdDrawIndexedIndirectCount2KHR
+            case vkCmdDrawMeshTasksIndirect2EXT
+            case vkCmdDrawMeshTasksIndirectCount2EXT
+            case vkCmdDispatchIndirect2KHR
+            case vkCreateAccelerationStructure2KHR
+            case vkCmdSetDispatchParametersARM
+        }
+        package private(set) var firstMissing: Command?
+        package private(set) var vkDestroyDevice: PFN_vkDestroyDevice?
+        package private(set) var vkGetDeviceQueue: PFN_vkGetDeviceQueue?
+        package private(set) var vkQueueSubmit: PFN_vkQueueSubmit?
+        package private(set) var vkQueueWaitIdle: PFN_vkQueueWaitIdle?
+        package private(set) var vkDeviceWaitIdle: PFN_vkDeviceWaitIdle?
+        package private(set) var vkAllocateMemory: PFN_vkAllocateMemory?
+        package private(set) var vkFreeMemory: PFN_vkFreeMemory?
+        package private(set) var vkMapMemory: PFN_vkMapMemory?
+        package private(set) var vkUnmapMemory: PFN_vkUnmapMemory?
+        package private(set) var vkFlushMappedMemoryRanges: PFN_vkFlushMappedMemoryRanges?
+        package private(set) var vkInvalidateMappedMemoryRanges: PFN_vkInvalidateMappedMemoryRanges?
+        package private(set) var vkGetDeviceMemoryCommitment: PFN_vkGetDeviceMemoryCommitment?
+        package private(set) var vkGetBufferMemoryRequirements: PFN_vkGetBufferMemoryRequirements?
+        package private(set) var vkBindBufferMemory: PFN_vkBindBufferMemory?
+        package private(set) var vkGetImageMemoryRequirements: PFN_vkGetImageMemoryRequirements?
+        package private(set) var vkBindImageMemory: PFN_vkBindImageMemory?
+        package private(set) var vkGetImageSparseMemoryRequirements:
+            PFN_vkGetImageSparseMemoryRequirements?
+        package private(set) var vkQueueBindSparse: PFN_vkQueueBindSparse?
+        package private(set) var vkCreateFence: PFN_vkCreateFence?
+        package private(set) var vkDestroyFence: PFN_vkDestroyFence?
+        package private(set) var vkResetFences: PFN_vkResetFences?
+        package private(set) var vkGetFenceStatus: PFN_vkGetFenceStatus?
+        package private(set) var vkWaitForFences: PFN_vkWaitForFences?
+        package private(set) var vkCreateSemaphore: PFN_vkCreateSemaphore?
+        package private(set) var vkDestroySemaphore: PFN_vkDestroySemaphore?
+        package private(set) var vkCreateEvent: PFN_vkCreateEvent?
+        package private(set) var vkDestroyEvent: PFN_vkDestroyEvent?
+        package private(set) var vkGetEventStatus: PFN_vkGetEventStatus?
+        package private(set) var vkSetEvent: PFN_vkSetEvent?
+        package private(set) var vkResetEvent: PFN_vkResetEvent?
+        package private(set) var vkCreateQueryPool: PFN_vkCreateQueryPool?
+        package private(set) var vkDestroyQueryPool: PFN_vkDestroyQueryPool?
+        package private(set) var vkGetQueryPoolResults: PFN_vkGetQueryPoolResults?
+        package private(set) var vkResetQueryPool: PFN_vkResetQueryPool?
+        package private(set) var vkResetQueryPoolEXT: PFN_vkResetQueryPoolEXT?
+        package private(set) var vkCreateBuffer: PFN_vkCreateBuffer?
+        package private(set) var vkDestroyBuffer: PFN_vkDestroyBuffer?
+        package private(set) var vkCreateBufferView: PFN_vkCreateBufferView?
+        package private(set) var vkDestroyBufferView: PFN_vkDestroyBufferView?
+        package private(set) var vkCreateImage: PFN_vkCreateImage?
+        package private(set) var vkDestroyImage: PFN_vkDestroyImage?
+        package private(set) var vkGetImageSubresourceLayout: PFN_vkGetImageSubresourceLayout?
+        package private(set) var vkCreateImageView: PFN_vkCreateImageView?
+        package private(set) var vkDestroyImageView: PFN_vkDestroyImageView?
+        package private(set) var vkCreateShaderModule: PFN_vkCreateShaderModule?
+        package private(set) var vkDestroyShaderModule: PFN_vkDestroyShaderModule?
+        package private(set) var vkCreatePipelineCache: PFN_vkCreatePipelineCache?
+        package private(set) var vkDestroyPipelineCache: PFN_vkDestroyPipelineCache?
+        package private(set) var vkGetPipelineCacheData: PFN_vkGetPipelineCacheData?
+        package private(set) var vkMergePipelineCaches: PFN_vkMergePipelineCaches?
+        package private(set) var vkCreatePipelineBinariesKHR: PFN_vkCreatePipelineBinariesKHR?
+        package private(set) var vkDestroyPipelineBinaryKHR: PFN_vkDestroyPipelineBinaryKHR?
+        package private(set) var vkGetPipelineKeyKHR: PFN_vkGetPipelineKeyKHR?
+        package private(set) var vkGetPipelineBinaryDataKHR: PFN_vkGetPipelineBinaryDataKHR?
+        package private(set) var vkReleaseCapturedPipelineDataKHR:
+            PFN_vkReleaseCapturedPipelineDataKHR?
+        package private(set) var vkCreateGraphicsPipelines: PFN_vkCreateGraphicsPipelines?
+        package private(set) var vkCreateComputePipelines: PFN_vkCreateComputePipelines?
+        package private(set) var vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI:
             PFN_vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI?
-        package let vkDestroyPipeline: PFN_vkDestroyPipeline?
-        package let vkCreatePipelineLayout: PFN_vkCreatePipelineLayout?
-        package let vkDestroyPipelineLayout: PFN_vkDestroyPipelineLayout?
-        package let vkCreateSampler: PFN_vkCreateSampler?
-        package let vkDestroySampler: PFN_vkDestroySampler?
-        package let vkCreateDescriptorSetLayout: PFN_vkCreateDescriptorSetLayout?
-        package let vkDestroyDescriptorSetLayout: PFN_vkDestroyDescriptorSetLayout?
-        package let vkCreateDescriptorPool: PFN_vkCreateDescriptorPool?
-        package let vkDestroyDescriptorPool: PFN_vkDestroyDescriptorPool?
-        package let vkResetDescriptorPool: PFN_vkResetDescriptorPool?
-        package let vkAllocateDescriptorSets: PFN_vkAllocateDescriptorSets?
-        package let vkFreeDescriptorSets: PFN_vkFreeDescriptorSets?
-        package let vkUpdateDescriptorSets: PFN_vkUpdateDescriptorSets?
-        package let vkCreateFramebuffer: PFN_vkCreateFramebuffer?
-        package let vkDestroyFramebuffer: PFN_vkDestroyFramebuffer?
-        package let vkCreateRenderPass: PFN_vkCreateRenderPass?
-        package let vkDestroyRenderPass: PFN_vkDestroyRenderPass?
-        package let vkGetRenderAreaGranularity: PFN_vkGetRenderAreaGranularity?
-        package let vkGetRenderingAreaGranularity: PFN_vkGetRenderingAreaGranularity?
-        package let vkGetRenderingAreaGranularityKHR: PFN_vkGetRenderingAreaGranularityKHR?
-        package let vkCreateCommandPool: PFN_vkCreateCommandPool?
-        package let vkDestroyCommandPool: PFN_vkDestroyCommandPool?
-        package let vkResetCommandPool: PFN_vkResetCommandPool?
-        package let vkAllocateCommandBuffers: PFN_vkAllocateCommandBuffers?
-        package let vkFreeCommandBuffers: PFN_vkFreeCommandBuffers?
-        package let vkBeginCommandBuffer: PFN_vkBeginCommandBuffer?
-        package let vkEndCommandBuffer: PFN_vkEndCommandBuffer?
-        package let vkResetCommandBuffer: PFN_vkResetCommandBuffer?
-        package let vkCmdBindPipeline: PFN_vkCmdBindPipeline?
-        package let vkCmdSetPrimitiveRestartIndexEXT: PFN_vkCmdSetPrimitiveRestartIndexEXT?
-        package let vkCmdSetAttachmentFeedbackLoopEnableEXT:
+        package private(set) var vkDestroyPipeline: PFN_vkDestroyPipeline?
+        package private(set) var vkCreatePipelineLayout: PFN_vkCreatePipelineLayout?
+        package private(set) var vkDestroyPipelineLayout: PFN_vkDestroyPipelineLayout?
+        package private(set) var vkCreateSampler: PFN_vkCreateSampler?
+        package private(set) var vkDestroySampler: PFN_vkDestroySampler?
+        package private(set) var vkCreateDescriptorSetLayout: PFN_vkCreateDescriptorSetLayout?
+        package private(set) var vkDestroyDescriptorSetLayout: PFN_vkDestroyDescriptorSetLayout?
+        package private(set) var vkCreateDescriptorPool: PFN_vkCreateDescriptorPool?
+        package private(set) var vkDestroyDescriptorPool: PFN_vkDestroyDescriptorPool?
+        package private(set) var vkResetDescriptorPool: PFN_vkResetDescriptorPool?
+        package private(set) var vkAllocateDescriptorSets: PFN_vkAllocateDescriptorSets?
+        package private(set) var vkFreeDescriptorSets: PFN_vkFreeDescriptorSets?
+        package private(set) var vkUpdateDescriptorSets: PFN_vkUpdateDescriptorSets?
+        package private(set) var vkCreateFramebuffer: PFN_vkCreateFramebuffer?
+        package private(set) var vkDestroyFramebuffer: PFN_vkDestroyFramebuffer?
+        package private(set) var vkCreateRenderPass: PFN_vkCreateRenderPass?
+        package private(set) var vkDestroyRenderPass: PFN_vkDestroyRenderPass?
+        package private(set) var vkGetRenderAreaGranularity: PFN_vkGetRenderAreaGranularity?
+        package private(set) var vkGetRenderingAreaGranularity: PFN_vkGetRenderingAreaGranularity?
+        package private(set) var vkGetRenderingAreaGranularityKHR:
+            PFN_vkGetRenderingAreaGranularityKHR?
+        package private(set) var vkCreateCommandPool: PFN_vkCreateCommandPool?
+        package private(set) var vkDestroyCommandPool: PFN_vkDestroyCommandPool?
+        package private(set) var vkResetCommandPool: PFN_vkResetCommandPool?
+        package private(set) var vkAllocateCommandBuffers: PFN_vkAllocateCommandBuffers?
+        package private(set) var vkFreeCommandBuffers: PFN_vkFreeCommandBuffers?
+        package private(set) var vkBeginCommandBuffer: PFN_vkBeginCommandBuffer?
+        package private(set) var vkEndCommandBuffer: PFN_vkEndCommandBuffer?
+        package private(set) var vkResetCommandBuffer: PFN_vkResetCommandBuffer?
+        package private(set) var vkCmdBindPipeline: PFN_vkCmdBindPipeline?
+        package private(set) var vkCmdSetPrimitiveRestartIndexEXT:
+            PFN_vkCmdSetPrimitiveRestartIndexEXT?
+        package private(set) var vkCmdSetAttachmentFeedbackLoopEnableEXT:
             PFN_vkCmdSetAttachmentFeedbackLoopEnableEXT?
-        package let vkCmdSetViewport: PFN_vkCmdSetViewport?
-        package let vkCmdSetScissor: PFN_vkCmdSetScissor?
-        package let vkCmdSetLineWidth: PFN_vkCmdSetLineWidth?
-        package let vkCmdSetDepthBias: PFN_vkCmdSetDepthBias?
-        package let vkCmdSetBlendConstants: PFN_vkCmdSetBlendConstants?
-        package let vkCmdSetDepthBounds: PFN_vkCmdSetDepthBounds?
-        package let vkCmdSetStencilCompareMask: PFN_vkCmdSetStencilCompareMask?
-        package let vkCmdSetStencilWriteMask: PFN_vkCmdSetStencilWriteMask?
-        package let vkCmdSetStencilReference: PFN_vkCmdSetStencilReference?
-        package let vkCmdBindDescriptorSets: PFN_vkCmdBindDescriptorSets?
-        package let vkCmdBindIndexBuffer: PFN_vkCmdBindIndexBuffer?
-        package let vkCmdBindVertexBuffers: PFN_vkCmdBindVertexBuffers?
-        package let vkCmdDraw: PFN_vkCmdDraw?
-        package let vkCmdDrawIndexed: PFN_vkCmdDrawIndexed?
-        package let vkCmdDrawMultiEXT: PFN_vkCmdDrawMultiEXT?
-        package let vkCmdDrawMultiIndexedEXT: PFN_vkCmdDrawMultiIndexedEXT?
-        package let vkCmdDrawIndirect: PFN_vkCmdDrawIndirect?
-        package let vkCmdDrawIndexedIndirect: PFN_vkCmdDrawIndexedIndirect?
-        package let vkCmdDispatch: PFN_vkCmdDispatch?
-        package let vkCmdDispatchIndirect: PFN_vkCmdDispatchIndirect?
-        package let vkCmdSubpassShadingHUAWEI: PFN_vkCmdSubpassShadingHUAWEI?
-        package let vkCmdDrawClusterHUAWEI: PFN_vkCmdDrawClusterHUAWEI?
-        package let vkCmdDrawClusterIndirectHUAWEI: PFN_vkCmdDrawClusterIndirectHUAWEI?
-        package let vkCmdUpdatePipelineIndirectBufferNV: PFN_vkCmdUpdatePipelineIndirectBufferNV?
-        package let vkCmdCopyBuffer: PFN_vkCmdCopyBuffer?
-        package let vkCmdCopyImage: PFN_vkCmdCopyImage?
-        package let vkCmdBlitImage: PFN_vkCmdBlitImage?
-        package let vkCmdCopyBufferToImage: PFN_vkCmdCopyBufferToImage?
-        package let vkCmdCopyImageToBuffer: PFN_vkCmdCopyImageToBuffer?
-        package let vkCmdCopyMemoryIndirectNV: PFN_vkCmdCopyMemoryIndirectNV?
-        package let vkCmdCopyMemoryIndirectKHR: PFN_vkCmdCopyMemoryIndirectKHR?
-        package let vkCmdCopyMemoryToImageIndirectNV: PFN_vkCmdCopyMemoryToImageIndirectNV?
-        package let vkCmdCopyMemoryToImageIndirectKHR: PFN_vkCmdCopyMemoryToImageIndirectKHR?
-        package let vkCmdUpdateBuffer: PFN_vkCmdUpdateBuffer?
-        package let vkCmdFillBuffer: PFN_vkCmdFillBuffer?
-        package let vkCmdClearColorImage: PFN_vkCmdClearColorImage?
-        package let vkCmdClearDepthStencilImage: PFN_vkCmdClearDepthStencilImage?
-        package let vkCmdClearAttachments: PFN_vkCmdClearAttachments?
-        package let vkCmdResolveImage: PFN_vkCmdResolveImage?
-        package let vkCmdSetEvent: PFN_vkCmdSetEvent?
-        package let vkCmdResetEvent: PFN_vkCmdResetEvent?
-        package let vkCmdWaitEvents: PFN_vkCmdWaitEvents?
-        package let vkCmdPipelineBarrier: PFN_vkCmdPipelineBarrier?
-        package let vkCmdBeginQuery: PFN_vkCmdBeginQuery?
-        package let vkCmdEndQuery: PFN_vkCmdEndQuery?
-        package let vkCmdBeginConditionalRenderingEXT: PFN_vkCmdBeginConditionalRenderingEXT?
-        package let vkCmdEndConditionalRenderingEXT: PFN_vkCmdEndConditionalRenderingEXT?
-        package let vkCmdBeginCustomResolveEXT: PFN_vkCmdBeginCustomResolveEXT?
-        package let vkCmdResetQueryPool: PFN_vkCmdResetQueryPool?
-        package let vkCmdWriteTimestamp: PFN_vkCmdWriteTimestamp?
-        package let vkCmdCopyQueryPoolResults: PFN_vkCmdCopyQueryPoolResults?
-        package let vkCmdPushConstants: PFN_vkCmdPushConstants?
-        package let vkCmdBeginRenderPass: PFN_vkCmdBeginRenderPass?
-        package let vkCmdNextSubpass: PFN_vkCmdNextSubpass?
-        package let vkCmdEndRenderPass: PFN_vkCmdEndRenderPass?
-        package let vkCmdExecuteCommands: PFN_vkCmdExecuteCommands?
-        package let vkCreateSharedSwapchainsKHR: PFN_vkCreateSharedSwapchainsKHR?
-        package let vkCreateSwapchainKHR: PFN_vkCreateSwapchainKHR?
-        package let vkDestroySwapchainKHR: PFN_vkDestroySwapchainKHR?
-        package let vkGetSwapchainImagesKHR: PFN_vkGetSwapchainImagesKHR?
-        package let vkAcquireNextImageKHR: PFN_vkAcquireNextImageKHR?
-        package let vkQueuePresentKHR: PFN_vkQueuePresentKHR?
-        package let vkDebugMarkerSetObjectNameEXT: PFN_vkDebugMarkerSetObjectNameEXT?
-        package let vkDebugMarkerSetObjectTagEXT: PFN_vkDebugMarkerSetObjectTagEXT?
-        package let vkCmdDebugMarkerBeginEXT: PFN_vkCmdDebugMarkerBeginEXT?
-        package let vkCmdDebugMarkerEndEXT: PFN_vkCmdDebugMarkerEndEXT?
-        package let vkCmdDebugMarkerInsertEXT: PFN_vkCmdDebugMarkerInsertEXT?
-        package let vkCmdExecuteGeneratedCommandsNV: PFN_vkCmdExecuteGeneratedCommandsNV?
-        package let vkCmdPreprocessGeneratedCommandsNV: PFN_vkCmdPreprocessGeneratedCommandsNV?
-        package let vkCmdBindPipelineShaderGroupNV: PFN_vkCmdBindPipelineShaderGroupNV?
-        package let vkGetGeneratedCommandsMemoryRequirementsNV:
+        package private(set) var vkCmdSetViewport: PFN_vkCmdSetViewport?
+        package private(set) var vkCmdSetScissor: PFN_vkCmdSetScissor?
+        package private(set) var vkCmdSetLineWidth: PFN_vkCmdSetLineWidth?
+        package private(set) var vkCmdSetDepthBias: PFN_vkCmdSetDepthBias?
+        package private(set) var vkCmdSetBlendConstants: PFN_vkCmdSetBlendConstants?
+        package private(set) var vkCmdSetDepthBounds: PFN_vkCmdSetDepthBounds?
+        package private(set) var vkCmdSetStencilCompareMask: PFN_vkCmdSetStencilCompareMask?
+        package private(set) var vkCmdSetStencilWriteMask: PFN_vkCmdSetStencilWriteMask?
+        package private(set) var vkCmdSetStencilReference: PFN_vkCmdSetStencilReference?
+        package private(set) var vkCmdBindDescriptorSets: PFN_vkCmdBindDescriptorSets?
+        package private(set) var vkCmdBindIndexBuffer: PFN_vkCmdBindIndexBuffer?
+        package private(set) var vkCmdBindVertexBuffers: PFN_vkCmdBindVertexBuffers?
+        package private(set) var vkCmdDraw: PFN_vkCmdDraw?
+        package private(set) var vkCmdDrawIndexed: PFN_vkCmdDrawIndexed?
+        package private(set) var vkCmdDrawMultiEXT: PFN_vkCmdDrawMultiEXT?
+        package private(set) var vkCmdDrawMultiIndexedEXT: PFN_vkCmdDrawMultiIndexedEXT?
+        package private(set) var vkCmdDrawIndirect: PFN_vkCmdDrawIndirect?
+        package private(set) var vkCmdDrawIndexedIndirect: PFN_vkCmdDrawIndexedIndirect?
+        package private(set) var vkCmdDispatch: PFN_vkCmdDispatch?
+        package private(set) var vkCmdDispatchIndirect: PFN_vkCmdDispatchIndirect?
+        package private(set) var vkCmdSubpassShadingHUAWEI: PFN_vkCmdSubpassShadingHUAWEI?
+        package private(set) var vkCmdDrawClusterHUAWEI: PFN_vkCmdDrawClusterHUAWEI?
+        package private(set) var vkCmdDrawClusterIndirectHUAWEI: PFN_vkCmdDrawClusterIndirectHUAWEI?
+        package private(set) var vkCmdUpdatePipelineIndirectBufferNV:
+            PFN_vkCmdUpdatePipelineIndirectBufferNV?
+        package private(set) var vkCmdCopyBuffer: PFN_vkCmdCopyBuffer?
+        package private(set) var vkCmdCopyImage: PFN_vkCmdCopyImage?
+        package private(set) var vkCmdBlitImage: PFN_vkCmdBlitImage?
+        package private(set) var vkCmdCopyBufferToImage: PFN_vkCmdCopyBufferToImage?
+        package private(set) var vkCmdCopyImageToBuffer: PFN_vkCmdCopyImageToBuffer?
+        package private(set) var vkCmdCopyMemoryIndirectNV: PFN_vkCmdCopyMemoryIndirectNV?
+        package private(set) var vkCmdCopyMemoryIndirectKHR: PFN_vkCmdCopyMemoryIndirectKHR?
+        package private(set) var vkCmdCopyMemoryToImageIndirectNV:
+            PFN_vkCmdCopyMemoryToImageIndirectNV?
+        package private(set) var vkCmdCopyMemoryToImageIndirectKHR:
+            PFN_vkCmdCopyMemoryToImageIndirectKHR?
+        package private(set) var vkCmdUpdateBuffer: PFN_vkCmdUpdateBuffer?
+        package private(set) var vkCmdFillBuffer: PFN_vkCmdFillBuffer?
+        package private(set) var vkCmdClearColorImage: PFN_vkCmdClearColorImage?
+        package private(set) var vkCmdClearDepthStencilImage: PFN_vkCmdClearDepthStencilImage?
+        package private(set) var vkCmdClearAttachments: PFN_vkCmdClearAttachments?
+        package private(set) var vkCmdResolveImage: PFN_vkCmdResolveImage?
+        package private(set) var vkCmdSetEvent: PFN_vkCmdSetEvent?
+        package private(set) var vkCmdResetEvent: PFN_vkCmdResetEvent?
+        package private(set) var vkCmdWaitEvents: PFN_vkCmdWaitEvents?
+        package private(set) var vkCmdPipelineBarrier: PFN_vkCmdPipelineBarrier?
+        package private(set) var vkCmdBeginQuery: PFN_vkCmdBeginQuery?
+        package private(set) var vkCmdEndQuery: PFN_vkCmdEndQuery?
+        package private(set) var vkCmdBeginConditionalRenderingEXT:
+            PFN_vkCmdBeginConditionalRenderingEXT?
+        package private(set) var vkCmdEndConditionalRenderingEXT:
+            PFN_vkCmdEndConditionalRenderingEXT?
+        package private(set) var vkCmdBeginCustomResolveEXT: PFN_vkCmdBeginCustomResolveEXT?
+        package private(set) var vkCmdResetQueryPool: PFN_vkCmdResetQueryPool?
+        package private(set) var vkCmdWriteTimestamp: PFN_vkCmdWriteTimestamp?
+        package private(set) var vkCmdCopyQueryPoolResults: PFN_vkCmdCopyQueryPoolResults?
+        package private(set) var vkCmdPushConstants: PFN_vkCmdPushConstants?
+        package private(set) var vkCmdBeginRenderPass: PFN_vkCmdBeginRenderPass?
+        package private(set) var vkCmdNextSubpass: PFN_vkCmdNextSubpass?
+        package private(set) var vkCmdEndRenderPass: PFN_vkCmdEndRenderPass?
+        package private(set) var vkCmdExecuteCommands: PFN_vkCmdExecuteCommands?
+        package private(set) var vkCreateSharedSwapchainsKHR: PFN_vkCreateSharedSwapchainsKHR?
+        package private(set) var vkCreateSwapchainKHR: PFN_vkCreateSwapchainKHR?
+        package private(set) var vkDestroySwapchainKHR: PFN_vkDestroySwapchainKHR?
+        package private(set) var vkGetSwapchainImagesKHR: PFN_vkGetSwapchainImagesKHR?
+        package private(set) var vkAcquireNextImageKHR: PFN_vkAcquireNextImageKHR?
+        package private(set) var vkQueuePresentKHR: PFN_vkQueuePresentKHR?
+        package private(set) var vkDebugMarkerSetObjectNameEXT: PFN_vkDebugMarkerSetObjectNameEXT?
+        package private(set) var vkDebugMarkerSetObjectTagEXT: PFN_vkDebugMarkerSetObjectTagEXT?
+        package private(set) var vkCmdDebugMarkerBeginEXT: PFN_vkCmdDebugMarkerBeginEXT?
+        package private(set) var vkCmdDebugMarkerEndEXT: PFN_vkCmdDebugMarkerEndEXT?
+        package private(set) var vkCmdDebugMarkerInsertEXT: PFN_vkCmdDebugMarkerInsertEXT?
+        package private(set) var vkCmdExecuteGeneratedCommandsNV:
+            PFN_vkCmdExecuteGeneratedCommandsNV?
+        package private(set) var vkCmdPreprocessGeneratedCommandsNV:
+            PFN_vkCmdPreprocessGeneratedCommandsNV?
+        package private(set) var vkCmdBindPipelineShaderGroupNV: PFN_vkCmdBindPipelineShaderGroupNV?
+        package private(set) var vkGetGeneratedCommandsMemoryRequirementsNV:
             PFN_vkGetGeneratedCommandsMemoryRequirementsNV?
-        package let vkCreateIndirectCommandsLayoutNV: PFN_vkCreateIndirectCommandsLayoutNV?
-        package let vkDestroyIndirectCommandsLayoutNV: PFN_vkDestroyIndirectCommandsLayoutNV?
-        package let vkCmdExecuteGeneratedCommandsEXT: PFN_vkCmdExecuteGeneratedCommandsEXT?
-        package let vkCmdPreprocessGeneratedCommandsEXT: PFN_vkCmdPreprocessGeneratedCommandsEXT?
-        package let vkGetGeneratedCommandsMemoryRequirementsEXT:
+        package private(set) var vkCreateIndirectCommandsLayoutNV:
+            PFN_vkCreateIndirectCommandsLayoutNV?
+        package private(set) var vkDestroyIndirectCommandsLayoutNV:
+            PFN_vkDestroyIndirectCommandsLayoutNV?
+        package private(set) var vkCmdExecuteGeneratedCommandsEXT:
+            PFN_vkCmdExecuteGeneratedCommandsEXT?
+        package private(set) var vkCmdPreprocessGeneratedCommandsEXT:
+            PFN_vkCmdPreprocessGeneratedCommandsEXT?
+        package private(set) var vkGetGeneratedCommandsMemoryRequirementsEXT:
             PFN_vkGetGeneratedCommandsMemoryRequirementsEXT?
-        package let vkCreateIndirectCommandsLayoutEXT: PFN_vkCreateIndirectCommandsLayoutEXT?
-        package let vkDestroyIndirectCommandsLayoutEXT: PFN_vkDestroyIndirectCommandsLayoutEXT?
-        package let vkCreateIndirectExecutionSetEXT: PFN_vkCreateIndirectExecutionSetEXT?
-        package let vkDestroyIndirectExecutionSetEXT: PFN_vkDestroyIndirectExecutionSetEXT?
-        package let vkUpdateIndirectExecutionSetPipelineEXT:
+        package private(set) var vkCreateIndirectCommandsLayoutEXT:
+            PFN_vkCreateIndirectCommandsLayoutEXT?
+        package private(set) var vkDestroyIndirectCommandsLayoutEXT:
+            PFN_vkDestroyIndirectCommandsLayoutEXT?
+        package private(set) var vkCreateIndirectExecutionSetEXT:
+            PFN_vkCreateIndirectExecutionSetEXT?
+        package private(set) var vkDestroyIndirectExecutionSetEXT:
+            PFN_vkDestroyIndirectExecutionSetEXT?
+        package private(set) var vkUpdateIndirectExecutionSetPipelineEXT:
             PFN_vkUpdateIndirectExecutionSetPipelineEXT?
-        package let vkUpdateIndirectExecutionSetShaderEXT:
+        package private(set) var vkUpdateIndirectExecutionSetShaderEXT:
             PFN_vkUpdateIndirectExecutionSetShaderEXT?
-        package let vkCmdPushDescriptorSet: PFN_vkCmdPushDescriptorSet?
-        package let vkCmdPushDescriptorSetKHR: PFN_vkCmdPushDescriptorSetKHR?
-        package let vkTrimCommandPool: PFN_vkTrimCommandPool?
-        package let vkTrimCommandPoolKHR: PFN_vkTrimCommandPoolKHR?
-        package let vkGetMemoryFdKHR: PFN_vkGetMemoryFdKHR?
-        package let vkGetMemoryFdPropertiesKHR: PFN_vkGetMemoryFdPropertiesKHR?
-        package let vkGetMemoryRemoteAddressNV: PFN_vkGetMemoryRemoteAddressNV?
-        package let vkGetSemaphoreFdKHR: PFN_vkGetSemaphoreFdKHR?
-        package let vkImportSemaphoreFdKHR: PFN_vkImportSemaphoreFdKHR?
-        package let vkGetFenceFdKHR: PFN_vkGetFenceFdKHR?
-        package let vkImportFenceFdKHR: PFN_vkImportFenceFdKHR?
-        package let vkDisplayPowerControlEXT: PFN_vkDisplayPowerControlEXT?
-        package let vkRegisterDeviceEventEXT: PFN_vkRegisterDeviceEventEXT?
-        package let vkRegisterDisplayEventEXT: PFN_vkRegisterDisplayEventEXT?
-        package let vkGetSwapchainCounterEXT: PFN_vkGetSwapchainCounterEXT?
-        package let vkGetDeviceGroupPeerMemoryFeatures: PFN_vkGetDeviceGroupPeerMemoryFeatures?
-        package let vkGetDeviceGroupPeerMemoryFeaturesKHR:
+        package private(set) var vkCmdPushDescriptorSet: PFN_vkCmdPushDescriptorSet?
+        package private(set) var vkCmdPushDescriptorSetKHR: PFN_vkCmdPushDescriptorSetKHR?
+        package private(set) var vkTrimCommandPool: PFN_vkTrimCommandPool?
+        package private(set) var vkTrimCommandPoolKHR: PFN_vkTrimCommandPoolKHR?
+        package private(set) var vkGetMemoryFdKHR: PFN_vkGetMemoryFdKHR?
+        package private(set) var vkGetMemoryFdPropertiesKHR: PFN_vkGetMemoryFdPropertiesKHR?
+        package private(set) var vkGetMemoryRemoteAddressNV: PFN_vkGetMemoryRemoteAddressNV?
+        package private(set) var vkGetSemaphoreFdKHR: PFN_vkGetSemaphoreFdKHR?
+        package private(set) var vkImportSemaphoreFdKHR: PFN_vkImportSemaphoreFdKHR?
+        package private(set) var vkGetFenceFdKHR: PFN_vkGetFenceFdKHR?
+        package private(set) var vkImportFenceFdKHR: PFN_vkImportFenceFdKHR?
+        package private(set) var vkDisplayPowerControlEXT: PFN_vkDisplayPowerControlEXT?
+        package private(set) var vkRegisterDeviceEventEXT: PFN_vkRegisterDeviceEventEXT?
+        package private(set) var vkRegisterDisplayEventEXT: PFN_vkRegisterDisplayEventEXT?
+        package private(set) var vkGetSwapchainCounterEXT: PFN_vkGetSwapchainCounterEXT?
+        package private(set) var vkGetDeviceGroupPeerMemoryFeatures:
+            PFN_vkGetDeviceGroupPeerMemoryFeatures?
+        package private(set) var vkGetDeviceGroupPeerMemoryFeaturesKHR:
             PFN_vkGetDeviceGroupPeerMemoryFeaturesKHR?
-        package let vkBindBufferMemory2: PFN_vkBindBufferMemory2?
-        package let vkBindBufferMemory2KHR: PFN_vkBindBufferMemory2KHR?
-        package let vkBindImageMemory2: PFN_vkBindImageMemory2?
-        package let vkBindImageMemory2KHR: PFN_vkBindImageMemory2KHR?
-        package let vkCmdSetDeviceMask: PFN_vkCmdSetDeviceMask?
-        package let vkCmdSetDeviceMaskKHR: PFN_vkCmdSetDeviceMaskKHR?
-        package let vkGetDeviceGroupPresentCapabilitiesKHR:
+        package private(set) var vkBindBufferMemory2: PFN_vkBindBufferMemory2?
+        package private(set) var vkBindBufferMemory2KHR: PFN_vkBindBufferMemory2KHR?
+        package private(set) var vkBindImageMemory2: PFN_vkBindImageMemory2?
+        package private(set) var vkBindImageMemory2KHR: PFN_vkBindImageMemory2KHR?
+        package private(set) var vkCmdSetDeviceMask: PFN_vkCmdSetDeviceMask?
+        package private(set) var vkCmdSetDeviceMaskKHR: PFN_vkCmdSetDeviceMaskKHR?
+        package private(set) var vkGetDeviceGroupPresentCapabilitiesKHR:
             PFN_vkGetDeviceGroupPresentCapabilitiesKHR?
-        package let vkGetDeviceGroupSurfacePresentModesKHR:
+        package private(set) var vkGetDeviceGroupSurfacePresentModesKHR:
             PFN_vkGetDeviceGroupSurfacePresentModesKHR?
-        package let vkAcquireNextImage2KHR: PFN_vkAcquireNextImage2KHR?
-        package let vkCmdDispatchBase: PFN_vkCmdDispatchBase?
-        package let vkCmdDispatchBaseKHR: PFN_vkCmdDispatchBaseKHR?
-        package let vkCreateDescriptorUpdateTemplate: PFN_vkCreateDescriptorUpdateTemplate?
-        package let vkCreateDescriptorUpdateTemplateKHR: PFN_vkCreateDescriptorUpdateTemplateKHR?
-        package let vkDestroyDescriptorUpdateTemplate: PFN_vkDestroyDescriptorUpdateTemplate?
-        package let vkDestroyDescriptorUpdateTemplateKHR: PFN_vkDestroyDescriptorUpdateTemplateKHR?
-        package let vkUpdateDescriptorSetWithTemplate: PFN_vkUpdateDescriptorSetWithTemplate?
-        package let vkUpdateDescriptorSetWithTemplateKHR: PFN_vkUpdateDescriptorSetWithTemplateKHR?
-        package let vkCmdPushDescriptorSetWithTemplate: PFN_vkCmdPushDescriptorSetWithTemplate?
-        package let vkCmdPushDescriptorSetWithTemplateKHR:
+        package private(set) var vkAcquireNextImage2KHR: PFN_vkAcquireNextImage2KHR?
+        package private(set) var vkCmdDispatchBase: PFN_vkCmdDispatchBase?
+        package private(set) var vkCmdDispatchBaseKHR: PFN_vkCmdDispatchBaseKHR?
+        package private(set) var vkCreateDescriptorUpdateTemplate:
+            PFN_vkCreateDescriptorUpdateTemplate?
+        package private(set) var vkCreateDescriptorUpdateTemplateKHR:
+            PFN_vkCreateDescriptorUpdateTemplateKHR?
+        package private(set) var vkDestroyDescriptorUpdateTemplate:
+            PFN_vkDestroyDescriptorUpdateTemplate?
+        package private(set) var vkDestroyDescriptorUpdateTemplateKHR:
+            PFN_vkDestroyDescriptorUpdateTemplateKHR?
+        package private(set) var vkUpdateDescriptorSetWithTemplate:
+            PFN_vkUpdateDescriptorSetWithTemplate?
+        package private(set) var vkUpdateDescriptorSetWithTemplateKHR:
+            PFN_vkUpdateDescriptorSetWithTemplateKHR?
+        package private(set) var vkCmdPushDescriptorSetWithTemplate:
+            PFN_vkCmdPushDescriptorSetWithTemplate?
+        package private(set) var vkCmdPushDescriptorSetWithTemplateKHR:
             PFN_vkCmdPushDescriptorSetWithTemplateKHR?
-        package let vkSetHdrMetadataEXT: PFN_vkSetHdrMetadataEXT?
-        package let vkGetSwapchainStatusKHR: PFN_vkGetSwapchainStatusKHR?
-        package let vkGetRefreshCycleDurationGOOGLE: PFN_vkGetRefreshCycleDurationGOOGLE?
-        package let vkGetPastPresentationTimingGOOGLE: PFN_vkGetPastPresentationTimingGOOGLE?
-        package let vkCmdSetViewportWScalingNV: PFN_vkCmdSetViewportWScalingNV?
-        package let vkCmdSetDiscardRectangleEXT: PFN_vkCmdSetDiscardRectangleEXT?
-        package let vkCmdSetDiscardRectangleEnableEXT: PFN_vkCmdSetDiscardRectangleEnableEXT?
-        package let vkCmdSetDiscardRectangleModeEXT: PFN_vkCmdSetDiscardRectangleModeEXT?
-        package let vkCmdSetSampleLocationsEXT: PFN_vkCmdSetSampleLocationsEXT?
-        package let vkGetBufferMemoryRequirements2: PFN_vkGetBufferMemoryRequirements2?
-        package let vkGetBufferMemoryRequirements2KHR: PFN_vkGetBufferMemoryRequirements2KHR?
-        package let vkGetImageMemoryRequirements2: PFN_vkGetImageMemoryRequirements2?
-        package let vkGetImageMemoryRequirements2KHR: PFN_vkGetImageMemoryRequirements2KHR?
-        package let vkGetImageSparseMemoryRequirements2: PFN_vkGetImageSparseMemoryRequirements2?
-        package let vkGetImageSparseMemoryRequirements2KHR:
+        package private(set) var vkSetHdrMetadataEXT: PFN_vkSetHdrMetadataEXT?
+        package private(set) var vkGetSwapchainStatusKHR: PFN_vkGetSwapchainStatusKHR?
+        package private(set) var vkGetRefreshCycleDurationGOOGLE:
+            PFN_vkGetRefreshCycleDurationGOOGLE?
+        package private(set) var vkGetPastPresentationTimingGOOGLE:
+            PFN_vkGetPastPresentationTimingGOOGLE?
+        package private(set) var vkCmdSetViewportWScalingNV: PFN_vkCmdSetViewportWScalingNV?
+        package private(set) var vkCmdSetDiscardRectangleEXT: PFN_vkCmdSetDiscardRectangleEXT?
+        package private(set) var vkCmdSetDiscardRectangleEnableEXT:
+            PFN_vkCmdSetDiscardRectangleEnableEXT?
+        package private(set) var vkCmdSetDiscardRectangleModeEXT:
+            PFN_vkCmdSetDiscardRectangleModeEXT?
+        package private(set) var vkCmdSetSampleLocationsEXT: PFN_vkCmdSetSampleLocationsEXT?
+        package private(set) var vkGetBufferMemoryRequirements2: PFN_vkGetBufferMemoryRequirements2?
+        package private(set) var vkGetBufferMemoryRequirements2KHR:
+            PFN_vkGetBufferMemoryRequirements2KHR?
+        package private(set) var vkGetImageMemoryRequirements2: PFN_vkGetImageMemoryRequirements2?
+        package private(set) var vkGetImageMemoryRequirements2KHR:
+            PFN_vkGetImageMemoryRequirements2KHR?
+        package private(set) var vkGetImageSparseMemoryRequirements2:
+            PFN_vkGetImageSparseMemoryRequirements2?
+        package private(set) var vkGetImageSparseMemoryRequirements2KHR:
             PFN_vkGetImageSparseMemoryRequirements2KHR?
-        package let vkGetDeviceBufferMemoryRequirements: PFN_vkGetDeviceBufferMemoryRequirements?
-        package let vkGetDeviceBufferMemoryRequirementsKHR:
+        package private(set) var vkGetDeviceBufferMemoryRequirements:
+            PFN_vkGetDeviceBufferMemoryRequirements?
+        package private(set) var vkGetDeviceBufferMemoryRequirementsKHR:
             PFN_vkGetDeviceBufferMemoryRequirementsKHR?
-        package let vkGetDeviceImageMemoryRequirements: PFN_vkGetDeviceImageMemoryRequirements?
-        package let vkGetDeviceImageMemoryRequirementsKHR:
+        package private(set) var vkGetDeviceImageMemoryRequirements:
+            PFN_vkGetDeviceImageMemoryRequirements?
+        package private(set) var vkGetDeviceImageMemoryRequirementsKHR:
             PFN_vkGetDeviceImageMemoryRequirementsKHR?
-        package let vkGetDeviceImageSparseMemoryRequirements:
+        package private(set) var vkGetDeviceImageSparseMemoryRequirements:
             PFN_vkGetDeviceImageSparseMemoryRequirements?
-        package let vkGetDeviceImageSparseMemoryRequirementsKHR:
+        package private(set) var vkGetDeviceImageSparseMemoryRequirementsKHR:
             PFN_vkGetDeviceImageSparseMemoryRequirementsKHR?
-        package let vkCreateSamplerYcbcrConversion: PFN_vkCreateSamplerYcbcrConversion?
-        package let vkCreateSamplerYcbcrConversionKHR: PFN_vkCreateSamplerYcbcrConversionKHR?
-        package let vkDestroySamplerYcbcrConversion: PFN_vkDestroySamplerYcbcrConversion?
-        package let vkDestroySamplerYcbcrConversionKHR: PFN_vkDestroySamplerYcbcrConversionKHR?
-        package let vkGetDeviceQueue2: PFN_vkGetDeviceQueue2?
-        package let vkCreateValidationCacheEXT: PFN_vkCreateValidationCacheEXT?
-        package let vkDestroyValidationCacheEXT: PFN_vkDestroyValidationCacheEXT?
-        package let vkGetValidationCacheDataEXT: PFN_vkGetValidationCacheDataEXT?
-        package let vkMergeValidationCachesEXT: PFN_vkMergeValidationCachesEXT?
-        package let vkGetDescriptorSetLayoutSupport: PFN_vkGetDescriptorSetLayoutSupport?
-        package let vkGetDescriptorSetLayoutSupportKHR: PFN_vkGetDescriptorSetLayoutSupportKHR?
-        package let vkGetShaderInfoAMD: PFN_vkGetShaderInfoAMD?
-        package let vkSetLocalDimmingAMD: PFN_vkSetLocalDimmingAMD?
-        package let vkGetCalibratedTimestampsKHR: PFN_vkGetCalibratedTimestampsKHR?
-        package let vkGetCalibratedTimestampsEXT: PFN_vkGetCalibratedTimestampsEXT?
-        package let vkSetDebugUtilsObjectNameEXT: PFN_vkSetDebugUtilsObjectNameEXT?
-        package let vkSetDebugUtilsObjectTagEXT: PFN_vkSetDebugUtilsObjectTagEXT?
-        package let vkQueueBeginDebugUtilsLabelEXT: PFN_vkQueueBeginDebugUtilsLabelEXT?
-        package let vkQueueEndDebugUtilsLabelEXT: PFN_vkQueueEndDebugUtilsLabelEXT?
-        package let vkQueueInsertDebugUtilsLabelEXT: PFN_vkQueueInsertDebugUtilsLabelEXT?
-        package let vkCmdBeginDebugUtilsLabelEXT: PFN_vkCmdBeginDebugUtilsLabelEXT?
-        package let vkCmdEndDebugUtilsLabelEXT: PFN_vkCmdEndDebugUtilsLabelEXT?
-        package let vkCmdInsertDebugUtilsLabelEXT: PFN_vkCmdInsertDebugUtilsLabelEXT?
-        package let vkGetMemoryHostPointerPropertiesEXT: PFN_vkGetMemoryHostPointerPropertiesEXT?
-        package let vkCmdWriteBufferMarkerAMD: PFN_vkCmdWriteBufferMarkerAMD?
-        package let vkCreateRenderPass2: PFN_vkCreateRenderPass2?
-        package let vkCreateRenderPass2KHR: PFN_vkCreateRenderPass2KHR?
-        package let vkCmdBeginRenderPass2: PFN_vkCmdBeginRenderPass2?
-        package let vkCmdBeginRenderPass2KHR: PFN_vkCmdBeginRenderPass2KHR?
-        package let vkCmdNextSubpass2: PFN_vkCmdNextSubpass2?
-        package let vkCmdNextSubpass2KHR: PFN_vkCmdNextSubpass2KHR?
-        package let vkCmdEndRenderPass2: PFN_vkCmdEndRenderPass2?
-        package let vkCmdEndRenderPass2KHR: PFN_vkCmdEndRenderPass2KHR?
-        package let vkGetSemaphoreCounterValue: PFN_vkGetSemaphoreCounterValue?
-        package let vkGetSemaphoreCounterValueKHR: PFN_vkGetSemaphoreCounterValueKHR?
-        package let vkWaitSemaphores: PFN_vkWaitSemaphores?
-        package let vkWaitSemaphoresKHR: PFN_vkWaitSemaphoresKHR?
-        package let vkSignalSemaphore: PFN_vkSignalSemaphore?
-        package let vkSignalSemaphoreKHR: PFN_vkSignalSemaphoreKHR?
+        package private(set) var vkCreateSamplerYcbcrConversion: PFN_vkCreateSamplerYcbcrConversion?
+        package private(set) var vkCreateSamplerYcbcrConversionKHR:
+            PFN_vkCreateSamplerYcbcrConversionKHR?
+        package private(set) var vkDestroySamplerYcbcrConversion:
+            PFN_vkDestroySamplerYcbcrConversion?
+        package private(set) var vkDestroySamplerYcbcrConversionKHR:
+            PFN_vkDestroySamplerYcbcrConversionKHR?
+        package private(set) var vkGetDeviceQueue2: PFN_vkGetDeviceQueue2?
+        package private(set) var vkCreateValidationCacheEXT: PFN_vkCreateValidationCacheEXT?
+        package private(set) var vkDestroyValidationCacheEXT: PFN_vkDestroyValidationCacheEXT?
+        package private(set) var vkGetValidationCacheDataEXT: PFN_vkGetValidationCacheDataEXT?
+        package private(set) var vkMergeValidationCachesEXT: PFN_vkMergeValidationCachesEXT?
+        package private(set) var vkGetDescriptorSetLayoutSupport:
+            PFN_vkGetDescriptorSetLayoutSupport?
+        package private(set) var vkGetDescriptorSetLayoutSupportKHR:
+            PFN_vkGetDescriptorSetLayoutSupportKHR?
+        package private(set) var vkGetShaderInfoAMD: PFN_vkGetShaderInfoAMD?
+        package private(set) var vkSetLocalDimmingAMD: PFN_vkSetLocalDimmingAMD?
+        package private(set) var vkGetCalibratedTimestampsKHR: PFN_vkGetCalibratedTimestampsKHR?
+        package private(set) var vkGetCalibratedTimestampsEXT: PFN_vkGetCalibratedTimestampsEXT?
+        package private(set) var vkSetDebugUtilsObjectNameEXT: PFN_vkSetDebugUtilsObjectNameEXT?
+        package private(set) var vkSetDebugUtilsObjectTagEXT: PFN_vkSetDebugUtilsObjectTagEXT?
+        package private(set) var vkQueueBeginDebugUtilsLabelEXT: PFN_vkQueueBeginDebugUtilsLabelEXT?
+        package private(set) var vkQueueEndDebugUtilsLabelEXT: PFN_vkQueueEndDebugUtilsLabelEXT?
+        package private(set) var vkQueueInsertDebugUtilsLabelEXT:
+            PFN_vkQueueInsertDebugUtilsLabelEXT?
+        package private(set) var vkCmdBeginDebugUtilsLabelEXT: PFN_vkCmdBeginDebugUtilsLabelEXT?
+        package private(set) var vkCmdEndDebugUtilsLabelEXT: PFN_vkCmdEndDebugUtilsLabelEXT?
+        package private(set) var vkCmdInsertDebugUtilsLabelEXT: PFN_vkCmdInsertDebugUtilsLabelEXT?
+        package private(set) var vkGetMemoryHostPointerPropertiesEXT:
+            PFN_vkGetMemoryHostPointerPropertiesEXT?
+        package private(set) var vkCmdWriteBufferMarkerAMD: PFN_vkCmdWriteBufferMarkerAMD?
+        package private(set) var vkCreateRenderPass2: PFN_vkCreateRenderPass2?
+        package private(set) var vkCreateRenderPass2KHR: PFN_vkCreateRenderPass2KHR?
+        package private(set) var vkCmdBeginRenderPass2: PFN_vkCmdBeginRenderPass2?
+        package private(set) var vkCmdBeginRenderPass2KHR: PFN_vkCmdBeginRenderPass2KHR?
+        package private(set) var vkCmdNextSubpass2: PFN_vkCmdNextSubpass2?
+        package private(set) var vkCmdNextSubpass2KHR: PFN_vkCmdNextSubpass2KHR?
+        package private(set) var vkCmdEndRenderPass2: PFN_vkCmdEndRenderPass2?
+        package private(set) var vkCmdEndRenderPass2KHR: PFN_vkCmdEndRenderPass2KHR?
+        package private(set) var vkGetSemaphoreCounterValue: PFN_vkGetSemaphoreCounterValue?
+        package private(set) var vkGetSemaphoreCounterValueKHR: PFN_vkGetSemaphoreCounterValueKHR?
+        package private(set) var vkWaitSemaphores: PFN_vkWaitSemaphores?
+        package private(set) var vkWaitSemaphoresKHR: PFN_vkWaitSemaphoresKHR?
+        package private(set) var vkSignalSemaphore: PFN_vkSignalSemaphore?
+        package private(set) var vkSignalSemaphoreKHR: PFN_vkSignalSemaphoreKHR?
         #if os(Android)
-        package let vkGetAndroidHardwareBufferPropertiesANDROID:
+        package private(set) var vkGetAndroidHardwareBufferPropertiesANDROID:
             PFN_vkGetAndroidHardwareBufferPropertiesANDROID?
         #endif
         #if os(Android)
-        package let vkGetMemoryAndroidHardwareBufferANDROID:
+        package private(set) var vkGetMemoryAndroidHardwareBufferANDROID:
             PFN_vkGetMemoryAndroidHardwareBufferANDROID?
         #endif
-        package let vkCmdDrawIndirectCount: PFN_vkCmdDrawIndirectCount?
-        package let vkCmdDrawIndirectCountKHR: PFN_vkCmdDrawIndirectCountKHR?
-        package let vkCmdDrawIndirectCountAMD: PFN_vkCmdDrawIndirectCountAMD?
-        package let vkCmdDrawIndexedIndirectCount: PFN_vkCmdDrawIndexedIndirectCount?
-        package let vkCmdDrawIndexedIndirectCountKHR: PFN_vkCmdDrawIndexedIndirectCountKHR?
-        package let vkCmdDrawIndexedIndirectCountAMD: PFN_vkCmdDrawIndexedIndirectCountAMD?
-        package let vkCmdSetCheckpointNV: PFN_vkCmdSetCheckpointNV?
-        package let vkGetQueueCheckpointDataNV: PFN_vkGetQueueCheckpointDataNV?
-        package let vkCmdBindTransformFeedbackBuffersEXT: PFN_vkCmdBindTransformFeedbackBuffersEXT?
-        package let vkCmdBeginTransformFeedbackEXT: PFN_vkCmdBeginTransformFeedbackEXT?
-        package let vkCmdEndTransformFeedbackEXT: PFN_vkCmdEndTransformFeedbackEXT?
-        package let vkCmdBeginQueryIndexedEXT: PFN_vkCmdBeginQueryIndexedEXT?
-        package let vkCmdEndQueryIndexedEXT: PFN_vkCmdEndQueryIndexedEXT?
-        package let vkCmdDrawIndirectByteCountEXT: PFN_vkCmdDrawIndirectByteCountEXT?
-        package let vkCmdSetExclusiveScissorNV: PFN_vkCmdSetExclusiveScissorNV?
-        package let vkCmdSetExclusiveScissorEnableNV: PFN_vkCmdSetExclusiveScissorEnableNV?
-        package let vkCmdBindShadingRateImageNV: PFN_vkCmdBindShadingRateImageNV?
-        package let vkCmdSetViewportShadingRatePaletteNV: PFN_vkCmdSetViewportShadingRatePaletteNV?
-        package let vkCmdSetCoarseSampleOrderNV: PFN_vkCmdSetCoarseSampleOrderNV?
-        package let vkCmdDrawMeshTasksNV: PFN_vkCmdDrawMeshTasksNV?
-        package let vkCmdDrawMeshTasksIndirectNV: PFN_vkCmdDrawMeshTasksIndirectNV?
-        package let vkCmdDrawMeshTasksIndirectCountNV: PFN_vkCmdDrawMeshTasksIndirectCountNV?
-        package let vkCmdDrawMeshTasksEXT: PFN_vkCmdDrawMeshTasksEXT?
-        package let vkCmdDrawMeshTasksIndirectEXT: PFN_vkCmdDrawMeshTasksIndirectEXT?
-        package let vkCmdDrawMeshTasksIndirectCountEXT: PFN_vkCmdDrawMeshTasksIndirectCountEXT?
-        package let vkCompileDeferredNV: PFN_vkCompileDeferredNV?
-        package let vkCreateAccelerationStructureNV: PFN_vkCreateAccelerationStructureNV?
-        package let vkCmdBindInvocationMaskHUAWEI: PFN_vkCmdBindInvocationMaskHUAWEI?
-        package let vkDestroyAccelerationStructureKHR: PFN_vkDestroyAccelerationStructureKHR?
-        package let vkDestroyAccelerationStructureNV: PFN_vkDestroyAccelerationStructureNV?
-        package let vkGetAccelerationStructureMemoryRequirementsNV:
+        package private(set) var vkCmdDrawIndirectCount: PFN_vkCmdDrawIndirectCount?
+        package private(set) var vkCmdDrawIndirectCountKHR: PFN_vkCmdDrawIndirectCountKHR?
+        package private(set) var vkCmdDrawIndirectCountAMD: PFN_vkCmdDrawIndirectCountAMD?
+        package private(set) var vkCmdDrawIndexedIndirectCount: PFN_vkCmdDrawIndexedIndirectCount?
+        package private(set) var vkCmdDrawIndexedIndirectCountKHR:
+            PFN_vkCmdDrawIndexedIndirectCountKHR?
+        package private(set) var vkCmdDrawIndexedIndirectCountAMD:
+            PFN_vkCmdDrawIndexedIndirectCountAMD?
+        package private(set) var vkCmdSetCheckpointNV: PFN_vkCmdSetCheckpointNV?
+        package private(set) var vkGetQueueCheckpointDataNV: PFN_vkGetQueueCheckpointDataNV?
+        package private(set) var vkCmdBindTransformFeedbackBuffersEXT:
+            PFN_vkCmdBindTransformFeedbackBuffersEXT?
+        package private(set) var vkCmdBeginTransformFeedbackEXT: PFN_vkCmdBeginTransformFeedbackEXT?
+        package private(set) var vkCmdEndTransformFeedbackEXT: PFN_vkCmdEndTransformFeedbackEXT?
+        package private(set) var vkCmdBeginQueryIndexedEXT: PFN_vkCmdBeginQueryIndexedEXT?
+        package private(set) var vkCmdEndQueryIndexedEXT: PFN_vkCmdEndQueryIndexedEXT?
+        package private(set) var vkCmdDrawIndirectByteCountEXT: PFN_vkCmdDrawIndirectByteCountEXT?
+        package private(set) var vkCmdSetExclusiveScissorNV: PFN_vkCmdSetExclusiveScissorNV?
+        package private(set) var vkCmdSetExclusiveScissorEnableNV:
+            PFN_vkCmdSetExclusiveScissorEnableNV?
+        package private(set) var vkCmdBindShadingRateImageNV: PFN_vkCmdBindShadingRateImageNV?
+        package private(set) var vkCmdSetViewportShadingRatePaletteNV:
+            PFN_vkCmdSetViewportShadingRatePaletteNV?
+        package private(set) var vkCmdSetCoarseSampleOrderNV: PFN_vkCmdSetCoarseSampleOrderNV?
+        package private(set) var vkCmdDrawMeshTasksNV: PFN_vkCmdDrawMeshTasksNV?
+        package private(set) var vkCmdDrawMeshTasksIndirectNV: PFN_vkCmdDrawMeshTasksIndirectNV?
+        package private(set) var vkCmdDrawMeshTasksIndirectCountNV:
+            PFN_vkCmdDrawMeshTasksIndirectCountNV?
+        package private(set) var vkCmdDrawMeshTasksEXT: PFN_vkCmdDrawMeshTasksEXT?
+        package private(set) var vkCmdDrawMeshTasksIndirectEXT: PFN_vkCmdDrawMeshTasksIndirectEXT?
+        package private(set) var vkCmdDrawMeshTasksIndirectCountEXT:
+            PFN_vkCmdDrawMeshTasksIndirectCountEXT?
+        package private(set) var vkCompileDeferredNV: PFN_vkCompileDeferredNV?
+        package private(set) var vkCreateAccelerationStructureNV:
+            PFN_vkCreateAccelerationStructureNV?
+        package private(set) var vkCmdBindInvocationMaskHUAWEI: PFN_vkCmdBindInvocationMaskHUAWEI?
+        package private(set) var vkDestroyAccelerationStructureKHR:
+            PFN_vkDestroyAccelerationStructureKHR?
+        package private(set) var vkDestroyAccelerationStructureNV:
+            PFN_vkDestroyAccelerationStructureNV?
+        package private(set) var vkGetAccelerationStructureMemoryRequirementsNV:
             PFN_vkGetAccelerationStructureMemoryRequirementsNV?
-        package let vkBindAccelerationStructureMemoryNV: PFN_vkBindAccelerationStructureMemoryNV?
-        package let vkCmdCopyAccelerationStructureNV: PFN_vkCmdCopyAccelerationStructureNV?
-        package let vkCmdCopyAccelerationStructureKHR: PFN_vkCmdCopyAccelerationStructureKHR?
-        package let vkCopyAccelerationStructureKHR: PFN_vkCopyAccelerationStructureKHR?
-        package let vkCmdCopyAccelerationStructureToMemoryKHR:
+        package private(set) var vkBindAccelerationStructureMemoryNV:
+            PFN_vkBindAccelerationStructureMemoryNV?
+        package private(set) var vkCmdCopyAccelerationStructureNV:
+            PFN_vkCmdCopyAccelerationStructureNV?
+        package private(set) var vkCmdCopyAccelerationStructureKHR:
+            PFN_vkCmdCopyAccelerationStructureKHR?
+        package private(set) var vkCopyAccelerationStructureKHR: PFN_vkCopyAccelerationStructureKHR?
+        package private(set) var vkCmdCopyAccelerationStructureToMemoryKHR:
             PFN_vkCmdCopyAccelerationStructureToMemoryKHR?
-        package let vkCopyAccelerationStructureToMemoryKHR:
+        package private(set) var vkCopyAccelerationStructureToMemoryKHR:
             PFN_vkCopyAccelerationStructureToMemoryKHR?
-        package let vkCmdCopyMemoryToAccelerationStructureKHR:
+        package private(set) var vkCmdCopyMemoryToAccelerationStructureKHR:
             PFN_vkCmdCopyMemoryToAccelerationStructureKHR?
-        package let vkCopyMemoryToAccelerationStructureKHR:
+        package private(set) var vkCopyMemoryToAccelerationStructureKHR:
             PFN_vkCopyMemoryToAccelerationStructureKHR?
-        package let vkCmdWriteAccelerationStructuresPropertiesKHR:
+        package private(set) var vkCmdWriteAccelerationStructuresPropertiesKHR:
             PFN_vkCmdWriteAccelerationStructuresPropertiesKHR?
-        package let vkCmdWriteAccelerationStructuresPropertiesNV:
+        package private(set) var vkCmdWriteAccelerationStructuresPropertiesNV:
             PFN_vkCmdWriteAccelerationStructuresPropertiesNV?
-        package let vkCmdBuildAccelerationStructureNV: PFN_vkCmdBuildAccelerationStructureNV?
-        package let vkWriteAccelerationStructuresPropertiesKHR:
+        package private(set) var vkCmdBuildAccelerationStructureNV:
+            PFN_vkCmdBuildAccelerationStructureNV?
+        package private(set) var vkWriteAccelerationStructuresPropertiesKHR:
             PFN_vkWriteAccelerationStructuresPropertiesKHR?
-        package let vkCmdTraceRaysKHR: PFN_vkCmdTraceRaysKHR?
-        package let vkCmdTraceRaysNV: PFN_vkCmdTraceRaysNV?
-        package let vkGetRayTracingShaderGroupHandlesKHR: PFN_vkGetRayTracingShaderGroupHandlesKHR?
-        package let vkGetRayTracingShaderGroupHandlesNV: PFN_vkGetRayTracingShaderGroupHandlesNV?
-        package let vkGetRayTracingCaptureReplayShaderGroupHandlesKHR:
+        package private(set) var vkCmdTraceRaysKHR: PFN_vkCmdTraceRaysKHR?
+        package private(set) var vkCmdTraceRaysNV: PFN_vkCmdTraceRaysNV?
+        package private(set) var vkGetRayTracingShaderGroupHandlesKHR:
+            PFN_vkGetRayTracingShaderGroupHandlesKHR?
+        package private(set) var vkGetRayTracingShaderGroupHandlesNV:
+            PFN_vkGetRayTracingShaderGroupHandlesNV?
+        package private(set) var vkGetRayTracingCaptureReplayShaderGroupHandlesKHR:
             PFN_vkGetRayTracingCaptureReplayShaderGroupHandlesKHR?
-        package let vkGetAccelerationStructureHandleNV: PFN_vkGetAccelerationStructureHandleNV?
-        package let vkCreateRayTracingPipelinesNV: PFN_vkCreateRayTracingPipelinesNV?
-        package let vkCreateRayTracingPipelinesKHR: PFN_vkCreateRayTracingPipelinesKHR?
-        package let vkCmdTraceRaysIndirectKHR: PFN_vkCmdTraceRaysIndirectKHR?
-        package let vkCmdTraceRaysIndirect2KHR: PFN_vkCmdTraceRaysIndirect2KHR?
-        package let vkGetClusterAccelerationStructureBuildSizesNV:
+        package private(set) var vkGetAccelerationStructureHandleNV:
+            PFN_vkGetAccelerationStructureHandleNV?
+        package private(set) var vkCreateRayTracingPipelinesNV: PFN_vkCreateRayTracingPipelinesNV?
+        package private(set) var vkCreateRayTracingPipelinesKHR: PFN_vkCreateRayTracingPipelinesKHR?
+        package private(set) var vkCmdTraceRaysIndirectKHR: PFN_vkCmdTraceRaysIndirectKHR?
+        package private(set) var vkCmdTraceRaysIndirect2KHR: PFN_vkCmdTraceRaysIndirect2KHR?
+        package private(set) var vkGetClusterAccelerationStructureBuildSizesNV:
             PFN_vkGetClusterAccelerationStructureBuildSizesNV?
-        package let vkCmdBuildClusterAccelerationStructureIndirectNV:
+        package private(set) var vkCmdBuildClusterAccelerationStructureIndirectNV:
             PFN_vkCmdBuildClusterAccelerationStructureIndirectNV?
-        package let vkGetDeviceAccelerationStructureCompatibilityKHR:
+        package private(set) var vkGetDeviceAccelerationStructureCompatibilityKHR:
             PFN_vkGetDeviceAccelerationStructureCompatibilityKHR?
-        package let vkGetRayTracingShaderGroupStackSizeKHR:
+        package private(set) var vkGetRayTracingShaderGroupStackSizeKHR:
             PFN_vkGetRayTracingShaderGroupStackSizeKHR?
-        package let vkCmdSetRayTracingPipelineStackSizeKHR:
+        package private(set) var vkCmdSetRayTracingPipelineStackSizeKHR:
             PFN_vkCmdSetRayTracingPipelineStackSizeKHR?
-        package let vkGetImageViewHandleNVX: PFN_vkGetImageViewHandleNVX?
-        package let vkGetImageViewHandle64NVX: PFN_vkGetImageViewHandle64NVX?
-        package let vkGetImageViewAddressNVX: PFN_vkGetImageViewAddressNVX?
-        package let vkGetDeviceCombinedImageSamplerIndexNVX:
+        package private(set) var vkGetImageViewHandleNVX: PFN_vkGetImageViewHandleNVX?
+        package private(set) var vkGetImageViewHandle64NVX: PFN_vkGetImageViewHandle64NVX?
+        package private(set) var vkGetImageViewAddressNVX: PFN_vkGetImageViewAddressNVX?
+        package private(set) var vkGetDeviceCombinedImageSamplerIndexNVX:
             PFN_vkGetDeviceCombinedImageSamplerIndexNVX?
-        package let vkAcquireProfilingLockKHR: PFN_vkAcquireProfilingLockKHR?
-        package let vkReleaseProfilingLockKHR: PFN_vkReleaseProfilingLockKHR?
-        package let vkGetImageDrmFormatModifierPropertiesEXT:
+        package private(set) var vkAcquireProfilingLockKHR: PFN_vkAcquireProfilingLockKHR?
+        package private(set) var vkReleaseProfilingLockKHR: PFN_vkReleaseProfilingLockKHR?
+        package private(set) var vkGetImageDrmFormatModifierPropertiesEXT:
             PFN_vkGetImageDrmFormatModifierPropertiesEXT?
-        package let vkGetBufferOpaqueCaptureAddress: PFN_vkGetBufferOpaqueCaptureAddress?
-        package let vkGetBufferOpaqueCaptureAddressKHR: PFN_vkGetBufferOpaqueCaptureAddressKHR?
-        package let vkGetBufferDeviceAddress: PFN_vkGetBufferDeviceAddress?
-        package let vkGetBufferDeviceAddressKHR: PFN_vkGetBufferDeviceAddressKHR?
-        package let vkGetBufferDeviceAddressEXT: PFN_vkGetBufferDeviceAddressEXT?
-        package let vkInitializePerformanceApiINTEL: PFN_vkInitializePerformanceApiINTEL?
-        package let vkUninitializePerformanceApiINTEL: PFN_vkUninitializePerformanceApiINTEL?
-        package let vkCmdSetPerformanceMarkerINTEL: PFN_vkCmdSetPerformanceMarkerINTEL?
-        package let vkCmdSetPerformanceStreamMarkerINTEL: PFN_vkCmdSetPerformanceStreamMarkerINTEL?
-        package let vkCmdSetPerformanceOverrideINTEL: PFN_vkCmdSetPerformanceOverrideINTEL?
-        package let vkAcquirePerformanceConfigurationINTEL:
+        package private(set) var vkGetBufferOpaqueCaptureAddress:
+            PFN_vkGetBufferOpaqueCaptureAddress?
+        package private(set) var vkGetBufferOpaqueCaptureAddressKHR:
+            PFN_vkGetBufferOpaqueCaptureAddressKHR?
+        package private(set) var vkGetBufferDeviceAddress: PFN_vkGetBufferDeviceAddress?
+        package private(set) var vkGetBufferDeviceAddressKHR: PFN_vkGetBufferDeviceAddressKHR?
+        package private(set) var vkGetBufferDeviceAddressEXT: PFN_vkGetBufferDeviceAddressEXT?
+        package private(set) var vkInitializePerformanceApiINTEL:
+            PFN_vkInitializePerformanceApiINTEL?
+        package private(set) var vkUninitializePerformanceApiINTEL:
+            PFN_vkUninitializePerformanceApiINTEL?
+        package private(set) var vkCmdSetPerformanceMarkerINTEL: PFN_vkCmdSetPerformanceMarkerINTEL?
+        package private(set) var vkCmdSetPerformanceStreamMarkerINTEL:
+            PFN_vkCmdSetPerformanceStreamMarkerINTEL?
+        package private(set) var vkCmdSetPerformanceOverrideINTEL:
+            PFN_vkCmdSetPerformanceOverrideINTEL?
+        package private(set) var vkAcquirePerformanceConfigurationINTEL:
             PFN_vkAcquirePerformanceConfigurationINTEL?
-        package let vkReleasePerformanceConfigurationINTEL:
+        package private(set) var vkReleasePerformanceConfigurationINTEL:
             PFN_vkReleasePerformanceConfigurationINTEL?
-        package let vkQueueSetPerformanceConfigurationINTEL:
+        package private(set) var vkQueueSetPerformanceConfigurationINTEL:
             PFN_vkQueueSetPerformanceConfigurationINTEL?
-        package let vkGetPerformanceParameterINTEL: PFN_vkGetPerformanceParameterINTEL?
-        package let vkGetDeviceMemoryOpaqueCaptureAddress:
+        package private(set) var vkGetPerformanceParameterINTEL: PFN_vkGetPerformanceParameterINTEL?
+        package private(set) var vkGetDeviceMemoryOpaqueCaptureAddress:
             PFN_vkGetDeviceMemoryOpaqueCaptureAddress?
-        package let vkGetDeviceMemoryOpaqueCaptureAddressKHR:
+        package private(set) var vkGetDeviceMemoryOpaqueCaptureAddressKHR:
             PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR?
-        package let vkGetPipelineExecutablePropertiesKHR: PFN_vkGetPipelineExecutablePropertiesKHR?
-        package let vkGetPipelineExecutableStatisticsKHR: PFN_vkGetPipelineExecutableStatisticsKHR?
-        package let vkGetPipelineExecutableInternalRepresentationsKHR:
+        package private(set) var vkGetPipelineExecutablePropertiesKHR:
+            PFN_vkGetPipelineExecutablePropertiesKHR?
+        package private(set) var vkGetPipelineExecutableStatisticsKHR:
+            PFN_vkGetPipelineExecutableStatisticsKHR?
+        package private(set) var vkGetPipelineExecutableInternalRepresentationsKHR:
             PFN_vkGetPipelineExecutableInternalRepresentationsKHR?
-        package let vkCmdSetLineStipple: PFN_vkCmdSetLineStipple?
-        package let vkCmdSetLineStippleKHR: PFN_vkCmdSetLineStippleKHR?
-        package let vkCmdSetLineStippleEXT: PFN_vkCmdSetLineStippleEXT?
-        package let vkCreateAccelerationStructureKHR: PFN_vkCreateAccelerationStructureKHR?
-        package let vkCmdBuildAccelerationStructuresKHR: PFN_vkCmdBuildAccelerationStructuresKHR?
-        package let vkCmdBuildAccelerationStructuresIndirectKHR:
+        package private(set) var vkCmdSetLineStipple: PFN_vkCmdSetLineStipple?
+        package private(set) var vkCmdSetLineStippleKHR: PFN_vkCmdSetLineStippleKHR?
+        package private(set) var vkCmdSetLineStippleEXT: PFN_vkCmdSetLineStippleEXT?
+        package private(set) var vkCreateAccelerationStructureKHR:
+            PFN_vkCreateAccelerationStructureKHR?
+        package private(set) var vkCmdBuildAccelerationStructuresKHR:
+            PFN_vkCmdBuildAccelerationStructuresKHR?
+        package private(set) var vkCmdBuildAccelerationStructuresIndirectKHR:
             PFN_vkCmdBuildAccelerationStructuresIndirectKHR?
-        package let vkBuildAccelerationStructuresKHR: PFN_vkBuildAccelerationStructuresKHR?
-        package let vkGetAccelerationStructureDeviceAddressKHR:
+        package private(set) var vkBuildAccelerationStructuresKHR:
+            PFN_vkBuildAccelerationStructuresKHR?
+        package private(set) var vkGetAccelerationStructureDeviceAddressKHR:
             PFN_vkGetAccelerationStructureDeviceAddressKHR?
-        package let vkCreateDeferredOperationKHR: PFN_vkCreateDeferredOperationKHR?
-        package let vkDestroyDeferredOperationKHR: PFN_vkDestroyDeferredOperationKHR?
-        package let vkGetDeferredOperationMaxConcurrencyKHR:
+        package private(set) var vkCreateDeferredOperationKHR: PFN_vkCreateDeferredOperationKHR?
+        package private(set) var vkDestroyDeferredOperationKHR: PFN_vkDestroyDeferredOperationKHR?
+        package private(set) var vkGetDeferredOperationMaxConcurrencyKHR:
             PFN_vkGetDeferredOperationMaxConcurrencyKHR?
-        package let vkGetDeferredOperationResultKHR: PFN_vkGetDeferredOperationResultKHR?
-        package let vkDeferredOperationJoinKHR: PFN_vkDeferredOperationJoinKHR?
-        package let vkGetPipelineIndirectMemoryRequirementsNV:
+        package private(set) var vkGetDeferredOperationResultKHR:
+            PFN_vkGetDeferredOperationResultKHR?
+        package private(set) var vkDeferredOperationJoinKHR: PFN_vkDeferredOperationJoinKHR?
+        package private(set) var vkGetPipelineIndirectMemoryRequirementsNV:
             PFN_vkGetPipelineIndirectMemoryRequirementsNV?
-        package let vkGetPipelineIndirectDeviceAddressNV: PFN_vkGetPipelineIndirectDeviceAddressNV?
-        package let vkAntiLagUpdateAMD: PFN_vkAntiLagUpdateAMD?
-        package let vkCmdSetCullMode: PFN_vkCmdSetCullMode?
-        package let vkCmdSetCullModeEXT: PFN_vkCmdSetCullModeEXT?
-        package let vkCmdSetFrontFace: PFN_vkCmdSetFrontFace?
-        package let vkCmdSetFrontFaceEXT: PFN_vkCmdSetFrontFaceEXT?
-        package let vkCmdSetPrimitiveTopology: PFN_vkCmdSetPrimitiveTopology?
-        package let vkCmdSetPrimitiveTopologyEXT: PFN_vkCmdSetPrimitiveTopologyEXT?
-        package let vkCmdSetViewportWithCount: PFN_vkCmdSetViewportWithCount?
-        package let vkCmdSetViewportWithCountEXT: PFN_vkCmdSetViewportWithCountEXT?
-        package let vkCmdSetScissorWithCount: PFN_vkCmdSetScissorWithCount?
-        package let vkCmdSetScissorWithCountEXT: PFN_vkCmdSetScissorWithCountEXT?
-        package let vkCmdBindIndexBuffer2: PFN_vkCmdBindIndexBuffer2?
-        package let vkCmdBindIndexBuffer2KHR: PFN_vkCmdBindIndexBuffer2KHR?
-        package let vkCmdBindVertexBuffers2: PFN_vkCmdBindVertexBuffers2?
-        package let vkCmdBindVertexBuffers2EXT: PFN_vkCmdBindVertexBuffers2EXT?
-        package let vkCmdSetDepthTestEnable: PFN_vkCmdSetDepthTestEnable?
-        package let vkCmdSetDepthTestEnableEXT: PFN_vkCmdSetDepthTestEnableEXT?
-        package let vkCmdSetDepthWriteEnable: PFN_vkCmdSetDepthWriteEnable?
-        package let vkCmdSetDepthWriteEnableEXT: PFN_vkCmdSetDepthWriteEnableEXT?
-        package let vkCmdSetDepthCompareOp: PFN_vkCmdSetDepthCompareOp?
-        package let vkCmdSetDepthCompareOpEXT: PFN_vkCmdSetDepthCompareOpEXT?
-        package let vkCmdSetDepthBoundsTestEnable: PFN_vkCmdSetDepthBoundsTestEnable?
-        package let vkCmdSetDepthBoundsTestEnableEXT: PFN_vkCmdSetDepthBoundsTestEnableEXT?
-        package let vkCmdSetStencilTestEnable: PFN_vkCmdSetStencilTestEnable?
-        package let vkCmdSetStencilTestEnableEXT: PFN_vkCmdSetStencilTestEnableEXT?
-        package let vkCmdSetStencilOp: PFN_vkCmdSetStencilOp?
-        package let vkCmdSetStencilOpEXT: PFN_vkCmdSetStencilOpEXT?
-        package let vkCmdSetPatchControlPointsEXT: PFN_vkCmdSetPatchControlPointsEXT?
-        package let vkCmdSetRasterizerDiscardEnable: PFN_vkCmdSetRasterizerDiscardEnable?
-        package let vkCmdSetRasterizerDiscardEnableEXT: PFN_vkCmdSetRasterizerDiscardEnableEXT?
-        package let vkCmdSetDepthBiasEnable: PFN_vkCmdSetDepthBiasEnable?
-        package let vkCmdSetDepthBiasEnableEXT: PFN_vkCmdSetDepthBiasEnableEXT?
-        package let vkCmdSetLogicOpEXT: PFN_vkCmdSetLogicOpEXT?
-        package let vkCmdSetPrimitiveRestartEnable: PFN_vkCmdSetPrimitiveRestartEnable?
-        package let vkCmdSetPrimitiveRestartEnableEXT: PFN_vkCmdSetPrimitiveRestartEnableEXT?
-        package let vkCmdSetTessellationDomainOriginEXT: PFN_vkCmdSetTessellationDomainOriginEXT?
-        package let vkCmdSetDepthClampEnableEXT: PFN_vkCmdSetDepthClampEnableEXT?
-        package let vkCmdSetPolygonModeEXT: PFN_vkCmdSetPolygonModeEXT?
-        package let vkCmdSetRasterizationSamplesEXT: PFN_vkCmdSetRasterizationSamplesEXT?
-        package let vkCmdSetSampleMaskEXT: PFN_vkCmdSetSampleMaskEXT?
-        package let vkCmdSetAlphaToCoverageEnableEXT: PFN_vkCmdSetAlphaToCoverageEnableEXT?
-        package let vkCmdSetAlphaToOneEnableEXT: PFN_vkCmdSetAlphaToOneEnableEXT?
-        package let vkCmdSetLogicOpEnableEXT: PFN_vkCmdSetLogicOpEnableEXT?
-        package let vkCmdSetColorBlendEnableEXT: PFN_vkCmdSetColorBlendEnableEXT?
-        package let vkCmdSetColorBlendEquationEXT: PFN_vkCmdSetColorBlendEquationEXT?
-        package let vkCmdSetColorWriteMaskEXT: PFN_vkCmdSetColorWriteMaskEXT?
-        package let vkCmdSetRasterizationStreamEXT: PFN_vkCmdSetRasterizationStreamEXT?
-        package let vkCmdSetConservativeRasterizationModeEXT:
+        package private(set) var vkGetPipelineIndirectDeviceAddressNV:
+            PFN_vkGetPipelineIndirectDeviceAddressNV?
+        package private(set) var vkAntiLagUpdateAMD: PFN_vkAntiLagUpdateAMD?
+        package private(set) var vkCmdSetCullMode: PFN_vkCmdSetCullMode?
+        package private(set) var vkCmdSetCullModeEXT: PFN_vkCmdSetCullModeEXT?
+        package private(set) var vkCmdSetFrontFace: PFN_vkCmdSetFrontFace?
+        package private(set) var vkCmdSetFrontFaceEXT: PFN_vkCmdSetFrontFaceEXT?
+        package private(set) var vkCmdSetPrimitiveTopology: PFN_vkCmdSetPrimitiveTopology?
+        package private(set) var vkCmdSetPrimitiveTopologyEXT: PFN_vkCmdSetPrimitiveTopologyEXT?
+        package private(set) var vkCmdSetViewportWithCount: PFN_vkCmdSetViewportWithCount?
+        package private(set) var vkCmdSetViewportWithCountEXT: PFN_vkCmdSetViewportWithCountEXT?
+        package private(set) var vkCmdSetScissorWithCount: PFN_vkCmdSetScissorWithCount?
+        package private(set) var vkCmdSetScissorWithCountEXT: PFN_vkCmdSetScissorWithCountEXT?
+        package private(set) var vkCmdBindIndexBuffer2: PFN_vkCmdBindIndexBuffer2?
+        package private(set) var vkCmdBindIndexBuffer2KHR: PFN_vkCmdBindIndexBuffer2KHR?
+        package private(set) var vkCmdBindVertexBuffers2: PFN_vkCmdBindVertexBuffers2?
+        package private(set) var vkCmdBindVertexBuffers2EXT: PFN_vkCmdBindVertexBuffers2EXT?
+        package private(set) var vkCmdSetDepthTestEnable: PFN_vkCmdSetDepthTestEnable?
+        package private(set) var vkCmdSetDepthTestEnableEXT: PFN_vkCmdSetDepthTestEnableEXT?
+        package private(set) var vkCmdSetDepthWriteEnable: PFN_vkCmdSetDepthWriteEnable?
+        package private(set) var vkCmdSetDepthWriteEnableEXT: PFN_vkCmdSetDepthWriteEnableEXT?
+        package private(set) var vkCmdSetDepthCompareOp: PFN_vkCmdSetDepthCompareOp?
+        package private(set) var vkCmdSetDepthCompareOpEXT: PFN_vkCmdSetDepthCompareOpEXT?
+        package private(set) var vkCmdSetDepthBoundsTestEnable: PFN_vkCmdSetDepthBoundsTestEnable?
+        package private(set) var vkCmdSetDepthBoundsTestEnableEXT:
+            PFN_vkCmdSetDepthBoundsTestEnableEXT?
+        package private(set) var vkCmdSetStencilTestEnable: PFN_vkCmdSetStencilTestEnable?
+        package private(set) var vkCmdSetStencilTestEnableEXT: PFN_vkCmdSetStencilTestEnableEXT?
+        package private(set) var vkCmdSetStencilOp: PFN_vkCmdSetStencilOp?
+        package private(set) var vkCmdSetStencilOpEXT: PFN_vkCmdSetStencilOpEXT?
+        package private(set) var vkCmdSetPatchControlPointsEXT: PFN_vkCmdSetPatchControlPointsEXT?
+        package private(set) var vkCmdSetRasterizerDiscardEnable:
+            PFN_vkCmdSetRasterizerDiscardEnable?
+        package private(set) var vkCmdSetRasterizerDiscardEnableEXT:
+            PFN_vkCmdSetRasterizerDiscardEnableEXT?
+        package private(set) var vkCmdSetDepthBiasEnable: PFN_vkCmdSetDepthBiasEnable?
+        package private(set) var vkCmdSetDepthBiasEnableEXT: PFN_vkCmdSetDepthBiasEnableEXT?
+        package private(set) var vkCmdSetLogicOpEXT: PFN_vkCmdSetLogicOpEXT?
+        package private(set) var vkCmdSetPrimitiveRestartEnable: PFN_vkCmdSetPrimitiveRestartEnable?
+        package private(set) var vkCmdSetPrimitiveRestartEnableEXT:
+            PFN_vkCmdSetPrimitiveRestartEnableEXT?
+        package private(set) var vkCmdSetTessellationDomainOriginEXT:
+            PFN_vkCmdSetTessellationDomainOriginEXT?
+        package private(set) var vkCmdSetDepthClampEnableEXT: PFN_vkCmdSetDepthClampEnableEXT?
+        package private(set) var vkCmdSetPolygonModeEXT: PFN_vkCmdSetPolygonModeEXT?
+        package private(set) var vkCmdSetRasterizationSamplesEXT:
+            PFN_vkCmdSetRasterizationSamplesEXT?
+        package private(set) var vkCmdSetSampleMaskEXT: PFN_vkCmdSetSampleMaskEXT?
+        package private(set) var vkCmdSetAlphaToCoverageEnableEXT:
+            PFN_vkCmdSetAlphaToCoverageEnableEXT?
+        package private(set) var vkCmdSetAlphaToOneEnableEXT: PFN_vkCmdSetAlphaToOneEnableEXT?
+        package private(set) var vkCmdSetLogicOpEnableEXT: PFN_vkCmdSetLogicOpEnableEXT?
+        package private(set) var vkCmdSetColorBlendEnableEXT: PFN_vkCmdSetColorBlendEnableEXT?
+        package private(set) var vkCmdSetColorBlendEquationEXT: PFN_vkCmdSetColorBlendEquationEXT?
+        package private(set) var vkCmdSetColorWriteMaskEXT: PFN_vkCmdSetColorWriteMaskEXT?
+        package private(set) var vkCmdSetRasterizationStreamEXT: PFN_vkCmdSetRasterizationStreamEXT?
+        package private(set) var vkCmdSetConservativeRasterizationModeEXT:
             PFN_vkCmdSetConservativeRasterizationModeEXT?
-        package let vkCmdSetExtraPrimitiveOverestimationSizeEXT:
+        package private(set) var vkCmdSetExtraPrimitiveOverestimationSizeEXT:
             PFN_vkCmdSetExtraPrimitiveOverestimationSizeEXT?
-        package let vkCmdSetDepthClipEnableEXT: PFN_vkCmdSetDepthClipEnableEXT?
-        package let vkCmdSetSampleLocationsEnableEXT: PFN_vkCmdSetSampleLocationsEnableEXT?
-        package let vkCmdSetColorBlendAdvancedEXT: PFN_vkCmdSetColorBlendAdvancedEXT?
-        package let vkCmdSetProvokingVertexModeEXT: PFN_vkCmdSetProvokingVertexModeEXT?
-        package let vkCmdSetLineRasterizationModeEXT: PFN_vkCmdSetLineRasterizationModeEXT?
-        package let vkCmdSetLineStippleEnableEXT: PFN_vkCmdSetLineStippleEnableEXT?
-        package let vkCmdSetDepthClipNegativeOneToOneEXT: PFN_vkCmdSetDepthClipNegativeOneToOneEXT?
-        package let vkCmdSetViewportWScalingEnableNV: PFN_vkCmdSetViewportWScalingEnableNV?
-        package let vkCmdSetViewportSwizzleNV: PFN_vkCmdSetViewportSwizzleNV?
-        package let vkCmdSetCoverageToColorEnableNV: PFN_vkCmdSetCoverageToColorEnableNV?
-        package let vkCmdSetCoverageToColorLocationNV: PFN_vkCmdSetCoverageToColorLocationNV?
-        package let vkCmdSetCoverageModulationModeNV: PFN_vkCmdSetCoverageModulationModeNV?
-        package let vkCmdSetCoverageModulationTableEnableNV:
+        package private(set) var vkCmdSetDepthClipEnableEXT: PFN_vkCmdSetDepthClipEnableEXT?
+        package private(set) var vkCmdSetSampleLocationsEnableEXT:
+            PFN_vkCmdSetSampleLocationsEnableEXT?
+        package private(set) var vkCmdSetColorBlendAdvancedEXT: PFN_vkCmdSetColorBlendAdvancedEXT?
+        package private(set) var vkCmdSetProvokingVertexModeEXT: PFN_vkCmdSetProvokingVertexModeEXT?
+        package private(set) var vkCmdSetLineRasterizationModeEXT:
+            PFN_vkCmdSetLineRasterizationModeEXT?
+        package private(set) var vkCmdSetLineStippleEnableEXT: PFN_vkCmdSetLineStippleEnableEXT?
+        package private(set) var vkCmdSetDepthClipNegativeOneToOneEXT:
+            PFN_vkCmdSetDepthClipNegativeOneToOneEXT?
+        package private(set) var vkCmdSetViewportWScalingEnableNV:
+            PFN_vkCmdSetViewportWScalingEnableNV?
+        package private(set) var vkCmdSetViewportSwizzleNV: PFN_vkCmdSetViewportSwizzleNV?
+        package private(set) var vkCmdSetCoverageToColorEnableNV:
+            PFN_vkCmdSetCoverageToColorEnableNV?
+        package private(set) var vkCmdSetCoverageToColorLocationNV:
+            PFN_vkCmdSetCoverageToColorLocationNV?
+        package private(set) var vkCmdSetCoverageModulationModeNV:
+            PFN_vkCmdSetCoverageModulationModeNV?
+        package private(set) var vkCmdSetCoverageModulationTableEnableNV:
             PFN_vkCmdSetCoverageModulationTableEnableNV?
-        package let vkCmdSetCoverageModulationTableNV: PFN_vkCmdSetCoverageModulationTableNV?
-        package let vkCmdSetShadingRateImageEnableNV: PFN_vkCmdSetShadingRateImageEnableNV?
-        package let vkCmdSetCoverageReductionModeNV: PFN_vkCmdSetCoverageReductionModeNV?
-        package let vkCmdSetRepresentativeFragmentTestEnableNV:
+        package private(set) var vkCmdSetCoverageModulationTableNV:
+            PFN_vkCmdSetCoverageModulationTableNV?
+        package private(set) var vkCmdSetShadingRateImageEnableNV:
+            PFN_vkCmdSetShadingRateImageEnableNV?
+        package private(set) var vkCmdSetCoverageReductionModeNV:
+            PFN_vkCmdSetCoverageReductionModeNV?
+        package private(set) var vkCmdSetRepresentativeFragmentTestEnableNV:
             PFN_vkCmdSetRepresentativeFragmentTestEnableNV?
-        package let vkCreatePrivateDataSlot: PFN_vkCreatePrivateDataSlot?
-        package let vkCreatePrivateDataSlotEXT: PFN_vkCreatePrivateDataSlotEXT?
-        package let vkDestroyPrivateDataSlot: PFN_vkDestroyPrivateDataSlot?
-        package let vkDestroyPrivateDataSlotEXT: PFN_vkDestroyPrivateDataSlotEXT?
-        package let vkSetPrivateData: PFN_vkSetPrivateData?
-        package let vkSetPrivateDataEXT: PFN_vkSetPrivateDataEXT?
-        package let vkGetPrivateData: PFN_vkGetPrivateData?
-        package let vkGetPrivateDataEXT: PFN_vkGetPrivateDataEXT?
-        package let vkCmdCopyBuffer2: PFN_vkCmdCopyBuffer2?
-        package let vkCmdCopyBuffer2KHR: PFN_vkCmdCopyBuffer2KHR?
-        package let vkCmdCopyImage2: PFN_vkCmdCopyImage2?
-        package let vkCmdCopyImage2KHR: PFN_vkCmdCopyImage2KHR?
-        package let vkCmdBlitImage2: PFN_vkCmdBlitImage2?
-        package let vkCmdBlitImage2KHR: PFN_vkCmdBlitImage2KHR?
-        package let vkCmdCopyBufferToImage2: PFN_vkCmdCopyBufferToImage2?
-        package let vkCmdCopyBufferToImage2KHR: PFN_vkCmdCopyBufferToImage2KHR?
-        package let vkCmdCopyImageToBuffer2: PFN_vkCmdCopyImageToBuffer2?
-        package let vkCmdCopyImageToBuffer2KHR: PFN_vkCmdCopyImageToBuffer2KHR?
-        package let vkCmdResolveImage2: PFN_vkCmdResolveImage2?
-        package let vkCmdResolveImage2KHR: PFN_vkCmdResolveImage2KHR?
-        package let vkCmdSetFragmentShadingRateKHR: PFN_vkCmdSetFragmentShadingRateKHR?
-        package let vkCmdSetFragmentShadingRateEnumNV: PFN_vkCmdSetFragmentShadingRateEnumNV?
-        package let vkGetAccelerationStructureBuildSizesKHR:
+        package private(set) var vkCreatePrivateDataSlot: PFN_vkCreatePrivateDataSlot?
+        package private(set) var vkCreatePrivateDataSlotEXT: PFN_vkCreatePrivateDataSlotEXT?
+        package private(set) var vkDestroyPrivateDataSlot: PFN_vkDestroyPrivateDataSlot?
+        package private(set) var vkDestroyPrivateDataSlotEXT: PFN_vkDestroyPrivateDataSlotEXT?
+        package private(set) var vkSetPrivateData: PFN_vkSetPrivateData?
+        package private(set) var vkSetPrivateDataEXT: PFN_vkSetPrivateDataEXT?
+        package private(set) var vkGetPrivateData: PFN_vkGetPrivateData?
+        package private(set) var vkGetPrivateDataEXT: PFN_vkGetPrivateDataEXT?
+        package private(set) var vkCmdCopyBuffer2: PFN_vkCmdCopyBuffer2?
+        package private(set) var vkCmdCopyBuffer2KHR: PFN_vkCmdCopyBuffer2KHR?
+        package private(set) var vkCmdCopyImage2: PFN_vkCmdCopyImage2?
+        package private(set) var vkCmdCopyImage2KHR: PFN_vkCmdCopyImage2KHR?
+        package private(set) var vkCmdBlitImage2: PFN_vkCmdBlitImage2?
+        package private(set) var vkCmdBlitImage2KHR: PFN_vkCmdBlitImage2KHR?
+        package private(set) var vkCmdCopyBufferToImage2: PFN_vkCmdCopyBufferToImage2?
+        package private(set) var vkCmdCopyBufferToImage2KHR: PFN_vkCmdCopyBufferToImage2KHR?
+        package private(set) var vkCmdCopyImageToBuffer2: PFN_vkCmdCopyImageToBuffer2?
+        package private(set) var vkCmdCopyImageToBuffer2KHR: PFN_vkCmdCopyImageToBuffer2KHR?
+        package private(set) var vkCmdResolveImage2: PFN_vkCmdResolveImage2?
+        package private(set) var vkCmdResolveImage2KHR: PFN_vkCmdResolveImage2KHR?
+        package private(set) var vkCmdSetFragmentShadingRateKHR: PFN_vkCmdSetFragmentShadingRateKHR?
+        package private(set) var vkCmdSetFragmentShadingRateEnumNV:
+            PFN_vkCmdSetFragmentShadingRateEnumNV?
+        package private(set) var vkGetAccelerationStructureBuildSizesKHR:
             PFN_vkGetAccelerationStructureBuildSizesKHR?
-        package let vkCmdSetVertexInputEXT: PFN_vkCmdSetVertexInputEXT?
-        package let vkCmdSetColorWriteEnableEXT: PFN_vkCmdSetColorWriteEnableEXT?
-        package let vkCmdSetEvent2: PFN_vkCmdSetEvent2?
-        package let vkCmdSetEvent2KHR: PFN_vkCmdSetEvent2KHR?
-        package let vkCmdResetEvent2: PFN_vkCmdResetEvent2?
-        package let vkCmdResetEvent2KHR: PFN_vkCmdResetEvent2KHR?
-        package let vkCmdWaitEvents2: PFN_vkCmdWaitEvents2?
-        package let vkCmdWaitEvents2KHR: PFN_vkCmdWaitEvents2KHR?
-        package let vkCmdPipelineBarrier2: PFN_vkCmdPipelineBarrier2?
-        package let vkCmdPipelineBarrier2KHR: PFN_vkCmdPipelineBarrier2KHR?
-        package let vkQueueSubmit2: PFN_vkQueueSubmit2?
-        package let vkQueueSubmit2KHR: PFN_vkQueueSubmit2KHR?
-        package let vkCmdWriteTimestamp2: PFN_vkCmdWriteTimestamp2?
-        package let vkCmdWriteTimestamp2KHR: PFN_vkCmdWriteTimestamp2KHR?
-        package let vkCmdWriteBufferMarker2AMD: PFN_vkCmdWriteBufferMarker2AMD?
-        package let vkGetQueueCheckpointData2NV: PFN_vkGetQueueCheckpointData2NV?
-        package let vkCopyMemoryToImage: PFN_vkCopyMemoryToImage?
-        package let vkCopyMemoryToImageEXT: PFN_vkCopyMemoryToImageEXT?
-        package let vkCopyImageToMemory: PFN_vkCopyImageToMemory?
-        package let vkCopyImageToMemoryEXT: PFN_vkCopyImageToMemoryEXT?
-        package let vkCopyImageToImage: PFN_vkCopyImageToImage?
-        package let vkCopyImageToImageEXT: PFN_vkCopyImageToImageEXT?
-        package let vkTransitionImageLayout: PFN_vkTransitionImageLayout?
-        package let vkTransitionImageLayoutEXT: PFN_vkTransitionImageLayoutEXT?
-        package let vkCreateVideoSessionKHR: PFN_vkCreateVideoSessionKHR?
-        package let vkDestroyVideoSessionKHR: PFN_vkDestroyVideoSessionKHR?
-        package let vkCreateVideoSessionParametersKHR: PFN_vkCreateVideoSessionParametersKHR?
-        package let vkUpdateVideoSessionParametersKHR: PFN_vkUpdateVideoSessionParametersKHR?
-        package let vkGetEncodedVideoSessionParametersKHR:
+        package private(set) var vkCmdSetVertexInputEXT: PFN_vkCmdSetVertexInputEXT?
+        package private(set) var vkCmdSetColorWriteEnableEXT: PFN_vkCmdSetColorWriteEnableEXT?
+        package private(set) var vkCmdSetEvent2: PFN_vkCmdSetEvent2?
+        package private(set) var vkCmdSetEvent2KHR: PFN_vkCmdSetEvent2KHR?
+        package private(set) var vkCmdResetEvent2: PFN_vkCmdResetEvent2?
+        package private(set) var vkCmdResetEvent2KHR: PFN_vkCmdResetEvent2KHR?
+        package private(set) var vkCmdWaitEvents2: PFN_vkCmdWaitEvents2?
+        package private(set) var vkCmdWaitEvents2KHR: PFN_vkCmdWaitEvents2KHR?
+        package private(set) var vkCmdPipelineBarrier2: PFN_vkCmdPipelineBarrier2?
+        package private(set) var vkCmdPipelineBarrier2KHR: PFN_vkCmdPipelineBarrier2KHR?
+        package private(set) var vkQueueSubmit2: PFN_vkQueueSubmit2?
+        package private(set) var vkQueueSubmit2KHR: PFN_vkQueueSubmit2KHR?
+        package private(set) var vkCmdWriteTimestamp2: PFN_vkCmdWriteTimestamp2?
+        package private(set) var vkCmdWriteTimestamp2KHR: PFN_vkCmdWriteTimestamp2KHR?
+        package private(set) var vkCmdWriteBufferMarker2AMD: PFN_vkCmdWriteBufferMarker2AMD?
+        package private(set) var vkGetQueueCheckpointData2NV: PFN_vkGetQueueCheckpointData2NV?
+        package private(set) var vkCopyMemoryToImage: PFN_vkCopyMemoryToImage?
+        package private(set) var vkCopyMemoryToImageEXT: PFN_vkCopyMemoryToImageEXT?
+        package private(set) var vkCopyImageToMemory: PFN_vkCopyImageToMemory?
+        package private(set) var vkCopyImageToMemoryEXT: PFN_vkCopyImageToMemoryEXT?
+        package private(set) var vkCopyImageToImage: PFN_vkCopyImageToImage?
+        package private(set) var vkCopyImageToImageEXT: PFN_vkCopyImageToImageEXT?
+        package private(set) var vkTransitionImageLayout: PFN_vkTransitionImageLayout?
+        package private(set) var vkTransitionImageLayoutEXT: PFN_vkTransitionImageLayoutEXT?
+        package private(set) var vkCreateVideoSessionKHR: PFN_vkCreateVideoSessionKHR?
+        package private(set) var vkDestroyVideoSessionKHR: PFN_vkDestroyVideoSessionKHR?
+        package private(set) var vkCreateVideoSessionParametersKHR:
+            PFN_vkCreateVideoSessionParametersKHR?
+        package private(set) var vkUpdateVideoSessionParametersKHR:
+            PFN_vkUpdateVideoSessionParametersKHR?
+        package private(set) var vkGetEncodedVideoSessionParametersKHR:
             PFN_vkGetEncodedVideoSessionParametersKHR?
-        package let vkDestroyVideoSessionParametersKHR: PFN_vkDestroyVideoSessionParametersKHR?
-        package let vkGetVideoSessionMemoryRequirementsKHR:
+        package private(set) var vkDestroyVideoSessionParametersKHR:
+            PFN_vkDestroyVideoSessionParametersKHR?
+        package private(set) var vkGetVideoSessionMemoryRequirementsKHR:
             PFN_vkGetVideoSessionMemoryRequirementsKHR?
-        package let vkBindVideoSessionMemoryKHR: PFN_vkBindVideoSessionMemoryKHR?
-        package let vkCmdDecodeVideoKHR: PFN_vkCmdDecodeVideoKHR?
-        package let vkCmdBeginVideoCodingKHR: PFN_vkCmdBeginVideoCodingKHR?
-        package let vkCmdControlVideoCodingKHR: PFN_vkCmdControlVideoCodingKHR?
-        package let vkCmdEndVideoCodingKHR: PFN_vkCmdEndVideoCodingKHR?
-        package let vkCmdEncodeVideoKHR: PFN_vkCmdEncodeVideoKHR?
-        package let vkCmdDecompressMemoryNV: PFN_vkCmdDecompressMemoryNV?
-        package let vkCmdDecompressMemoryIndirectCountNV: PFN_vkCmdDecompressMemoryIndirectCountNV?
-        package let vkGetPartitionedAccelerationStructuresBuildSizesNV:
+        package private(set) var vkBindVideoSessionMemoryKHR: PFN_vkBindVideoSessionMemoryKHR?
+        package private(set) var vkCmdDecodeVideoKHR: PFN_vkCmdDecodeVideoKHR?
+        package private(set) var vkCmdBeginVideoCodingKHR: PFN_vkCmdBeginVideoCodingKHR?
+        package private(set) var vkCmdControlVideoCodingKHR: PFN_vkCmdControlVideoCodingKHR?
+        package private(set) var vkCmdEndVideoCodingKHR: PFN_vkCmdEndVideoCodingKHR?
+        package private(set) var vkCmdEncodeVideoKHR: PFN_vkCmdEncodeVideoKHR?
+        package private(set) var vkCmdDecompressMemoryNV: PFN_vkCmdDecompressMemoryNV?
+        package private(set) var vkCmdDecompressMemoryIndirectCountNV:
+            PFN_vkCmdDecompressMemoryIndirectCountNV?
+        package private(set) var vkGetPartitionedAccelerationStructuresBuildSizesNV:
             PFN_vkGetPartitionedAccelerationStructuresBuildSizesNV?
-        package let vkCmdBuildPartitionedAccelerationStructuresNV:
+        package private(set) var vkCmdBuildPartitionedAccelerationStructuresNV:
             PFN_vkCmdBuildPartitionedAccelerationStructuresNV?
-        package let vkCmdDecompressMemoryEXT: PFN_vkCmdDecompressMemoryEXT?
-        package let vkCmdDecompressMemoryIndirectCountEXT:
+        package private(set) var vkCmdDecompressMemoryEXT: PFN_vkCmdDecompressMemoryEXT?
+        package private(set) var vkCmdDecompressMemoryIndirectCountEXT:
             PFN_vkCmdDecompressMemoryIndirectCountEXT?
-        package let vkCreateCuModuleNVX: PFN_vkCreateCuModuleNVX?
-        package let vkCreateCuFunctionNVX: PFN_vkCreateCuFunctionNVX?
-        package let vkDestroyCuModuleNVX: PFN_vkDestroyCuModuleNVX?
-        package let vkDestroyCuFunctionNVX: PFN_vkDestroyCuFunctionNVX?
-        package let vkCmdCuLaunchKernelNVX: PFN_vkCmdCuLaunchKernelNVX?
-        package let vkGetDescriptorSetLayoutSizeEXT: PFN_vkGetDescriptorSetLayoutSizeEXT?
-        package let vkGetDescriptorSetLayoutBindingOffsetEXT:
+        package private(set) var vkCreateCuModuleNVX: PFN_vkCreateCuModuleNVX?
+        package private(set) var vkCreateCuFunctionNVX: PFN_vkCreateCuFunctionNVX?
+        package private(set) var vkDestroyCuModuleNVX: PFN_vkDestroyCuModuleNVX?
+        package private(set) var vkDestroyCuFunctionNVX: PFN_vkDestroyCuFunctionNVX?
+        package private(set) var vkCmdCuLaunchKernelNVX: PFN_vkCmdCuLaunchKernelNVX?
+        package private(set) var vkGetDescriptorSetLayoutSizeEXT:
+            PFN_vkGetDescriptorSetLayoutSizeEXT?
+        package private(set) var vkGetDescriptorSetLayoutBindingOffsetEXT:
             PFN_vkGetDescriptorSetLayoutBindingOffsetEXT?
-        package let vkGetDescriptorEXT: PFN_vkGetDescriptorEXT?
-        package let vkCmdBindDescriptorBuffersEXT: PFN_vkCmdBindDescriptorBuffersEXT?
-        package let vkCmdSetDescriptorBufferOffsetsEXT: PFN_vkCmdSetDescriptorBufferOffsetsEXT?
-        package let vkCmdBindDescriptorBufferEmbeddedSamplersEXT:
+        package private(set) var vkGetDescriptorEXT: PFN_vkGetDescriptorEXT?
+        package private(set) var vkCmdBindDescriptorBuffersEXT: PFN_vkCmdBindDescriptorBuffersEXT?
+        package private(set) var vkCmdSetDescriptorBufferOffsetsEXT:
+            PFN_vkCmdSetDescriptorBufferOffsetsEXT?
+        package private(set) var vkCmdBindDescriptorBufferEmbeddedSamplersEXT:
             PFN_vkCmdBindDescriptorBufferEmbeddedSamplersEXT?
-        package let vkGetBufferOpaqueCaptureDescriptorDataEXT:
+        package private(set) var vkGetBufferOpaqueCaptureDescriptorDataEXT:
             PFN_vkGetBufferOpaqueCaptureDescriptorDataEXT?
-        package let vkGetImageOpaqueCaptureDescriptorDataEXT:
+        package private(set) var vkGetImageOpaqueCaptureDescriptorDataEXT:
             PFN_vkGetImageOpaqueCaptureDescriptorDataEXT?
-        package let vkGetImageViewOpaqueCaptureDescriptorDataEXT:
+        package private(set) var vkGetImageViewOpaqueCaptureDescriptorDataEXT:
             PFN_vkGetImageViewOpaqueCaptureDescriptorDataEXT?
-        package let vkGetSamplerOpaqueCaptureDescriptorDataEXT:
+        package private(set) var vkGetSamplerOpaqueCaptureDescriptorDataEXT:
             PFN_vkGetSamplerOpaqueCaptureDescriptorDataEXT?
-        package let vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT:
+        package private(set) var vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT:
             PFN_vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT?
-        package let vkSetDeviceMemoryPriorityEXT: PFN_vkSetDeviceMemoryPriorityEXT?
-        package let vkWaitForPresent2KHR: PFN_vkWaitForPresent2KHR?
-        package let vkWaitForPresentKHR: PFN_vkWaitForPresentKHR?
-        package let vkCmdBeginRendering: PFN_vkCmdBeginRendering?
-        package let vkCmdBeginRenderingKHR: PFN_vkCmdBeginRenderingKHR?
-        package let vkCmdEndRendering: PFN_vkCmdEndRendering?
-        package let vkCmdEndRendering2KHR: PFN_vkCmdEndRendering2KHR?
-        package let vkCmdEndRendering2EXT: PFN_vkCmdEndRendering2EXT?
-        package let vkCmdEndRenderingKHR: PFN_vkCmdEndRenderingKHR?
-        package let vkGetDescriptorSetLayoutHostMappingInfoVALVE:
+        package private(set) var vkSetDeviceMemoryPriorityEXT: PFN_vkSetDeviceMemoryPriorityEXT?
+        package private(set) var vkWaitForPresent2KHR: PFN_vkWaitForPresent2KHR?
+        package private(set) var vkWaitForPresentKHR: PFN_vkWaitForPresentKHR?
+        package private(set) var vkCmdBeginRendering: PFN_vkCmdBeginRendering?
+        package private(set) var vkCmdBeginRenderingKHR: PFN_vkCmdBeginRenderingKHR?
+        package private(set) var vkCmdEndRendering: PFN_vkCmdEndRendering?
+        package private(set) var vkCmdEndRendering2KHR: PFN_vkCmdEndRendering2KHR?
+        package private(set) var vkCmdEndRendering2EXT: PFN_vkCmdEndRendering2EXT?
+        package private(set) var vkCmdEndRenderingKHR: PFN_vkCmdEndRenderingKHR?
+        package private(set) var vkGetDescriptorSetLayoutHostMappingInfoVALVE:
             PFN_vkGetDescriptorSetLayoutHostMappingInfoVALVE?
-        package let vkGetDescriptorSetHostMappingVALVE: PFN_vkGetDescriptorSetHostMappingVALVE?
-        package let vkCreateMicromapEXT: PFN_vkCreateMicromapEXT?
-        package let vkCmdBuildMicromapsEXT: PFN_vkCmdBuildMicromapsEXT?
-        package let vkBuildMicromapsEXT: PFN_vkBuildMicromapsEXT?
-        package let vkDestroyMicromapEXT: PFN_vkDestroyMicromapEXT?
-        package let vkCmdCopyMicromapEXT: PFN_vkCmdCopyMicromapEXT?
-        package let vkCopyMicromapEXT: PFN_vkCopyMicromapEXT?
-        package let vkCmdCopyMicromapToMemoryEXT: PFN_vkCmdCopyMicromapToMemoryEXT?
-        package let vkCopyMicromapToMemoryEXT: PFN_vkCopyMicromapToMemoryEXT?
-        package let vkCmdCopyMemoryToMicromapEXT: PFN_vkCmdCopyMemoryToMicromapEXT?
-        package let vkCopyMemoryToMicromapEXT: PFN_vkCopyMemoryToMicromapEXT?
-        package let vkCmdWriteMicromapsPropertiesEXT: PFN_vkCmdWriteMicromapsPropertiesEXT?
-        package let vkWriteMicromapsPropertiesEXT: PFN_vkWriteMicromapsPropertiesEXT?
-        package let vkGetDeviceMicromapCompatibilityEXT: PFN_vkGetDeviceMicromapCompatibilityEXT?
-        package let vkGetMicromapBuildSizesEXT: PFN_vkGetMicromapBuildSizesEXT?
-        package let vkGetShaderModuleIdentifierEXT: PFN_vkGetShaderModuleIdentifierEXT?
-        package let vkGetShaderModuleCreateInfoIdentifierEXT:
+        package private(set) var vkGetDescriptorSetHostMappingVALVE:
+            PFN_vkGetDescriptorSetHostMappingVALVE?
+        package private(set) var vkCreateMicromapEXT: PFN_vkCreateMicromapEXT?
+        package private(set) var vkCmdBuildMicromapsEXT: PFN_vkCmdBuildMicromapsEXT?
+        package private(set) var vkBuildMicromapsEXT: PFN_vkBuildMicromapsEXT?
+        package private(set) var vkDestroyMicromapEXT: PFN_vkDestroyMicromapEXT?
+        package private(set) var vkCmdCopyMicromapEXT: PFN_vkCmdCopyMicromapEXT?
+        package private(set) var vkCopyMicromapEXT: PFN_vkCopyMicromapEXT?
+        package private(set) var vkCmdCopyMicromapToMemoryEXT: PFN_vkCmdCopyMicromapToMemoryEXT?
+        package private(set) var vkCopyMicromapToMemoryEXT: PFN_vkCopyMicromapToMemoryEXT?
+        package private(set) var vkCmdCopyMemoryToMicromapEXT: PFN_vkCmdCopyMemoryToMicromapEXT?
+        package private(set) var vkCopyMemoryToMicromapEXT: PFN_vkCopyMemoryToMicromapEXT?
+        package private(set) var vkCmdWriteMicromapsPropertiesEXT:
+            PFN_vkCmdWriteMicromapsPropertiesEXT?
+        package private(set) var vkWriteMicromapsPropertiesEXT: PFN_vkWriteMicromapsPropertiesEXT?
+        package private(set) var vkGetDeviceMicromapCompatibilityEXT:
+            PFN_vkGetDeviceMicromapCompatibilityEXT?
+        package private(set) var vkGetMicromapBuildSizesEXT: PFN_vkGetMicromapBuildSizesEXT?
+        package private(set) var vkGetShaderModuleIdentifierEXT: PFN_vkGetShaderModuleIdentifierEXT?
+        package private(set) var vkGetShaderModuleCreateInfoIdentifierEXT:
             PFN_vkGetShaderModuleCreateInfoIdentifierEXT?
-        package let vkGetImageSubresourceLayout2: PFN_vkGetImageSubresourceLayout2?
-        package let vkGetImageSubresourceLayout2KHR: PFN_vkGetImageSubresourceLayout2KHR?
-        package let vkGetImageSubresourceLayout2EXT: PFN_vkGetImageSubresourceLayout2EXT?
-        package let vkGetPipelinePropertiesEXT: PFN_vkGetPipelinePropertiesEXT?
-        package let vkCmdBindTileMemoryQCOM: PFN_vkCmdBindTileMemoryQCOM?
-        package let vkGetFramebufferTilePropertiesQCOM: PFN_vkGetFramebufferTilePropertiesQCOM?
-        package let vkGetDynamicRenderingTilePropertiesQCOM:
+        package private(set) var vkGetImageSubresourceLayout2: PFN_vkGetImageSubresourceLayout2?
+        package private(set) var vkGetImageSubresourceLayout2KHR:
+            PFN_vkGetImageSubresourceLayout2KHR?
+        package private(set) var vkGetImageSubresourceLayout2EXT:
+            PFN_vkGetImageSubresourceLayout2EXT?
+        package private(set) var vkGetPipelinePropertiesEXT: PFN_vkGetPipelinePropertiesEXT?
+        package private(set) var vkCmdBindTileMemoryQCOM: PFN_vkCmdBindTileMemoryQCOM?
+        package private(set) var vkGetFramebufferTilePropertiesQCOM:
+            PFN_vkGetFramebufferTilePropertiesQCOM?
+        package private(set) var vkGetDynamicRenderingTilePropertiesQCOM:
             PFN_vkGetDynamicRenderingTilePropertiesQCOM?
-        package let vkCreateOpticalFlowSessionNV: PFN_vkCreateOpticalFlowSessionNV?
-        package let vkDestroyOpticalFlowSessionNV: PFN_vkDestroyOpticalFlowSessionNV?
-        package let vkBindOpticalFlowSessionImageNV: PFN_vkBindOpticalFlowSessionImageNV?
-        package let vkCmdOpticalFlowExecuteNV: PFN_vkCmdOpticalFlowExecuteNV?
-        package let vkGetDeviceFaultInfoEXT: PFN_vkGetDeviceFaultInfoEXT?
-        package let vkGetDeviceFaultReportsKHR: PFN_vkGetDeviceFaultReportsKHR?
-        package let vkGetDeviceFaultDebugInfoKHR: PFN_vkGetDeviceFaultDebugInfoKHR?
-        package let vkCmdSetDepthBias2EXT: PFN_vkCmdSetDepthBias2EXT?
-        package let vkReleaseSwapchainImagesKHR: PFN_vkReleaseSwapchainImagesKHR?
-        package let vkReleaseSwapchainImagesEXT: PFN_vkReleaseSwapchainImagesEXT?
-        package let vkGetDeviceImageSubresourceLayout: PFN_vkGetDeviceImageSubresourceLayout?
-        package let vkGetDeviceImageSubresourceLayoutKHR: PFN_vkGetDeviceImageSubresourceLayoutKHR?
-        package let vkMapMemory2: PFN_vkMapMemory2?
-        package let vkMapMemory2KHR: PFN_vkMapMemory2KHR?
-        package let vkUnmapMemory2: PFN_vkUnmapMemory2?
-        package let vkUnmapMemory2KHR: PFN_vkUnmapMemory2KHR?
-        package let vkCreateShadersEXT: PFN_vkCreateShadersEXT?
-        package let vkDestroyShaderEXT: PFN_vkDestroyShaderEXT?
-        package let vkGetShaderBinaryDataEXT: PFN_vkGetShaderBinaryDataEXT?
-        package let vkCmdBindShadersEXT: PFN_vkCmdBindShadersEXT?
-        package let vkSetSwapchainPresentTimingQueueSizeEXT:
+        package private(set) var vkCreateOpticalFlowSessionNV: PFN_vkCreateOpticalFlowSessionNV?
+        package private(set) var vkDestroyOpticalFlowSessionNV: PFN_vkDestroyOpticalFlowSessionNV?
+        package private(set) var vkBindOpticalFlowSessionImageNV:
+            PFN_vkBindOpticalFlowSessionImageNV?
+        package private(set) var vkCmdOpticalFlowExecuteNV: PFN_vkCmdOpticalFlowExecuteNV?
+        package private(set) var vkGetDeviceFaultInfoEXT: PFN_vkGetDeviceFaultInfoEXT?
+        package private(set) var vkGetDeviceFaultReportsKHR: PFN_vkGetDeviceFaultReportsKHR?
+        package private(set) var vkGetDeviceFaultDebugInfoKHR: PFN_vkGetDeviceFaultDebugInfoKHR?
+        package private(set) var vkCmdSetDepthBias2EXT: PFN_vkCmdSetDepthBias2EXT?
+        package private(set) var vkReleaseSwapchainImagesKHR: PFN_vkReleaseSwapchainImagesKHR?
+        package private(set) var vkReleaseSwapchainImagesEXT: PFN_vkReleaseSwapchainImagesEXT?
+        package private(set) var vkGetDeviceImageSubresourceLayout:
+            PFN_vkGetDeviceImageSubresourceLayout?
+        package private(set) var vkGetDeviceImageSubresourceLayoutKHR:
+            PFN_vkGetDeviceImageSubresourceLayoutKHR?
+        package private(set) var vkMapMemory2: PFN_vkMapMemory2?
+        package private(set) var vkMapMemory2KHR: PFN_vkMapMemory2KHR?
+        package private(set) var vkUnmapMemory2: PFN_vkUnmapMemory2?
+        package private(set) var vkUnmapMemory2KHR: PFN_vkUnmapMemory2KHR?
+        package private(set) var vkCreateShadersEXT: PFN_vkCreateShadersEXT?
+        package private(set) var vkDestroyShaderEXT: PFN_vkDestroyShaderEXT?
+        package private(set) var vkGetShaderBinaryDataEXT: PFN_vkGetShaderBinaryDataEXT?
+        package private(set) var vkCmdBindShadersEXT: PFN_vkCmdBindShadersEXT?
+        package private(set) var vkSetSwapchainPresentTimingQueueSizeEXT:
             PFN_vkSetSwapchainPresentTimingQueueSizeEXT?
-        package let vkGetSwapchainTimingPropertiesEXT: PFN_vkGetSwapchainTimingPropertiesEXT?
-        package let vkGetSwapchainTimeDomainPropertiesEXT:
+        package private(set) var vkGetSwapchainTimingPropertiesEXT:
+            PFN_vkGetSwapchainTimingPropertiesEXT?
+        package private(set) var vkGetSwapchainTimeDomainPropertiesEXT:
             PFN_vkGetSwapchainTimeDomainPropertiesEXT?
-        package let vkGetPastPresentationTimingEXT: PFN_vkGetPastPresentationTimingEXT?
-        package let vkCmdBindDescriptorSets2: PFN_vkCmdBindDescriptorSets2?
-        package let vkCmdBindDescriptorSets2KHR: PFN_vkCmdBindDescriptorSets2KHR?
-        package let vkCmdPushConstants2: PFN_vkCmdPushConstants2?
-        package let vkCmdPushConstants2KHR: PFN_vkCmdPushConstants2KHR?
-        package let vkCmdPushDescriptorSet2: PFN_vkCmdPushDescriptorSet2?
-        package let vkCmdPushDescriptorSet2KHR: PFN_vkCmdPushDescriptorSet2KHR?
-        package let vkCmdPushDescriptorSetWithTemplate2: PFN_vkCmdPushDescriptorSetWithTemplate2?
-        package let vkCmdPushDescriptorSetWithTemplate2KHR:
+        package private(set) var vkGetPastPresentationTimingEXT: PFN_vkGetPastPresentationTimingEXT?
+        package private(set) var vkCmdBindDescriptorSets2: PFN_vkCmdBindDescriptorSets2?
+        package private(set) var vkCmdBindDescriptorSets2KHR: PFN_vkCmdBindDescriptorSets2KHR?
+        package private(set) var vkCmdPushConstants2: PFN_vkCmdPushConstants2?
+        package private(set) var vkCmdPushConstants2KHR: PFN_vkCmdPushConstants2KHR?
+        package private(set) var vkCmdPushDescriptorSet2: PFN_vkCmdPushDescriptorSet2?
+        package private(set) var vkCmdPushDescriptorSet2KHR: PFN_vkCmdPushDescriptorSet2KHR?
+        package private(set) var vkCmdPushDescriptorSetWithTemplate2:
+            PFN_vkCmdPushDescriptorSetWithTemplate2?
+        package private(set) var vkCmdPushDescriptorSetWithTemplate2KHR:
             PFN_vkCmdPushDescriptorSetWithTemplate2KHR?
-        package let vkCmdSetDescriptorBufferOffsets2EXT: PFN_vkCmdSetDescriptorBufferOffsets2EXT?
-        package let vkCmdBindDescriptorBufferEmbeddedSamplers2EXT:
+        package private(set) var vkCmdSetDescriptorBufferOffsets2EXT:
+            PFN_vkCmdSetDescriptorBufferOffsets2EXT?
+        package private(set) var vkCmdBindDescriptorBufferEmbeddedSamplers2EXT:
             PFN_vkCmdBindDescriptorBufferEmbeddedSamplers2EXT?
-        package let vkSetLatencySleepModeNV: PFN_vkSetLatencySleepModeNV?
-        package let vkLatencySleepNV: PFN_vkLatencySleepNV?
-        package let vkSetLatencyMarkerNV: PFN_vkSetLatencyMarkerNV?
-        package let vkGetLatencyTimingsNV: PFN_vkGetLatencyTimingsNV?
-        package let vkQueueNotifyOutOfBandNV: PFN_vkQueueNotifyOutOfBandNV?
-        package let vkCmdSetRenderingAttachmentLocations: PFN_vkCmdSetRenderingAttachmentLocations?
-        package let vkCmdSetRenderingAttachmentLocationsKHR:
+        package private(set) var vkSetLatencySleepModeNV: PFN_vkSetLatencySleepModeNV?
+        package private(set) var vkLatencySleepNV: PFN_vkLatencySleepNV?
+        package private(set) var vkSetLatencyMarkerNV: PFN_vkSetLatencyMarkerNV?
+        package private(set) var vkGetLatencyTimingsNV: PFN_vkGetLatencyTimingsNV?
+        package private(set) var vkQueueNotifyOutOfBandNV: PFN_vkQueueNotifyOutOfBandNV?
+        package private(set) var vkCmdSetRenderingAttachmentLocations:
+            PFN_vkCmdSetRenderingAttachmentLocations?
+        package private(set) var vkCmdSetRenderingAttachmentLocationsKHR:
             PFN_vkCmdSetRenderingAttachmentLocationsKHR?
-        package let vkCmdSetRenderingInputAttachmentIndices:
+        package private(set) var vkCmdSetRenderingInputAttachmentIndices:
             PFN_vkCmdSetRenderingInputAttachmentIndices?
-        package let vkCmdSetRenderingInputAttachmentIndicesKHR:
+        package private(set) var vkCmdSetRenderingInputAttachmentIndicesKHR:
             PFN_vkCmdSetRenderingInputAttachmentIndicesKHR?
-        package let vkCmdSetDepthClampRangeEXT: PFN_vkCmdSetDepthClampRangeEXT?
-        package let vkConvertCooperativeVectorMatrixNV: PFN_vkConvertCooperativeVectorMatrixNV?
-        package let vkCmdConvertCooperativeVectorMatrixNV:
+        package private(set) var vkCmdSetDepthClampRangeEXT: PFN_vkCmdSetDepthClampRangeEXT?
+        package private(set) var vkConvertCooperativeVectorMatrixNV:
+            PFN_vkConvertCooperativeVectorMatrixNV?
+        package private(set) var vkCmdConvertCooperativeVectorMatrixNV:
             PFN_vkCmdConvertCooperativeVectorMatrixNV?
-        package let vkCmdDispatchTileQCOM: PFN_vkCmdDispatchTileQCOM?
-        package let vkCmdBeginPerTileExecutionQCOM: PFN_vkCmdBeginPerTileExecutionQCOM?
-        package let vkCmdEndPerTileExecutionQCOM: PFN_vkCmdEndPerTileExecutionQCOM?
-        package let vkCreateExternalComputeQueueNV: PFN_vkCreateExternalComputeQueueNV?
-        package let vkDestroyExternalComputeQueueNV: PFN_vkDestroyExternalComputeQueueNV?
-        package let vkCreateShaderInstrumentationARM: PFN_vkCreateShaderInstrumentationARM?
-        package let vkDestroyShaderInstrumentationARM: PFN_vkDestroyShaderInstrumentationARM?
-        package let vkCmdBeginShaderInstrumentationARM: PFN_vkCmdBeginShaderInstrumentationARM?
-        package let vkCmdEndShaderInstrumentationARM: PFN_vkCmdEndShaderInstrumentationARM?
-        package let vkGetShaderInstrumentationValuesARM: PFN_vkGetShaderInstrumentationValuesARM?
-        package let vkClearShaderInstrumentationMetricsARM:
+        package private(set) var vkCmdDispatchTileQCOM: PFN_vkCmdDispatchTileQCOM?
+        package private(set) var vkCmdBeginPerTileExecutionQCOM: PFN_vkCmdBeginPerTileExecutionQCOM?
+        package private(set) var vkCmdEndPerTileExecutionQCOM: PFN_vkCmdEndPerTileExecutionQCOM?
+        package private(set) var vkCreateExternalComputeQueueNV: PFN_vkCreateExternalComputeQueueNV?
+        package private(set) var vkDestroyExternalComputeQueueNV:
+            PFN_vkDestroyExternalComputeQueueNV?
+        package private(set) var vkCreateShaderInstrumentationARM:
+            PFN_vkCreateShaderInstrumentationARM?
+        package private(set) var vkDestroyShaderInstrumentationARM:
+            PFN_vkDestroyShaderInstrumentationARM?
+        package private(set) var vkCmdBeginShaderInstrumentationARM:
+            PFN_vkCmdBeginShaderInstrumentationARM?
+        package private(set) var vkCmdEndShaderInstrumentationARM:
+            PFN_vkCmdEndShaderInstrumentationARM?
+        package private(set) var vkGetShaderInstrumentationValuesARM:
+            PFN_vkGetShaderInstrumentationValuesARM?
+        package private(set) var vkClearShaderInstrumentationMetricsARM:
             PFN_vkClearShaderInstrumentationMetricsARM?
-        package let vkCreateTensorARM: PFN_vkCreateTensorARM?
-        package let vkDestroyTensorARM: PFN_vkDestroyTensorARM?
-        package let vkCreateTensorViewARM: PFN_vkCreateTensorViewARM?
-        package let vkDestroyTensorViewARM: PFN_vkDestroyTensorViewARM?
-        package let vkGetTensorMemoryRequirementsARM: PFN_vkGetTensorMemoryRequirementsARM?
-        package let vkBindTensorMemoryARM: PFN_vkBindTensorMemoryARM?
-        package let vkGetDeviceTensorMemoryRequirementsARM:
+        package private(set) var vkCreateTensorARM: PFN_vkCreateTensorARM?
+        package private(set) var vkDestroyTensorARM: PFN_vkDestroyTensorARM?
+        package private(set) var vkCreateTensorViewARM: PFN_vkCreateTensorViewARM?
+        package private(set) var vkDestroyTensorViewARM: PFN_vkDestroyTensorViewARM?
+        package private(set) var vkGetTensorMemoryRequirementsARM:
+            PFN_vkGetTensorMemoryRequirementsARM?
+        package private(set) var vkBindTensorMemoryARM: PFN_vkBindTensorMemoryARM?
+        package private(set) var vkGetDeviceTensorMemoryRequirementsARM:
             PFN_vkGetDeviceTensorMemoryRequirementsARM?
-        package let vkCmdCopyTensorARM: PFN_vkCmdCopyTensorARM?
-        package let vkGetTensorOpaqueCaptureDescriptorDataARM:
+        package private(set) var vkCmdCopyTensorARM: PFN_vkCmdCopyTensorARM?
+        package private(set) var vkGetTensorOpaqueCaptureDescriptorDataARM:
             PFN_vkGetTensorOpaqueCaptureDescriptorDataARM?
-        package let vkGetTensorViewOpaqueCaptureDescriptorDataARM:
+        package private(set) var vkGetTensorViewOpaqueCaptureDescriptorDataARM:
             PFN_vkGetTensorViewOpaqueCaptureDescriptorDataARM?
-        package let vkCreateDataGraphPipelinesARM: PFN_vkCreateDataGraphPipelinesARM?
-        package let vkCreateDataGraphPipelineSessionARM: PFN_vkCreateDataGraphPipelineSessionARM?
-        package let vkGetDataGraphPipelineSessionBindPointRequirementsARM:
+        package private(set) var vkCreateDataGraphPipelinesARM: PFN_vkCreateDataGraphPipelinesARM?
+        package private(set) var vkCreateDataGraphPipelineSessionARM:
+            PFN_vkCreateDataGraphPipelineSessionARM?
+        package private(set) var vkGetDataGraphPipelineSessionBindPointRequirementsARM:
             PFN_vkGetDataGraphPipelineSessionBindPointRequirementsARM?
-        package let vkGetDataGraphPipelineSessionMemoryRequirementsARM:
+        package private(set) var vkGetDataGraphPipelineSessionMemoryRequirementsARM:
             PFN_vkGetDataGraphPipelineSessionMemoryRequirementsARM?
-        package let vkBindDataGraphPipelineSessionMemoryARM:
+        package private(set) var vkBindDataGraphPipelineSessionMemoryARM:
             PFN_vkBindDataGraphPipelineSessionMemoryARM?
-        package let vkDestroyDataGraphPipelineSessionARM: PFN_vkDestroyDataGraphPipelineSessionARM?
-        package let vkCmdDispatchDataGraphARM: PFN_vkCmdDispatchDataGraphARM?
-        package let vkGetDataGraphPipelineAvailablePropertiesARM:
+        package private(set) var vkDestroyDataGraphPipelineSessionARM:
+            PFN_vkDestroyDataGraphPipelineSessionARM?
+        package private(set) var vkCmdDispatchDataGraphARM: PFN_vkCmdDispatchDataGraphARM?
+        package private(set) var vkGetDataGraphPipelineAvailablePropertiesARM:
             PFN_vkGetDataGraphPipelineAvailablePropertiesARM?
-        package let vkGetDataGraphPipelinePropertiesARM: PFN_vkGetDataGraphPipelinePropertiesARM?
-        package let vkQueueSetPerfHintQCOM: PFN_vkQueueSetPerfHintQCOM?
-        package let vkCmdSetComputeOccupancyPriorityNV: PFN_vkCmdSetComputeOccupancyPriorityNV?
-        package let vkWriteSamplerDescriptorsEXT: PFN_vkWriteSamplerDescriptorsEXT?
-        package let vkWriteResourceDescriptorsEXT: PFN_vkWriteResourceDescriptorsEXT?
-        package let vkCmdBindSamplerHeapEXT: PFN_vkCmdBindSamplerHeapEXT?
-        package let vkCmdBindResourceHeapEXT: PFN_vkCmdBindResourceHeapEXT?
-        package let vkCmdPushDataEXT: PFN_vkCmdPushDataEXT?
-        package let vkRegisterCustomBorderColorEXT: PFN_vkRegisterCustomBorderColorEXT?
-        package let vkUnregisterCustomBorderColorEXT: PFN_vkUnregisterCustomBorderColorEXT?
-        package let vkGetImageOpaqueCaptureDataEXT: PFN_vkGetImageOpaqueCaptureDataEXT?
-        package let vkGetTensorOpaqueCaptureDataARM: PFN_vkGetTensorOpaqueCaptureDataARM?
-        package let vkCmdCopyMemoryKHR: PFN_vkCmdCopyMemoryKHR?
-        package let vkCmdCopyMemoryToImageKHR: PFN_vkCmdCopyMemoryToImageKHR?
-        package let vkCmdCopyImageToMemoryKHR: PFN_vkCmdCopyImageToMemoryKHR?
-        package let vkCmdUpdateMemoryKHR: PFN_vkCmdUpdateMemoryKHR?
-        package let vkCmdFillMemoryKHR: PFN_vkCmdFillMemoryKHR?
-        package let vkCmdCopyQueryPoolResultsToMemoryKHR: PFN_vkCmdCopyQueryPoolResultsToMemoryKHR?
-        package let vkCmdBeginConditionalRendering2EXT: PFN_vkCmdBeginConditionalRendering2EXT?
-        package let vkCmdBindTransformFeedbackBuffers2EXT:
+        package private(set) var vkGetDataGraphPipelinePropertiesARM:
+            PFN_vkGetDataGraphPipelinePropertiesARM?
+        package private(set) var vkQueueSetPerfHintQCOM: PFN_vkQueueSetPerfHintQCOM?
+        package private(set) var vkCmdSetComputeOccupancyPriorityNV:
+            PFN_vkCmdSetComputeOccupancyPriorityNV?
+        package private(set) var vkWriteSamplerDescriptorsEXT: PFN_vkWriteSamplerDescriptorsEXT?
+        package private(set) var vkWriteResourceDescriptorsEXT: PFN_vkWriteResourceDescriptorsEXT?
+        package private(set) var vkCmdBindSamplerHeapEXT: PFN_vkCmdBindSamplerHeapEXT?
+        package private(set) var vkCmdBindResourceHeapEXT: PFN_vkCmdBindResourceHeapEXT?
+        package private(set) var vkCmdPushDataEXT: PFN_vkCmdPushDataEXT?
+        package private(set) var vkRegisterCustomBorderColorEXT: PFN_vkRegisterCustomBorderColorEXT?
+        package private(set) var vkUnregisterCustomBorderColorEXT:
+            PFN_vkUnregisterCustomBorderColorEXT?
+        package private(set) var vkGetImageOpaqueCaptureDataEXT: PFN_vkGetImageOpaqueCaptureDataEXT?
+        package private(set) var vkGetTensorOpaqueCaptureDataARM:
+            PFN_vkGetTensorOpaqueCaptureDataARM?
+        package private(set) var vkCmdCopyMemoryKHR: PFN_vkCmdCopyMemoryKHR?
+        package private(set) var vkCmdCopyMemoryToImageKHR: PFN_vkCmdCopyMemoryToImageKHR?
+        package private(set) var vkCmdCopyImageToMemoryKHR: PFN_vkCmdCopyImageToMemoryKHR?
+        package private(set) var vkCmdUpdateMemoryKHR: PFN_vkCmdUpdateMemoryKHR?
+        package private(set) var vkCmdFillMemoryKHR: PFN_vkCmdFillMemoryKHR?
+        package private(set) var vkCmdCopyQueryPoolResultsToMemoryKHR:
+            PFN_vkCmdCopyQueryPoolResultsToMemoryKHR?
+        package private(set) var vkCmdBeginConditionalRendering2EXT:
+            PFN_vkCmdBeginConditionalRendering2EXT?
+        package private(set) var vkCmdBindTransformFeedbackBuffers2EXT:
             PFN_vkCmdBindTransformFeedbackBuffers2EXT?
-        package let vkCmdBeginTransformFeedback2EXT: PFN_vkCmdBeginTransformFeedback2EXT?
-        package let vkCmdEndTransformFeedback2EXT: PFN_vkCmdEndTransformFeedback2EXT?
-        package let vkCmdDrawIndirectByteCount2EXT: PFN_vkCmdDrawIndirectByteCount2EXT?
-        package let vkCmdWriteMarkerToMemoryAMD: PFN_vkCmdWriteMarkerToMemoryAMD?
-        package let vkCmdBindIndexBuffer3KHR: PFN_vkCmdBindIndexBuffer3KHR?
-        package let vkCmdBindVertexBuffers3KHR: PFN_vkCmdBindVertexBuffers3KHR?
-        package let vkCmdDrawIndirect2KHR: PFN_vkCmdDrawIndirect2KHR?
-        package let vkCmdDrawIndexedIndirect2KHR: PFN_vkCmdDrawIndexedIndirect2KHR?
-        package let vkCmdDrawIndirectCount2KHR: PFN_vkCmdDrawIndirectCount2KHR?
-        package let vkCmdDrawIndexedIndirectCount2KHR: PFN_vkCmdDrawIndexedIndirectCount2KHR?
-        package let vkCmdDrawMeshTasksIndirect2EXT: PFN_vkCmdDrawMeshTasksIndirect2EXT?
-        package let vkCmdDrawMeshTasksIndirectCount2EXT: PFN_vkCmdDrawMeshTasksIndirectCount2EXT?
-        package let vkCmdDispatchIndirect2KHR: PFN_vkCmdDispatchIndirect2KHR?
-        package let vkCreateAccelerationStructure2KHR: PFN_vkCreateAccelerationStructure2KHR?
-        package let vkCmdSetDispatchParametersARM: PFN_vkCmdSetDispatchParametersARM?
-        package init(_ handle: VkDevice?, loader: PFN_vkGetDeviceProcAddr) {
-            unsafe self.vkDestroyDevice = vkLoad(
-                loader(handle, "vkDestroyDevice"), as: PFN_vkDestroyDevice.self)
-            unsafe self.vkGetDeviceQueue = vkLoad(
-                loader(handle, "vkGetDeviceQueue"), as: PFN_vkGetDeviceQueue.self)
-            unsafe self.vkQueueSubmit = vkLoad(
-                loader(handle, "vkQueueSubmit"), as: PFN_vkQueueSubmit.self)
-            unsafe self.vkQueueWaitIdle = vkLoad(
-                loader(handle, "vkQueueWaitIdle"), as: PFN_vkQueueWaitIdle.self)
-            unsafe self.vkDeviceWaitIdle = vkLoad(
-                loader(handle, "vkDeviceWaitIdle"), as: PFN_vkDeviceWaitIdle.self)
-            unsafe self.vkAllocateMemory = vkLoad(
-                loader(handle, "vkAllocateMemory"), as: PFN_vkAllocateMemory.self)
-            unsafe self.vkFreeMemory = vkLoad(
-                loader(handle, "vkFreeMemory"), as: PFN_vkFreeMemory.self)
-            unsafe self.vkMapMemory = vkLoad(
-                loader(handle, "vkMapMemory"), as: PFN_vkMapMemory.self)
-            unsafe self.vkUnmapMemory = vkLoad(
-                loader(handle, "vkUnmapMemory"), as: PFN_vkUnmapMemory.self)
-            unsafe self.vkFlushMappedMemoryRanges = vkLoad(
-                loader(handle, "vkFlushMappedMemoryRanges"), as: PFN_vkFlushMappedMemoryRanges.self)
-            unsafe self.vkInvalidateMappedMemoryRanges = vkLoad(
-                loader(handle, "vkInvalidateMappedMemoryRanges"),
-                as: PFN_vkInvalidateMappedMemoryRanges.self)
-            unsafe self.vkGetDeviceMemoryCommitment = vkLoad(
-                loader(handle, "vkGetDeviceMemoryCommitment"),
-                as: PFN_vkGetDeviceMemoryCommitment.self)
-            unsafe self.vkGetBufferMemoryRequirements = vkLoad(
-                loader(handle, "vkGetBufferMemoryRequirements"),
-                as: PFN_vkGetBufferMemoryRequirements.self)
-            unsafe self.vkBindBufferMemory = vkLoad(
-                loader(handle, "vkBindBufferMemory"), as: PFN_vkBindBufferMemory.self)
-            unsafe self.vkGetImageMemoryRequirements = vkLoad(
-                loader(handle, "vkGetImageMemoryRequirements"),
-                as: PFN_vkGetImageMemoryRequirements.self)
-            unsafe self.vkBindImageMemory = vkLoad(
-                loader(handle, "vkBindImageMemory"), as: PFN_vkBindImageMemory.self)
-            unsafe self.vkGetImageSparseMemoryRequirements = vkLoad(
-                loader(handle, "vkGetImageSparseMemoryRequirements"),
-                as: PFN_vkGetImageSparseMemoryRequirements.self)
-            unsafe self.vkQueueBindSparse = vkLoad(
-                loader(handle, "vkQueueBindSparse"), as: PFN_vkQueueBindSparse.self)
-            unsafe self.vkCreateFence = vkLoad(
-                loader(handle, "vkCreateFence"), as: PFN_vkCreateFence.self)
-            unsafe self.vkDestroyFence = vkLoad(
-                loader(handle, "vkDestroyFence"), as: PFN_vkDestroyFence.self)
-            unsafe self.vkResetFences = vkLoad(
-                loader(handle, "vkResetFences"), as: PFN_vkResetFences.self)
-            unsafe self.vkGetFenceStatus = vkLoad(
-                loader(handle, "vkGetFenceStatus"), as: PFN_vkGetFenceStatus.self)
-            unsafe self.vkWaitForFences = vkLoad(
-                loader(handle, "vkWaitForFences"), as: PFN_vkWaitForFences.self)
-            unsafe self.vkCreateSemaphore = vkLoad(
-                loader(handle, "vkCreateSemaphore"), as: PFN_vkCreateSemaphore.self)
-            unsafe self.vkDestroySemaphore = vkLoad(
-                loader(handle, "vkDestroySemaphore"), as: PFN_vkDestroySemaphore.self)
-            unsafe self.vkCreateEvent = vkLoad(
-                loader(handle, "vkCreateEvent"), as: PFN_vkCreateEvent.self)
-            unsafe self.vkDestroyEvent = vkLoad(
-                loader(handle, "vkDestroyEvent"), as: PFN_vkDestroyEvent.self)
-            unsafe self.vkGetEventStatus = vkLoad(
-                loader(handle, "vkGetEventStatus"), as: PFN_vkGetEventStatus.self)
-            unsafe self.vkSetEvent = vkLoad(loader(handle, "vkSetEvent"), as: PFN_vkSetEvent.self)
-            unsafe self.vkResetEvent = vkLoad(
-                loader(handle, "vkResetEvent"), as: PFN_vkResetEvent.self)
-            unsafe self.vkCreateQueryPool = vkLoad(
-                loader(handle, "vkCreateQueryPool"), as: PFN_vkCreateQueryPool.self)
-            unsafe self.vkDestroyQueryPool = vkLoad(
-                loader(handle, "vkDestroyQueryPool"), as: PFN_vkDestroyQueryPool.self)
-            unsafe self.vkGetQueryPoolResults = vkLoad(
-                loader(handle, "vkGetQueryPoolResults"), as: PFN_vkGetQueryPoolResults.self)
-            unsafe self.vkResetQueryPool = vkLoad(
-                loader(handle, "vkResetQueryPool"), as: PFN_vkResetQueryPool.self)
-            unsafe self.vkResetQueryPoolEXT = vkLoad(
-                loader(handle, "vkResetQueryPoolEXT"), as: PFN_vkResetQueryPoolEXT.self)
-            unsafe self.vkCreateBuffer = vkLoad(
-                loader(handle, "vkCreateBuffer"), as: PFN_vkCreateBuffer.self)
-            unsafe self.vkDestroyBuffer = vkLoad(
-                loader(handle, "vkDestroyBuffer"), as: PFN_vkDestroyBuffer.self)
-            unsafe self.vkCreateBufferView = vkLoad(
-                loader(handle, "vkCreateBufferView"), as: PFN_vkCreateBufferView.self)
-            unsafe self.vkDestroyBufferView = vkLoad(
-                loader(handle, "vkDestroyBufferView"), as: PFN_vkDestroyBufferView.self)
-            unsafe self.vkCreateImage = vkLoad(
-                loader(handle, "vkCreateImage"), as: PFN_vkCreateImage.self)
-            unsafe self.vkDestroyImage = vkLoad(
-                loader(handle, "vkDestroyImage"), as: PFN_vkDestroyImage.self)
-            unsafe self.vkGetImageSubresourceLayout = vkLoad(
-                loader(handle, "vkGetImageSubresourceLayout"),
-                as: PFN_vkGetImageSubresourceLayout.self)
-            unsafe self.vkCreateImageView = vkLoad(
-                loader(handle, "vkCreateImageView"), as: PFN_vkCreateImageView.self)
-            unsafe self.vkDestroyImageView = vkLoad(
-                loader(handle, "vkDestroyImageView"), as: PFN_vkDestroyImageView.self)
-            unsafe self.vkCreateShaderModule = vkLoad(
-                loader(handle, "vkCreateShaderModule"), as: PFN_vkCreateShaderModule.self)
-            unsafe self.vkDestroyShaderModule = vkLoad(
-                loader(handle, "vkDestroyShaderModule"), as: PFN_vkDestroyShaderModule.self)
-            unsafe self.vkCreatePipelineCache = vkLoad(
-                loader(handle, "vkCreatePipelineCache"), as: PFN_vkCreatePipelineCache.self)
-            unsafe self.vkDestroyPipelineCache = vkLoad(
-                loader(handle, "vkDestroyPipelineCache"), as: PFN_vkDestroyPipelineCache.self)
-            unsafe self.vkGetPipelineCacheData = vkLoad(
-                loader(handle, "vkGetPipelineCacheData"), as: PFN_vkGetPipelineCacheData.self)
-            unsafe self.vkMergePipelineCaches = vkLoad(
-                loader(handle, "vkMergePipelineCaches"), as: PFN_vkMergePipelineCaches.self)
-            unsafe self.vkCreatePipelineBinariesKHR = vkLoad(
-                loader(handle, "vkCreatePipelineBinariesKHR"),
-                as: PFN_vkCreatePipelineBinariesKHR.self)
-            unsafe self.vkDestroyPipelineBinaryKHR = vkLoad(
-                loader(handle, "vkDestroyPipelineBinaryKHR"),
-                as: PFN_vkDestroyPipelineBinaryKHR.self)
-            unsafe self.vkGetPipelineKeyKHR = vkLoad(
-                loader(handle, "vkGetPipelineKeyKHR"), as: PFN_vkGetPipelineKeyKHR.self)
-            unsafe self.vkGetPipelineBinaryDataKHR = vkLoad(
-                loader(handle, "vkGetPipelineBinaryDataKHR"),
-                as: PFN_vkGetPipelineBinaryDataKHR.self)
-            unsafe self.vkReleaseCapturedPipelineDataKHR = vkLoad(
-                loader(handle, "vkReleaseCapturedPipelineDataKHR"),
-                as: PFN_vkReleaseCapturedPipelineDataKHR.self)
-            unsafe self.vkCreateGraphicsPipelines = vkLoad(
-                loader(handle, "vkCreateGraphicsPipelines"), as: PFN_vkCreateGraphicsPipelines.self)
-            unsafe self.vkCreateComputePipelines = vkLoad(
-                loader(handle, "vkCreateComputePipelines"), as: PFN_vkCreateComputePipelines.self)
-            unsafe self.vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI = vkLoad(
-                loader(handle, "vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI"),
-                as: PFN_vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI.self)
-            unsafe self.vkDestroyPipeline = vkLoad(
-                loader(handle, "vkDestroyPipeline"), as: PFN_vkDestroyPipeline.self)
-            unsafe self.vkCreatePipelineLayout = vkLoad(
-                loader(handle, "vkCreatePipelineLayout"), as: PFN_vkCreatePipelineLayout.self)
-            unsafe self.vkDestroyPipelineLayout = vkLoad(
-                loader(handle, "vkDestroyPipelineLayout"), as: PFN_vkDestroyPipelineLayout.self)
-            unsafe self.vkCreateSampler = vkLoad(
-                loader(handle, "vkCreateSampler"), as: PFN_vkCreateSampler.self)
-            unsafe self.vkDestroySampler = vkLoad(
-                loader(handle, "vkDestroySampler"), as: PFN_vkDestroySampler.self)
-            unsafe self.vkCreateDescriptorSetLayout = vkLoad(
-                loader(handle, "vkCreateDescriptorSetLayout"),
-                as: PFN_vkCreateDescriptorSetLayout.self)
-            unsafe self.vkDestroyDescriptorSetLayout = vkLoad(
-                loader(handle, "vkDestroyDescriptorSetLayout"),
-                as: PFN_vkDestroyDescriptorSetLayout.self)
-            unsafe self.vkCreateDescriptorPool = vkLoad(
-                loader(handle, "vkCreateDescriptorPool"), as: PFN_vkCreateDescriptorPool.self)
-            unsafe self.vkDestroyDescriptorPool = vkLoad(
-                loader(handle, "vkDestroyDescriptorPool"), as: PFN_vkDestroyDescriptorPool.self)
-            unsafe self.vkResetDescriptorPool = vkLoad(
-                loader(handle, "vkResetDescriptorPool"), as: PFN_vkResetDescriptorPool.self)
-            unsafe self.vkAllocateDescriptorSets = vkLoad(
-                loader(handle, "vkAllocateDescriptorSets"), as: PFN_vkAllocateDescriptorSets.self)
-            unsafe self.vkFreeDescriptorSets = vkLoad(
-                loader(handle, "vkFreeDescriptorSets"), as: PFN_vkFreeDescriptorSets.self)
-            unsafe self.vkUpdateDescriptorSets = vkLoad(
-                loader(handle, "vkUpdateDescriptorSets"), as: PFN_vkUpdateDescriptorSets.self)
-            unsafe self.vkCreateFramebuffer = vkLoad(
-                loader(handle, "vkCreateFramebuffer"), as: PFN_vkCreateFramebuffer.self)
-            unsafe self.vkDestroyFramebuffer = vkLoad(
-                loader(handle, "vkDestroyFramebuffer"), as: PFN_vkDestroyFramebuffer.self)
-            unsafe self.vkCreateRenderPass = vkLoad(
-                loader(handle, "vkCreateRenderPass"), as: PFN_vkCreateRenderPass.self)
-            unsafe self.vkDestroyRenderPass = vkLoad(
-                loader(handle, "vkDestroyRenderPass"), as: PFN_vkDestroyRenderPass.self)
-            unsafe self.vkGetRenderAreaGranularity = vkLoad(
-                loader(handle, "vkGetRenderAreaGranularity"),
-                as: PFN_vkGetRenderAreaGranularity.self)
-            unsafe self.vkGetRenderingAreaGranularity = vkLoad(
-                loader(handle, "vkGetRenderingAreaGranularity"),
-                as: PFN_vkGetRenderingAreaGranularity.self)
-            unsafe self.vkGetRenderingAreaGranularityKHR = vkLoad(
-                loader(handle, "vkGetRenderingAreaGranularityKHR"),
-                as: PFN_vkGetRenderingAreaGranularityKHR.self)
-            unsafe self.vkCreateCommandPool = vkLoad(
-                loader(handle, "vkCreateCommandPool"), as: PFN_vkCreateCommandPool.self)
-            unsafe self.vkDestroyCommandPool = vkLoad(
-                loader(handle, "vkDestroyCommandPool"), as: PFN_vkDestroyCommandPool.self)
-            unsafe self.vkResetCommandPool = vkLoad(
-                loader(handle, "vkResetCommandPool"), as: PFN_vkResetCommandPool.self)
-            unsafe self.vkAllocateCommandBuffers = vkLoad(
-                loader(handle, "vkAllocateCommandBuffers"), as: PFN_vkAllocateCommandBuffers.self)
-            unsafe self.vkFreeCommandBuffers = vkLoad(
-                loader(handle, "vkFreeCommandBuffers"), as: PFN_vkFreeCommandBuffers.self)
-            unsafe self.vkBeginCommandBuffer = vkLoad(
-                loader(handle, "vkBeginCommandBuffer"), as: PFN_vkBeginCommandBuffer.self)
-            unsafe self.vkEndCommandBuffer = vkLoad(
-                loader(handle, "vkEndCommandBuffer"), as: PFN_vkEndCommandBuffer.self)
-            unsafe self.vkResetCommandBuffer = vkLoad(
-                loader(handle, "vkResetCommandBuffer"), as: PFN_vkResetCommandBuffer.self)
-            unsafe self.vkCmdBindPipeline = vkLoad(
-                loader(handle, "vkCmdBindPipeline"), as: PFN_vkCmdBindPipeline.self)
-            unsafe self.vkCmdSetPrimitiveRestartIndexEXT = vkLoad(
-                loader(handle, "vkCmdSetPrimitiveRestartIndexEXT"),
-                as: PFN_vkCmdSetPrimitiveRestartIndexEXT.self)
-            unsafe self.vkCmdSetAttachmentFeedbackLoopEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetAttachmentFeedbackLoopEnableEXT"),
-                as: PFN_vkCmdSetAttachmentFeedbackLoopEnableEXT.self)
-            unsafe self.vkCmdSetViewport = vkLoad(
-                loader(handle, "vkCmdSetViewport"), as: PFN_vkCmdSetViewport.self)
-            unsafe self.vkCmdSetScissor = vkLoad(
-                loader(handle, "vkCmdSetScissor"), as: PFN_vkCmdSetScissor.self)
-            unsafe self.vkCmdSetLineWidth = vkLoad(
-                loader(handle, "vkCmdSetLineWidth"), as: PFN_vkCmdSetLineWidth.self)
-            unsafe self.vkCmdSetDepthBias = vkLoad(
-                loader(handle, "vkCmdSetDepthBias"), as: PFN_vkCmdSetDepthBias.self)
-            unsafe self.vkCmdSetBlendConstants = vkLoad(
-                loader(handle, "vkCmdSetBlendConstants"), as: PFN_vkCmdSetBlendConstants.self)
-            unsafe self.vkCmdSetDepthBounds = vkLoad(
-                loader(handle, "vkCmdSetDepthBounds"), as: PFN_vkCmdSetDepthBounds.self)
-            unsafe self.vkCmdSetStencilCompareMask = vkLoad(
-                loader(handle, "vkCmdSetStencilCompareMask"),
-                as: PFN_vkCmdSetStencilCompareMask.self)
-            unsafe self.vkCmdSetStencilWriteMask = vkLoad(
-                loader(handle, "vkCmdSetStencilWriteMask"), as: PFN_vkCmdSetStencilWriteMask.self)
-            unsafe self.vkCmdSetStencilReference = vkLoad(
-                loader(handle, "vkCmdSetStencilReference"), as: PFN_vkCmdSetStencilReference.self)
-            unsafe self.vkCmdBindDescriptorSets = vkLoad(
-                loader(handle, "vkCmdBindDescriptorSets"), as: PFN_vkCmdBindDescriptorSets.self)
-            unsafe self.vkCmdBindIndexBuffer = vkLoad(
-                loader(handle, "vkCmdBindIndexBuffer"), as: PFN_vkCmdBindIndexBuffer.self)
-            unsafe self.vkCmdBindVertexBuffers = vkLoad(
-                loader(handle, "vkCmdBindVertexBuffers"), as: PFN_vkCmdBindVertexBuffers.self)
-            unsafe self.vkCmdDraw = vkLoad(loader(handle, "vkCmdDraw"), as: PFN_vkCmdDraw.self)
-            unsafe self.vkCmdDrawIndexed = vkLoad(
-                loader(handle, "vkCmdDrawIndexed"), as: PFN_vkCmdDrawIndexed.self)
-            unsafe self.vkCmdDrawMultiEXT = vkLoad(
-                loader(handle, "vkCmdDrawMultiEXT"), as: PFN_vkCmdDrawMultiEXT.self)
-            unsafe self.vkCmdDrawMultiIndexedEXT = vkLoad(
-                loader(handle, "vkCmdDrawMultiIndexedEXT"), as: PFN_vkCmdDrawMultiIndexedEXT.self)
-            unsafe self.vkCmdDrawIndirect = vkLoad(
-                loader(handle, "vkCmdDrawIndirect"), as: PFN_vkCmdDrawIndirect.self)
-            unsafe self.vkCmdDrawIndexedIndirect = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirect"), as: PFN_vkCmdDrawIndexedIndirect.self)
-            unsafe self.vkCmdDispatch = vkLoad(
-                loader(handle, "vkCmdDispatch"), as: PFN_vkCmdDispatch.self)
-            unsafe self.vkCmdDispatchIndirect = vkLoad(
-                loader(handle, "vkCmdDispatchIndirect"), as: PFN_vkCmdDispatchIndirect.self)
-            unsafe self.vkCmdSubpassShadingHUAWEI = vkLoad(
-                loader(handle, "vkCmdSubpassShadingHUAWEI"), as: PFN_vkCmdSubpassShadingHUAWEI.self)
-            unsafe self.vkCmdDrawClusterHUAWEI = vkLoad(
-                loader(handle, "vkCmdDrawClusterHUAWEI"), as: PFN_vkCmdDrawClusterHUAWEI.self)
-            unsafe self.vkCmdDrawClusterIndirectHUAWEI = vkLoad(
-                loader(handle, "vkCmdDrawClusterIndirectHUAWEI"),
-                as: PFN_vkCmdDrawClusterIndirectHUAWEI.self)
-            unsafe self.vkCmdUpdatePipelineIndirectBufferNV = vkLoad(
-                loader(handle, "vkCmdUpdatePipelineIndirectBufferNV"),
-                as: PFN_vkCmdUpdatePipelineIndirectBufferNV.self)
-            unsafe self.vkCmdCopyBuffer = vkLoad(
-                loader(handle, "vkCmdCopyBuffer"), as: PFN_vkCmdCopyBuffer.self)
-            unsafe self.vkCmdCopyImage = vkLoad(
-                loader(handle, "vkCmdCopyImage"), as: PFN_vkCmdCopyImage.self)
-            unsafe self.vkCmdBlitImage = vkLoad(
-                loader(handle, "vkCmdBlitImage"), as: PFN_vkCmdBlitImage.self)
-            unsafe self.vkCmdCopyBufferToImage = vkLoad(
-                loader(handle, "vkCmdCopyBufferToImage"), as: PFN_vkCmdCopyBufferToImage.self)
-            unsafe self.vkCmdCopyImageToBuffer = vkLoad(
-                loader(handle, "vkCmdCopyImageToBuffer"), as: PFN_vkCmdCopyImageToBuffer.self)
-            unsafe self.vkCmdCopyMemoryIndirectNV = vkLoad(
-                loader(handle, "vkCmdCopyMemoryIndirectNV"), as: PFN_vkCmdCopyMemoryIndirectNV.self)
-            unsafe self.vkCmdCopyMemoryIndirectKHR = vkLoad(
-                loader(handle, "vkCmdCopyMemoryIndirectKHR"),
-                as: PFN_vkCmdCopyMemoryIndirectKHR.self)
-            unsafe self.vkCmdCopyMemoryToImageIndirectNV = vkLoad(
-                loader(handle, "vkCmdCopyMemoryToImageIndirectNV"),
-                as: PFN_vkCmdCopyMemoryToImageIndirectNV.self)
-            unsafe self.vkCmdCopyMemoryToImageIndirectKHR = vkLoad(
-                loader(handle, "vkCmdCopyMemoryToImageIndirectKHR"),
-                as: PFN_vkCmdCopyMemoryToImageIndirectKHR.self)
-            unsafe self.vkCmdUpdateBuffer = vkLoad(
-                loader(handle, "vkCmdUpdateBuffer"), as: PFN_vkCmdUpdateBuffer.self)
-            unsafe self.vkCmdFillBuffer = vkLoad(
-                loader(handle, "vkCmdFillBuffer"), as: PFN_vkCmdFillBuffer.self)
-            unsafe self.vkCmdClearColorImage = vkLoad(
-                loader(handle, "vkCmdClearColorImage"), as: PFN_vkCmdClearColorImage.self)
-            unsafe self.vkCmdClearDepthStencilImage = vkLoad(
-                loader(handle, "vkCmdClearDepthStencilImage"),
-                as: PFN_vkCmdClearDepthStencilImage.self)
-            unsafe self.vkCmdClearAttachments = vkLoad(
-                loader(handle, "vkCmdClearAttachments"), as: PFN_vkCmdClearAttachments.self)
-            unsafe self.vkCmdResolveImage = vkLoad(
-                loader(handle, "vkCmdResolveImage"), as: PFN_vkCmdResolveImage.self)
-            unsafe self.vkCmdSetEvent = vkLoad(
-                loader(handle, "vkCmdSetEvent"), as: PFN_vkCmdSetEvent.self)
-            unsafe self.vkCmdResetEvent = vkLoad(
-                loader(handle, "vkCmdResetEvent"), as: PFN_vkCmdResetEvent.self)
-            unsafe self.vkCmdWaitEvents = vkLoad(
-                loader(handle, "vkCmdWaitEvents"), as: PFN_vkCmdWaitEvents.self)
-            unsafe self.vkCmdPipelineBarrier = vkLoad(
-                loader(handle, "vkCmdPipelineBarrier"), as: PFN_vkCmdPipelineBarrier.self)
-            unsafe self.vkCmdBeginQuery = vkLoad(
-                loader(handle, "vkCmdBeginQuery"), as: PFN_vkCmdBeginQuery.self)
-            unsafe self.vkCmdEndQuery = vkLoad(
-                loader(handle, "vkCmdEndQuery"), as: PFN_vkCmdEndQuery.self)
-            unsafe self.vkCmdBeginConditionalRenderingEXT = vkLoad(
-                loader(handle, "vkCmdBeginConditionalRenderingEXT"),
-                as: PFN_vkCmdBeginConditionalRenderingEXT.self)
-            unsafe self.vkCmdEndConditionalRenderingEXT = vkLoad(
-                loader(handle, "vkCmdEndConditionalRenderingEXT"),
-                as: PFN_vkCmdEndConditionalRenderingEXT.self)
-            unsafe self.vkCmdBeginCustomResolveEXT = vkLoad(
-                loader(handle, "vkCmdBeginCustomResolveEXT"),
-                as: PFN_vkCmdBeginCustomResolveEXT.self)
-            unsafe self.vkCmdResetQueryPool = vkLoad(
-                loader(handle, "vkCmdResetQueryPool"), as: PFN_vkCmdResetQueryPool.self)
-            unsafe self.vkCmdWriteTimestamp = vkLoad(
-                loader(handle, "vkCmdWriteTimestamp"), as: PFN_vkCmdWriteTimestamp.self)
-            unsafe self.vkCmdCopyQueryPoolResults = vkLoad(
-                loader(handle, "vkCmdCopyQueryPoolResults"), as: PFN_vkCmdCopyQueryPoolResults.self)
-            unsafe self.vkCmdPushConstants = vkLoad(
-                loader(handle, "vkCmdPushConstants"), as: PFN_vkCmdPushConstants.self)
-            unsafe self.vkCmdBeginRenderPass = vkLoad(
-                loader(handle, "vkCmdBeginRenderPass"), as: PFN_vkCmdBeginRenderPass.self)
-            unsafe self.vkCmdNextSubpass = vkLoad(
-                loader(handle, "vkCmdNextSubpass"), as: PFN_vkCmdNextSubpass.self)
-            unsafe self.vkCmdEndRenderPass = vkLoad(
-                loader(handle, "vkCmdEndRenderPass"), as: PFN_vkCmdEndRenderPass.self)
-            unsafe self.vkCmdExecuteCommands = vkLoad(
-                loader(handle, "vkCmdExecuteCommands"), as: PFN_vkCmdExecuteCommands.self)
-            unsafe self.vkCreateSharedSwapchainsKHR = vkLoad(
-                loader(handle, "vkCreateSharedSwapchainsKHR"),
-                as: PFN_vkCreateSharedSwapchainsKHR.self)
-            unsafe self.vkCreateSwapchainKHR = vkLoad(
-                loader(handle, "vkCreateSwapchainKHR"), as: PFN_vkCreateSwapchainKHR.self)
-            unsafe self.vkDestroySwapchainKHR = vkLoad(
-                loader(handle, "vkDestroySwapchainKHR"), as: PFN_vkDestroySwapchainKHR.self)
-            unsafe self.vkGetSwapchainImagesKHR = vkLoad(
-                loader(handle, "vkGetSwapchainImagesKHR"), as: PFN_vkGetSwapchainImagesKHR.self)
-            unsafe self.vkAcquireNextImageKHR = vkLoad(
-                loader(handle, "vkAcquireNextImageKHR"), as: PFN_vkAcquireNextImageKHR.self)
-            unsafe self.vkQueuePresentKHR = vkLoad(
-                loader(handle, "vkQueuePresentKHR"), as: PFN_vkQueuePresentKHR.self)
-            unsafe self.vkDebugMarkerSetObjectNameEXT = vkLoad(
-                loader(handle, "vkDebugMarkerSetObjectNameEXT"),
-                as: PFN_vkDebugMarkerSetObjectNameEXT.self)
-            unsafe self.vkDebugMarkerSetObjectTagEXT = vkLoad(
-                loader(handle, "vkDebugMarkerSetObjectTagEXT"),
-                as: PFN_vkDebugMarkerSetObjectTagEXT.self)
-            unsafe self.vkCmdDebugMarkerBeginEXT = vkLoad(
-                loader(handle, "vkCmdDebugMarkerBeginEXT"), as: PFN_vkCmdDebugMarkerBeginEXT.self)
-            unsafe self.vkCmdDebugMarkerEndEXT = vkLoad(
-                loader(handle, "vkCmdDebugMarkerEndEXT"), as: PFN_vkCmdDebugMarkerEndEXT.self)
-            unsafe self.vkCmdDebugMarkerInsertEXT = vkLoad(
-                loader(handle, "vkCmdDebugMarkerInsertEXT"), as: PFN_vkCmdDebugMarkerInsertEXT.self)
-            unsafe self.vkCmdExecuteGeneratedCommandsNV = vkLoad(
-                loader(handle, "vkCmdExecuteGeneratedCommandsNV"),
-                as: PFN_vkCmdExecuteGeneratedCommandsNV.self)
-            unsafe self.vkCmdPreprocessGeneratedCommandsNV = vkLoad(
-                loader(handle, "vkCmdPreprocessGeneratedCommandsNV"),
-                as: PFN_vkCmdPreprocessGeneratedCommandsNV.self)
-            unsafe self.vkCmdBindPipelineShaderGroupNV = vkLoad(
-                loader(handle, "vkCmdBindPipelineShaderGroupNV"),
-                as: PFN_vkCmdBindPipelineShaderGroupNV.self)
-            unsafe self.vkGetGeneratedCommandsMemoryRequirementsNV = vkLoad(
-                loader(handle, "vkGetGeneratedCommandsMemoryRequirementsNV"),
-                as: PFN_vkGetGeneratedCommandsMemoryRequirementsNV.self)
-            unsafe self.vkCreateIndirectCommandsLayoutNV = vkLoad(
-                loader(handle, "vkCreateIndirectCommandsLayoutNV"),
-                as: PFN_vkCreateIndirectCommandsLayoutNV.self)
-            unsafe self.vkDestroyIndirectCommandsLayoutNV = vkLoad(
-                loader(handle, "vkDestroyIndirectCommandsLayoutNV"),
-                as: PFN_vkDestroyIndirectCommandsLayoutNV.self)
-            unsafe self.vkCmdExecuteGeneratedCommandsEXT = vkLoad(
-                loader(handle, "vkCmdExecuteGeneratedCommandsEXT"),
-                as: PFN_vkCmdExecuteGeneratedCommandsEXT.self)
-            unsafe self.vkCmdPreprocessGeneratedCommandsEXT = vkLoad(
-                loader(handle, "vkCmdPreprocessGeneratedCommandsEXT"),
-                as: PFN_vkCmdPreprocessGeneratedCommandsEXT.self)
-            unsafe self.vkGetGeneratedCommandsMemoryRequirementsEXT = vkLoad(
-                loader(handle, "vkGetGeneratedCommandsMemoryRequirementsEXT"),
-                as: PFN_vkGetGeneratedCommandsMemoryRequirementsEXT.self)
-            unsafe self.vkCreateIndirectCommandsLayoutEXT = vkLoad(
-                loader(handle, "vkCreateIndirectCommandsLayoutEXT"),
-                as: PFN_vkCreateIndirectCommandsLayoutEXT.self)
-            unsafe self.vkDestroyIndirectCommandsLayoutEXT = vkLoad(
-                loader(handle, "vkDestroyIndirectCommandsLayoutEXT"),
-                as: PFN_vkDestroyIndirectCommandsLayoutEXT.self)
-            unsafe self.vkCreateIndirectExecutionSetEXT = vkLoad(
-                loader(handle, "vkCreateIndirectExecutionSetEXT"),
-                as: PFN_vkCreateIndirectExecutionSetEXT.self)
-            unsafe self.vkDestroyIndirectExecutionSetEXT = vkLoad(
-                loader(handle, "vkDestroyIndirectExecutionSetEXT"),
-                as: PFN_vkDestroyIndirectExecutionSetEXT.self)
-            unsafe self.vkUpdateIndirectExecutionSetPipelineEXT = vkLoad(
-                loader(handle, "vkUpdateIndirectExecutionSetPipelineEXT"),
-                as: PFN_vkUpdateIndirectExecutionSetPipelineEXT.self)
-            unsafe self.vkUpdateIndirectExecutionSetShaderEXT = vkLoad(
-                loader(handle, "vkUpdateIndirectExecutionSetShaderEXT"),
-                as: PFN_vkUpdateIndirectExecutionSetShaderEXT.self)
-            unsafe self.vkCmdPushDescriptorSet = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSet"), as: PFN_vkCmdPushDescriptorSet.self)
-            unsafe self.vkCmdPushDescriptorSetKHR = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSetKHR"), as: PFN_vkCmdPushDescriptorSetKHR.self)
-            unsafe self.vkTrimCommandPool = vkLoad(
-                loader(handle, "vkTrimCommandPool"), as: PFN_vkTrimCommandPool.self)
-            unsafe self.vkTrimCommandPoolKHR = vkLoad(
-                loader(handle, "vkTrimCommandPoolKHR"), as: PFN_vkTrimCommandPoolKHR.self)
-            unsafe self.vkGetMemoryFdKHR = vkLoad(
-                loader(handle, "vkGetMemoryFdKHR"), as: PFN_vkGetMemoryFdKHR.self)
-            unsafe self.vkGetMemoryFdPropertiesKHR = vkLoad(
-                loader(handle, "vkGetMemoryFdPropertiesKHR"),
-                as: PFN_vkGetMemoryFdPropertiesKHR.self)
-            unsafe self.vkGetMemoryRemoteAddressNV = vkLoad(
-                loader(handle, "vkGetMemoryRemoteAddressNV"),
-                as: PFN_vkGetMemoryRemoteAddressNV.self)
-            unsafe self.vkGetSemaphoreFdKHR = vkLoad(
-                loader(handle, "vkGetSemaphoreFdKHR"), as: PFN_vkGetSemaphoreFdKHR.self)
-            unsafe self.vkImportSemaphoreFdKHR = vkLoad(
-                loader(handle, "vkImportSemaphoreFdKHR"), as: PFN_vkImportSemaphoreFdKHR.self)
-            unsafe self.vkGetFenceFdKHR = vkLoad(
-                loader(handle, "vkGetFenceFdKHR"), as: PFN_vkGetFenceFdKHR.self)
-            unsafe self.vkImportFenceFdKHR = vkLoad(
-                loader(handle, "vkImportFenceFdKHR"), as: PFN_vkImportFenceFdKHR.self)
-            unsafe self.vkDisplayPowerControlEXT = vkLoad(
-                loader(handle, "vkDisplayPowerControlEXT"), as: PFN_vkDisplayPowerControlEXT.self)
-            unsafe self.vkRegisterDeviceEventEXT = vkLoad(
-                loader(handle, "vkRegisterDeviceEventEXT"), as: PFN_vkRegisterDeviceEventEXT.self)
-            unsafe self.vkRegisterDisplayEventEXT = vkLoad(
-                loader(handle, "vkRegisterDisplayEventEXT"), as: PFN_vkRegisterDisplayEventEXT.self)
-            unsafe self.vkGetSwapchainCounterEXT = vkLoad(
-                loader(handle, "vkGetSwapchainCounterEXT"), as: PFN_vkGetSwapchainCounterEXT.self)
-            unsafe self.vkGetDeviceGroupPeerMemoryFeatures = vkLoad(
-                loader(handle, "vkGetDeviceGroupPeerMemoryFeatures"),
-                as: PFN_vkGetDeviceGroupPeerMemoryFeatures.self)
-            unsafe self.vkGetDeviceGroupPeerMemoryFeaturesKHR = vkLoad(
-                loader(handle, "vkGetDeviceGroupPeerMemoryFeaturesKHR"),
-                as: PFN_vkGetDeviceGroupPeerMemoryFeaturesKHR.self)
-            unsafe self.vkBindBufferMemory2 = vkLoad(
-                loader(handle, "vkBindBufferMemory2"), as: PFN_vkBindBufferMemory2.self)
-            unsafe self.vkBindBufferMemory2KHR = vkLoad(
-                loader(handle, "vkBindBufferMemory2KHR"), as: PFN_vkBindBufferMemory2KHR.self)
-            unsafe self.vkBindImageMemory2 = vkLoad(
-                loader(handle, "vkBindImageMemory2"), as: PFN_vkBindImageMemory2.self)
-            unsafe self.vkBindImageMemory2KHR = vkLoad(
-                loader(handle, "vkBindImageMemory2KHR"), as: PFN_vkBindImageMemory2KHR.self)
-            unsafe self.vkCmdSetDeviceMask = vkLoad(
-                loader(handle, "vkCmdSetDeviceMask"), as: PFN_vkCmdSetDeviceMask.self)
-            unsafe self.vkCmdSetDeviceMaskKHR = vkLoad(
-                loader(handle, "vkCmdSetDeviceMaskKHR"), as: PFN_vkCmdSetDeviceMaskKHR.self)
-            unsafe self.vkGetDeviceGroupPresentCapabilitiesKHR = vkLoad(
-                loader(handle, "vkGetDeviceGroupPresentCapabilitiesKHR"),
-                as: PFN_vkGetDeviceGroupPresentCapabilitiesKHR.self)
-            unsafe self.vkGetDeviceGroupSurfacePresentModesKHR = vkLoad(
-                loader(handle, "vkGetDeviceGroupSurfacePresentModesKHR"),
-                as: PFN_vkGetDeviceGroupSurfacePresentModesKHR.self)
-            unsafe self.vkAcquireNextImage2KHR = vkLoad(
-                loader(handle, "vkAcquireNextImage2KHR"), as: PFN_vkAcquireNextImage2KHR.self)
-            unsafe self.vkCmdDispatchBase = vkLoad(
-                loader(handle, "vkCmdDispatchBase"), as: PFN_vkCmdDispatchBase.self)
-            unsafe self.vkCmdDispatchBaseKHR = vkLoad(
-                loader(handle, "vkCmdDispatchBaseKHR"), as: PFN_vkCmdDispatchBaseKHR.self)
-            unsafe self.vkCreateDescriptorUpdateTemplate = vkLoad(
-                loader(handle, "vkCreateDescriptorUpdateTemplate"),
-                as: PFN_vkCreateDescriptorUpdateTemplate.self)
-            unsafe self.vkCreateDescriptorUpdateTemplateKHR = vkLoad(
-                loader(handle, "vkCreateDescriptorUpdateTemplateKHR"),
-                as: PFN_vkCreateDescriptorUpdateTemplateKHR.self)
-            unsafe self.vkDestroyDescriptorUpdateTemplate = vkLoad(
-                loader(handle, "vkDestroyDescriptorUpdateTemplate"),
-                as: PFN_vkDestroyDescriptorUpdateTemplate.self)
-            unsafe self.vkDestroyDescriptorUpdateTemplateKHR = vkLoad(
-                loader(handle, "vkDestroyDescriptorUpdateTemplateKHR"),
-                as: PFN_vkDestroyDescriptorUpdateTemplateKHR.self)
-            unsafe self.vkUpdateDescriptorSetWithTemplate = vkLoad(
-                loader(handle, "vkUpdateDescriptorSetWithTemplate"),
-                as: PFN_vkUpdateDescriptorSetWithTemplate.self)
-            unsafe self.vkUpdateDescriptorSetWithTemplateKHR = vkLoad(
-                loader(handle, "vkUpdateDescriptorSetWithTemplateKHR"),
-                as: PFN_vkUpdateDescriptorSetWithTemplateKHR.self)
-            unsafe self.vkCmdPushDescriptorSetWithTemplate = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSetWithTemplate"),
-                as: PFN_vkCmdPushDescriptorSetWithTemplate.self)
-            unsafe self.vkCmdPushDescriptorSetWithTemplateKHR = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSetWithTemplateKHR"),
-                as: PFN_vkCmdPushDescriptorSetWithTemplateKHR.self)
-            unsafe self.vkSetHdrMetadataEXT = vkLoad(
-                loader(handle, "vkSetHdrMetadataEXT"), as: PFN_vkSetHdrMetadataEXT.self)
-            unsafe self.vkGetSwapchainStatusKHR = vkLoad(
-                loader(handle, "vkGetSwapchainStatusKHR"), as: PFN_vkGetSwapchainStatusKHR.self)
-            unsafe self.vkGetRefreshCycleDurationGOOGLE = vkLoad(
-                loader(handle, "vkGetRefreshCycleDurationGOOGLE"),
-                as: PFN_vkGetRefreshCycleDurationGOOGLE.self)
-            unsafe self.vkGetPastPresentationTimingGOOGLE = vkLoad(
-                loader(handle, "vkGetPastPresentationTimingGOOGLE"),
-                as: PFN_vkGetPastPresentationTimingGOOGLE.self)
-            unsafe self.vkCmdSetViewportWScalingNV = vkLoad(
-                loader(handle, "vkCmdSetViewportWScalingNV"),
-                as: PFN_vkCmdSetViewportWScalingNV.self)
-            unsafe self.vkCmdSetDiscardRectangleEXT = vkLoad(
-                loader(handle, "vkCmdSetDiscardRectangleEXT"),
-                as: PFN_vkCmdSetDiscardRectangleEXT.self)
-            unsafe self.vkCmdSetDiscardRectangleEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDiscardRectangleEnableEXT"),
-                as: PFN_vkCmdSetDiscardRectangleEnableEXT.self)
-            unsafe self.vkCmdSetDiscardRectangleModeEXT = vkLoad(
-                loader(handle, "vkCmdSetDiscardRectangleModeEXT"),
-                as: PFN_vkCmdSetDiscardRectangleModeEXT.self)
-            unsafe self.vkCmdSetSampleLocationsEXT = vkLoad(
-                loader(handle, "vkCmdSetSampleLocationsEXT"),
-                as: PFN_vkCmdSetSampleLocationsEXT.self)
-            unsafe self.vkGetBufferMemoryRequirements2 = vkLoad(
-                loader(handle, "vkGetBufferMemoryRequirements2"),
-                as: PFN_vkGetBufferMemoryRequirements2.self)
-            unsafe self.vkGetBufferMemoryRequirements2KHR = vkLoad(
-                loader(handle, "vkGetBufferMemoryRequirements2KHR"),
-                as: PFN_vkGetBufferMemoryRequirements2KHR.self)
-            unsafe self.vkGetImageMemoryRequirements2 = vkLoad(
-                loader(handle, "vkGetImageMemoryRequirements2"),
-                as: PFN_vkGetImageMemoryRequirements2.self)
-            unsafe self.vkGetImageMemoryRequirements2KHR = vkLoad(
-                loader(handle, "vkGetImageMemoryRequirements2KHR"),
-                as: PFN_vkGetImageMemoryRequirements2KHR.self)
-            unsafe self.vkGetImageSparseMemoryRequirements2 = vkLoad(
-                loader(handle, "vkGetImageSparseMemoryRequirements2"),
-                as: PFN_vkGetImageSparseMemoryRequirements2.self)
-            unsafe self.vkGetImageSparseMemoryRequirements2KHR = vkLoad(
-                loader(handle, "vkGetImageSparseMemoryRequirements2KHR"),
-                as: PFN_vkGetImageSparseMemoryRequirements2KHR.self)
-            unsafe self.vkGetDeviceBufferMemoryRequirements = vkLoad(
-                loader(handle, "vkGetDeviceBufferMemoryRequirements"),
-                as: PFN_vkGetDeviceBufferMemoryRequirements.self)
-            unsafe self.vkGetDeviceBufferMemoryRequirementsKHR = vkLoad(
-                loader(handle, "vkGetDeviceBufferMemoryRequirementsKHR"),
-                as: PFN_vkGetDeviceBufferMemoryRequirementsKHR.self)
-            unsafe self.vkGetDeviceImageMemoryRequirements = vkLoad(
-                loader(handle, "vkGetDeviceImageMemoryRequirements"),
-                as: PFN_vkGetDeviceImageMemoryRequirements.self)
-            unsafe self.vkGetDeviceImageMemoryRequirementsKHR = vkLoad(
-                loader(handle, "vkGetDeviceImageMemoryRequirementsKHR"),
-                as: PFN_vkGetDeviceImageMemoryRequirementsKHR.self)
-            unsafe self.vkGetDeviceImageSparseMemoryRequirements = vkLoad(
-                loader(handle, "vkGetDeviceImageSparseMemoryRequirements"),
-                as: PFN_vkGetDeviceImageSparseMemoryRequirements.self)
-            unsafe self.vkGetDeviceImageSparseMemoryRequirementsKHR = vkLoad(
-                loader(handle, "vkGetDeviceImageSparseMemoryRequirementsKHR"),
-                as: PFN_vkGetDeviceImageSparseMemoryRequirementsKHR.self)
-            unsafe self.vkCreateSamplerYcbcrConversion = vkLoad(
-                loader(handle, "vkCreateSamplerYcbcrConversion"),
-                as: PFN_vkCreateSamplerYcbcrConversion.self)
-            unsafe self.vkCreateSamplerYcbcrConversionKHR = vkLoad(
-                loader(handle, "vkCreateSamplerYcbcrConversionKHR"),
-                as: PFN_vkCreateSamplerYcbcrConversionKHR.self)
-            unsafe self.vkDestroySamplerYcbcrConversion = vkLoad(
-                loader(handle, "vkDestroySamplerYcbcrConversion"),
-                as: PFN_vkDestroySamplerYcbcrConversion.self)
-            unsafe self.vkDestroySamplerYcbcrConversionKHR = vkLoad(
-                loader(handle, "vkDestroySamplerYcbcrConversionKHR"),
-                as: PFN_vkDestroySamplerYcbcrConversionKHR.self)
-            unsafe self.vkGetDeviceQueue2 = vkLoad(
-                loader(handle, "vkGetDeviceQueue2"), as: PFN_vkGetDeviceQueue2.self)
-            unsafe self.vkCreateValidationCacheEXT = vkLoad(
-                loader(handle, "vkCreateValidationCacheEXT"),
-                as: PFN_vkCreateValidationCacheEXT.self)
-            unsafe self.vkDestroyValidationCacheEXT = vkLoad(
-                loader(handle, "vkDestroyValidationCacheEXT"),
-                as: PFN_vkDestroyValidationCacheEXT.self)
-            unsafe self.vkGetValidationCacheDataEXT = vkLoad(
-                loader(handle, "vkGetValidationCacheDataEXT"),
-                as: PFN_vkGetValidationCacheDataEXT.self)
-            unsafe self.vkMergeValidationCachesEXT = vkLoad(
-                loader(handle, "vkMergeValidationCachesEXT"),
-                as: PFN_vkMergeValidationCachesEXT.self)
-            unsafe self.vkGetDescriptorSetLayoutSupport = vkLoad(
-                loader(handle, "vkGetDescriptorSetLayoutSupport"),
-                as: PFN_vkGetDescriptorSetLayoutSupport.self)
-            unsafe self.vkGetDescriptorSetLayoutSupportKHR = vkLoad(
-                loader(handle, "vkGetDescriptorSetLayoutSupportKHR"),
-                as: PFN_vkGetDescriptorSetLayoutSupportKHR.self)
-            unsafe self.vkGetShaderInfoAMD = vkLoad(
-                loader(handle, "vkGetShaderInfoAMD"), as: PFN_vkGetShaderInfoAMD.self)
-            unsafe self.vkSetLocalDimmingAMD = vkLoad(
-                loader(handle, "vkSetLocalDimmingAMD"), as: PFN_vkSetLocalDimmingAMD.self)
-            unsafe self.vkGetCalibratedTimestampsKHR = vkLoad(
-                loader(handle, "vkGetCalibratedTimestampsKHR"),
-                as: PFN_vkGetCalibratedTimestampsKHR.self)
-            unsafe self.vkGetCalibratedTimestampsEXT = vkLoad(
-                loader(handle, "vkGetCalibratedTimestampsEXT"),
-                as: PFN_vkGetCalibratedTimestampsEXT.self)
-            unsafe self.vkSetDebugUtilsObjectNameEXT = vkLoad(
-                loader(handle, "vkSetDebugUtilsObjectNameEXT"),
-                as: PFN_vkSetDebugUtilsObjectNameEXT.self)
-            unsafe self.vkSetDebugUtilsObjectTagEXT = vkLoad(
-                loader(handle, "vkSetDebugUtilsObjectTagEXT"),
-                as: PFN_vkSetDebugUtilsObjectTagEXT.self)
-            unsafe self.vkQueueBeginDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkQueueBeginDebugUtilsLabelEXT"),
-                as: PFN_vkQueueBeginDebugUtilsLabelEXT.self)
-            unsafe self.vkQueueEndDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkQueueEndDebugUtilsLabelEXT"),
-                as: PFN_vkQueueEndDebugUtilsLabelEXT.self)
-            unsafe self.vkQueueInsertDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkQueueInsertDebugUtilsLabelEXT"),
-                as: PFN_vkQueueInsertDebugUtilsLabelEXT.self)
-            unsafe self.vkCmdBeginDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkCmdBeginDebugUtilsLabelEXT"),
-                as: PFN_vkCmdBeginDebugUtilsLabelEXT.self)
-            unsafe self.vkCmdEndDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkCmdEndDebugUtilsLabelEXT"),
-                as: PFN_vkCmdEndDebugUtilsLabelEXT.self)
-            unsafe self.vkCmdInsertDebugUtilsLabelEXT = vkLoad(
-                loader(handle, "vkCmdInsertDebugUtilsLabelEXT"),
-                as: PFN_vkCmdInsertDebugUtilsLabelEXT.self)
-            unsafe self.vkGetMemoryHostPointerPropertiesEXT = vkLoad(
-                loader(handle, "vkGetMemoryHostPointerPropertiesEXT"),
-                as: PFN_vkGetMemoryHostPointerPropertiesEXT.self)
-            unsafe self.vkCmdWriteBufferMarkerAMD = vkLoad(
-                loader(handle, "vkCmdWriteBufferMarkerAMD"), as: PFN_vkCmdWriteBufferMarkerAMD.self)
-            unsafe self.vkCreateRenderPass2 = vkLoad(
-                loader(handle, "vkCreateRenderPass2"), as: PFN_vkCreateRenderPass2.self)
-            unsafe self.vkCreateRenderPass2KHR = vkLoad(
-                loader(handle, "vkCreateRenderPass2KHR"), as: PFN_vkCreateRenderPass2KHR.self)
-            unsafe self.vkCmdBeginRenderPass2 = vkLoad(
-                loader(handle, "vkCmdBeginRenderPass2"), as: PFN_vkCmdBeginRenderPass2.self)
-            unsafe self.vkCmdBeginRenderPass2KHR = vkLoad(
-                loader(handle, "vkCmdBeginRenderPass2KHR"), as: PFN_vkCmdBeginRenderPass2KHR.self)
-            unsafe self.vkCmdNextSubpass2 = vkLoad(
-                loader(handle, "vkCmdNextSubpass2"), as: PFN_vkCmdNextSubpass2.self)
-            unsafe self.vkCmdNextSubpass2KHR = vkLoad(
-                loader(handle, "vkCmdNextSubpass2KHR"), as: PFN_vkCmdNextSubpass2KHR.self)
-            unsafe self.vkCmdEndRenderPass2 = vkLoad(
-                loader(handle, "vkCmdEndRenderPass2"), as: PFN_vkCmdEndRenderPass2.self)
-            unsafe self.vkCmdEndRenderPass2KHR = vkLoad(
-                loader(handle, "vkCmdEndRenderPass2KHR"), as: PFN_vkCmdEndRenderPass2KHR.self)
-            unsafe self.vkGetSemaphoreCounterValue = vkLoad(
-                loader(handle, "vkGetSemaphoreCounterValue"),
-                as: PFN_vkGetSemaphoreCounterValue.self)
-            unsafe self.vkGetSemaphoreCounterValueKHR = vkLoad(
-                loader(handle, "vkGetSemaphoreCounterValueKHR"),
-                as: PFN_vkGetSemaphoreCounterValueKHR.self)
-            unsafe self.vkWaitSemaphores = vkLoad(
-                loader(handle, "vkWaitSemaphores"), as: PFN_vkWaitSemaphores.self)
-            unsafe self.vkWaitSemaphoresKHR = vkLoad(
-                loader(handle, "vkWaitSemaphoresKHR"), as: PFN_vkWaitSemaphoresKHR.self)
-            unsafe self.vkSignalSemaphore = vkLoad(
-                loader(handle, "vkSignalSemaphore"), as: PFN_vkSignalSemaphore.self)
-            unsafe self.vkSignalSemaphoreKHR = vkLoad(
-                loader(handle, "vkSignalSemaphoreKHR"), as: PFN_vkSignalSemaphoreKHR.self)
-            #if os(Android)
-            unsafe self.vkGetAndroidHardwareBufferPropertiesANDROID = vkLoad(
-                loader(handle, "vkGetAndroidHardwareBufferPropertiesANDROID"),
-                as: PFN_vkGetAndroidHardwareBufferPropertiesANDROID.self)
-            #endif
-            #if os(Android)
-            unsafe self.vkGetMemoryAndroidHardwareBufferANDROID = vkLoad(
-                loader(handle, "vkGetMemoryAndroidHardwareBufferANDROID"),
-                as: PFN_vkGetMemoryAndroidHardwareBufferANDROID.self)
-            #endif
-            unsafe self.vkCmdDrawIndirectCount = vkLoad(
-                loader(handle, "vkCmdDrawIndirectCount"), as: PFN_vkCmdDrawIndirectCount.self)
-            unsafe self.vkCmdDrawIndirectCountKHR = vkLoad(
-                loader(handle, "vkCmdDrawIndirectCountKHR"), as: PFN_vkCmdDrawIndirectCountKHR.self)
-            unsafe self.vkCmdDrawIndirectCountAMD = vkLoad(
-                loader(handle, "vkCmdDrawIndirectCountAMD"), as: PFN_vkCmdDrawIndirectCountAMD.self)
-            unsafe self.vkCmdDrawIndexedIndirectCount = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirectCount"),
-                as: PFN_vkCmdDrawIndexedIndirectCount.self)
-            unsafe self.vkCmdDrawIndexedIndirectCountKHR = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirectCountKHR"),
-                as: PFN_vkCmdDrawIndexedIndirectCountKHR.self)
-            unsafe self.vkCmdDrawIndexedIndirectCountAMD = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirectCountAMD"),
-                as: PFN_vkCmdDrawIndexedIndirectCountAMD.self)
-            unsafe self.vkCmdSetCheckpointNV = vkLoad(
-                loader(handle, "vkCmdSetCheckpointNV"), as: PFN_vkCmdSetCheckpointNV.self)
-            unsafe self.vkGetQueueCheckpointDataNV = vkLoad(
-                loader(handle, "vkGetQueueCheckpointDataNV"),
-                as: PFN_vkGetQueueCheckpointDataNV.self)
-            unsafe self.vkCmdBindTransformFeedbackBuffersEXT = vkLoad(
-                loader(handle, "vkCmdBindTransformFeedbackBuffersEXT"),
-                as: PFN_vkCmdBindTransformFeedbackBuffersEXT.self)
-            unsafe self.vkCmdBeginTransformFeedbackEXT = vkLoad(
-                loader(handle, "vkCmdBeginTransformFeedbackEXT"),
-                as: PFN_vkCmdBeginTransformFeedbackEXT.self)
-            unsafe self.vkCmdEndTransformFeedbackEXT = vkLoad(
-                loader(handle, "vkCmdEndTransformFeedbackEXT"),
-                as: PFN_vkCmdEndTransformFeedbackEXT.self)
-            unsafe self.vkCmdBeginQueryIndexedEXT = vkLoad(
-                loader(handle, "vkCmdBeginQueryIndexedEXT"), as: PFN_vkCmdBeginQueryIndexedEXT.self)
-            unsafe self.vkCmdEndQueryIndexedEXT = vkLoad(
-                loader(handle, "vkCmdEndQueryIndexedEXT"), as: PFN_vkCmdEndQueryIndexedEXT.self)
-            unsafe self.vkCmdDrawIndirectByteCountEXT = vkLoad(
-                loader(handle, "vkCmdDrawIndirectByteCountEXT"),
-                as: PFN_vkCmdDrawIndirectByteCountEXT.self)
-            unsafe self.vkCmdSetExclusiveScissorNV = vkLoad(
-                loader(handle, "vkCmdSetExclusiveScissorNV"),
-                as: PFN_vkCmdSetExclusiveScissorNV.self)
-            unsafe self.vkCmdSetExclusiveScissorEnableNV = vkLoad(
-                loader(handle, "vkCmdSetExclusiveScissorEnableNV"),
-                as: PFN_vkCmdSetExclusiveScissorEnableNV.self)
-            unsafe self.vkCmdBindShadingRateImageNV = vkLoad(
-                loader(handle, "vkCmdBindShadingRateImageNV"),
-                as: PFN_vkCmdBindShadingRateImageNV.self)
-            unsafe self.vkCmdSetViewportShadingRatePaletteNV = vkLoad(
-                loader(handle, "vkCmdSetViewportShadingRatePaletteNV"),
-                as: PFN_vkCmdSetViewportShadingRatePaletteNV.self)
-            unsafe self.vkCmdSetCoarseSampleOrderNV = vkLoad(
-                loader(handle, "vkCmdSetCoarseSampleOrderNV"),
-                as: PFN_vkCmdSetCoarseSampleOrderNV.self)
-            unsafe self.vkCmdDrawMeshTasksNV = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksNV"), as: PFN_vkCmdDrawMeshTasksNV.self)
-            unsafe self.vkCmdDrawMeshTasksIndirectNV = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirectNV"),
-                as: PFN_vkCmdDrawMeshTasksIndirectNV.self)
-            unsafe self.vkCmdDrawMeshTasksIndirectCountNV = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirectCountNV"),
-                as: PFN_vkCmdDrawMeshTasksIndirectCountNV.self)
-            unsafe self.vkCmdDrawMeshTasksEXT = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksEXT"), as: PFN_vkCmdDrawMeshTasksEXT.self)
-            unsafe self.vkCmdDrawMeshTasksIndirectEXT = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirectEXT"),
-                as: PFN_vkCmdDrawMeshTasksIndirectEXT.self)
-            unsafe self.vkCmdDrawMeshTasksIndirectCountEXT = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirectCountEXT"),
-                as: PFN_vkCmdDrawMeshTasksIndirectCountEXT.self)
-            unsafe self.vkCompileDeferredNV = vkLoad(
-                loader(handle, "vkCompileDeferredNV"), as: PFN_vkCompileDeferredNV.self)
-            unsafe self.vkCreateAccelerationStructureNV = vkLoad(
-                loader(handle, "vkCreateAccelerationStructureNV"),
-                as: PFN_vkCreateAccelerationStructureNV.self)
-            unsafe self.vkCmdBindInvocationMaskHUAWEI = vkLoad(
-                loader(handle, "vkCmdBindInvocationMaskHUAWEI"),
-                as: PFN_vkCmdBindInvocationMaskHUAWEI.self)
-            unsafe self.vkDestroyAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkDestroyAccelerationStructureKHR"),
-                as: PFN_vkDestroyAccelerationStructureKHR.self)
-            unsafe self.vkDestroyAccelerationStructureNV = vkLoad(
-                loader(handle, "vkDestroyAccelerationStructureNV"),
-                as: PFN_vkDestroyAccelerationStructureNV.self)
-            unsafe self.vkGetAccelerationStructureMemoryRequirementsNV = vkLoad(
-                loader(handle, "vkGetAccelerationStructureMemoryRequirementsNV"),
-                as: PFN_vkGetAccelerationStructureMemoryRequirementsNV.self)
-            unsafe self.vkBindAccelerationStructureMemoryNV = vkLoad(
-                loader(handle, "vkBindAccelerationStructureMemoryNV"),
-                as: PFN_vkBindAccelerationStructureMemoryNV.self)
-            unsafe self.vkCmdCopyAccelerationStructureNV = vkLoad(
-                loader(handle, "vkCmdCopyAccelerationStructureNV"),
-                as: PFN_vkCmdCopyAccelerationStructureNV.self)
-            unsafe self.vkCmdCopyAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkCmdCopyAccelerationStructureKHR"),
-                as: PFN_vkCmdCopyAccelerationStructureKHR.self)
-            unsafe self.vkCopyAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkCopyAccelerationStructureKHR"),
-                as: PFN_vkCopyAccelerationStructureKHR.self)
-            unsafe self.vkCmdCopyAccelerationStructureToMemoryKHR = vkLoad(
-                loader(handle, "vkCmdCopyAccelerationStructureToMemoryKHR"),
-                as: PFN_vkCmdCopyAccelerationStructureToMemoryKHR.self)
-            unsafe self.vkCopyAccelerationStructureToMemoryKHR = vkLoad(
-                loader(handle, "vkCopyAccelerationStructureToMemoryKHR"),
-                as: PFN_vkCopyAccelerationStructureToMemoryKHR.self)
-            unsafe self.vkCmdCopyMemoryToAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkCmdCopyMemoryToAccelerationStructureKHR"),
-                as: PFN_vkCmdCopyMemoryToAccelerationStructureKHR.self)
-            unsafe self.vkCopyMemoryToAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkCopyMemoryToAccelerationStructureKHR"),
-                as: PFN_vkCopyMemoryToAccelerationStructureKHR.self)
-            unsafe self.vkCmdWriteAccelerationStructuresPropertiesKHR = vkLoad(
-                loader(handle, "vkCmdWriteAccelerationStructuresPropertiesKHR"),
-                as: PFN_vkCmdWriteAccelerationStructuresPropertiesKHR.self)
-            unsafe self.vkCmdWriteAccelerationStructuresPropertiesNV = vkLoad(
-                loader(handle, "vkCmdWriteAccelerationStructuresPropertiesNV"),
-                as: PFN_vkCmdWriteAccelerationStructuresPropertiesNV.self)
-            unsafe self.vkCmdBuildAccelerationStructureNV = vkLoad(
-                loader(handle, "vkCmdBuildAccelerationStructureNV"),
-                as: PFN_vkCmdBuildAccelerationStructureNV.self)
-            unsafe self.vkWriteAccelerationStructuresPropertiesKHR = vkLoad(
-                loader(handle, "vkWriteAccelerationStructuresPropertiesKHR"),
-                as: PFN_vkWriteAccelerationStructuresPropertiesKHR.self)
-            unsafe self.vkCmdTraceRaysKHR = vkLoad(
-                loader(handle, "vkCmdTraceRaysKHR"), as: PFN_vkCmdTraceRaysKHR.self)
-            unsafe self.vkCmdTraceRaysNV = vkLoad(
-                loader(handle, "vkCmdTraceRaysNV"), as: PFN_vkCmdTraceRaysNV.self)
-            unsafe self.vkGetRayTracingShaderGroupHandlesKHR = vkLoad(
-                loader(handle, "vkGetRayTracingShaderGroupHandlesKHR"),
-                as: PFN_vkGetRayTracingShaderGroupHandlesKHR.self)
-            unsafe self.vkGetRayTracingShaderGroupHandlesNV = vkLoad(
-                loader(handle, "vkGetRayTracingShaderGroupHandlesNV"),
-                as: PFN_vkGetRayTracingShaderGroupHandlesNV.self)
-            unsafe self.vkGetRayTracingCaptureReplayShaderGroupHandlesKHR = vkLoad(
-                loader(handle, "vkGetRayTracingCaptureReplayShaderGroupHandlesKHR"),
-                as: PFN_vkGetRayTracingCaptureReplayShaderGroupHandlesKHR.self)
-            unsafe self.vkGetAccelerationStructureHandleNV = vkLoad(
-                loader(handle, "vkGetAccelerationStructureHandleNV"),
-                as: PFN_vkGetAccelerationStructureHandleNV.self)
-            unsafe self.vkCreateRayTracingPipelinesNV = vkLoad(
-                loader(handle, "vkCreateRayTracingPipelinesNV"),
-                as: PFN_vkCreateRayTracingPipelinesNV.self)
-            unsafe self.vkCreateRayTracingPipelinesKHR = vkLoad(
-                loader(handle, "vkCreateRayTracingPipelinesKHR"),
-                as: PFN_vkCreateRayTracingPipelinesKHR.self)
-            unsafe self.vkCmdTraceRaysIndirectKHR = vkLoad(
-                loader(handle, "vkCmdTraceRaysIndirectKHR"), as: PFN_vkCmdTraceRaysIndirectKHR.self)
-            unsafe self.vkCmdTraceRaysIndirect2KHR = vkLoad(
-                loader(handle, "vkCmdTraceRaysIndirect2KHR"),
-                as: PFN_vkCmdTraceRaysIndirect2KHR.self)
-            unsafe self.vkGetClusterAccelerationStructureBuildSizesNV = vkLoad(
-                loader(handle, "vkGetClusterAccelerationStructureBuildSizesNV"),
-                as: PFN_vkGetClusterAccelerationStructureBuildSizesNV.self)
-            unsafe self.vkCmdBuildClusterAccelerationStructureIndirectNV = vkLoad(
-                loader(handle, "vkCmdBuildClusterAccelerationStructureIndirectNV"),
-                as: PFN_vkCmdBuildClusterAccelerationStructureIndirectNV.self)
-            unsafe self.vkGetDeviceAccelerationStructureCompatibilityKHR = vkLoad(
-                loader(handle, "vkGetDeviceAccelerationStructureCompatibilityKHR"),
-                as: PFN_vkGetDeviceAccelerationStructureCompatibilityKHR.self)
-            unsafe self.vkGetRayTracingShaderGroupStackSizeKHR = vkLoad(
-                loader(handle, "vkGetRayTracingShaderGroupStackSizeKHR"),
-                as: PFN_vkGetRayTracingShaderGroupStackSizeKHR.self)
-            unsafe self.vkCmdSetRayTracingPipelineStackSizeKHR = vkLoad(
-                loader(handle, "vkCmdSetRayTracingPipelineStackSizeKHR"),
-                as: PFN_vkCmdSetRayTracingPipelineStackSizeKHR.self)
-            unsafe self.vkGetImageViewHandleNVX = vkLoad(
-                loader(handle, "vkGetImageViewHandleNVX"), as: PFN_vkGetImageViewHandleNVX.self)
-            unsafe self.vkGetImageViewHandle64NVX = vkLoad(
-                loader(handle, "vkGetImageViewHandle64NVX"), as: PFN_vkGetImageViewHandle64NVX.self)
-            unsafe self.vkGetImageViewAddressNVX = vkLoad(
-                loader(handle, "vkGetImageViewAddressNVX"), as: PFN_vkGetImageViewAddressNVX.self)
-            unsafe self.vkGetDeviceCombinedImageSamplerIndexNVX = vkLoad(
-                loader(handle, "vkGetDeviceCombinedImageSamplerIndexNVX"),
-                as: PFN_vkGetDeviceCombinedImageSamplerIndexNVX.self)
-            unsafe self.vkAcquireProfilingLockKHR = vkLoad(
-                loader(handle, "vkAcquireProfilingLockKHR"), as: PFN_vkAcquireProfilingLockKHR.self)
-            unsafe self.vkReleaseProfilingLockKHR = vkLoad(
-                loader(handle, "vkReleaseProfilingLockKHR"), as: PFN_vkReleaseProfilingLockKHR.self)
-            unsafe self.vkGetImageDrmFormatModifierPropertiesEXT = vkLoad(
-                loader(handle, "vkGetImageDrmFormatModifierPropertiesEXT"),
-                as: PFN_vkGetImageDrmFormatModifierPropertiesEXT.self)
-            unsafe self.vkGetBufferOpaqueCaptureAddress = vkLoad(
-                loader(handle, "vkGetBufferOpaqueCaptureAddress"),
-                as: PFN_vkGetBufferOpaqueCaptureAddress.self)
-            unsafe self.vkGetBufferOpaqueCaptureAddressKHR = vkLoad(
-                loader(handle, "vkGetBufferOpaqueCaptureAddressKHR"),
-                as: PFN_vkGetBufferOpaqueCaptureAddressKHR.self)
-            unsafe self.vkGetBufferDeviceAddress = vkLoad(
-                loader(handle, "vkGetBufferDeviceAddress"), as: PFN_vkGetBufferDeviceAddress.self)
-            unsafe self.vkGetBufferDeviceAddressKHR = vkLoad(
-                loader(handle, "vkGetBufferDeviceAddressKHR"),
-                as: PFN_vkGetBufferDeviceAddressKHR.self)
-            unsafe self.vkGetBufferDeviceAddressEXT = vkLoad(
-                loader(handle, "vkGetBufferDeviceAddressEXT"),
-                as: PFN_vkGetBufferDeviceAddressEXT.self)
-            unsafe self.vkInitializePerformanceApiINTEL = vkLoad(
-                loader(handle, "vkInitializePerformanceApiINTEL"),
-                as: PFN_vkInitializePerformanceApiINTEL.self)
-            unsafe self.vkUninitializePerformanceApiINTEL = vkLoad(
-                loader(handle, "vkUninitializePerformanceApiINTEL"),
-                as: PFN_vkUninitializePerformanceApiINTEL.self)
-            unsafe self.vkCmdSetPerformanceMarkerINTEL = vkLoad(
-                loader(handle, "vkCmdSetPerformanceMarkerINTEL"),
-                as: PFN_vkCmdSetPerformanceMarkerINTEL.self)
-            unsafe self.vkCmdSetPerformanceStreamMarkerINTEL = vkLoad(
-                loader(handle, "vkCmdSetPerformanceStreamMarkerINTEL"),
-                as: PFN_vkCmdSetPerformanceStreamMarkerINTEL.self)
-            unsafe self.vkCmdSetPerformanceOverrideINTEL = vkLoad(
-                loader(handle, "vkCmdSetPerformanceOverrideINTEL"),
-                as: PFN_vkCmdSetPerformanceOverrideINTEL.self)
-            unsafe self.vkAcquirePerformanceConfigurationINTEL = vkLoad(
-                loader(handle, "vkAcquirePerformanceConfigurationINTEL"),
-                as: PFN_vkAcquirePerformanceConfigurationINTEL.self)
-            unsafe self.vkReleasePerformanceConfigurationINTEL = vkLoad(
-                loader(handle, "vkReleasePerformanceConfigurationINTEL"),
-                as: PFN_vkReleasePerformanceConfigurationINTEL.self)
-            unsafe self.vkQueueSetPerformanceConfigurationINTEL = vkLoad(
-                loader(handle, "vkQueueSetPerformanceConfigurationINTEL"),
-                as: PFN_vkQueueSetPerformanceConfigurationINTEL.self)
-            unsafe self.vkGetPerformanceParameterINTEL = vkLoad(
-                loader(handle, "vkGetPerformanceParameterINTEL"),
-                as: PFN_vkGetPerformanceParameterINTEL.self)
-            unsafe self.vkGetDeviceMemoryOpaqueCaptureAddress = vkLoad(
-                loader(handle, "vkGetDeviceMemoryOpaqueCaptureAddress"),
-                as: PFN_vkGetDeviceMemoryOpaqueCaptureAddress.self)
-            unsafe self.vkGetDeviceMemoryOpaqueCaptureAddressKHR = vkLoad(
-                loader(handle, "vkGetDeviceMemoryOpaqueCaptureAddressKHR"),
-                as: PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR.self)
-            unsafe self.vkGetPipelineExecutablePropertiesKHR = vkLoad(
-                loader(handle, "vkGetPipelineExecutablePropertiesKHR"),
-                as: PFN_vkGetPipelineExecutablePropertiesKHR.self)
-            unsafe self.vkGetPipelineExecutableStatisticsKHR = vkLoad(
-                loader(handle, "vkGetPipelineExecutableStatisticsKHR"),
-                as: PFN_vkGetPipelineExecutableStatisticsKHR.self)
-            unsafe self.vkGetPipelineExecutableInternalRepresentationsKHR = vkLoad(
-                loader(handle, "vkGetPipelineExecutableInternalRepresentationsKHR"),
-                as: PFN_vkGetPipelineExecutableInternalRepresentationsKHR.self)
-            unsafe self.vkCmdSetLineStipple = vkLoad(
-                loader(handle, "vkCmdSetLineStipple"), as: PFN_vkCmdSetLineStipple.self)
-            unsafe self.vkCmdSetLineStippleKHR = vkLoad(
-                loader(handle, "vkCmdSetLineStippleKHR"), as: PFN_vkCmdSetLineStippleKHR.self)
-            unsafe self.vkCmdSetLineStippleEXT = vkLoad(
-                loader(handle, "vkCmdSetLineStippleEXT"), as: PFN_vkCmdSetLineStippleEXT.self)
-            unsafe self.vkCreateAccelerationStructureKHR = vkLoad(
-                loader(handle, "vkCreateAccelerationStructureKHR"),
-                as: PFN_vkCreateAccelerationStructureKHR.self)
-            unsafe self.vkCmdBuildAccelerationStructuresKHR = vkLoad(
-                loader(handle, "vkCmdBuildAccelerationStructuresKHR"),
-                as: PFN_vkCmdBuildAccelerationStructuresKHR.self)
-            unsafe self.vkCmdBuildAccelerationStructuresIndirectKHR = vkLoad(
-                loader(handle, "vkCmdBuildAccelerationStructuresIndirectKHR"),
-                as: PFN_vkCmdBuildAccelerationStructuresIndirectKHR.self)
-            unsafe self.vkBuildAccelerationStructuresKHR = vkLoad(
-                loader(handle, "vkBuildAccelerationStructuresKHR"),
-                as: PFN_vkBuildAccelerationStructuresKHR.self)
-            unsafe self.vkGetAccelerationStructureDeviceAddressKHR = vkLoad(
-                loader(handle, "vkGetAccelerationStructureDeviceAddressKHR"),
-                as: PFN_vkGetAccelerationStructureDeviceAddressKHR.self)
-            unsafe self.vkCreateDeferredOperationKHR = vkLoad(
-                loader(handle, "vkCreateDeferredOperationKHR"),
-                as: PFN_vkCreateDeferredOperationKHR.self)
-            unsafe self.vkDestroyDeferredOperationKHR = vkLoad(
-                loader(handle, "vkDestroyDeferredOperationKHR"),
-                as: PFN_vkDestroyDeferredOperationKHR.self)
-            unsafe self.vkGetDeferredOperationMaxConcurrencyKHR = vkLoad(
-                loader(handle, "vkGetDeferredOperationMaxConcurrencyKHR"),
-                as: PFN_vkGetDeferredOperationMaxConcurrencyKHR.self)
-            unsafe self.vkGetDeferredOperationResultKHR = vkLoad(
-                loader(handle, "vkGetDeferredOperationResultKHR"),
-                as: PFN_vkGetDeferredOperationResultKHR.self)
-            unsafe self.vkDeferredOperationJoinKHR = vkLoad(
-                loader(handle, "vkDeferredOperationJoinKHR"),
-                as: PFN_vkDeferredOperationJoinKHR.self)
-            unsafe self.vkGetPipelineIndirectMemoryRequirementsNV = vkLoad(
-                loader(handle, "vkGetPipelineIndirectMemoryRequirementsNV"),
-                as: PFN_vkGetPipelineIndirectMemoryRequirementsNV.self)
-            unsafe self.vkGetPipelineIndirectDeviceAddressNV = vkLoad(
-                loader(handle, "vkGetPipelineIndirectDeviceAddressNV"),
-                as: PFN_vkGetPipelineIndirectDeviceAddressNV.self)
-            unsafe self.vkAntiLagUpdateAMD = vkLoad(
-                loader(handle, "vkAntiLagUpdateAMD"), as: PFN_vkAntiLagUpdateAMD.self)
-            unsafe self.vkCmdSetCullMode = vkLoad(
-                loader(handle, "vkCmdSetCullMode"), as: PFN_vkCmdSetCullMode.self)
-            unsafe self.vkCmdSetCullModeEXT = vkLoad(
-                loader(handle, "vkCmdSetCullModeEXT"), as: PFN_vkCmdSetCullModeEXT.self)
-            unsafe self.vkCmdSetFrontFace = vkLoad(
-                loader(handle, "vkCmdSetFrontFace"), as: PFN_vkCmdSetFrontFace.self)
-            unsafe self.vkCmdSetFrontFaceEXT = vkLoad(
-                loader(handle, "vkCmdSetFrontFaceEXT"), as: PFN_vkCmdSetFrontFaceEXT.self)
-            unsafe self.vkCmdSetPrimitiveTopology = vkLoad(
-                loader(handle, "vkCmdSetPrimitiveTopology"), as: PFN_vkCmdSetPrimitiveTopology.self)
-            unsafe self.vkCmdSetPrimitiveTopologyEXT = vkLoad(
-                loader(handle, "vkCmdSetPrimitiveTopologyEXT"),
-                as: PFN_vkCmdSetPrimitiveTopologyEXT.self)
-            unsafe self.vkCmdSetViewportWithCount = vkLoad(
-                loader(handle, "vkCmdSetViewportWithCount"), as: PFN_vkCmdSetViewportWithCount.self)
-            unsafe self.vkCmdSetViewportWithCountEXT = vkLoad(
-                loader(handle, "vkCmdSetViewportWithCountEXT"),
-                as: PFN_vkCmdSetViewportWithCountEXT.self)
-            unsafe self.vkCmdSetScissorWithCount = vkLoad(
-                loader(handle, "vkCmdSetScissorWithCount"), as: PFN_vkCmdSetScissorWithCount.self)
-            unsafe self.vkCmdSetScissorWithCountEXT = vkLoad(
-                loader(handle, "vkCmdSetScissorWithCountEXT"),
-                as: PFN_vkCmdSetScissorWithCountEXT.self)
-            unsafe self.vkCmdBindIndexBuffer2 = vkLoad(
-                loader(handle, "vkCmdBindIndexBuffer2"), as: PFN_vkCmdBindIndexBuffer2.self)
-            unsafe self.vkCmdBindIndexBuffer2KHR = vkLoad(
-                loader(handle, "vkCmdBindIndexBuffer2KHR"), as: PFN_vkCmdBindIndexBuffer2KHR.self)
-            unsafe self.vkCmdBindVertexBuffers2 = vkLoad(
-                loader(handle, "vkCmdBindVertexBuffers2"), as: PFN_vkCmdBindVertexBuffers2.self)
-            unsafe self.vkCmdBindVertexBuffers2EXT = vkLoad(
-                loader(handle, "vkCmdBindVertexBuffers2EXT"),
-                as: PFN_vkCmdBindVertexBuffers2EXT.self)
-            unsafe self.vkCmdSetDepthTestEnable = vkLoad(
-                loader(handle, "vkCmdSetDepthTestEnable"), as: PFN_vkCmdSetDepthTestEnable.self)
-            unsafe self.vkCmdSetDepthTestEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthTestEnableEXT"),
-                as: PFN_vkCmdSetDepthTestEnableEXT.self)
-            unsafe self.vkCmdSetDepthWriteEnable = vkLoad(
-                loader(handle, "vkCmdSetDepthWriteEnable"), as: PFN_vkCmdSetDepthWriteEnable.self)
-            unsafe self.vkCmdSetDepthWriteEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthWriteEnableEXT"),
-                as: PFN_vkCmdSetDepthWriteEnableEXT.self)
-            unsafe self.vkCmdSetDepthCompareOp = vkLoad(
-                loader(handle, "vkCmdSetDepthCompareOp"), as: PFN_vkCmdSetDepthCompareOp.self)
-            unsafe self.vkCmdSetDepthCompareOpEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthCompareOpEXT"), as: PFN_vkCmdSetDepthCompareOpEXT.self)
-            unsafe self.vkCmdSetDepthBoundsTestEnable = vkLoad(
-                loader(handle, "vkCmdSetDepthBoundsTestEnable"),
-                as: PFN_vkCmdSetDepthBoundsTestEnable.self)
-            unsafe self.vkCmdSetDepthBoundsTestEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthBoundsTestEnableEXT"),
-                as: PFN_vkCmdSetDepthBoundsTestEnableEXT.self)
-            unsafe self.vkCmdSetStencilTestEnable = vkLoad(
-                loader(handle, "vkCmdSetStencilTestEnable"), as: PFN_vkCmdSetStencilTestEnable.self)
-            unsafe self.vkCmdSetStencilTestEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetStencilTestEnableEXT"),
-                as: PFN_vkCmdSetStencilTestEnableEXT.self)
-            unsafe self.vkCmdSetStencilOp = vkLoad(
-                loader(handle, "vkCmdSetStencilOp"), as: PFN_vkCmdSetStencilOp.self)
-            unsafe self.vkCmdSetStencilOpEXT = vkLoad(
-                loader(handle, "vkCmdSetStencilOpEXT"), as: PFN_vkCmdSetStencilOpEXT.self)
-            unsafe self.vkCmdSetPatchControlPointsEXT = vkLoad(
-                loader(handle, "vkCmdSetPatchControlPointsEXT"),
-                as: PFN_vkCmdSetPatchControlPointsEXT.self)
-            unsafe self.vkCmdSetRasterizerDiscardEnable = vkLoad(
-                loader(handle, "vkCmdSetRasterizerDiscardEnable"),
-                as: PFN_vkCmdSetRasterizerDiscardEnable.self)
-            unsafe self.vkCmdSetRasterizerDiscardEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetRasterizerDiscardEnableEXT"),
-                as: PFN_vkCmdSetRasterizerDiscardEnableEXT.self)
-            unsafe self.vkCmdSetDepthBiasEnable = vkLoad(
-                loader(handle, "vkCmdSetDepthBiasEnable"), as: PFN_vkCmdSetDepthBiasEnable.self)
-            unsafe self.vkCmdSetDepthBiasEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthBiasEnableEXT"),
-                as: PFN_vkCmdSetDepthBiasEnableEXT.self)
-            unsafe self.vkCmdSetLogicOpEXT = vkLoad(
-                loader(handle, "vkCmdSetLogicOpEXT"), as: PFN_vkCmdSetLogicOpEXT.self)
-            unsafe self.vkCmdSetPrimitiveRestartEnable = vkLoad(
-                loader(handle, "vkCmdSetPrimitiveRestartEnable"),
-                as: PFN_vkCmdSetPrimitiveRestartEnable.self)
-            unsafe self.vkCmdSetPrimitiveRestartEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetPrimitiveRestartEnableEXT"),
-                as: PFN_vkCmdSetPrimitiveRestartEnableEXT.self)
-            unsafe self.vkCmdSetTessellationDomainOriginEXT = vkLoad(
-                loader(handle, "vkCmdSetTessellationDomainOriginEXT"),
-                as: PFN_vkCmdSetTessellationDomainOriginEXT.self)
-            unsafe self.vkCmdSetDepthClampEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthClampEnableEXT"),
-                as: PFN_vkCmdSetDepthClampEnableEXT.self)
-            unsafe self.vkCmdSetPolygonModeEXT = vkLoad(
-                loader(handle, "vkCmdSetPolygonModeEXT"), as: PFN_vkCmdSetPolygonModeEXT.self)
-            unsafe self.vkCmdSetRasterizationSamplesEXT = vkLoad(
-                loader(handle, "vkCmdSetRasterizationSamplesEXT"),
-                as: PFN_vkCmdSetRasterizationSamplesEXT.self)
-            unsafe self.vkCmdSetSampleMaskEXT = vkLoad(
-                loader(handle, "vkCmdSetSampleMaskEXT"), as: PFN_vkCmdSetSampleMaskEXT.self)
-            unsafe self.vkCmdSetAlphaToCoverageEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetAlphaToCoverageEnableEXT"),
-                as: PFN_vkCmdSetAlphaToCoverageEnableEXT.self)
-            unsafe self.vkCmdSetAlphaToOneEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetAlphaToOneEnableEXT"),
-                as: PFN_vkCmdSetAlphaToOneEnableEXT.self)
-            unsafe self.vkCmdSetLogicOpEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetLogicOpEnableEXT"), as: PFN_vkCmdSetLogicOpEnableEXT.self)
-            unsafe self.vkCmdSetColorBlendEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetColorBlendEnableEXT"),
-                as: PFN_vkCmdSetColorBlendEnableEXT.self)
-            unsafe self.vkCmdSetColorBlendEquationEXT = vkLoad(
-                loader(handle, "vkCmdSetColorBlendEquationEXT"),
-                as: PFN_vkCmdSetColorBlendEquationEXT.self)
-            unsafe self.vkCmdSetColorWriteMaskEXT = vkLoad(
-                loader(handle, "vkCmdSetColorWriteMaskEXT"), as: PFN_vkCmdSetColorWriteMaskEXT.self)
-            unsafe self.vkCmdSetRasterizationStreamEXT = vkLoad(
-                loader(handle, "vkCmdSetRasterizationStreamEXT"),
-                as: PFN_vkCmdSetRasterizationStreamEXT.self)
-            unsafe self.vkCmdSetConservativeRasterizationModeEXT = vkLoad(
-                loader(handle, "vkCmdSetConservativeRasterizationModeEXT"),
-                as: PFN_vkCmdSetConservativeRasterizationModeEXT.self)
-            unsafe self.vkCmdSetExtraPrimitiveOverestimationSizeEXT = vkLoad(
-                loader(handle, "vkCmdSetExtraPrimitiveOverestimationSizeEXT"),
-                as: PFN_vkCmdSetExtraPrimitiveOverestimationSizeEXT.self)
-            unsafe self.vkCmdSetDepthClipEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthClipEnableEXT"),
-                as: PFN_vkCmdSetDepthClipEnableEXT.self)
-            unsafe self.vkCmdSetSampleLocationsEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetSampleLocationsEnableEXT"),
-                as: PFN_vkCmdSetSampleLocationsEnableEXT.self)
-            unsafe self.vkCmdSetColorBlendAdvancedEXT = vkLoad(
-                loader(handle, "vkCmdSetColorBlendAdvancedEXT"),
-                as: PFN_vkCmdSetColorBlendAdvancedEXT.self)
-            unsafe self.vkCmdSetProvokingVertexModeEXT = vkLoad(
-                loader(handle, "vkCmdSetProvokingVertexModeEXT"),
-                as: PFN_vkCmdSetProvokingVertexModeEXT.self)
-            unsafe self.vkCmdSetLineRasterizationModeEXT = vkLoad(
-                loader(handle, "vkCmdSetLineRasterizationModeEXT"),
-                as: PFN_vkCmdSetLineRasterizationModeEXT.self)
-            unsafe self.vkCmdSetLineStippleEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetLineStippleEnableEXT"),
-                as: PFN_vkCmdSetLineStippleEnableEXT.self)
-            unsafe self.vkCmdSetDepthClipNegativeOneToOneEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthClipNegativeOneToOneEXT"),
-                as: PFN_vkCmdSetDepthClipNegativeOneToOneEXT.self)
-            unsafe self.vkCmdSetViewportWScalingEnableNV = vkLoad(
-                loader(handle, "vkCmdSetViewportWScalingEnableNV"),
-                as: PFN_vkCmdSetViewportWScalingEnableNV.self)
-            unsafe self.vkCmdSetViewportSwizzleNV = vkLoad(
-                loader(handle, "vkCmdSetViewportSwizzleNV"), as: PFN_vkCmdSetViewportSwizzleNV.self)
-            unsafe self.vkCmdSetCoverageToColorEnableNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageToColorEnableNV"),
-                as: PFN_vkCmdSetCoverageToColorEnableNV.self)
-            unsafe self.vkCmdSetCoverageToColorLocationNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageToColorLocationNV"),
-                as: PFN_vkCmdSetCoverageToColorLocationNV.self)
-            unsafe self.vkCmdSetCoverageModulationModeNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageModulationModeNV"),
-                as: PFN_vkCmdSetCoverageModulationModeNV.self)
-            unsafe self.vkCmdSetCoverageModulationTableEnableNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageModulationTableEnableNV"),
-                as: PFN_vkCmdSetCoverageModulationTableEnableNV.self)
-            unsafe self.vkCmdSetCoverageModulationTableNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageModulationTableNV"),
-                as: PFN_vkCmdSetCoverageModulationTableNV.self)
-            unsafe self.vkCmdSetShadingRateImageEnableNV = vkLoad(
-                loader(handle, "vkCmdSetShadingRateImageEnableNV"),
-                as: PFN_vkCmdSetShadingRateImageEnableNV.self)
-            unsafe self.vkCmdSetCoverageReductionModeNV = vkLoad(
-                loader(handle, "vkCmdSetCoverageReductionModeNV"),
-                as: PFN_vkCmdSetCoverageReductionModeNV.self)
-            unsafe self.vkCmdSetRepresentativeFragmentTestEnableNV = vkLoad(
-                loader(handle, "vkCmdSetRepresentativeFragmentTestEnableNV"),
-                as: PFN_vkCmdSetRepresentativeFragmentTestEnableNV.self)
-            unsafe self.vkCreatePrivateDataSlot = vkLoad(
-                loader(handle, "vkCreatePrivateDataSlot"), as: PFN_vkCreatePrivateDataSlot.self)
-            unsafe self.vkCreatePrivateDataSlotEXT = vkLoad(
-                loader(handle, "vkCreatePrivateDataSlotEXT"),
-                as: PFN_vkCreatePrivateDataSlotEXT.self)
-            unsafe self.vkDestroyPrivateDataSlot = vkLoad(
-                loader(handle, "vkDestroyPrivateDataSlot"), as: PFN_vkDestroyPrivateDataSlot.self)
-            unsafe self.vkDestroyPrivateDataSlotEXT = vkLoad(
-                loader(handle, "vkDestroyPrivateDataSlotEXT"),
-                as: PFN_vkDestroyPrivateDataSlotEXT.self)
-            unsafe self.vkSetPrivateData = vkLoad(
-                loader(handle, "vkSetPrivateData"), as: PFN_vkSetPrivateData.self)
-            unsafe self.vkSetPrivateDataEXT = vkLoad(
-                loader(handle, "vkSetPrivateDataEXT"), as: PFN_vkSetPrivateDataEXT.self)
-            unsafe self.vkGetPrivateData = vkLoad(
-                loader(handle, "vkGetPrivateData"), as: PFN_vkGetPrivateData.self)
-            unsafe self.vkGetPrivateDataEXT = vkLoad(
-                loader(handle, "vkGetPrivateDataEXT"), as: PFN_vkGetPrivateDataEXT.self)
-            unsafe self.vkCmdCopyBuffer2 = vkLoad(
-                loader(handle, "vkCmdCopyBuffer2"), as: PFN_vkCmdCopyBuffer2.self)
-            unsafe self.vkCmdCopyBuffer2KHR = vkLoad(
-                loader(handle, "vkCmdCopyBuffer2KHR"), as: PFN_vkCmdCopyBuffer2KHR.self)
-            unsafe self.vkCmdCopyImage2 = vkLoad(
-                loader(handle, "vkCmdCopyImage2"), as: PFN_vkCmdCopyImage2.self)
-            unsafe self.vkCmdCopyImage2KHR = vkLoad(
-                loader(handle, "vkCmdCopyImage2KHR"), as: PFN_vkCmdCopyImage2KHR.self)
-            unsafe self.vkCmdBlitImage2 = vkLoad(
-                loader(handle, "vkCmdBlitImage2"), as: PFN_vkCmdBlitImage2.self)
-            unsafe self.vkCmdBlitImage2KHR = vkLoad(
-                loader(handle, "vkCmdBlitImage2KHR"), as: PFN_vkCmdBlitImage2KHR.self)
-            unsafe self.vkCmdCopyBufferToImage2 = vkLoad(
-                loader(handle, "vkCmdCopyBufferToImage2"), as: PFN_vkCmdCopyBufferToImage2.self)
-            unsafe self.vkCmdCopyBufferToImage2KHR = vkLoad(
-                loader(handle, "vkCmdCopyBufferToImage2KHR"),
-                as: PFN_vkCmdCopyBufferToImage2KHR.self)
-            unsafe self.vkCmdCopyImageToBuffer2 = vkLoad(
-                loader(handle, "vkCmdCopyImageToBuffer2"), as: PFN_vkCmdCopyImageToBuffer2.self)
-            unsafe self.vkCmdCopyImageToBuffer2KHR = vkLoad(
-                loader(handle, "vkCmdCopyImageToBuffer2KHR"),
-                as: PFN_vkCmdCopyImageToBuffer2KHR.self)
-            unsafe self.vkCmdResolveImage2 = vkLoad(
-                loader(handle, "vkCmdResolveImage2"), as: PFN_vkCmdResolveImage2.self)
-            unsafe self.vkCmdResolveImage2KHR = vkLoad(
-                loader(handle, "vkCmdResolveImage2KHR"), as: PFN_vkCmdResolveImage2KHR.self)
-            unsafe self.vkCmdSetFragmentShadingRateKHR = vkLoad(
-                loader(handle, "vkCmdSetFragmentShadingRateKHR"),
-                as: PFN_vkCmdSetFragmentShadingRateKHR.self)
-            unsafe self.vkCmdSetFragmentShadingRateEnumNV = vkLoad(
-                loader(handle, "vkCmdSetFragmentShadingRateEnumNV"),
-                as: PFN_vkCmdSetFragmentShadingRateEnumNV.self)
-            unsafe self.vkGetAccelerationStructureBuildSizesKHR = vkLoad(
-                loader(handle, "vkGetAccelerationStructureBuildSizesKHR"),
-                as: PFN_vkGetAccelerationStructureBuildSizesKHR.self)
-            unsafe self.vkCmdSetVertexInputEXT = vkLoad(
-                loader(handle, "vkCmdSetVertexInputEXT"), as: PFN_vkCmdSetVertexInputEXT.self)
-            unsafe self.vkCmdSetColorWriteEnableEXT = vkLoad(
-                loader(handle, "vkCmdSetColorWriteEnableEXT"),
-                as: PFN_vkCmdSetColorWriteEnableEXT.self)
-            unsafe self.vkCmdSetEvent2 = vkLoad(
-                loader(handle, "vkCmdSetEvent2"), as: PFN_vkCmdSetEvent2.self)
-            unsafe self.vkCmdSetEvent2KHR = vkLoad(
-                loader(handle, "vkCmdSetEvent2KHR"), as: PFN_vkCmdSetEvent2KHR.self)
-            unsafe self.vkCmdResetEvent2 = vkLoad(
-                loader(handle, "vkCmdResetEvent2"), as: PFN_vkCmdResetEvent2.self)
-            unsafe self.vkCmdResetEvent2KHR = vkLoad(
-                loader(handle, "vkCmdResetEvent2KHR"), as: PFN_vkCmdResetEvent2KHR.self)
-            unsafe self.vkCmdWaitEvents2 = vkLoad(
-                loader(handle, "vkCmdWaitEvents2"), as: PFN_vkCmdWaitEvents2.self)
-            unsafe self.vkCmdWaitEvents2KHR = vkLoad(
-                loader(handle, "vkCmdWaitEvents2KHR"), as: PFN_vkCmdWaitEvents2KHR.self)
-            unsafe self.vkCmdPipelineBarrier2 = vkLoad(
-                loader(handle, "vkCmdPipelineBarrier2"), as: PFN_vkCmdPipelineBarrier2.self)
-            unsafe self.vkCmdPipelineBarrier2KHR = vkLoad(
-                loader(handle, "vkCmdPipelineBarrier2KHR"), as: PFN_vkCmdPipelineBarrier2KHR.self)
-            unsafe self.vkQueueSubmit2 = vkLoad(
-                loader(handle, "vkQueueSubmit2"), as: PFN_vkQueueSubmit2.self)
-            unsafe self.vkQueueSubmit2KHR = vkLoad(
-                loader(handle, "vkQueueSubmit2KHR"), as: PFN_vkQueueSubmit2KHR.self)
-            unsafe self.vkCmdWriteTimestamp2 = vkLoad(
-                loader(handle, "vkCmdWriteTimestamp2"), as: PFN_vkCmdWriteTimestamp2.self)
-            unsafe self.vkCmdWriteTimestamp2KHR = vkLoad(
-                loader(handle, "vkCmdWriteTimestamp2KHR"), as: PFN_vkCmdWriteTimestamp2KHR.self)
-            unsafe self.vkCmdWriteBufferMarker2AMD = vkLoad(
-                loader(handle, "vkCmdWriteBufferMarker2AMD"),
-                as: PFN_vkCmdWriteBufferMarker2AMD.self)
-            unsafe self.vkGetQueueCheckpointData2NV = vkLoad(
-                loader(handle, "vkGetQueueCheckpointData2NV"),
-                as: PFN_vkGetQueueCheckpointData2NV.self)
-            unsafe self.vkCopyMemoryToImage = vkLoad(
-                loader(handle, "vkCopyMemoryToImage"), as: PFN_vkCopyMemoryToImage.self)
-            unsafe self.vkCopyMemoryToImageEXT = vkLoad(
-                loader(handle, "vkCopyMemoryToImageEXT"), as: PFN_vkCopyMemoryToImageEXT.self)
-            unsafe self.vkCopyImageToMemory = vkLoad(
-                loader(handle, "vkCopyImageToMemory"), as: PFN_vkCopyImageToMemory.self)
-            unsafe self.vkCopyImageToMemoryEXT = vkLoad(
-                loader(handle, "vkCopyImageToMemoryEXT"), as: PFN_vkCopyImageToMemoryEXT.self)
-            unsafe self.vkCopyImageToImage = vkLoad(
-                loader(handle, "vkCopyImageToImage"), as: PFN_vkCopyImageToImage.self)
-            unsafe self.vkCopyImageToImageEXT = vkLoad(
-                loader(handle, "vkCopyImageToImageEXT"), as: PFN_vkCopyImageToImageEXT.self)
-            unsafe self.vkTransitionImageLayout = vkLoad(
-                loader(handle, "vkTransitionImageLayout"), as: PFN_vkTransitionImageLayout.self)
-            unsafe self.vkTransitionImageLayoutEXT = vkLoad(
-                loader(handle, "vkTransitionImageLayoutEXT"),
-                as: PFN_vkTransitionImageLayoutEXT.self)
-            unsafe self.vkCreateVideoSessionKHR = vkLoad(
-                loader(handle, "vkCreateVideoSessionKHR"), as: PFN_vkCreateVideoSessionKHR.self)
-            unsafe self.vkDestroyVideoSessionKHR = vkLoad(
-                loader(handle, "vkDestroyVideoSessionKHR"), as: PFN_vkDestroyVideoSessionKHR.self)
-            unsafe self.vkCreateVideoSessionParametersKHR = vkLoad(
-                loader(handle, "vkCreateVideoSessionParametersKHR"),
-                as: PFN_vkCreateVideoSessionParametersKHR.self)
-            unsafe self.vkUpdateVideoSessionParametersKHR = vkLoad(
-                loader(handle, "vkUpdateVideoSessionParametersKHR"),
-                as: PFN_vkUpdateVideoSessionParametersKHR.self)
-            unsafe self.vkGetEncodedVideoSessionParametersKHR = vkLoad(
-                loader(handle, "vkGetEncodedVideoSessionParametersKHR"),
-                as: PFN_vkGetEncodedVideoSessionParametersKHR.self)
-            unsafe self.vkDestroyVideoSessionParametersKHR = vkLoad(
-                loader(handle, "vkDestroyVideoSessionParametersKHR"),
-                as: PFN_vkDestroyVideoSessionParametersKHR.self)
-            unsafe self.vkGetVideoSessionMemoryRequirementsKHR = vkLoad(
-                loader(handle, "vkGetVideoSessionMemoryRequirementsKHR"),
-                as: PFN_vkGetVideoSessionMemoryRequirementsKHR.self)
-            unsafe self.vkBindVideoSessionMemoryKHR = vkLoad(
-                loader(handle, "vkBindVideoSessionMemoryKHR"),
-                as: PFN_vkBindVideoSessionMemoryKHR.self)
-            unsafe self.vkCmdDecodeVideoKHR = vkLoad(
-                loader(handle, "vkCmdDecodeVideoKHR"), as: PFN_vkCmdDecodeVideoKHR.self)
-            unsafe self.vkCmdBeginVideoCodingKHR = vkLoad(
-                loader(handle, "vkCmdBeginVideoCodingKHR"), as: PFN_vkCmdBeginVideoCodingKHR.self)
-            unsafe self.vkCmdControlVideoCodingKHR = vkLoad(
-                loader(handle, "vkCmdControlVideoCodingKHR"),
-                as: PFN_vkCmdControlVideoCodingKHR.self)
-            unsafe self.vkCmdEndVideoCodingKHR = vkLoad(
-                loader(handle, "vkCmdEndVideoCodingKHR"), as: PFN_vkCmdEndVideoCodingKHR.self)
-            unsafe self.vkCmdEncodeVideoKHR = vkLoad(
-                loader(handle, "vkCmdEncodeVideoKHR"), as: PFN_vkCmdEncodeVideoKHR.self)
-            unsafe self.vkCmdDecompressMemoryNV = vkLoad(
-                loader(handle, "vkCmdDecompressMemoryNV"), as: PFN_vkCmdDecompressMemoryNV.self)
-            unsafe self.vkCmdDecompressMemoryIndirectCountNV = vkLoad(
-                loader(handle, "vkCmdDecompressMemoryIndirectCountNV"),
-                as: PFN_vkCmdDecompressMemoryIndirectCountNV.self)
-            unsafe self.vkGetPartitionedAccelerationStructuresBuildSizesNV = vkLoad(
-                loader(handle, "vkGetPartitionedAccelerationStructuresBuildSizesNV"),
-                as: PFN_vkGetPartitionedAccelerationStructuresBuildSizesNV.self)
-            unsafe self.vkCmdBuildPartitionedAccelerationStructuresNV = vkLoad(
-                loader(handle, "vkCmdBuildPartitionedAccelerationStructuresNV"),
-                as: PFN_vkCmdBuildPartitionedAccelerationStructuresNV.self)
-            unsafe self.vkCmdDecompressMemoryEXT = vkLoad(
-                loader(handle, "vkCmdDecompressMemoryEXT"), as: PFN_vkCmdDecompressMemoryEXT.self)
-            unsafe self.vkCmdDecompressMemoryIndirectCountEXT = vkLoad(
-                loader(handle, "vkCmdDecompressMemoryIndirectCountEXT"),
-                as: PFN_vkCmdDecompressMemoryIndirectCountEXT.self)
-            unsafe self.vkCreateCuModuleNVX = vkLoad(
-                loader(handle, "vkCreateCuModuleNVX"), as: PFN_vkCreateCuModuleNVX.self)
-            unsafe self.vkCreateCuFunctionNVX = vkLoad(
-                loader(handle, "vkCreateCuFunctionNVX"), as: PFN_vkCreateCuFunctionNVX.self)
-            unsafe self.vkDestroyCuModuleNVX = vkLoad(
-                loader(handle, "vkDestroyCuModuleNVX"), as: PFN_vkDestroyCuModuleNVX.self)
-            unsafe self.vkDestroyCuFunctionNVX = vkLoad(
-                loader(handle, "vkDestroyCuFunctionNVX"), as: PFN_vkDestroyCuFunctionNVX.self)
-            unsafe self.vkCmdCuLaunchKernelNVX = vkLoad(
-                loader(handle, "vkCmdCuLaunchKernelNVX"), as: PFN_vkCmdCuLaunchKernelNVX.self)
-            unsafe self.vkGetDescriptorSetLayoutSizeEXT = vkLoad(
-                loader(handle, "vkGetDescriptorSetLayoutSizeEXT"),
-                as: PFN_vkGetDescriptorSetLayoutSizeEXT.self)
-            unsafe self.vkGetDescriptorSetLayoutBindingOffsetEXT = vkLoad(
-                loader(handle, "vkGetDescriptorSetLayoutBindingOffsetEXT"),
-                as: PFN_vkGetDescriptorSetLayoutBindingOffsetEXT.self)
-            unsafe self.vkGetDescriptorEXT = vkLoad(
-                loader(handle, "vkGetDescriptorEXT"), as: PFN_vkGetDescriptorEXT.self)
-            unsafe self.vkCmdBindDescriptorBuffersEXT = vkLoad(
-                loader(handle, "vkCmdBindDescriptorBuffersEXT"),
-                as: PFN_vkCmdBindDescriptorBuffersEXT.self)
-            unsafe self.vkCmdSetDescriptorBufferOffsetsEXT = vkLoad(
-                loader(handle, "vkCmdSetDescriptorBufferOffsetsEXT"),
-                as: PFN_vkCmdSetDescriptorBufferOffsetsEXT.self)
-            unsafe self.vkCmdBindDescriptorBufferEmbeddedSamplersEXT = vkLoad(
-                loader(handle, "vkCmdBindDescriptorBufferEmbeddedSamplersEXT"),
-                as: PFN_vkCmdBindDescriptorBufferEmbeddedSamplersEXT.self)
-            unsafe self.vkGetBufferOpaqueCaptureDescriptorDataEXT = vkLoad(
-                loader(handle, "vkGetBufferOpaqueCaptureDescriptorDataEXT"),
-                as: PFN_vkGetBufferOpaqueCaptureDescriptorDataEXT.self)
-            unsafe self.vkGetImageOpaqueCaptureDescriptorDataEXT = vkLoad(
-                loader(handle, "vkGetImageOpaqueCaptureDescriptorDataEXT"),
-                as: PFN_vkGetImageOpaqueCaptureDescriptorDataEXT.self)
-            unsafe self.vkGetImageViewOpaqueCaptureDescriptorDataEXT = vkLoad(
-                loader(handle, "vkGetImageViewOpaqueCaptureDescriptorDataEXT"),
-                as: PFN_vkGetImageViewOpaqueCaptureDescriptorDataEXT.self)
-            unsafe self.vkGetSamplerOpaqueCaptureDescriptorDataEXT = vkLoad(
-                loader(handle, "vkGetSamplerOpaqueCaptureDescriptorDataEXT"),
-                as: PFN_vkGetSamplerOpaqueCaptureDescriptorDataEXT.self)
-            unsafe self.vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT = vkLoad(
-                loader(handle, "vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT"),
-                as: PFN_vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT.self)
-            unsafe self.vkSetDeviceMemoryPriorityEXT = vkLoad(
-                loader(handle, "vkSetDeviceMemoryPriorityEXT"),
-                as: PFN_vkSetDeviceMemoryPriorityEXT.self)
-            unsafe self.vkWaitForPresent2KHR = vkLoad(
-                loader(handle, "vkWaitForPresent2KHR"), as: PFN_vkWaitForPresent2KHR.self)
-            unsafe self.vkWaitForPresentKHR = vkLoad(
-                loader(handle, "vkWaitForPresentKHR"), as: PFN_vkWaitForPresentKHR.self)
-            unsafe self.vkCmdBeginRendering = vkLoad(
-                loader(handle, "vkCmdBeginRendering"), as: PFN_vkCmdBeginRendering.self)
-            unsafe self.vkCmdBeginRenderingKHR = vkLoad(
-                loader(handle, "vkCmdBeginRenderingKHR"), as: PFN_vkCmdBeginRenderingKHR.self)
-            unsafe self.vkCmdEndRendering = vkLoad(
-                loader(handle, "vkCmdEndRendering"), as: PFN_vkCmdEndRendering.self)
-            unsafe self.vkCmdEndRendering2KHR = vkLoad(
-                loader(handle, "vkCmdEndRendering2KHR"), as: PFN_vkCmdEndRendering2KHR.self)
-            unsafe self.vkCmdEndRendering2EXT = vkLoad(
-                loader(handle, "vkCmdEndRendering2EXT"), as: PFN_vkCmdEndRendering2EXT.self)
-            unsafe self.vkCmdEndRenderingKHR = vkLoad(
-                loader(handle, "vkCmdEndRenderingKHR"), as: PFN_vkCmdEndRenderingKHR.self)
-            unsafe self.vkGetDescriptorSetLayoutHostMappingInfoVALVE = vkLoad(
-                loader(handle, "vkGetDescriptorSetLayoutHostMappingInfoVALVE"),
-                as: PFN_vkGetDescriptorSetLayoutHostMappingInfoVALVE.self)
-            unsafe self.vkGetDescriptorSetHostMappingVALVE = vkLoad(
-                loader(handle, "vkGetDescriptorSetHostMappingVALVE"),
-                as: PFN_vkGetDescriptorSetHostMappingVALVE.self)
-            unsafe self.vkCreateMicromapEXT = vkLoad(
-                loader(handle, "vkCreateMicromapEXT"), as: PFN_vkCreateMicromapEXT.self)
-            unsafe self.vkCmdBuildMicromapsEXT = vkLoad(
-                loader(handle, "vkCmdBuildMicromapsEXT"), as: PFN_vkCmdBuildMicromapsEXT.self)
-            unsafe self.vkBuildMicromapsEXT = vkLoad(
-                loader(handle, "vkBuildMicromapsEXT"), as: PFN_vkBuildMicromapsEXT.self)
-            unsafe self.vkDestroyMicromapEXT = vkLoad(
-                loader(handle, "vkDestroyMicromapEXT"), as: PFN_vkDestroyMicromapEXT.self)
-            unsafe self.vkCmdCopyMicromapEXT = vkLoad(
-                loader(handle, "vkCmdCopyMicromapEXT"), as: PFN_vkCmdCopyMicromapEXT.self)
-            unsafe self.vkCopyMicromapEXT = vkLoad(
-                loader(handle, "vkCopyMicromapEXT"), as: PFN_vkCopyMicromapEXT.self)
-            unsafe self.vkCmdCopyMicromapToMemoryEXT = vkLoad(
-                loader(handle, "vkCmdCopyMicromapToMemoryEXT"),
-                as: PFN_vkCmdCopyMicromapToMemoryEXT.self)
-            unsafe self.vkCopyMicromapToMemoryEXT = vkLoad(
-                loader(handle, "vkCopyMicromapToMemoryEXT"), as: PFN_vkCopyMicromapToMemoryEXT.self)
-            unsafe self.vkCmdCopyMemoryToMicromapEXT = vkLoad(
-                loader(handle, "vkCmdCopyMemoryToMicromapEXT"),
-                as: PFN_vkCmdCopyMemoryToMicromapEXT.self)
-            unsafe self.vkCopyMemoryToMicromapEXT = vkLoad(
-                loader(handle, "vkCopyMemoryToMicromapEXT"), as: PFN_vkCopyMemoryToMicromapEXT.self)
-            unsafe self.vkCmdWriteMicromapsPropertiesEXT = vkLoad(
-                loader(handle, "vkCmdWriteMicromapsPropertiesEXT"),
-                as: PFN_vkCmdWriteMicromapsPropertiesEXT.self)
-            unsafe self.vkWriteMicromapsPropertiesEXT = vkLoad(
-                loader(handle, "vkWriteMicromapsPropertiesEXT"),
-                as: PFN_vkWriteMicromapsPropertiesEXT.self)
-            unsafe self.vkGetDeviceMicromapCompatibilityEXT = vkLoad(
-                loader(handle, "vkGetDeviceMicromapCompatibilityEXT"),
-                as: PFN_vkGetDeviceMicromapCompatibilityEXT.self)
-            unsafe self.vkGetMicromapBuildSizesEXT = vkLoad(
-                loader(handle, "vkGetMicromapBuildSizesEXT"),
-                as: PFN_vkGetMicromapBuildSizesEXT.self)
-            unsafe self.vkGetShaderModuleIdentifierEXT = vkLoad(
-                loader(handle, "vkGetShaderModuleIdentifierEXT"),
-                as: PFN_vkGetShaderModuleIdentifierEXT.self)
-            unsafe self.vkGetShaderModuleCreateInfoIdentifierEXT = vkLoad(
-                loader(handle, "vkGetShaderModuleCreateInfoIdentifierEXT"),
-                as: PFN_vkGetShaderModuleCreateInfoIdentifierEXT.self)
-            unsafe self.vkGetImageSubresourceLayout2 = vkLoad(
-                loader(handle, "vkGetImageSubresourceLayout2"),
-                as: PFN_vkGetImageSubresourceLayout2.self)
-            unsafe self.vkGetImageSubresourceLayout2KHR = vkLoad(
-                loader(handle, "vkGetImageSubresourceLayout2KHR"),
-                as: PFN_vkGetImageSubresourceLayout2KHR.self)
-            unsafe self.vkGetImageSubresourceLayout2EXT = vkLoad(
-                loader(handle, "vkGetImageSubresourceLayout2EXT"),
-                as: PFN_vkGetImageSubresourceLayout2EXT.self)
-            unsafe self.vkGetPipelinePropertiesEXT = vkLoad(
-                loader(handle, "vkGetPipelinePropertiesEXT"),
-                as: PFN_vkGetPipelinePropertiesEXT.self)
-            unsafe self.vkCmdBindTileMemoryQCOM = vkLoad(
-                loader(handle, "vkCmdBindTileMemoryQCOM"), as: PFN_vkCmdBindTileMemoryQCOM.self)
-            unsafe self.vkGetFramebufferTilePropertiesQCOM = vkLoad(
-                loader(handle, "vkGetFramebufferTilePropertiesQCOM"),
-                as: PFN_vkGetFramebufferTilePropertiesQCOM.self)
-            unsafe self.vkGetDynamicRenderingTilePropertiesQCOM = vkLoad(
-                loader(handle, "vkGetDynamicRenderingTilePropertiesQCOM"),
-                as: PFN_vkGetDynamicRenderingTilePropertiesQCOM.self)
-            unsafe self.vkCreateOpticalFlowSessionNV = vkLoad(
-                loader(handle, "vkCreateOpticalFlowSessionNV"),
-                as: PFN_vkCreateOpticalFlowSessionNV.self)
-            unsafe self.vkDestroyOpticalFlowSessionNV = vkLoad(
-                loader(handle, "vkDestroyOpticalFlowSessionNV"),
-                as: PFN_vkDestroyOpticalFlowSessionNV.self)
-            unsafe self.vkBindOpticalFlowSessionImageNV = vkLoad(
-                loader(handle, "vkBindOpticalFlowSessionImageNV"),
-                as: PFN_vkBindOpticalFlowSessionImageNV.self)
-            unsafe self.vkCmdOpticalFlowExecuteNV = vkLoad(
-                loader(handle, "vkCmdOpticalFlowExecuteNV"), as: PFN_vkCmdOpticalFlowExecuteNV.self)
-            unsafe self.vkGetDeviceFaultInfoEXT = vkLoad(
-                loader(handle, "vkGetDeviceFaultInfoEXT"), as: PFN_vkGetDeviceFaultInfoEXT.self)
-            unsafe self.vkGetDeviceFaultReportsKHR = vkLoad(
-                loader(handle, "vkGetDeviceFaultReportsKHR"),
-                as: PFN_vkGetDeviceFaultReportsKHR.self)
-            unsafe self.vkGetDeviceFaultDebugInfoKHR = vkLoad(
-                loader(handle, "vkGetDeviceFaultDebugInfoKHR"),
-                as: PFN_vkGetDeviceFaultDebugInfoKHR.self)
-            unsafe self.vkCmdSetDepthBias2EXT = vkLoad(
-                loader(handle, "vkCmdSetDepthBias2EXT"), as: PFN_vkCmdSetDepthBias2EXT.self)
-            unsafe self.vkReleaseSwapchainImagesKHR = vkLoad(
-                loader(handle, "vkReleaseSwapchainImagesKHR"),
-                as: PFN_vkReleaseSwapchainImagesKHR.self)
-            unsafe self.vkReleaseSwapchainImagesEXT = vkLoad(
-                loader(handle, "vkReleaseSwapchainImagesEXT"),
-                as: PFN_vkReleaseSwapchainImagesEXT.self)
-            unsafe self.vkGetDeviceImageSubresourceLayout = vkLoad(
-                loader(handle, "vkGetDeviceImageSubresourceLayout"),
-                as: PFN_vkGetDeviceImageSubresourceLayout.self)
-            unsafe self.vkGetDeviceImageSubresourceLayoutKHR = vkLoad(
-                loader(handle, "vkGetDeviceImageSubresourceLayoutKHR"),
-                as: PFN_vkGetDeviceImageSubresourceLayoutKHR.self)
-            unsafe self.vkMapMemory2 = vkLoad(
-                loader(handle, "vkMapMemory2"), as: PFN_vkMapMemory2.self)
-            unsafe self.vkMapMemory2KHR = vkLoad(
-                loader(handle, "vkMapMemory2KHR"), as: PFN_vkMapMemory2KHR.self)
-            unsafe self.vkUnmapMemory2 = vkLoad(
-                loader(handle, "vkUnmapMemory2"), as: PFN_vkUnmapMemory2.self)
-            unsafe self.vkUnmapMemory2KHR = vkLoad(
-                loader(handle, "vkUnmapMemory2KHR"), as: PFN_vkUnmapMemory2KHR.self)
-            unsafe self.vkCreateShadersEXT = vkLoad(
-                loader(handle, "vkCreateShadersEXT"), as: PFN_vkCreateShadersEXT.self)
-            unsafe self.vkDestroyShaderEXT = vkLoad(
-                loader(handle, "vkDestroyShaderEXT"), as: PFN_vkDestroyShaderEXT.self)
-            unsafe self.vkGetShaderBinaryDataEXT = vkLoad(
-                loader(handle, "vkGetShaderBinaryDataEXT"), as: PFN_vkGetShaderBinaryDataEXT.self)
-            unsafe self.vkCmdBindShadersEXT = vkLoad(
-                loader(handle, "vkCmdBindShadersEXT"), as: PFN_vkCmdBindShadersEXT.self)
-            unsafe self.vkSetSwapchainPresentTimingQueueSizeEXT = vkLoad(
-                loader(handle, "vkSetSwapchainPresentTimingQueueSizeEXT"),
-                as: PFN_vkSetSwapchainPresentTimingQueueSizeEXT.self)
-            unsafe self.vkGetSwapchainTimingPropertiesEXT = vkLoad(
-                loader(handle, "vkGetSwapchainTimingPropertiesEXT"),
-                as: PFN_vkGetSwapchainTimingPropertiesEXT.self)
-            unsafe self.vkGetSwapchainTimeDomainPropertiesEXT = vkLoad(
-                loader(handle, "vkGetSwapchainTimeDomainPropertiesEXT"),
-                as: PFN_vkGetSwapchainTimeDomainPropertiesEXT.self)
-            unsafe self.vkGetPastPresentationTimingEXT = vkLoad(
-                loader(handle, "vkGetPastPresentationTimingEXT"),
-                as: PFN_vkGetPastPresentationTimingEXT.self)
-            unsafe self.vkCmdBindDescriptorSets2 = vkLoad(
-                loader(handle, "vkCmdBindDescriptorSets2"), as: PFN_vkCmdBindDescriptorSets2.self)
-            unsafe self.vkCmdBindDescriptorSets2KHR = vkLoad(
-                loader(handle, "vkCmdBindDescriptorSets2KHR"),
-                as: PFN_vkCmdBindDescriptorSets2KHR.self)
-            unsafe self.vkCmdPushConstants2 = vkLoad(
-                loader(handle, "vkCmdPushConstants2"), as: PFN_vkCmdPushConstants2.self)
-            unsafe self.vkCmdPushConstants2KHR = vkLoad(
-                loader(handle, "vkCmdPushConstants2KHR"), as: PFN_vkCmdPushConstants2KHR.self)
-            unsafe self.vkCmdPushDescriptorSet2 = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSet2"), as: PFN_vkCmdPushDescriptorSet2.self)
-            unsafe self.vkCmdPushDescriptorSet2KHR = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSet2KHR"),
-                as: PFN_vkCmdPushDescriptorSet2KHR.self)
-            unsafe self.vkCmdPushDescriptorSetWithTemplate2 = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSetWithTemplate2"),
-                as: PFN_vkCmdPushDescriptorSetWithTemplate2.self)
-            unsafe self.vkCmdPushDescriptorSetWithTemplate2KHR = vkLoad(
-                loader(handle, "vkCmdPushDescriptorSetWithTemplate2KHR"),
-                as: PFN_vkCmdPushDescriptorSetWithTemplate2KHR.self)
-            unsafe self.vkCmdSetDescriptorBufferOffsets2EXT = vkLoad(
-                loader(handle, "vkCmdSetDescriptorBufferOffsets2EXT"),
-                as: PFN_vkCmdSetDescriptorBufferOffsets2EXT.self)
-            unsafe self.vkCmdBindDescriptorBufferEmbeddedSamplers2EXT = vkLoad(
-                loader(handle, "vkCmdBindDescriptorBufferEmbeddedSamplers2EXT"),
-                as: PFN_vkCmdBindDescriptorBufferEmbeddedSamplers2EXT.self)
-            unsafe self.vkSetLatencySleepModeNV = vkLoad(
-                loader(handle, "vkSetLatencySleepModeNV"), as: PFN_vkSetLatencySleepModeNV.self)
-            unsafe self.vkLatencySleepNV = vkLoad(
-                loader(handle, "vkLatencySleepNV"), as: PFN_vkLatencySleepNV.self)
-            unsafe self.vkSetLatencyMarkerNV = vkLoad(
-                loader(handle, "vkSetLatencyMarkerNV"), as: PFN_vkSetLatencyMarkerNV.self)
-            unsafe self.vkGetLatencyTimingsNV = vkLoad(
-                loader(handle, "vkGetLatencyTimingsNV"), as: PFN_vkGetLatencyTimingsNV.self)
-            unsafe self.vkQueueNotifyOutOfBandNV = vkLoad(
-                loader(handle, "vkQueueNotifyOutOfBandNV"), as: PFN_vkQueueNotifyOutOfBandNV.self)
-            unsafe self.vkCmdSetRenderingAttachmentLocations = vkLoad(
-                loader(handle, "vkCmdSetRenderingAttachmentLocations"),
-                as: PFN_vkCmdSetRenderingAttachmentLocations.self)
-            unsafe self.vkCmdSetRenderingAttachmentLocationsKHR = vkLoad(
-                loader(handle, "vkCmdSetRenderingAttachmentLocationsKHR"),
-                as: PFN_vkCmdSetRenderingAttachmentLocationsKHR.self)
-            unsafe self.vkCmdSetRenderingInputAttachmentIndices = vkLoad(
-                loader(handle, "vkCmdSetRenderingInputAttachmentIndices"),
-                as: PFN_vkCmdSetRenderingInputAttachmentIndices.self)
-            unsafe self.vkCmdSetRenderingInputAttachmentIndicesKHR = vkLoad(
-                loader(handle, "vkCmdSetRenderingInputAttachmentIndicesKHR"),
-                as: PFN_vkCmdSetRenderingInputAttachmentIndicesKHR.self)
-            unsafe self.vkCmdSetDepthClampRangeEXT = vkLoad(
-                loader(handle, "vkCmdSetDepthClampRangeEXT"),
-                as: PFN_vkCmdSetDepthClampRangeEXT.self)
-            unsafe self.vkConvertCooperativeVectorMatrixNV = vkLoad(
-                loader(handle, "vkConvertCooperativeVectorMatrixNV"),
-                as: PFN_vkConvertCooperativeVectorMatrixNV.self)
-            unsafe self.vkCmdConvertCooperativeVectorMatrixNV = vkLoad(
-                loader(handle, "vkCmdConvertCooperativeVectorMatrixNV"),
-                as: PFN_vkCmdConvertCooperativeVectorMatrixNV.self)
-            unsafe self.vkCmdDispatchTileQCOM = vkLoad(
-                loader(handle, "vkCmdDispatchTileQCOM"), as: PFN_vkCmdDispatchTileQCOM.self)
-            unsafe self.vkCmdBeginPerTileExecutionQCOM = vkLoad(
-                loader(handle, "vkCmdBeginPerTileExecutionQCOM"),
-                as: PFN_vkCmdBeginPerTileExecutionQCOM.self)
-            unsafe self.vkCmdEndPerTileExecutionQCOM = vkLoad(
-                loader(handle, "vkCmdEndPerTileExecutionQCOM"),
-                as: PFN_vkCmdEndPerTileExecutionQCOM.self)
-            unsafe self.vkCreateExternalComputeQueueNV = vkLoad(
-                loader(handle, "vkCreateExternalComputeQueueNV"),
-                as: PFN_vkCreateExternalComputeQueueNV.self)
-            unsafe self.vkDestroyExternalComputeQueueNV = vkLoad(
-                loader(handle, "vkDestroyExternalComputeQueueNV"),
-                as: PFN_vkDestroyExternalComputeQueueNV.self)
-            unsafe self.vkCreateShaderInstrumentationARM = vkLoad(
-                loader(handle, "vkCreateShaderInstrumentationARM"),
-                as: PFN_vkCreateShaderInstrumentationARM.self)
-            unsafe self.vkDestroyShaderInstrumentationARM = vkLoad(
-                loader(handle, "vkDestroyShaderInstrumentationARM"),
-                as: PFN_vkDestroyShaderInstrumentationARM.self)
-            unsafe self.vkCmdBeginShaderInstrumentationARM = vkLoad(
-                loader(handle, "vkCmdBeginShaderInstrumentationARM"),
-                as: PFN_vkCmdBeginShaderInstrumentationARM.self)
-            unsafe self.vkCmdEndShaderInstrumentationARM = vkLoad(
-                loader(handle, "vkCmdEndShaderInstrumentationARM"),
-                as: PFN_vkCmdEndShaderInstrumentationARM.self)
-            unsafe self.vkGetShaderInstrumentationValuesARM = vkLoad(
-                loader(handle, "vkGetShaderInstrumentationValuesARM"),
-                as: PFN_vkGetShaderInstrumentationValuesARM.self)
-            unsafe self.vkClearShaderInstrumentationMetricsARM = vkLoad(
-                loader(handle, "vkClearShaderInstrumentationMetricsARM"),
-                as: PFN_vkClearShaderInstrumentationMetricsARM.self)
-            unsafe self.vkCreateTensorARM = vkLoad(
-                loader(handle, "vkCreateTensorARM"), as: PFN_vkCreateTensorARM.self)
-            unsafe self.vkDestroyTensorARM = vkLoad(
-                loader(handle, "vkDestroyTensorARM"), as: PFN_vkDestroyTensorARM.self)
-            unsafe self.vkCreateTensorViewARM = vkLoad(
-                loader(handle, "vkCreateTensorViewARM"), as: PFN_vkCreateTensorViewARM.self)
-            unsafe self.vkDestroyTensorViewARM = vkLoad(
-                loader(handle, "vkDestroyTensorViewARM"), as: PFN_vkDestroyTensorViewARM.self)
-            unsafe self.vkGetTensorMemoryRequirementsARM = vkLoad(
-                loader(handle, "vkGetTensorMemoryRequirementsARM"),
-                as: PFN_vkGetTensorMemoryRequirementsARM.self)
-            unsafe self.vkBindTensorMemoryARM = vkLoad(
-                loader(handle, "vkBindTensorMemoryARM"), as: PFN_vkBindTensorMemoryARM.self)
-            unsafe self.vkGetDeviceTensorMemoryRequirementsARM = vkLoad(
-                loader(handle, "vkGetDeviceTensorMemoryRequirementsARM"),
-                as: PFN_vkGetDeviceTensorMemoryRequirementsARM.self)
-            unsafe self.vkCmdCopyTensorARM = vkLoad(
-                loader(handle, "vkCmdCopyTensorARM"), as: PFN_vkCmdCopyTensorARM.self)
-            unsafe self.vkGetTensorOpaqueCaptureDescriptorDataARM = vkLoad(
-                loader(handle, "vkGetTensorOpaqueCaptureDescriptorDataARM"),
-                as: PFN_vkGetTensorOpaqueCaptureDescriptorDataARM.self)
-            unsafe self.vkGetTensorViewOpaqueCaptureDescriptorDataARM = vkLoad(
-                loader(handle, "vkGetTensorViewOpaqueCaptureDescriptorDataARM"),
-                as: PFN_vkGetTensorViewOpaqueCaptureDescriptorDataARM.self)
-            unsafe self.vkCreateDataGraphPipelinesARM = vkLoad(
-                loader(handle, "vkCreateDataGraphPipelinesARM"),
-                as: PFN_vkCreateDataGraphPipelinesARM.self)
-            unsafe self.vkCreateDataGraphPipelineSessionARM = vkLoad(
-                loader(handle, "vkCreateDataGraphPipelineSessionARM"),
-                as: PFN_vkCreateDataGraphPipelineSessionARM.self)
-            unsafe self.vkGetDataGraphPipelineSessionBindPointRequirementsARM = vkLoad(
-                loader(handle, "vkGetDataGraphPipelineSessionBindPointRequirementsARM"),
-                as: PFN_vkGetDataGraphPipelineSessionBindPointRequirementsARM.self)
-            unsafe self.vkGetDataGraphPipelineSessionMemoryRequirementsARM = vkLoad(
-                loader(handle, "vkGetDataGraphPipelineSessionMemoryRequirementsARM"),
-                as: PFN_vkGetDataGraphPipelineSessionMemoryRequirementsARM.self)
-            unsafe self.vkBindDataGraphPipelineSessionMemoryARM = vkLoad(
-                loader(handle, "vkBindDataGraphPipelineSessionMemoryARM"),
-                as: PFN_vkBindDataGraphPipelineSessionMemoryARM.self)
-            unsafe self.vkDestroyDataGraphPipelineSessionARM = vkLoad(
-                loader(handle, "vkDestroyDataGraphPipelineSessionARM"),
-                as: PFN_vkDestroyDataGraphPipelineSessionARM.self)
-            unsafe self.vkCmdDispatchDataGraphARM = vkLoad(
-                loader(handle, "vkCmdDispatchDataGraphARM"), as: PFN_vkCmdDispatchDataGraphARM.self)
-            unsafe self.vkGetDataGraphPipelineAvailablePropertiesARM = vkLoad(
-                loader(handle, "vkGetDataGraphPipelineAvailablePropertiesARM"),
-                as: PFN_vkGetDataGraphPipelineAvailablePropertiesARM.self)
-            unsafe self.vkGetDataGraphPipelinePropertiesARM = vkLoad(
-                loader(handle, "vkGetDataGraphPipelinePropertiesARM"),
-                as: PFN_vkGetDataGraphPipelinePropertiesARM.self)
-            unsafe self.vkQueueSetPerfHintQCOM = vkLoad(
-                loader(handle, "vkQueueSetPerfHintQCOM"), as: PFN_vkQueueSetPerfHintQCOM.self)
-            unsafe self.vkCmdSetComputeOccupancyPriorityNV = vkLoad(
-                loader(handle, "vkCmdSetComputeOccupancyPriorityNV"),
-                as: PFN_vkCmdSetComputeOccupancyPriorityNV.self)
-            unsafe self.vkWriteSamplerDescriptorsEXT = vkLoad(
-                loader(handle, "vkWriteSamplerDescriptorsEXT"),
-                as: PFN_vkWriteSamplerDescriptorsEXT.self)
-            unsafe self.vkWriteResourceDescriptorsEXT = vkLoad(
-                loader(handle, "vkWriteResourceDescriptorsEXT"),
-                as: PFN_vkWriteResourceDescriptorsEXT.self)
-            unsafe self.vkCmdBindSamplerHeapEXT = vkLoad(
-                loader(handle, "vkCmdBindSamplerHeapEXT"), as: PFN_vkCmdBindSamplerHeapEXT.self)
-            unsafe self.vkCmdBindResourceHeapEXT = vkLoad(
-                loader(handle, "vkCmdBindResourceHeapEXT"), as: PFN_vkCmdBindResourceHeapEXT.self)
-            unsafe self.vkCmdPushDataEXT = vkLoad(
-                loader(handle, "vkCmdPushDataEXT"), as: PFN_vkCmdPushDataEXT.self)
-            unsafe self.vkRegisterCustomBorderColorEXT = vkLoad(
-                loader(handle, "vkRegisterCustomBorderColorEXT"),
-                as: PFN_vkRegisterCustomBorderColorEXT.self)
-            unsafe self.vkUnregisterCustomBorderColorEXT = vkLoad(
-                loader(handle, "vkUnregisterCustomBorderColorEXT"),
-                as: PFN_vkUnregisterCustomBorderColorEXT.self)
-            unsafe self.vkGetImageOpaqueCaptureDataEXT = vkLoad(
-                loader(handle, "vkGetImageOpaqueCaptureDataEXT"),
-                as: PFN_vkGetImageOpaqueCaptureDataEXT.self)
-            unsafe self.vkGetTensorOpaqueCaptureDataARM = vkLoad(
-                loader(handle, "vkGetTensorOpaqueCaptureDataARM"),
-                as: PFN_vkGetTensorOpaqueCaptureDataARM.self)
-            unsafe self.vkCmdCopyMemoryKHR = vkLoad(
-                loader(handle, "vkCmdCopyMemoryKHR"), as: PFN_vkCmdCopyMemoryKHR.self)
-            unsafe self.vkCmdCopyMemoryToImageKHR = vkLoad(
-                loader(handle, "vkCmdCopyMemoryToImageKHR"), as: PFN_vkCmdCopyMemoryToImageKHR.self)
-            unsafe self.vkCmdCopyImageToMemoryKHR = vkLoad(
-                loader(handle, "vkCmdCopyImageToMemoryKHR"), as: PFN_vkCmdCopyImageToMemoryKHR.self)
-            unsafe self.vkCmdUpdateMemoryKHR = vkLoad(
-                loader(handle, "vkCmdUpdateMemoryKHR"), as: PFN_vkCmdUpdateMemoryKHR.self)
-            unsafe self.vkCmdFillMemoryKHR = vkLoad(
-                loader(handle, "vkCmdFillMemoryKHR"), as: PFN_vkCmdFillMemoryKHR.self)
-            unsafe self.vkCmdCopyQueryPoolResultsToMemoryKHR = vkLoad(
-                loader(handle, "vkCmdCopyQueryPoolResultsToMemoryKHR"),
-                as: PFN_vkCmdCopyQueryPoolResultsToMemoryKHR.self)
-            unsafe self.vkCmdBeginConditionalRendering2EXT = vkLoad(
-                loader(handle, "vkCmdBeginConditionalRendering2EXT"),
-                as: PFN_vkCmdBeginConditionalRendering2EXT.self)
-            unsafe self.vkCmdBindTransformFeedbackBuffers2EXT = vkLoad(
-                loader(handle, "vkCmdBindTransformFeedbackBuffers2EXT"),
-                as: PFN_vkCmdBindTransformFeedbackBuffers2EXT.self)
-            unsafe self.vkCmdBeginTransformFeedback2EXT = vkLoad(
-                loader(handle, "vkCmdBeginTransformFeedback2EXT"),
-                as: PFN_vkCmdBeginTransformFeedback2EXT.self)
-            unsafe self.vkCmdEndTransformFeedback2EXT = vkLoad(
-                loader(handle, "vkCmdEndTransformFeedback2EXT"),
-                as: PFN_vkCmdEndTransformFeedback2EXT.self)
-            unsafe self.vkCmdDrawIndirectByteCount2EXT = vkLoad(
-                loader(handle, "vkCmdDrawIndirectByteCount2EXT"),
-                as: PFN_vkCmdDrawIndirectByteCount2EXT.self)
-            unsafe self.vkCmdWriteMarkerToMemoryAMD = vkLoad(
-                loader(handle, "vkCmdWriteMarkerToMemoryAMD"),
-                as: PFN_vkCmdWriteMarkerToMemoryAMD.self)
-            unsafe self.vkCmdBindIndexBuffer3KHR = vkLoad(
-                loader(handle, "vkCmdBindIndexBuffer3KHR"), as: PFN_vkCmdBindIndexBuffer3KHR.self)
-            unsafe self.vkCmdBindVertexBuffers3KHR = vkLoad(
-                loader(handle, "vkCmdBindVertexBuffers3KHR"),
-                as: PFN_vkCmdBindVertexBuffers3KHR.self)
-            unsafe self.vkCmdDrawIndirect2KHR = vkLoad(
-                loader(handle, "vkCmdDrawIndirect2KHR"), as: PFN_vkCmdDrawIndirect2KHR.self)
-            unsafe self.vkCmdDrawIndexedIndirect2KHR = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirect2KHR"),
-                as: PFN_vkCmdDrawIndexedIndirect2KHR.self)
-            unsafe self.vkCmdDrawIndirectCount2KHR = vkLoad(
-                loader(handle, "vkCmdDrawIndirectCount2KHR"),
-                as: PFN_vkCmdDrawIndirectCount2KHR.self)
-            unsafe self.vkCmdDrawIndexedIndirectCount2KHR = vkLoad(
-                loader(handle, "vkCmdDrawIndexedIndirectCount2KHR"),
-                as: PFN_vkCmdDrawIndexedIndirectCount2KHR.self)
-            unsafe self.vkCmdDrawMeshTasksIndirect2EXT = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirect2EXT"),
-                as: PFN_vkCmdDrawMeshTasksIndirect2EXT.self)
-            unsafe self.vkCmdDrawMeshTasksIndirectCount2EXT = vkLoad(
-                loader(handle, "vkCmdDrawMeshTasksIndirectCount2EXT"),
-                as: PFN_vkCmdDrawMeshTasksIndirectCount2EXT.self)
-            unsafe self.vkCmdDispatchIndirect2KHR = vkLoad(
-                loader(handle, "vkCmdDispatchIndirect2KHR"), as: PFN_vkCmdDispatchIndirect2KHR.self)
-            unsafe self.vkCreateAccelerationStructure2KHR = vkLoad(
-                loader(handle, "vkCreateAccelerationStructure2KHR"),
-                as: PFN_vkCreateAccelerationStructure2KHR.self)
-            unsafe self.vkCmdSetDispatchParametersARM = vkLoad(
-                loader(handle, "vkCmdSetDispatchParametersARM"),
-                as: PFN_vkCmdSetDispatchParametersARM.self)
+        package private(set) var vkCmdBeginTransformFeedback2EXT:
+            PFN_vkCmdBeginTransformFeedback2EXT?
+        package private(set) var vkCmdEndTransformFeedback2EXT: PFN_vkCmdEndTransformFeedback2EXT?
+        package private(set) var vkCmdDrawIndirectByteCount2EXT: PFN_vkCmdDrawIndirectByteCount2EXT?
+        package private(set) var vkCmdWriteMarkerToMemoryAMD: PFN_vkCmdWriteMarkerToMemoryAMD?
+        package private(set) var vkCmdBindIndexBuffer3KHR: PFN_vkCmdBindIndexBuffer3KHR?
+        package private(set) var vkCmdBindVertexBuffers3KHR: PFN_vkCmdBindVertexBuffers3KHR?
+        package private(set) var vkCmdDrawIndirect2KHR: PFN_vkCmdDrawIndirect2KHR?
+        package private(set) var vkCmdDrawIndexedIndirect2KHR: PFN_vkCmdDrawIndexedIndirect2KHR?
+        package private(set) var vkCmdDrawIndirectCount2KHR: PFN_vkCmdDrawIndirectCount2KHR?
+        package private(set) var vkCmdDrawIndexedIndirectCount2KHR:
+            PFN_vkCmdDrawIndexedIndirectCount2KHR?
+        package private(set) var vkCmdDrawMeshTasksIndirect2EXT: PFN_vkCmdDrawMeshTasksIndirect2EXT?
+        package private(set) var vkCmdDrawMeshTasksIndirectCount2EXT:
+            PFN_vkCmdDrawMeshTasksIndirectCount2EXT?
+        package private(set) var vkCmdDispatchIndirect2KHR: PFN_vkCmdDispatchIndirect2KHR?
+        package private(set) var vkCreateAccelerationStructure2KHR:
+            PFN_vkCreateAccelerationStructure2KHR?
+        package private(set) var vkCmdSetDispatchParametersARM: PFN_vkCmdSetDispatchParametersARM?
+        package init(_ handle: VkDevice?, commands: [Command], loader: PFN_vkGetDeviceProcAddr) {
+            var seen = Set<Command>()
+            for command in commands where seen.insert(command).inserted {
+                let address = command.rawValue.withCString { unsafe loader(handle, $0) }
+                guard let address else {
+                    if firstMissing == nil { firstMissing = command }
+                    continue
+                }
+                switch command {
+                case .vkDestroyDevice:
+                    unsafe self.vkDestroyDevice = vkLoad(address, as: PFN_vkDestroyDevice.self)
+                case .vkGetDeviceQueue:
+                    unsafe self.vkGetDeviceQueue = vkLoad(address, as: PFN_vkGetDeviceQueue.self)
+                case .vkQueueSubmit:
+                    unsafe self.vkQueueSubmit = vkLoad(address, as: PFN_vkQueueSubmit.self)
+                case .vkQueueWaitIdle:
+                    unsafe self.vkQueueWaitIdle = vkLoad(address, as: PFN_vkQueueWaitIdle.self)
+                case .vkDeviceWaitIdle:
+                    unsafe self.vkDeviceWaitIdle = vkLoad(address, as: PFN_vkDeviceWaitIdle.self)
+                case .vkAllocateMemory:
+                    unsafe self.vkAllocateMemory = vkLoad(address, as: PFN_vkAllocateMemory.self)
+                case .vkFreeMemory:
+                    unsafe self.vkFreeMemory = vkLoad(address, as: PFN_vkFreeMemory.self)
+                case .vkMapMemory:
+                    unsafe self.vkMapMemory = vkLoad(address, as: PFN_vkMapMemory.self)
+                case .vkUnmapMemory:
+                    unsafe self.vkUnmapMemory = vkLoad(address, as: PFN_vkUnmapMemory.self)
+                case .vkFlushMappedMemoryRanges:
+                    unsafe self.vkFlushMappedMemoryRanges = vkLoad(
+                        address, as: PFN_vkFlushMappedMemoryRanges.self)
+                case .vkInvalidateMappedMemoryRanges:
+                    unsafe self.vkInvalidateMappedMemoryRanges = vkLoad(
+                        address, as: PFN_vkInvalidateMappedMemoryRanges.self)
+                case .vkGetDeviceMemoryCommitment:
+                    unsafe self.vkGetDeviceMemoryCommitment = vkLoad(
+                        address, as: PFN_vkGetDeviceMemoryCommitment.self)
+                case .vkGetBufferMemoryRequirements:
+                    unsafe self.vkGetBufferMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetBufferMemoryRequirements.self)
+                case .vkBindBufferMemory:
+                    unsafe self.vkBindBufferMemory = vkLoad(
+                        address, as: PFN_vkBindBufferMemory.self)
+                case .vkGetImageMemoryRequirements:
+                    unsafe self.vkGetImageMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetImageMemoryRequirements.self)
+                case .vkBindImageMemory:
+                    unsafe self.vkBindImageMemory = vkLoad(address, as: PFN_vkBindImageMemory.self)
+                case .vkGetImageSparseMemoryRequirements:
+                    unsafe self.vkGetImageSparseMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetImageSparseMemoryRequirements.self)
+                case .vkQueueBindSparse:
+                    unsafe self.vkQueueBindSparse = vkLoad(address, as: PFN_vkQueueBindSparse.self)
+                case .vkCreateFence:
+                    unsafe self.vkCreateFence = vkLoad(address, as: PFN_vkCreateFence.self)
+                case .vkDestroyFence:
+                    unsafe self.vkDestroyFence = vkLoad(address, as: PFN_vkDestroyFence.self)
+                case .vkResetFences:
+                    unsafe self.vkResetFences = vkLoad(address, as: PFN_vkResetFences.self)
+                case .vkGetFenceStatus:
+                    unsafe self.vkGetFenceStatus = vkLoad(address, as: PFN_vkGetFenceStatus.self)
+                case .vkWaitForFences:
+                    unsafe self.vkWaitForFences = vkLoad(address, as: PFN_vkWaitForFences.self)
+                case .vkCreateSemaphore:
+                    unsafe self.vkCreateSemaphore = vkLoad(address, as: PFN_vkCreateSemaphore.self)
+                case .vkDestroySemaphore:
+                    unsafe self.vkDestroySemaphore = vkLoad(
+                        address, as: PFN_vkDestroySemaphore.self)
+                case .vkCreateEvent:
+                    unsafe self.vkCreateEvent = vkLoad(address, as: PFN_vkCreateEvent.self)
+                case .vkDestroyEvent:
+                    unsafe self.vkDestroyEvent = vkLoad(address, as: PFN_vkDestroyEvent.self)
+                case .vkGetEventStatus:
+                    unsafe self.vkGetEventStatus = vkLoad(address, as: PFN_vkGetEventStatus.self)
+                case .vkSetEvent: unsafe self.vkSetEvent = vkLoad(address, as: PFN_vkSetEvent.self)
+                case .vkResetEvent:
+                    unsafe self.vkResetEvent = vkLoad(address, as: PFN_vkResetEvent.self)
+                case .vkCreateQueryPool:
+                    unsafe self.vkCreateQueryPool = vkLoad(address, as: PFN_vkCreateQueryPool.self)
+                case .vkDestroyQueryPool:
+                    unsafe self.vkDestroyQueryPool = vkLoad(
+                        address, as: PFN_vkDestroyQueryPool.self)
+                case .vkGetQueryPoolResults:
+                    unsafe self.vkGetQueryPoolResults = vkLoad(
+                        address, as: PFN_vkGetQueryPoolResults.self)
+                case .vkResetQueryPool:
+                    unsafe self.vkResetQueryPool = vkLoad(address, as: PFN_vkResetQueryPool.self)
+                case .vkResetQueryPoolEXT:
+                    unsafe self.vkResetQueryPoolEXT = vkLoad(
+                        address, as: PFN_vkResetQueryPoolEXT.self)
+                case .vkCreateBuffer:
+                    unsafe self.vkCreateBuffer = vkLoad(address, as: PFN_vkCreateBuffer.self)
+                case .vkDestroyBuffer:
+                    unsafe self.vkDestroyBuffer = vkLoad(address, as: PFN_vkDestroyBuffer.self)
+                case .vkCreateBufferView:
+                    unsafe self.vkCreateBufferView = vkLoad(
+                        address, as: PFN_vkCreateBufferView.self)
+                case .vkDestroyBufferView:
+                    unsafe self.vkDestroyBufferView = vkLoad(
+                        address, as: PFN_vkDestroyBufferView.self)
+                case .vkCreateImage:
+                    unsafe self.vkCreateImage = vkLoad(address, as: PFN_vkCreateImage.self)
+                case .vkDestroyImage:
+                    unsafe self.vkDestroyImage = vkLoad(address, as: PFN_vkDestroyImage.self)
+                case .vkGetImageSubresourceLayout:
+                    unsafe self.vkGetImageSubresourceLayout = vkLoad(
+                        address, as: PFN_vkGetImageSubresourceLayout.self)
+                case .vkCreateImageView:
+                    unsafe self.vkCreateImageView = vkLoad(address, as: PFN_vkCreateImageView.self)
+                case .vkDestroyImageView:
+                    unsafe self.vkDestroyImageView = vkLoad(
+                        address, as: PFN_vkDestroyImageView.self)
+                case .vkCreateShaderModule:
+                    unsafe self.vkCreateShaderModule = vkLoad(
+                        address, as: PFN_vkCreateShaderModule.self)
+                case .vkDestroyShaderModule:
+                    unsafe self.vkDestroyShaderModule = vkLoad(
+                        address, as: PFN_vkDestroyShaderModule.self)
+                case .vkCreatePipelineCache:
+                    unsafe self.vkCreatePipelineCache = vkLoad(
+                        address, as: PFN_vkCreatePipelineCache.self)
+                case .vkDestroyPipelineCache:
+                    unsafe self.vkDestroyPipelineCache = vkLoad(
+                        address, as: PFN_vkDestroyPipelineCache.self)
+                case .vkGetPipelineCacheData:
+                    unsafe self.vkGetPipelineCacheData = vkLoad(
+                        address, as: PFN_vkGetPipelineCacheData.self)
+                case .vkMergePipelineCaches:
+                    unsafe self.vkMergePipelineCaches = vkLoad(
+                        address, as: PFN_vkMergePipelineCaches.self)
+                case .vkCreatePipelineBinariesKHR:
+                    unsafe self.vkCreatePipelineBinariesKHR = vkLoad(
+                        address, as: PFN_vkCreatePipelineBinariesKHR.self)
+                case .vkDestroyPipelineBinaryKHR:
+                    unsafe self.vkDestroyPipelineBinaryKHR = vkLoad(
+                        address, as: PFN_vkDestroyPipelineBinaryKHR.self)
+                case .vkGetPipelineKeyKHR:
+                    unsafe self.vkGetPipelineKeyKHR = vkLoad(
+                        address, as: PFN_vkGetPipelineKeyKHR.self)
+                case .vkGetPipelineBinaryDataKHR:
+                    unsafe self.vkGetPipelineBinaryDataKHR = vkLoad(
+                        address, as: PFN_vkGetPipelineBinaryDataKHR.self)
+                case .vkReleaseCapturedPipelineDataKHR:
+                    unsafe self.vkReleaseCapturedPipelineDataKHR = vkLoad(
+                        address, as: PFN_vkReleaseCapturedPipelineDataKHR.self)
+                case .vkCreateGraphicsPipelines:
+                    unsafe self.vkCreateGraphicsPipelines = vkLoad(
+                        address, as: PFN_vkCreateGraphicsPipelines.self)
+                case .vkCreateComputePipelines:
+                    unsafe self.vkCreateComputePipelines = vkLoad(
+                        address, as: PFN_vkCreateComputePipelines.self)
+                case .vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI:
+                    unsafe self.vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI = vkLoad(
+                        address, as: PFN_vkGetDeviceSubpassShadingMaxWorkgroupSizeHUAWEI.self)
+                case .vkDestroyPipeline:
+                    unsafe self.vkDestroyPipeline = vkLoad(address, as: PFN_vkDestroyPipeline.self)
+                case .vkCreatePipelineLayout:
+                    unsafe self.vkCreatePipelineLayout = vkLoad(
+                        address, as: PFN_vkCreatePipelineLayout.self)
+                case .vkDestroyPipelineLayout:
+                    unsafe self.vkDestroyPipelineLayout = vkLoad(
+                        address, as: PFN_vkDestroyPipelineLayout.self)
+                case .vkCreateSampler:
+                    unsafe self.vkCreateSampler = vkLoad(address, as: PFN_vkCreateSampler.self)
+                case .vkDestroySampler:
+                    unsafe self.vkDestroySampler = vkLoad(address, as: PFN_vkDestroySampler.self)
+                case .vkCreateDescriptorSetLayout:
+                    unsafe self.vkCreateDescriptorSetLayout = vkLoad(
+                        address, as: PFN_vkCreateDescriptorSetLayout.self)
+                case .vkDestroyDescriptorSetLayout:
+                    unsafe self.vkDestroyDescriptorSetLayout = vkLoad(
+                        address, as: PFN_vkDestroyDescriptorSetLayout.self)
+                case .vkCreateDescriptorPool:
+                    unsafe self.vkCreateDescriptorPool = vkLoad(
+                        address, as: PFN_vkCreateDescriptorPool.self)
+                case .vkDestroyDescriptorPool:
+                    unsafe self.vkDestroyDescriptorPool = vkLoad(
+                        address, as: PFN_vkDestroyDescriptorPool.self)
+                case .vkResetDescriptorPool:
+                    unsafe self.vkResetDescriptorPool = vkLoad(
+                        address, as: PFN_vkResetDescriptorPool.self)
+                case .vkAllocateDescriptorSets:
+                    unsafe self.vkAllocateDescriptorSets = vkLoad(
+                        address, as: PFN_vkAllocateDescriptorSets.self)
+                case .vkFreeDescriptorSets:
+                    unsafe self.vkFreeDescriptorSets = vkLoad(
+                        address, as: PFN_vkFreeDescriptorSets.self)
+                case .vkUpdateDescriptorSets:
+                    unsafe self.vkUpdateDescriptorSets = vkLoad(
+                        address, as: PFN_vkUpdateDescriptorSets.self)
+                case .vkCreateFramebuffer:
+                    unsafe self.vkCreateFramebuffer = vkLoad(
+                        address, as: PFN_vkCreateFramebuffer.self)
+                case .vkDestroyFramebuffer:
+                    unsafe self.vkDestroyFramebuffer = vkLoad(
+                        address, as: PFN_vkDestroyFramebuffer.self)
+                case .vkCreateRenderPass:
+                    unsafe self.vkCreateRenderPass = vkLoad(
+                        address, as: PFN_vkCreateRenderPass.self)
+                case .vkDestroyRenderPass:
+                    unsafe self.vkDestroyRenderPass = vkLoad(
+                        address, as: PFN_vkDestroyRenderPass.self)
+                case .vkGetRenderAreaGranularity:
+                    unsafe self.vkGetRenderAreaGranularity = vkLoad(
+                        address, as: PFN_vkGetRenderAreaGranularity.self)
+                case .vkGetRenderingAreaGranularity:
+                    unsafe self.vkGetRenderingAreaGranularity = vkLoad(
+                        address, as: PFN_vkGetRenderingAreaGranularity.self)
+                case .vkGetRenderingAreaGranularityKHR:
+                    unsafe self.vkGetRenderingAreaGranularityKHR = vkLoad(
+                        address, as: PFN_vkGetRenderingAreaGranularityKHR.self)
+                case .vkCreateCommandPool:
+                    unsafe self.vkCreateCommandPool = vkLoad(
+                        address, as: PFN_vkCreateCommandPool.self)
+                case .vkDestroyCommandPool:
+                    unsafe self.vkDestroyCommandPool = vkLoad(
+                        address, as: PFN_vkDestroyCommandPool.self)
+                case .vkResetCommandPool:
+                    unsafe self.vkResetCommandPool = vkLoad(
+                        address, as: PFN_vkResetCommandPool.self)
+                case .vkAllocateCommandBuffers:
+                    unsafe self.vkAllocateCommandBuffers = vkLoad(
+                        address, as: PFN_vkAllocateCommandBuffers.self)
+                case .vkFreeCommandBuffers:
+                    unsafe self.vkFreeCommandBuffers = vkLoad(
+                        address, as: PFN_vkFreeCommandBuffers.self)
+                case .vkBeginCommandBuffer:
+                    unsafe self.vkBeginCommandBuffer = vkLoad(
+                        address, as: PFN_vkBeginCommandBuffer.self)
+                case .vkEndCommandBuffer:
+                    unsafe self.vkEndCommandBuffer = vkLoad(
+                        address, as: PFN_vkEndCommandBuffer.self)
+                case .vkResetCommandBuffer:
+                    unsafe self.vkResetCommandBuffer = vkLoad(
+                        address, as: PFN_vkResetCommandBuffer.self)
+                case .vkCmdBindPipeline:
+                    unsafe self.vkCmdBindPipeline = vkLoad(address, as: PFN_vkCmdBindPipeline.self)
+                case .vkCmdSetPrimitiveRestartIndexEXT:
+                    unsafe self.vkCmdSetPrimitiveRestartIndexEXT = vkLoad(
+                        address, as: PFN_vkCmdSetPrimitiveRestartIndexEXT.self)
+                case .vkCmdSetAttachmentFeedbackLoopEnableEXT:
+                    unsafe self.vkCmdSetAttachmentFeedbackLoopEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetAttachmentFeedbackLoopEnableEXT.self)
+                case .vkCmdSetViewport:
+                    unsafe self.vkCmdSetViewport = vkLoad(address, as: PFN_vkCmdSetViewport.self)
+                case .vkCmdSetScissor:
+                    unsafe self.vkCmdSetScissor = vkLoad(address, as: PFN_vkCmdSetScissor.self)
+                case .vkCmdSetLineWidth:
+                    unsafe self.vkCmdSetLineWidth = vkLoad(address, as: PFN_vkCmdSetLineWidth.self)
+                case .vkCmdSetDepthBias:
+                    unsafe self.vkCmdSetDepthBias = vkLoad(address, as: PFN_vkCmdSetDepthBias.self)
+                case .vkCmdSetBlendConstants:
+                    unsafe self.vkCmdSetBlendConstants = vkLoad(
+                        address, as: PFN_vkCmdSetBlendConstants.self)
+                case .vkCmdSetDepthBounds:
+                    unsafe self.vkCmdSetDepthBounds = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBounds.self)
+                case .vkCmdSetStencilCompareMask:
+                    unsafe self.vkCmdSetStencilCompareMask = vkLoad(
+                        address, as: PFN_vkCmdSetStencilCompareMask.self)
+                case .vkCmdSetStencilWriteMask:
+                    unsafe self.vkCmdSetStencilWriteMask = vkLoad(
+                        address, as: PFN_vkCmdSetStencilWriteMask.self)
+                case .vkCmdSetStencilReference:
+                    unsafe self.vkCmdSetStencilReference = vkLoad(
+                        address, as: PFN_vkCmdSetStencilReference.self)
+                case .vkCmdBindDescriptorSets:
+                    unsafe self.vkCmdBindDescriptorSets = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorSets.self)
+                case .vkCmdBindIndexBuffer:
+                    unsafe self.vkCmdBindIndexBuffer = vkLoad(
+                        address, as: PFN_vkCmdBindIndexBuffer.self)
+                case .vkCmdBindVertexBuffers:
+                    unsafe self.vkCmdBindVertexBuffers = vkLoad(
+                        address, as: PFN_vkCmdBindVertexBuffers.self)
+                case .vkCmdDraw: unsafe self.vkCmdDraw = vkLoad(address, as: PFN_vkCmdDraw.self)
+                case .vkCmdDrawIndexed:
+                    unsafe self.vkCmdDrawIndexed = vkLoad(address, as: PFN_vkCmdDrawIndexed.self)
+                case .vkCmdDrawMultiEXT:
+                    unsafe self.vkCmdDrawMultiEXT = vkLoad(address, as: PFN_vkCmdDrawMultiEXT.self)
+                case .vkCmdDrawMultiIndexedEXT:
+                    unsafe self.vkCmdDrawMultiIndexedEXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMultiIndexedEXT.self)
+                case .vkCmdDrawIndirect:
+                    unsafe self.vkCmdDrawIndirect = vkLoad(address, as: PFN_vkCmdDrawIndirect.self)
+                case .vkCmdDrawIndexedIndirect:
+                    unsafe self.vkCmdDrawIndexedIndirect = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirect.self)
+                case .vkCmdDispatch:
+                    unsafe self.vkCmdDispatch = vkLoad(address, as: PFN_vkCmdDispatch.self)
+                case .vkCmdDispatchIndirect:
+                    unsafe self.vkCmdDispatchIndirect = vkLoad(
+                        address, as: PFN_vkCmdDispatchIndirect.self)
+                case .vkCmdSubpassShadingHUAWEI:
+                    unsafe self.vkCmdSubpassShadingHUAWEI = vkLoad(
+                        address, as: PFN_vkCmdSubpassShadingHUAWEI.self)
+                case .vkCmdDrawClusterHUAWEI:
+                    unsafe self.vkCmdDrawClusterHUAWEI = vkLoad(
+                        address, as: PFN_vkCmdDrawClusterHUAWEI.self)
+                case .vkCmdDrawClusterIndirectHUAWEI:
+                    unsafe self.vkCmdDrawClusterIndirectHUAWEI = vkLoad(
+                        address, as: PFN_vkCmdDrawClusterIndirectHUAWEI.self)
+                case .vkCmdUpdatePipelineIndirectBufferNV:
+                    unsafe self.vkCmdUpdatePipelineIndirectBufferNV = vkLoad(
+                        address, as: PFN_vkCmdUpdatePipelineIndirectBufferNV.self)
+                case .vkCmdCopyBuffer:
+                    unsafe self.vkCmdCopyBuffer = vkLoad(address, as: PFN_vkCmdCopyBuffer.self)
+                case .vkCmdCopyImage:
+                    unsafe self.vkCmdCopyImage = vkLoad(address, as: PFN_vkCmdCopyImage.self)
+                case .vkCmdBlitImage:
+                    unsafe self.vkCmdBlitImage = vkLoad(address, as: PFN_vkCmdBlitImage.self)
+                case .vkCmdCopyBufferToImage:
+                    unsafe self.vkCmdCopyBufferToImage = vkLoad(
+                        address, as: PFN_vkCmdCopyBufferToImage.self)
+                case .vkCmdCopyImageToBuffer:
+                    unsafe self.vkCmdCopyImageToBuffer = vkLoad(
+                        address, as: PFN_vkCmdCopyImageToBuffer.self)
+                case .vkCmdCopyMemoryIndirectNV:
+                    unsafe self.vkCmdCopyMemoryIndirectNV = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryIndirectNV.self)
+                case .vkCmdCopyMemoryIndirectKHR:
+                    unsafe self.vkCmdCopyMemoryIndirectKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryIndirectKHR.self)
+                case .vkCmdCopyMemoryToImageIndirectNV:
+                    unsafe self.vkCmdCopyMemoryToImageIndirectNV = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryToImageIndirectNV.self)
+                case .vkCmdCopyMemoryToImageIndirectKHR:
+                    unsafe self.vkCmdCopyMemoryToImageIndirectKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryToImageIndirectKHR.self)
+                case .vkCmdUpdateBuffer:
+                    unsafe self.vkCmdUpdateBuffer = vkLoad(address, as: PFN_vkCmdUpdateBuffer.self)
+                case .vkCmdFillBuffer:
+                    unsafe self.vkCmdFillBuffer = vkLoad(address, as: PFN_vkCmdFillBuffer.self)
+                case .vkCmdClearColorImage:
+                    unsafe self.vkCmdClearColorImage = vkLoad(
+                        address, as: PFN_vkCmdClearColorImage.self)
+                case .vkCmdClearDepthStencilImage:
+                    unsafe self.vkCmdClearDepthStencilImage = vkLoad(
+                        address, as: PFN_vkCmdClearDepthStencilImage.self)
+                case .vkCmdClearAttachments:
+                    unsafe self.vkCmdClearAttachments = vkLoad(
+                        address, as: PFN_vkCmdClearAttachments.self)
+                case .vkCmdResolveImage:
+                    unsafe self.vkCmdResolveImage = vkLoad(address, as: PFN_vkCmdResolveImage.self)
+                case .vkCmdSetEvent:
+                    unsafe self.vkCmdSetEvent = vkLoad(address, as: PFN_vkCmdSetEvent.self)
+                case .vkCmdResetEvent:
+                    unsafe self.vkCmdResetEvent = vkLoad(address, as: PFN_vkCmdResetEvent.self)
+                case .vkCmdWaitEvents:
+                    unsafe self.vkCmdWaitEvents = vkLoad(address, as: PFN_vkCmdWaitEvents.self)
+                case .vkCmdPipelineBarrier:
+                    unsafe self.vkCmdPipelineBarrier = vkLoad(
+                        address, as: PFN_vkCmdPipelineBarrier.self)
+                case .vkCmdBeginQuery:
+                    unsafe self.vkCmdBeginQuery = vkLoad(address, as: PFN_vkCmdBeginQuery.self)
+                case .vkCmdEndQuery:
+                    unsafe self.vkCmdEndQuery = vkLoad(address, as: PFN_vkCmdEndQuery.self)
+                case .vkCmdBeginConditionalRenderingEXT:
+                    unsafe self.vkCmdBeginConditionalRenderingEXT = vkLoad(
+                        address, as: PFN_vkCmdBeginConditionalRenderingEXT.self)
+                case .vkCmdEndConditionalRenderingEXT:
+                    unsafe self.vkCmdEndConditionalRenderingEXT = vkLoad(
+                        address, as: PFN_vkCmdEndConditionalRenderingEXT.self)
+                case .vkCmdBeginCustomResolveEXT:
+                    unsafe self.vkCmdBeginCustomResolveEXT = vkLoad(
+                        address, as: PFN_vkCmdBeginCustomResolveEXT.self)
+                case .vkCmdResetQueryPool:
+                    unsafe self.vkCmdResetQueryPool = vkLoad(
+                        address, as: PFN_vkCmdResetQueryPool.self)
+                case .vkCmdWriteTimestamp:
+                    unsafe self.vkCmdWriteTimestamp = vkLoad(
+                        address, as: PFN_vkCmdWriteTimestamp.self)
+                case .vkCmdCopyQueryPoolResults:
+                    unsafe self.vkCmdCopyQueryPoolResults = vkLoad(
+                        address, as: PFN_vkCmdCopyQueryPoolResults.self)
+                case .vkCmdPushConstants:
+                    unsafe self.vkCmdPushConstants = vkLoad(
+                        address, as: PFN_vkCmdPushConstants.self)
+                case .vkCmdBeginRenderPass:
+                    unsafe self.vkCmdBeginRenderPass = vkLoad(
+                        address, as: PFN_vkCmdBeginRenderPass.self)
+                case .vkCmdNextSubpass:
+                    unsafe self.vkCmdNextSubpass = vkLoad(address, as: PFN_vkCmdNextSubpass.self)
+                case .vkCmdEndRenderPass:
+                    unsafe self.vkCmdEndRenderPass = vkLoad(
+                        address, as: PFN_vkCmdEndRenderPass.self)
+                case .vkCmdExecuteCommands:
+                    unsafe self.vkCmdExecuteCommands = vkLoad(
+                        address, as: PFN_vkCmdExecuteCommands.self)
+                case .vkCreateSharedSwapchainsKHR:
+                    unsafe self.vkCreateSharedSwapchainsKHR = vkLoad(
+                        address, as: PFN_vkCreateSharedSwapchainsKHR.self)
+                case .vkCreateSwapchainKHR:
+                    unsafe self.vkCreateSwapchainKHR = vkLoad(
+                        address, as: PFN_vkCreateSwapchainKHR.self)
+                case .vkDestroySwapchainKHR:
+                    unsafe self.vkDestroySwapchainKHR = vkLoad(
+                        address, as: PFN_vkDestroySwapchainKHR.self)
+                case .vkGetSwapchainImagesKHR:
+                    unsafe self.vkGetSwapchainImagesKHR = vkLoad(
+                        address, as: PFN_vkGetSwapchainImagesKHR.self)
+                case .vkAcquireNextImageKHR:
+                    unsafe self.vkAcquireNextImageKHR = vkLoad(
+                        address, as: PFN_vkAcquireNextImageKHR.self)
+                case .vkQueuePresentKHR:
+                    unsafe self.vkQueuePresentKHR = vkLoad(address, as: PFN_vkQueuePresentKHR.self)
+                case .vkDebugMarkerSetObjectNameEXT:
+                    unsafe self.vkDebugMarkerSetObjectNameEXT = vkLoad(
+                        address, as: PFN_vkDebugMarkerSetObjectNameEXT.self)
+                case .vkDebugMarkerSetObjectTagEXT:
+                    unsafe self.vkDebugMarkerSetObjectTagEXT = vkLoad(
+                        address, as: PFN_vkDebugMarkerSetObjectTagEXT.self)
+                case .vkCmdDebugMarkerBeginEXT:
+                    unsafe self.vkCmdDebugMarkerBeginEXT = vkLoad(
+                        address, as: PFN_vkCmdDebugMarkerBeginEXT.self)
+                case .vkCmdDebugMarkerEndEXT:
+                    unsafe self.vkCmdDebugMarkerEndEXT = vkLoad(
+                        address, as: PFN_vkCmdDebugMarkerEndEXT.self)
+                case .vkCmdDebugMarkerInsertEXT:
+                    unsafe self.vkCmdDebugMarkerInsertEXT = vkLoad(
+                        address, as: PFN_vkCmdDebugMarkerInsertEXT.self)
+                case .vkCmdExecuteGeneratedCommandsNV:
+                    unsafe self.vkCmdExecuteGeneratedCommandsNV = vkLoad(
+                        address, as: PFN_vkCmdExecuteGeneratedCommandsNV.self)
+                case .vkCmdPreprocessGeneratedCommandsNV:
+                    unsafe self.vkCmdPreprocessGeneratedCommandsNV = vkLoad(
+                        address, as: PFN_vkCmdPreprocessGeneratedCommandsNV.self)
+                case .vkCmdBindPipelineShaderGroupNV:
+                    unsafe self.vkCmdBindPipelineShaderGroupNV = vkLoad(
+                        address, as: PFN_vkCmdBindPipelineShaderGroupNV.self)
+                case .vkGetGeneratedCommandsMemoryRequirementsNV:
+                    unsafe self.vkGetGeneratedCommandsMemoryRequirementsNV = vkLoad(
+                        address, as: PFN_vkGetGeneratedCommandsMemoryRequirementsNV.self)
+                case .vkCreateIndirectCommandsLayoutNV:
+                    unsafe self.vkCreateIndirectCommandsLayoutNV = vkLoad(
+                        address, as: PFN_vkCreateIndirectCommandsLayoutNV.self)
+                case .vkDestroyIndirectCommandsLayoutNV:
+                    unsafe self.vkDestroyIndirectCommandsLayoutNV = vkLoad(
+                        address, as: PFN_vkDestroyIndirectCommandsLayoutNV.self)
+                case .vkCmdExecuteGeneratedCommandsEXT:
+                    unsafe self.vkCmdExecuteGeneratedCommandsEXT = vkLoad(
+                        address, as: PFN_vkCmdExecuteGeneratedCommandsEXT.self)
+                case .vkCmdPreprocessGeneratedCommandsEXT:
+                    unsafe self.vkCmdPreprocessGeneratedCommandsEXT = vkLoad(
+                        address, as: PFN_vkCmdPreprocessGeneratedCommandsEXT.self)
+                case .vkGetGeneratedCommandsMemoryRequirementsEXT:
+                    unsafe self.vkGetGeneratedCommandsMemoryRequirementsEXT = vkLoad(
+                        address, as: PFN_vkGetGeneratedCommandsMemoryRequirementsEXT.self)
+                case .vkCreateIndirectCommandsLayoutEXT:
+                    unsafe self.vkCreateIndirectCommandsLayoutEXT = vkLoad(
+                        address, as: PFN_vkCreateIndirectCommandsLayoutEXT.self)
+                case .vkDestroyIndirectCommandsLayoutEXT:
+                    unsafe self.vkDestroyIndirectCommandsLayoutEXT = vkLoad(
+                        address, as: PFN_vkDestroyIndirectCommandsLayoutEXT.self)
+                case .vkCreateIndirectExecutionSetEXT:
+                    unsafe self.vkCreateIndirectExecutionSetEXT = vkLoad(
+                        address, as: PFN_vkCreateIndirectExecutionSetEXT.self)
+                case .vkDestroyIndirectExecutionSetEXT:
+                    unsafe self.vkDestroyIndirectExecutionSetEXT = vkLoad(
+                        address, as: PFN_vkDestroyIndirectExecutionSetEXT.self)
+                case .vkUpdateIndirectExecutionSetPipelineEXT:
+                    unsafe self.vkUpdateIndirectExecutionSetPipelineEXT = vkLoad(
+                        address, as: PFN_vkUpdateIndirectExecutionSetPipelineEXT.self)
+                case .vkUpdateIndirectExecutionSetShaderEXT:
+                    unsafe self.vkUpdateIndirectExecutionSetShaderEXT = vkLoad(
+                        address, as: PFN_vkUpdateIndirectExecutionSetShaderEXT.self)
+                case .vkCmdPushDescriptorSet:
+                    unsafe self.vkCmdPushDescriptorSet = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSet.self)
+                case .vkCmdPushDescriptorSetKHR:
+                    unsafe self.vkCmdPushDescriptorSetKHR = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSetKHR.self)
+                case .vkTrimCommandPool:
+                    unsafe self.vkTrimCommandPool = vkLoad(address, as: PFN_vkTrimCommandPool.self)
+                case .vkTrimCommandPoolKHR:
+                    unsafe self.vkTrimCommandPoolKHR = vkLoad(
+                        address, as: PFN_vkTrimCommandPoolKHR.self)
+                case .vkGetMemoryFdKHR:
+                    unsafe self.vkGetMemoryFdKHR = vkLoad(address, as: PFN_vkGetMemoryFdKHR.self)
+                case .vkGetMemoryFdPropertiesKHR:
+                    unsafe self.vkGetMemoryFdPropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetMemoryFdPropertiesKHR.self)
+                case .vkGetMemoryRemoteAddressNV:
+                    unsafe self.vkGetMemoryRemoteAddressNV = vkLoad(
+                        address, as: PFN_vkGetMemoryRemoteAddressNV.self)
+                case .vkGetSemaphoreFdKHR:
+                    unsafe self.vkGetSemaphoreFdKHR = vkLoad(
+                        address, as: PFN_vkGetSemaphoreFdKHR.self)
+                case .vkImportSemaphoreFdKHR:
+                    unsafe self.vkImportSemaphoreFdKHR = vkLoad(
+                        address, as: PFN_vkImportSemaphoreFdKHR.self)
+                case .vkGetFenceFdKHR:
+                    unsafe self.vkGetFenceFdKHR = vkLoad(address, as: PFN_vkGetFenceFdKHR.self)
+                case .vkImportFenceFdKHR:
+                    unsafe self.vkImportFenceFdKHR = vkLoad(
+                        address, as: PFN_vkImportFenceFdKHR.self)
+                case .vkDisplayPowerControlEXT:
+                    unsafe self.vkDisplayPowerControlEXT = vkLoad(
+                        address, as: PFN_vkDisplayPowerControlEXT.self)
+                case .vkRegisterDeviceEventEXT:
+                    unsafe self.vkRegisterDeviceEventEXT = vkLoad(
+                        address, as: PFN_vkRegisterDeviceEventEXT.self)
+                case .vkRegisterDisplayEventEXT:
+                    unsafe self.vkRegisterDisplayEventEXT = vkLoad(
+                        address, as: PFN_vkRegisterDisplayEventEXT.self)
+                case .vkGetSwapchainCounterEXT:
+                    unsafe self.vkGetSwapchainCounterEXT = vkLoad(
+                        address, as: PFN_vkGetSwapchainCounterEXT.self)
+                case .vkGetDeviceGroupPeerMemoryFeatures:
+                    unsafe self.vkGetDeviceGroupPeerMemoryFeatures = vkLoad(
+                        address, as: PFN_vkGetDeviceGroupPeerMemoryFeatures.self)
+                case .vkGetDeviceGroupPeerMemoryFeaturesKHR:
+                    unsafe self.vkGetDeviceGroupPeerMemoryFeaturesKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceGroupPeerMemoryFeaturesKHR.self)
+                case .vkBindBufferMemory2:
+                    unsafe self.vkBindBufferMemory2 = vkLoad(
+                        address, as: PFN_vkBindBufferMemory2.self)
+                case .vkBindBufferMemory2KHR:
+                    unsafe self.vkBindBufferMemory2KHR = vkLoad(
+                        address, as: PFN_vkBindBufferMemory2KHR.self)
+                case .vkBindImageMemory2:
+                    unsafe self.vkBindImageMemory2 = vkLoad(
+                        address, as: PFN_vkBindImageMemory2.self)
+                case .vkBindImageMemory2KHR:
+                    unsafe self.vkBindImageMemory2KHR = vkLoad(
+                        address, as: PFN_vkBindImageMemory2KHR.self)
+                case .vkCmdSetDeviceMask:
+                    unsafe self.vkCmdSetDeviceMask = vkLoad(
+                        address, as: PFN_vkCmdSetDeviceMask.self)
+                case .vkCmdSetDeviceMaskKHR:
+                    unsafe self.vkCmdSetDeviceMaskKHR = vkLoad(
+                        address, as: PFN_vkCmdSetDeviceMaskKHR.self)
+                case .vkGetDeviceGroupPresentCapabilitiesKHR:
+                    unsafe self.vkGetDeviceGroupPresentCapabilitiesKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceGroupPresentCapabilitiesKHR.self)
+                case .vkGetDeviceGroupSurfacePresentModesKHR:
+                    unsafe self.vkGetDeviceGroupSurfacePresentModesKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceGroupSurfacePresentModesKHR.self)
+                case .vkAcquireNextImage2KHR:
+                    unsafe self.vkAcquireNextImage2KHR = vkLoad(
+                        address, as: PFN_vkAcquireNextImage2KHR.self)
+                case .vkCmdDispatchBase:
+                    unsafe self.vkCmdDispatchBase = vkLoad(address, as: PFN_vkCmdDispatchBase.self)
+                case .vkCmdDispatchBaseKHR:
+                    unsafe self.vkCmdDispatchBaseKHR = vkLoad(
+                        address, as: PFN_vkCmdDispatchBaseKHR.self)
+                case .vkCreateDescriptorUpdateTemplate:
+                    unsafe self.vkCreateDescriptorUpdateTemplate = vkLoad(
+                        address, as: PFN_vkCreateDescriptorUpdateTemplate.self)
+                case .vkCreateDescriptorUpdateTemplateKHR:
+                    unsafe self.vkCreateDescriptorUpdateTemplateKHR = vkLoad(
+                        address, as: PFN_vkCreateDescriptorUpdateTemplateKHR.self)
+                case .vkDestroyDescriptorUpdateTemplate:
+                    unsafe self.vkDestroyDescriptorUpdateTemplate = vkLoad(
+                        address, as: PFN_vkDestroyDescriptorUpdateTemplate.self)
+                case .vkDestroyDescriptorUpdateTemplateKHR:
+                    unsafe self.vkDestroyDescriptorUpdateTemplateKHR = vkLoad(
+                        address, as: PFN_vkDestroyDescriptorUpdateTemplateKHR.self)
+                case .vkUpdateDescriptorSetWithTemplate:
+                    unsafe self.vkUpdateDescriptorSetWithTemplate = vkLoad(
+                        address, as: PFN_vkUpdateDescriptorSetWithTemplate.self)
+                case .vkUpdateDescriptorSetWithTemplateKHR:
+                    unsafe self.vkUpdateDescriptorSetWithTemplateKHR = vkLoad(
+                        address, as: PFN_vkUpdateDescriptorSetWithTemplateKHR.self)
+                case .vkCmdPushDescriptorSetWithTemplate:
+                    unsafe self.vkCmdPushDescriptorSetWithTemplate = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSetWithTemplate.self)
+                case .vkCmdPushDescriptorSetWithTemplateKHR:
+                    unsafe self.vkCmdPushDescriptorSetWithTemplateKHR = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSetWithTemplateKHR.self)
+                case .vkSetHdrMetadataEXT:
+                    unsafe self.vkSetHdrMetadataEXT = vkLoad(
+                        address, as: PFN_vkSetHdrMetadataEXT.self)
+                case .vkGetSwapchainStatusKHR:
+                    unsafe self.vkGetSwapchainStatusKHR = vkLoad(
+                        address, as: PFN_vkGetSwapchainStatusKHR.self)
+                case .vkGetRefreshCycleDurationGOOGLE:
+                    unsafe self.vkGetRefreshCycleDurationGOOGLE = vkLoad(
+                        address, as: PFN_vkGetRefreshCycleDurationGOOGLE.self)
+                case .vkGetPastPresentationTimingGOOGLE:
+                    unsafe self.vkGetPastPresentationTimingGOOGLE = vkLoad(
+                        address, as: PFN_vkGetPastPresentationTimingGOOGLE.self)
+                case .vkCmdSetViewportWScalingNV:
+                    unsafe self.vkCmdSetViewportWScalingNV = vkLoad(
+                        address, as: PFN_vkCmdSetViewportWScalingNV.self)
+                case .vkCmdSetDiscardRectangleEXT:
+                    unsafe self.vkCmdSetDiscardRectangleEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDiscardRectangleEXT.self)
+                case .vkCmdSetDiscardRectangleEnableEXT:
+                    unsafe self.vkCmdSetDiscardRectangleEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDiscardRectangleEnableEXT.self)
+                case .vkCmdSetDiscardRectangleModeEXT:
+                    unsafe self.vkCmdSetDiscardRectangleModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDiscardRectangleModeEXT.self)
+                case .vkCmdSetSampleLocationsEXT:
+                    unsafe self.vkCmdSetSampleLocationsEXT = vkLoad(
+                        address, as: PFN_vkCmdSetSampleLocationsEXT.self)
+                case .vkGetBufferMemoryRequirements2:
+                    unsafe self.vkGetBufferMemoryRequirements2 = vkLoad(
+                        address, as: PFN_vkGetBufferMemoryRequirements2.self)
+                case .vkGetBufferMemoryRequirements2KHR:
+                    unsafe self.vkGetBufferMemoryRequirements2KHR = vkLoad(
+                        address, as: PFN_vkGetBufferMemoryRequirements2KHR.self)
+                case .vkGetImageMemoryRequirements2:
+                    unsafe self.vkGetImageMemoryRequirements2 = vkLoad(
+                        address, as: PFN_vkGetImageMemoryRequirements2.self)
+                case .vkGetImageMemoryRequirements2KHR:
+                    unsafe self.vkGetImageMemoryRequirements2KHR = vkLoad(
+                        address, as: PFN_vkGetImageMemoryRequirements2KHR.self)
+                case .vkGetImageSparseMemoryRequirements2:
+                    unsafe self.vkGetImageSparseMemoryRequirements2 = vkLoad(
+                        address, as: PFN_vkGetImageSparseMemoryRequirements2.self)
+                case .vkGetImageSparseMemoryRequirements2KHR:
+                    unsafe self.vkGetImageSparseMemoryRequirements2KHR = vkLoad(
+                        address, as: PFN_vkGetImageSparseMemoryRequirements2KHR.self)
+                case .vkGetDeviceBufferMemoryRequirements:
+                    unsafe self.vkGetDeviceBufferMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetDeviceBufferMemoryRequirements.self)
+                case .vkGetDeviceBufferMemoryRequirementsKHR:
+                    unsafe self.vkGetDeviceBufferMemoryRequirementsKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceBufferMemoryRequirementsKHR.self)
+                case .vkGetDeviceImageMemoryRequirements:
+                    unsafe self.vkGetDeviceImageMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetDeviceImageMemoryRequirements.self)
+                case .vkGetDeviceImageMemoryRequirementsKHR:
+                    unsafe self.vkGetDeviceImageMemoryRequirementsKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceImageMemoryRequirementsKHR.self)
+                case .vkGetDeviceImageSparseMemoryRequirements:
+                    unsafe self.vkGetDeviceImageSparseMemoryRequirements = vkLoad(
+                        address, as: PFN_vkGetDeviceImageSparseMemoryRequirements.self)
+                case .vkGetDeviceImageSparseMemoryRequirementsKHR:
+                    unsafe self.vkGetDeviceImageSparseMemoryRequirementsKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceImageSparseMemoryRequirementsKHR.self)
+                case .vkCreateSamplerYcbcrConversion:
+                    unsafe self.vkCreateSamplerYcbcrConversion = vkLoad(
+                        address, as: PFN_vkCreateSamplerYcbcrConversion.self)
+                case .vkCreateSamplerYcbcrConversionKHR:
+                    unsafe self.vkCreateSamplerYcbcrConversionKHR = vkLoad(
+                        address, as: PFN_vkCreateSamplerYcbcrConversionKHR.self)
+                case .vkDestroySamplerYcbcrConversion:
+                    unsafe self.vkDestroySamplerYcbcrConversion = vkLoad(
+                        address, as: PFN_vkDestroySamplerYcbcrConversion.self)
+                case .vkDestroySamplerYcbcrConversionKHR:
+                    unsafe self.vkDestroySamplerYcbcrConversionKHR = vkLoad(
+                        address, as: PFN_vkDestroySamplerYcbcrConversionKHR.self)
+                case .vkGetDeviceQueue2:
+                    unsafe self.vkGetDeviceQueue2 = vkLoad(address, as: PFN_vkGetDeviceQueue2.self)
+                case .vkCreateValidationCacheEXT:
+                    unsafe self.vkCreateValidationCacheEXT = vkLoad(
+                        address, as: PFN_vkCreateValidationCacheEXT.self)
+                case .vkDestroyValidationCacheEXT:
+                    unsafe self.vkDestroyValidationCacheEXT = vkLoad(
+                        address, as: PFN_vkDestroyValidationCacheEXT.self)
+                case .vkGetValidationCacheDataEXT:
+                    unsafe self.vkGetValidationCacheDataEXT = vkLoad(
+                        address, as: PFN_vkGetValidationCacheDataEXT.self)
+                case .vkMergeValidationCachesEXT:
+                    unsafe self.vkMergeValidationCachesEXT = vkLoad(
+                        address, as: PFN_vkMergeValidationCachesEXT.self)
+                case .vkGetDescriptorSetLayoutSupport:
+                    unsafe self.vkGetDescriptorSetLayoutSupport = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetLayoutSupport.self)
+                case .vkGetDescriptorSetLayoutSupportKHR:
+                    unsafe self.vkGetDescriptorSetLayoutSupportKHR = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetLayoutSupportKHR.self)
+                case .vkGetShaderInfoAMD:
+                    unsafe self.vkGetShaderInfoAMD = vkLoad(
+                        address, as: PFN_vkGetShaderInfoAMD.self)
+                case .vkSetLocalDimmingAMD:
+                    unsafe self.vkSetLocalDimmingAMD = vkLoad(
+                        address, as: PFN_vkSetLocalDimmingAMD.self)
+                case .vkGetCalibratedTimestampsKHR:
+                    unsafe self.vkGetCalibratedTimestampsKHR = vkLoad(
+                        address, as: PFN_vkGetCalibratedTimestampsKHR.self)
+                case .vkGetCalibratedTimestampsEXT:
+                    unsafe self.vkGetCalibratedTimestampsEXT = vkLoad(
+                        address, as: PFN_vkGetCalibratedTimestampsEXT.self)
+                case .vkSetDebugUtilsObjectNameEXT:
+                    unsafe self.vkSetDebugUtilsObjectNameEXT = vkLoad(
+                        address, as: PFN_vkSetDebugUtilsObjectNameEXT.self)
+                case .vkSetDebugUtilsObjectTagEXT:
+                    unsafe self.vkSetDebugUtilsObjectTagEXT = vkLoad(
+                        address, as: PFN_vkSetDebugUtilsObjectTagEXT.self)
+                case .vkQueueBeginDebugUtilsLabelEXT:
+                    unsafe self.vkQueueBeginDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkQueueBeginDebugUtilsLabelEXT.self)
+                case .vkQueueEndDebugUtilsLabelEXT:
+                    unsafe self.vkQueueEndDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkQueueEndDebugUtilsLabelEXT.self)
+                case .vkQueueInsertDebugUtilsLabelEXT:
+                    unsafe self.vkQueueInsertDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkQueueInsertDebugUtilsLabelEXT.self)
+                case .vkCmdBeginDebugUtilsLabelEXT:
+                    unsafe self.vkCmdBeginDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkCmdBeginDebugUtilsLabelEXT.self)
+                case .vkCmdEndDebugUtilsLabelEXT:
+                    unsafe self.vkCmdEndDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkCmdEndDebugUtilsLabelEXT.self)
+                case .vkCmdInsertDebugUtilsLabelEXT:
+                    unsafe self.vkCmdInsertDebugUtilsLabelEXT = vkLoad(
+                        address, as: PFN_vkCmdInsertDebugUtilsLabelEXT.self)
+                case .vkGetMemoryHostPointerPropertiesEXT:
+                    unsafe self.vkGetMemoryHostPointerPropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetMemoryHostPointerPropertiesEXT.self)
+                case .vkCmdWriteBufferMarkerAMD:
+                    unsafe self.vkCmdWriteBufferMarkerAMD = vkLoad(
+                        address, as: PFN_vkCmdWriteBufferMarkerAMD.self)
+                case .vkCreateRenderPass2:
+                    unsafe self.vkCreateRenderPass2 = vkLoad(
+                        address, as: PFN_vkCreateRenderPass2.self)
+                case .vkCreateRenderPass2KHR:
+                    unsafe self.vkCreateRenderPass2KHR = vkLoad(
+                        address, as: PFN_vkCreateRenderPass2KHR.self)
+                case .vkCmdBeginRenderPass2:
+                    unsafe self.vkCmdBeginRenderPass2 = vkLoad(
+                        address, as: PFN_vkCmdBeginRenderPass2.self)
+                case .vkCmdBeginRenderPass2KHR:
+                    unsafe self.vkCmdBeginRenderPass2KHR = vkLoad(
+                        address, as: PFN_vkCmdBeginRenderPass2KHR.self)
+                case .vkCmdNextSubpass2:
+                    unsafe self.vkCmdNextSubpass2 = vkLoad(address, as: PFN_vkCmdNextSubpass2.self)
+                case .vkCmdNextSubpass2KHR:
+                    unsafe self.vkCmdNextSubpass2KHR = vkLoad(
+                        address, as: PFN_vkCmdNextSubpass2KHR.self)
+                case .vkCmdEndRenderPass2:
+                    unsafe self.vkCmdEndRenderPass2 = vkLoad(
+                        address, as: PFN_vkCmdEndRenderPass2.self)
+                case .vkCmdEndRenderPass2KHR:
+                    unsafe self.vkCmdEndRenderPass2KHR = vkLoad(
+                        address, as: PFN_vkCmdEndRenderPass2KHR.self)
+                case .vkGetSemaphoreCounterValue:
+                    unsafe self.vkGetSemaphoreCounterValue = vkLoad(
+                        address, as: PFN_vkGetSemaphoreCounterValue.self)
+                case .vkGetSemaphoreCounterValueKHR:
+                    unsafe self.vkGetSemaphoreCounterValueKHR = vkLoad(
+                        address, as: PFN_vkGetSemaphoreCounterValueKHR.self)
+                case .vkWaitSemaphores:
+                    unsafe self.vkWaitSemaphores = vkLoad(address, as: PFN_vkWaitSemaphores.self)
+                case .vkWaitSemaphoresKHR:
+                    unsafe self.vkWaitSemaphoresKHR = vkLoad(
+                        address, as: PFN_vkWaitSemaphoresKHR.self)
+                case .vkSignalSemaphore:
+                    unsafe self.vkSignalSemaphore = vkLoad(address, as: PFN_vkSignalSemaphore.self)
+                case .vkSignalSemaphoreKHR:
+                    unsafe self.vkSignalSemaphoreKHR = vkLoad(
+                        address, as: PFN_vkSignalSemaphoreKHR.self)
+                #if os(Android)
+                case .vkGetAndroidHardwareBufferPropertiesANDROID:
+                    unsafe self.vkGetAndroidHardwareBufferPropertiesANDROID = vkLoad(
+                        address, as: PFN_vkGetAndroidHardwareBufferPropertiesANDROID.self)
+                #endif
+                #if os(Android)
+                case .vkGetMemoryAndroidHardwareBufferANDROID:
+                    unsafe self.vkGetMemoryAndroidHardwareBufferANDROID = vkLoad(
+                        address, as: PFN_vkGetMemoryAndroidHardwareBufferANDROID.self)
+                #endif
+                case .vkCmdDrawIndirectCount:
+                    unsafe self.vkCmdDrawIndirectCount = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectCount.self)
+                case .vkCmdDrawIndirectCountKHR:
+                    unsafe self.vkCmdDrawIndirectCountKHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectCountKHR.self)
+                case .vkCmdDrawIndirectCountAMD:
+                    unsafe self.vkCmdDrawIndirectCountAMD = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectCountAMD.self)
+                case .vkCmdDrawIndexedIndirectCount:
+                    unsafe self.vkCmdDrawIndexedIndirectCount = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirectCount.self)
+                case .vkCmdDrawIndexedIndirectCountKHR:
+                    unsafe self.vkCmdDrawIndexedIndirectCountKHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirectCountKHR.self)
+                case .vkCmdDrawIndexedIndirectCountAMD:
+                    unsafe self.vkCmdDrawIndexedIndirectCountAMD = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirectCountAMD.self)
+                case .vkCmdSetCheckpointNV:
+                    unsafe self.vkCmdSetCheckpointNV = vkLoad(
+                        address, as: PFN_vkCmdSetCheckpointNV.self)
+                case .vkGetQueueCheckpointDataNV:
+                    unsafe self.vkGetQueueCheckpointDataNV = vkLoad(
+                        address, as: PFN_vkGetQueueCheckpointDataNV.self)
+                case .vkCmdBindTransformFeedbackBuffersEXT:
+                    unsafe self.vkCmdBindTransformFeedbackBuffersEXT = vkLoad(
+                        address, as: PFN_vkCmdBindTransformFeedbackBuffersEXT.self)
+                case .vkCmdBeginTransformFeedbackEXT:
+                    unsafe self.vkCmdBeginTransformFeedbackEXT = vkLoad(
+                        address, as: PFN_vkCmdBeginTransformFeedbackEXT.self)
+                case .vkCmdEndTransformFeedbackEXT:
+                    unsafe self.vkCmdEndTransformFeedbackEXT = vkLoad(
+                        address, as: PFN_vkCmdEndTransformFeedbackEXT.self)
+                case .vkCmdBeginQueryIndexedEXT:
+                    unsafe self.vkCmdBeginQueryIndexedEXT = vkLoad(
+                        address, as: PFN_vkCmdBeginQueryIndexedEXT.self)
+                case .vkCmdEndQueryIndexedEXT:
+                    unsafe self.vkCmdEndQueryIndexedEXT = vkLoad(
+                        address, as: PFN_vkCmdEndQueryIndexedEXT.self)
+                case .vkCmdDrawIndirectByteCountEXT:
+                    unsafe self.vkCmdDrawIndirectByteCountEXT = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectByteCountEXT.self)
+                case .vkCmdSetExclusiveScissorNV:
+                    unsafe self.vkCmdSetExclusiveScissorNV = vkLoad(
+                        address, as: PFN_vkCmdSetExclusiveScissorNV.self)
+                case .vkCmdSetExclusiveScissorEnableNV:
+                    unsafe self.vkCmdSetExclusiveScissorEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetExclusiveScissorEnableNV.self)
+                case .vkCmdBindShadingRateImageNV:
+                    unsafe self.vkCmdBindShadingRateImageNV = vkLoad(
+                        address, as: PFN_vkCmdBindShadingRateImageNV.self)
+                case .vkCmdSetViewportShadingRatePaletteNV:
+                    unsafe self.vkCmdSetViewportShadingRatePaletteNV = vkLoad(
+                        address, as: PFN_vkCmdSetViewportShadingRatePaletteNV.self)
+                case .vkCmdSetCoarseSampleOrderNV:
+                    unsafe self.vkCmdSetCoarseSampleOrderNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoarseSampleOrderNV.self)
+                case .vkCmdDrawMeshTasksNV:
+                    unsafe self.vkCmdDrawMeshTasksNV = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksNV.self)
+                case .vkCmdDrawMeshTasksIndirectNV:
+                    unsafe self.vkCmdDrawMeshTasksIndirectNV = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirectNV.self)
+                case .vkCmdDrawMeshTasksIndirectCountNV:
+                    unsafe self.vkCmdDrawMeshTasksIndirectCountNV = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirectCountNV.self)
+                case .vkCmdDrawMeshTasksEXT:
+                    unsafe self.vkCmdDrawMeshTasksEXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksEXT.self)
+                case .vkCmdDrawMeshTasksIndirectEXT:
+                    unsafe self.vkCmdDrawMeshTasksIndirectEXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirectEXT.self)
+                case .vkCmdDrawMeshTasksIndirectCountEXT:
+                    unsafe self.vkCmdDrawMeshTasksIndirectCountEXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirectCountEXT.self)
+                case .vkCompileDeferredNV:
+                    unsafe self.vkCompileDeferredNV = vkLoad(
+                        address, as: PFN_vkCompileDeferredNV.self)
+                case .vkCreateAccelerationStructureNV:
+                    unsafe self.vkCreateAccelerationStructureNV = vkLoad(
+                        address, as: PFN_vkCreateAccelerationStructureNV.self)
+                case .vkCmdBindInvocationMaskHUAWEI:
+                    unsafe self.vkCmdBindInvocationMaskHUAWEI = vkLoad(
+                        address, as: PFN_vkCmdBindInvocationMaskHUAWEI.self)
+                case .vkDestroyAccelerationStructureKHR:
+                    unsafe self.vkDestroyAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkDestroyAccelerationStructureKHR.self)
+                case .vkDestroyAccelerationStructureNV:
+                    unsafe self.vkDestroyAccelerationStructureNV = vkLoad(
+                        address, as: PFN_vkDestroyAccelerationStructureNV.self)
+                case .vkGetAccelerationStructureMemoryRequirementsNV:
+                    unsafe self.vkGetAccelerationStructureMemoryRequirementsNV = vkLoad(
+                        address, as: PFN_vkGetAccelerationStructureMemoryRequirementsNV.self)
+                case .vkBindAccelerationStructureMemoryNV:
+                    unsafe self.vkBindAccelerationStructureMemoryNV = vkLoad(
+                        address, as: PFN_vkBindAccelerationStructureMemoryNV.self)
+                case .vkCmdCopyAccelerationStructureNV:
+                    unsafe self.vkCmdCopyAccelerationStructureNV = vkLoad(
+                        address, as: PFN_vkCmdCopyAccelerationStructureNV.self)
+                case .vkCmdCopyAccelerationStructureKHR:
+                    unsafe self.vkCmdCopyAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyAccelerationStructureKHR.self)
+                case .vkCopyAccelerationStructureKHR:
+                    unsafe self.vkCopyAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkCopyAccelerationStructureKHR.self)
+                case .vkCmdCopyAccelerationStructureToMemoryKHR:
+                    unsafe self.vkCmdCopyAccelerationStructureToMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyAccelerationStructureToMemoryKHR.self)
+                case .vkCopyAccelerationStructureToMemoryKHR:
+                    unsafe self.vkCopyAccelerationStructureToMemoryKHR = vkLoad(
+                        address, as: PFN_vkCopyAccelerationStructureToMemoryKHR.self)
+                case .vkCmdCopyMemoryToAccelerationStructureKHR:
+                    unsafe self.vkCmdCopyMemoryToAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryToAccelerationStructureKHR.self)
+                case .vkCopyMemoryToAccelerationStructureKHR:
+                    unsafe self.vkCopyMemoryToAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkCopyMemoryToAccelerationStructureKHR.self)
+                case .vkCmdWriteAccelerationStructuresPropertiesKHR:
+                    unsafe self.vkCmdWriteAccelerationStructuresPropertiesKHR = vkLoad(
+                        address, as: PFN_vkCmdWriteAccelerationStructuresPropertiesKHR.self)
+                case .vkCmdWriteAccelerationStructuresPropertiesNV:
+                    unsafe self.vkCmdWriteAccelerationStructuresPropertiesNV = vkLoad(
+                        address, as: PFN_vkCmdWriteAccelerationStructuresPropertiesNV.self)
+                case .vkCmdBuildAccelerationStructureNV:
+                    unsafe self.vkCmdBuildAccelerationStructureNV = vkLoad(
+                        address, as: PFN_vkCmdBuildAccelerationStructureNV.self)
+                case .vkWriteAccelerationStructuresPropertiesKHR:
+                    unsafe self.vkWriteAccelerationStructuresPropertiesKHR = vkLoad(
+                        address, as: PFN_vkWriteAccelerationStructuresPropertiesKHR.self)
+                case .vkCmdTraceRaysKHR:
+                    unsafe self.vkCmdTraceRaysKHR = vkLoad(address, as: PFN_vkCmdTraceRaysKHR.self)
+                case .vkCmdTraceRaysNV:
+                    unsafe self.vkCmdTraceRaysNV = vkLoad(address, as: PFN_vkCmdTraceRaysNV.self)
+                case .vkGetRayTracingShaderGroupHandlesKHR:
+                    unsafe self.vkGetRayTracingShaderGroupHandlesKHR = vkLoad(
+                        address, as: PFN_vkGetRayTracingShaderGroupHandlesKHR.self)
+                case .vkGetRayTracingShaderGroupHandlesNV:
+                    unsafe self.vkGetRayTracingShaderGroupHandlesNV = vkLoad(
+                        address, as: PFN_vkGetRayTracingShaderGroupHandlesNV.self)
+                case .vkGetRayTracingCaptureReplayShaderGroupHandlesKHR:
+                    unsafe self.vkGetRayTracingCaptureReplayShaderGroupHandlesKHR = vkLoad(
+                        address, as: PFN_vkGetRayTracingCaptureReplayShaderGroupHandlesKHR.self)
+                case .vkGetAccelerationStructureHandleNV:
+                    unsafe self.vkGetAccelerationStructureHandleNV = vkLoad(
+                        address, as: PFN_vkGetAccelerationStructureHandleNV.self)
+                case .vkCreateRayTracingPipelinesNV:
+                    unsafe self.vkCreateRayTracingPipelinesNV = vkLoad(
+                        address, as: PFN_vkCreateRayTracingPipelinesNV.self)
+                case .vkCreateRayTracingPipelinesKHR:
+                    unsafe self.vkCreateRayTracingPipelinesKHR = vkLoad(
+                        address, as: PFN_vkCreateRayTracingPipelinesKHR.self)
+                case .vkCmdTraceRaysIndirectKHR:
+                    unsafe self.vkCmdTraceRaysIndirectKHR = vkLoad(
+                        address, as: PFN_vkCmdTraceRaysIndirectKHR.self)
+                case .vkCmdTraceRaysIndirect2KHR:
+                    unsafe self.vkCmdTraceRaysIndirect2KHR = vkLoad(
+                        address, as: PFN_vkCmdTraceRaysIndirect2KHR.self)
+                case .vkGetClusterAccelerationStructureBuildSizesNV:
+                    unsafe self.vkGetClusterAccelerationStructureBuildSizesNV = vkLoad(
+                        address, as: PFN_vkGetClusterAccelerationStructureBuildSizesNV.self)
+                case .vkCmdBuildClusterAccelerationStructureIndirectNV:
+                    unsafe self.vkCmdBuildClusterAccelerationStructureIndirectNV = vkLoad(
+                        address, as: PFN_vkCmdBuildClusterAccelerationStructureIndirectNV.self)
+                case .vkGetDeviceAccelerationStructureCompatibilityKHR:
+                    unsafe self.vkGetDeviceAccelerationStructureCompatibilityKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceAccelerationStructureCompatibilityKHR.self)
+                case .vkGetRayTracingShaderGroupStackSizeKHR:
+                    unsafe self.vkGetRayTracingShaderGroupStackSizeKHR = vkLoad(
+                        address, as: PFN_vkGetRayTracingShaderGroupStackSizeKHR.self)
+                case .vkCmdSetRayTracingPipelineStackSizeKHR:
+                    unsafe self.vkCmdSetRayTracingPipelineStackSizeKHR = vkLoad(
+                        address, as: PFN_vkCmdSetRayTracingPipelineStackSizeKHR.self)
+                case .vkGetImageViewHandleNVX:
+                    unsafe self.vkGetImageViewHandleNVX = vkLoad(
+                        address, as: PFN_vkGetImageViewHandleNVX.self)
+                case .vkGetImageViewHandle64NVX:
+                    unsafe self.vkGetImageViewHandle64NVX = vkLoad(
+                        address, as: PFN_vkGetImageViewHandle64NVX.self)
+                case .vkGetImageViewAddressNVX:
+                    unsafe self.vkGetImageViewAddressNVX = vkLoad(
+                        address, as: PFN_vkGetImageViewAddressNVX.self)
+                case .vkGetDeviceCombinedImageSamplerIndexNVX:
+                    unsafe self.vkGetDeviceCombinedImageSamplerIndexNVX = vkLoad(
+                        address, as: PFN_vkGetDeviceCombinedImageSamplerIndexNVX.self)
+                case .vkAcquireProfilingLockKHR:
+                    unsafe self.vkAcquireProfilingLockKHR = vkLoad(
+                        address, as: PFN_vkAcquireProfilingLockKHR.self)
+                case .vkReleaseProfilingLockKHR:
+                    unsafe self.vkReleaseProfilingLockKHR = vkLoad(
+                        address, as: PFN_vkReleaseProfilingLockKHR.self)
+                case .vkGetImageDrmFormatModifierPropertiesEXT:
+                    unsafe self.vkGetImageDrmFormatModifierPropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetImageDrmFormatModifierPropertiesEXT.self)
+                case .vkGetBufferOpaqueCaptureAddress:
+                    unsafe self.vkGetBufferOpaqueCaptureAddress = vkLoad(
+                        address, as: PFN_vkGetBufferOpaqueCaptureAddress.self)
+                case .vkGetBufferOpaqueCaptureAddressKHR:
+                    unsafe self.vkGetBufferOpaqueCaptureAddressKHR = vkLoad(
+                        address, as: PFN_vkGetBufferOpaqueCaptureAddressKHR.self)
+                case .vkGetBufferDeviceAddress:
+                    unsafe self.vkGetBufferDeviceAddress = vkLoad(
+                        address, as: PFN_vkGetBufferDeviceAddress.self)
+                case .vkGetBufferDeviceAddressKHR:
+                    unsafe self.vkGetBufferDeviceAddressKHR = vkLoad(
+                        address, as: PFN_vkGetBufferDeviceAddressKHR.self)
+                case .vkGetBufferDeviceAddressEXT:
+                    unsafe self.vkGetBufferDeviceAddressEXT = vkLoad(
+                        address, as: PFN_vkGetBufferDeviceAddressEXT.self)
+                case .vkInitializePerformanceApiINTEL:
+                    unsafe self.vkInitializePerformanceApiINTEL = vkLoad(
+                        address, as: PFN_vkInitializePerformanceApiINTEL.self)
+                case .vkUninitializePerformanceApiINTEL:
+                    unsafe self.vkUninitializePerformanceApiINTEL = vkLoad(
+                        address, as: PFN_vkUninitializePerformanceApiINTEL.self)
+                case .vkCmdSetPerformanceMarkerINTEL:
+                    unsafe self.vkCmdSetPerformanceMarkerINTEL = vkLoad(
+                        address, as: PFN_vkCmdSetPerformanceMarkerINTEL.self)
+                case .vkCmdSetPerformanceStreamMarkerINTEL:
+                    unsafe self.vkCmdSetPerformanceStreamMarkerINTEL = vkLoad(
+                        address, as: PFN_vkCmdSetPerformanceStreamMarkerINTEL.self)
+                case .vkCmdSetPerformanceOverrideINTEL:
+                    unsafe self.vkCmdSetPerformanceOverrideINTEL = vkLoad(
+                        address, as: PFN_vkCmdSetPerformanceOverrideINTEL.self)
+                case .vkAcquirePerformanceConfigurationINTEL:
+                    unsafe self.vkAcquirePerformanceConfigurationINTEL = vkLoad(
+                        address, as: PFN_vkAcquirePerformanceConfigurationINTEL.self)
+                case .vkReleasePerformanceConfigurationINTEL:
+                    unsafe self.vkReleasePerformanceConfigurationINTEL = vkLoad(
+                        address, as: PFN_vkReleasePerformanceConfigurationINTEL.self)
+                case .vkQueueSetPerformanceConfigurationINTEL:
+                    unsafe self.vkQueueSetPerformanceConfigurationINTEL = vkLoad(
+                        address, as: PFN_vkQueueSetPerformanceConfigurationINTEL.self)
+                case .vkGetPerformanceParameterINTEL:
+                    unsafe self.vkGetPerformanceParameterINTEL = vkLoad(
+                        address, as: PFN_vkGetPerformanceParameterINTEL.self)
+                case .vkGetDeviceMemoryOpaqueCaptureAddress:
+                    unsafe self.vkGetDeviceMemoryOpaqueCaptureAddress = vkLoad(
+                        address, as: PFN_vkGetDeviceMemoryOpaqueCaptureAddress.self)
+                case .vkGetDeviceMemoryOpaqueCaptureAddressKHR:
+                    unsafe self.vkGetDeviceMemoryOpaqueCaptureAddressKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceMemoryOpaqueCaptureAddressKHR.self)
+                case .vkGetPipelineExecutablePropertiesKHR:
+                    unsafe self.vkGetPipelineExecutablePropertiesKHR = vkLoad(
+                        address, as: PFN_vkGetPipelineExecutablePropertiesKHR.self)
+                case .vkGetPipelineExecutableStatisticsKHR:
+                    unsafe self.vkGetPipelineExecutableStatisticsKHR = vkLoad(
+                        address, as: PFN_vkGetPipelineExecutableStatisticsKHR.self)
+                case .vkGetPipelineExecutableInternalRepresentationsKHR:
+                    unsafe self.vkGetPipelineExecutableInternalRepresentationsKHR = vkLoad(
+                        address, as: PFN_vkGetPipelineExecutableInternalRepresentationsKHR.self)
+                case .vkCmdSetLineStipple:
+                    unsafe self.vkCmdSetLineStipple = vkLoad(
+                        address, as: PFN_vkCmdSetLineStipple.self)
+                case .vkCmdSetLineStippleKHR:
+                    unsafe self.vkCmdSetLineStippleKHR = vkLoad(
+                        address, as: PFN_vkCmdSetLineStippleKHR.self)
+                case .vkCmdSetLineStippleEXT:
+                    unsafe self.vkCmdSetLineStippleEXT = vkLoad(
+                        address, as: PFN_vkCmdSetLineStippleEXT.self)
+                case .vkCreateAccelerationStructureKHR:
+                    unsafe self.vkCreateAccelerationStructureKHR = vkLoad(
+                        address, as: PFN_vkCreateAccelerationStructureKHR.self)
+                case .vkCmdBuildAccelerationStructuresKHR:
+                    unsafe self.vkCmdBuildAccelerationStructuresKHR = vkLoad(
+                        address, as: PFN_vkCmdBuildAccelerationStructuresKHR.self)
+                case .vkCmdBuildAccelerationStructuresIndirectKHR:
+                    unsafe self.vkCmdBuildAccelerationStructuresIndirectKHR = vkLoad(
+                        address, as: PFN_vkCmdBuildAccelerationStructuresIndirectKHR.self)
+                case .vkBuildAccelerationStructuresKHR:
+                    unsafe self.vkBuildAccelerationStructuresKHR = vkLoad(
+                        address, as: PFN_vkBuildAccelerationStructuresKHR.self)
+                case .vkGetAccelerationStructureDeviceAddressKHR:
+                    unsafe self.vkGetAccelerationStructureDeviceAddressKHR = vkLoad(
+                        address, as: PFN_vkGetAccelerationStructureDeviceAddressKHR.self)
+                case .vkCreateDeferredOperationKHR:
+                    unsafe self.vkCreateDeferredOperationKHR = vkLoad(
+                        address, as: PFN_vkCreateDeferredOperationKHR.self)
+                case .vkDestroyDeferredOperationKHR:
+                    unsafe self.vkDestroyDeferredOperationKHR = vkLoad(
+                        address, as: PFN_vkDestroyDeferredOperationKHR.self)
+                case .vkGetDeferredOperationMaxConcurrencyKHR:
+                    unsafe self.vkGetDeferredOperationMaxConcurrencyKHR = vkLoad(
+                        address, as: PFN_vkGetDeferredOperationMaxConcurrencyKHR.self)
+                case .vkGetDeferredOperationResultKHR:
+                    unsafe self.vkGetDeferredOperationResultKHR = vkLoad(
+                        address, as: PFN_vkGetDeferredOperationResultKHR.self)
+                case .vkDeferredOperationJoinKHR:
+                    unsafe self.vkDeferredOperationJoinKHR = vkLoad(
+                        address, as: PFN_vkDeferredOperationJoinKHR.self)
+                case .vkGetPipelineIndirectMemoryRequirementsNV:
+                    unsafe self.vkGetPipelineIndirectMemoryRequirementsNV = vkLoad(
+                        address, as: PFN_vkGetPipelineIndirectMemoryRequirementsNV.self)
+                case .vkGetPipelineIndirectDeviceAddressNV:
+                    unsafe self.vkGetPipelineIndirectDeviceAddressNV = vkLoad(
+                        address, as: PFN_vkGetPipelineIndirectDeviceAddressNV.self)
+                case .vkAntiLagUpdateAMD:
+                    unsafe self.vkAntiLagUpdateAMD = vkLoad(
+                        address, as: PFN_vkAntiLagUpdateAMD.self)
+                case .vkCmdSetCullMode:
+                    unsafe self.vkCmdSetCullMode = vkLoad(address, as: PFN_vkCmdSetCullMode.self)
+                case .vkCmdSetCullModeEXT:
+                    unsafe self.vkCmdSetCullModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetCullModeEXT.self)
+                case .vkCmdSetFrontFace:
+                    unsafe self.vkCmdSetFrontFace = vkLoad(address, as: PFN_vkCmdSetFrontFace.self)
+                case .vkCmdSetFrontFaceEXT:
+                    unsafe self.vkCmdSetFrontFaceEXT = vkLoad(
+                        address, as: PFN_vkCmdSetFrontFaceEXT.self)
+                case .vkCmdSetPrimitiveTopology:
+                    unsafe self.vkCmdSetPrimitiveTopology = vkLoad(
+                        address, as: PFN_vkCmdSetPrimitiveTopology.self)
+                case .vkCmdSetPrimitiveTopologyEXT:
+                    unsafe self.vkCmdSetPrimitiveTopologyEXT = vkLoad(
+                        address, as: PFN_vkCmdSetPrimitiveTopologyEXT.self)
+                case .vkCmdSetViewportWithCount:
+                    unsafe self.vkCmdSetViewportWithCount = vkLoad(
+                        address, as: PFN_vkCmdSetViewportWithCount.self)
+                case .vkCmdSetViewportWithCountEXT:
+                    unsafe self.vkCmdSetViewportWithCountEXT = vkLoad(
+                        address, as: PFN_vkCmdSetViewportWithCountEXT.self)
+                case .vkCmdSetScissorWithCount:
+                    unsafe self.vkCmdSetScissorWithCount = vkLoad(
+                        address, as: PFN_vkCmdSetScissorWithCount.self)
+                case .vkCmdSetScissorWithCountEXT:
+                    unsafe self.vkCmdSetScissorWithCountEXT = vkLoad(
+                        address, as: PFN_vkCmdSetScissorWithCountEXT.self)
+                case .vkCmdBindIndexBuffer2:
+                    unsafe self.vkCmdBindIndexBuffer2 = vkLoad(
+                        address, as: PFN_vkCmdBindIndexBuffer2.self)
+                case .vkCmdBindIndexBuffer2KHR:
+                    unsafe self.vkCmdBindIndexBuffer2KHR = vkLoad(
+                        address, as: PFN_vkCmdBindIndexBuffer2KHR.self)
+                case .vkCmdBindVertexBuffers2:
+                    unsafe self.vkCmdBindVertexBuffers2 = vkLoad(
+                        address, as: PFN_vkCmdBindVertexBuffers2.self)
+                case .vkCmdBindVertexBuffers2EXT:
+                    unsafe self.vkCmdBindVertexBuffers2EXT = vkLoad(
+                        address, as: PFN_vkCmdBindVertexBuffers2EXT.self)
+                case .vkCmdSetDepthTestEnable:
+                    unsafe self.vkCmdSetDepthTestEnable = vkLoad(
+                        address, as: PFN_vkCmdSetDepthTestEnable.self)
+                case .vkCmdSetDepthTestEnableEXT:
+                    unsafe self.vkCmdSetDepthTestEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthTestEnableEXT.self)
+                case .vkCmdSetDepthWriteEnable:
+                    unsafe self.vkCmdSetDepthWriteEnable = vkLoad(
+                        address, as: PFN_vkCmdSetDepthWriteEnable.self)
+                case .vkCmdSetDepthWriteEnableEXT:
+                    unsafe self.vkCmdSetDepthWriteEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthWriteEnableEXT.self)
+                case .vkCmdSetDepthCompareOp:
+                    unsafe self.vkCmdSetDepthCompareOp = vkLoad(
+                        address, as: PFN_vkCmdSetDepthCompareOp.self)
+                case .vkCmdSetDepthCompareOpEXT:
+                    unsafe self.vkCmdSetDepthCompareOpEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthCompareOpEXT.self)
+                case .vkCmdSetDepthBoundsTestEnable:
+                    unsafe self.vkCmdSetDepthBoundsTestEnable = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBoundsTestEnable.self)
+                case .vkCmdSetDepthBoundsTestEnableEXT:
+                    unsafe self.vkCmdSetDepthBoundsTestEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBoundsTestEnableEXT.self)
+                case .vkCmdSetStencilTestEnable:
+                    unsafe self.vkCmdSetStencilTestEnable = vkLoad(
+                        address, as: PFN_vkCmdSetStencilTestEnable.self)
+                case .vkCmdSetStencilTestEnableEXT:
+                    unsafe self.vkCmdSetStencilTestEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetStencilTestEnableEXT.self)
+                case .vkCmdSetStencilOp:
+                    unsafe self.vkCmdSetStencilOp = vkLoad(address, as: PFN_vkCmdSetStencilOp.self)
+                case .vkCmdSetStencilOpEXT:
+                    unsafe self.vkCmdSetStencilOpEXT = vkLoad(
+                        address, as: PFN_vkCmdSetStencilOpEXT.self)
+                case .vkCmdSetPatchControlPointsEXT:
+                    unsafe self.vkCmdSetPatchControlPointsEXT = vkLoad(
+                        address, as: PFN_vkCmdSetPatchControlPointsEXT.self)
+                case .vkCmdSetRasterizerDiscardEnable:
+                    unsafe self.vkCmdSetRasterizerDiscardEnable = vkLoad(
+                        address, as: PFN_vkCmdSetRasterizerDiscardEnable.self)
+                case .vkCmdSetRasterizerDiscardEnableEXT:
+                    unsafe self.vkCmdSetRasterizerDiscardEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetRasterizerDiscardEnableEXT.self)
+                case .vkCmdSetDepthBiasEnable:
+                    unsafe self.vkCmdSetDepthBiasEnable = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBiasEnable.self)
+                case .vkCmdSetDepthBiasEnableEXT:
+                    unsafe self.vkCmdSetDepthBiasEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBiasEnableEXT.self)
+                case .vkCmdSetLogicOpEXT:
+                    unsafe self.vkCmdSetLogicOpEXT = vkLoad(
+                        address, as: PFN_vkCmdSetLogicOpEXT.self)
+                case .vkCmdSetPrimitiveRestartEnable:
+                    unsafe self.vkCmdSetPrimitiveRestartEnable = vkLoad(
+                        address, as: PFN_vkCmdSetPrimitiveRestartEnable.self)
+                case .vkCmdSetPrimitiveRestartEnableEXT:
+                    unsafe self.vkCmdSetPrimitiveRestartEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetPrimitiveRestartEnableEXT.self)
+                case .vkCmdSetTessellationDomainOriginEXT:
+                    unsafe self.vkCmdSetTessellationDomainOriginEXT = vkLoad(
+                        address, as: PFN_vkCmdSetTessellationDomainOriginEXT.self)
+                case .vkCmdSetDepthClampEnableEXT:
+                    unsafe self.vkCmdSetDepthClampEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthClampEnableEXT.self)
+                case .vkCmdSetPolygonModeEXT:
+                    unsafe self.vkCmdSetPolygonModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetPolygonModeEXT.self)
+                case .vkCmdSetRasterizationSamplesEXT:
+                    unsafe self.vkCmdSetRasterizationSamplesEXT = vkLoad(
+                        address, as: PFN_vkCmdSetRasterizationSamplesEXT.self)
+                case .vkCmdSetSampleMaskEXT:
+                    unsafe self.vkCmdSetSampleMaskEXT = vkLoad(
+                        address, as: PFN_vkCmdSetSampleMaskEXT.self)
+                case .vkCmdSetAlphaToCoverageEnableEXT:
+                    unsafe self.vkCmdSetAlphaToCoverageEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetAlphaToCoverageEnableEXT.self)
+                case .vkCmdSetAlphaToOneEnableEXT:
+                    unsafe self.vkCmdSetAlphaToOneEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetAlphaToOneEnableEXT.self)
+                case .vkCmdSetLogicOpEnableEXT:
+                    unsafe self.vkCmdSetLogicOpEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetLogicOpEnableEXT.self)
+                case .vkCmdSetColorBlendEnableEXT:
+                    unsafe self.vkCmdSetColorBlendEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetColorBlendEnableEXT.self)
+                case .vkCmdSetColorBlendEquationEXT:
+                    unsafe self.vkCmdSetColorBlendEquationEXT = vkLoad(
+                        address, as: PFN_vkCmdSetColorBlendEquationEXT.self)
+                case .vkCmdSetColorWriteMaskEXT:
+                    unsafe self.vkCmdSetColorWriteMaskEXT = vkLoad(
+                        address, as: PFN_vkCmdSetColorWriteMaskEXT.self)
+                case .vkCmdSetRasterizationStreamEXT:
+                    unsafe self.vkCmdSetRasterizationStreamEXT = vkLoad(
+                        address, as: PFN_vkCmdSetRasterizationStreamEXT.self)
+                case .vkCmdSetConservativeRasterizationModeEXT:
+                    unsafe self.vkCmdSetConservativeRasterizationModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetConservativeRasterizationModeEXT.self)
+                case .vkCmdSetExtraPrimitiveOverestimationSizeEXT:
+                    unsafe self.vkCmdSetExtraPrimitiveOverestimationSizeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetExtraPrimitiveOverestimationSizeEXT.self)
+                case .vkCmdSetDepthClipEnableEXT:
+                    unsafe self.vkCmdSetDepthClipEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthClipEnableEXT.self)
+                case .vkCmdSetSampleLocationsEnableEXT:
+                    unsafe self.vkCmdSetSampleLocationsEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetSampleLocationsEnableEXT.self)
+                case .vkCmdSetColorBlendAdvancedEXT:
+                    unsafe self.vkCmdSetColorBlendAdvancedEXT = vkLoad(
+                        address, as: PFN_vkCmdSetColorBlendAdvancedEXT.self)
+                case .vkCmdSetProvokingVertexModeEXT:
+                    unsafe self.vkCmdSetProvokingVertexModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetProvokingVertexModeEXT.self)
+                case .vkCmdSetLineRasterizationModeEXT:
+                    unsafe self.vkCmdSetLineRasterizationModeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetLineRasterizationModeEXT.self)
+                case .vkCmdSetLineStippleEnableEXT:
+                    unsafe self.vkCmdSetLineStippleEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetLineStippleEnableEXT.self)
+                case .vkCmdSetDepthClipNegativeOneToOneEXT:
+                    unsafe self.vkCmdSetDepthClipNegativeOneToOneEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthClipNegativeOneToOneEXT.self)
+                case .vkCmdSetViewportWScalingEnableNV:
+                    unsafe self.vkCmdSetViewportWScalingEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetViewportWScalingEnableNV.self)
+                case .vkCmdSetViewportSwizzleNV:
+                    unsafe self.vkCmdSetViewportSwizzleNV = vkLoad(
+                        address, as: PFN_vkCmdSetViewportSwizzleNV.self)
+                case .vkCmdSetCoverageToColorEnableNV:
+                    unsafe self.vkCmdSetCoverageToColorEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageToColorEnableNV.self)
+                case .vkCmdSetCoverageToColorLocationNV:
+                    unsafe self.vkCmdSetCoverageToColorLocationNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageToColorLocationNV.self)
+                case .vkCmdSetCoverageModulationModeNV:
+                    unsafe self.vkCmdSetCoverageModulationModeNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageModulationModeNV.self)
+                case .vkCmdSetCoverageModulationTableEnableNV:
+                    unsafe self.vkCmdSetCoverageModulationTableEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageModulationTableEnableNV.self)
+                case .vkCmdSetCoverageModulationTableNV:
+                    unsafe self.vkCmdSetCoverageModulationTableNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageModulationTableNV.self)
+                case .vkCmdSetShadingRateImageEnableNV:
+                    unsafe self.vkCmdSetShadingRateImageEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetShadingRateImageEnableNV.self)
+                case .vkCmdSetCoverageReductionModeNV:
+                    unsafe self.vkCmdSetCoverageReductionModeNV = vkLoad(
+                        address, as: PFN_vkCmdSetCoverageReductionModeNV.self)
+                case .vkCmdSetRepresentativeFragmentTestEnableNV:
+                    unsafe self.vkCmdSetRepresentativeFragmentTestEnableNV = vkLoad(
+                        address, as: PFN_vkCmdSetRepresentativeFragmentTestEnableNV.self)
+                case .vkCreatePrivateDataSlot:
+                    unsafe self.vkCreatePrivateDataSlot = vkLoad(
+                        address, as: PFN_vkCreatePrivateDataSlot.self)
+                case .vkCreatePrivateDataSlotEXT:
+                    unsafe self.vkCreatePrivateDataSlotEXT = vkLoad(
+                        address, as: PFN_vkCreatePrivateDataSlotEXT.self)
+                case .vkDestroyPrivateDataSlot:
+                    unsafe self.vkDestroyPrivateDataSlot = vkLoad(
+                        address, as: PFN_vkDestroyPrivateDataSlot.self)
+                case .vkDestroyPrivateDataSlotEXT:
+                    unsafe self.vkDestroyPrivateDataSlotEXT = vkLoad(
+                        address, as: PFN_vkDestroyPrivateDataSlotEXT.self)
+                case .vkSetPrivateData:
+                    unsafe self.vkSetPrivateData = vkLoad(address, as: PFN_vkSetPrivateData.self)
+                case .vkSetPrivateDataEXT:
+                    unsafe self.vkSetPrivateDataEXT = vkLoad(
+                        address, as: PFN_vkSetPrivateDataEXT.self)
+                case .vkGetPrivateData:
+                    unsafe self.vkGetPrivateData = vkLoad(address, as: PFN_vkGetPrivateData.self)
+                case .vkGetPrivateDataEXT:
+                    unsafe self.vkGetPrivateDataEXT = vkLoad(
+                        address, as: PFN_vkGetPrivateDataEXT.self)
+                case .vkCmdCopyBuffer2:
+                    unsafe self.vkCmdCopyBuffer2 = vkLoad(address, as: PFN_vkCmdCopyBuffer2.self)
+                case .vkCmdCopyBuffer2KHR:
+                    unsafe self.vkCmdCopyBuffer2KHR = vkLoad(
+                        address, as: PFN_vkCmdCopyBuffer2KHR.self)
+                case .vkCmdCopyImage2:
+                    unsafe self.vkCmdCopyImage2 = vkLoad(address, as: PFN_vkCmdCopyImage2.self)
+                case .vkCmdCopyImage2KHR:
+                    unsafe self.vkCmdCopyImage2KHR = vkLoad(
+                        address, as: PFN_vkCmdCopyImage2KHR.self)
+                case .vkCmdBlitImage2:
+                    unsafe self.vkCmdBlitImage2 = vkLoad(address, as: PFN_vkCmdBlitImage2.self)
+                case .vkCmdBlitImage2KHR:
+                    unsafe self.vkCmdBlitImage2KHR = vkLoad(
+                        address, as: PFN_vkCmdBlitImage2KHR.self)
+                case .vkCmdCopyBufferToImage2:
+                    unsafe self.vkCmdCopyBufferToImage2 = vkLoad(
+                        address, as: PFN_vkCmdCopyBufferToImage2.self)
+                case .vkCmdCopyBufferToImage2KHR:
+                    unsafe self.vkCmdCopyBufferToImage2KHR = vkLoad(
+                        address, as: PFN_vkCmdCopyBufferToImage2KHR.self)
+                case .vkCmdCopyImageToBuffer2:
+                    unsafe self.vkCmdCopyImageToBuffer2 = vkLoad(
+                        address, as: PFN_vkCmdCopyImageToBuffer2.self)
+                case .vkCmdCopyImageToBuffer2KHR:
+                    unsafe self.vkCmdCopyImageToBuffer2KHR = vkLoad(
+                        address, as: PFN_vkCmdCopyImageToBuffer2KHR.self)
+                case .vkCmdResolveImage2:
+                    unsafe self.vkCmdResolveImage2 = vkLoad(
+                        address, as: PFN_vkCmdResolveImage2.self)
+                case .vkCmdResolveImage2KHR:
+                    unsafe self.vkCmdResolveImage2KHR = vkLoad(
+                        address, as: PFN_vkCmdResolveImage2KHR.self)
+                case .vkCmdSetFragmentShadingRateKHR:
+                    unsafe self.vkCmdSetFragmentShadingRateKHR = vkLoad(
+                        address, as: PFN_vkCmdSetFragmentShadingRateKHR.self)
+                case .vkCmdSetFragmentShadingRateEnumNV:
+                    unsafe self.vkCmdSetFragmentShadingRateEnumNV = vkLoad(
+                        address, as: PFN_vkCmdSetFragmentShadingRateEnumNV.self)
+                case .vkGetAccelerationStructureBuildSizesKHR:
+                    unsafe self.vkGetAccelerationStructureBuildSizesKHR = vkLoad(
+                        address, as: PFN_vkGetAccelerationStructureBuildSizesKHR.self)
+                case .vkCmdSetVertexInputEXT:
+                    unsafe self.vkCmdSetVertexInputEXT = vkLoad(
+                        address, as: PFN_vkCmdSetVertexInputEXT.self)
+                case .vkCmdSetColorWriteEnableEXT:
+                    unsafe self.vkCmdSetColorWriteEnableEXT = vkLoad(
+                        address, as: PFN_vkCmdSetColorWriteEnableEXT.self)
+                case .vkCmdSetEvent2:
+                    unsafe self.vkCmdSetEvent2 = vkLoad(address, as: PFN_vkCmdSetEvent2.self)
+                case .vkCmdSetEvent2KHR:
+                    unsafe self.vkCmdSetEvent2KHR = vkLoad(address, as: PFN_vkCmdSetEvent2KHR.self)
+                case .vkCmdResetEvent2:
+                    unsafe self.vkCmdResetEvent2 = vkLoad(address, as: PFN_vkCmdResetEvent2.self)
+                case .vkCmdResetEvent2KHR:
+                    unsafe self.vkCmdResetEvent2KHR = vkLoad(
+                        address, as: PFN_vkCmdResetEvent2KHR.self)
+                case .vkCmdWaitEvents2:
+                    unsafe self.vkCmdWaitEvents2 = vkLoad(address, as: PFN_vkCmdWaitEvents2.self)
+                case .vkCmdWaitEvents2KHR:
+                    unsafe self.vkCmdWaitEvents2KHR = vkLoad(
+                        address, as: PFN_vkCmdWaitEvents2KHR.self)
+                case .vkCmdPipelineBarrier2:
+                    unsafe self.vkCmdPipelineBarrier2 = vkLoad(
+                        address, as: PFN_vkCmdPipelineBarrier2.self)
+                case .vkCmdPipelineBarrier2KHR:
+                    unsafe self.vkCmdPipelineBarrier2KHR = vkLoad(
+                        address, as: PFN_vkCmdPipelineBarrier2KHR.self)
+                case .vkQueueSubmit2:
+                    unsafe self.vkQueueSubmit2 = vkLoad(address, as: PFN_vkQueueSubmit2.self)
+                case .vkQueueSubmit2KHR:
+                    unsafe self.vkQueueSubmit2KHR = vkLoad(address, as: PFN_vkQueueSubmit2KHR.self)
+                case .vkCmdWriteTimestamp2:
+                    unsafe self.vkCmdWriteTimestamp2 = vkLoad(
+                        address, as: PFN_vkCmdWriteTimestamp2.self)
+                case .vkCmdWriteTimestamp2KHR:
+                    unsafe self.vkCmdWriteTimestamp2KHR = vkLoad(
+                        address, as: PFN_vkCmdWriteTimestamp2KHR.self)
+                case .vkCmdWriteBufferMarker2AMD:
+                    unsafe self.vkCmdWriteBufferMarker2AMD = vkLoad(
+                        address, as: PFN_vkCmdWriteBufferMarker2AMD.self)
+                case .vkGetQueueCheckpointData2NV:
+                    unsafe self.vkGetQueueCheckpointData2NV = vkLoad(
+                        address, as: PFN_vkGetQueueCheckpointData2NV.self)
+                case .vkCopyMemoryToImage:
+                    unsafe self.vkCopyMemoryToImage = vkLoad(
+                        address, as: PFN_vkCopyMemoryToImage.self)
+                case .vkCopyMemoryToImageEXT:
+                    unsafe self.vkCopyMemoryToImageEXT = vkLoad(
+                        address, as: PFN_vkCopyMemoryToImageEXT.self)
+                case .vkCopyImageToMemory:
+                    unsafe self.vkCopyImageToMemory = vkLoad(
+                        address, as: PFN_vkCopyImageToMemory.self)
+                case .vkCopyImageToMemoryEXT:
+                    unsafe self.vkCopyImageToMemoryEXT = vkLoad(
+                        address, as: PFN_vkCopyImageToMemoryEXT.self)
+                case .vkCopyImageToImage:
+                    unsafe self.vkCopyImageToImage = vkLoad(
+                        address, as: PFN_vkCopyImageToImage.self)
+                case .vkCopyImageToImageEXT:
+                    unsafe self.vkCopyImageToImageEXT = vkLoad(
+                        address, as: PFN_vkCopyImageToImageEXT.self)
+                case .vkTransitionImageLayout:
+                    unsafe self.vkTransitionImageLayout = vkLoad(
+                        address, as: PFN_vkTransitionImageLayout.self)
+                case .vkTransitionImageLayoutEXT:
+                    unsafe self.vkTransitionImageLayoutEXT = vkLoad(
+                        address, as: PFN_vkTransitionImageLayoutEXT.self)
+                case .vkCreateVideoSessionKHR:
+                    unsafe self.vkCreateVideoSessionKHR = vkLoad(
+                        address, as: PFN_vkCreateVideoSessionKHR.self)
+                case .vkDestroyVideoSessionKHR:
+                    unsafe self.vkDestroyVideoSessionKHR = vkLoad(
+                        address, as: PFN_vkDestroyVideoSessionKHR.self)
+                case .vkCreateVideoSessionParametersKHR:
+                    unsafe self.vkCreateVideoSessionParametersKHR = vkLoad(
+                        address, as: PFN_vkCreateVideoSessionParametersKHR.self)
+                case .vkUpdateVideoSessionParametersKHR:
+                    unsafe self.vkUpdateVideoSessionParametersKHR = vkLoad(
+                        address, as: PFN_vkUpdateVideoSessionParametersKHR.self)
+                case .vkGetEncodedVideoSessionParametersKHR:
+                    unsafe self.vkGetEncodedVideoSessionParametersKHR = vkLoad(
+                        address, as: PFN_vkGetEncodedVideoSessionParametersKHR.self)
+                case .vkDestroyVideoSessionParametersKHR:
+                    unsafe self.vkDestroyVideoSessionParametersKHR = vkLoad(
+                        address, as: PFN_vkDestroyVideoSessionParametersKHR.self)
+                case .vkGetVideoSessionMemoryRequirementsKHR:
+                    unsafe self.vkGetVideoSessionMemoryRequirementsKHR = vkLoad(
+                        address, as: PFN_vkGetVideoSessionMemoryRequirementsKHR.self)
+                case .vkBindVideoSessionMemoryKHR:
+                    unsafe self.vkBindVideoSessionMemoryKHR = vkLoad(
+                        address, as: PFN_vkBindVideoSessionMemoryKHR.self)
+                case .vkCmdDecodeVideoKHR:
+                    unsafe self.vkCmdDecodeVideoKHR = vkLoad(
+                        address, as: PFN_vkCmdDecodeVideoKHR.self)
+                case .vkCmdBeginVideoCodingKHR:
+                    unsafe self.vkCmdBeginVideoCodingKHR = vkLoad(
+                        address, as: PFN_vkCmdBeginVideoCodingKHR.self)
+                case .vkCmdControlVideoCodingKHR:
+                    unsafe self.vkCmdControlVideoCodingKHR = vkLoad(
+                        address, as: PFN_vkCmdControlVideoCodingKHR.self)
+                case .vkCmdEndVideoCodingKHR:
+                    unsafe self.vkCmdEndVideoCodingKHR = vkLoad(
+                        address, as: PFN_vkCmdEndVideoCodingKHR.self)
+                case .vkCmdEncodeVideoKHR:
+                    unsafe self.vkCmdEncodeVideoKHR = vkLoad(
+                        address, as: PFN_vkCmdEncodeVideoKHR.self)
+                case .vkCmdDecompressMemoryNV:
+                    unsafe self.vkCmdDecompressMemoryNV = vkLoad(
+                        address, as: PFN_vkCmdDecompressMemoryNV.self)
+                case .vkCmdDecompressMemoryIndirectCountNV:
+                    unsafe self.vkCmdDecompressMemoryIndirectCountNV = vkLoad(
+                        address, as: PFN_vkCmdDecompressMemoryIndirectCountNV.self)
+                case .vkGetPartitionedAccelerationStructuresBuildSizesNV:
+                    unsafe self.vkGetPartitionedAccelerationStructuresBuildSizesNV = vkLoad(
+                        address, as: PFN_vkGetPartitionedAccelerationStructuresBuildSizesNV.self)
+                case .vkCmdBuildPartitionedAccelerationStructuresNV:
+                    unsafe self.vkCmdBuildPartitionedAccelerationStructuresNV = vkLoad(
+                        address, as: PFN_vkCmdBuildPartitionedAccelerationStructuresNV.self)
+                case .vkCmdDecompressMemoryEXT:
+                    unsafe self.vkCmdDecompressMemoryEXT = vkLoad(
+                        address, as: PFN_vkCmdDecompressMemoryEXT.self)
+                case .vkCmdDecompressMemoryIndirectCountEXT:
+                    unsafe self.vkCmdDecompressMemoryIndirectCountEXT = vkLoad(
+                        address, as: PFN_vkCmdDecompressMemoryIndirectCountEXT.self)
+                case .vkCreateCuModuleNVX:
+                    unsafe self.vkCreateCuModuleNVX = vkLoad(
+                        address, as: PFN_vkCreateCuModuleNVX.self)
+                case .vkCreateCuFunctionNVX:
+                    unsafe self.vkCreateCuFunctionNVX = vkLoad(
+                        address, as: PFN_vkCreateCuFunctionNVX.self)
+                case .vkDestroyCuModuleNVX:
+                    unsafe self.vkDestroyCuModuleNVX = vkLoad(
+                        address, as: PFN_vkDestroyCuModuleNVX.self)
+                case .vkDestroyCuFunctionNVX:
+                    unsafe self.vkDestroyCuFunctionNVX = vkLoad(
+                        address, as: PFN_vkDestroyCuFunctionNVX.self)
+                case .vkCmdCuLaunchKernelNVX:
+                    unsafe self.vkCmdCuLaunchKernelNVX = vkLoad(
+                        address, as: PFN_vkCmdCuLaunchKernelNVX.self)
+                case .vkGetDescriptorSetLayoutSizeEXT:
+                    unsafe self.vkGetDescriptorSetLayoutSizeEXT = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetLayoutSizeEXT.self)
+                case .vkGetDescriptorSetLayoutBindingOffsetEXT:
+                    unsafe self.vkGetDescriptorSetLayoutBindingOffsetEXT = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetLayoutBindingOffsetEXT.self)
+                case .vkGetDescriptorEXT:
+                    unsafe self.vkGetDescriptorEXT = vkLoad(
+                        address, as: PFN_vkGetDescriptorEXT.self)
+                case .vkCmdBindDescriptorBuffersEXT:
+                    unsafe self.vkCmdBindDescriptorBuffersEXT = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorBuffersEXT.self)
+                case .vkCmdSetDescriptorBufferOffsetsEXT:
+                    unsafe self.vkCmdSetDescriptorBufferOffsetsEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDescriptorBufferOffsetsEXT.self)
+                case .vkCmdBindDescriptorBufferEmbeddedSamplersEXT:
+                    unsafe self.vkCmdBindDescriptorBufferEmbeddedSamplersEXT = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorBufferEmbeddedSamplersEXT.self)
+                case .vkGetBufferOpaqueCaptureDescriptorDataEXT:
+                    unsafe self.vkGetBufferOpaqueCaptureDescriptorDataEXT = vkLoad(
+                        address, as: PFN_vkGetBufferOpaqueCaptureDescriptorDataEXT.self)
+                case .vkGetImageOpaqueCaptureDescriptorDataEXT:
+                    unsafe self.vkGetImageOpaqueCaptureDescriptorDataEXT = vkLoad(
+                        address, as: PFN_vkGetImageOpaqueCaptureDescriptorDataEXT.self)
+                case .vkGetImageViewOpaqueCaptureDescriptorDataEXT:
+                    unsafe self.vkGetImageViewOpaqueCaptureDescriptorDataEXT = vkLoad(
+                        address, as: PFN_vkGetImageViewOpaqueCaptureDescriptorDataEXT.self)
+                case .vkGetSamplerOpaqueCaptureDescriptorDataEXT:
+                    unsafe self.vkGetSamplerOpaqueCaptureDescriptorDataEXT = vkLoad(
+                        address, as: PFN_vkGetSamplerOpaqueCaptureDescriptorDataEXT.self)
+                case .vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT:
+                    unsafe self.vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT = vkLoad(
+                        address,
+                        as: PFN_vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT.self)
+                case .vkSetDeviceMemoryPriorityEXT:
+                    unsafe self.vkSetDeviceMemoryPriorityEXT = vkLoad(
+                        address, as: PFN_vkSetDeviceMemoryPriorityEXT.self)
+                case .vkWaitForPresent2KHR:
+                    unsafe self.vkWaitForPresent2KHR = vkLoad(
+                        address, as: PFN_vkWaitForPresent2KHR.self)
+                case .vkWaitForPresentKHR:
+                    unsafe self.vkWaitForPresentKHR = vkLoad(
+                        address, as: PFN_vkWaitForPresentKHR.self)
+                case .vkCmdBeginRendering:
+                    unsafe self.vkCmdBeginRendering = vkLoad(
+                        address, as: PFN_vkCmdBeginRendering.self)
+                case .vkCmdBeginRenderingKHR:
+                    unsafe self.vkCmdBeginRenderingKHR = vkLoad(
+                        address, as: PFN_vkCmdBeginRenderingKHR.self)
+                case .vkCmdEndRendering:
+                    unsafe self.vkCmdEndRendering = vkLoad(address, as: PFN_vkCmdEndRendering.self)
+                case .vkCmdEndRendering2KHR:
+                    unsafe self.vkCmdEndRendering2KHR = vkLoad(
+                        address, as: PFN_vkCmdEndRendering2KHR.self)
+                case .vkCmdEndRendering2EXT:
+                    unsafe self.vkCmdEndRendering2EXT = vkLoad(
+                        address, as: PFN_vkCmdEndRendering2EXT.self)
+                case .vkCmdEndRenderingKHR:
+                    unsafe self.vkCmdEndRenderingKHR = vkLoad(
+                        address, as: PFN_vkCmdEndRenderingKHR.self)
+                case .vkGetDescriptorSetLayoutHostMappingInfoVALVE:
+                    unsafe self.vkGetDescriptorSetLayoutHostMappingInfoVALVE = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetLayoutHostMappingInfoVALVE.self)
+                case .vkGetDescriptorSetHostMappingVALVE:
+                    unsafe self.vkGetDescriptorSetHostMappingVALVE = vkLoad(
+                        address, as: PFN_vkGetDescriptorSetHostMappingVALVE.self)
+                case .vkCreateMicromapEXT:
+                    unsafe self.vkCreateMicromapEXT = vkLoad(
+                        address, as: PFN_vkCreateMicromapEXT.self)
+                case .vkCmdBuildMicromapsEXT:
+                    unsafe self.vkCmdBuildMicromapsEXT = vkLoad(
+                        address, as: PFN_vkCmdBuildMicromapsEXT.self)
+                case .vkBuildMicromapsEXT:
+                    unsafe self.vkBuildMicromapsEXT = vkLoad(
+                        address, as: PFN_vkBuildMicromapsEXT.self)
+                case .vkDestroyMicromapEXT:
+                    unsafe self.vkDestroyMicromapEXT = vkLoad(
+                        address, as: PFN_vkDestroyMicromapEXT.self)
+                case .vkCmdCopyMicromapEXT:
+                    unsafe self.vkCmdCopyMicromapEXT = vkLoad(
+                        address, as: PFN_vkCmdCopyMicromapEXT.self)
+                case .vkCopyMicromapEXT:
+                    unsafe self.vkCopyMicromapEXT = vkLoad(address, as: PFN_vkCopyMicromapEXT.self)
+                case .vkCmdCopyMicromapToMemoryEXT:
+                    unsafe self.vkCmdCopyMicromapToMemoryEXT = vkLoad(
+                        address, as: PFN_vkCmdCopyMicromapToMemoryEXT.self)
+                case .vkCopyMicromapToMemoryEXT:
+                    unsafe self.vkCopyMicromapToMemoryEXT = vkLoad(
+                        address, as: PFN_vkCopyMicromapToMemoryEXT.self)
+                case .vkCmdCopyMemoryToMicromapEXT:
+                    unsafe self.vkCmdCopyMemoryToMicromapEXT = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryToMicromapEXT.self)
+                case .vkCopyMemoryToMicromapEXT:
+                    unsafe self.vkCopyMemoryToMicromapEXT = vkLoad(
+                        address, as: PFN_vkCopyMemoryToMicromapEXT.self)
+                case .vkCmdWriteMicromapsPropertiesEXT:
+                    unsafe self.vkCmdWriteMicromapsPropertiesEXT = vkLoad(
+                        address, as: PFN_vkCmdWriteMicromapsPropertiesEXT.self)
+                case .vkWriteMicromapsPropertiesEXT:
+                    unsafe self.vkWriteMicromapsPropertiesEXT = vkLoad(
+                        address, as: PFN_vkWriteMicromapsPropertiesEXT.self)
+                case .vkGetDeviceMicromapCompatibilityEXT:
+                    unsafe self.vkGetDeviceMicromapCompatibilityEXT = vkLoad(
+                        address, as: PFN_vkGetDeviceMicromapCompatibilityEXT.self)
+                case .vkGetMicromapBuildSizesEXT:
+                    unsafe self.vkGetMicromapBuildSizesEXT = vkLoad(
+                        address, as: PFN_vkGetMicromapBuildSizesEXT.self)
+                case .vkGetShaderModuleIdentifierEXT:
+                    unsafe self.vkGetShaderModuleIdentifierEXT = vkLoad(
+                        address, as: PFN_vkGetShaderModuleIdentifierEXT.self)
+                case .vkGetShaderModuleCreateInfoIdentifierEXT:
+                    unsafe self.vkGetShaderModuleCreateInfoIdentifierEXT = vkLoad(
+                        address, as: PFN_vkGetShaderModuleCreateInfoIdentifierEXT.self)
+                case .vkGetImageSubresourceLayout2:
+                    unsafe self.vkGetImageSubresourceLayout2 = vkLoad(
+                        address, as: PFN_vkGetImageSubresourceLayout2.self)
+                case .vkGetImageSubresourceLayout2KHR:
+                    unsafe self.vkGetImageSubresourceLayout2KHR = vkLoad(
+                        address, as: PFN_vkGetImageSubresourceLayout2KHR.self)
+                case .vkGetImageSubresourceLayout2EXT:
+                    unsafe self.vkGetImageSubresourceLayout2EXT = vkLoad(
+                        address, as: PFN_vkGetImageSubresourceLayout2EXT.self)
+                case .vkGetPipelinePropertiesEXT:
+                    unsafe self.vkGetPipelinePropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetPipelinePropertiesEXT.self)
+                case .vkCmdBindTileMemoryQCOM:
+                    unsafe self.vkCmdBindTileMemoryQCOM = vkLoad(
+                        address, as: PFN_vkCmdBindTileMemoryQCOM.self)
+                case .vkGetFramebufferTilePropertiesQCOM:
+                    unsafe self.vkGetFramebufferTilePropertiesQCOM = vkLoad(
+                        address, as: PFN_vkGetFramebufferTilePropertiesQCOM.self)
+                case .vkGetDynamicRenderingTilePropertiesQCOM:
+                    unsafe self.vkGetDynamicRenderingTilePropertiesQCOM = vkLoad(
+                        address, as: PFN_vkGetDynamicRenderingTilePropertiesQCOM.self)
+                case .vkCreateOpticalFlowSessionNV:
+                    unsafe self.vkCreateOpticalFlowSessionNV = vkLoad(
+                        address, as: PFN_vkCreateOpticalFlowSessionNV.self)
+                case .vkDestroyOpticalFlowSessionNV:
+                    unsafe self.vkDestroyOpticalFlowSessionNV = vkLoad(
+                        address, as: PFN_vkDestroyOpticalFlowSessionNV.self)
+                case .vkBindOpticalFlowSessionImageNV:
+                    unsafe self.vkBindOpticalFlowSessionImageNV = vkLoad(
+                        address, as: PFN_vkBindOpticalFlowSessionImageNV.self)
+                case .vkCmdOpticalFlowExecuteNV:
+                    unsafe self.vkCmdOpticalFlowExecuteNV = vkLoad(
+                        address, as: PFN_vkCmdOpticalFlowExecuteNV.self)
+                case .vkGetDeviceFaultInfoEXT:
+                    unsafe self.vkGetDeviceFaultInfoEXT = vkLoad(
+                        address, as: PFN_vkGetDeviceFaultInfoEXT.self)
+                case .vkGetDeviceFaultReportsKHR:
+                    unsafe self.vkGetDeviceFaultReportsKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceFaultReportsKHR.self)
+                case .vkGetDeviceFaultDebugInfoKHR:
+                    unsafe self.vkGetDeviceFaultDebugInfoKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceFaultDebugInfoKHR.self)
+                case .vkCmdSetDepthBias2EXT:
+                    unsafe self.vkCmdSetDepthBias2EXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthBias2EXT.self)
+                case .vkReleaseSwapchainImagesKHR:
+                    unsafe self.vkReleaseSwapchainImagesKHR = vkLoad(
+                        address, as: PFN_vkReleaseSwapchainImagesKHR.self)
+                case .vkReleaseSwapchainImagesEXT:
+                    unsafe self.vkReleaseSwapchainImagesEXT = vkLoad(
+                        address, as: PFN_vkReleaseSwapchainImagesEXT.self)
+                case .vkGetDeviceImageSubresourceLayout:
+                    unsafe self.vkGetDeviceImageSubresourceLayout = vkLoad(
+                        address, as: PFN_vkGetDeviceImageSubresourceLayout.self)
+                case .vkGetDeviceImageSubresourceLayoutKHR:
+                    unsafe self.vkGetDeviceImageSubresourceLayoutKHR = vkLoad(
+                        address, as: PFN_vkGetDeviceImageSubresourceLayoutKHR.self)
+                case .vkMapMemory2:
+                    unsafe self.vkMapMemory2 = vkLoad(address, as: PFN_vkMapMemory2.self)
+                case .vkMapMemory2KHR:
+                    unsafe self.vkMapMemory2KHR = vkLoad(address, as: PFN_vkMapMemory2KHR.self)
+                case .vkUnmapMemory2:
+                    unsafe self.vkUnmapMemory2 = vkLoad(address, as: PFN_vkUnmapMemory2.self)
+                case .vkUnmapMemory2KHR:
+                    unsafe self.vkUnmapMemory2KHR = vkLoad(address, as: PFN_vkUnmapMemory2KHR.self)
+                case .vkCreateShadersEXT:
+                    unsafe self.vkCreateShadersEXT = vkLoad(
+                        address, as: PFN_vkCreateShadersEXT.self)
+                case .vkDestroyShaderEXT:
+                    unsafe self.vkDestroyShaderEXT = vkLoad(
+                        address, as: PFN_vkDestroyShaderEXT.self)
+                case .vkGetShaderBinaryDataEXT:
+                    unsafe self.vkGetShaderBinaryDataEXT = vkLoad(
+                        address, as: PFN_vkGetShaderBinaryDataEXT.self)
+                case .vkCmdBindShadersEXT:
+                    unsafe self.vkCmdBindShadersEXT = vkLoad(
+                        address, as: PFN_vkCmdBindShadersEXT.self)
+                case .vkSetSwapchainPresentTimingQueueSizeEXT:
+                    unsafe self.vkSetSwapchainPresentTimingQueueSizeEXT = vkLoad(
+                        address, as: PFN_vkSetSwapchainPresentTimingQueueSizeEXT.self)
+                case .vkGetSwapchainTimingPropertiesEXT:
+                    unsafe self.vkGetSwapchainTimingPropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetSwapchainTimingPropertiesEXT.self)
+                case .vkGetSwapchainTimeDomainPropertiesEXT:
+                    unsafe self.vkGetSwapchainTimeDomainPropertiesEXT = vkLoad(
+                        address, as: PFN_vkGetSwapchainTimeDomainPropertiesEXT.self)
+                case .vkGetPastPresentationTimingEXT:
+                    unsafe self.vkGetPastPresentationTimingEXT = vkLoad(
+                        address, as: PFN_vkGetPastPresentationTimingEXT.self)
+                case .vkCmdBindDescriptorSets2:
+                    unsafe self.vkCmdBindDescriptorSets2 = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorSets2.self)
+                case .vkCmdBindDescriptorSets2KHR:
+                    unsafe self.vkCmdBindDescriptorSets2KHR = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorSets2KHR.self)
+                case .vkCmdPushConstants2:
+                    unsafe self.vkCmdPushConstants2 = vkLoad(
+                        address, as: PFN_vkCmdPushConstants2.self)
+                case .vkCmdPushConstants2KHR:
+                    unsafe self.vkCmdPushConstants2KHR = vkLoad(
+                        address, as: PFN_vkCmdPushConstants2KHR.self)
+                case .vkCmdPushDescriptorSet2:
+                    unsafe self.vkCmdPushDescriptorSet2 = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSet2.self)
+                case .vkCmdPushDescriptorSet2KHR:
+                    unsafe self.vkCmdPushDescriptorSet2KHR = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSet2KHR.self)
+                case .vkCmdPushDescriptorSetWithTemplate2:
+                    unsafe self.vkCmdPushDescriptorSetWithTemplate2 = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSetWithTemplate2.self)
+                case .vkCmdPushDescriptorSetWithTemplate2KHR:
+                    unsafe self.vkCmdPushDescriptorSetWithTemplate2KHR = vkLoad(
+                        address, as: PFN_vkCmdPushDescriptorSetWithTemplate2KHR.self)
+                case .vkCmdSetDescriptorBufferOffsets2EXT:
+                    unsafe self.vkCmdSetDescriptorBufferOffsets2EXT = vkLoad(
+                        address, as: PFN_vkCmdSetDescriptorBufferOffsets2EXT.self)
+                case .vkCmdBindDescriptorBufferEmbeddedSamplers2EXT:
+                    unsafe self.vkCmdBindDescriptorBufferEmbeddedSamplers2EXT = vkLoad(
+                        address, as: PFN_vkCmdBindDescriptorBufferEmbeddedSamplers2EXT.self)
+                case .vkSetLatencySleepModeNV:
+                    unsafe self.vkSetLatencySleepModeNV = vkLoad(
+                        address, as: PFN_vkSetLatencySleepModeNV.self)
+                case .vkLatencySleepNV:
+                    unsafe self.vkLatencySleepNV = vkLoad(address, as: PFN_vkLatencySleepNV.self)
+                case .vkSetLatencyMarkerNV:
+                    unsafe self.vkSetLatencyMarkerNV = vkLoad(
+                        address, as: PFN_vkSetLatencyMarkerNV.self)
+                case .vkGetLatencyTimingsNV:
+                    unsafe self.vkGetLatencyTimingsNV = vkLoad(
+                        address, as: PFN_vkGetLatencyTimingsNV.self)
+                case .vkQueueNotifyOutOfBandNV:
+                    unsafe self.vkQueueNotifyOutOfBandNV = vkLoad(
+                        address, as: PFN_vkQueueNotifyOutOfBandNV.self)
+                case .vkCmdSetRenderingAttachmentLocations:
+                    unsafe self.vkCmdSetRenderingAttachmentLocations = vkLoad(
+                        address, as: PFN_vkCmdSetRenderingAttachmentLocations.self)
+                case .vkCmdSetRenderingAttachmentLocationsKHR:
+                    unsafe self.vkCmdSetRenderingAttachmentLocationsKHR = vkLoad(
+                        address, as: PFN_vkCmdSetRenderingAttachmentLocationsKHR.self)
+                case .vkCmdSetRenderingInputAttachmentIndices:
+                    unsafe self.vkCmdSetRenderingInputAttachmentIndices = vkLoad(
+                        address, as: PFN_vkCmdSetRenderingInputAttachmentIndices.self)
+                case .vkCmdSetRenderingInputAttachmentIndicesKHR:
+                    unsafe self.vkCmdSetRenderingInputAttachmentIndicesKHR = vkLoad(
+                        address, as: PFN_vkCmdSetRenderingInputAttachmentIndicesKHR.self)
+                case .vkCmdSetDepthClampRangeEXT:
+                    unsafe self.vkCmdSetDepthClampRangeEXT = vkLoad(
+                        address, as: PFN_vkCmdSetDepthClampRangeEXT.self)
+                case .vkConvertCooperativeVectorMatrixNV:
+                    unsafe self.vkConvertCooperativeVectorMatrixNV = vkLoad(
+                        address, as: PFN_vkConvertCooperativeVectorMatrixNV.self)
+                case .vkCmdConvertCooperativeVectorMatrixNV:
+                    unsafe self.vkCmdConvertCooperativeVectorMatrixNV = vkLoad(
+                        address, as: PFN_vkCmdConvertCooperativeVectorMatrixNV.self)
+                case .vkCmdDispatchTileQCOM:
+                    unsafe self.vkCmdDispatchTileQCOM = vkLoad(
+                        address, as: PFN_vkCmdDispatchTileQCOM.self)
+                case .vkCmdBeginPerTileExecutionQCOM:
+                    unsafe self.vkCmdBeginPerTileExecutionQCOM = vkLoad(
+                        address, as: PFN_vkCmdBeginPerTileExecutionQCOM.self)
+                case .vkCmdEndPerTileExecutionQCOM:
+                    unsafe self.vkCmdEndPerTileExecutionQCOM = vkLoad(
+                        address, as: PFN_vkCmdEndPerTileExecutionQCOM.self)
+                case .vkCreateExternalComputeQueueNV:
+                    unsafe self.vkCreateExternalComputeQueueNV = vkLoad(
+                        address, as: PFN_vkCreateExternalComputeQueueNV.self)
+                case .vkDestroyExternalComputeQueueNV:
+                    unsafe self.vkDestroyExternalComputeQueueNV = vkLoad(
+                        address, as: PFN_vkDestroyExternalComputeQueueNV.self)
+                case .vkCreateShaderInstrumentationARM:
+                    unsafe self.vkCreateShaderInstrumentationARM = vkLoad(
+                        address, as: PFN_vkCreateShaderInstrumentationARM.self)
+                case .vkDestroyShaderInstrumentationARM:
+                    unsafe self.vkDestroyShaderInstrumentationARM = vkLoad(
+                        address, as: PFN_vkDestroyShaderInstrumentationARM.self)
+                case .vkCmdBeginShaderInstrumentationARM:
+                    unsafe self.vkCmdBeginShaderInstrumentationARM = vkLoad(
+                        address, as: PFN_vkCmdBeginShaderInstrumentationARM.self)
+                case .vkCmdEndShaderInstrumentationARM:
+                    unsafe self.vkCmdEndShaderInstrumentationARM = vkLoad(
+                        address, as: PFN_vkCmdEndShaderInstrumentationARM.self)
+                case .vkGetShaderInstrumentationValuesARM:
+                    unsafe self.vkGetShaderInstrumentationValuesARM = vkLoad(
+                        address, as: PFN_vkGetShaderInstrumentationValuesARM.self)
+                case .vkClearShaderInstrumentationMetricsARM:
+                    unsafe self.vkClearShaderInstrumentationMetricsARM = vkLoad(
+                        address, as: PFN_vkClearShaderInstrumentationMetricsARM.self)
+                case .vkCreateTensorARM:
+                    unsafe self.vkCreateTensorARM = vkLoad(address, as: PFN_vkCreateTensorARM.self)
+                case .vkDestroyTensorARM:
+                    unsafe self.vkDestroyTensorARM = vkLoad(
+                        address, as: PFN_vkDestroyTensorARM.self)
+                case .vkCreateTensorViewARM:
+                    unsafe self.vkCreateTensorViewARM = vkLoad(
+                        address, as: PFN_vkCreateTensorViewARM.self)
+                case .vkDestroyTensorViewARM:
+                    unsafe self.vkDestroyTensorViewARM = vkLoad(
+                        address, as: PFN_vkDestroyTensorViewARM.self)
+                case .vkGetTensorMemoryRequirementsARM:
+                    unsafe self.vkGetTensorMemoryRequirementsARM = vkLoad(
+                        address, as: PFN_vkGetTensorMemoryRequirementsARM.self)
+                case .vkBindTensorMemoryARM:
+                    unsafe self.vkBindTensorMemoryARM = vkLoad(
+                        address, as: PFN_vkBindTensorMemoryARM.self)
+                case .vkGetDeviceTensorMemoryRequirementsARM:
+                    unsafe self.vkGetDeviceTensorMemoryRequirementsARM = vkLoad(
+                        address, as: PFN_vkGetDeviceTensorMemoryRequirementsARM.self)
+                case .vkCmdCopyTensorARM:
+                    unsafe self.vkCmdCopyTensorARM = vkLoad(
+                        address, as: PFN_vkCmdCopyTensorARM.self)
+                case .vkGetTensorOpaqueCaptureDescriptorDataARM:
+                    unsafe self.vkGetTensorOpaqueCaptureDescriptorDataARM = vkLoad(
+                        address, as: PFN_vkGetTensorOpaqueCaptureDescriptorDataARM.self)
+                case .vkGetTensorViewOpaqueCaptureDescriptorDataARM:
+                    unsafe self.vkGetTensorViewOpaqueCaptureDescriptorDataARM = vkLoad(
+                        address, as: PFN_vkGetTensorViewOpaqueCaptureDescriptorDataARM.self)
+                case .vkCreateDataGraphPipelinesARM:
+                    unsafe self.vkCreateDataGraphPipelinesARM = vkLoad(
+                        address, as: PFN_vkCreateDataGraphPipelinesARM.self)
+                case .vkCreateDataGraphPipelineSessionARM:
+                    unsafe self.vkCreateDataGraphPipelineSessionARM = vkLoad(
+                        address, as: PFN_vkCreateDataGraphPipelineSessionARM.self)
+                case .vkGetDataGraphPipelineSessionBindPointRequirementsARM:
+                    unsafe self.vkGetDataGraphPipelineSessionBindPointRequirementsARM = vkLoad(
+                        address, as: PFN_vkGetDataGraphPipelineSessionBindPointRequirementsARM.self)
+                case .vkGetDataGraphPipelineSessionMemoryRequirementsARM:
+                    unsafe self.vkGetDataGraphPipelineSessionMemoryRequirementsARM = vkLoad(
+                        address, as: PFN_vkGetDataGraphPipelineSessionMemoryRequirementsARM.self)
+                case .vkBindDataGraphPipelineSessionMemoryARM:
+                    unsafe self.vkBindDataGraphPipelineSessionMemoryARM = vkLoad(
+                        address, as: PFN_vkBindDataGraphPipelineSessionMemoryARM.self)
+                case .vkDestroyDataGraphPipelineSessionARM:
+                    unsafe self.vkDestroyDataGraphPipelineSessionARM = vkLoad(
+                        address, as: PFN_vkDestroyDataGraphPipelineSessionARM.self)
+                case .vkCmdDispatchDataGraphARM:
+                    unsafe self.vkCmdDispatchDataGraphARM = vkLoad(
+                        address, as: PFN_vkCmdDispatchDataGraphARM.self)
+                case .vkGetDataGraphPipelineAvailablePropertiesARM:
+                    unsafe self.vkGetDataGraphPipelineAvailablePropertiesARM = vkLoad(
+                        address, as: PFN_vkGetDataGraphPipelineAvailablePropertiesARM.self)
+                case .vkGetDataGraphPipelinePropertiesARM:
+                    unsafe self.vkGetDataGraphPipelinePropertiesARM = vkLoad(
+                        address, as: PFN_vkGetDataGraphPipelinePropertiesARM.self)
+                case .vkQueueSetPerfHintQCOM:
+                    unsafe self.vkQueueSetPerfHintQCOM = vkLoad(
+                        address, as: PFN_vkQueueSetPerfHintQCOM.self)
+                case .vkCmdSetComputeOccupancyPriorityNV:
+                    unsafe self.vkCmdSetComputeOccupancyPriorityNV = vkLoad(
+                        address, as: PFN_vkCmdSetComputeOccupancyPriorityNV.self)
+                case .vkWriteSamplerDescriptorsEXT:
+                    unsafe self.vkWriteSamplerDescriptorsEXT = vkLoad(
+                        address, as: PFN_vkWriteSamplerDescriptorsEXT.self)
+                case .vkWriteResourceDescriptorsEXT:
+                    unsafe self.vkWriteResourceDescriptorsEXT = vkLoad(
+                        address, as: PFN_vkWriteResourceDescriptorsEXT.self)
+                case .vkCmdBindSamplerHeapEXT:
+                    unsafe self.vkCmdBindSamplerHeapEXT = vkLoad(
+                        address, as: PFN_vkCmdBindSamplerHeapEXT.self)
+                case .vkCmdBindResourceHeapEXT:
+                    unsafe self.vkCmdBindResourceHeapEXT = vkLoad(
+                        address, as: PFN_vkCmdBindResourceHeapEXT.self)
+                case .vkCmdPushDataEXT:
+                    unsafe self.vkCmdPushDataEXT = vkLoad(address, as: PFN_vkCmdPushDataEXT.self)
+                case .vkRegisterCustomBorderColorEXT:
+                    unsafe self.vkRegisterCustomBorderColorEXT = vkLoad(
+                        address, as: PFN_vkRegisterCustomBorderColorEXT.self)
+                case .vkUnregisterCustomBorderColorEXT:
+                    unsafe self.vkUnregisterCustomBorderColorEXT = vkLoad(
+                        address, as: PFN_vkUnregisterCustomBorderColorEXT.self)
+                case .vkGetImageOpaqueCaptureDataEXT:
+                    unsafe self.vkGetImageOpaqueCaptureDataEXT = vkLoad(
+                        address, as: PFN_vkGetImageOpaqueCaptureDataEXT.self)
+                case .vkGetTensorOpaqueCaptureDataARM:
+                    unsafe self.vkGetTensorOpaqueCaptureDataARM = vkLoad(
+                        address, as: PFN_vkGetTensorOpaqueCaptureDataARM.self)
+                case .vkCmdCopyMemoryKHR:
+                    unsafe self.vkCmdCopyMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryKHR.self)
+                case .vkCmdCopyMemoryToImageKHR:
+                    unsafe self.vkCmdCopyMemoryToImageKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyMemoryToImageKHR.self)
+                case .vkCmdCopyImageToMemoryKHR:
+                    unsafe self.vkCmdCopyImageToMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyImageToMemoryKHR.self)
+                case .vkCmdUpdateMemoryKHR:
+                    unsafe self.vkCmdUpdateMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdUpdateMemoryKHR.self)
+                case .vkCmdFillMemoryKHR:
+                    unsafe self.vkCmdFillMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdFillMemoryKHR.self)
+                case .vkCmdCopyQueryPoolResultsToMemoryKHR:
+                    unsafe self.vkCmdCopyQueryPoolResultsToMemoryKHR = vkLoad(
+                        address, as: PFN_vkCmdCopyQueryPoolResultsToMemoryKHR.self)
+                case .vkCmdBeginConditionalRendering2EXT:
+                    unsafe self.vkCmdBeginConditionalRendering2EXT = vkLoad(
+                        address, as: PFN_vkCmdBeginConditionalRendering2EXT.self)
+                case .vkCmdBindTransformFeedbackBuffers2EXT:
+                    unsafe self.vkCmdBindTransformFeedbackBuffers2EXT = vkLoad(
+                        address, as: PFN_vkCmdBindTransformFeedbackBuffers2EXT.self)
+                case .vkCmdBeginTransformFeedback2EXT:
+                    unsafe self.vkCmdBeginTransformFeedback2EXT = vkLoad(
+                        address, as: PFN_vkCmdBeginTransformFeedback2EXT.self)
+                case .vkCmdEndTransformFeedback2EXT:
+                    unsafe self.vkCmdEndTransformFeedback2EXT = vkLoad(
+                        address, as: PFN_vkCmdEndTransformFeedback2EXT.self)
+                case .vkCmdDrawIndirectByteCount2EXT:
+                    unsafe self.vkCmdDrawIndirectByteCount2EXT = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectByteCount2EXT.self)
+                case .vkCmdWriteMarkerToMemoryAMD:
+                    unsafe self.vkCmdWriteMarkerToMemoryAMD = vkLoad(
+                        address, as: PFN_vkCmdWriteMarkerToMemoryAMD.self)
+                case .vkCmdBindIndexBuffer3KHR:
+                    unsafe self.vkCmdBindIndexBuffer3KHR = vkLoad(
+                        address, as: PFN_vkCmdBindIndexBuffer3KHR.self)
+                case .vkCmdBindVertexBuffers3KHR:
+                    unsafe self.vkCmdBindVertexBuffers3KHR = vkLoad(
+                        address, as: PFN_vkCmdBindVertexBuffers3KHR.self)
+                case .vkCmdDrawIndirect2KHR:
+                    unsafe self.vkCmdDrawIndirect2KHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirect2KHR.self)
+                case .vkCmdDrawIndexedIndirect2KHR:
+                    unsafe self.vkCmdDrawIndexedIndirect2KHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirect2KHR.self)
+                case .vkCmdDrawIndirectCount2KHR:
+                    unsafe self.vkCmdDrawIndirectCount2KHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndirectCount2KHR.self)
+                case .vkCmdDrawIndexedIndirectCount2KHR:
+                    unsafe self.vkCmdDrawIndexedIndirectCount2KHR = vkLoad(
+                        address, as: PFN_vkCmdDrawIndexedIndirectCount2KHR.self)
+                case .vkCmdDrawMeshTasksIndirect2EXT:
+                    unsafe self.vkCmdDrawMeshTasksIndirect2EXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirect2EXT.self)
+                case .vkCmdDrawMeshTasksIndirectCount2EXT:
+                    unsafe self.vkCmdDrawMeshTasksIndirectCount2EXT = vkLoad(
+                        address, as: PFN_vkCmdDrawMeshTasksIndirectCount2EXT.self)
+                case .vkCmdDispatchIndirect2KHR:
+                    unsafe self.vkCmdDispatchIndirect2KHR = vkLoad(
+                        address, as: PFN_vkCmdDispatchIndirect2KHR.self)
+                case .vkCreateAccelerationStructure2KHR:
+                    unsafe self.vkCreateAccelerationStructure2KHR = vkLoad(
+                        address, as: PFN_vkCreateAccelerationStructure2KHR.self)
+                case .vkCmdSetDispatchParametersARM:
+                    unsafe self.vkCmdSetDispatchParametersARM = vkLoad(
+                        address, as: PFN_vkCmdSetDispatchParametersARM.self)
+                }
+            }
         }
+    }
+}
+extension VkPhysicalDevicePresentId2FeaturesKHR: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDevicePresentTimingFeaturesEXT: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDeviceVulkan11Features: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDeviceVulkan12Features: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDeviceVulkan13Features: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDeviceVulkan14Features: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
+    }
+}
+extension VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR: VulkanFeatureNode {
+    package static var featureTag: VkStructureType {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR
+    }
+    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {
+        unsafe pNext = next
     }
 }
 #endif

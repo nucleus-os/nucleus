@@ -1,7 +1,7 @@
 # Swift Vulkan bindings
 
 Status: active. Phases 1 and 2 are complete in [binding qualification](../architecture/system-architecture-qualification.md#graphics-independence).
-Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
+Phase 3 is in progress. Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 2 and before its device owner moves in Phase 3. Open render Phase 4
 with Phase 5. Complete Phase 6 immediately before the
 [native compositor experiment](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
@@ -102,14 +102,18 @@ distinguishes Android cross-compilation from device execution.
 
 ## Phase 3 — Resolve dispatch and borrow structures
 
-After render Phase 2, replace string inventories and repeated lookups
-with typed command requirements. Resolve the selected base, instance and
-device commands once per owner. Hand a validated group of nonoptional
-functions to each operation. Keep optional groups explicit. A resolved
-address alone cannot establish feature enablement. Preserve enough
-bootstrap dispatch to unwind every partial creation. Generate protected
-Android surface dispatch and retire the redundant manual lookup. Keep
-native window acquisition with the host.
+Generated command lists now select base, instance and device functions
+once per owner. Resolution records the first missing command and continues
+to find cleanup functions. The renderer supplies the resolved properties
+query to Linux device matching. Android surface creation uses the guarded
+generated command. The host owns native window acquisition. Both Vulkan
+adapters now borrow typed device feature chains. The shared enumeration
+helper checks written counts and preserves the failing command and result.
+
+Finish handing validated groups of nonoptional functions to each
+operation. Keep optional groups explicit. A resolved address alone cannot
+establish feature enablement. Preserve enough bootstrap dispatch to
+unwind every partial creation.
 
 Initialize imported structures with the correct `sType`. Generate scoped
 input and writable output chains with checked roots, legal members and
@@ -120,8 +124,8 @@ matches the ABI. Validate count units, shared lengths and narrowing.
 Copy returned values out without dangling chain or array pointers.
 Treat retained callbacks and user data as explicit owned lifetimes.
 
-Migrate device features first, then DMA-BUF import and export, and
-presentation chains. Preserve raw result codes including unknown values.
+Next migrate DMA-BUF import and export, then presentation chains.
+Preserve raw result codes including unknown values.
 Interpret timeout, incomplete enumeration and suboptimal presentation at
 their operation boundaries. Preserve the failing command in diagnostics.
 

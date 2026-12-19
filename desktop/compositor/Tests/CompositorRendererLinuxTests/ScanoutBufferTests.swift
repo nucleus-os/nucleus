@@ -70,11 +70,11 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .dmaBuf,
             applicationName: "ScanoutBufferTests",
-            queueFamilyQualification: { instance, physicalDevice, _ in
+            queueFamilyQualification: { getProperties, physicalDevice, _ in
                 unsafe Self.physicalDevice(
                     physicalDevice,
                     belongsToRenderNode: renderIdentity,
-                    instance: instance)
+                    getProperties: getProperties)
             }
         ) { device, context, recorder in
             try unsafe runGbmImport(
@@ -183,14 +183,8 @@ import VulkanC
     static func physicalDevice(
         _ physicalDevice: VkPhysicalDevice,
         belongsToRenderNode identity: (major: Int64, minor: Int64),
-        instance: VkInstance
+        getProperties: PFN_vkGetPhysicalDeviceProperties2
     ) -> Bool {
-        guard
-            let raw = unsafe vkGetInstanceProcAddr(
-                instance, "vkGetPhysicalDeviceProperties2")
-        else { return false }
-        let getProperties = unsafe unsafeBitCast(
-            raw, to: PFN_vkGetPhysicalDeviceProperties2.self)
         var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
         unsafe drm.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
         var properties = unsafe VkPhysicalDeviceProperties2()

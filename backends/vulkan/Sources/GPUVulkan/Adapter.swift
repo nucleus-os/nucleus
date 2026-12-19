@@ -35,8 +35,16 @@ func checked(_ result: VkResult, _ operation: String) throws(GPUError) {
 
 private let minimumVersion: UInt32 = (1 << 22) | (4 << 12)
 
-func openAdapter(renderDevice: UInt64) throws(GPUError) -> VulkanDeviceLifetime {
+func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
+    VulkanDeviceLifetime, VkPhysicalDeviceProperties
+) {
     let base = VK.loadBaseDispatch()
+    if let missing = base.firstMissing {
+        throw .deviceUnavailable("Missing \(missing.rawValue)")
+    }
+    var version: UInt32 = 0
+    try checked(unsafe base.vkEnumerateInstanceVersion!(&version), "vkEnumerateInstanceVersion")
+    guard version >= minimumVersion else { throw .deviceUnavailable("Vulkan 1.4 loader required") }
     var app = unsafe VkApplicationInfo()
     unsafe app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO
     unsafe app.apiVersion = minimumVersion
@@ -48,13 +56,32 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> VulkanDeviceLifetime 
         return unsafe base.vkCreateInstance!(&info, nil, &handle)
     }
     try checked(created, "Vulkan 1.4 instance")
-    let api = unsafe VK.InstanceDispatch(handle!, loader: base.vkGetInstanceProcAddr)
-    let instance = unsafe VulkanInstanceLifetime(adopting: handle!, dispatch: api)
-    let devices: [VkPhysicalDevice?]? = unsafe VkEnumerate.array { count, out in
-        unsafe api.vkEnumeratePhysicalDevices!(instance.handle, count, out)
+    let api = unsafe VK.InstanceDispatch(
+        handle!,
+        commands: [
+            .vkDestroyInstance, .vkCreateDevice, .vkGetDeviceProcAddr, .vkEnumeratePhysicalDevices,
+            .vkGetPhysicalDeviceProperties2,
+            .vkGetPhysicalDeviceQueueFamilyProperties, .vkGetPhysicalDeviceMemoryProperties,
+            .vkGetPhysicalDeviceFeatures2, .vkGetPhysicalDeviceFormatProperties2,
+            .vkGetPhysicalDeviceImageFormatProperties2,
+        ], loader: base.vkGetInstanceProcAddr)
+    if let missing = api.firstMissing {
+        unsafe (api.vkDestroyInstance ?? vkDestroyInstance)(handle, nil)
+        throw .deviceUnavailable("Missing \(missing.rawValue)")
     }
-    for i in 0..<(unsafe devices?.count ?? 0) {
-        guard let physical = unsafe devices?[i] else { continue }
+    let instance = unsafe VulkanInstanceLifetime(adopting: handle!, dispatch: api)
+    let devices: [VkPhysicalDevice?]
+    do {
+        unsafe devices = try VkEnumerate.array(
+            VK.InstanceDispatch.Command.vkEnumeratePhysicalDevices.rawValue
+        ) { count, out in
+            unsafe api.vkEnumeratePhysicalDevices!(instance.handle, count, out)
+        }
+    } catch {
+        throw .deviceUnavailable("\(error)")
+    }
+    for i in unsafe devices.indices {
+        guard let physical = unsafe devices[i] else { continue }
         var drm = unsafe VkPhysicalDeviceDrmPropertiesEXT()
         unsafe drm.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
         var props = unsafe VkPhysicalDeviceProperties2()
@@ -74,9 +101,29 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> VulkanDeviceLifetime 
         guard unsafe props.properties.apiVersion >= minimumVersion else {
             throw .deviceUnavailable("The selected DRM node requires Vulkan 1.4")
         }
-        return try unsafe createDevice(instance, physical)
+        return (try unsafe createDevice(instance, physical), unsafe props.properties)
     }
     throw .deviceUnavailable("No Vulkan adapter for DRM render device \(renderDevice)")
+}
+
+/// Keep requested bits separate from the device's writable query results.
+@safe private struct AdapterFeatures {
+    var v11 = unsafe VkPhysicalDeviceVulkan11Features()
+    var v12 = unsafe VkPhysicalDeviceVulkan12Features()
+    var v13 = unsafe VkPhysicalDeviceVulkan13Features()
+    var v14 = unsafe VkPhysicalDeviceVulkan14Features()
+
+    mutating func withChain<R>(_ body: (inout VulkanFeatureChain) -> R) -> R {
+        VulkanFeatureChain.withRoot { root in
+            unsafe root.withNode(&v14) { chain in
+                unsafe chain.withNode(&v13) { chain in
+                    unsafe chain.withNode(&v12) { chain in
+                        unsafe chain.withNode(&v11, body)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @unsafe private func createDevice(_ instance: VulkanInstanceLifetime, _ gpu: VkPhysicalDevice)
@@ -99,70 +146,77 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> VulkanDeviceLifetime 
         "VK_KHR_external_memory_fd", "VK_KHR_external_semaphore_fd",
         "VK_EXT_queue_family_foreign", "VK_EXT_physical_device_drm",
     ]
-    let params = Parameters()
-    defer { withExtendedLifetime(params) {} }
-    let v14 = unsafe params.copy(VkPhysicalDeviceVulkan14Features())
-    unsafe v14.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES
-    let v13 = unsafe params.copy(VkPhysicalDeviceVulkan13Features())
-    unsafe v13.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
-    unsafe v13.pointee.pNext = UnsafeMutableRawPointer(v14)
-    let v12 = unsafe params.copy(VkPhysicalDeviceVulkan12Features())
-    unsafe v12.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-    unsafe v12.pointee.pNext = UnsafeMutableRawPointer(v13)
-    let v11 = unsafe params.copy(VkPhysicalDeviceVulkan11Features())
-    unsafe v11.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES
-    unsafe v11.pointee.pNext = UnsafeMutableRawPointer(v12)
-    var features = unsafe VkPhysicalDeviceFeatures2()
-    unsafe features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
-    unsafe features.pNext = UnsafeMutableRawPointer(v11)
-    unsafe api.vkGetPhysicalDeviceFeatures2!(gpu, &features)
+    var supported = AdapterFeatures()
+    supported.withChain { chain in
+        unsafe chain.query { unsafe api.vkGetPhysicalDeviceFeatures2!(gpu, $0) }
+    }
     let required = unsafe [
-        ("shaderDrawParameters", v11.pointee.shaderDrawParameters),
-        ("timelineSemaphore", v12.pointee.timelineSemaphore),
-        ("bufferDeviceAddress", v12.pointee.bufferDeviceAddress),
-        ("descriptorIndexing", v12.pointee.descriptorIndexing),
-        ("dynamicRendering", v13.pointee.dynamicRendering),
-        ("synchronization2", v13.pointee.synchronization2),
-        ("pushDescriptor", v14.pointee.pushDescriptor),
+        ("shaderDrawParameters", supported.v11.shaderDrawParameters),
+        ("timelineSemaphore", supported.v12.timelineSemaphore),
+        ("bufferDeviceAddress", supported.v12.bufferDeviceAddress),
+        ("descriptorIndexing", supported.v12.descriptorIndexing),
+        ("dynamicRendering", supported.v13.dynamicRendering),
+        ("synchronization2", supported.v13.synchronization2),
+        ("pushDescriptor", supported.v14.pushDescriptor),
     ]
     for (name, value) in required where value == 0 { throw .deviceUnavailable("Missing \(name)") }
-    // Enable only the features the backend requires.
-    unsafe v11.pointee = VkPhysicalDeviceVulkan11Features()
-    unsafe v11.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES
-    unsafe v11.pointee.pNext = UnsafeMutableRawPointer(v12)
-    unsafe v11.pointee.shaderDrawParameters = 1
-    unsafe v12.pointee = VkPhysicalDeviceVulkan12Features()
-    unsafe v12.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
-    unsafe v12.pointee.pNext = UnsafeMutableRawPointer(v13)
-    unsafe v12.pointee.timelineSemaphore = 1
-    unsafe v12.pointee.bufferDeviceAddress = 1
-    unsafe v12.pointee.descriptorIndexing = 1
-    unsafe v13.pointee = VkPhysicalDeviceVulkan13Features()
-    unsafe v13.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
-    unsafe v13.pointee.pNext = UnsafeMutableRawPointer(v14)
-    unsafe v13.pointee.dynamicRendering = 1
-    unsafe v13.pointee.synchronization2 = 1
-    unsafe v14.pointee = VkPhysicalDeviceVulkan14Features()
-    unsafe v14.pointee.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES
-    unsafe v14.pointee.pushDescriptor = 1
-    var queue = unsafe VkDeviceQueueCreateInfo()
-    unsafe queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
-    unsafe queue.queueFamilyIndex = UInt32(family)
-    unsafe queue.queueCount = 1
-    unsafe queue.pQueuePriorities = UnsafePointer(params.copy(Float(1)))
-    var info = unsafe VkDeviceCreateInfo()
-    unsafe info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
-    unsafe info.pNext = UnsafeRawPointer(v11)
-    unsafe info.queueCreateInfoCount = 1
-    unsafe info.pQueueCreateInfos = UnsafePointer(params.copy(queue))
+    var enabled = AdapterFeatures()
+    unsafe enabled.v11.shaderDrawParameters = 1
+    unsafe enabled.v12.timelineSemaphore = 1
+    unsafe enabled.v12.bufferDeviceAddress = 1
+    unsafe enabled.v12.descriptorIndexing = 1
+    unsafe enabled.v13.dynamicRendering = 1
+    unsafe enabled.v13.synchronization2 = 1
+    unsafe enabled.v14.pushDescriptor = 1
     var device: VkDevice?
-    let result = unsafe withCStringArray(names) { pointers, count in
-        unsafe info.ppEnabledExtensionNames = pointers
-        unsafe info.enabledExtensionCount = count
-        return unsafe api.vkCreateDevice!(gpu, &info, nil, &device)
+    let priority: Float = 1
+    let result = enabled.withChain { chain in
+        unsafe chain.enable { features in
+            withUnsafePointer(to: priority) { priority in
+                var queue = unsafe VkDeviceQueueCreateInfo()
+                unsafe queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
+                unsafe queue.queueFamilyIndex = UInt32(family)
+                unsafe queue.queueCount = 1
+                unsafe queue.pQueuePriorities = priority
+                return withUnsafePointer(to: &queue) { queue in
+                    unsafe withCStringArray(names) { pointers, count in
+                        var info = unsafe VkDeviceCreateInfo()
+                        unsafe info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
+                        unsafe info.pNext = UnsafeRawPointer(features)
+                        unsafe info.queueCreateInfoCount = 1
+                        unsafe info.pQueueCreateInfos = queue
+                        unsafe info.ppEnabledExtensionNames = pointers
+                        unsafe info.enabledExtensionCount = count
+                        return unsafe api.vkCreateDevice!(gpu, &info, nil, &device)
+                    }
+                }
+            }
+        }
     }
-    try checked(result, "Device with \(names.joined(separator: ", "))")
-    let dispatch = unsafe VK.DeviceDispatch(device!, loader: api.vkGetDeviceProcAddr!)
+    try checked(result, "vkCreateDevice")
+    let dispatch = unsafe VK.DeviceDispatch(
+        device!,
+        commands: [
+            .vkDestroyDevice, .vkDeviceWaitIdle, .vkGetDeviceQueue, .vkQueueSubmit2,
+            .vkAllocateMemory, .vkFreeMemory, .vkMapMemory, .vkUnmapMemory,
+            .vkCreateBuffer, .vkDestroyBuffer, .vkGetBufferMemoryRequirements, .vkBindBufferMemory,
+            .vkCreateImage, .vkDestroyImage, .vkGetImageMemoryRequirements, .vkBindImageMemory,
+            .vkCreateImageView, .vkDestroyImageView, .vkGetImageDrmFormatModifierPropertiesEXT,
+            .vkGetImageSubresourceLayout, .vkGetMemoryFdKHR, .vkGetSemaphoreFdKHR,
+            .vkCreateSemaphore, .vkDestroySemaphore, .vkGetSemaphoreCounterValue, .vkWaitSemaphores,
+            .vkCreateCommandPool, .vkDestroyCommandPool, .vkAllocateCommandBuffers,
+            .vkBeginCommandBuffer, .vkEndCommandBuffer, .vkCmdBeginRendering, .vkCmdEndRendering,
+            .vkCmdPipelineBarrier2, .vkCmdBindPipeline, .vkCmdPushDescriptorSet,
+            .vkCmdSetFrontFace, .vkCmdSetPrimitiveTopology, .vkCmdSetScissor, .vkCmdSetViewport,
+            .vkCmdBindIndexBuffer, .vkCmdDraw, .vkCmdDrawIndexed, .vkCreateGraphicsPipelines,
+            .vkDestroyPipeline, .vkCreatePipelineLayout, .vkDestroyPipelineLayout,
+            .vkCreateDescriptorSetLayout, .vkDestroyDescriptorSetLayout,
+            .vkCreateShaderModule, .vkDestroyShaderModule,
+        ], loader: api.vkGetDeviceProcAddr!)
+    if let missing = dispatch.firstMissing {
+        unsafe (dispatch.vkDestroyDevice ?? vkDestroyDevice)(device, nil)
+        throw .deviceUnavailable("Missing \(missing.rawValue)")
+    }
     var graphics: VkQueue?
     unsafe dispatch.vkGetDeviceQueue!(device!, UInt32(family), 0, &graphics)
     return unsafe VulkanDeviceLifetime(

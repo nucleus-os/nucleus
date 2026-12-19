@@ -2,37 +2,14 @@
 package import Vulkan
 package import VulkanC
 
-/// Opaque, non-owning Vulkan tokens passed across the renderer's platform-host
-/// boundary. The unchecked sendability covers only immutable pointer bits:
-/// construction and dereference remain platform SPI operations, and the
-/// originating `VulkanBootstrap`/`VulkanSurface` lifetime must encompass every
-/// use. No mutable Vulkan state is accessed through these values directly.
-@safe package struct VulkanInstanceHandle: @unchecked Sendable {
-    private let raw: UnsafeRawPointer
-    package init(_ value: VkInstance) {
-        unsafe raw = UnsafeRawPointer(value)
-    }
-    package var vkInstance: VkInstance {
-        unsafe OpaquePointer(raw)
-    }
-}
-
-@safe package struct VulkanPhysicalDeviceHandle: @unchecked Sendable {
-    private let raw: UnsafeRawPointer
-    package init(_ value: VkPhysicalDevice) {
-        unsafe raw = UnsafeRawPointer(value)
-    }
-    package var vkPhysicalDevice: VkPhysicalDevice {
-        unsafe OpaquePointer(raw)
-    }
-}
-
+/// Borrow the resolved properties query and physical device only during
+/// selection. The owner keeps the instance alive until the probe returns.
 package typealias VulkanQueuePresentationProbe = (
-    VulkanInstanceHandle, VulkanPhysicalDeviceHandle, UInt32
+    PFN_vkGetPhysicalDeviceProperties2, VkPhysicalDevice, UInt32
 ) -> Bool
 
 /// The platform-specific evidence required while selecting the graphics queue.
-package enum VulkanPresentationQualification {
+@safe package enum VulkanPresentationQualification {
     case none
     case platformProbe(VulkanQueuePresentationProbe)
     case surface(VulkanSurface)

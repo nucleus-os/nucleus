@@ -67,6 +67,27 @@ final class Emitter {
         renderDispatchTables(registry)
 
         out += "}\n"
+        // Only structures legal on both sides of feature negotiation.
+        // Do not admit extension-specific aliases or duplicate tags.
+        let featureNodes: Set<String> = [
+            "VkPhysicalDeviceVulkan11Features", "VkPhysicalDeviceVulkan12Features",
+            "VkPhysicalDeviceVulkan13Features", "VkPhysicalDeviceVulkan14Features",
+            "VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR",
+            "VkPhysicalDevicePresentId2FeaturesKHR", "VkPhysicalDevicePresentTimingFeaturesEXT",
+        ]
+        for decl in registry.decls where featureNodes.contains(decl.name) {
+            guard case .aggregate(let node) = decl.type, !node.isUnion, !node.allowsDuplicates,
+                node.chainRoots.contains("VkPhysicalDeviceFeatures2"),
+                node.chainRoots.contains("VkDeviceCreateInfo"),
+                let tag = node.members.first(where: { $0.name == "sType" })?.values,
+                node.members.contains(where: { $0.name == "pNext" && $0.pointerDepth == 1 })
+            else { fail("\(decl.name): invalid feature chain member") }
+            out += "extension \(decl.name): VulkanFeatureNode {\n"
+            out += "    package static var featureTag: VkStructureType { \(tag) }\n"
+            out +=
+                "    @unsafe package mutating func linkFeature(_ next: UnsafeMutableRawPointer?) {\n"
+            out += "        unsafe pNext = next\n    }\n}\n"
+        }
         // Vulkan is reached only on Linux and Android, and a build for another
         // platform that still plans it must neither compile nor link it.
         out += "#endif\n"
@@ -274,47 +295,48 @@ final class Emitter {
             out += "    @safe package struct \(typeName): @unchecked Sendable {\n"
 
             var seen = Set<String>()
+            let commands = registry.decls.compactMap { decl -> String? in
+                guard available[decl.name] != nil, decl.name != "vkGetInstanceProcAddr",
+                    seen.insert(decl.name).inserted
+                else { return nil }
+                let first = signature(decl.name).parameters.first
+                let firstParam = first?.pointerDepth == 0 ? first?.type : nil
+                return classify(decl.name, firstParamTypeName: firstParam) == lvl ? decl.name : nil
+            }
+            func emit(_ body: (String) -> String) {
+                for name in commands {
+                    let condition = available[name]!
+                    if !condition.isEmpty { out += "#if \(condition)\n" }
+                    out += body(name)
+                    if !condition.isEmpty { out += "#endif\n" }
+                }
+            }
+            out += "        package enum Command: String, Sendable {\n"
+            emit { "            case \($0)\n" }
+            out += "        }\n"
+            out += "        package private(set) var firstMissing: Command?\n"
             if lvl == .base {
                 out += "        package let vkGetInstanceProcAddr: PFN_vkGetInstanceProcAddr\n"
-                seen.insert("vkGetInstanceProcAddr")
             }
-            for decl in registry.decls {
-                guard let condition = available[decl.name] else { continue }
-                let first = signature(decl.name).parameters.first
-                let firstParam = first?.pointerDepth == 0 ? first?.type : nil
-                if classify(decl.name, firstParamTypeName: firstParam) != lvl { continue }
-                if !seen.insert(decl.name).inserted { continue }
-                if !condition.isEmpty { out += "#if \(condition)\n" }
-                out += "        package let \(decl.name): PFN_\(decl.name)?\n"
-                if !condition.isEmpty { out += "#endif\n" }
+            emit { "        package private(set) var \($0): PFN_\($0)?\n" }
+            let parent =
+                lvl == .base ? "" : "_ handle: \(lvl == .instance ? "VkInstance" : "VkDevice")?, "
+            let loader = lvl == .device ? "PFN_vkGetDeviceProcAddr" : "PFN_vkGetInstanceProcAddr"
+            out += "        package init(\(parent)commands: [Command], loader: \(loader)) {\n"
+            if lvl == .base { out += "            unsafe self.vkGetInstanceProcAddr = loader\n" }
+            let owner = lvl == .base ? "nil" : "handle"
+            out += "            var seen = Set<Command>()\n"
+            out += "            for command in commands where seen.insert(command).inserted {\n"
+            out +=
+                "                let address = command.rawValue.withCString { unsafe loader(\(owner), $0) }\n"
+            out += "                guard let address else {\n"
+            out += "                    if firstMissing == nil { firstMissing = command }\n"
+            out += "                    continue\n                }\n"
+            out += "                switch command {\n"
+            emit {
+                "                case .\($0): unsafe self.\($0) = vkLoad(address, as: PFN_\($0).self)\n"
             }
-
-            switch lvl {
-            case .base:
-                out +=
-                    "        package init(loader: PFN_vkGetInstanceProcAddr) {\n            unsafe self.vkGetInstanceProcAddr = loader\n"
-            case .instance:
-                out +=
-                    "        package init(_ handle: VkInstance?, loader: PFN_vkGetInstanceProcAddr) {\n"
-            case .device:
-                out +=
-                    "        package init(_ handle: VkDevice?, loader: PFN_vkGetDeviceProcAddr) {\n"
-            }
-            seen.removeAll(keepingCapacity: true)
-            if lvl == .base { seen.insert("vkGetInstanceProcAddr") }
-            let loaderArg = lvl == .base ? "nil" : "handle"
-            for decl in registry.decls {
-                guard let condition = available[decl.name] else { continue }
-                let first = signature(decl.name).parameters.first
-                let firstParam = first?.pointerDepth == 0 ? first?.type : nil
-                if classify(decl.name, firstParamTypeName: firstParam) != lvl { continue }
-                if !seen.insert(decl.name).inserted { continue }
-                if !condition.isEmpty { out += "#if \(condition)\n" }
-                out +=
-                    "            unsafe self.\(decl.name) = vkLoad(loader(\(loaderArg), \"\(decl.name)\"), as: PFN_\(decl.name).self)\n"
-                if !condition.isEmpty { out += "#endif\n" }
-            }
-            out += "        }\n    }\n"
+            out += "                }\n            }\n        }\n    }\n"
         }
     }
 

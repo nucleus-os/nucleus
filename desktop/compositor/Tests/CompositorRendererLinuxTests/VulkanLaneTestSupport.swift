@@ -111,11 +111,7 @@ extension VulkanDeviceLifetime {
 func withRequiredVulkanGraphite<Result>(
     presentation: VkRequirements.PresentationMode,
     applicationName: String,
-    queueFamilyQualification: (
-        (
-            VkInstance, VkPhysicalDevice, UInt32
-        ) -> Bool
-    )? = nil,
+    queueFamilyQualification: VulkanQueuePresentationProbe? = nil,
     _ body: (
         VulkanDeviceLifetime,
         nucleus.skia.GraphiteContext,

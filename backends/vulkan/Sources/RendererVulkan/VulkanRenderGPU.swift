@@ -177,17 +177,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         let contract = bootstrap.contract
         let instance = bootstrap.instance
         let requiredSurface: VkSurfaceKHR?
-        let probe: ((VkInstance, VkPhysicalDevice, UInt32) -> Bool)?
+        let probe: VulkanQueuePresentationProbe?
         switch qualification {
         case .none:
             unsafe requiredSurface = nil
             unsafe probe = nil
         case .platformProbe(let body):
             unsafe requiredSurface = nil
-            unsafe probe = { instance, device, family in
-                unsafe body(
-                    VulkanInstanceHandle(instance), VulkanPhysicalDeviceHandle(device), family)
-            }
+            unsafe probe = body
         case .surface(let surface):
             guard surface.instance === instance else { return nil }
             unsafe requiredSurface = surface.handle
@@ -218,7 +215,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
                 } ?? "none"))
         return unsafe VulkanRenderGPU(
             device: device, deviceIdentity: selection.identity,
-            presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
+            presentsAtAbsoluteTime: selection.contract.presentsAtAbsoluteTime,
             pipelineCache: bootstrap.pipelineCache,
             context: context, vulkanContract: selection.contract)
     }

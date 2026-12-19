@@ -69,13 +69,13 @@ private final class ReleaseLog {
             self.gbm = gbm
             renderDevice = UInt64(deviceStat.st_rdev)
             core = try requireValue(
-                RenderCore<VulkanRenderGPU>.create(
+                unsafe RenderCore<VulkanRenderGPU>.create(
                     bootstrap: bootstrap,
-                    qualification: .platformProbe { instance, physicalDevice, _ in
+                    qualification: .platformProbe { getProperties, physicalDevice, _ in
                         unsafe ScanoutBufferTests.physicalDevice(
-                            physicalDevice.vkPhysicalDevice,
+                            physicalDevice,
                             belongsToRenderNode: identity,
-                            instance: instance.vkInstance)
+                            getProperties: getProperties)
                     },
                     store: RetainedTreeStore(resourceHost: resourceHost),
                     resourceHost: resourceHost,

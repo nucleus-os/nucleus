@@ -82,6 +82,21 @@ output roots, regeneration, stale-file removal and checks together.
 
 ## Dispatch and borrowing
 
+The first Phase 3 migration generated 668,336 bytes. The macOS
+`vulkan.generated-check` matched the committed Swift source. Linux
+`VulkanTests` exercised distinct device functions, repeated names,
+disabled commands, an instance alias, missing commands and cleanup.
+The C probe checked a writable feature chain and returned a timeline
+semaphore bit. Swift checked detachment on a thrown error. Enumeration
+covered incomplete count and fill calls, growth, shrinkage, an empty
+result, an overreported count and an unknown driver error.
+`RendererVulkanTests` exercised optional presentation timing selection.
+
+These checks cover device features and the shared enumeration helper.
+Keep the remaining matrix open for operation-specific command groups,
+DMA-BUF and presentation chains, misuse diagnostics and device execution
+on Android.
+
 Use fake instance and device loaders that record the requested name,
 parent and call count. Supply distinct addresses for distinct devices.
 Vary API versions, enabled extensions, feature bits and missing symbols

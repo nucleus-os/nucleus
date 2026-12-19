@@ -5,7 +5,10 @@ generated from the Khronos registry (`vk.xml`).
 
 - **`Vulkan`** — the generated typed Swift API: scoped enums, option sets,
   typed handles, per-object dispatch tables (`VK.InstanceDispatch` /
-  `VK.DeviceDispatch`). Includes a hand-written ergonomics layer
+  `VK.DeviceDispatch`). Select commands with the matching dispatch table's
+  `Command` cases and check `firstMissing` before use. Device feature queries
+  and enablement borrow imported structures through `VulkanFeatureChain`.
+  Includes a hand-written ergonomics layer
   (`VulkanErgonomics.swift`): `VkOwned<T>` RAII wrapper,
   `VkOwnedImageBox`, `VK.loadBaseDispatch()`, `VkEnumerate.array()`,
   `withCStringArray()`, and device-child resource constructors.
@@ -16,7 +19,7 @@ generated from the Khronos registry (`vk.xml`).
   linked. Android / Wayland surface extensions are behind platform guards.
 
 Declare direct imports of `Vulkan` and `VulkanC` in the
-[Collider catalog](../../collider/internal/modules/nucleus.go) for each
+[Collider catalog](../../collider/internal/modules/bindings.go) for each
 consuming target. The [binding plan](../../docs/graphics/swift-vulkan-bindings-plan.md)
 owns the migration to scoped structures and typed command calls.
 
