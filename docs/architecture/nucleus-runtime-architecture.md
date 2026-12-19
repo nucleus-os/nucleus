@@ -910,7 +910,12 @@ everything in the frame is sampled at that presentation's time.
   choosing a target, so a late wakeup need not skip a refresh. Expensive
   frames can start as early as that preceding flip, once demand or a
   timer permits. An output's first frame after a mode set leaves the
-  cost window alone. A frame wanted only for a capture presents nothing,
+  cost window alone. Until two costs are available, a phased fixed
+  output whose last frame reported readiness reserves at least half a
+  refresh for composition when waking for pending work. This covers an
+  empty repaint followed by the first scene. The reservation changes
+  neither admission nor the recorded costs.
+  A frame wanted only for a capture presents nothing,
   so it composes at once instead of at the deadline, no sooner than a
   refresh after the last frame that presented nothing; demand to show
   something moves it to the deadline. A Wayland surface ticks on

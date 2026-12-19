@@ -194,7 +194,15 @@ package struct PresentationClock: Sendable {
     package var leadNs: UInt64 {
         if variableRefresh || lastFlipNs == nil { return targetLeadNs }
         let cost = min(refreshNs, max(compositionCostNs, previousCostsNs.max() ?? 0))
-        return cost + min(Self.commitMarginNs, refreshNs - cost)
+        let measured = cost + min(Self.commitMarginNs, refreshNs - cost)
+        // Bring-up is excluded and the next flip can be an empty repaint.
+        // Split the interval between collecting damage and composing until
+        // two samples exist. Never advance the cutoff for new damage or
+        // keep waking early on a backend without readiness timestamps.
+        if recentCostsNs.count < 2, lastPresented?.readyNs != nil {
+            return max(measured, refreshNs / 2)
+        }
+        return measured
     }
 
     func schedule(composingNoEarlierThan earliest: UInt64) -> (targetNs: UInt64, tickNs: UInt64) {

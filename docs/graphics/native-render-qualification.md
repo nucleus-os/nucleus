@@ -190,9 +190,48 @@ and crossed by 0.213 ms. None of the four late dispatches blocked.
 These measurements cover the host allocator on the dispatch thread.
 They cannot attribute the fence delays to GPU work or contention.
 
-Check the first scheduled lead after modeset against cold scene cost
-before changing memory policy. Reopen allocator work if long calls
-recur during actual bounds changes or sustained composition.
+### First scheduled frames
+
+Compare request, scheduled wake-up, readiness and actual flip separately.
+Use the same inspector and allocation query on the December 19 213042
+and 214904 UTC traces. Exclude invalid modeset flips from display timing.
+
+```sql
+SELECT f.upid,f.submission,f.target-f.request AS requested_lead_ns,
+       f.target-f.scheduled AS lead_ns,f.ready_ns-f.scheduled AS cost_ns,
+       f.ready_margin_ns,f.flip_ns-f.target AS flip_error_ns,
+       s.frame_snap_ns,s.paint_miss_ns,s.shadow_miss_ns
+FROM nucleus_frames f JOIN nucleus_stages s USING(upid,output,generation,submission)
+WHERE f.submission BETWEEN 2 AND 4 OR f.ready_margin_ns<0 AND f.flip_ns IS NOT NULL
+ORDER BY 1,2;
+```
+
+Before the clock change, submission 2 was requested 12.062 and
+17.159 ms before target but scheduled with 1 ms of lead. It took
+4.298 and 1.286 ms from scheduled wake-up to readiness. The latter
+repaint had no damage. Its measured cost plus margin left 2.286 ms
+for the next frame, which took 2.436 ms.
+
+With a half-refresh wake-up floor for the first two timed frames,
+both outputs began submission 2 immediately on demand. The fixture
+and installed shell had 4.252 and 3.534 ms to spare at readiness.
+Their virtual flips still followed target by 12.420 and 13.137 ms.
+Check the grid phase after the invalid modeset timestamps before
+attributing those delays. Submission 3 had 8.333 ms of lead on both
+outputs. Submission 4 used measured leads of 3.554 and 5.991 ms.
+The replay passed all 46 application pixel checks. Perf skipped 15
+samples with no reported trace loss on the shared RTX 4090 with a
+browser running. This single replay establishes wake-up behavior.
+Physical display latency remains unmeasured.
+
+Of 107 composed frames, 103 were ready by target and two had invalid
+initial flips. Both late submissions occurred with the installed shell.
+Submission 6 began immediately with 1.534 ms remaining and took 2.166 ms.
+Submission 10 spent 14.424 ms snapping the frame recording, including
+14.319 ms in a Vulkan image allocation during Graphite resource
+preparation. Dispatch blocked for 14.053 ms. Neither paint nor shadow
+missed. Identify the image and its reuse constraints before changing
+allocation policy.
 
 ## Graphics launch and packaging
 

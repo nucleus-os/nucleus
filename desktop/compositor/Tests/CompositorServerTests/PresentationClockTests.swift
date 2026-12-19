@@ -72,9 +72,7 @@ import Testing
         clock.presented(
             atNs: first + Self.refresh, readyNs: tick + cost, nowNs: first + Self.refresh)
         let next = first + 2 * Self.refresh
-        #expect(
-            clock.schedule(composingNoEarlierThan: next - 4_000_000).tickNs == next - cost
-                - Self.margin)
+        #expect(clock.schedule(composingNoEarlierThan: next - 4_000_000).tickNs == next - 4_000_000)
         let ready = next - cost - 100_000
         let immediate = clock.schedule(composingNoEarlierThan: ready)
         #expect(immediate.tickNs == ready)
@@ -112,7 +110,7 @@ import Testing
         #expect(clock.composing?.previousCutoffNs == nil)
     }
 
-    @Test func theFirstFrameAfterAModeSetLeavesTheLeadAlone() {
+    @Test func coldWakeupExcludesBringUpAndExpiresAfterTwoSamples() throws {
         var clock = PresentationClock(refreshNs: Self.refresh)
         clock.request(.surfaceDamage, nowNs: 1_000_000)
         let deadline = clock.nextTickNs!
@@ -123,7 +121,27 @@ import Testing
             atNs: deadline + 1_000_000_000, readyNs: deadline + 1_000_000_000,
             nowNs: deadline + 1_000_000_000)
         #expect(clock.compositionCostNs == 0)
+        var phase = deadline + 1_000_000_000
+        clock.setVariableRefresh(true, nowNs: phase)
         #expect(clock.leadNs == Self.margin)
+        clock.setVariableRefresh(false, nowNs: phase)
+        // Replay the empty repaint and first scene from the installed shell.
+        for cost: UInt64 in [1_286_092, 2_435_618] {
+            let target = phase + Self.refresh
+            #expect(clock.targetLeadNs == max(Self.margin, clock.compositionCostNs))
+            clock.request(.surfaceDamage, nowNs: phase)
+            let tick = try #require(clock.nextTickNs)
+            #expect(tick == target - Self.refresh / 2)
+            #expect(clock.tick(nowNs: tick) == target)
+            _ = clock.submitted(nowNs: tick, compiledPipelines: 0)
+            clock.presented(atNs: target, readyNs: tick + cost, nowNs: target)
+            phase = target
+        }
+        #expect(clock.leadNs == 2_435_618 + Self.margin)
+        let next = phase + Self.refresh
+        let measured = clock.schedule(composingNoEarlierThan: phase)
+        #expect(measured.targetNs == next)
+        #expect(measured.tickNs == next - 2_435_618 - Self.margin)
     }
 
     @Test func theSlowestRecentCompositionSetsTheLeadUntilItLeavesTheWindow() {
@@ -137,12 +155,13 @@ import Testing
         _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank, readyNs: deadline + 6_000_000, nowNs: vblank)
         #expect(clock.compositionCostNs == 6_000_000)
-        #expect(clock.leadNs == 6_000_000 + Self.margin)
+        #expect(clock.leadNs == Self.refresh / 2)
         // Cheaper frames keep the lead while the slow one is in the window.
-        for _ in 1..<PresentationClock.costWindow {
+        for samples in 1..<PresentationClock.costWindow {
             clock.request(.surfaceDamage, nowNs: vblank)
             vblank += Self.refresh
-            #expect(clock.nextTickNs == vblank - 6_000_000 - Self.margin)
+            let lead = samples == 1 ? Self.refresh / 2 : 6_000_000 + Self.margin
+            #expect(clock.nextTickNs == vblank - lead)
             let next = clock.nextTickNs!
             _ = clock.tick(nowNs: next)
             _ = clock.submitted(nowNs: 0, compiledPipelines: 0)

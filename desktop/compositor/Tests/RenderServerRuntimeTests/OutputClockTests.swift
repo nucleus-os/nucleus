@@ -229,11 +229,11 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         ])
         let vblank =
             clocks.backend.nowNs + 5 * refresh60 - (clocks.backend.nowNs - Clocks.start) % refresh60
-        // Just before the deadline: that vblank.
+        // Inside the cold wake-up margin, start immediately for this vblank.
         clocks.backend.advance(toNanoseconds: vblank - margin - 1)
         let damagedAt = clocks.backend.nowNs
         try clocks.damage(1)
-        #expect(try clocks.display(1).clock.nextTickNs == vblank - margin)
+        #expect(try clocks.display(1).clock.nextTickNs == damagedAt)
         #expect(try clocks.flip(1) == vblank)
         #expect(vblank - damagedAt < 2 * refresh60)
         // Just after the next deadline: the vblank after it.
