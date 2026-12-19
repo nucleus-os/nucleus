@@ -7,9 +7,20 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
-// compile runs the selected Xcode's clang on a source inside an action that
+// declared is the Xcode the checkout's role declares.
+func declared(t testing.TB) string {
+	t.Helper()
+	baseline, err := role.Load("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return baseline.MacOS.Xcode
+}
+
+// compile runs the role's Xcode's clang on a source inside an action that
 // owns directory, with flags, and returns what it wrote.
 func compile(t *testing.T, xcode Xcode, directory, source string, flags ...string) (string, error) {
 	t.Helper()
@@ -31,7 +42,7 @@ func compile(t *testing.T, xcode Xcode, directory, source string, flags ...strin
 }
 
 func TestAnActionCompilesWithXcodeByPathAndNothingOfTheHost(t *testing.T) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +63,7 @@ func TestAnActionCompilesWithXcodeByPathAndNothingOfTheHost(t *testing.T) {
 }
 
 func TestALinkFailsOnALibraryOnlyTheHostHolds(t *testing.T) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +105,7 @@ func TestALinkFailsOnALibraryOnlyTheHostHolds(t *testing.T) {
 }
 
 func TestAnActionFindsXcodesProgramByNameAlone(t *testing.T) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +134,7 @@ func TestAnActionFindsXcodesProgramByNameAlone(t *testing.T) {
 // BenchmarkStart times one program's start on the host and inside an
 // action: what confinement adds to each program a recipe starts.
 func BenchmarkStart(b *testing.B) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(b))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -150,7 +161,7 @@ func BenchmarkStart(b *testing.B) {
 }
 
 func TestAProgramAnActionStartsKeepsItsLibraryPaths(t *testing.T) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +192,7 @@ func TestAProgramAnActionStartsKeepsItsLibraryPaths(t *testing.T) {
 }
 
 func TestAnActionsEnvironmentNamesItsOwnDirectoriesAndNothingOfTheCallers(t *testing.T) {
-	xcode, err := Selected()
+	xcode, err := Role(declared(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,14 @@
-// Package macroot describes what a macOS action runs in: the selected Xcode
+// Package macroot describes what a macOS action runs in: the role's Xcode
 // where the host holds it, the signed system volume, and a directory of the
-// action's own. Collider resolves Xcode's directories and tools once,
-// outside any profile, and an action runs those paths: none asks the host
-// which Xcode it selects.
+// action's own. Collider finds that Xcode and its tools once, outside any
+// profile, and an action runs those paths: none asks the host which Xcode
+// it selects.
 package macroot
 
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,6 +25,9 @@ import (
 // and a debugger on a Mac that holds Xcode there finds the SDK.
 const Installed = "/Applications/Xcode.app/Contents/Developer"
 
+// Target is what every macOS product is compiled for.
+const Target = "arm64-apple-macos27"
+
 // Path is the system's program directories, which the sealed volume holds.
 const Path = "/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -39,27 +43,77 @@ type Xcode struct {
 	Developer, Platform string
 	// SDK is the macOS SDK by the name that carries its version.
 	SDK string
+	// Version is Xcode's version and build as collider/roles.json declares
+	// them, "Xcode 27.3 (27C47)".
+	Version string
 }
 
-var selected = sync.OnceValues(func() (Xcode, error) {
-	developer, named := os.LookupEnv("DEVELOPER_DIR")
-	if !named {
-		command := exec.Command("/usr/bin/xcode-select", "--print-path")
-		var stderr bytes.Buffer
-		command.Stderr = &stderr
-		output, err := command.Output()
-		if err != nil {
-			return Xcode{}, fmt.Errorf("read the selected developer directory: %w: %s", err, stderr.String())
-		}
-		developer = strings.TrimSpace(string(output))
-	}
-	return At(developer)
-})
+// Applications is where a host keeps its Xcodes.
+const Applications = "/Applications"
 
-// Selected returns the Xcode the caller selects: the one DEVELOPER_DIR
-// names, and otherwise the host's. It is read once for the process.
-func Selected() (Xcode, error) {
-	return selected()
+// Selection returns the developer directory the host selects, whatever the
+// caller's environment names. SwiftPM's build service reads the same
+// setting.
+func Selection() (string, error) {
+	command := exec.Command("/usr/bin/xcode-select", "--print-path")
+	command.Env = []string{"PATH=" + Path}
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf("read the developer directory this host selects: %w: %s", err, stderr.String())
+	}
+	return strings.TrimSpace(string(output)), nil
+}
+
+var (
+	found   sync.Mutex
+	located = map[string]func() (Xcode, error){}
+)
+
+// Role returns the Xcode a macOS action runs: the one of the host's whose
+// version and build are declared, as collider/roles.json states them. The
+// host's selection and the caller's environment choose nothing, so a Mac
+// that keeps several Xcodes, or selects another, builds with the role's. A
+// host that holds no such Xcode builds with the one it selects, whose
+// version then differs from the declaration. It is read once for the
+// process.
+func Role(declared string) (Xcode, error) {
+	found.Lock()
+	locate := located[declared]
+	if locate == nil {
+		locate = sync.OnceValues(func() (Xcode, error) {
+			selection, err := Selection()
+			if err != nil {
+				return Xcode{}, err
+			}
+			return Locate(declared, selection, Applications)
+		})
+		located[declared] = locate
+	}
+	found.Unlock()
+	return locate()
+}
+
+// Locate returns the Xcode whose version is declared among the one at
+// selection and the applications of a directory, in the order of their
+// names, and otherwise the one at selection.
+func Locate(declared, selection, applications string) (Xcode, error) {
+	candidates := []string{selection}
+	installed, err := filepath.Glob(filepath.Join(applications, "*.app", "Contents", "Developer"))
+	if err != nil {
+		return Xcode{}, err
+	}
+	for _, developer := range append(candidates, installed...) {
+		if xcode, err := At(developer); err == nil && xcode.Version == declared {
+			return xcode, nil
+		}
+	}
+	xcode, err := At(selection)
+	if err != nil {
+		return Xcode{}, fmt.Errorf("this host holds no %s under %s, and selects none: %w", declared, applications, err)
+	}
+	return xcode, nil
 }
 
 // At returns the Xcode whose developer directory is developer.
@@ -68,9 +122,12 @@ func At(developer string) (Xcode, error) {
 	if err != nil {
 		return Xcode{}, fmt.Errorf("resolve the developer directory: %w", err)
 	}
-	xcode := Xcode{Application: resolved, Developer: resolved}
-	if application := filepath.Dir(filepath.Dir(resolved)); filepath.Base(resolved) == "Developer" && filepath.Base(filepath.Dir(resolved)) == "Contents" {
-		xcode.Application = application
+	if filepath.Base(resolved) != "Developer" || filepath.Base(filepath.Dir(resolved)) != "Contents" {
+		return Xcode{}, fmt.Errorf("%s is no Xcode: no application holds it", developer)
+	}
+	xcode := Xcode{Application: filepath.Dir(filepath.Dir(resolved)), Developer: resolved}
+	if xcode.Version, err = version(xcode.Application); err != nil {
+		return Xcode{}, err
 	}
 	xcode.Platform = filepath.Join(resolved, "Platforms", "MacOSX.platform")
 	sdks := filepath.Join(xcode.Platform, "Developer", "SDKs")
@@ -96,6 +153,47 @@ func At(developer string) (Xcode, error) {
 		return Xcode{}, fmt.Errorf("%s names no SDK for its version %s", sdks, settings.Version)
 	}
 	return xcode, nil
+}
+
+// version reads an Xcode's version and build from the application, in the
+// form collider/roles.json declares them. Asking xcodebuild would start a
+// program of the Xcode the host selects.
+func version(application string) (string, error) {
+	path := filepath.Join(application, "Contents", "version.plist")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read the version of %s: %w", application, err)
+	}
+	// Every value of the list is a string, so keys and values pair up.
+	var list struct {
+		Keys   []string `xml:"dict>key"`
+		Values []string `xml:"dict>string"`
+	}
+	if err := xml.Unmarshal(data, &list); err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(list.Keys) != len(list.Values) {
+		return "", fmt.Errorf("%s holds a value that is no string", path)
+	}
+	values := map[string]string{}
+	for index, key := range list.Keys {
+		values[key] = list.Values[index]
+	}
+	short, build := values["CFBundleShortVersionString"], values["ProductBuildVersion"]
+	if short == "" || build == "" {
+		return "", fmt.Errorf("%s states no version and build", path)
+	}
+	return fmt.Sprintf("Xcode %s (%s)", short, build), nil
+}
+
+// Key is the Xcode a key names: its usual place, whatever directory a host
+// keeps the role's Xcode in. A recipe whose arguments name Xcode's files
+// derives its key from this one and runs with the host's.
+var Key = Xcode{
+	Application: filepath.Dir(filepath.Dir(Installed)),
+	Developer:   Installed,
+	Platform:    filepath.Join(Installed, "Platforms", "MacOSX.platform"),
+	SDK:         filepath.Join(Installed, "Platforms", "MacOSX.platform", "Developer", "SDKs", "MacOSX.sdk"),
 }
 
 // Toolchain is the directory of Xcode's own toolchain, which holds the

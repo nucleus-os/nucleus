@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -107,7 +108,7 @@ func Distribution(name, owner string) task.Task {
 			if owner == role.Linux {
 				err = packageLinux(ctx, env, name, directory, root, pinned.LinuxHostLibraries, consumer)
 			} else {
-				err = packageMacOS(ctx, env, name, root, consumer)
+				err = packageMacOS(ctx, env, name, directory, root, consumer)
 			}
 			if err != nil {
 				return nil, err
@@ -238,7 +239,7 @@ func checkLibraries(library string, hostLibraries []string) error {
 	return nil
 }
 
-func packageMacOS(ctx context.Context, env *task.Env, name, root, consumer string) error {
+func packageMacOS(ctx context.Context, env *task.Env, name, directory, root, consumer string) error {
 	libraries := filepath.Join(root, "Release", framework, "Libraries")
 	for _, fallback := range []string{"libvk_swiftshader.dylib", "vk_swiftshader_icd.json"} {
 		if err := os.Remove(filepath.Join(libraries, fallback)); err != nil {
@@ -256,10 +257,28 @@ func packageMacOS(ctx context.Context, env *task.Env, name, root, consumer strin
 		return err
 	}
 	executable := filepath.Join(bundle, "MacOS", "consumer")
-	link := []string{"--sdk", "macosx", "clang", "-I", root, "consumer.c",
+	// The role's compiler links the consumer by path, and the consumer
+	// runs, under a profile that shows the task's directory, where the
+	// distribution lies.
+	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+	if err != nil {
+		return err
+	}
+	confined, variables, err := xcode.Action(directory)
+	if err != nil {
+		return err
+	}
+	clang, err := xcode.Tool("clang")
+	if err != nil {
+		return err
+	}
+	command := func(path string, args ...string) process.Command {
+		return process.Command{Path: path, Args: args, Dir: consumer, Env: variables, Isolated: true, Root: confined}
+	}
+	link := []string{"-target", macroot.Target, "-isysroot", xcode.SDK, "-I", root, "consumer.c",
 		"-F", filepath.Join(root, "Release"), "-framework", "Chromium Embedded Framework", "-o", executable}
 	return env.Execute(ctx, []task.Action{
-		{Name: name + ".consumer", Command: process.Command{Path: "/usr/bin/xcrun", Args: link, Dir: consumer}},
-		{Name: name + ".consumer-run", After: []string{name + ".consumer"}, Command: process.Command{Path: executable, Dir: consumer}},
+		{Name: name + ".consumer", Command: command(clang, link...)},
+		{Name: name + ".consumer-run", After: []string{name + ".consumer"}, Command: command(executable)},
 	})
 }

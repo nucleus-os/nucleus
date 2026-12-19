@@ -14,6 +14,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/environment"
 	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
@@ -49,9 +50,9 @@ func setupCommand() *cobra.Command {
 		Use:   "setup",
 		Short: "Compare this host with its declared role, and install what is missing",
 		Long: "Setup compares this host with the role collider/roles.json declares for it.\n" +
-			"On macOS that is the selected Xcode: a host that matches builds under the\n" +
-			"declared keys and can publish; one that differs builds under its own\n" +
-			"toolchain's keys and keeps those results local.\n" +
+			"A host that matches builds under the declared keys and can publish; one\n" +
+			"that differs builds under its own toolchain's keys and keeps those results\n" +
+			"local.\n" +
 			"The Linux role builds in roots of pinned trees, which Collider assembles in\n" +
 			"the account's cache when a task first reads one, so setup installs no\n" +
 			"compiler, Swift toolchain or build tool. It checks what a root asks of the\n" +
@@ -67,8 +68,15 @@ func setupCommand() *cobra.Command {
 			"With --install, setup initializes missing Tracy and Swift Java submodules,\n" +
 			"installs the collider command in ~/.local/bin, and on Linux installs the\n" +
 			"packages that are missing through apt and, with sudo, the test seat the GPU\n" +
-			"and session test lanes run on. On macOS, select the declared Xcode with\n" +
-			"xcode-select or DEVELOPER_DIR.",
+			"and session test lanes run on.\n" +
+			"The macOS role builds under a profile that shows the declared Xcode, the\n" +
+			"system volume and a task's declared inputs. Setup finds that Xcode among\n" +
+			"the applications of /Applications, whichever Xcode the host selects, and\n" +
+			"checks what the profile asks of the host: sandbox-exec, the authenticated\n" +
+			"root, which holds the system volume to its system build, and the shell\n" +
+			"/bin/sh starts. A Mac without the declared\n" +
+			"Xcode, or with an unsealed system volume, builds under keys of its own.\n" +
+			"The SDK's consumer check alone builds with the Xcode the host selects.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -157,8 +165,16 @@ func setupCommand() *cobra.Command {
 				fmt.Fprintln(out, "\nRun collider setup --install to initialize missing submodules and install the collider command.")
 			}
 			if host == role.MacOS {
-				if !facts[0].Matches {
-					fmt.Fprintf(out, "\nSelect %s with xcode-select or DEVELOPER_DIR to build under the declared keys.\n", facts[0].Declared)
+				for _, fact := range facts {
+					switch {
+					case fact.Matches:
+					case fact.Name == "xcode":
+						fmt.Fprintf(out, "\nInstall %s under %s to build under the declared keys: this host builds with %s, under keys of its own.\n", fact.Declared, macroot.Applications, fact.Observed)
+					case fact.Name == plan.XcodeSelection:
+						fmt.Fprintf(out, "\nNo build action reads the Xcode this host selects. The SDK's consumer check builds with it: sudo xcode-select -s %s\n", fact.Declared)
+					default:
+						fmt.Fprintf(out, "\n%s\n", plan.MacRemedy(fact.Name))
+					}
 				}
 				return nil
 			}

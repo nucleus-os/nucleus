@@ -10,6 +10,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
@@ -39,6 +40,34 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 		slices.Sort(trees)
 		if len(trees) > 0 && task.Role != role.Linux {
 			t.Errorf("%s reads %v and is not a task of the Linux role", task.Name, trees)
+		}
+		if task.Role == role.MacOS {
+			// A Mac's key names the declared system and Xcode and nothing
+			// else of a host: where the host keeps that Xcode, which Xcode
+			// it selects and what else it installs reach no key.
+			for name, value := range inputs.Tools {
+				switch name {
+				case "go":
+				case "gn", "ninja":
+					// Skia's build tools are pinned downloads, named by
+					// their digests.
+				case "system":
+					if value != declared.MacOS.System {
+						t.Errorf("%s names the system %s, not the declared %s", task.Name, value, declared.MacOS.System)
+					}
+				case "xcode", "swift":
+					if value != declared.MacOS.Xcode {
+						t.Errorf("%s names %s, not the declared %s", task.Name, value, declared.MacOS.Xcode)
+					}
+				default:
+					t.Errorf("%s names its host's %s", task.Name, name)
+				}
+			}
+			for _, argument := range inputs.Arguments {
+				if strings.Contains(strings.ReplaceAll(argument, macroot.Installed, ""), "/Applications/") {
+					t.Errorf("%s names an application of its host in %s", task.Name, argument)
+				}
+			}
 		}
 		if task.Role != role.Linux {
 			continue

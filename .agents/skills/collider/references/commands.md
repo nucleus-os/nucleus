@@ -301,7 +301,7 @@ Usage: `collider logs RUN TASK`
 
 ## `collider lsp`
 
-Replace this process with the SourceKit-LSP of the toolchain this host builds with: Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command assembles first when the account holds none. It serves the checkout through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask again; swift.org's has no workspace trust.
+Replace this process with the SourceKit-LSP of the toolchain this host builds with: the declared Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command assembles first when the account holds none. It serves the checkout through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask again; swift.org's has no workspace trust.
 
 Usage: `collider lsp`
 
@@ -382,9 +382,9 @@ Flags:
 ## `collider setup`
 
 Setup compares this host with the role collider/roles.json declares for it.
-On macOS that is the selected Xcode: a host that matches builds under the
-declared keys and can publish; one that differs builds under its own
-toolchain's keys and keeps those results local.
+A host that matches builds under the declared keys and can publish; one
+that differs builds under its own toolchain's keys and keeps those results
+local.
 The Linux role builds in roots of pinned trees, which Collider assembles in
 the account's cache when a task first reads one, so setup installs no
 compiler, Swift toolchain or build tool. It checks what a root asks of the
@@ -400,8 +400,15 @@ host's key.
 With --install, setup initializes missing Tracy and Swift Java submodules,
 installs the collider command in ~/.local/bin, and on Linux installs the
 packages that are missing through apt and, with sudo, the test seat the GPU
-and session test lanes run on. On macOS, select the declared Xcode with
-xcode-select or DEVELOPER_DIR.
+and session test lanes run on.
+The macOS role builds under a profile that shows the declared Xcode, the
+system volume and a task's declared inputs. Setup finds that Xcode among
+the applications of /Applications, whichever Xcode the host selects, and
+checks what the profile asks of the host: sandbox-exec, the authenticated
+root, which holds the system volume to its system build, and the shell
+/bin/sh starts. A Mac without the declared
+Xcode, or with an unsealed system volume, builds under keys of its own.
+The SDK's consumer check alone builds with the Xcode the host selects.
 
 Usage: `collider setup [flags]`
 
@@ -439,6 +446,6 @@ Flags:
 
 ## `collider toolchain`
 
-Replace this process with a program of the Swift toolchain this host's role builds with, in the caller's directory and environment: Xcode's on macOS, through xcrun, and on Linux a program of the pinned Swift toolchain tree, which the command assembles first when the account holds none and puts first on the program's PATH. Everything after the program's name is the program's own. A Linux host installs no Swift toolchain: `collider toolchain swift-format lint` is how the hygiene check formats.
+Replace this process with a program of the Swift toolchain this host's role builds with, in the caller's directory and environment: on macOS a program of the declared Xcode, whichever Xcode the host selects, and on Linux a program of the pinned Swift toolchain tree, which the command assembles first when the account holds none and puts first on the program's PATH. Everything after the program's name is the program's own. A Linux host installs no Swift toolchain: `collider toolchain swift-format lint` is how the hygiene check formats.
 
 Usage: `collider toolchain PROGRAM [ARGUMENT]...`

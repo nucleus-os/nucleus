@@ -41,17 +41,19 @@ Setup preserves submodules that are already checked out.
 ## Roles
 
 `collider/roles.json` declares the build roles: `macos-arm64`, built with a
-declared Xcode, and `linux-x86_64`, built in roots of the
+declared Xcode under the [macOS confinement](#macos-confinement), and
+`linux-x86_64`, built in roots of the
 [Linux environment's](#linux-environment) pinned trees. A task names the one
 role that executes its miss; a task with no role reads no toolchain, and any
 host executes it.
 
-Published keys use the declared inputs. A Mac that matches its role builds
-under the declared keys and, in protected-main CI, publishes. A Mac that
-differs, such as a developer's with a newer Xcode, builds under keys of its
-own toolchain and keeps those results in its local cache. Its other tasks
-still fetch published products, because their keys are the declared ones.
-Publication and reproduction refuse a host that differs from its role.
+Published keys use the declared inputs. A Mac that holds the declared Xcode
+and a sealed system volume builds under the declared keys and, in
+protected-main CI, publishes. A Mac that differs, such as a developer's
+with only a newer Xcode, builds under keys of its own toolchain and keeps
+those results in its local cache. Its other tasks still fetch published
+products, because their keys are the declared ones. Publication and
+reproduction refuse a host that differs from its role.
 
 A host that derives the declared keys builds nothing protected main has
 published: it fetches each product by its key, and executes only the tasks
@@ -84,9 +86,11 @@ a security update rekeys nothing.
 `collider setup` compares the host with its role and installs what is
 missing: the `collider` command and, on Linux, bubblewrap and the declared
 host packages that are not installed. It installs no toolchain and replaces
-no installed package; a newer one is the host's own. On macOS it names the
-Xcode to select. On Linux it checks what a root needs of the host and names
-the remedy for each capability the host lacks:
+no installed package; a newer one is the host's own. On macOS it reports
+the declared Xcode, the Xcode the host selects and what the
+[confinement](#macos-confinement) asks of the host. On Linux it checks what
+a root needs of the host and names the remedy for each capability the host
+lacks:
 
 - bubblewrap 0.11.0 or later, which layers a root's trees;
 - unprivileged user namespaces;
@@ -105,18 +109,78 @@ none enters a key. A host that is not Debian-based installs them with its
 own package manager.
 
 No host installs a Swift toolchain. `collider toolchain PROGRAM` runs a
-program of the one the host builds with: Xcode's through `xcrun`, and on
-Linux the pinned Swift tree's, which the hygiene check formats with.
+program of the one the host builds with: the declared Xcode's by path, and
+on Linux the pinned Swift tree's. The hygiene check formats with it on
+both.
 
-The [hermetic macOS build plan](hermetic-macos-builds-plan.md) confines a
-Mac action to the selected Xcode, the system volume and its declared
-inputs. Its [prototype](hermetic-macos-builds-plan.md#phase-2--prototype-the-confinement)
-is in the tree. With `COLLIDER_CONFINED` set, the framework, Skia,
-documentation and isolated lane recipes run their macOS actions under a
-Seatbelt profile that Collider writes from the declaration a
-[Linux root](#linux-environment) realizes with mounts, in a fixed
-environment, and every macOS task takes a key of its own. Unset, a Mac
-action runs as a process of the caller.
+## macOS confinement
+
+A macOS action reads the declared Xcode, the sealed system volume and the
+inputs it declares, writes its own directory and reaches no network. macOS
+grants a user no mount namespace, so nothing can show a path with another
+meaning: the confinement is a Seatbelt profile that `sandbox-exec` applies
+before the action starts, which every process the action starts inherits.
+[`internal/process`](../../collider/internal/process/profile.go) writes the
+profile from the declaration a [Linux root](#linux-environment) realizes
+with mounts: what the action reads, what it writes and whether it reaches
+the network. A recipe differs between the roles only where a path cannot
+be remapped. The profile's text is part of the recipe, so changing it
+changes keys.
+
+- **Xcode.** [`internal/macroot`](../../collider/internal/macroot/root.go)
+  finds the Xcode whose version and build `collider/roles.json` declares
+  among the applications of `/Applications`, whichever Xcode the host
+  selects and whatever `DEVELOPER_DIR` names. An action runs its programs
+  by path. No recipe runs `xcrun`, a launcher of `/usr/bin` that resolves a
+  developer tool, or `xcodebuild`. Xcode's program directories lead the
+  action's `PATH`, so a build that starts a tool by name alone finds
+  Xcode's own.
+- **Reads.** The system volume without `/usr/local`, the application that
+  holds the declared Xcode, declared sources, consumed products and the
+  action's directory. No other Xcode, no Command Line Tools, no Homebrew,
+  no `/Library/Developer`, no home.
+- **Writes.** The action's directory and the Swift module cache a compile
+  leases.
+- **Environment.** A fixed set: a home and a temporary directory inside the
+  action's directory, the system `PATH` behind Xcode's, the developer
+  directory and SDK by path, and UTC. Nothing passes from the caller.
+- **Paths in outputs.** Prefix maps write the checkout as `.` and Xcode's
+  developer directory as `/Applications/Xcode.app/Contents/Developer`,
+  wherever a host keeps either. The SDK goes by the name that carries its
+  version. A key whose arguments name Xcode's files derives from that usual
+  place.
+- **Nested sandboxes.** A compile passes `-disable-sandbox` and SwiftPM
+  `--disable-sandbox`: a macro's plugin or a manifest already runs inside
+  the action's profile, and a second cannot be applied there.
+- **Denials.** A denied read fails the action. Each command's profile
+  carries a token, and after a failure Collider prints the kernel's denials
+  that carry it: the operation, the path and the program that asked.
+
+The system volume is an input no key names, because the system seals it.
+The role therefore asks three things of a host, which `collider setup`
+reports and the first macOS task a command executes checks: `sandbox-exec`
+applies a profile, the authenticated root is enabled, and `/bin/sh` starts
+`/bin/bash`, which `/var/select/sh` names. The authenticated root holds
+`/System`, `/usr`, `/bin` and `/sbin` to the signed snapshot of the system
+build. A Mac that has turned it off proves nothing about them: it builds
+under keys of its own, and publication and reproduction refuse it. System
+Integrity Protection is no requirement: it guards the running system and
+parts of the data volume, and hosted runners, whose system volume is
+sealed, run without it. The OS build stays out of keys, because products
+come from Xcode's tools and SDK and the system supplies only what those
+tools load. The reproduction sweep across runner image updates holds that
+claim.
+
+Three things stay on the host, as an application developer's Mac runs
+them. A lane that needs an Apple GPU or the window server runs natively.
+`collider lsp` and `collider toolchain` start the declared Xcode's
+programs by path in the caller's environment, and `collider run` starts a
+built program there with that Xcode's libraries. The SDK consumer
+check builds with stock SwiftPM, whose build service asks the host which
+Xcode it selects whatever its environment names, so the check refuses a
+host that selects another than the declared one, and the
+[Xcode selection step](../../.github/actions/select-xcode/action.yml)
+switches a hosted runner to it. A host's selection changes nothing else.
 
 ## Linux environment
 

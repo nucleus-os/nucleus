@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
@@ -54,8 +55,22 @@ func Report(build framework.Build) task.Task {
 			digester := process.Command{Path: linuxroot.SwiftBin + "/swift-api-digester", Dir: directory, Env: linuxroot.SwiftVariables(), Isolated: true}
 			var args []string
 			if build.Role == role.MacOS {
-				digester = process.Command{Path: "/usr/bin/xcrun", Dir: directory, Env: framework.Xcode()}
-				args = []string{"--sdk", "macosx", "swift-api-digester", "-target", "arm64-apple-macos27"}
+				// The Mac's digester is the role's Xcode's, by path under a
+				// profile that shows the task's directory.
+				xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+				if err != nil {
+					return nil, err
+				}
+				root, variables, err := xcode.Action(directory)
+				if err != nil {
+					return nil, err
+				}
+				path, err := xcode.Tool("swift-api-digester")
+				if err != nil {
+					return nil, err
+				}
+				digester = process.Command{Path: path, Dir: directory, Env: variables, Isolated: true, Root: root}
+				args = []string{"-target", macroot.Target, "-sdk", xcode.SDK}
 			} else {
 				root, err := linuxroot.Compile.Root(ctx, env)
 				if err != nil {

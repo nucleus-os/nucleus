@@ -417,11 +417,11 @@ Public builds require only platform sources and independent fixtures.
 ### Developer workflows
 
 1. Continue [hermetic macOS builds](collider/hermetic-macos-builds-plan.md)
-   at its cutover of every macOS action to the profile. The
-   [prototype](collider/collider-build-qualification.md#macos-confinement-prototype)
-   produces the same keys and bytes on a hosted runner and a developer's
-   Mac. Its confinement of Mac
-   actions follows the
+   at its qualification of clean hosts. Every macOS build action runs
+   under the [confinement](collider/collider-architecture.md#macos-confinement),
+   which [produces](collider/collider-build-qualification.md#macos-confinement)
+   the same keys and bytes on a hosted runner and a developer's Mac. It
+   follows the
    [Linux environment](collider/collider-architecture.md#linux-environment),
    which is complete and [qualified](collider/collider-build-qualification.md#linux-environment-replacement)
    on hosted runners, a clean host and a workstation.

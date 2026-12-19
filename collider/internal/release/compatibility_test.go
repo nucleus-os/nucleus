@@ -13,7 +13,6 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -35,31 +34,34 @@ func TestCompatibility(t *testing.T) {
 			return nil
 		},
 	}
-	// The Linux role's toolchain runs in the root its release check uses.
+	// The role's toolchain runs in what its release check uses.
 	var owner string
-	var tools *process.Root
 	switch runtime.GOOS {
 	case "linux":
 		owner = role.Linux
 		env.Environment = environmenttest.Trees(t, linuxroot.Compile.Trees()...)
-		root, err := linuxroot.Compile.Root(t.Context(), env)
+	case "darwin":
+		owner = role.MacOS
+		baseline, err := role.Load("../../..")
 		if err != nil {
 			t.Fatal(err)
 		}
-		tools = root.Write(dir)
-	case "darwin":
-		owner = role.MacOS
+		env.Baseline = baseline
 	default:
 		t.Skip("native SDK role required")
 	}
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Workspace = workspace
+	tools, err := roleTools(t.Context(), env, owner, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "module-cache")
 	run := func(tool string, args ...string) (string, error) {
-		command := process.Command{
-			Path: linuxroot.SwiftBin + "/" + tool, Args: args, Dir: dir, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
-		}
-		if owner == role.MacOS {
-			command = process.Command{Path: "/usr/bin/xcrun", Args: append([]string{"--sdk", "macosx", tool}, args...), Dir: dir, Env: os.Environ()}
-		}
-		out, err := command.Exec().CombinedOutput()
+		out, err := tools.command(tool, dir, append(args, "-module-cache-path", cache)...).Exec().CombinedOutput()
 		return string(out), err
 	}
 	must := func(tool string, args ...string) {

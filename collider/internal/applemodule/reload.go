@@ -18,6 +18,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -125,14 +127,30 @@ func reload(build framework.Build, module framework.Module) *task.Task {
 				return archive.Extract(tree, path)
 			}
 
-			sdk, err := exec.CommandContext(ctx, "/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path").Output()
+			// The frontend of the Xcode this host builds with runs by path
+			// under a profile that shows the interface where the account
+			// keeps it and writes the cache the reloads share.
+			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
 			if err != nil {
 				return nil, err
 			}
-			args := []string{"--sdk", "macosx", "swift-frontend", "-compile-module-from-interface",
-				"-target", "arm64-apple-macos27", "-sdk", strings.TrimSpace(string(sdk)), "-experimental-package-interface-load",
+			confined, variables, err := xcode.Action(directory)
+			if err != nil {
+				return nil, err
+			}
+			cache := filepath.Join(filepath.Dir(directory), "apple-module-cache")
+			if err := os.MkdirAll(cache, 0755); err != nil {
+				return nil, err
+			}
+			confined.Read(env.PackageInterface).Write(cache)
+			frontend, err := xcode.Tool("swift-frontend")
+			if err != nil {
+				return nil, err
+			}
+			args := []string{"-compile-module-from-interface",
+				"-target", macroot.Target, "-sdk", xcode.SDK, "-experimental-package-interface-load",
 				"-package-name", "Nucleus", "-module-name", module.Name,
-				"-module-cache-path", filepath.Join(filepath.Dir(directory), "apple-module-cache")}
+				"-module-cache-path", cache}
 			for _, dep := range deps {
 				path := filepath.Join(root, dep)
 				if err := extract(build.CompileTask(dep), slot(dep), path); err != nil {
@@ -142,14 +160,19 @@ func reload(build framework.Build, module framework.Module) *task.Task {
 			}
 			args = append(args, filepath.Join(env.PackageInterface, module.Name+".package.swiftinterface"),
 				"-o", filepath.Join(out, module.Name+".swiftmodule"))
-			variables := framework.Xcode()
 			var rejected error
 			action := task.Action{Name: name + ".reload", Class: task.Compile, Func: func(ctx context.Context, log io.Writer) error {
-				cmd := exec.CommandContext(ctx, "/usr/bin/xcrun", args...)
-				cmd.Dir, cmd.Env = root, variables
+				cmd := process.Command{Path: frontend, Args: args, Dir: root, Env: variables, Isolated: true, Root: confined}.Exec()
 				var diagnostic bytes.Buffer
 				cmd.Stdout, cmd.Stderr = log, io.MultiWriter(log, &diagnostic)
-				err := cmd.Run()
+				if err := cmd.Start(); err != nil {
+					return err
+				}
+				// The profile's launcher becomes the frontend, so stopping
+				// the one process stops the reload.
+				stop := context.AfterFunc(ctx, func() { cmd.Process.Kill() })
+				err := cmd.Wait()
+				stop()
 				var exit *exec.ExitError
 				if ctx.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == 1 && diagnostic.Len() > 0 {
 					rejected = fmt.Errorf("%w: %s", task.ErrInterfaceRejected, strings.TrimSpace(diagnostic.String()))

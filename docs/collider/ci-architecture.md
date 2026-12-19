@@ -85,9 +85,12 @@ run bubblewrap but lacked the render node for physical DRM tests. Repeat
 the probes before moving hardware work to a different runner. Use
 [hardware qualification](hosted-ci-plan.md) for the outstanding records.
 
-Select the [declared Xcode](../../.github/actions/select-xcode/action.yml)
-for Collider tests, product builds and SDK consumers. Verify both the
-version and the build number before using the hosted image's Xcode.
+Have each macOS runner select the [declared Xcode](../../.github/actions/select-xcode/action.yml)
+before Collider tests, product builds and SDK consumers, and verify both
+its version and its build number. No build action reads the selection,
+because the [confinement](collider-architecture.md#macos-confinement)
+finds the declared Xcode among the runner's applications. The SDK consumer
+check does, through stock SwiftPM.
 Reconsider supplying a separate toolchain only if image availability
 blocks a required compiler.
 Account for distribution permissions, contributor access, transfer cost,

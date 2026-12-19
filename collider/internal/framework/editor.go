@@ -45,7 +45,7 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	if err != nil {
 		return nil, nil, err
 	}
-	chain, err := hostToolchain(ctx, build.Role, env.Workspace, tree)
+	chain, err := hostToolchain(build.Role, env.Baseline.MacOS.Xcode, env.Workspace, tree)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,14 +107,14 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 }
 
 // Toolchain returns the Swift toolchain this build compiles with, as
-// SourceKit-LSP registers it: Xcode's .xctoolchain, which holds usr/bin, on
-// macOS; on Linux, the bin directory SourceKit-LSP itself runs from, in the
-// toolchain tree at tree.
-func (build Build) Toolchain(ctx context.Context, workspace, tree string) (string, error) {
+// SourceKit-LSP registers it: on macOS the .xctoolchain, which holds
+// usr/bin, of the Xcode the role declares as xcode; on Linux, the bin
+// directory SourceKit-LSP itself runs from, in the toolchain tree at tree.
+func (build Build) Toolchain(xcode, workspace, tree string) (string, error) {
 	if build.Role == role.Linux {
 		return filepath.Join(tree, "usr", "bin"), nil
 	}
-	chain, err := hostToolchain(ctx, build.Role, workspace, "")
+	chain, err := hostToolchain(build.Role, xcode, workspace, "")
 	if err != nil {
 		return "", err
 	}

@@ -28,7 +28,11 @@ func TestCompilerImportEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, err := hostToolchain(t.Context(), owner, root, tree)
+	baseline, err := role.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := hostToolchain(owner, baseline.MacOS.Xcode, root, tree)
 	if err != nil {
 		t.Fatal(err)
 	}

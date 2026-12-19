@@ -236,7 +236,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 		// bundle records the library's path as given.
 		if err := env.Execute(ctx, []task.Action{{
 			Name: name + ".symbols", Class: task.Link,
-			Command: chain.symbols(directory, filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)),
+			Command: chain.command(chain.dsymutil, directory, filepath.Join("tree", "lib", file), "-o", filepath.Join("tree", l.Symbols)),
 		}}); err != nil {
 			return nil, err
 		}

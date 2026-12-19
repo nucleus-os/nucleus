@@ -1,11 +1,11 @@
 package release
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
@@ -85,16 +86,11 @@ func Check(slice Slice, report task.Task) task.Task {
 					return nil, err
 				}
 			}
-			// On Linux the toolchain's programs run in a root that holds
-			// the checkout, where the report's products are, read-only.
-			var tools *process.Root
-			if owner == role.Linux {
-				if tools, err = linuxroot.Compile.Root(ctx, env); err != nil {
-					return nil, err
-				}
-				tools.Read(env.Workspace).Write(directory)
+			tools, err := roleTools(ctx, env, owner, directory)
+			if err != nil {
+				return nil, err
 			}
-			declared, err := declaredPaths(ctx, tools, pkg, directory)
+			declared, err := declaredPaths(tools, pkg, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -124,28 +120,60 @@ func Check(slice Slice, report task.Task) task.Task {
 	return check
 }
 
-// declaredPaths lists the source and local binary paths of the manifest's
-// targets as the role's SwiftPM evaluates it: Xcode's on macOS, and on
-// Linux the toolchain tree's in tools.
-func declaredPaths(ctx context.Context, tools *process.Root, pkg, directory string) ([]string, error) {
-	// SwiftPM's scratch stays out of the package whose entries are checked.
-	args := []string{"package", "--scratch-path", filepath.Join(directory, "scratch"), "dump-package"}
-	var dump *exec.Cmd
-	if tools != nil {
-		dump = process.Command{
-			Path: linuxroot.SwiftBin + "/swift", Args: args, Dir: pkg, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
-		}.Exec()
-	} else {
-		dump = exec.CommandContext(ctx, "/usr/bin/swift", args...)
-		dump.Dir = pkg
-		dump.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + directory}
-		if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-			dump.Env = append(dump.Env, "DEVELOPER_DIR="+developer)
+// swiftTools is the role's Swift programs and what they run in: the
+// toolchain tree's in a root of the compile environment on Linux, and the
+// role's Xcode's under a profile on macOS. Either shows the checkout, where
+// the report's products are, to read and the task's directory to write.
+type swiftTools struct {
+	bin       string
+	variables []string
+	root      *process.Root
+	// unsandboxed is what SwiftPM takes to evaluate a manifest without a
+	// sandbox of its own, which cannot be applied inside a profile.
+	unsandboxed []string
+}
+
+func roleTools(ctx context.Context, env *task.Env, owner, directory string) (swiftTools, error) {
+	if owner == role.Linux {
+		root, err := linuxroot.Compile.Root(ctx, env)
+		if err != nil {
+			return swiftTools{}, err
 		}
+		root.Read(env.Workspace).Write(directory)
+		return swiftTools{bin: linuxroot.SwiftBin, variables: linuxroot.SwiftVariables(), root: root}, nil
 	}
+	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+	if err != nil {
+		return swiftTools{}, err
+	}
+	root, variables, err := xcode.Action(directory)
+	if err != nil {
+		return swiftTools{}, err
+	}
+	root.Read(env.Workspace)
+	return swiftTools{
+		bin: filepath.Join(xcode.Toolchain(), "bin"), variables: variables, root: root,
+		unsandboxed: []string{"--disable-sandbox"},
+	}, nil
+}
+
+// command is one of the role's Swift programs in directory.
+func (tools swiftTools) command(tool, directory string, args ...string) process.Command {
+	return process.Command{Path: filepath.Join(tools.bin, tool), Args: args, Dir: directory, Env: tools.variables, Isolated: true, Root: tools.root}
+}
+
+// declaredPaths lists the source and local binary paths of the manifest's
+// targets as the role's SwiftPM evaluates it.
+func declaredPaths(tools swiftTools, pkg, directory string) ([]string, error) {
+	// SwiftPM's scratch stays out of the package whose entries are checked.
+	args := append([]string{"package"}, tools.unsandboxed...)
+	args = append(args, "--scratch-path", filepath.Join(directory, "scratch"), "dump-package")
+	dump := tools.command("swift", pkg, args...).Exec()
+	var diagnostic bytes.Buffer
+	dump.Stderr = &diagnostic
 	data, err := dump.Output()
 	if err != nil {
-		return nil, fmt.Errorf("evaluate the release manifest: %w", err)
+		return nil, fmt.Errorf("evaluate the release manifest: %w: %s", err, strings.TrimSpace(diagnostic.String()))
 	}
 	var manifest struct {
 		Targets []struct {

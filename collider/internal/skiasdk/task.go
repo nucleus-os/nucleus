@@ -169,52 +169,38 @@ func MacOSFramework(name, prebuilt string, bridges Bridges) task.Task {
 			if err != nil || len(archives) == 0 {
 				return nil, fmt.Errorf("the Skia prebuilt has no static archives")
 			}
-			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
-			variables := append(os.Environ(), "ZERO_AR_DATE=1")
-			compile := func(ctx context.Context, args ...string) *exec.Cmd {
-				return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
+			// The role's compiler and archiver run by path inside the
+			// action's root, and Collider writes the framework's layout
+			// itself, as it writes the SDK's own frameworks.
+			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+			if err != nil {
+				return nil, err
 			}
-			merge := process.Command{Path: "/usr/bin/libtool", Dir: directory, Env: variables}
+			root, variables, err := xcode.Action(directory)
+			if err != nil {
+				return nil, err
+			}
+			root.Read(env.Workspace)
+			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+			variables = append(variables, "ZERO_AR_DATE=1")
+			clang, err := xcode.Tool("clang++")
+			if err != nil {
+				return nil, err
+			}
+			libtool, err := xcode.Tool("libtool")
+			if err != nil {
+				return nil, err
+			}
+			compile := func(_ context.Context, args ...string) *exec.Cmd {
+				return process.Command{Path: clang, Args: args, Dir: directory, Env: variables, Isolated: true, Root: root}.Exec()
+			}
+			merge := process.Command{Path: libtool, Dir: directory, Env: variables, Isolated: true, Root: root}
 			assemble := task.Action{
 				Name:  name + ".xcframework",
 				After: []string{name + ".headers", name + ".library"},
-				Command: process.Command{
-					Path: "/usr/bin/xcodebuild",
-					Args: []string{"-create-xcframework", "-library", library, "-headers", headers, "-output", framework},
-					Dir:  directory,
-					Env:  variables,
-				},
-			}
-			if env.Confined {
-				// Xcode's compiler and archiver run by path inside the
-				// action's root, and Collider writes the framework's layout
-				// itself, as it writes the SDK's own frameworks.
-				xcode, err := macroot.Selected()
-				if err != nil {
-					return nil, err
-				}
-				root, fixed, err := xcode.Action(directory)
-				if err != nil {
-					return nil, err
-				}
-				root.Read(env.Workspace)
-				fixed = append(fixed, "ZERO_AR_DATE=1")
-				clang, err := xcode.Tool("clang++")
-				if err != nil {
-					return nil, err
-				}
-				libtool, err := xcode.Tool("libtool")
-				if err != nil {
-					return nil, err
-				}
-				compile = func(_ context.Context, args ...string) *exec.Cmd {
-					return process.Command{Path: clang, Args: args, Dir: directory, Env: fixed, Isolated: true, Root: root}.Exec()
-				}
-				merge = process.Command{Path: libtool, Dir: directory, Env: fixed, Isolated: true, Root: root}
-				assemble.Command = process.Command{}
-				assemble.Func = func(context.Context, io.Writer) error {
+				Func: func(context.Context, io.Writer) error {
 					return writeXCFramework(framework, library, headers)
-				}
+				},
 			}
 			merge.Args = append([]string{"-static", "-no_warning_for_no_symbols", "-o", library}, archives...)
 			err = env.Execute(ctx, []task.Action{

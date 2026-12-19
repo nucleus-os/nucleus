@@ -10,10 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -21,9 +17,9 @@ var contracts = []string{"api", "abi"}
 
 // Compare the actual staged baseline with the interfaces produced by this
 // role. A changed descriptor needs a semantic comparison: compiler versions
-// can encode the same public contract differently. The Linux role's
-// digester runs in tools.
-func compare(ctx context.Context, env *task.Env, tools *process.Root, name, owner, report, pkg, directory string) error {
+// can encode the same public contract differently. The role's digester is
+// the one of tools.
+func compare(ctx context.Context, env *task.Env, tools swiftTools, name, owner, report, pkg, directory string) error {
 	entries, err := os.ReadDir(filepath.Join(pkg, "abi"))
 	if err != nil {
 		return err
@@ -56,16 +52,7 @@ func compare(ctx context.Context, env *task.Env, tools *process.Root, name, owne
 		if err := os.WriteFile(old, data, 0600); err != nil {
 			return err
 		}
-		digester := process.Command{
-			Path: linuxroot.SwiftBin + "/swift-api-digester", Args: diagnosticArgs(mode, old, current),
-			Dir: directory, Env: linuxroot.SwiftVariables(), Isolated: true, Root: tools,
-		}
-		if owner == role.MacOS {
-			digester = process.Command{
-				Path: "/usr/bin/xcrun", Args: append([]string{"--sdk", "macosx", "swift-api-digester"}, digester.Args...),
-				Dir: directory, Env: framework.Xcode(),
-			}
-		}
+		digester := tools.command("swift-api-digester", directory, diagnosticArgs(mode, old, current)...)
 		actions = append(actions, task.Action{Name: name + "." + mode, Command: digester})
 	}
 	if len(actions) == 0 {

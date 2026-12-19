@@ -69,7 +69,11 @@ func bspCommand() *cobra.Command {
 				}
 				return session.Env(), func() { session.Close() }, nil
 			}
-			server := &bsp.Server{Build: build, Workspace: workspace, Tree: tree, Resolve: resolve, Log: log}
+			baseline, err := role.Load(workspace)
+			if err != nil {
+				return err
+			}
+			server := &bsp.Server{Build: build, Workspace: workspace, Tree: tree, Xcode: baseline.MacOS.Xcode, Resolve: resolve, Log: log}
 			return server.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

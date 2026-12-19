@@ -1,11 +1,17 @@
 name: Select the declared Xcode
-description: Use the macOS role's Xcode
+description: Have the runner select the macOS role's Xcode
 # collider/roles.json is the only place the macOS role's system and Xcode
 # are declared. The hosted xcode-27 image rolls a new Xcode out over days,
 # and a job lands on the old image or the new one until it has: each
 # image's release notes list the Xcodes it installs, and the step below
 # lists a runner's own when it lacks the declared one. Declare an Xcode
 # once every job lands on an image that installs it.
+#
+# No build action reads the runner's selection: Collider finds the declared
+# Xcode among the runner's applications and runs it by path. The SDK's
+# consumer check builds with stock SwiftPM, whose build service asks the
+# host which Xcode it selects whatever the environment names, so the runner
+# itself selects the declared one.
 runs:
   using: composite
   steps:
@@ -14,16 +20,16 @@ runs:
         declared=$(jq -er '."macos-arm64".xcode' collider/roles.json)
         version=${declared#Xcode }
         version=${version%% *}
-        export DEVELOPER_DIR="/Applications/Xcode_$version.app/Contents/Developer"
-        if [[ ! -d "$DEVELOPER_DIR" ]]; then
+        developer="/Applications/Xcode_$version.app/Contents/Developer"
+        if [[ ! -d "$developer" ]]; then
           echo "::error::Xcode $version is not installed; available: $(echo /Applications/Xcode*.app)"
           exit 1
         fi
-        selected=$(xcodebuild -version)
+        sudo xcode-select -s "$developer"
+        selected=$(env -u DEVELOPER_DIR xcodebuild -version)
         actual="${selected%%$'\n'*} (${selected##* })"
         if [[ "$actual" != "$declared" ]]; then
-          echo "::error::Expected $declared, found $actual in $DEVELOPER_DIR"
+          echo "::error::Expected $declared, found $actual in $developer"
           exit 1
         fi
-        echo "$actual"
-        printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        echo "$actual at $(env -u DEVELOPER_DIR xcode-select -p)"

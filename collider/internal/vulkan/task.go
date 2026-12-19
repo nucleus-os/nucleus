@@ -9,6 +9,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -51,14 +52,37 @@ func Generate(name string) task.Task {
 			if err := os.MkdirAll(filepath.Dir(bindings), 0755); err != nil {
 				return nil, err
 			}
-			variables := os.Environ()
+			// The role's compiler and formatter run by path under a profile
+			// that shows the checkout to read, and so does the generator
+			// they build.
+			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+			if err != nil {
+				return nil, err
+			}
+			root, variables, err := xcode.Action(directory)
+			if err != nil {
+				return nil, err
+			}
+			root.Read(env.Workspace)
+			swiftc, err := xcode.Tool("swiftc")
+			if err != nil {
+				return nil, err
+			}
+			formatter, err := xcode.Tool("swift-format")
+			if err != nil {
+				return nil, err
+			}
 			command := func(path string, args ...string) process.Command {
-				return process.Command{Path: path, Args: args, Dir: env.Workspace, Env: variables}
+				return process.Command{Path: path, Args: args, Dir: env.Workspace, Env: variables, Isolated: true, Root: root}
+			}
+			compile := []string{
+				"-O", "-module-name", "VulkanGen", "-sdk", xcode.SDK,
+				"-module-cache-path", filepath.Join(directory, "module-cache"), "-o", executable,
 			}
 			err = env.Execute(ctx, []task.Action{
 				{
 					Name:    name + ".compile",
-					Command: command("/usr/bin/xcrun", append([]string{"swiftc", "-O", "-module-name", "VulkanGen", "-o", executable}, sources...)...),
+					Command: command(swiftc, append(compile, sources...)...),
 				},
 				{
 					Name: name + ".fixtures", After: []string{name + ".compile"},
@@ -70,7 +94,7 @@ func Generate(name string) task.Task {
 				},
 				{
 					Name: name + ".format", After: []string{name + ".bindings"},
-					Command: command("/usr/bin/xcrun", "swift-format", "format", "--in-place", "--configuration", filepath.Join(env.Workspace, format), bindings),
+					Command: command(formatter, "format", "--in-place", "--configuration", filepath.Join(env.Workspace, format), bindings),
 				},
 			})
 			if err != nil {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -20,12 +19,12 @@ import (
 // takes.
 type toolchain struct {
 	swiftc, clang string
-	// dsymutil is the debug information bundler of a confined Mac.
+	// dsymutil is the Mac's debug information bundler.
 	dsymutil  string
 	variables []string
 	// swiftMap and clangMap name Xcode's developer directory, which a
-	// confined Mac's compilers are given by path, as its usual place in
-	// what a compile writes.
+	// Mac's compilers are given by path, as its usual place in what a
+	// compile writes.
 	swiftMap, clangMap []string
 	// swiftTarget and clangTarget name the platform and its code
 	// generation: the macOS target and SDK; on Linux, whose toolchain targets
@@ -54,11 +53,8 @@ type toolchain struct {
 // trees, where the checkout is read-only and each of writable, a directory
 // the run writes, is not.
 func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...string) (toolchain, error) {
-	if owner == role.MacOS && env.Confined {
-		return confinedToolchain(env, writable...)
-	}
 	if owner == role.MacOS {
-		return hostToolchain(ctx, owner, env.Workspace, "")
+		return macToolchain(env, writable...)
 	}
 	root, err := linuxroot.Compile.Root(ctx, env)
 	if err != nil {
@@ -89,45 +85,57 @@ func newToolchain(ctx context.Context, env *task.Env, owner string, writable ...
 	}, nil
 }
 
-// confinedToolchain is Xcode's toolchain for a task that owns the first of
-// writable: every command runs Xcode's programs by path under a profile
+// macToolchain is Xcode's toolchain for a task that owns the first of
+// writable: every command runs the role's Xcode by path under a profile
 // that shows Xcode, the system volume and the checkout to read and each of
 // writable to write, with the fixed environment of a macOS action.
-func confinedToolchain(env *task.Env, writable ...string) (toolchain, error) {
+func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	if len(writable) == 0 {
-		return toolchain{}, fmt.Errorf("a confined macOS task names the directory it owns")
+		return toolchain{}, fmt.Errorf("a macOS task names the directory it owns")
 	}
-	xcode, err := macroot.Selected()
+	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
 	if err != nil {
 		return toolchain{}, err
 	}
-	root, variables, err := xcode.Action(writable[0])
+	chain, err := xcodeToolchain(xcode)
 	if err != nil {
 		return toolchain{}, err
 	}
-	root.Read(env.Workspace).Write(writable[1:]...)
+	if chain.root, chain.variables, err = xcode.Action(writable[0]); err != nil {
+		return toolchain{}, err
+	}
+	chain.root.Read(env.Workspace).Write(writable[1:]...)
+	chain.isolated = true
+	// A macro's plugin runs inside the action's profile, where the compiler
+	// can apply no second one.
+	chain.swiftTarget = append(chain.swiftTarget, "-disable-sandbox")
+	chain.swiftMap = []string{"-debug-prefix-map", xcode.Map()}
+	chain.clangMap = []string{"-ffile-prefix-map=" + xcode.Map()}
+	return chain, nil
+}
+
+// xcodeToolchain is the compilers, the SDK and Swift Testing of xcode by
+// path, as an action under the profile and a program the host starts both
+// name them.
+func xcodeToolchain(xcode macroot.Xcode) (toolchain, error) {
 	tools := map[string]string{}
 	for _, name := range []string{"swiftc", "clang", "dsymutil"} {
-		if tools[name], err = xcode.Tool(name); err != nil {
+		path, err := xcode.Tool(name)
+		if err != nil {
 			return toolchain{}, err
 		}
+		tools[name] = path
 	}
 	frameworks := filepath.Join(xcode.Platform, "Developer", "Library", "Frameworks")
 	libraries := filepath.Join(xcode.Platform, "Developer", "usr", "lib")
 	return toolchain{
-		swiftc: tools["swiftc"], clang: tools["clang"], dsymutil: tools["dsymutil"], variables: variables,
-		// A macro's plugin runs inside the action's profile, where the
-		// compiler can apply no second one.
-		swiftTarget:      []string{"-target", macOSTarget, "-sdk", xcode.SDK, "-disable-sandbox"},
-		clangTarget:      []string{"-target", macOSTarget, "-isysroot", xcode.SDK},
-		swiftMap:         []string{"-debug-prefix-map", xcode.Map()},
-		clangMap:         []string{"-ffile-prefix-map=" + xcode.Map()},
+		swiftc: tools["swiftc"], clang: tools["clang"], dsymutil: tools["dsymutil"],
+		swiftTarget:      []string{"-target", macroot.Target, "-sdk", xcode.SDK},
+		clangTarget:      []string{"-target", macroot.Target, "-isysroot", xcode.SDK},
 		include:          filepath.Join(xcode.Toolchain(), "include"),
 		testing:          []string{"-F", frameworks, "-plugin-path", plugins(tools["swiftc"])},
 		testingLink:      []string{"-F", frameworks},
 		runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
-		isolated:         true,
-		root:             root,
 		platform:         MacOS,
 	}, nil
 }
@@ -136,15 +144,6 @@ func confinedToolchain(env *task.Env, writable ...string) (toolchain, error) {
 // root when it has one.
 func (chain toolchain) command(path, directory string, args ...string) process.Command {
 	return process.Command{Path: path, Args: args, Dir: directory, Env: chain.variables, Isolated: chain.isolated, Root: chain.root}
-}
-
-// symbols is the command that gathers a linked image's debug information
-// into a bundle. An unconfined Mac finds the program through xcrun.
-func (chain toolchain) symbols(directory string, args ...string) process.Command {
-	if chain.dsymutil == "" {
-		return process.Command{Path: "/usr/bin/xcrun", Args: append([]string{"dsymutil"}, args...), Dir: directory, Env: chain.variables}
-	}
-	return chain.command(chain.dsymutil, directory, args...)
 }
 
 // hostTree is the Swift toolchain tree's directory on a Linux host, for a
@@ -158,52 +157,24 @@ func (build Build) hostTree(ctx context.Context, env *task.Env) (string, error) 
 }
 
 // hostToolchain is the role's toolchain as a program the host starts reads
-// it: Xcode's on macOS, and on Linux the Swift toolchain tree at tree, its
-// directory in the account's cache, beside the host's own system headers
-// and libraries. An editor's language server, a lane that needs the host's
-// devices and Xcode's builds use it.
-func hostToolchain(ctx context.Context, owner, workspace, tree string) (toolchain, error) {
+// it: on macOS the Xcode the role declares as xcode, by path, and on Linux
+// the Swift toolchain tree at tree, its directory in the account's cache,
+// beside the host's own system headers and libraries. An editor's language
+// server and a lane that needs the host's devices use it.
+func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 	if owner == role.MacOS {
-		variables := Xcode()
-		query := func(args ...string) (string, error) {
-			command := exec.CommandContext(ctx, "/usr/bin/xcrun", args...)
-			command.Env = variables
-			var stderr bytes.Buffer
-			command.Stderr = &stderr
-			output, err := command.Output()
-			if err != nil {
-				return "", fmt.Errorf("xcrun %s: %w: %s", strings.Join(args, " "), err, stderr.String())
-			}
-			return strings.TrimSpace(string(output)), nil
-		}
-		swiftc, err := query("--find", "swiftc")
+		xcode, err := macroot.Role(xcode)
 		if err != nil {
 			return toolchain{}, err
 		}
-		clang, err := query("--find", "clang")
+		chain, err := xcodeToolchain(xcode)
 		if err != nil {
 			return toolchain{}, err
 		}
-		sdk, err := query("--sdk", "macosx", "--show-sdk-path")
-		if err != nil {
-			return toolchain{}, err
-		}
-		platform, err := query("--sdk", "macosx", "--show-sdk-platform-path")
-		if err != nil {
-			return toolchain{}, err
-		}
-		frameworks := filepath.Join(platform, "Developer", "Library", "Frameworks")
-		libraries := filepath.Join(platform, "Developer", "usr", "lib")
-		return toolchain{
-			swiftc: swiftc, clang: clang, variables: variables,
-			swiftTarget:      []string{"-target", macOSTarget, "-sdk", sdk},
-			clangTarget:      []string{"-target", macOSTarget, "-isysroot", sdk},
-			include:          filepath.Join(filepath.Dir(filepath.Dir(swiftc)), "include"),
-			testing:          []string{"-F", frameworks, "-plugin-path", plugins(swiftc)},
-			testingLink:      []string{"-F", frameworks},
-			runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
-			platform:         MacOS,
-		}, nil
+		// A program the host starts keeps the caller's home and reaches
+		// the role's Xcode through the launchers of /usr/bin.
+		chain.variables = append(hostVariables(), "DEVELOPER_DIR="+xcode.Developer, "PATH=/usr/bin:/bin")
+		return chain, nil
 	}
 	usr := filepath.Join(tree, "usr")
 	bin := filepath.Join(usr, "bin")
@@ -227,8 +198,6 @@ func hostToolchain(ctx context.Context, owner, workspace, tree string) (toolchai
 		platform:         Linux,
 	}, nil
 }
-
-const macOSTarget = "arm64-apple-macos27"
 
 // linuxSwiftTarget and linuxClangTarget are Linux's code generation: the
 // processor every Linux product requires, and frame pointers.
@@ -324,16 +293,6 @@ func hostVariables() []string {
 	return variables
 }
 
-// Xcode returns the environment the macOS role's tools run in. /usr/bin
-// holds the launchers that lead to the selected Xcode's.
-func Xcode() []string {
-	variables := hostVariables()
-	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-		variables = append(variables, "DEVELOPER_DIR="+developer)
-	}
-	return append(variables, "PATH=/usr/bin:/bin")
-}
-
 // RunEnvironment contains the toolchain settings needed to launch a built program.
 type RunEnvironment struct {
 	Swiftc, Runtime             string
@@ -354,7 +313,7 @@ func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable 
 	if build.Role == role.MacOS {
 		// A Mac's root shows the same Xcode a compile reads: the program
 		// loads Swift Testing from its platform.
-		chain, err := confinedToolchain(env, writable...)
+		chain, err := macToolchain(env, writable...)
 		if err != nil {
 			return RunEnvironment{}, err
 		}
@@ -389,7 +348,7 @@ func (build Build) RunEnvironment(ctx context.Context, env *task.Env) (RunEnviro
 	if err != nil {
 		return RunEnvironment{}, err
 	}
-	chain, err := hostToolchain(ctx, build.Role, env.Workspace, tree)
+	chain, err := hostToolchain(build.Role, env.Baseline.MacOS.Xcode, env.Workspace, tree)
 	if err != nil {
 		return RunEnvironment{}, err
 	}

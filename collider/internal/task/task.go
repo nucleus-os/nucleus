@@ -131,10 +131,6 @@ type Env struct {
 	// Test narrows what test tasks run. Only test tasks read it, so it
 	// enters only their keys.
 	Test TestSelection
-	// Confined runs a macOS task's actions under a profile, with a fixed
-	// environment, in place of the caller's host and environment. It enters
-	// every macOS key.
-	Confined bool
 	// Attended says the user confirmed an interrupting task at the terminal,
 	// so is at the machine to act on a test's request. Only interrupting
 	// tasks read it.

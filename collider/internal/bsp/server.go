@@ -33,7 +33,10 @@ type Server struct {
 	Workspace string
 	// Tree is the Swift toolchain tree's directory on a Linux host, which
 	// holds the SourceKit-LSP the editor runs.
-	Tree    string
+	Tree string
+	// Xcode is the Xcode the macOS role declares, whose toolchain the
+	// editor registers on a Mac.
+	Xcode   string
 	Resolve Resolver
 	Log     io.Writer
 
@@ -175,7 +178,7 @@ func (server *Server) initialize() any {
 }
 
 func (server *Server) targets(ctx context.Context) (any, error) {
-	toolchain, err := server.Build.Toolchain(ctx, server.Workspace, server.Tree)
+	toolchain, err := server.Build.Toolchain(server.Xcode, server.Workspace, server.Tree)
 	if err != nil {
 		return nil, err
 	}

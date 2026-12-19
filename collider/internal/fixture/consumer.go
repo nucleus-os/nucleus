@@ -13,6 +13,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
@@ -102,20 +103,35 @@ func Consumer(name, owner, slice string) task.Task {
 				return nil, err
 			}
 			swift := "/usr/bin/swift"
+			// SwiftPM clones the mirror with git from PATH. The consumer
+			// resolves as a fresh machine does: the account's fingerprint store
+			// and repository cache take no part.
+			variables := []string{"HOME=" + directory}
 			if owner == role.Linux {
 				tree, err := env.Environment(ctx, linuxroot.Swift)
 				if err != nil {
 					return nil, err
 				}
 				swift = filepath.Join(tree, "usr", "bin", "swift")
+			} else {
+				// The launchers of /usr/bin lead to the Xcode the host
+				// selects, and SwiftPM's build service asks the host for
+				// that selection whatever its environment names. The check
+				// is of the role's Xcode, so the host selects it.
+				xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+				if err != nil {
+					return nil, err
+				}
+				selection, err := macroot.Selection()
+				if err != nil {
+					return nil, err
+				}
+				if selected, err := macroot.At(selection); err != nil || selected.Developer != xcode.Developer {
+					return nil, fmt.Errorf("%s builds with the Xcode this host selects, %s, and checks %s: sudo xcode-select -s %s", name, selection, xcode.Version, xcode.Developer)
+				}
+				variables = append(variables, "DEVELOPER_DIR="+xcode.Developer)
 			}
-			// SwiftPM clones the mirror with git from PATH. The consumer
-			// resolves as a fresh machine does: the account's fingerprint store
-			// and repository cache take no part.
-			variables := []string{"PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "HOME=" + directory}
-			if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-				variables = append(variables, "DEVELOPER_DIR="+developer)
-			}
+			variables = append(variables, "PATH="+filepath.Dir(swift)+":/usr/bin:/bin")
 			state := filepath.Join(directory, "swiftpm-state")
 			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
 			command := func(offline bool, args ...string) process.Command {

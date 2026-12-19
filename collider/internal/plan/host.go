@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -17,11 +18,13 @@ import (
 // observe returns the facts of this host for the tools t reads, in the form
 // declared carries them, and the tools whose facts differ. A fact that
 // matches its declaration keeps the declared value, so a conforming host
-// derives the declared key. A macOS task reads the selected Xcode. A Linux
-// task that builds reads its environment's trees and names no tool: the
-// ones a Linux task names are the host packages a program it starts on the
-// host itself loads, and installed reads such a package's version.
-func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared map[string]string, installed func(ctx context.Context, name string) (string, bool)) (map[string]string, []string, error) {
+// derives the declared key. A macOS task reads the role's Xcode where this
+// host holds it, and the system volume, which sealed reports as the one
+// the system build ships. A Linux task that builds reads its environment's
+// trees and names no tool: the ones a Linux task names are the host
+// packages a program it starts on the host itself loads, and installed
+// reads such a package's version.
+func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared map[string]string, installed func(ctx context.Context, name string) (string, bool), sealed func(ctx context.Context) bool) (map[string]string, []string, error) {
 	if runtime.Version() != baseline.Go {
 		return nil, nil, fmt.Errorf("Collider runs on %s, the checkout declares %s", runtime.Version(), baseline.Go)
 	}
@@ -36,14 +39,19 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 			differences = append(differences, fmt.Sprintf("%s: declared %s, this host has %s", name, declared[name], fact))
 		}
 	}
+	if t.Role == role.MacOS && !sealed(ctx) {
+		// Nothing holds an unsealed system volume to its system build, so
+		// what an action reads of it here is this host's own.
+		differ("system", declared["system"]+" (system volume not sealed)")
+	}
 	for _, name := range t.Tools {
 		switch {
 		case t.Role == role.MacOS:
-			xcode, err := observedXcode(ctx)
+			xcode, err := macroot.Role(baseline.MacOS.Xcode)
 			if err != nil {
 				return nil, nil, err
 			}
-			differ(name, xcode)
+			differ(name, xcode.Version)
 		default:
 			// A missing package is a difference like any other: the plan
 			// before installation reports what this host would execute.
@@ -58,19 +66,6 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 		}
 	}
 	return observed, differences, nil
-}
-
-// observedXcode formats the selected Xcode as the baseline declares it.
-func observedXcode(ctx context.Context) (string, error) {
-	output, err := exec.CommandContext(ctx, "xcodebuild", "-version").Output()
-	if err != nil {
-		return "", fmt.Errorf("read the selected Xcode: %w", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], "Build version ") {
-		return "", fmt.Errorf("unexpected xcodebuild -version output %q", output)
-	}
-	return fmt.Sprintf("%s (%s)", lines[0], strings.TrimPrefix(lines[1], "Build version ")), nil
 }
 
 // packages reads each Debian package's installed version once for a
@@ -151,15 +146,12 @@ type Fact struct {
 }
 
 // Survey compares every declared fact of the host's role with this host:
-// the selected Xcode on macOS, and on Linux the role's capabilities and then
-// the packages its host-run tasks name.
+// on macOS the role's Xcode, the Xcode the host selects and the role's
+// capabilities, and on Linux the role's capabilities and then the packages
+// its host-run tasks name.
 func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, error) {
 	if host == role.MacOS {
-		xcode, err := observedXcode(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return []Fact{{"xcode", baseline.MacOS.Xcode, xcode, xcode == baseline.MacOS.Xcode}}, nil
+		return macSurvey(ctx, baseline.MacOS.Xcode)
 	}
 	facts := Capabilities(ctx)
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {

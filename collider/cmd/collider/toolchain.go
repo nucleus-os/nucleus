@@ -9,8 +9,32 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
+
+// roleXcode finds the Xcode the checkout's macOS role declares where this
+// host holds it.
+func roleXcode(workspace string) (macroot.Xcode, error) {
+	baseline, err := role.Load(workspace)
+	if err != nil {
+		return macroot.Xcode{}, err
+	}
+	return macroot.Role(baseline.MacOS.Xcode)
+}
+
+// hostXcode is the caller's environment for a program of xcode the host
+// starts: what the program starts through a launcher of /usr/bin is that
+// Xcode's too, whichever one the host selects.
+func hostXcode(xcode macroot.Xcode) []string {
+	variables := []string{"DEVELOPER_DIR=" + xcode.Developer}
+	for _, variable := range os.Environ() {
+		if !strings.HasPrefix(variable, "DEVELOPER_DIR=") {
+			variables = append(variables, variable)
+		}
+	}
+	return variables
+}
 
 // toolchainCommand runs a program of the Swift toolchain this host's role
 // builds with. A Linux host installs none: what starts one of its programs
@@ -20,7 +44,8 @@ func toolchainCommand() *cobra.Command {
 		Use:   "toolchain PROGRAM [ARGUMENT]...",
 		Short: "Run a program of the Swift toolchain this host builds with",
 		Long: "Replace this process with a program of the Swift toolchain this host's role builds with, " +
-			"in the caller's directory and environment: Xcode's on macOS, through xcrun, and on Linux " +
+			"in the caller's directory and environment: on macOS a program of the declared Xcode, " +
+			"whichever Xcode the host selects, and on Linux " +
 			"a program of the pinned Swift toolchain tree, which the command assembles first when the " +
 			"account holds none and puts first on the program's PATH. Everything after the program's " +
 			"name is the program's own. A Linux host installs no Swift toolchain: " +
@@ -36,7 +61,15 @@ func toolchainCommand() *cobra.Command {
 				return fmt.Errorf("%q names no program of the toolchain", args[0])
 			}
 			if host == role.MacOS {
-				return syscall.Exec("/usr/bin/xcrun", append([]string{"xcrun"}, args...), os.Environ())
+				xcode, err := roleXcode(workspace)
+				if err != nil {
+					return err
+				}
+				program, err := xcode.Tool(args[0])
+				if err != nil {
+					return err
+				}
+				return syscall.Exec(program, args, hostXcode(xcode))
 			}
 			// Standard output is the program's.
 			toolchain, err := swiftTree(cmd.Context(), workspace, cmd.ErrOrStderr())

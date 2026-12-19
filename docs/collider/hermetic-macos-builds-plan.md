@@ -1,6 +1,6 @@
 # Hermetic macOS builds
 
-Status: active. Phases 1 and 2 are complete and Phase 3 is next. The
+Status: active. Phases 1 to 3 are complete and Phase 4 is next. The
 [Linux environment](collider-architecture.md#linux-environment) is
 complete: a recipe's declaration of what an action reads, writes and
 reaches is the sole Linux build path.
@@ -8,13 +8,13 @@ reaches is the sole Linux build path.
 ## Invariant
 
 The same macOS build inputs produce the same keys and bytes on a hosted
-runner and a developer's Mac. Each build action reads the selected Xcode,
+runner and a developer's Mac. Each build action reads the declared Xcode,
 the sealed system volume and its declared inputs. It writes its own
 directory and reaches no network. Native execution, Metal qualification
 and external consumers still exercise the environments where the products
 run.
 
-A developer's Mac that selects the role's Xcode therefore builds nothing
+A developer's Mac that holds the role's Xcode therefore builds nothing
 that protected main already built. A first clone of an unedited revision
 resolves by fetching the published products, and an edit builds only the
 tasks whose inputs it changes. Homebrew, the Command Line Tools, another
@@ -23,18 +23,15 @@ product, so they cost no fetch. A Linux host has had this since its
 [environment](collider-architecture.md#roles) replaced the host's packages
 in every key.
 
-Today the [macOS role](collider-architecture.md#roles) compares the selected
-Xcode's version and build with its declaration, and a Mac action runs as an
-ordinary process of the caller. The [sandbox](../../collider/internal/process/command.go)
-is bubblewrap, and recipes ask for it on the Linux role alone. A Mac action
-reaches the network and reads every file its user can. Framework actions
-receive the user's home and temporary directory and find their tools
-through `xcrun` and the host's Xcode selection. The [Skia SDK](../../collider/internal/skiasdk/task.go)
-and [Vulkan generation](../../collider/internal/vulkan/task.go) recipes pass
-the caller's whole environment, less the [credentials](collider-architecture.md#execution)
-Collider withholds from every process. Setting `COLLIDER_CONFINED` runs
-the [prototype](#phase-2--prototype-the-confinement) in that path's place,
-under keys of its own. No task runs the Metal compiler: an
+Every macOS build action runs under the
+[confinement](collider-architecture.md#macos-confinement): a Seatbelt
+profile that shows the declared Xcode, the system volume and the action's
+declared inputs, with a fixed environment. Collider finds that Xcode among
+the host's applications and runs its programs by path, so the Xcode a host
+selects and the caller's environment reach no build. Before the cutover a
+Mac action ran as an ordinary process of the caller, reached the network,
+read every file its user could and found its tools through `xcrun` and the
+host's Xcode selection. No task runs the Metal compiler: an
 application compiles its shaders through the SDK's shader plugin or at run
 time, so the role needs no Metal Toolchain. When the
 [shader plugin](../graphics/nucleus-gpu-plan.md) compiles Metal libraries on
@@ -119,7 +116,7 @@ thing the host owns has the decision that the later phases implement.
 No host path reaches a key. Two reach an output: Xcode's directory and the
 per-user temporary directory. An action needs no network, no Mach service
 and nothing of the caller's home or environment to compile, link or
-package. What an action takes from the host today comes through `xcrun`,
+package. What an action took from the host then came through `xcrun`,
 the shims, `xcodebuild`, SwiftPM and Foundation's temporary directory.
 
 Every operation has a class, keeping the [Linux classes](collider-architecture.md#operation-classes).
@@ -144,12 +141,12 @@ No hosted job measured a warm selection or a start.
 
 ## Phase 2 — Prototype the confinement
 
-Complete. With `COLLIDER_CONFINED` set, the framework, Skia, Skia SDK,
-documentation and lane recipes run their macOS actions under a profile, and
-every macOS task takes a key of its own, so the prototype's products stay
-apart from the role's. The release check, the compatibility check, the
-public surface, Vulkan generation, the CEF check and reload keep the host
-until Phase 3.
+Complete. The prototype ran the framework, Skia, Skia SDK, documentation
+and lane recipes under a profile when `COLLIDER_CONFINED` was set, under
+keys of its own, so its products stayed apart from the role's. The release
+check, the compatibility check, the public surface, Vulkan generation, the
+CEF check and reload kept the host until Phase 3, which removed the
+variable.
 
 Collider writes the profile from the declaration an action already makes
 for [Linux](collider-architecture.md#linux-environment): what it reads,
@@ -213,7 +210,7 @@ left open.
   the documentation keeps its symbol build and its site is the production
   path's bytes. SwiftPM still starts `xcrun`, whose `xcodebuild` is
   refused the host's Xcode preferences, and the build proceeds without
-  their answer. The release check runs SwiftPM too and moves in Phase 3.
+  their answer. The release check runs SwiftPM too and moved in Phase 3.
   The consumer check stays on the host.
 - **Host paths in outputs.** A prefix map writes the developer directory
   as `/Applications/Xcode.app/Contents/Developer` wherever the host keeps
@@ -235,9 +232,9 @@ The cutover changes two things in every macOS product beyond its key. An
 image the Swift driver links records the SDK's version where it recorded
 the deployment target, because the fixed environment names the SDK. An
 object names Xcode at `/Applications/Xcode.app` on every host, which a
-hosted runner's objects do not today.
+hosted runner's objects did not before it.
 
-**Gate evidence.** The [prototype's qualification](collider-build-qualification.md#macos-confinement-prototype)
+**Gate evidence.** The [prototype's qualification](collider-build-qualification.md#macos-confinement)
 records the runs of 2026-12-18. The hosted macOS selection without the
 release, 302 tasks, built under the profile on a hosted runner and on the
 Mac Studio, twice on each from empty caches: every framework, bridge and
@@ -261,43 +258,44 @@ minutes and the next runner's 15.
 
 ## Phase 3 — Confine every macOS build action
 
-The declaration is already the sole build path on
-[Linux](collider-architecture.md#linux-environment). Make the profile the
-sole macOS build path. Move every Mac command to it, the release check,
-the compatibility check, the public surface, Vulkan generation, the CEF
-check and reload included, and delete each recipe's choice of isolation by
-role. The Skia prebuilt's key then names the compilers and the SDK its
-build receives, with a placeholder for Xcode's directory. Keep the lanes
-as the prototype classifies them: an isolated lane runs under the profile,
-and a Metal or window server lane stays native.
+Complete. The [confinement](collider-architecture.md#macos-confinement) is
+the sole macOS build path, as the declaration is on
+[Linux](collider-architecture.md#linux-environment). Collider finds the
+Xcode the role declares among the host's applications by its version and
+build, and every recipe runs that Xcode's programs by path under the
+profile: the release check, the compatibility check, the public surface,
+Vulkan generation, the CEF check and reload joined the recipes the
+prototype confined. No recipe chooses its isolation by role, none runs
+`xcrun`, and `COLLIDER_CONFINED`, its key fact and each unconfined branch
+are gone. The Skia prebuilt's key names the compilers and the SDK its
+build receives, with Xcode at the path the prefix map writes. The lanes
+stay as the prototype classified them.
 
-Replace the macOS role's survey with the facts the keys use and the
-capabilities the confinement needs: Xcode's version and build,
-`sandbox-exec`, System Integrity Protection, the authenticated root and
-`/bin/bash` as the shell `/var/select/sh` names, which `/bin/sh` starts. A
-host whose system volume is not sealed proves nothing about `/System` and
-`/usr`, so it builds under keys of its own and publishes nothing. The
-consumer check stays on the host, where SwiftPM's build service asks the
-host's Xcode selection whatever a recipe passes: the check requires the
-host to select the role's Xcode, and the
+The role's survey holds the facts the keys use and the capabilities the
+confinement needs: Xcode's version and build, `sandbox-exec`, the
+authenticated root and `/bin/bash` as the shell `/var/select/sh` names. A
+host with the authenticated root off builds under keys of its own, and
+publication and reproduction refuse it. System Integrity Protection is no
+requirement: hosted runners run without it, and the authenticated root is
+what holds the system volume to its build. The consumer check stays on the
+host, requires it to select the role's Xcode and refuses another, and the
 [Xcode selection step](../../.github/actions/select-xcode/action.yml)
-switches a runner to it. Update setup, that step, the generated Collider
-skill and the diagnostics together. At cutover remove `COLLIDER_CONFINED`,
-the key fact it adds and each recipe's unconfined branch.
+switches a runner to it. `collider toolchain` and `collider lsp` run the
+role's Xcode too.
 
-**Gate.** Extend the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
-and compare actual executions against it. Record the initial macOS key
-changes separately from these subsequent edits.
+**Gate evidence.** The [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
+holds the macOS rows, and the [confinement's qualification](collider-build-qualification.md#macos-confinement)
+records the runs of 2026-12-18.
 
-| Edit | Required effect |
+| Edit | Observed |
 | --- | --- |
-| A Homebrew package, or a file under `/usr/local`, `/Library` or the home | No change to any macOS task. |
-| A second Xcode installed, or selected for the host | No change to any key while the role's Xcode is present. The consumer check refuses a host that selects another. |
-| A variable in the caller's environment | No change. |
-| The Metal Toolchain installed, removed or updated | No change to any macOS task. |
-| Xcode's version or build | Every task that reads Xcode changes. Linux, Android and portable keys remain. |
-| The profile | Revalidate every recipe whose visible inputs or execution change. |
-| A missing declared input | The action fails and names the path. Never substitute a host file. |
+| Homebrew and the Command Line Tools moved away | No key and no output byte changed on a hosted runner. A source naming a Homebrew header fails and prints the refused path. |
+| A second Xcode installed, or selected for the host | The runner held four Xcodes and selected two others in turn: every key and byte matched the Mac Studio's, which holds one. The consumer check refused the other selection. |
+| A variable in the caller's environment | `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `CPATH`, `LIBRARY_PATH` and `TMPDIR` changed no key and no byte on either host. |
+| The Metal Toolchain | No profile shows it, and no macOS key names it: `TestCatalogKeys` holds every macOS key to the declared system and Xcode. |
+| Xcode's version or build | `TestCatalogKeys` and the [declaration's record](collider-build-qualification.md#hosts-that-differ-from-their-role) hold the reach. An update itself waits for the next release, as an [open check](collider-build-qualification.md#open). |
+| The profile | The cutover changed every recipe, and every macOS key with it, once. All 647 outputs of the selection kept the prototype's bytes. |
+| A missing declared input | The action fails and names the path, which the `internal/macroot` and `internal/process` tests hold on a Mac. |
 
 ## Phase 4 — Qualify clean hosts and Xcode updates
 
@@ -316,9 +314,8 @@ reproduction sweep. Check native application loading, the external SDK and
 Document how to move the role to another Xcode, and what a system update
 requires. The update itself is exercised with the next Xcode release that
 hosted runners hold, as an [open check](collider-build-qualification.md#open),
-and does not gate this phase. A
-Mac that keeps another Xcode still builds under
-[keys of its own](collider-build-qualification.md#hosts-that-differ-from-their-role).
+and does not gate this phase. A Mac without the role's Xcode still builds
+under [keys of its own](collider-build-qualification.md#hosts-that-differ-from-their-role).
 
 **Gate.** Record the two-host results, update reach, missing capabilities,
 reproduction and the cost comparison. Transfer the rules to

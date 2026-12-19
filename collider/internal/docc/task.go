@@ -62,43 +62,34 @@ func Site(name, slice string) task.Task {
 			if err := archive.Extract(snapshot, sources); err != nil {
 				return nil, err
 			}
+			// SwiftPM and DocC of the role's Xcode run by path inside the
+			// action's root. SwiftPM starts Git by name alone.
+			xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+			if err != nil {
+				return nil, err
+			}
+			root, variables, err := xcode.Action(directory)
+			if err != nil {
+				return nil, err
+			}
 			// DocC sorts the keys of the JSON it writes only when it pretty-prints
 			// it; otherwise every build orders them differently.
-			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "DOCC_JSON_PRETTYPRINT=YES"}
-			if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-				variables = append(variables, "DEVELOPER_DIR="+developer)
+			variables = append(variables, "DOCC_JSON_PRETTYPRINT=YES")
+			swift, err := xcode.Tool("swift")
+			if err != nil {
+				return nil, err
 			}
-			// The host's launchers find SwiftPM and DocC in the selected Xcode.
-			swift, docc := []string{"/usr/bin/swift"}, []string{"/usr/bin/xcrun", "docc"}
-			var root *process.Root
-			var unsandboxed []string
-			if env.Confined {
-				// SwiftPM and DocC run by path inside the action's root.
-				// SwiftPM compiles a manifest in a sandbox of its own, which
-				// cannot be applied inside the root's, and starts Git by
-				// name alone.
-				xcode, err := macroot.Selected()
-				if err != nil {
-					return nil, err
-				}
-				if root, variables, err = xcode.Action(directory); err != nil {
-					return nil, err
-				}
-				variables = append(variables, "DOCC_JSON_PRETTYPRINT=YES")
-				for name, tool := range map[string]*[]string{"swift": &swift, "docc": &docc} {
-					path, err := xcode.Tool(name)
-					if err != nil {
-						return nil, err
-					}
-					*tool = []string{path}
-				}
-				unsandboxed = []string{"--disable-sandbox"}
+			docc, err := xcode.Tool("docc")
+			if err != nil {
+				return nil, err
 			}
-			command := func(dir string, tool []string, args ...string) process.Command {
-				return process.Command{Path: tool[0], Args: append(slices.Clone(tool[1:]), args...), Dir: dir, Env: variables, Isolated: root != nil, Root: root}
+			command := func(dir string, tool string, args ...string) process.Command {
+				return process.Command{Path: tool, Args: args, Dir: dir, Env: variables, Isolated: true, Root: root}
 			}
+			// SwiftPM compiles a manifest in a sandbox of its own, which
+			// cannot be applied inside the root's.
 			packaged := func(args ...string) []string {
-				return append(append([]string{"package"}, unsandboxed...), args...)
+				return append([]string{"package", "--disable-sandbox"}, args...)
 			}
 			dump := command(sources, swift, packaged("dump-package")...).Exec()
 			manifest, err := dump.Output()
@@ -136,7 +127,7 @@ func Site(name, slice string) task.Task {
 			state := filepath.Join(directory, "swiftpm-state")
 			isolation := []string{"--security-path", filepath.Join(state, "security"), "--cache-path", filepath.Join(state, "cache")}
 			mirror := (&url.URL{Scheme: "file", Path: filepath.Join(repository, "nucleus-sdk.git")}).String()
-			build := append(append([]string{"build"}, unsandboxed...), "--disable-dependency-cache")
+			build := []string{"build", "--disable-sandbox", "--disable-dependency-cache"}
 			actions := []task.Action{
 				{Name: name + ".mirror", Command: command(host, swift, packaged("config", "set-mirror", "--original", sdkURL, "--mirror", mirror)...)},
 				{

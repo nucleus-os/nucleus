@@ -25,7 +25,7 @@ func lspCommand() *cobra.Command {
 		Use:   "lsp",
 		Short: "Run this host's SourceKit-LSP over standard input and output",
 		Long: "Replace this process with the SourceKit-LSP of the toolchain this host builds with: " +
-			"Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command " +
+			"the declared Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command " +
 			"assembles first when the account holds none. It serves the checkout " +
 			"through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code " +
 			"does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask " +
@@ -37,10 +37,17 @@ func lspCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			argv := []string{"sourcekit-lsp"}
-			path := "/usr/bin/xcrun"
+			argv, variables := []string{"sourcekit-lsp"}, os.Environ()
+			var path string
 			if host == role.MacOS {
-				argv = []string{"xcrun", "sourcekit-lsp", "--bypass-workspace-trust"}
+				xcode, err := roleXcode(workspace)
+				if err != nil {
+					return err
+				}
+				if path, err = xcode.Tool("sourcekit-lsp"); err != nil {
+					return err
+				}
+				argv, variables = append(argv, "--bypass-workspace-trust"), hostXcode(xcode)
 			} else {
 				// Standard output is the protocol's.
 				toolchain, err := swiftTree(cmd.Context(), workspace, cmd.ErrOrStderr())
@@ -56,7 +63,7 @@ func lspCommand() *cobra.Command {
 			if err := os.Chdir(workspace); err != nil {
 				return err
 			}
-			return syscall.Exec(path, argv, os.Environ())
+			return syscall.Exec(path, argv, variables)
 		},
 	}
 }

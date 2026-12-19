@@ -53,10 +53,9 @@ type Directories struct {
 	Source, Build string
 	// NDK is the Android NDK's root, for platforms that declare it.
 	NDK string
-	// Xcode is the selected Xcode of a confined macOS build, which runs
-	// Xcode's compilers by path. An unconfined one finds them through the
-	// host's launchers.
-	Xcode *macroot.Xcode
+	// Xcode is the Xcode of a macOS build, which runs its compilers by
+	// path and names its SDK.
+	Xcode macroot.Xcode
 }
 
 // Linux compiler executables; their packages are part of the Linux key.
@@ -126,19 +125,16 @@ var MacOS = Platform{
 	Ninja:    MacOSNinja,
 	Tools:    []string{"xcode"},
 	Arguments: func(directories Directories) []string {
-		mapping := prefixMap(directories)
-		compilers := []string{`cc="clang"`, `cxx="clang++"`}
-		if xcode := directories.Xcode; xcode != nil {
-			// Skia asks xcrun for the SDK unless it is told, and names the
-			// SDK's headers in what it compiles.
-			bin := filepath.Join(xcode.Toolchain(), "bin")
-			compilers = []string{
-				fmt.Sprintf(`cc="%s"`, filepath.Join(bin, "clang")), fmt.Sprintf(`cxx="%s"`, filepath.Join(bin, "clang++")),
-				fmt.Sprintf(`xcode_sysroot="%s"`, xcode.SDK),
-			}
-			mapping += fmt.Sprintf(`,"-ffile-prefix-map=%s"`, xcode.Map())
+		// Skia asks xcrun for the SDK unless it is told, and names the
+		// SDK's headers in what it compiles.
+		xcode := directories.Xcode
+		bin := filepath.Join(xcode.Toolchain(), "bin")
+		mapping := prefixMap(directories) + fmt.Sprintf(`,"-ffile-prefix-map=%s"`, xcode.Map())
+		arguments := []string{
+			`target_os="mac"`, `target_cpu="arm64"`,
+			fmt.Sprintf(`cc="%s"`, filepath.Join(bin, "clang")), fmt.Sprintf(`cxx="%s"`, filepath.Join(bin, "clang++")),
+			fmt.Sprintf(`xcode_sysroot="%s"`, xcode.SDK),
 		}
-		arguments := append([]string{`target_os="mac"`, `target_cpu="arm64"`}, compilers...)
 		arguments = append(arguments,
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
 			"skia_use_metal=true", "skia_use_gl=false",
@@ -147,18 +143,6 @@ var MacOS = Platform{
 		)
 		return append(arguments, sharedGNArguments...)
 	},
-}
-
-// confined returns the root and the environment of a macOS build that owns
-// directory. Skia's build names its archiver and its script interpreter by
-// name alone.
-func confined(xcode macroot.Xcode, directory string) (*process.Root, []string, error) {
-	root, variables, err := xcode.Action(directory)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
-	return root, append(variables, "ZERO_AR_DATE=1"), nil
 }
 
 // Android renders through Vulkan and rasterizes glyphs with FreeType. The
@@ -214,9 +198,10 @@ var commonArchives = []string{
 }
 
 // KeyArguments are the platform's build arguments as its task key records
-// them, with placeholders for the mapped directories.
+// them, with placeholders for the mapped directories and Xcode in its
+// usual place.
 func (platform Platform) KeyArguments() []string {
-	arguments := append(platform.Arguments(Directories{Source: KeySource, Build: KeyBuild, NDK: KeyNDK}), "--")
+	arguments := append(platform.Arguments(Directories{Source: KeySource, Build: KeyBuild, NDK: KeyNDK, Xcode: macroot.Key}), "--")
 	arguments = append(append(arguments, NinjaTargets...), "--")
 	arguments = append(append(arguments, platform.Dependencies...), "--")
 	return append(arguments, platform.Archives...)
@@ -337,15 +322,19 @@ func Prebuilt(platform Platform) task.Task {
 				}
 				root.Write(directory)
 			}
-			if platform.Role == role.MacOS && env.Confined {
-				xcode, err := macroot.Selected()
-				if err != nil {
+			if platform.Role == role.MacOS {
+				// A Mac's build runs under a profile that shows the role's
+				// Xcode. It names its archiver and its script interpreter
+				// by name alone, and finds Xcode's.
+				if directories.Xcode, err = macroot.Role(env.Baseline.MacOS.Xcode); err != nil {
 					return nil, err
 				}
-				if root, variables, err = confined(xcode, directory); err != nil {
+				if root, variables, err = directories.Xcode.Action(directory); err != nil {
 					return nil, err
 				}
-				directories.Xcode = &xcode
+				// Apple's archivers stamp member times unless ZERO_AR_DATE
+				// is set.
+				variables = append(variables, "ZERO_AR_DATE=1")
 			}
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: root != nil, Root: root}
@@ -390,15 +379,10 @@ func Prebuilt(platform Platform) task.Task {
 // declared packages, and never through the caller's search path. A Swift
 // toolchain carries a clang-21 of its own: ahead of the system's, it
 // compiled every C source and left its revision in each object, while the
-// key named only the system's package. The selected Xcode reaches Apple's
-// tools through DEVELOPER_DIR.
+// key named only the system's package. A Mac's build takes the fixed
+// environment of its profile instead.
 func environment(directory string) []string {
-	// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
-	variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "ZERO_AR_DATE=1"}
-	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-		variables = append(variables, "DEVELOPER_DIR="+developer)
-	}
-	return variables
+	return []string{"PATH=/usr/bin:/bin", "HOME=" + directory}
 }
 
 // commit reads the Skia commit the checkout pins.

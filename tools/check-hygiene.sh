@@ -103,15 +103,11 @@ swift_files() {
 }
 
 check_swift() {
-  local formatter
-  if [[ "$(uname -s)" == Darwin ]]; then
-    formatter=("$(xcrun --find swift-format)")
-  else
-    # The pinned Swift tree's, which Collider assembles when the account
-    # holds none: no host installs a toolchain of its own, and another
-    # swift-format formats differently.
-    formatter=("$PWD/tools/collider" toolchain swift-format)
-  fi
+  # The toolchain the host's role builds with: the declared Xcode's on a
+  # Mac, whichever Xcode it selects, and on Linux the pinned Swift tree's,
+  # which Collider assembles when the account holds none. No host installs
+  # a toolchain of its own, and another swift-format formats differently.
+  local formatter=("$PWD/tools/collider" toolchain swift-format)
   local status=0
   if $fix; then
     swift_files | xargs -0 -r "${formatter[@]}" format --configuration .swift-format --parallel --in-place
