@@ -179,19 +179,17 @@ tables: the environment registry, parent link and store root use
 [`ViewLink`](native-layout-qualification.md#view-links-without-side-tables),
 which keeps the nil-on-release behavior of `weak`.
 
-Move the port and the replay ablations into Collider as diagnostic
-drivers outside the ranked set, so each result can be repeated. Then
-extend the port into a candidate solver core, riskiest requirement first:
+Extend the port into a candidate solver core, riskiest requirement
+first. Collider builds it with a diagnostic lane outside the ranked set.
+The first three hold with a [lead on every row that does layout work](native-layout-qualification.md#solver-candidate):
 
-1. Aufbau's sizing rules and measurement counts. The port follows CSS:
-   it probes each child for a content-sized minimum, which Aufbau and
-   AppKit do not have. Its extra measurements cost little in the traces
-   and would dominate with shaped text.
-2. Measurement callbacks that edit, query or lay out again. End every
-   access to the tree before a callback.
-3. Retained computation. An edit that cannot affect a subtree or sibling
-   must not visit it. First of 256 is the control: Aufbau takes 5.0 µs,
-   the port 14.6 and Taffy 17.7.
+1. Done. Aufbau's sizing rules and measurement counts. CSS probes each
+   child for a content-sized minimum, which Aufbau and AppKit do not
+   have.
+2. Done. Measurement callbacks that edit, query or lay out again. Every
+   access to the tree ends before a callback.
+3. Done. Retained computation. An edit does not visit subtrees or
+   siblings it cannot affect.
 4. Compression and hugging priorities, and an internal container
    boundary that lets built-in containers keep direct code.
 5. Baselines, overflow and change detection.

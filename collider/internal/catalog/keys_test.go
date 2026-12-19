@@ -94,7 +94,7 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-solve.") || strings.HasPrefix(candidate.Name, "layout.solve.") ||
 				strings.HasPrefix(candidate.Name, "benchmark.layout-views.") || strings.HasPrefix(candidate.Name, "layout.views.") ||
-				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") || strings.HasPrefix(candidate.Name, "layout.opportunities.") {
+				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") || strings.HasPrefix(candidate.Name, "benchmark.layout-candidate.") || strings.HasPrefix(candidate.Name, "layout.opportunities.") {
 				names = append(names, candidate.Name)
 			}
 		}

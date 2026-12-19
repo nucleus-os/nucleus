@@ -209,8 +209,9 @@ Swift 6.4.4 and Taffy 0.17.0, beside ordinary desktop activity. Values are
 medians of pooled edits over three processes, without paired intervals.
 The ablations matched Aufbau's frames and the ports matched Taffy's on
 every trace below.
-The drivers are not in Collider yet; [Phase 11](aufbau-performance-redesign-plan.md#phase-11--compare-implementations-before-optimizing)
-moves them there.
+Build flags and temporary edits produced the ablations, so repeating one
+means reapplying it. The port became the [solver candidate](#solver-candidate),
+which Collider builds.
 
 | Edit and layout, µs | Aufbau | No side tables | Unchecked access | Both | Taffy | Starlight | Swift port |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -257,6 +258,44 @@ one process takes 1,505 against 1,136 µs. First use therefore adds
 Aufbau's whole run takes 3,840 page faults against 1,929.
 
 The baseline column predates [View links](#view-links-without-side-tables).
+
+#### Solver candidate
+
+The [candidate](../../../integration-tests/layout/Benchmarks/LayoutCandidate/Flex.swift)
+follows Aufbau's rules instead of CSS. One noncopyable tree passes down
+by `inout`. It moves back to its host around every measurement callback,
+so a callback can query or edit while no access is open, and edits wait
+for the end of the pass. Each line keeps its items and running totals.
+
+[Its tests](../../../integration-tests/layout/Tests/LayoutCandidateTests/LayoutCandidateTests.swift)
+lay out 400 generated trees through 12 steps of edits, beside the same
+tree of real views. Frames are identical. Leaves are measured no more
+often in total than Aufbau measures them. Before it followed Aufbau's
+rules, the port measured an edited text 10 times where Aufbau measures
+once, which the traces could not show because their content is free.
+
+`benchmark.layout-candidate.linux-x86_64` compares one driver per engine
+on CPU 6 over 20 launches, 300 for cold. Solve medians in µs:
+
+| Edit and layout | Candidate | Aufbau | Taffy | Starlight |
+| --- | ---: | ---: | ---: | ---: |
+| Limits grow | 0.41 | 1.32 | 0.55 | 0.86 |
+| Percentage resize | 0.44 | 1.81 | 0.73 | 1.13 |
+| First of 4 | 0.31 | 1.41 | 0.72 | 1.03 |
+| First of 256 | 2.61 | 4.97 | 17.66 | 41.26 |
+| Last of 256 | 0.25 | 1.39 | 17.69 | 41.81 |
+| Single feed row | 0.88 | 4.62 | 4.69 | 14.82 |
+| Full feed | 15.95 | 85.15 | 55.48 | 48.04 |
+| 341 leaf | 0.87 | 1.77 | 3.14 | 20.01 |
+| 341 resize | 16.91 | 20.19 | 44.12 | 72.78 |
+| Cold mount | 791 | 2,298 | 1,214 | 1,342 |
+| Cold first edit | 5.83 | 11.19 | 6.77 | 292.12 |
+
+Treat the lead over Aufbau as an upper bound. The candidate's views are
+plain objects with a flat style, where Aufbau compiles authored styles
+and reads real views. It omits baselines, overflow, visibility, wrap,
+right to left, aspect ratio, absolute children and grid. The clean row
+ties. Construction, removal and delivery are not comparable.
 
 The remaining 0.27 µs on limits and 0.53 µs on percentage resize have
 no demonstrated cause. Do not optimize them before Phase 11 finds one.
