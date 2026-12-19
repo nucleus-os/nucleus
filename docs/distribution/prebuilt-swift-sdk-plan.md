@@ -1,0 +1,186 @@
+# Prebuilt Swift SDK plan
+
+Status: active. Phase 1 is next. The [published SDK](swift-sdk-distribution.md)
+keeps its macOS frameworks and Linux sources until the phases below replace them.
+
+## Invariant
+
+An application compiles only its own code. Every platform's SDK is one
+XCFramework holding one static archive and the textual interfaces of the
+public modules. A stock swift.org or Xcode toolchain builds, links and runs
+a client with plain `swift run`: no compiler or linker arguments, no
+`unsafeFlags` in its manifest and no Nucleus sources compiled.
+
+- One shape serves macOS arm64, Linux x86_64 and Windows x86_64. Each
+  platform downloads only its own archive, under the existing `#if os()`
+  manifest sections.
+- A program holds the Nucleus code of one SDK version and loads no Nucleus
+  library. Upgrading means resolving a version and rebuilding the client.
+  No SDK replaces the code inside a built program.
+- The archive holds implementation modules, Skia and native bridges.
+  Only public modules have interfaces.
+- The interfaces are read by the client's compiler, so library evolution
+  stays on for the modules in the SDK.
+- The default Swift runtime is dynamic, as SwiftPM selects. Linux release
+  packaging may link it statically. Windows supplies the dynamic runtime only,
+  because Windows objects are compiled for one runtime or the other.
+
+## Decisions
+
+- **XCFramework, not artifact bundle.** Swift Build 6.4.4 links a bundle's
+  static library but does not pass its header path to Swift's module search,
+  so a client fails with `no such module`. It copies an XCFramework's
+  interfaces to a directory it does search, on Linux and Windows as on macOS.
+  The Slang compiler stays an executable artifact bundle.
+- **One archive per platform.** Implementation modules need no targets of
+  their own in the manifest, so it lists products, one binary target and one
+  small source target. That target imports the system Swift modules the
+  archive needs and declares its system libraries.
+- **One optimized archive serves debug and release clients.** Optimization
+  level changes no Swift ABI, and SwiftPM has no setting that selects a binary
+  target by configuration. Windows clients must use the release C runtime in
+  both, as Swift Build does by default. API misuse a client can cause is
+  checked with `precondition`, because the archive compiles `assert` out.
+- **Static on macOS too.** Dynamic frameworks make every command-line client
+  carry an `unsafeFlags` runpath and every bundle embed and sign them.
+- **Auxiliary link files travel in the `DebugSymbolsPath` directory.** Swift
+  Build copies that directory's contents beside the library. This is observed
+  behavior, not a documented contract. Phase 4 holds it to every supported
+  toolchain, and the plan ends the use where upstream makes it unnecessary.
+  - Linux: the declared library is a linker script naming a `GROUP` of the
+    real archive and the Swift libraries it uses, because the default gold
+    linker resolves archives in order.
+  - Windows: the declared library must end in `.a`, and the linker then asks
+    for `.lib`. The declared library is an empty archive and the real
+    `.lib` is the auxiliary file.
+- **No source fallback.** The source slice is deleted when the prebuilt one
+  ships. The source stays public in the monorepo.
+
+## Evidence
+
+Trials on Swift 6.4.4 with stock SwiftPM and its default build system.
+The macOS static archive is untested.
+
+| Trial | Result |
+| --- | --- |
+| Linux, no flags | The GPU, Foundation, layout and desktop clients build and pass in debug and release. A clean build of the whole consumer takes 9 to 10 s, against 22 s debug and 42 s release from source. |
+| Linux, Swift 6.4.3 client | The same four pass in release against an archive built by 6.4.4. |
+| Linux, static Swift runtime | Passes with LLD and explicit flags. The default linker leaves Foundation symbols undefined. |
+| Linux, public API benchmark | 1.04 of the source build's time overall. Frame reads in a tight loop take 1.57. |
+| Linux, download | 54 MB for the archive, without Slang. |
+| Windows under Proton, no flags | The Windows toolchain builds a client of the portable stack, NucleusUI included, in debug and release. The client lays out views and exits cleanly in repeated runs, with one unexplained stall. |
+| Windows, static Swift runtime | Links, then stalls in a client that uses concurrency. |
+
+Proton needed local replacements for functions it lacks, so its result
+does not qualify native Windows.
+
+## Phase 1 — Build the SDK's objects once on every role
+
+Replace the macOS `shipping` configuration with one `sdk` configuration for
+both native roles: `-O`, library evolution, package optimization, no test
+access and no framework install names or runpaths. It stays apart from the
+development and `deployed` configurations, so an SDK setting rekeys neither.
+
+Declare hidden storage on `RendererVulkan` and `NucleusWindowClientHost`,
+which fail to compile under package optimization without it. Give `GPUMath`
+the Windows C library import it lacks.
+
+Measure the frame-read loop and the rest of the public API benchmark against
+the source SDK. Decide `@frozen` and `@inlinable` from that under the
+[framework policy](../frameworks/native-framework-architecture.md#abi-and-performance-policy).
+
+**Gate.** Both roles build every SDK module in this configuration. Every
+public interface loads in a fresh cache that can reach no private module.
+The benchmark's regressions are fixed or accepted by name.
+
+## Phase 2 — Ship the Linux archive
+
+Replace the Linux source slice. Merge the SDK's objects and Skia into one
+archive with the linker script, interfaces and link target described above.
+Delete the source closure, the Skia artifact bundle, its header tree and the
+manifest rendering that only they used.
+
+Remove the development packages from the client's requirements. Try link-time
+stubs for the system libraries in the auxiliary directory, so a client needs
+only the runtime libraries a desktop already has. Keep a package that
+cannot be removed and name it in the README.
+
+Choose what debug information the archive carries by measuring the download,
+the link and a symbolized backtrace through NucleusUI. Check that LLDB
+prints Nucleus values in a debug client, and record what each sanitizer
+reports when only the client is instrumented. Keep the loader's
+refusal of processors below x86-64-v3, or replace it with a check that names
+the requirement.
+
+Make `--static-swift-stdlib` work without a library search path. If the
+default linker cannot, require LLD and state the one command in the README.
+
+**Gate.** On a clean Ubuntu host with only the toolchain and the named
+packages, all consumer clients build and run in debug and release with no
+flags. Clients need no C++ interoperability setting unless they use C++.
+The static-runtime release build runs on a host without Swift.
+
+## Phase 3 — Ship the macOS archive
+
+Replace the dynamic frameworks with one static XCFramework. Delete the
+dynamic framework layout, dSYM collection, the runpath instructions and the
+executable swap, which tests replacing a library no client loads any longer.
+Keep the public API and ABI reports, because `collider ci changes` reads breaks from them.
+
+Measure this before deleting the dynamic frameworks. Build both forms from
+the same objects and compare the public API benchmark, cold and warm launch,
+client size, link time and clean build time. Linux gained nothing from
+[one static image](../collider/collider-build-qualification.md#static-programs-and-the-swift-runtime)
+alone: its gain came from a static Swift runtime, which macOS clients do
+not link. Expect simpler clients here, not faster ones.
+Check that Xcode debugs into a client and symbolizes Nucleus frames.
+
+**Gate.** The static form shows no unexplained runtime or launch regression
+against the dynamic one. The consumer builds and runs from the command line and from Xcode
+with no linker settings. An application bundle signs and launches with
+no embedded Nucleus framework.
+
+## Phase 4 — Hold the package to its toolchains and release it
+
+Build the consumer in CI with the oldest supported Swift 6.4 release, the
+declared release and the newest swift.org development snapshot. The first
+two are gates. The snapshot reports early that a new Swift rejects the
+interfaces or stops copying the auxiliary files.
+
+State the supported compiler range in the README. Reject an SDK build by a
+compiler whose interfaces the oldest supported release cannot read.
+
+Update the README, the `nucleus-sdk` skill, the [distribution](swift-sdk-distribution.md)
+and [Collider](../collider/collider-architecture.md) documents and the samples. Note the
+removed client settings in the release.
+
+Ask SwiftPM upstream, with the owner's approval of each post, to accept
+`.lib` in XCFrameworks and to expose Swift modules from static-library
+artifact bundles.
+
+**Gate.** The joined candidate passes on both native platforms in fresh
+clients that resolve it by URL and checksum. The public samples pass against
+the published version.
+
+## Phase 5 — Add the Windows archive
+
+Follows Phases 1 to 4 of the [Windows host plan](../platforms/windows/windows-vulkan-app-host-plan.md),
+since a Windows SDK without a window host cannot run an application.
+This phase is the packaging half of that plan's Phase 5.
+
+Build the archive in the native Windows role with the `sdk` configuration
+and the dynamic Swift runtime. Package it as decided above. Publish the
+interfaces and archive, never Microsoft's SDK or runtime sources.
+
+**Gate.** On a clean Windows 11 machine with Visual Studio's build tools and
+the swift.org installer, the consumer builds and runs in debug and release
+with no flags, and `swift run` starts a windowed sample. Adding Windows to the
+[set a version requires](swift-sdk-distribution.md#publication-contract)
+is then a product decision.
+
+## Outside this plan
+
+The application command-line tool and the skill that takes an agent from
+nothing to a running app build on the published package after Phase 4. They
+add toolchain checks and project creation, never a build flag: a project they
+create stays an ordinary SwiftPM package.

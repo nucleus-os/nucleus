@@ -3,11 +3,15 @@
 Status: active. Phase 1 is next. The [compiler study](collider-build-qualification.md#cross-module-optimization-across-native-frameworks)
 established the optimization candidate. The current SDK and Collider
 checks remain in force until their replacements pass in the phases below.
+This plan covers the desktop and Collider's own builds. The
+[prebuilt SDK plan](../distribution/prebuilt-swift-sdk-plan.md) covers
+what applications receive, and neither waits for the other.
 
 ## Invariant
 
-Build each application and the Nucleus Swift modules it uses together.
-Distribute and roll back that complete set. A newer Nucleus release may
+Build the desktop and the Nucleus Swift modules it uses together, and
+link an SDK application with the modules of one SDK version. Distribute
+and roll back that complete set. A newer Nucleus release may
 change Swift layouts and embed different code in clients. It provides
 no drop-in replacements for Swift libraries from an earlier build.
 
@@ -17,8 +21,7 @@ no drop-in replacements for Swift libraries from an earlier build.
 | Nucleus desktop | Build the compositor, services, first-party shell and their libraries from one graph. Share matching files within that installation. Keep the shell separately installable. |
 | Developer using Collider | Rebuild affected products, relink dependents and assemble the matching runtime. Reuse every output whose complete inputs still match. An application edit can reuse all frameworks. |
 
-Application owners must rebuild to pick up fixes in bundled code. Measure
-the extra compilation, download and installed storage this costs. Preserve
+Application owners must rebuild to pick up fixes in bundled code. Preserve
 module boundaries, package visibility and separate framework tests. Dynamic
 linking remains available within a build. Keep public Swift source review,
 the [Linux ABI contract](../architecture/nucleus-runtime-architecture.md#linux-abi-contract),
@@ -65,65 +68,7 @@ behavior checks, including debug and sanitizer builds. A failure isolated
 to an experimental control stays in the compiler record. Require a
 repeatable performance benefit before adopting explicit optimization.
 
-## Phase 2 — Verify the public source contract
-
-Decouple `sdk.surface` and the [public framework checks](collider-architecture.md#frameworks)
-from distribution of textual interfaces. Extract compiler evidence from
-the modules built for the staged package without test access. Compare the
-public source descriptors to the [accepted API](../architecture/system-architecture-qualification.md#baseline-review)
-on both roles. Cover re-export-only facades, generic constraints, default
-arguments, conformances and serialized bodies. Audit exposed dependencies
-separately from the implementation modules the compiler needs to load.
-
-Exercise ordinary external imports for every supported product in the
-graph under review, including both Linux additions. Require a removed
-declaration, a missing re-export and a leaked implementation type to
-fail with the responsible module named.
-Keep deliberate source changes subject to review and migration notes.
-Check that external callers cannot use package declarations.
-
-**Gate.** Account for every difference from the existing source report.
-Run the positive and negative consumers against the Linux source slice
-and the macOS documentation sources in clean caches. Keep the current
-ABI comparison, public interface reload and macOS executable swap through
-the last binary SDK.
-
-## Phase 3 — Deliver Swift sources on both native platforms
-
-Generate the macOS Swift targets from the graph already used by
-`sdk.documentation-sources`. Use the same staged sources for DocC and
-the SDK. Keep the verified Skia XCFramework, Linux native artifacts,
-tools, headers, resources and notices. Verify shared paths are identical
-when joining the slices. Keep the [published package](../distribution/swift-sdk-distribution.md)
-identity, supported imports and independent downstream pins. Qualify
-the graph in effect at the time of the compiler change. The
-[Aufbau integration](../frameworks/ui/native-layout-qualification.md#integration-on-linux) moved the layout consumer
-to `Nucleus`. Include its live workloads when measuring compiler changes.
-
-Build the staged package with stock SwiftPM in debug and release on both
-hosts and check a macOS application in Xcode. Require no Nucleus checkout,
-`unsafeFlags`, extra compiler arguments or prebuilt Nucleus Swift modules.
-Measure clean and warm builds, package size and runtime on the actual
-consumer. Inspect linked and embedded dependencies after relocating the
-app. Run two applications built against different SDK versions side by
-side. Updating or removing one must leave the other working.
-
-Replace the [executable swap](collider-build-qualification.md#native-sdk-delivery)
-with a source upgrade test. Resolve the preceding SDK with its consumer
-sources, then rebuild those sources against the candidate in isolation.
-Exercise the current fixtures separately so new APIs need no historical
-counterpart. Check documented migrations for intentional breaks.
-
-**Gate.** Pass staged consumer checks on both roles, including UI, GPU,
-Foundation, retained layout and Linux desktop and session clients.
-At the source transition retire Swift XCFramework packaging, its dedicated
-shipping configuration, the swap and cross-release Swift ABI descriptors
-together. Preserve source baselines, native binary checksums, earlier
-assets and documentation. Update the SDK guide, skill and CI checks.
-Repeat the checks against the published package and verify the samples'
-independent results.
-
-## Phase 4 — Isolate desktop installations
+## Phase 2 — Isolate desktop installations
 
 Stage each Linux development runtime from the exact executable and
 library outputs recorded by Collider. The default runtime's programs hold
@@ -141,11 +86,14 @@ and recovery behavior. Carry exact dependencies into the
 [package cohort](../distribution/linux-package-distribution-and-update-plan.md#package-cohort)
 when Linux distribution resumes. Keep package production deferred.
 
-## Phase 5 — Switch Collider compilation and reuse together
+## Phase 3 — Switch Collider compilation and reuse together
 
 Change the [framework recipes](collider-architecture.md#frameworks) and
 their keys in the same step. Apply the qualified policy to first-party
-native Swift frameworks in every configuration. Remove library evolution,
+native Swift frameworks in every configuration but the SDK's, which keeps
+library evolution, package optimization and interfaces for
+[its clients](../distribution/prebuilt-swift-sdk-plan.md#invariant).
+Elsewhere remove library evolution,
 package optimization flags, Swift interface emission and the
 [Mac interface reload](collider-architecture.md#mac-release-frameworks-on-a-newer-xcode).
 Keep C module maps and headers. Key each client on the exact binary modules

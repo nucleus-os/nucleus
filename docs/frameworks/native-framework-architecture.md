@@ -23,9 +23,10 @@ that applications, engine users, and third-party developers build against.
   public frameworks' API and ABI baseline from `swift-api-digester` to the
   repository, and every change is diagnosed against the last release's
   baseline, so a break fails CI unless it is recorded. Applications
-  bundle their matching runtime. The [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
-  retires the cross-release Swift ABI check in Phase 3 and changes
-  Collider's framework compilation and reuse rules in Phase 5.
+  bundle their matching runtime. The [prebuilt SDK plan](../distribution/prebuilt-swift-sdk-plan.md)
+  keeps library evolution in the SDK's modules. The
+  [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
+  changes Collider's own framework compilation and reuse rules in Phase 3.
   `@frozen` and `@inlinable` are decisions recorded with
   their reasons, made for value types and hot paths the release benchmarks
   hold; a public type is resilient otherwise.

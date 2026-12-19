@@ -236,8 +236,8 @@ names the newest version whose executables the next need not run, and is
 zero while there is none. A deliberate break of the interface the two
 executables link names the newest public version there in the same change.
 Compare framework checksums before attributing a pass to binary changes.
-Phase 3 of the [native Swift deployment plan](native-swift-deployment-plan.md)
-replaces this test with source upgrades and independent application installs.
+Phase 3 of the [prebuilt SDK plan](../distribution/prebuilt-swift-sdk-plan.md)
+retires this test with the dynamic frameworks it swaps.
 
 For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
 follow the Pages root to the newest site. Check the declaration tokens
@@ -644,7 +644,7 @@ restored runs were `20261217T050018.425Z-2998389124`,
 
 Prioritize Cross for applications built and installed with their
 frameworks. The [native Swift deployment plan](native-swift-deployment-plan.md)
-sequences compiler qualification, SDK delivery, desktop isolation and
+sequences compiler qualification, desktop isolation and
 the change to development cache keys. Keep the existing checks until
 their replacements pass. The extra frontend flag in All showed no
 consistent advantage. Keep Package out of ordinary development builds.

@@ -14,10 +14,10 @@ optional device features. Qualify the Wasm artifact against its own
 loader, entry points and imports.
 
 The [native API and ABI checks](../architecture/system-architecture-qualification.md#baseline-review)
-and macOS executable swap still apply to binary Swift releases. Phase 3
-of the [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
-replaces the Swift binary compatibility checks with rebuilds from consumer
-source. Keep the public source review on both platforms.
+and macOS executable swap still apply to binary Swift releases. The
+[prebuilt SDK plan](prebuilt-swift-sdk-plan.md) replaces the macOS dynamic
+frameworks and the Linux sources with one static archive per platform and
+then retires the swap. Keep the public API review on every platform.
 
 ## Invariant
 
@@ -360,7 +360,7 @@ repository as macOS.
   links, only in its dynamic library directory, so the build must name that
   directory. The [package README](../../sdk/package/README.md) gives the
   command. A macOS program loads the XCFrameworks and the system's runtime
-  until the [source SDK](../collider/native-swift-deployment-plan.md#phase-3--deliver-swift-sources-on-both-native-platforms).
+  until the [macOS archive](prebuilt-swift-sdk-plan.md#phase-3--ship-the-macos-archive) ships.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux

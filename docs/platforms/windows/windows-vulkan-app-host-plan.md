@@ -280,8 +280,10 @@ the macOS and Linux ones:
 
 - Select the Windows slice by destination. The manifest runs on the
   builder, so a host `#if os(Windows)` alone cannot select a Linux
-  cross-build. Supply the Windows Skia archives as an artifact bundle.
-- `sdk.skia-bundle.windows` and `sdk.slice.windows` build them, and
+  cross-build. Package it as [Phase 5 of the prebuilt SDK plan](../../distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+  describes: one XCFramework holding Nucleus and Skia, for the dynamic
+  Swift runtime.
+- `sdk.slice.windows` builds it, and
   `sdk.release` joins the qualified slices. The rule that one
   path holds the same bytes in every slice is unchanged.
 - `sdk.consumer.windows-x86_64` builds and runs the consumer fixture against
