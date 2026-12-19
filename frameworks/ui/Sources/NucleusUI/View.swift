@@ -381,6 +381,10 @@ open class View: Responder, Accessible, ~Sendable {
                 if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
             }
         }
+        guard !childViews.isEmpty else { return }
+        var children: [View] = []
+        swap(&children, &childViews)
+        uiContext.releaseChildren(&children)
     }
 
     public func addSubview(_ child: View) {

@@ -78,6 +78,29 @@ import UITestSupport
         #expect(child.parentView == nil)
     }
 
+    @Test(arguments: [false, true]) func deepTreeReleasesWithoutExhaustingTheStack(
+        arranged: Bool
+    ) {
+        var destroyed = 0
+        do {
+            var root = View()
+            for level in 0..<50_000 {
+                let parent: View
+                if level % 10_000 == 0 {
+                    let probe = Probe()
+                    probe.onDestroy = { destroyed += 1 }
+                    parent = probe
+                } else {
+                    parent = View()
+                }
+                if arranged { parent.addArrangedSubview(root) } else { parent.addSubview(root) }
+                root = parent
+            }
+            #expect(destroyed == 0)
+        }
+        #expect(destroyed == 5)
+    }
+
     @Test func viewReleasedDuringNotificationIsNotNotified() {
         let first = Probe()
         var second: Probe? = Probe()

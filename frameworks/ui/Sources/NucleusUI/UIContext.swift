@@ -272,6 +272,31 @@ public final class UIContext: ~Sendable {
         runtimeHost.lifecycle.contextIDAllocator.release(namespace)
     }
 
+    private static let releaseLimit = 64
+    private var releaseDepth = 0
+    private var unreleasedChildren: [[View]] = []
+
+    /// Drop the children of a destroyed view. Destroying a child drops its
+    /// own children in turn, so past a fixed depth the outermost call drops
+    /// them instead. A tree of any depth then fits the machine stack.
+    func releaseChildren(_ children: inout [View]) {
+        guard releaseDepth < Self.releaseLimit else {
+            unreleasedChildren.append(children)
+            children = []
+            return
+        }
+        releaseDepth += 1
+        Self.drop(&children)
+        if releaseDepth == 1 {
+            while var next = unreleasedChildren.popLast() { Self.drop(&next) }
+        }
+        releaseDepth -= 1
+    }
+
+    /// The optimizer can move a release later within a function. Returning
+    /// from a separate one puts it before the depth is read again.
+    @inline(never) private static func drop(_ children: inout [View]) { children = [] }
+
     package func registerGlyphConsumer(_ view: GlyphView) {
         glyphConsumers[view.id] = WeakGlyphConsumer(view)
     }
