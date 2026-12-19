@@ -11,9 +11,11 @@ import NucleusWindowing
 // retained paint, independently of the lifetime of the target canvas.
 @MainActor
 final class RetainedPaint {
+    private var compiled = CompiledScene()
     private var effects: [UInt64: nucleus.skia.RuntimeEffect] = [:]
 
     func reset() {
+        compiled = CompiledScene()
         effects.removeAll()
     }
 
@@ -43,8 +45,9 @@ final class RetainedPaint {
         )
         let publication = store.publish(
             rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
-        let plan = PresentationWalk.buildFramePlan(
-            tree: publication.tree, damage: publication.damage, target: target,
+        compiled.update(publication, paints: store.resourceHost.paintContents)
+        let plan = compiled.buildFramePlan(
+            damage: publication.damage, target: target,
             frame: FrameInfo(outputId: 1), rootContexts: publication.rootContexts[1] ?? [])
         guard !plan.ops.isEmpty else { return -2 }
         prepareImages()

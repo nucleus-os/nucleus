@@ -455,6 +455,21 @@ connects it to views, focus, clipboard services and input methods.
 [Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
 carry line geometry and source positions without a live backend.
 
+Each native frame driver and browser painter owns one disposable
+[compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
+Its index maps layer identities to local geometry, scroll offsets, effect
+groups and the local portions of damage signatures. It retains scaled
+clips separately and shares ordered child ranges with the latest revision.
+Attach inherited opacity, placement and clipping per appearance. Recompute
+geometry when resizing or output alignment changes its bounds. A translated
+parent leaves its children's local records intact.
+
+Index immutable paint lists by image, text and runtime effect. Track
+material roles and scale-dependent raster producers separately. Image
+replacement under the same handle evicts affected native producers.
+Device residency and per-output presentation history stay with their
+existing owners.
+
 The [frame planner](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 walks the retained revision for one target. It keeps ordered appearances
 separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift)
@@ -542,6 +557,11 @@ roots, session-lock authority, changed identities and transient damage.
 [Layer pages](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift)
 share unchanged records. [Ordered child pages](../../frameworks/rendering/Sources/RenderModel/LayerOrder.swift)
 split on insertion and preserve order independently of layer identity.
+The publication owner gives each tree a stable source identity. A new
+source requires fresh compilation even when revision numbers match.
+Apply a delta only to its named base. For a skipped base compare detached
+pages in both directions, including removals. Shared pages end the search.
+The compiler holds one complete revision and no queue of old indices.
 The owner tracks active animations and modified records as it writes.
 A same-target evaluation with no intervening revision preserves the sample.
 The synchronous renderer keeps GPU handles and client obligations outside

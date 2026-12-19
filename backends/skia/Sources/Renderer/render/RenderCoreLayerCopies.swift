@@ -83,8 +83,9 @@ extension RenderCore {
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
         let publication = publishScene()
-        let plan = PresentationWalk.buildFramePlan(
-            tree: publication.scene.tree, target: target,
+        driver.scene.update(publication.scene, paints: resourceHost.paintContents)
+        let plan = driver.scene.buildFramePlan(
+            target: target,
             frame: FrameInfo(
                 outputId: request.outputID, width: target.pixelSize.width,
                 height: target.pixelSize.height, scale: target.scale, frameSerial: serial,

@@ -232,12 +232,12 @@ ownership.
 The [current publication](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 uses paged layers, ordered child ranges and binding-specific acceptance.
 The [held-reader control](render-benchmarking.md#held-revision-publication)
-measures sparse changes. Complete the compiled representation, retained
+measures sparse changes. [Incremental scene compilation](incremental-scene-rendering-plan.md)
+Phase 1 now updates local records on the existing executor. Complete retained
 visuals, storage accounting, source restoration and bounded reclamation
 before moving the executor.
 
-Complete [incremental scene compilation](incremental-scene-rendering-plan.md)
-Phase 1 and [retained visuals](visual-primitives-and-materials-plan.md)
+Complete [retained visuals](visual-primitives-and-materials-plan.md)
 Phase 1 here. Keep the published revision authoritative and its persistent
 compiled representation disposable. Measure both sides of publication.
 

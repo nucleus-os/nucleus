@@ -207,6 +207,12 @@ The reactor exported memory, `_initialize`, `submitFrame` and
 `completeFrame` with 22 initial pages. Check the following workload
 again when selecting a drawing backend.
 
+- Compile the four-layer revision through the production publication
+  owner. Hold the first plan, skip one publication and verify the new
+  paint opacity and unchanged client contributions. Keep the application
+  actor out of this fixture. Linking the actor-owned tree store pulled
+  in `clock_res_get`. The independent publication and compiler passed the
+  original import filter and matched native output in Chromium 159.
 - Reject invalid spans, strides, alignments and overflowing offsets.
   Normalize BGRA with alpha and verify the default output encoding and
   sRGB transfer. Evaluate opacity halfway through a linear animation.

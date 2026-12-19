@@ -133,13 +133,12 @@ func scene() -> LayerTree {
     return tree
 }
 
-func prepare(_ tree: LayerTree) -> FramePlan {
+func prepare(_ scene: CompiledScene) -> FramePlan {
     let target = RenderTargetAssembly.make(
         OutputTargetMetadata(
             outputId: 1, logicalRect: GlobalLogicalRect(x: 0, y: 0, width: 25, height: 10),
             pixelSize: OutputPixelSize(width: 50, height: 20), fractionalScale: 2))
-    return PresentationWalk.buildFramePlan(
-        tree: tree, target: target, frame: FrameInfo(outputId: 1))
+    return scene.buildFramePlan(target: target, frame: FrameInfo(outputId: 1))
 }
 
 #if arch(wasm32)
@@ -154,8 +153,13 @@ public func submitFrame() -> Int32 {
         BasicAnimation(
             keyPath: .opacity, fromValue: 0, toValue: 1, duration: 1, timingFunction: .linear))
     precondition(animation.evaluate(at: 0.5).value == .scalar(0.5))
-    let tree = scene()
-    let first = prepare(tree)
+    var tree = scene()
+    var publication = RenderPublication()
+    let compiler = CompiledScene()
+    let paints = PaintContentStore()
+    let cold = compiler.update(publication.publish(&tree, revision: 0), paints: paints)
+    precondition(cold == 4)
+    let first = prepare(compiler)
     let views = first.contributions
     precondition(views.map(\.layerID) == [1, 3])
     precondition(views.map { $0.visible.bounds?.width } == [16, 8])
@@ -170,7 +174,24 @@ public func submitFrame() -> Int32 {
     }
     precondition(order == [1, 2, 3])
     let previous = first.layerSnapshots
-    let repeated = prepare(tree)
+    // Keep the first frame alive while two publications pass its reader.
+    for i in 1...2 {
+        var tx = Transaction(contextId: compositorContextId)
+        var change = LayerPropertyUpdate(nodeId: 2)
+        change.opacity = Float(i) / 4
+        tx.propertyUpdates = [change]
+        guard case .success = TransactionApplier.apply(tx, to: &tree) else {
+            preconditionFailure("edit")
+        }
+        let revision = publication.publish(&tree, revision: UInt64(i))
+        if i == 2 { compiler.update(revision, paints: paints) }
+    }
+    let repeated = prepare(compiler)
+    guard case .textureQuad(let before) = first.ops[1],
+        case .textureQuad(let after) = repeated.ops[1]
+    else { preconditionFailure("missing paint") }
+    precondition(before.alpha == 1 && after.alpha == 0.5)
+    precondition(first.contributions == repeated.contributions)
     let damage = repeated.prepareDamage(previous: previous, preservesContents: false)
     precondition(damage.full && damage.bounds == OutputPixelRect(x: 0, y: 0, width: 50, height: 20))
     print("draw order", order, "sample", resources.clientSurfaceIDs, "redraw", damage.full)

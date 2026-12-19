@@ -62,13 +62,24 @@ func lowerLayerInput(
     parentFrame: ParentFrame?,
     layerOpacity: Float,
     grid: PixelGrid? = nil,
-    atRest: Bool = false
+    atRest: Bool = false,
+    compiled: CompiledLayer? = nil, preparedClip: RenderClip? = nil
 ) -> LayerInput? {
     // Only a layer at rest, translated without scale or rotation, aligns.
     let alignment =
-        atRest && parentMatrix.isTranslation && layer.composedTransform().isTranslation
+        atRest && parentMatrix.isTranslation
+            && (compiled?.translates ?? layer.composedTransform().isTranslation)
         ? grid : nil
-    let geometry = resolveLayerGeometry(layer, in: parentFrame, grid: alignment)
+    let geometry: ResolvedLayerGeometry
+    if let local = compiled?.local,
+        alignment == nil
+            || (alignment?.alignedLength(local.bounds.w) == local.bounds.w
+                && alignment?.alignedLength(local.bounds.h) == local.bounds.h)
+    {
+        geometry = local
+    } else {
+        geometry = resolveLayerGeometry(layer, in: parentFrame, grid: alignment)
+    }
     let bounds = geometry.bounds
     var worldMatrix = parentMatrix.concat(geometry.localMatrix)
     var aligned = false
@@ -77,7 +88,10 @@ func lowerLayerInput(
         worldMatrix.c3.y = alignment.alignedY(worldMatrix.c3.y)
         aligned = true
     }
-    let clip = accumulateClip(parentClip, layer, bounds, worldMatrix)
+    // Resizing or fractional alignment can change the scale of the authored clip.
+    let usePrepared = preparedClip != nil && bounds == layer.effectiveBounds()
+    let clip = accumulateClip(
+        parentClip, layer, bounds, worldMatrix, prepared: usePrepared ? preparedClip : nil)
     if case .empty = clip { return nil }
     let layerRect = mappedLogicalRect(worldMatrix, bounds)
     return LayerInput(
@@ -233,11 +247,11 @@ private func mappedLayerRect(
 /// value; a change to geometry/content/kind changes it. Mirrors
 /// `nativeLayerVisualSignature` (contract-parity, see file header).
 func nativeLayerVisualSignature(_ layer: Layer, _ combinedOpacity: Float) -> UInt64 {
-    nativeLayerSignature(
+    localSignature(
         layer,
-        combinedOpacity,
         revision: layer.model.visualRevision,
-        includesContent: true)
+        includesContent: true
+    ).includingOpacity(combinedOpacity)
 }
 
 /// Visual signature excluding sampled content identity. A localized paint
@@ -247,23 +261,21 @@ func nativeLayerCompositeSignature(
     _ layer: Layer,
     _ combinedOpacity: Float
 ) -> UInt64 {
-    nativeLayerSignature(
+    localSignature(
         layer,
-        combinedOpacity,
         revision: layer.model.compositeRevision,
-        includesContent: false)
+        includesContent: false
+    ).includingOpacity(combinedOpacity)
 }
 
-private func nativeLayerSignature(
+func localSignature(
     _ layer: Layer,
-    _ combinedOpacity: Float,
     revision: UInt64,
     includesContent: Bool
-) -> UInt64 {
+) -> SceneHasher {
     var h = SceneHasher(seed: 0x9ea3_7281_71fd_4c5b)
     h.u64(UInt64(layer.role.rawValue))
     h.u64(revision)
-    h.f32(combinedOpacity)
     h.f32(layer.effectiveOpacity())
 
     let bounds = layer.effectiveBounds()
@@ -336,7 +348,7 @@ private func nativeLayerSignature(
         }
     }
 
-    return h.final()
+    return h
 }
 
 /// Signature of a remote host's identity + placement. Mirrors
@@ -413,5 +425,12 @@ struct SceneHasher {
             x >>= 8
         }
     }
+    // Inherited opacity belongs to the appearance, so hash it last.
+    func includingOpacity(_ opacity: Float) -> UInt64 {
+        var result = self
+        result.f32(opacity)
+        return result.final()
+    }
+
     func final() -> UInt64 { state }
 }

@@ -83,7 +83,6 @@ extension RenderCore {
         }
         renderTarget.headroom = outputHeadroom(outputID)
         let pending = outputPresentationLedger.entries[outputID]
-        driver.imageResources.apply(resourceHost.images.takeMutations())
         for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
             driver.evictCompiledEffect(handle)
         }
@@ -99,13 +98,9 @@ extension RenderCore {
 
         let planned = driver.planFrame(
             FrameDriver.FramePlanRequest(
-                tree: scene.tree,
-                damage: pending?.damage,
+                snapshot: scene, damage: pending?.damage,
                 target: renderTarget,
                 frame: frame,
-                rootContexts: scene.rootContexts[outputID] ?? [compositorContextId],
-                rootLayerIDs: scene.rootLayers[outputID],
-                lockContexts: scene.allowedContexts(on: outputID),
                 colorPipeline: colorPipeline(outputID: outputID)),
             resolver: RenderCoreFrameResourceResolver(owner: self))
         return PlannedOutputFrame(

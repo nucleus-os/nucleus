@@ -126,6 +126,7 @@ struct FrameRenderResult {
 /// became of it: a texture whose recording is discarded was never filled, so
 /// its owner forgets it and fills another.
 @safe final class FrameDriver {
+    let scene = CompiledScene()
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
     /// Records draws, uploads and surfaces. Only the driver snaps it.
@@ -421,13 +422,10 @@ struct FrameRenderResult {
     /// What one output's frame composes: the tree, the output, and the
     /// composition filters that apply to it.
     struct FramePlanRequest {
-        var tree: LayerTree
+        var snapshot: RenderSnapshot
         var damage: [UInt64: DamageState]? = nil
         var target: RenderTarget
         var frame: FrameInfo
-        var rootContexts: [ContextID] = [compositorContextId]
-        var rootLayerIDs: [UInt64]? = nil
-        var lockContexts: Set<ContextID>? = nil
         /// What the output's final pass converts with; nil presents the
         /// composition as it is.
         var colorPipeline: OutputColorPipeline? = nil
@@ -464,14 +462,19 @@ struct FrameRenderResult {
     ) -> PlannedFrame {
         let clock = ContinuousClock()
         let started = clock.now
-        let plan = PresentationWalk.buildFramePlan(
-            tree: request.tree,
+        let output = request.target.outputId
+        let updated = scene.update(request.snapshot, paints: resourceHost.paintContents)
+        if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
+        let mutations = resourceHost.images.takeMutations()
+        imageResources.apply(mutations)
+        for id in scene.affected(by: mutations) { evictProducer(layerID: id) }
+        let plan = scene.buildFramePlan(
             damage: request.damage,
             target: request.target,
             frame: request.frame,
-            rootContexts: request.rootContexts,
-            rootLayerIDs: request.rootLayerIDs,
-            lockContexts: request.lockContexts,
+            rootContexts: request.snapshot.rootContexts[output] ?? [compositorContextId],
+            rootLayerIDs: request.snapshot.rootLayers[output],
+            lockContexts: request.snapshot.allowedContexts(on: output),
             sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
         let extended =

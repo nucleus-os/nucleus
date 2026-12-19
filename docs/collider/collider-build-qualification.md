@@ -667,8 +667,8 @@ passed. The drawing and text bridges still share one Skia link image.
 Collider checks them as one backend domain. Text shaping depends on
 typography and its backend without a UI exception.
 
-A walk edit reaches the packaged planner, native renderer and frame
-comparison. A portable metrics edit reaches text layout and the
+A walk edit reaches the packaged planner, native renderer, [scene benchmark](../graphics/render-benchmarking.md#incremental-scene-compilation)
+and frame comparison. A portable metrics edit reaches text layout and the
 comparison without rebuilding the walk. A text service edit leaves
 both the comparison and Android reusable. A DMA-BUF layout edit reaches
 Wayland validation and Linux Vulkan while Android, Metal and the browser

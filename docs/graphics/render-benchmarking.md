@@ -323,6 +323,51 @@ run. The measured reparent inside that case took 2.07 µs against
 10.56 µs. These development runs were unpaired. Repeat under matched
 conditions before attributing the difference to storage alone.
 
+### Incremental scene compilation
+
+Run `collider build benchmark.core.linux-x86_64 --output benchmark.core.linux-x86_64:results=.nucleus/scene.tar`
+and inspect `HeadlessBenchmarks/report.json` inside the archive. The
+[scene workloads](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/RenderModelBenchmarks.swift)
+hold the first publication and alternate a leaf opacity edit with a
+translation of the parent of 1,000 or 10,000 painted children. Use eight
+edits and divide each per-kind phase median by four. Measure cold
+compilation once per sample. Alternate which planner reads the tree first.
+Both planners emit and release complete plans. Time these separately
+from updating the persistent index. Keep timings diagnostic.
+
+Require eight compiled records, 15 populated slots on the detached leaf
+page and eight complete sets of draws. Page slots exclude branch storage,
+capacity, allocation overhead and resource payloads. A new branch level
+can change the number of copied branch slots.
+
+Run `collider test FramePlanningTests.linux-x86_64 RendererTests.linux-x86_64 RenderModelTests.linux-x86_64`.
+The [plan replay](../../frameworks/rendering/Tests/FramePlanningTests/CompiledSceneTests.swift)
+compares geometry, order, resource identities and damage with fresh
+evaluation. Include reparenting, skipped revisions, branch splits and
+collapse, equal revision numbers from different sources and resource
+replacement under a stable handle. The [pixel replay](../../backends/skia/Tests/RendererTests/CompiledScenePixelTests.swift)
+compares the ordered style draws on Skia raster surfaces. The
+[portable frame check](../platforms/web/web-platform-qualification.md#portable-frame-preparation)
+exercises publication and skipped revisions in full Swift Wasm.
+
+On Linux x86_64 with Swift 6.4.4, the release run on December 18 used
+three samples on the shared desktop between layout builds. Both sizes
+updated one record per edit and detached 15 populated layer slots.
+Cold compilation measured 1.35 ms and 15.21 ms respectively.
+
+| Children | Edit | Index update (µs) | Emit from index (ms) | Fresh walk (ms) |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000 | Leaf opacity | 3.15 | 2.36 | 2.61 |
+| 1,000 | Parent translation | 3.74 | 2.36 | 2.59 |
+| 10,000 | Leaf opacity | 5.78 | 25.10 | 26.89 |
+| 10,000 | Parent translation | 7.49 | 25.52 | 27.35 |
+
+Emission includes releasing the plan. The benchmark excludes GPU work.
+The number of compiled records stayed flat. Update time increased and
+full emission still scaled with draw count. The Skia comparison matched
+all 38 sampled frames. Recheck both measurements when changing the
+indices, order traversal or target projection.
+
 ### Frame copies and live scheduling
 
 Keep wall-clock budgets in performance qualification. In correctness tests

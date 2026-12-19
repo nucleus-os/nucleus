@@ -1,7 +1,7 @@
 # Incremental scene rendering
 
-Status: active. Phase 1 has started with [paged publication](render-benchmarking.md#held-revision-publication).
-Persistent compilation remains open. Preserve the [render contracts](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation). Implement the four phases in order within
+Status: active. Phase 1 runs on the existing executor. Phase 2 follows
+the executor move. Preserve the [render contracts](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation). Implement the four phases in order within
 [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phases 2, 4, 4 and 6 respectively. Freeze the Phase 1 measurements of
 that plan before changing the execution path.
@@ -68,12 +68,14 @@ revisions, merge changes since its base or rebuild the affected roots from
 the complete revision. Preserve old coverage until each target has advanced.
 Bound storage for old indices and reclaim it under the snapshot credits.
 
-**Gate.** Replay randomized edits, including high fanout, reparenting,
-resource replacement under a stable handle and skipped revisions. Compare
-order, geometry, resource dependencies and pixels with a fresh evaluation.
-At fixed depth and dependency count, increase unrelated elements tenfold.
-Require flat copied payload and no whole-scene walk for one leaf edit or
-one group translation. Report index updates separately from visible draws.
+**Phase 1 complete.** The [replay and scaling checks](render-benchmarking.md#incremental-scene-compilation)
+compare the [persistent compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+with fresh plans. Each leaf edit or group translation
+updates one record at both scene sizes. The native and browser paths
+share compilation. Full emission and damage comparison still visit the
+scene. Phase 2 uses the retained local bounds and order to select work.
+Render concurrency Phase 2 owns the remaining shared storage credits and
+reclamation limits across publication, preparation and submission.
 
 ### Example — Moving a toggle thumb
 
@@ -107,7 +109,8 @@ unrelated rows causes no extra label shaping or track recording.
 
 Start from the [mixed-refresh and rejected composition cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 Today [frame planning](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
-can cull occluded operations. The [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+projects the compiled records into a complete operation stream before
+culling occluded operations. The [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
 still resolves resources before computing damage and clips composition
 to one bounding rectangle. The [color pass](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
 draws the entire target. Use the per-buffer history in wlroots

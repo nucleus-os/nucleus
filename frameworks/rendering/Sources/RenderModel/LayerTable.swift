@@ -87,6 +87,47 @@ package struct LayerTable: Sendable {
             for layer in records { body(layer.id, layer) }
             for child in branches { child.visit(body) }
         }
+
+        // Match compressed prefixes even when insertion or deletion split
+        // or collapsed a branch. A shared buffer proves the whole page
+        // unchanged. Detached leaves conservatively contribute all 16 slots.
+        func collectDetached(from other: Page, into ids: inout Set<UInt64>) {
+            guard occupied != 0 else { return }
+            if other.shift > shift, other.covers(prefix) {
+                let mask = other.bit(prefix)
+                if other.occupied & mask != 0 {
+                    collectDetached(from: other.branches[other.offset(mask)], into: &ids)
+                    return
+                }
+            }
+            if shift == other.shift && covers(other.prefix) {
+                if shift == 0 {
+                    if LayerTable.sharesStorage(records, other.records) { return }
+                } else if LayerTable.sharesStorage(branches, other.branches) {
+                    return
+                }
+            }
+            for layer in records { ids.insert(layer.id) }
+            for child in branches { child.collectDetached(from: other, into: &ids) }
+        }
+    }
+
+    /// Recover skipped publications without retaining a delta log. Walk
+    /// both ways to include tombstones as well as insertions.
+    package func detachedIDs(from old: Self) -> Set<UInt64> {
+        var ids = Set<UInt64>()
+        root.collectDetached(from: old.root, into: &ids)
+        old.root.collectDetached(from: root, into: &ids)
+        return ids
+    }
+
+    private static func sharesStorage<T>(_ a: [T], _ b: [T]) -> Bool {
+        // Both buffers remain borrowed throughout the comparison.
+        a.withUnsafeBufferPointer { lhs in
+            b.withUnsafeBufferPointer { rhs in
+                unsafe lhs.baseAddress == rhs.baseAddress && lhs.count == rhs.count
+            }
+        }
     }
 
     /// Compare equal-topology revisions for the sparse publication benchmark.
@@ -94,14 +135,6 @@ package struct LayerTable: Sendable {
     /// overhead, spare capacity and separately retained drawing resources.
     package func detachedStorage(from old: Self) -> (pages: UInt64, records: UInt64, bytes: UInt64)?
     {
-        func sharesStorage<T>(_ a: [T], _ b: [T]) -> Bool {
-            // Both buffers remain borrowed throughout the comparison.
-            a.withUnsafeBufferPointer { lhs in
-                b.withUnsafeBufferPointer { rhs in
-                    unsafe lhs.baseAddress == rhs.baseAddress && lhs.count == rhs.count
-                }
-            }
-        }
         var pages: UInt64 = 0
         var records: UInt64 = 0
         var bytes: UInt64 = 0
@@ -110,12 +143,12 @@ package struct LayerTable: Sendable {
                 page.occupied == previous.occupied
             else { return false }
             if page.shift == 0 {
-                if !sharesStorage(page.records, previous.records) {
+                if !Self.sharesStorage(page.records, previous.records) {
                     pages += 1
                     records += UInt64(page.records.count)
                     bytes += UInt64(page.records.count * MemoryLayout<Layer>.stride)
                 }
-            } else if !sharesStorage(page.branches, previous.branches) {
+            } else if !Self.sharesStorage(page.branches, previous.branches) {
                 pages += 1
                 bytes += UInt64(page.branches.count * MemoryLayout<Page>.stride)
                 for i in page.branches.indices {

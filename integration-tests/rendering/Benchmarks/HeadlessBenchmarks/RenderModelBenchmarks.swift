@@ -1,4 +1,5 @@
 import BenchmarkSupport
+import FramePlanning
 import NucleusGraphics
 import RenderModel
 
@@ -8,6 +9,8 @@ func renderModelBenchmarks() -> [BenchmarkWorkload] {
         rawImageRegistrationWorkload(width: 48, height: 48),
         rawImageRegistrationWorkload(width: 3_840, height: 2_160),
         retainedTreeWorkload(layerCount: 10_000),
+        sceneWorkload(1_000),
+        sceneWorkload(10_000),
         heldPublicationWorkload(layerCount: 1_000),
         heldPublicationWorkload(layerCount: 10_000),
         sparseTransactionValidationWorkload(layerCount: 1_000),
@@ -506,5 +509,99 @@ private func damageRegionWorkload(
                         * UInt64(MemoryLayout<RegionRect>.stride),
                 ],
                 semanticChecksum: checksum)
+        })
+}
+
+@MainActor
+private func sceneWorkload(_ count: Int) -> BenchmarkWorkload {
+    let edits = 8
+    return BenchmarkWorkload(
+        category: "render-model", name: "scene-\(count)",
+        inputSize: UInt64(count), seed: 0x5343_454E_45,
+        budgets: [
+            .exact("draws", UInt64(count * edits)), .exact("compiled", UInt64(edits)),
+            .exact("detached_slots", 15),
+        ],
+        body: {
+            let target = RenderTargetAssembly.make(
+                OutputTargetMetadata(
+                    outputId: 1, logicalRect: .init(width: 1024, height: 1024),
+                    pixelSize: .init(width: 1024, height: 1024), fractionalScale: 1))
+            let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+            var setup = Transaction(contextId: compositorContextId)
+            let paints = store.resourceHost.paintContents
+            for index in 0...count {
+                let id = UInt64(index + 1)
+                var layer = LayerCreated(
+                    nodeId: id, kind: .container,
+                    position: Point2D(x: Float(index % 100 * 10), y: Float(index / 100 * 10)),
+                    anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 8, h: 8))
+                if index != 0 {
+                    let handle = paints.register(
+                        [.init(kind: .rect, w: 8, h: 8)], width: 8, height: 8)
+                    layer.initialContent = .paint(handle)
+                }
+                setup.created.append(layer)
+                setup.inserted.append(
+                    LayerInserted(nodeId: id, parentId: index == 0 ? 0 : 1, index: UInt32(index)))
+            }
+            try store.ingest(setup).get()
+            let compiler = CompiledScene()
+            var phases = BenchmarkPhaseRecorder()
+            let first = store.publish()
+            phases.measure("cold_compile") { _ = compiler.update(first, paints: paints) }
+            var times = phases.phaseNanoseconds
+            var detached: UInt64 = 0
+            var compiled: UInt64 = 0
+            var draws: UInt64 = 0
+            for i in 0..<edits {
+                var phases = BenchmarkPhaseRecorder()
+                var edit = Transaction(contextId: compositorContextId)
+                let leaf = i.isMultiple(of: 2)
+                var update = LayerPropertyUpdate(nodeId: leaf ? 2 : 1)
+                if leaf {
+                    update.opacity = i % 4 == 0 ? Float(0.5) : 1
+                } else {
+                    update.position = Point2D(x: Float(i), y: 0)
+                }
+                edit.propertyUpdates = [update]
+                try store.ingest(edit).get()
+                let revision = store.publish()
+                compiled += UInt64(
+                    phases.measure(leaf ? "leaf_compile" : "group_compile") {
+                        compiler.update(revision, paints: paints)
+                    })
+                func emit(_ fresh: Bool) -> Int {
+                    let phase = (leaf ? "leaf" : "group") + (fresh ? "_fresh" : "_plan")
+                    return phases.measure(phase) {
+                        let frame = FrameInfo(outputId: 1)
+                        if fresh {
+                            return PresentationWalk.buildFramePlan(
+                                tree: revision.tree,
+                                damage: revision.damage, target: target, frame: frame
+                            ).ops.count
+                        }
+                        return compiler.buildFramePlan(
+                            damage: revision.damage,
+                            target: target, frame: frame
+                        ).ops.count
+                    }
+                }
+                // Balance which path uses the warmed tree and release each
+                // frame before planning the next.
+                let freshFirst = i % 4 < 2
+                let a = emit(freshFirst)
+                let b = emit(!freshFirst)
+                guard a == b,
+                    let delta = revision.tree.layers.detachedStorage(from: first.tree.layers)
+                else { throw BenchmarkFailure.semantic("scene changed topology or draw count") }
+                detached = max(detached, delta.records)
+                draws += UInt64(a)
+                for (name, ns) in phases.phaseNanoseconds { times[name, default: 0] += ns }
+            }
+            return BenchmarkSample(
+                metrics: ["draws": draws, "compiled": compiled, "detached_slots": detached],
+                semanticChecksum: draws,
+                phaseNanoseconds: times)
         })
 }

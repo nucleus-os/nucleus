@@ -1,6 +1,9 @@
 /// One immutable publication. The model holds semantic handles only.
 /// Client uses, callbacks and GPU resources stay with their owners.
 package struct RenderSnapshot: Sendable {
+    /// Revision numbers are local to one publishing store.
+    package final class Source: Sendable {}
+    package let source: Source
     package let revision: UInt64
     package let baseRevision: UInt64?
     package let presentationNs: UInt64?
@@ -17,10 +20,46 @@ package struct RenderSnapshot: Sendable {
     }
 }
 
+/// One owner per tree. Only the immutable source token crosses with a
+/// revision. Publication itself needs no application executor or clock.
+package struct RenderPublication: ~Copyable {
+    private let source = RenderSnapshot.Source()
+    private var drainedRevision: UInt64?
+
+    package init() {}
+
+    package mutating func publish(
+        _ tree: inout LayerTree, revision: UInt64, presentationNs: UInt64? = nil,
+        rootContexts: [UInt64: [ContextID]] = [:],
+        rootLayers: [UInt64: [UInt64]] = [:],
+        lockComposition: [UInt64: Set<ContextID>]? = nil,
+        lockGeneration: UInt64 = 0
+    ) -> RenderSnapshot {
+        var damage: [UInt64: DamageState] = [:]
+        let base = drainedRevision
+        let changed = drainDamage(&tree, revision: revision) { damage[$0] = $1 }
+        return RenderSnapshot(
+            source: source,
+            revision: revision, baseRevision: base, presentationNs: presentationNs,
+            tree: tree, changed: changed, damage: damage,
+            rootContexts: rootContexts, rootLayers: rootLayers,
+            lockComposition: lockComposition, lockGeneration: lockGeneration)
+    }
+
+    fileprivate mutating func drainDamage(
+        _ tree: inout LayerTree, revision: UInt64, _ consume: (UInt64, DamageState) -> Void
+    ) -> Set<UInt64> {
+        guard drainedRevision != revision else { return [] }
+        drainedRevision = revision
+        return tree.layers.drainChanges(consume)
+    }
+}
+
 /// Owns the authoritative `LayerTree` and the present-demand bookkeeping the
 /// frame loop reads.
 @MainActor
 package final class RetainedTreeStore {
+    private var publication = RenderPublication()
     /// The authoritative scene. Read by the frame-plan walk each frame.
     package private(set) var tree = LayerTree()
 
@@ -36,7 +75,6 @@ package final class RetainedTreeStore {
     /// output has presented it. The frame loop keeps outputs due while it is
     /// set.
     package private(set) var presentDirty = false
-    private var drainedRevision: UInt64?
     private var lastSample: (time: UInt64, revision: UInt64)?
 
     /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
@@ -269,26 +307,16 @@ package final class RetainedTreeStore {
         lockComposition: [UInt64: Set<ContextID>]? = nil,
         lockGeneration: UInt64 = 0
     ) -> RenderSnapshot {
-        var damage: [UInt64: DamageState] = [:]
-        let base = drainedRevision
-        let changed = drainDamage { damage[$0] = $1 }
-        return RenderSnapshot(
-            revision: revision, baseRevision: base, presentationNs: lastSample?.time,
-            tree: tree, changed: changed, damage: damage,
+        publication.publish(
+            &tree, revision: revision, presentationNs: lastSample?.time,
             rootContexts: rootContexts, rootLayers: rootLayers,
             lockComposition: lockComposition, lockGeneration: lockGeneration)
-    }
-
-    private func drainDamage(_ consume: (UInt64, DamageState) -> Void) -> Set<UInt64> {
-        guard drainedRevision != revision else { return [] }
-        drainedRevision = revision
-        return tree.layers.drainChanges(consume)
     }
 
     /// Finish producer bookkeeping once every output has caught up.
     package func markPresented() {
         presentDirty = false
-        _ = drainDamage { _, _ in }
+        _ = publication.drainDamage(&tree, revision: revision) { _, _ in }
         var completions: [PresentationCompletionEvent] = []
         for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
             guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }

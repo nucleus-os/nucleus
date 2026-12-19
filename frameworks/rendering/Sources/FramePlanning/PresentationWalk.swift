@@ -1,17 +1,24 @@
-// The live presentation-tree walk builds a complete FramePlan from the retained
-// LayerTree. It replaces the footprint-fill skeleton with the renderer-coupled emit walker
-// (`PresentationPlanEmit`): descend the tree accumulating world matrix / clip /
-// opacity (via `lowerLayerInput`), and per visible layer emit the real op
-// vocabulary — a backdrop ExecSpec (pushing its group onto the foreground-
-// vibrancy stack for descendants), the resolved content TextureQuad (carrying the
-// rounded-clip mask, combined opacity, and a foreground-vibrancy reference to the
-// nearest ancestor backdrop group), and a decoration shadow. Content texture
-// handles are the content's own id within its role's space; the renderer resolves
-
+// A single target walk resolves inherited properties and emits visible operations.
+// Standalone consumers can supply a tree directly for a one-shot evaluation.
 package import RenderModel
 
 internal import struct NucleusGeometry.Rect
 internal import struct NucleusGraphics.Color
+
+extension CompiledScene {
+    package func buildFramePlan(
+        damage: [UInt64: DamageState]? = nil,
+        target: RenderTarget, frame: FrameInfo,
+        rootContexts: [ContextID] = [compositorContextId],
+        rootLayerIDs: [UInt64]? = nil,
+        lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
+    ) -> FramePlan {
+        PresentationWalk.emit(
+            tree: tree, compiled: self, damage: damage, target: target, frame: frame,
+            rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts,
+            sampleTime: sampleTime)
+    }
+}
 
 package enum PresentationWalk {
     /// Walk `tree` from its roots and produce a complete FramePlan onto `target`.
@@ -26,6 +33,19 @@ package enum PresentationWalk {
     /// black clear (`FrameDriver`). `nil` is the normal, unlocked composition.
     package static func buildFramePlan(
         tree: LayerTree, damage: [UInt64: DamageState]? = nil,
+        target: RenderTarget, frame: FrameInfo,
+        rootContexts: [ContextID] = [compositorContextId],
+        rootLayerIDs: [UInt64]? = nil,
+        lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
+    ) -> FramePlan {
+        emit(
+            tree: tree, compiled: nil, damage: damage, target: target, frame: frame,
+            rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts,
+            sampleTime: sampleTime)
+    }
+
+    fileprivate static func emit(
+        tree: LayerTree, compiled: CompiledScene?, damage: [UInt64: DamageState]? = nil,
         target: RenderTarget, frame: FrameInfo,
         rootContexts: [ContextID] = [compositorContextId],
         rootLayerIDs: [UInt64]? = nil,
@@ -46,7 +66,7 @@ package enum PresentationWalk {
                 } ?? tree.roots(for: rootContext)
             for rootId in entryRoots {
                 walk(
-                    tree, rootId, .identity, 1.0, .none, nil, [], target, plan,
+                    tree, compiled, rootId, .identity, 1.0, .none, nil, [], target, plan,
                     &contextStack, lockContexts, damage, atRest: true
                 )
             }
@@ -57,7 +77,7 @@ package enum PresentationWalk {
     }
 
     private static func walk(
-        _ tree: LayerTree,
+        _ tree: LayerTree, _ compiled: CompiledScene?,
         _ layerId: UInt64,
         _ parentMatrix: M44,
         _ parentOpacity: Float,
@@ -72,6 +92,7 @@ package enum PresentationWalk {
         atRest parentAtRest: Bool
     ) {
         guard var layer = tree.get(layerId) else { return }
+        let record = compiled?.records[layerId]
         if let damage { layer.damage = damage[layerId] ?? DamageState() }
         let layerOpacity = layer.effectiveOpacity()
         // A layer is at rest while neither it nor anything containing it is
@@ -82,14 +103,15 @@ package enum PresentationWalk {
                 layerId: layerId, layer: layer, parentMatrix: parentMatrix,
                 parentOpacity: parentOpacity, parentClip: parentClip,
                 parentFrame: parentFrame, layerOpacity: layerOpacity,
-                grid: PixelGrid(target), atRest: atRest
+                grid: PixelGrid(target), atRest: atRest, compiled: record,
+                preparedClip: layer.model.properties.clip == nil ? nil : compiled?.clips[layerId]
             )
         else { return }
         let frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
 
         if case .remoteHost(let targetContextId) = layer.kind {
             expandRemoteHost(
-                tree, host: input, frame: frame, targetContextId: targetContextId,
+                tree, compiled, host: input, frame: frame, targetContextId: targetContextId,
                 vibrancyStack: vibrancyStack, target: target, plan: plan,
                 contextStack: &contextStack, lockContexts: lockContexts, damage: damage,
                 atRest: atRest)
@@ -114,11 +136,14 @@ package enum PresentationWalk {
                     layerId,
                     LayerFrameSnapshot(
                         rect: rect,
-                        visualSignature: nativeLayerVisualSignature(
-                            input.layer, input.combinedOpacity),
-                        compositeSignature: nativeLayerCompositeSignature(
-                            input.layer,
-                            input.combinedOpacity),
+                        visualSignature: record?.visual.includingOpacity(input.combinedOpacity)
+                            ?? nativeLayerVisualSignature(
+                                input.layer, input.combinedOpacity),
+                        compositeSignature: record?.composite.includingOpacity(
+                            input.combinedOpacity)
+                            ?? nativeLayerCompositeSignature(
+                                input.layer,
+                                input.combinedOpacity),
                         structural: input.layer.damage.flags.structure,
                         contentDamaged: input.layer.damage.flags.content,
                         localizedContentDamage: projectedContentDamage(
@@ -138,7 +163,7 @@ package enum PresentationWalk {
         // Backdrop attachment: emit its blur band and become the active vibrancy
         // group for descendant content.
         if let attachment = layer.backdropAttachment {
-            let groupId = attachment.groupId != 0 ? attachment.groupId : layerId
+            let groupId = record?.group ?? (attachment.groupId != 0 ? attachment.groupId : layerId)
             if emitting { emitBackdrop(input, attachment, groupId, target, plan) }
             childStack.append(groupId)
         }
@@ -154,16 +179,17 @@ package enum PresentationWalk {
 
         // Children compose against the scrolled matrix; this layer's own
         // content, drawn above, does not.
-        let childMatrix = layerContentMatrix(input.worldMatrix, layer)
+        let childMatrix = layerContentMatrix(input.worldMatrix, layer, compiled: record)
         for childId in layer.children {
             walk(
-                tree, childId, childMatrix, input.combinedOpacity, input.clip, frame, childStack,
+                tree, compiled, childId, childMatrix, input.combinedOpacity, input.clip, frame,
+                childStack,
                 target, plan, &contextStack, lockContexts, damage, atRest: atRest)
         }
     }
 
     private static func expandRemoteHost(
-        _ tree: LayerTree,
+        _ tree: LayerTree, _ compiled: CompiledScene?,
         host input: LayerInput,
         frame: ParentFrame,
         targetContextId: ContextID,
@@ -188,7 +214,7 @@ package enum PresentationWalk {
 
         for rootId in roots {
             walk(
-                tree, rootId, input.worldMatrix, input.combinedOpacity,
+                tree, compiled, rootId, input.worldMatrix, input.combinedOpacity,
                 input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts, damage,
                 atRest: atRest)
         }

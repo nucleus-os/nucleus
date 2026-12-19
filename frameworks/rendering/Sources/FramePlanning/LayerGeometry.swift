@@ -166,8 +166,8 @@ private func autoresize(
 /// or shadow — a scrolling view's frame and chrome stay put while what it
 /// contains moves. This is the one place scrolling exists in the renderer: a
 /// scroll is a property update on one layer, and no descendant re-records.
-func layerContentMatrix(_ worldMatrix: M44, _ layer: Layer) -> M44 {
-    let scroll = layer.effectiveScrollOffset()
+func layerContentMatrix(_ worldMatrix: M44, _ layer: Layer, compiled: CompiledLayer? = nil) -> M44 {
+    let scroll = compiled?.scroll ?? layer.effectiveScrollOffset()
     guard scroll.x != 0 || scroll.y != 0 else { return worldMatrix }
     return worldMatrix.concat(M44.translate(-scroll.x, -scroll.y, 0))
 }
@@ -205,12 +205,15 @@ func rectIntersectionArea(_ a: LogicalRect, _ b: LogicalRect) -> Double {
 
 /// World-space rounded clip of a layer's own clip, if set, fitted to the
 /// layer's presented `bounds`. Mirrors `layerClipRect`.
-func layerClipRect(_ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44) -> RoundedClip? {
+func layerClipRect(
+    _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44, prepared: RenderClip? = nil
+) -> RoundedClip? {
     guard
-        let clip = ComposeHelpers.scaledClipForBounds(
-            clip: layer.model.properties.clip,
-            modelBounds: layer.model.properties.bounds,
-            effectiveBounds: bounds)
+        let clip = prepared
+            ?? ComposeHelpers.scaledClipForBounds(
+                clip: layer.model.properties.clip,
+                modelBounds: layer.model.properties.bounds,
+                effectiveBounds: bounds)
     else { return nil }
     let clipMatrix = worldMatrix.concat(clip.transform)
     let mapped = clipMatrix.mapRect(clip.rect.0, clip.rect.1, clip.rect.2, clip.rect.3)
@@ -225,9 +228,10 @@ func layerClipRect(_ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44) -> Roun
 /// propagates. The tighter (innermost) rounded clip's radii win. Mirrors
 /// `accumulateClip`.
 func accumulateClip(
-    _ parentClip: ClipState, _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44
+    _ parentClip: ClipState, _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44,
+    prepared: RenderClip? = nil
 ) -> ClipState {
-    let localClip = layerClipRect(layer, bounds, worldMatrix)
+    let localClip = layerClipRect(layer, bounds, worldMatrix, prepared: prepared)
     switch parentClip {
     case .empty:
         return .empty
