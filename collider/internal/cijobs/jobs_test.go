@@ -390,9 +390,8 @@ func TestBroadPublicationBudget(t *testing.T) {
 }
 
 // No hosted job measures. The benchmark programs are still built there, so
-// a machine that measures fetches them, and the test of what they assert
-// runs in the job that builds them.
-func TestHostedJobsCheckTheBenchmarksAndMeasureNone(t *testing.T) {
+// a machine that measures fetches them.
+func TestHostedJobsBuildTheBenchmarksAndMeasureNone(t *testing.T) {
 	for _, config := range []framework.Configuration{framework.Release, framework.Debug} {
 		tasks := catalog.Tasks(config)
 		jobs, err := divided(tasks, nil)
@@ -418,14 +417,10 @@ func TestHostedJobsCheckTheBenchmarksAndMeasureNone(t *testing.T) {
 		if measurements == 0 {
 			t.Fatal("the catalog declares no measurement")
 		}
-		const check = "test.benchmark-budgets.linux-x86_64"
-		if owner[check] == "" {
-			t.Fatalf("no job runs %s", check)
-		}
 		for _, program := range []string{"HeadlessBenchmarks", "LinuxBenchmarks", "WaylandBenchmarks", "WaylandShmProbe"} {
 			name := "framework." + program + ".release.linux-x86_64"
-			if owner[name] != owner[check] {
-				t.Fatalf("%s builds %s, and %s runs %s", owner[name], name, owner[check], check)
+			if owner[name] == "" {
+				t.Fatalf("no job builds %s", name)
 			}
 		}
 	}

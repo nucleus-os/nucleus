@@ -515,14 +515,6 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		Executables: []string{"WaylandShmProbe"}, Measure: true,
 		Hardware: "two physical CPU cores for isolated SHM placement trials",
 	})
-	// What the benchmark programs assert holds on any machine, so it runs
-	// as a test: started without arguments, a program runs each workload
-	// twice, requires the same structure both times and every count within
-	// its budget, and keeps no timing.
-	lanes = append(lanes, testlane.Lane{
-		Name: "test.benchmark-budgets." + role.Linux, Build: linux(framework.Release),
-		Executables: []string{"HeadlessBenchmarks", "LinuxBenchmarks"},
-	})
 	configurations := map[string]framework.Configuration{
 		"address": framework.Address, "undefined": framework.Undefined, "thread": framework.Thread,
 	}

@@ -19,17 +19,14 @@ runner is one, so [no hosted job measures](../collider/ci-architecture.md#jobs):
 a hosted runner shares its processor, and two of its runs of one program
 differed by more than the changes these measurements judge. Hosted jobs
 build the benchmark programs, so a measuring machine fetches them and
-executes only the measurement. They also run what the core and Linux
-programs assert on any machine, as a test:
+executes only the measurement.
 
-```sh
-collider test benchmark-budgets.linux-x86_64
-```
-
-Started without arguments, a benchmark program runs each workload twice,
-requires the same structure and checksum both times and every count
-within its budget, and keeps no timing. A count that moves fails there.
-A time that moves is read from a measurement.
+A measurement runs each workload several times and fails unless every run
+has the same structure and checksum and every count is within its budget,
+so a timing always belongs to the work its workload names. These budgets
+guard the measurement. A count that protects behavior is a test in the
+suite of the module that does the work, where a change to that module runs
+it.
 
 The [desktop vision](../strategy/nucleus-desktop-vision.md) defines the experiences
 these measurements should explain. For comparisons between desktops, use

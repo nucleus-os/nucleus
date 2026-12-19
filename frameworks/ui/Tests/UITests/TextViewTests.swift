@@ -137,6 +137,10 @@ struct NucleusTextEditorStressTests {
             .map { "line \($0)" }
             .joined(separator: "\n")
         let (editor, _) = makeEditor(text)
+        editor.prepareVisibleParagraphLayouts()
+        #expect(
+            editor.paragraphLayoutCreationCount
+                <= UInt64(TextDocumentLayoutStore.maximumCachedParagraphs))
 
         let maximum = editor.scrollView.maximumOffset.y
         for step in 0...100 {

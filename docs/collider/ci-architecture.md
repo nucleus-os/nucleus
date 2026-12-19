@@ -317,10 +317,9 @@ needs hardware. A machine that meets the requirement
 [measures](../graphics/render-benchmarking.md), and Collider runs each
 measurement [alone](collider-architecture.md#execution) among the
 command's actions. Hosted
-jobs still build the benchmark programs, so that machine fetches them,
-and run what those programs assert on any machine as the test
-`test.benchmark-budgets`: each workload twice, the same structure both
-times and every count within its budget.
+jobs still build the benchmark programs, so that machine fetches them.
+The counts of work that hold on any machine are tests in the suites of the
+modules that do the work.
 
 ### Hosted availability
 

@@ -869,8 +869,7 @@ entire build on another runner.
 Run [the placement tests](../../collider/internal/cijobs/jobs_test.go)
 in both configurations. Check that assembly and every tree it installs
 share one job, that a lone assembly miss schedules only assembly, that
-no job measures and that the job building the benchmark programs runs
-`test.benchmark-budgets`. Compare the hosted runtime
+no job measures and that a job builds each benchmark program. Compare the hosted runtime
 archive digest, transfer bytes and execution time. Report eliminated
 waits separately from the delays of surviving pairs.
 

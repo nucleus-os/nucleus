@@ -302,6 +302,7 @@ struct LinuxHostReactorTests {
         #expect(batch.events.count == 1)
         #expect(batch.events[0].token == 7)
         #expect(batch.events[0].failureCode == nil)
+        #expect(reactor.metrics.cancellationsPrepared == 1)
         await reactor.shutdown()
     }
 

@@ -508,5 +508,19 @@ extension Result where Success == Void {
         #expect(diagnostics.validationAncestorSteps == 2)
         #expect(diagnostics.applyDictionaryProbes == 1)
         #expect(tree.layers.count == layerCount)
+
+        var reparent = Transaction(contextId: context)
+        reparent.inserted = [LayerInserted(nodeId: 2, parentId: 3, index: 0)]
+        diagnostics = TransactionApplier.ApplyDiagnostics()
+        #expect(
+            TransactionApplier.apply(
+                reparent,
+                to: &tree,
+                diagnostics: &diagnostics
+            ).succeeded)
+        #expect(diagnostics.validationNodesVisited <= 3)
+        #expect(diagnostics.validationAncestorSteps <= 2)
+        #expect(diagnostics.applyDictionaryProbes <= 3)
+        #expect(tree.get(2)?.parent == 3)
     }
 }

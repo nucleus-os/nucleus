@@ -24,24 +24,38 @@ private final class Scripted {
     }
 }
 
+/// Measures `scripted` against `budget` and returns its report, if one was
+/// written.
 @MainActor
-@Test
-func aProgramWithoutArgumentsChecksEachWorkloadTwice() async throws {
-    let scripted = Scripted(4)
+private func measure(
+    _ scripted: Scripted, budget: MetricBudget, arguments: [String] = []
+) async throws -> String {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("benchmark-program-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
     try await BenchmarkProgram.run(
-        workloads: [scripted.workload(budget: .exact("operations", 4))],
-        arguments: [], productName: "Scripted")
-    #expect(scripted.runs == 2)
+        workloads: [scripted.workload(budget: budget)],
+        arguments: ["--output", directory.path] + arguments, productName: "Scripted")
+    return String(
+        decoding: try Data(contentsOf: directory.appendingPathComponent("report.json")),
+        as: UTF8.self)
 }
 
 @MainActor
 @Test
-func aCheckFailsACountOutsideItsBudget() async {
-    let scripted = Scripted(5)
+func aMeasurementRunsItsIterationsAndWritesItsReport() async throws {
+    let scripted = Scripted(4)
+    let report = try await measure(
+        scripted, budget: .exact("operations", 4), arguments: ["--iterations", "5"])
+    #expect(scripted.runs == 5)
+    #expect(report.contains("\"iterations\" : 5"))
+}
+
+@MainActor
+@Test
+func aMeasurementFailsACountOutsideItsBudget() async {
     await #expect {
-        try await BenchmarkProgram.run(
-            workloads: [scripted.workload(budget: .maximum("operations", 4))],
-            arguments: [], productName: "Scripted")
+        try await measure(Scripted(5), budget: .maximum("operations", 4))
     } throws: { error in
         guard case BenchmarkFailure.budget(_, "operations", .maximum, 4, 5) = error else {
             return false
@@ -52,12 +66,9 @@ func aCheckFailsACountOutsideItsBudget() async {
 
 @MainActor
 @Test
-func aCheckFailsAWorkloadWhoseStructureDiffersBetweenRuns() async {
-    let scripted = Scripted(4, 5)
+func aMeasurementFailsAWorkloadWhoseStructureDiffersBetweenRuns() async {
     await #expect {
-        try await BenchmarkProgram.run(
-            workloads: [scripted.workload(budget: .maximum("operations", 8))],
-            arguments: [], productName: "Scripted")
+        try await measure(Scripted(4, 5), budget: .maximum("operations", 8))
     } throws: { error in
         guard case BenchmarkFailure.nondeterministic = error else { return false }
         return true
@@ -66,22 +77,7 @@ func aCheckFailsAWorkloadWhoseStructureDiffersBetweenRuns() async {
 
 @MainActor
 @Test
-func aMeasurementRunsItsIterationsAndWritesItsReport() async throws {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("benchmark-program-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let scripted = Scripted(4)
-    try await BenchmarkProgram.run(
-        workloads: [scripted.workload(budget: .exact("operations", 4))],
-        arguments: ["--output", directory.path, "--iterations", "5"], productName: "Scripted")
-    #expect(scripted.runs == 5)
-    let report = try Data(contentsOf: directory.appendingPathComponent("report.json"))
-    #expect(String(decoding: report, as: UTF8.self).contains("\"iterations\" : 5"))
-}
-
-@MainActor
-@Test
-func iterationsWithoutAnOutputAreRefused() async {
+func aProgramWithoutAnOutputIsRefused() async {
     let scripted = Scripted(4)
     await #expect {
         try await BenchmarkProgram.run(

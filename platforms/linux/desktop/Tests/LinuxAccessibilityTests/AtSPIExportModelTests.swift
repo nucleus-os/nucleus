@@ -64,6 +64,36 @@ struct AtSPIExportModelTests {
         #expect(!bridge.perform(.init(target: second.accessibilityID, action: .press)))
     }
 
+    @Test func anUpdateProjectsOnlyTheObjectsItNames() {
+        let root = View()
+        let buttons = (0..<64).map { Button(title: "Item \($0)") }
+        for button in buttons { root.addSubview(button) }
+        let scene = makeScene(root: root)
+        defer { withExtendedLifetime(scene) {} }
+        let tree = scene.accessibilityTree
+        var model = AtSPIExportModel(applicationName: "Test")
+
+        let update = tree.publish()
+        let initial = model.project(snapshot: tree.snapshot, update: update)
+        #expect(tree.snapshot.nodes.count > buttons.count)
+        #expect(initial.objectsProjected == UInt64(tree.snapshot.nodes.count + 1))
+        #expect(initial.addedPaths == initial.objectsProjected)
+
+        let unchanged = tree.publish()
+        let clean = model.project(snapshot: tree.snapshot, update: unchanged)
+        #expect(clean.objectsProjected == 0)
+        #expect(clean.emittedEvents == 0)
+
+        buttons[7].title = "Renamed"
+        let renamed = tree.publish()
+        let incremental = model.project(snapshot: tree.snapshot, update: renamed)
+        #expect(incremental.objectsProjected == 1)
+        #expect(incremental.objectsReused == initial.exportedObjects - 1)
+        #expect(incremental.emittedEvents == 1)
+        #expect(incremental.addedPaths == 0)
+        #expect(incremental.removedPaths == 0)
+    }
+
     @Test func stablePathsRolesStatesAndActionsSurviveUpdates() throws {
         let root = View()
         let button = Button(title: "Apply")
