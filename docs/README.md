@@ -416,18 +416,18 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Continue [hermetic macOS builds](collider/hermetic-macos-builds-plan.md)
-   at its qualification of clean hosts. Every macOS build action runs
-   under the [confinement](collider/collider-architecture.md#macos-confinement),
-   which [produces](collider/collider-build-qualification.md#macos-confinement)
-   the same keys and bytes on a hosted runner and a developer's Mac. It
-   follows the
-   [Linux environment](collider/collider-architecture.md#linux-environment),
-   which is complete and [qualified](collider/collider-build-qualification.md#linux-environment-replacement)
-   on hosted runners, a clean host and a workstation.
+Both roles build in a declared environment, so a first clone of a revision
+protected main has built fetches its products and compiles nothing. Every
+macOS build action runs under the
+[confinement](collider/collider-architecture.md#macos-confinement), which is
+[qualified](collider/collider-build-qualification.md#macos-confinement) on
+hosted runners and a developer's Mac, and every Linux action in a root of
+the [Linux environment](collider/collider-architecture.md#linux-environment),
+[qualified](collider/collider-build-qualification.md#linux-environment-replacement)
+on hosted runners, a clean host and a workstation.
 
-Keep the [other open checks](collider/collider-build-qualification.md#open)
-and the following work independent of the build environment migration.
+Keep the [open checks](collider/collider-build-qualification.md#open)
+and the following work independent of each other.
 
 1. Complete [hardware qualification records](collider/hosted-ci-plan.md) for
    the tested product digests.

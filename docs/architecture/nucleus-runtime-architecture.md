@@ -1022,8 +1022,11 @@ runtime state never migrates, and no aliases or dual reads are added.
 
 ## Toolchains and artifacts
 
-macOS uses the Xcode `collider/roles.json` declares, and the Mac runs no
-containers. Linux x86_64 builds natively with swift.org's pinned toolchain
+macOS builds with the Xcode `collider/roles.json` declares, which a host
+installs and Collider runs by path under its
+[macOS confinement](../collider/collider-architecture.md#macos-confinement):
+every Mac that holds that Xcode writes the same bytes, whatever else it
+installs or selects. The Mac runs no containers. Linux x86_64 builds natively with swift.org's pinned toolchain
 in roots of Collider's [Linux environment](../collider/collider-architecture.md#linux-environment):
 pinned trees of the toolchain and of Ubuntu 26.04's packages, which every
 Linux x86_64 host assembles to the same bytes whatever it installs. A pin

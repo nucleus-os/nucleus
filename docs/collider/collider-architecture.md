@@ -182,6 +182,57 @@ host that selects another than the declared one, and the
 [Xcode selection step](../../.github/actions/select-xcode/action.yml)
 switches a hosted runner to it. A host's selection changes nothing else.
 
+Xcode is installed under Apple's license and is never redistributed: it
+stays a locally provisioned input that its version and build identify. No
+task runs the Metal compiler, which belongs to a toolchain with a version
+of its own that no profile shows: an application compiles its shaders
+through the SDK's shader plugin or at run time. When the
+[shader plugin](../graphics/nucleus-gpu-plan.md) compiles Metal libraries
+on macOS, the consumer check's host needs that toolchain as an application
+developer's Mac does, and that work declares it for the host.
+
+A guest system is not the design. `apple/container` runs Linux guests,
+which hold neither Xcode nor Metal. A macOS guest pins the whole system at
+the price of an image for each Xcode, paravirtual graphics that qualify no
+Apple GPU, and a second layer of virtualization that GitHub's arm64 macOS
+runners, themselves guests, do not provide. The manual marks
+`sandbox-exec` deprecated and names no replacement for confining a
+command, while SwiftPM and the Swift compiler apply it to manifests and
+plugins themselves. Reopen the guest design if a macOS release removes it:
+the capability check then fails every Mac clearly.
+
+### Xcode and system updates
+
+The role moves to another Xcode by one edit: the version and build in
+`collider/roles.json`, which the keys, the survey and the selection step
+all read.
+
+1. Wait until every hosted `xcode-27` runner holds the new Xcode. The image
+   rolls it out over days, and a job that lands on the older image cannot
+   find it. Read the image from the `Runner Image` lines of the role's
+   recent jobs, as [hosts that differ](collider-build-qualification.md#hosts-that-differ-from-their-role)
+   records.
+2. Install it on each developer's Mac under `/Applications`, under any
+   name and beside the old one. Only the consumer check asks a host to
+   select it.
+3. Declare it. Every macOS task that reads Xcode takes a new key, and the
+   Linux, Android and portable keys remain. Run the
+   [confinement's check](collider-build-qualification.md#macos-confinement)
+   on a Mac first: a new Xcode's tools may ask for a path the profile does
+   not show, and the denial names it.
+4. Protected main then builds the macOS role once and publishes the SDK
+   version the changed bytes make. A Mac that still holds only the old
+   Xcode builds under keys of its own until it installs the new one.
+
+Returning to the previous declaration returns every key to the one its
+products are stored under. A system update changes no key, because no key
+names the system's build: the role declares only the system's major
+version. An update must
+leave the three capabilities standing, which `collider setup` shows, and
+the weekly reproduction sweep rebuilds the stored products on the updated
+image and compares their bytes. A new major system is a new declaration
+and changes every macOS key.
+
 ## Linux environment
 
 A Linux action runs in a root that holds its environment's trees, the
@@ -339,6 +390,14 @@ supplies what it reads.
 | Compilation, packaging and isolated tests | A root: read-only verified trees, declared sources and products, private writable scratch, explicit outputs and no network. It holds no device of the host: a lane's Vulkan loader finds Mesa's software driver in the test tree, and its result holds on every host. |
 | Device and session tests, and benchmarks | The host, for the render node, the display, the seat, delegated services and the drivers a user runs, with the Swift runtime from its tree and the packages the role declares. A result binds to the digests it tested and to the host's facts. |
 | Applications and external consumers | The host: `collider run`, the language server and the SDK consumer check, each with the Swift toolchain from its tree. The check builds as an application developer does, against the host's own installation of what the toolchain and the SDK's README ask for. |
+
+The macOS role keeps the classes. Its bootstrap and acquisition are the
+host's, with the pinned Go, Git and the search for the declared Xcode. Its
+compilation, linking, packaging and isolated tests run under the
+[confinement](#macos-confinement). Its Metal and window server lanes run
+on the host and bind their results to the digests they tested. Its
+applications and consumers are the three things the confinement leaves on
+the host.
 
 ### Mac release frameworks on a newer Xcode
 
