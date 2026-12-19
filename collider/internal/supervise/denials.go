@@ -33,16 +33,34 @@ var denial = regexp.MustCompile(`^(?:\d+ duplicate reports? for )?Sandbox: (.+)\
 // programs that asked, sorted. The unified log keeps the reports, and any
 // account reads them. A log that cannot be read denies nothing here: the
 // command's own failure stands.
+//
+// The kernel reports a denial to the log after the refused call returns,
+// so a command that fails on its first refusal can end before the log
+// holds the report. A read that finds nothing is repeated over the waits
+// below, which only a command that failed for another reason spends whole.
 func denials(ctx context.Context, report string, since time.Time) []string {
 	// The log matches a start time to the second.
 	start := since.Add(-time.Second).Format("2006-01-02 15:04:05")
-	output, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--style", "ndjson", "--start", start,
-		"--predicate", fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS %q`, report)).Output()
-	if err != nil {
-		return nil
+	for _, wait := range denialWaits {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		output, err := exec.CommandContext(ctx, "/usr/bin/log", "show", "--style", "ndjson", "--start", start,
+			"--predicate", fmt.Sprintf(`sender == "Sandbox" AND eventMessage CONTAINS %q`, report)).Output()
+		if err != nil {
+			return nil
+		}
+		if found := parseDenials(output, report); len(found) > 0 {
+			return found
+		}
 	}
-	return parseDenials(output, report)
+	return nil
 }
+
+// denialWaits are the pauses before each read of the log.
+var denialWaits = []time.Duration{0, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1600 * time.Millisecond}
 
 // parseDenials reads the log's records, one JSON object a line.
 func parseDenials(records []byte, report string) []string {
