@@ -33,13 +33,7 @@ func prepareBrowser(ctx context.Context, env *task.Env, dir string, wasm, bindin
 		}
 	}
 	// A self-contained page needs neither a server nor file access from JS.
-	document := "<!doctype html><meta charset=utf-8><body><script>const binary='" + base64.StdEncoding.EncodeToString(wasm) +
-		"', bindings='" + base64.StdEncoding.EncodeToString(bindings) + "';\n" + string(js) + "</script>"
-	budget := "60000"
-	if len(bindings) != 0 {
-		// Leave room for off-thread compilation and the first compositor
-		// callback. Once the fixture settles, virtual time skips to the end.
-		budget = "300000"
-	}
-	return headless.Page(ctx, env, dir, document, budget)
+	script := "const binary='" + base64.StdEncoding.EncodeToString(wasm) +
+		"', bindings='" + base64.StdEncoding.EncodeToString(bindings) + "';\n" + string(js)
+	return headless.Page(ctx, env, dir, "", script)
 }

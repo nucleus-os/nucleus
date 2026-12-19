@@ -93,7 +93,7 @@ async function check() {
     const advances = labels.map(label => context.measureText(label).width)
     const widths = advances.map(Math.round)
     const geometry = Object.fromEntries(Object.entries(traces).map(([name, trace]) => [name, replay(trace, widths)]))
-    document.body.textContent = "passed:" + btoa(JSON.stringify({geometry, advances, widths}))
+    return btoa(JSON.stringify({geometry, advances, widths}))
 }
 
-check()
+publish(check)

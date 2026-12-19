@@ -63,7 +63,6 @@ const runtime = {
     }
 }
 async function run() {
-    document.body.replaceChildren()
     const module = await WebAssembly.compile(Uint8Array.fromBase64(binary))
     if (bindings) {
         await runApplication(module)
@@ -82,10 +81,6 @@ async function run() {
             catch (error) { if (error !== exit) throw error }
         }
     }
-    document.body.textContent = "passed:" + Uint8Array.from(stdout).toBase64()
+    return Uint8Array.from(stdout).toBase64()
 }
-// Keep virtual time advancing in small steps while Chromium compiles off-thread.
-const pending = setInterval(() => {}, 1)
-run().catch(error => {
-    document.body.textContent = "failed:" + error
-}).finally(() => clearInterval(pending))
+publish(run)

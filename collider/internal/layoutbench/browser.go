@@ -67,12 +67,12 @@ func checkCSS(ctx context.Context, env *task.Env, dir string) (map[string]string
 	if err != nil {
 		return nil, err
 	}
-	document := `<!doctype html><meta charset=utf-8><style>
+	const style = `<style>
 body { margin: 0; direction: ltr; font: 16px/1 monospace }
 div { display: flex; flex: 0 0 auto; box-sizing: border-box; min-width: 0; min-height: 0;
       align-items: flex-start; align-content: flex-start; justify-content: flex-start }
-</style><body><script>const {traces, labels, font} = ` + string(data) + ";\n" + string(js) + "</script>"
-	command, err := headless.Page(ctx, env, dir, document, "60000")
+</style>`
+	command, err := headless.Page(ctx, env, dir, style, "const {traces, labels, font} = "+string(data)+";\n"+string(js))
 	if err != nil {
 		return nil, err
 	}

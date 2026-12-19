@@ -15,8 +15,32 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Page prepares an offline Linux command. Acquire the browser on the host.
-func Page(ctx context.Context, env *task.Env, dir, document, budget string) (process.Command, error) {
+// publish runs the page's work and leaves its base64 result as the page's
+// whole body. The browser prints the page at its load event, which a frame
+// left open holds back until the work settles. The work so takes the time
+// it needs, such as a compiler's on other threads of a busy machine, and
+// only the command's own deadline ends it. Chromium's virtual time does not
+// wait for those threads: its budget can run out before they finish.
+const publish = `async function publish(work) {
+    const loading = document.documentElement.appendChild(document.createElement("iframe"))
+    loading.contentDocument.open()
+    document.body.replaceChildren()
+    try {
+        document.body.textContent = "passed:" + await work()
+    } catch (error) {
+        document.body.textContent = "failed:" + error
+    }
+    loading.contentDocument.close()
+    loading.remove()
+}
+`
+
+// Page prepares an offline Linux command for a page with this head, whose
+// script passes publish a function that returns its base64 result. The
+// command ends once the function settles, so run it under a deadline.
+// Acquire the browser on the host.
+func Page(ctx context.Context, env *task.Env, dir, head, script string) (process.Command, error) {
+	document := "<!doctype html><meta charset=utf-8>" + head + "<body><script>" + publish + script + "</script>"
 	sandbox, err := linuxroot.BrowserRun.Root(ctx, env)
 	if err != nil {
 		return process.Command{}, err
@@ -34,7 +58,7 @@ func Page(ctx context.Context, env *task.Env, dir, document, budget string) (pro
 	// desktop or writable host mount.
 	return process.Command{
 		Path: "/browser/chrome-headless-shell",
-		Args: []string{"--no-sandbox", "--dump-dom", "--virtual-time-budget=" + budget, "--disable-gpu",
+		Args: []string{"--no-sandbox", "--dump-dom", "--disable-gpu",
 			"--user-data-dir=/tmp/profile", "file:///consumer.html"},
 		Env: []string{"HOME=/tmp", "PATH=/usr/bin", "LANG=C.UTF-8"}, Dir: "/tmp", Isolated: true,
 		Root: sandbox.With(
