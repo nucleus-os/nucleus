@@ -93,7 +93,7 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	}
 	// A CI job carries the planning job's keys and installs the declared
 	// toolchains before executing, so it takes the declared product.
-	if hit, err := withPublished(Options{Expect: map[string]string{}}); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
+	if hit, err := withPublished(Options{DeclaredKeys: true}); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
 		t.Fatalf("a CI job planning before its toolchain install: %+v, %v, %d executions", hit, err, executions)
 	}
 	// Before installing, a CI job reports what it would execute.

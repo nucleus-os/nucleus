@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
@@ -55,17 +56,19 @@ func TestSummaryListsTasksAndExplainsFailures(t *testing.T) {
 // Idle time counts only spans in which a task awaited another job while
 // none of the job's own tasks executed.
 func TestIdleTimeCountsOnlyWaitsWithNothingExecuting(t *testing.T) {
-	var a activity
-	a.change(1, 0) // a task executes
-	a.change(0, 1) // another awaits while it executes: not idle
-	time.Sleep(20 * time.Millisecond)
-	a.change(-1, 0) // the executing task finishes: idle from here
-	time.Sleep(30 * time.Millisecond)
-	a.change(0, -1)
-	time.Sleep(20 * time.Millisecond)
-	if idle := a.idle(); idle < 30*time.Millisecond || idle > 45*time.Millisecond {
-		t.Fatalf("idle %s, want the 30ms spent only awaiting", idle)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var a activity
+		a.change(1, 0) // a task executes
+		a.change(0, 1) // another awaits while it executes: not idle
+		time.Sleep(20 * time.Second)
+		a.change(-1, 0) // the executing task finishes: idle from here
+		time.Sleep(30 * time.Second)
+		a.change(0, -1)
+		time.Sleep(20 * time.Second)
+		if idle := a.idle(); idle != 30*time.Second {
+			t.Fatalf("idle %s, want the 30s spent only awaiting", idle)
+		}
+	})
 }
 
 // A run with two failures, one inside an action and one outside any, and

@@ -142,6 +142,7 @@ func resolveCommand(mode mode) *cobra.Command {
 			if err := json.Unmarshal(data, &options.Expect); err != nil {
 				return fmt.Errorf("read %s: %w", expectPath, err)
 			}
+			options.DeclaredKeys = true
 		}
 		if options.Test.Repetitions < 0 {
 			return fmt.Errorf("--repeat takes a count of at least one, not %d", options.Test.Repetitions)
@@ -182,7 +183,7 @@ func resolveCommand(mode mode) *cobra.Command {
 			return confirmInterruption(cmd, t, interruptDesktop)
 		}
 		local := patterns
-		if options.Publish || shareWithRun || options.Expect != nil {
+		if options.Publish || shareWithRun || options.DeclaredKeys {
 			local = nil
 		}
 		tasks := catalog.Local(configuration(debug), local)

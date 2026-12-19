@@ -47,7 +47,7 @@ import (
 // HostedPlan resolves the declared products before any role installs its
 // toolchains. The planning job starts the run with no prior keys to check.
 func HostedPlan() Options {
-	return Options{DryRun: true, Expect: map[string]string{}}
+	return Options{DryRun: true, DeclaredKeys: true}
 }
 
 // Options configure one resolution.
@@ -98,8 +98,13 @@ type Options struct {
 	Image string
 	// Shared names products this job exchanges with another scheduled job.
 	Shared []string
+	// DeclaredKeys keeps this host's tasks under the keys of the declared
+	// toolchains even where its own differ, as in a CI job that plans before
+	// it installs them. Publish and Reproduce imply it.
+	DeclaredKeys bool
 	// Expect holds each task's key as another host derived it, which this
-	// host must derive too: every role computes every key alike.
+	// host must derive too: every role computes every key alike. It goes
+	// with DeclaredKeys, since a host's own keys match no other's.
 	Expect map[string]string
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
@@ -416,9 +421,8 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		// A run that holds the role's declared keys builds what other
 		// hosts fetch, so it needs the sealed system those keys assume. Any
 		// other run on an unsealed host builds under keys of its own.
-		declared := options.Publish || options.Reproduce || options.Expect != nil
 		p.sandboxed = func(ctx context.Context) error {
-			once.Do(func() { lacking = thisMac.confined(ctx, declared) })
+			once.Do(func() { lacking = thisMac.confined(ctx, options.declaredKeys()) })
 			return lacking
 		}
 	}
@@ -1011,7 +1015,7 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
-	if p.host == role.MacOS && !p.Publish && !p.Reproduce && p.Expect == nil {
+	if p.host == role.MacOS && !p.declaredKeys() {
 		p.testable = map[string]bool{}
 		for _, consumer := range order {
 			if consumer.TestableImports == nil {
@@ -1695,7 +1699,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	// compiled here could not load it. A CI job holds the planning job's
 	// keys instead: it installs the declared toolchains before it executes
 	// anything, and plans before installing them.
-	if p.runsHere(t.Role) && !p.awaited(t) && !p.Publish && !p.Reproduce && p.Expect == nil {
+	if p.runsHere(t.Role) && !p.awaited(t) && !p.declaredKeys() {
 		observed, differences, err := p.observed(ctx, t, inputs.Tools, &result.Timing)
 		if err != nil {
 			return result, err
@@ -1739,15 +1743,10 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			result.Outputs[slot] = output.Digest.String()
 		}
 		result.Subject = verified.Manifest.Digest.String()
-		if !p.repeats(t) {
-			result.State = StateHit
-			p.mu.Lock()
-			p.remote[t.Name] = verified
-			p.mu.Unlock()
-			p.log(result)
-			return result, nil
+		if p.repeats(t) {
+			// Its own execution names what it produced.
+			stored, result.Outputs = &verified, make(map[string]string)
 		}
-		stored, result.Outputs = &verified, make(map[string]string)
 	case errors.Is(err, product.ErrMissing):
 		result.Miss = "missing"
 	case errors.Is(err, product.ErrUnproven):
@@ -1756,11 +1755,16 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		result.Cause = CauseUnavailable
 		return result, fmt.Errorf("look up %s: %w", key, err)
 	}
-	if stored == nil {
-		result.State = "missing"
-	}
-	// An earlier job of this contributor run produced it.
-	if handed, ok := p.handoffResult(key); ok && stored == nil {
+	handed, shared := p.handoffResult(key)
+	switch p.decide(situation{stored: err == nil, handed: shared, elsewhere: !p.runsHere(t.Role) || p.awaited(t), repeats: p.repeats(t)}) {
+	case useStored:
+		result.State = StateHit
+		p.mu.Lock()
+		p.remote[t.Name] = verified
+		p.mu.Unlock()
+		p.log(result)
+		return result, nil
+	case useHanded:
 		for slot, descriptor := range handed.Outputs {
 			result.Outputs[slot] = descriptor.Digest.String()
 		}
@@ -1770,23 +1774,17 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		p.mu.Unlock()
 		p.log(result)
 		return result, nil
-	}
-	// Beside the jobs that build what it repeats, a reproduction executes a
-	// task before its product exists and compares once they publish it.
-	if p.Reproduce && stored == nil && !(p.repeats(t) && p.Await > 0) {
+	case reportElsewhere:
+		result.State = StatePending
+		p.explainMiss(result, product.Absent, false)
+		result.Miss += " here; " + t.Role + " produces it"
+		p.log(result)
+		return result, nil
+	case refuseUncompared:
 		return result, fmt.Errorf("product %s is %s; reproduction compares against stored products", key, result.Miss)
-	}
-	if p.FetchOnly {
+	case refuseFetchOnly:
 		return result, fmt.Errorf("product %s is %s; this run is fetch-only", key, result.Miss)
-	}
-	if !p.runsHere(t.Role) || p.awaited(t) {
-		if p.DryRun {
-			result.State = StatePending
-			p.explainMiss(result, product.Absent, false)
-			result.Miss += " here; " + t.Role + " produces it"
-			p.log(result)
-			return result, nil
-		}
+	case refuseElsewhere:
 		if t.Role == p.host {
 			return result, fmt.Errorf("product %s is %s; another job produces it", key, result.Miss)
 		}
