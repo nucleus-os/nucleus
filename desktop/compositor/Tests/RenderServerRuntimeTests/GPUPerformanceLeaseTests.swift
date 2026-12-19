@@ -1,6 +1,10 @@
+import CompositorRenderRuntime
+import CompositorWindowScene
 import Foundation
 import Glibc
-import RenderServerRuntime
+import Layers
+@testable import RenderServerRuntime
+import RenderServerTestSupport
 import Testing
 
 /// A stand-in for the GPU performance service: a socket the test accepts
@@ -60,13 +64,38 @@ private final class Service {
 @Suite struct GPUPerformanceLeaseTests {
     private static let second: UInt64 = 1_000_000_000
 
+    @MainActor
+    @Test func openingRequestsPerformanceBeforeAnySubmission() throws {
+        let service = try Service()
+        let lease = GPUPerformanceLease(renderNode: "renderD128", socketPath: service.path)
+        let fixture = try #require(
+            WaylandRouterTestFixture(outputs: [.init(id: 1, pixelWidth: 800, pixelHeight: 600)]))
+        let desktop = fixture.desktop
+        desktop.frameDemand.onAnimationDemand = {
+            lease.noteMotionDemand(nowNs: Self.second)
+        }
+        let author = desktop.sceneAuthor
+        let frame = GeometryRect(x: 10, y: 20, width: 400, height: 300)
+        try author.surfaceAttached(surfaceID: 1, frame: frame)
+        try author.applyLayout(surfaceID: 1, frame: frame, backingFrame: nil)
+        desktop.armFrames()
+        #expect(service.accept() < 0)
+
+        try author.opened(surfaceID: 1, spring: WindowSpring(mass: 1, stiffness: 200, damping: 20))
+        let connection = service.accept()
+        try #require(connection >= 0)
+        defer { close(connection) }
+        #expect(service.read(connection).text == "renderD128\n")
+        #expect(lease.releaseDeadlineNs == Self.second + GPUPerformanceLease.holdNs)
+    }
+
     @Test func inputHoldsTheLeaseUntilItHasBeenQuietForTheHoldTime() throws {
         let service = try Service()
         let lease = GPUPerformanceLease(
             renderNode: "renderD128", socketPath: service.path, holdNs: 5 * Self.second)
         #expect(!lease.isHeld)
 
-        lease.noteInput(nowNs: 10 * Self.second)
+        lease.noteMotionDemand(nowNs: 10 * Self.second)
         let connection = service.accept()
         try #require(connection >= 0)
         defer { close(connection) }
@@ -76,7 +105,7 @@ private final class Service {
 
         // More input keeps the same lease and moves its end.
         lease.update(nowNs: 12 * Self.second)
-        lease.noteInput(nowNs: 13 * Self.second)
+        lease.noteMotionDemand(nowNs: 13 * Self.second)
         #expect(service.accept() < 0)
         lease.update(nowNs: 17 * Self.second)
         #expect(lease.isHeld)
@@ -87,7 +116,7 @@ private final class Service {
         #expect(service.read(connection).ended)
 
         // The next input after quiet takes a new lease.
-        lease.noteInput(nowNs: 30 * Self.second)
+        lease.noteMotionDemand(nowNs: 30 * Self.second)
         let renewed = service.accept()
         #expect(renewed >= 0)
         close(renewed)
@@ -130,7 +159,7 @@ private final class Service {
         let service = try Service()
         let lease = GPUPerformanceLease(
             renderNode: "renderD128", socketPath: service.path, holdNs: 5 * Self.second)
-        lease.noteInput(nowNs: Self.second)
+        lease.noteMotionDemand(nowNs: Self.second)
         let connection = service.accept()
         try #require(connection >= 0)
         service.answer(connection, granted: false)
@@ -138,7 +167,7 @@ private final class Service {
         lease.update(nowNs: 2 * Self.second)
         #expect(!lease.isHeld)
 
-        lease.noteInput(nowNs: 3 * Self.second)
+        lease.noteMotionDemand(nowNs: 3 * Self.second)
         #expect(service.accept() < 0)
         #expect(!lease.isHeld)
     }
@@ -148,7 +177,7 @@ private final class Service {
             renderNode: "renderD128",
             socketPath: FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-no-service-\(UUID().uuidString).sock").path)
-        lease.noteInput(nowNs: Self.second)
+        lease.noteMotionDemand(nowNs: Self.second)
         #expect(!lease.isHeld)
         #expect(lease.releaseDeadlineNs == nil)
     }

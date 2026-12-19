@@ -1347,6 +1347,38 @@ All 53 would fit with 1 ms reserved under the same calculation. This
 sensitivity check assumes unchanged work and wake delay. Verify that
 pattern under the current policy before changing how repeated costs age.
 
+##### Input lead on physical output
+
+Before adding the animation trigger, repeat the physical test with
+eight seconds of idle, a key, the indicated delay after its reply and
+24 resident updates per round. Use the order 0, 75, 15, 150, 5, 35,
+15, 5, 150, 35, 75, 0 ms. Match all 288 feedback timestamps to frames
+and GPU records. The two observations per row are in run order.
+
+| Delay ms | First GPU ms | First presentation ms from update | Late ready / 24 | Gaps / 23 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 17.77 / 19.49 | 24.16 / 24.35 | 11 / 11 | 2 / 3 |
+| 5 | 19.26 / 18.62 | 27.11 / 27.19 | 6 / 5 | 2 / 21 |
+| 15 | 7.58 / 7.59 | 9.68 / 9.44 | 4 / 3 | 2 / 1 |
+| 35 | 1.71 / 1.19 | 6.08 / 13.36 | 0 / 0 | 0 / 0 |
+| 75 | 1.20 / 1.18 | 14.99 / 15.67 | 0 / 0 | 0 / 0 |
+| 150 | 1.22 / 1.32 | 15.36 / 11.01 | 0 / 0 | 0 / 23 |
+
+The first update missed readiness in all six rounds through 15 ms
+and met it in all six from 35 ms. The service logged both floors set
+36–152 ms after the synthetic key began. That log follows both driver
+calls and cannot date the first useful speedup. Keep rendering while
+the request is pending. A window animation first authored at latch
+can still miss its first deadline.
+
+In the second 5 and 150 ms rounds, 43 long intervals targeted a later
+refresh. With a 1 ms admission cutoff, 33 would fit at request with the
+observed scheduled-to-ready cost plus 1 ms. This reproduces the cost
+history effect with the normal lease. An SDK build overlapped the test.
+Perfetto lost CPU sampling records, so use the matched frame events
+for timing and repeat under controlled load before attributing CPU
+delays or choosing a lead threshold.
+
 ### Moving the physical output
 
 Move the monitor to the RTX 4090 while keeping Niri's renderer on the

@@ -76,7 +76,7 @@ package final class Desktop<Backend: OutputBackend> {
                     store: store,
                     resourceHost: resourceHost,
                     runtimeHost: hostBundle.layersHost,
-                    requestFrame: { frameDemand.requestFrame() })
+                    requestFrame: { frameDemand.sceneCommitted() })
             },
             presentedValue: { layerID, keyPath in
                 let path: RenderAnimationKeyPath

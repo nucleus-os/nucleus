@@ -336,7 +336,8 @@ device. Keep virtual KMS evidence separate from physical savings.
 
 After scheduling uses the measured costs of these paths, compare the
 [current lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks),
-which input and sustained composition hold, with demand inferred from authorized interaction, pending GPU work,
+which input, animated scene commits and sustained composition hold,
+with demand inferred from authorized interaction, pending GPU work,
 observed wake latency and remaining deadline margin. Preserve fence
 deadlines. Let the scheduler aggregate demand per device across outputs.
 Keep privileged clock control and lease lifetime with the existing service.
@@ -349,8 +350,9 @@ on idle, revocation and device replacement. Preserve service when a lease
 is unavailable. Never poll or retain raw input for prediction.
 
 Use the [physical output clock comparison](../../graphics/native-render-qualification.md#physical-output-clock-comparison)
-as the baseline for wake from idle. Sweep the lead from zero through
-150 ms and measure first presentation separately from sustained cost.
+as the baseline for wake from idle. Compare the [input lead sweep](../../graphics/native-render-qualification.md#input-lead-on-physical-output)
+with actual animation commits. Measure first presentation separately
+from sustained cost and measure added holds during ordinary window use.
 Include a client paced by presentation feedback after idle. Check
 [when the sustained trigger first qualifies](../../graphics/native-render-qualification.md#wake-and-target-selection)
 against the first drop in GPU execution time. Compare advance notice

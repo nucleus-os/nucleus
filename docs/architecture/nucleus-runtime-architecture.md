@@ -1068,16 +1068,17 @@ mechanism, and never holds them high otherwise.
 - **A lease is its connection.** Closing it, or its holder dying, releases
   it; the floor clears when the last lease on the GPU closes, and the
   service's unit clears every floor it recorded when the service stops. Once
-  started, the service stays resident so a lease raises the clocks within
-  about 70 ms.
-- **The compositor holds its lease for input and for sustained
-  composition.** It takes the lease on the first input event after quiet,
+  started, the service stays resident. [Wake time](../graphics/native-render-qualification.md#input-lead-on-physical-output)
+  varies with load. A request never blocks rendering on acknowledgement.
+- **Input, window animation and sustained composition hold the lease.**
+  The compositor takes the lease on the first input event after quiet,
   which for a key chord is the modifier's press, ahead of the key that
-  starts the motion. It also takes it once four frames in a row are
-  composed within eight refreshes, as a client that redraws continuously
-  causes: the driver does not raise its clocks for a few milliseconds of
-  work per refresh, and those frames otherwise miss their refresh for as
-  long as they last. It releases the lease once both have been quiet for
+  starts the motion. With outputs available, a window scene commit with
+  active animation requests the same lease before rendering, even when
+  the animation begins during the latch. A commit at latch gives little
+  lead for the first frame. Four composed submissions within eight
+  refreshes also hold the lease. Cold frames can arrive too slowly to
+  qualify. The compositor releases it after all three have been quiet for
   5 s. Occasional redraws, such as a blinking cursor, and client buffers
   scanned out directly take none. A machine without the service, or a GPU
   the service refuses, stops the compositor asking for the session.

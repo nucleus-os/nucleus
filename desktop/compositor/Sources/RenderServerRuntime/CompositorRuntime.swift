@@ -154,6 +154,10 @@ final class CompositorRuntime {
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
         }
+        desktop.frameDemand.onAnimationDemand = { [weak self] in
+            guard let self, !paused, !exitRequested else { return }
+            performanceLease?.noteMotionDemand(nowNs: Self.monotonicNowNs())
+        }
         desktop.onComposition = { [weak self] refreshNs in
             self?.performanceLease?.noteComposition(
                 nowNs: Self.monotonicNowNs(), refreshNs: refreshNs)
@@ -675,7 +679,7 @@ final class CompositorRuntime {
             }
         case .input:
             if result.isReadable {
-                performanceLease?.noteInput(nowNs: Self.monotonicNowNs())
+                performanceLease?.noteMotionDemand(nowNs: Self.monotonicNowNs())
                 desktop.wayland.drainLibinput()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)

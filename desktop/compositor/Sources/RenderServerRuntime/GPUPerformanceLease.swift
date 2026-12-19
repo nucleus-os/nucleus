@@ -4,8 +4,8 @@
 // control, so the compositor asks the service to hold a floor under them
 // for two kinds of demand, until both have been quiet for the hold time:
 //
-// - Input: from the first event after a quiet stretch, which precedes every
-//   motion the compositor animates.
+// - Input or a committed window animation. A window can open without
+//   input, and a cold GPU can be too slow to qualify as sustained.
 // - Sustained composition: frames composed at least every other refresh,
 //   as a client that redraws continuously causes. The driver does not raise
 //   its clocks for a few milliseconds of work per refresh, so those frames
@@ -61,9 +61,10 @@ package final class GPUPerformanceLease {
         connection >= 0 ? lastDemandNs &+ holdNs : nil
     }
 
-    /// Input arrived: hold the lease from now for the hold time.
-    package func noteInput(nowNs: UInt64) {
-        hold(nowNs: nowNs)
+    /// Input or a scene commit with active animation anticipates GPU work.
+    package func noteMotionDemand(nowNs: UInt64) {
+        lastDemandNs = nowNs
+        if connection < 0, available { open() }
     }
 
     /// A frame was composed on an output that refreshes every `refreshNs`.
@@ -75,12 +76,7 @@ package final class GPUPerformanceLease {
         guard compositions.count == Self.sustainedFrames,
             nowNs &- compositions[0] <= Self.sustainedRefreshes &* refreshNs
         else { return }
-        hold(nowNs: nowNs)
-    }
-
-    private func hold(nowNs: UInt64) {
-        lastDemandNs = nowNs
-        if connection < 0, available { open() }
+        noteMotionDemand(nowNs: nowNs)
     }
 
     /// Read the service's answer, and release the lease once demand has
