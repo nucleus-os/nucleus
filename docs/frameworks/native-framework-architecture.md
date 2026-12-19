@@ -73,103 +73,62 @@ that applications, engine users, and third-party developers build against.
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
   - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
-    is internal to NucleusUI. The main-actor solver walks participating
-    views using explicit stacks. Each view owns its style. Its connected
-    root owns the [dense store](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
-    of rules, caches and logical geometry. Compile [rules](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutRules.swift)
-    on first attachment and each authored style change. Move rules with
-    the record. Resolve percentages and direction against each offer
-    and apply hidden-member exclusion at lookup. Keep grid definitions,
-    constraints and box edges off the common path.
-    Resolve stable slots through the
-    current dense index. Validate the attachment generation before
-    delivering a changed result. Keep native order authoritative and
-    maintain child ranges at membership edits. Use native child slots
-    directly when all participants precede manual children. Index only
-    mixed ranges and rebuild them if their membership revision differs.
-    Leave manual children and scroll documents outside the enclosing layout.
-    End exclusive state access before measuring or descending.
-    Take [scratch buffers](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutScratch.swift)
-    out of the store for the duration of each traversal. Nested queries
-    acquire independent buffers. Keep indices across growth, restore
-    parent ranges on pop and release every view reference before
-    returning bounded spare capacity to the root. Trim on contraction.
-    Keep each child's assigned proposal and local result in its slot.
-    Keep child assignments only in the current pass. Retain line
-    contributions for refit, resizing and wrapping. Read sibling
-    extents from committed frames when a fixed line shifts.
-    A query or provisional offer computes metrics and the offsets
-    needed for baselines. Neither consumes pending delivery. Share
-    one intrinsic measurement. For each combination of definite axes,
-    keep the latest bounded query and provisional measurement separately.
-    Drop these entries on edits, even between a query and placement.
-    Resolve percentages before comparing constraints. Require an exact
-    match including direction and environment. Only leaves can reuse
-    a fixed axis with different redundant bounds, since both bounds
-    delivered to measurement equal the same definite size. Keep
-    intrinsic modes distinct. Check the root attachment, original
-    proposal and clean state before reading rules or children.
-    Queue intrinsic, style, membership, environment and assignment edits
-    by attachment in the root store. Merge reasons in place. Keep one
-    entry inline and reuse bounded capacity for batches. Retire queued
-    entries before a slot can be reused. Invalidate both parents on a move.
-    Drain before a query or placement, validating generations and following
-    parent tokens. A direct edit must reach its parent even if the last
-    query skipped the child. Merge paths at an already invalid ancestor
-    once its dependent measurements are gone. Link affected children by
-    committed ordinal and discard that list on membership changes.
-    Resolve affected containers from the leaves up. Split a fork only
-    when every affected child kept its rules and received one proposal.
-    Otherwise redistribute the container. Compare size and both baselines
-    under the committed offer. Merge changes before redistributing a
-    shared parent. Assign down from the highest affected containers,
-    reusing complete child plans only under the same resolved proposal.
-    A new root offer or membership invalidates the corresponding shortcut.
-    Settle visible overflow after placement, recomputing each affected
-    ancestor's extent from committed children until it holds or propagation
-    stops at a clip or scroll boundary. Only completed assignment can clear
-    a pending branch. A changed result includes visibility, the local
-    frame, insets, overflow and baselines.
-    [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) resolves
-    each line before cross-axis alignment. When a single line has a
-    definite cross size, measure automatic stretched children with that
-    size from the first proposal. Deduct margins and apply item limits.
-    Wrapping and content-sized lines determine the cross size from the
-    items first. A deferred basis supplies no measured contribution.
-    Count the distributed proposal as its first sizing request. During
-    redistribution, keep resolved limits and weights in line-local
-    storage. Accumulate remaining space in source order and freeze only
-    violations in the direction of the net correction.
+    is internal to NucleusUI. Each view owns its style. Each connected
+    root owns a [store](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+    with one noncopyable [tree](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutTree.swift)
+    of everything layout derives: compiled styles, answers, containers
+    and published geometry, in parallel arrays indexed by a node's slot.
+    Keep native order authoritative. Leave manual children and scroll
+    documents outside the enclosing layout.
+    Hold the tree by `inout` through a traversal, so the compiler proves
+    each access exclusive. Move it back to the store around every call
+    into view code. A nested query then starts from a whole tree, and a
+    callback sees the results of the last pass until this one ends.
+    Construction records only links and views. The first
+    [pass](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutPass.swift)
+    compiles every style, container and cache at once with the storage
+    they need. Later edits update one node. Compact, keeping order and
+    generations, once three quarters of the slots are vacant.
+    The parent makes an [offer](../../frameworks/ui/Sources/NucleusUI/Aufbau/Offer.swift)
+    and the child answers with a size and baselines. Resolve percentages
+    and limits before the offer reaches the child. A node keeps the
+    answer it was placed with, its latest answer and the last answer to
+    each other kind of question, so an outside query cannot displace
+    the layout's own. Reuse an answer only for an equal offer under the
+    same direction and environment.
+    An edit clears the node's answers and tells each ancestor which item
+    to read again. It stops at an ancestor without answers, since
+    nothing above it can hold any. Invalidate both parents on a move.
+    Recursion is bounded. A deeper question unwinds without storing
+    anything, is answered from the bottom of the stack and is then found
+    in the cache.
+    [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) lines
+    keep their items, running totals and runs between passes. Resume at
+    the first changed item when no item shares space. Otherwise share
+    again without asking unaffected children. Break wrapped runs from
+    the one a change can reach to the first break that did not move, and
+    place only runs that moved. Offer a definite cross size to stretched
+    children from the start. Share the space left over by freezing only
+    the violations in the direction of the net correction.
     [Grid](../../frameworks/ui/Sources/NucleusUI/Aufbau/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
     tracks. Skip a contribution only if no spanned track can grow from
-    it. A stretched item in a resolved row can wait for final assignment.
-    Keep baseline participation independent of track growth. Track
-    mixed placement with a temporary row bitmap. Reserve overlapping
-    explicit areas before automatic items. Fully explicit grids and
-    forward-only automatic rows need no bitmap.
+    it. Implicit tracks of one fixed length take no storage. Track mixed
+    placement with a temporary row bitmap. Fully explicit grids and
+    forward-only automatic rows need none.
     A percentage requires a definite base. Treat unresolved sizes
     as automatic and unresolved tracks as content-sized during intrinsic
     measurement. Never iterate a child contribution against its own result.
-    [Placement](../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
-    positions absolute children outside flow against the nearest positioned
+    Position absolute children outside flow against the nearest positioned
     ancestor's padding box or the root's. Static ancestors translate that
     box into local coordinates. Hidden children reserve space and excluded
     subtrees receive zero frames. Views own clipping and scroll offsets.
-    Reuse a prefix of a fixed flex line only when a single edited item
-    cannot move earlier items or change the parent's size or baselines.
-    Include the whole line if prior overflow was nonzero. With zero prior
-    overflow, visit the edited item and include the suffix only if the
-    item's main extent changed.
-    Reuse measured sizes during wrapping only when the line length cannot
-    affect child proposals. Recompute line breaks, origins and baselines.
-    Changing the cross-axis proposal, direction or measurement environment
-    requires a fresh sizing pass. Publish a measured leaf directly only
-    when it has no insets or descendants. An empty flow can still contain
-    absolute children.
+    Publish children before their parent. A node counts as changed when
+    its visibility, frame, insets, overflow or baselines differ.
+    Views receive their frames in that order after the pass.
     [View layout](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
     exposes styles, tracks, constraints and results through NucleusUI.
-    Keep proposals, traversal, plans and caches internal. The scheduler
+    Keep offers, traversal and caches internal. The scheduler
     defers reentrant edits until changed frames have been delivered.
 - **A shared module cache.** Every compile shares its toolchain's module
   cache in the account cache: the Clang modules and the Swift modules built

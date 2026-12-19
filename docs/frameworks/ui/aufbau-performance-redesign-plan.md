@@ -1,17 +1,18 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–10 are complete on Linux. Phase 11 is active.
+Status: active. Phases 0–12 are complete on Linux. Phase 13 is next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
 
 ## Architectural baseline
 
-NucleusUI owns one hierarchy. Each connected root retains layout rules,
-dirty paths, measurements and logical geometry. The [retained engine](native-layout-qualification.md#retained-engine-baseline)
-evaluates proven dependencies directly and falls back to iterative
-layout when inputs invalidate them. Views accept frames in placement
-order after logical results commit. Keep the [View contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+NucleusUI owns one hierarchy. Each connected root owns one
+[tree](native-layout-qualification.md#solver-core) of compiled styles,
+answers, containers and logical geometry. An edit tells each ancestor
+which child to read again, and lines and grids resume from what they
+remember. Views accept frames in placement order after logical results
+commit. Keep the [View contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
 and independent [layer publication](incremental-ui-layer-publication-plan.md)
 boundary. Swift and NitroUI use the same views.
 
@@ -66,7 +67,7 @@ Keep cold first-edit tails and sparse edits as controls in Phase 4.
 
 ## Phase 4 — Reduce clean entry and scheduling costs
 
-**Complete on Linux.** [Grouped scheduling](native-layout-qualification.md#clean-entry)
+**Complete on Linux.** [Grouped scheduling](native-layout-qualification.md#latest-accepted-results)
 removed indirect checks and reduced the ranked clean flush from
 49–53 ns to 34–35 ns. All seven whole calls improved twice without
 allocations, solver work or scheduling visits. Dirty siblings, deferred
@@ -151,7 +152,7 @@ Work after placement alone exceeded the fastest full live reference
 on 14 then 13 of 32 active rows. Sharing parent and ordinal lookup
 and testing existing damage first failed to improve wide changes
 consistently. Removed the trial and kept callback coverage. Measure
-[publication separately](native-layout-qualification.md#delivery-and-publication).
+[publication separately](native-layout-qualification.md#sibling-translations-on-linux).
 
 The 30/36 checkpoint remains open. Phases 11–13 explain and close the
 12 remaining active common same-view gaps and the cost of delivering
@@ -159,82 +160,49 @@ to actual Views. Keep all seven clean comparisons in the totals.
 
 ## Phase 11 — Compare implementations before optimizing
 
-**Active.** Explain each solver gap by running the fastest reference and
-Aufbau on one trace, then removing one suspected cost at a time. The
-[implementation comparison](native-layout-qualification.md#implementation-comparison-on-linux)
-shows three results that replace the earlier direction of this phase
-and the next two:
+**Complete on Linux.** Running the fastest reference and Aufbau on one
+trace, then removing one suspected cost at a time, gave the
+[causes](native-layout-qualification.md#implementation-comparison-on-linux)
+of the solver gaps:
 
-- A minimal Swift port of Taffy's flexbox passes beats Taffy on flex
-  grow, full feed and cold mount with identical frames. Swift does not
-  set the limit. The port omits features and measures no View contract.
-- Dynamic exclusivity checks and reference-count side tables account for
-  nearly all of the full feed gap to Taffy, 70% of flex grow, 61% of
-  percentage resize and 62% of the cold mount solve.
-- Aufbau already visits each feed container once, like Starlight, where
-  Taffy visits twice. Skipping more work does not address these gaps.
+- Swift does not set the limit. A minimal port of Taffy's flexbox passes
+  beat Taffy on flex grow, full feed and cold mount.
+- Dynamic exclusivity checks and reference-count side tables accounted
+  for nearly all of the full feed gap and most of the flex grow,
+  percentage resize and cold mount gaps.
+- Skipping more work did not address them. Aufbau already visited each
+  feed container once.
 
-The first demonstrated cause is closed. Views no longer carry side
-tables: the environment registry, parent link and store root use
-[`ViewLink`](native-layout-qualification.md#view-links-without-side-tables),
-which keeps the nil-on-release behavior of `weak`.
+[`ViewLink`](native-layout-qualification.md#view-links-without-side-tables)
+removed the side tables. A candidate core then took on sizing rules,
+reentrant measurement, retained computation, priorities, custom
+containers, baselines, overflow, visibility, wrapping, right to left,
+aspect ratio and absolute children one at a time, beside the same trees
+of real views. It kept its lead, which selected one noncopyable tree
+for Phase 12.
 
-Extend the port into a candidate solver core, riskiest requirement
-first. Collider builds it with a diagnostic lane outside the ranked set.
-The first four hold with a [lead on every row that does layout work](native-layout-qualification.md#solver-candidate):
+## Phase 12 — Replace the solver core
 
-1. Done. Aufbau's sizing rules and measurement counts. CSS probes each
-   child for a content-sized minimum, which Aufbau and AppKit do not
-   have.
-2. Done. Measurement callbacks that edit, query or lay out again. Every
-   access to the tree ends before a callback.
-3. Done. Retained computation. An edit does not visit subtrees or
-   siblings it cannot affect.
-4. Done. Compression and hugging priorities, and an internal container
-   boundary that lets built-in containers keep direct code.
-5. Baselines, overflow and change detection.
-6. Wrap, right to left, aspect ratio and absolute children.
+**Complete on Linux.** One noncopyable tree owns nodes addressed by index
+and passes down by `inout`, so the compiler proves exclusivity. Grid and
+intrinsic tracks joined it, and the previous solver, store and scratch
+were deleted in the same change. The tree moves back to its store around
+every call into view code, which keeps measurement reentrant without
+relaxing exclusivity enforcement.
 
-Compare the candidate with real views over generated trees. Geometry must
-be identical and no leaf may be measured more often than Aufbau measures
-it. Price each addition on every trace. Attribute
-the flex grow and percentage time that remains in Aufbau, and compare
-first of four.
+Flex grow, percentage resize, full feed and cold mount improved through
+delivery in both runs of the [latest pair](native-layout-qualification.md#latest-accepted-results).
+Reentrant measurement, transfer, partial detach, off-actor release and
+teardown pass the UI suite on Linux and macOS. Edited trees match fresh
+ones over [generated histories](native-layout-qualification.md#separate-measurement-and-placement-on-linux).
 
-**Gate.** Every solver row that loses by more than its threshold has a
-cause demonstrated by removing it, not inferred from a profile. The
-candidate either keeps a clear lead over Aufbau on flex grow, percentage
-resize, full feed and cold mount without losing first of 256, or the
-requirement that removed the lead is named. That result selects the
-first or second form of Phase 12.
-
-## Phase 12 — Replace or restructure the solver core
-
-**If the candidate keeps its lead,** it becomes the solver core. One
-noncopyable tree owns nodes addressed by index and passes down by
-`inout`, so the compiler proves exclusivity. Add grid, intrinsic tracks
-and the remaining rules, then delete the current solver, store and
-scratch in the same change.
-
-**If it does not,** keep the current algorithm. Resolve the View,
-attachment and store once per container, pass the borrowed store down
-and hold records behind one noncopyable owner.
-
-Either form keeps the View contract, callback order and ordered delivery.
-Use a per-property `@exclusivity(unchecked)` only where the compiler
-cannot reach, with the invariant beside it. Disabling enforcement for the
-module would remove a safety check from SDK clients' reentrant callbacks
-and stays a measurement tool.
-
-**Gate.** Improve flex grow, percentage resize, full feed and cold mount
-through delivery without a compiler flag. Pass reentrant measurement,
-transfer, partial detach, off-actor release and environment change
-during teardown. Hold every existing solver lead.
+Priorities and custom containers left the core with the candidate.
+Phase 13 adds them with their public contract.
 
 ## Phase 13 — Complete the layout model
 
 Build the [layout model](nucleus-ui-api-contract.md#layout-model) on the
-selected core in this order:
+core in this order:
 
 1. Compression and hugging priorities on each axis. They order the
    existing sharing: the lowest compression priority shrinks first and
@@ -258,10 +226,9 @@ container skips unaffected children.
 ## Phase 14 — Reduce View construction, styling and delivery costs
 
 The solver does not own these costs. Attribute View construction, the
-work after mount and removal by the same ablation method. Compile an
-authored style once per change: style edits add 30 µs to full feed
-against 4 for Taffy. Keep the state a dirty line reads contiguous, and
-reserve a known subtree once so mount touches each page once. Keep one
+work after mount and removal by the same ablation method. Keep the state a dirty line reads contiguous, and
+reserve a known subtree once so mount touches each page once. Release
+of a deep tree stays iterative. Keep one
 hierarchy and synchronous teardown.
 
 Carry these controls from the superseded first-use and retained-line

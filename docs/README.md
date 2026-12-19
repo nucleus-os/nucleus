@@ -357,10 +357,10 @@ consumer before verifying published packages.
    and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
    on Linux. Phase 2 reduced [View lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
    Phase 3 connected [placement and delivery](frameworks/ui/native-layout-qualification.md#solver-handoff-on-linux).
-   Phases 4–9 reduced scheduling, dirty path, line and attachment costs.
-   The [Phase 10 review](frameworks/ui/native-layout-qualification.md#latest-accepted-results)
-   keeps kernel tuning conditional. Continue with the [implementation comparison](frameworks/ui/aufbau-performance-redesign-plan.md#phase-11--compare-implementations-before-optimizing)
-   in Phase 11, the solver core in Phase 12, the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
+   Phases 4–10 reduced scheduling, dirty path, line and attachment costs.
+   Phases 11 and 12 found the causes of the solver gaps and
+   [replaced the solver core](frameworks/ui/native-layout-qualification.md#solver-core).
+   Continue with the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
    in Phase 13 and View construction, styling and delivery in Phase 14.
    Recheck the structural threshold before tuning in Phase 15 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.

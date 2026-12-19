@@ -15,23 +15,23 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair covers [dirty paths through retirement](#latest-accepted-results).
+pair covers the [replaced solver core](#solver-core).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 5 / 28 / 3 | 5 / 28 / 3 | 5/36 |
-| Live grid | 2 / 4 / 0 | 2 / 4 / 0 | 2/6 |
-| Same views common | 19 / 8 / 9 | 19 / 8 / 9 | 19/36 |
+| Live common | 8 / 24 / 4 | 8 / 24 / 4 | 8/36 |
+| Live grid | 5 / 0 / 1 | 5 / 0 / 1 | 5/6 |
+| Same views common | 26 / 2 / 8 | 27 / 3 / 6 | 26/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
-| Solver common | 12 / 21 / 0 | 12 / 21 / 0 | 12/33 |
-| Solver grid | 3 / 2 / 1 | 3 / 3 / 0 | 3/6 |
+| Solver common | 13 / 14 / 6 | 14 / 14 / 5 | 13/33 |
+| Solver grid | 4 / 1 / 1 | 4 / 1 / 1 | 4/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation changed from 2.066× / 2.120× to 2.081× / 2.125×. Live common wins
-against individual providers were 10 / 10 versus unrounded Taffy, 15 / 15
-versus Taffy 1×, 14 / 14 versus Starlight and 18 / 18 versus Yoga. A loss against any
+operation fell from 2.081× / 2.125× to 1.481× / 1.514×. Live common wins
+against individual providers were 13 / 13 versus unrounded Taffy, 19 / 19
+versus Taffy 1×, 15 / 15 versus Starlight and 20 / 19 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
@@ -77,40 +77,13 @@ experiments in repository history. Never overwrite the frozen targets.
 ### Retained engine baseline
 
 The completed retained computation work established the starting point
-for the performance redesign. Keep these checks when changing the handoff.
-
-- [Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
-  evaluates eligible lines across containers. Validate offers, limits,
-  wrap breaks, grid contributions and membership before dependent writes.
-  Fall back to iterative evaluation without repeating a measurement.
-  Percentage resize fell from 22 to 15 state accesses and 341-view resize
-  from 86 temporary child plans to zero.
-- [Geometry records](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
-  keep simple frames inline and share immutable extended geometry.
-  Records shrank from 632 to 504 bytes. [Attachment storage](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
-  reserves siblings and their index together. Whole-root adoption installs
-  fresh generations and releases the source store as a unit. Test partial
-  moves and surviving members separately. Mount allocations fell from
-  20,374 to 17,645 at that step without gaining a lifetime win.
-- Repair independent lines in native order and preserve unrelated
-  regions. Full-feed visits fell from 256 to 128. Reorder, detach and
-  window recycling stopped building temporary child plans. Verify
-  query isolation, baseline and overflow dependencies, changed ordinals
-  and attachment validity after callbacks.
-- Keep [measurement policy](#measurement-opportunity) until replay shows
-  expensive recoverable misses. A clean root skips tracing and solving.
-  Dirty single branches avoid the scheduling stack.
+for the performance redesign. Its solver has since been
+[replaced](#solver-core). Keep these reports as the control for the
+cumulative gain.
 
 The Linux reference pair is `entrypath78` and `entrypath78b`, with
 `entrypath78v` and `entrypath78w` for identical views. Phase numbers
 in those measurements refer to the completed retained computation work.
-
-Keep clean checks before tracing. Resume a scheduled branch only under
-the same root attachment and raw input. Delay plan storage until direct
-evaluation declines. Keep four pending entries inline and spill wider
-batches. Revisit the cold path separately from warm edits. The earlier
-supplemental run `entrypath78c` measured 19.17 / 59.39 µs on cold first
-edit and passed only 32/38 budgets. Retain both original runs below.
 
 - `entrypath78-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78-linux-x86_64.csv).
 - `entrypath78b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78b-linux-x86_64.csv).
@@ -140,66 +113,107 @@ common and 4/6 grid. Keep [construction and retirement checks](#view-constructio
 
 ### Latest accepted results
 
-Linux x86_64, Swift 6.4.4, CPU 6. Compare grouped scheduling
-(`rd43a` / `rd43b`) with [dirty paths through retirement](aufbau-performance-redesign-plan.md#phase-6--shorten-the-first-dirty-path)
-(`rd90a` / `rd90b`). Median live p50 reduction across 42 operations
-was 3.9% / 3.5%. The controls also moved. Combined live leads held
-on exactly the same operations.
-
-#### Clean entry
-
-Grouped scheduling reduced clean flushes from 49–53 to 34–35 ns in
-Phase 4. The latest whole clean calls cost 85–96 ns, up to 8 ns more
-than before. The isolated root, member and manual flushes still take
-3 / 47 / 3 ns in the first diagnostic run. Track and span calls lead.
-Tree remains unresolved. Bar, shaped text, words and wrap lose.
-Keep driver access and clocks charged. Reopen only if a repeatable
-increase can be isolated inside the flush.
-
-#### Dirty controls and lifetime
+Linux x86_64, Swift 6.4.4, CPU 6. Compare the previous solver
+(`rd90a` / `rd90b`) with the [solver core](#solver-core) that replaced it
+(`rd110a` / `rd110c`). Median p50 over 42 ranked operations fell on every
+row. The median reduction on common and grid rows was 24% and 42% live
+and 28% and 48% in the solver. No repeated live or same-view lead was
+lost. Run `rd110b` overlapped another checkout's build, which raised its
+tails, and was discarded. One other build ran for nine seconds during
+`rd110c`.
 
 | Live operation | Prior p50 µs | Current p50 µs | Current p99 µs |
 | --- | ---: | ---: | ---: |
-| Cold mount | 14,828 / 14,986 | 13,498 / 13,528 | 14,460 / 13,913 |
-| Cold first edit | 14.84 / 16.24 | 14.63 / 14.76 | 20.65 / 18.85 |
-| Cold removal | 1,911 / 1,919 | 1,912 / 1,913 | 1,982 / 2,017 |
-| 341 leaf | 3.86 / 3.89 | 3.44 / 3.43 | 4.01 / 4.13 |
-| 341 resize | 69.62 / 69.69 | 65.82 / 65.64 | 79.56 / 73.59 |
-| First of 256 | 29.07 / 29.07 | 27.57 / 27.56 | 32.27 / 32.49 |
-| Full feed | 170.19 / 170.04 | 159.49 / 159.82 | 178.09 / 176.04 |
-| Feed removal | 69.65 / 69.80 | 70.21 / 70.18 | 89.76 / 84.41 |
-| Limits grow | 3.10 / 3.10 | 2.92 / 2.92 | 3.07 / 3.32 |
-| Percentage resize | 4.48 / 4.48 | 4.22 / 4.23 | 5.43 / 5.39 |
-| Bar reorder | 9.68 / 9.67 | 9.26 / 9.27 | 11.38 / 11.21 |
+| Cold mount | 13,498 / 13,528 | 10,847 / 10,733 | 11,262 / 11,331 |
+| Cold first edit | 14.63 / 14.76 | 8.18 / 8.07 | 11.46 / 16.18 |
+| Cold removal | 1,912 / 1,913 | 1,673 / 1,664 | 1,749 / 1,746 |
+| 341 mount | 677 / 678 | 494 / 492 | 653 / 527 |
+| 341 leaf | 3.44 / 3.43 | 2.87 / 2.85 | 3.86 / 3.25 |
+| 341 resize | 65.82 / 65.64 | 40.42 / 40.28 | 44.82 / 42.94 |
+| First of 256 | 27.57 / 27.56 | 23.75 / 23.84 | 26.86 / 26.78 |
+| Full feed | 159.49 / 159.82 | 75.42 / 75.18 | 88.06 / 95.27 |
+| Single feed row | 8.80 / 8.82 | 4.71 / 4.68 | 5.68 / 5.37 |
+| Limits grow | 2.92 / 2.92 | 1.96 / 1.94 | 2.54 / 2.53 |
+| Percentage resize | 4.22 / 4.23 | 2.48 / 2.48 | 3.19 / 3.26 |
+| Bar reorder | 9.26 / 9.27 | 7.49 / 7.49 | 8.84 / 9.16 |
+| Track resize | 50.07 / 50.32 | 21.99 / 21.99 | 24.86 / 24.74 |
 
-Adding mount, first edit and removal within each cold cycle reduced
-p50 from 16.76 / 16.93 to 15.43 / 15.46 ms and p99 from 17.90 / 17.91
-to 16.51 / 15.88 ms. For 341 views p50 fell from 865 / 866 to
-803 / 801 µs and for feed from 528 / 527 to 495 / 496 µs. Cold mount
-still made 14,902 allocations. Median residual heap was 31,952 bytes
-twice. The feed removal tail passed its 99.15 µs budget twice.
+Adding mount, first edit and removal within each cycle reduced p50 from
+15.43 / 15.46 to 12.53 / 12.41 ms on cold, 803 / 801 to 602 / 601 µs on
+341 views and 495 / 496 to 354 / 353 µs on feed. Cold mount makes 10,732
+allocations, previously 14,902, and holds 10.1 MB, 11% more. Other
+fixtures hold the same or less. Residual heap after removal is 31 KB.
+
+Cold first edit still misses both its 7.409 and 8.942 µs targets. It is
+the only budget missed in either run.
 
 #### Structural review
 
-The 341 leaf edit saved 461 ns on repeat against the previous
-554 ns opportunity estimate. Against unrounded Taffy the paired
-advantage was 106–146 ns, below the 178 ns threshold. It moved from
-a loss to unresolved. Cold first edit beats the live controls but
-still misses both 7.409 and 8.942 µs targets. The edit sizes one node
-with 13 state accesses and two scheduler visits. Keep first use
-separate from sustained edits.
+The solver is now level with the fastest reference at the median:
+1.013× / 1.004×, previously 1.424× / 1.423×. These gaps remain.
 
-At live p99 the matched mutation and layout intervals were 2.15 + 18.50
-and 3.38 + 15.48 µs. The repeat led unrounded Taffy by 2.23–2.68 µs
-against a 1.64 µs threshold. In split runs cold first solve regressed
-2.2% / 6.1% to 12.33 / 13.17 µs. The [implementation comparison](#implementation-comparison-on-linux)
-separates runtime overhead from first-touch memory.
+| Solver gap | Aufbau µs | Fastest µs |
+| --- | ---: | ---: |
+| Limits grow | 1.01 | 0.55 |
+| Percentage resize | 1.16 | 0.73 |
+| First and last of four | 0.85, 0.82 | 0.72, 0.71 |
+| Bar detach | 4.15 | 3.70 |
+| Feed mount | 54.7 | 46.3 |
+| 341 mount | 96.6 | 71.8 |
+| Cold mount | 2,622 | 1,249 |
 
-Solver leads stayed on the same operations. The median common ratio
-fell from 1.466× / 1.448× to 1.424× / 1.423×. Beyond the same-view
-gaps, investigate cold mount, first edit, single feed row, bar detach
-and reorder, both recycling directions and intrinsic tracks in solve.
-The seven clean rows measure entry and clocks.
+The [candidate](#solver-core) resized the same limits in 0.41 µs on plain
+objects. The difference includes reading real views, scheduling and the
+remaining layout rules, and has not been attributed further.
+
+Outside the solver, three quarters of cold mount constructs and attaches
+views, and half of a small edit follows placement. Live rows charge
+Aufbau for real views where references write retained frames. On the same
+views the median common ratio is 0.561× / 0.564×. Removing the 341-view
+tree is the only such row with layout work that loses twice. Cold
+removal and the 341 mount stay unresolved, and the feed mount and
+removal changed class between runs.
+
+#### Supplemental workloads
+
+Median native total per non-warmup launch in µs including teardown.
+
+| Workload | Prior pair | Current pair |
+| --- | ---: | ---: |
+| nested-stretch-4 | 4193 / 4192 | 1879 / 1858 |
+| nested-wrap-4 | 3419 / 3409 | 1411 / 1403 |
+| nested-grid-4 | 3942 / 3949 | 1765 / 1751 |
+| nested-stretch-16 | 11449 / 11422 | 6369 / 6337 |
+| nested-wrap-16 | 13891 / 13876 | 5685 / 5682 |
+| nested-grid-16 | 14105 / 14048 | 7185 / 7209 |
+| nested-stretch-64 | 60387 / 60463 | 46873 / 47392 |
+| deferred-shrink | 21914 / 21958 | 11698 / 11689 |
+| freeze-16 | 4083 / 4087 | 2213 / 2203 |
+| freeze-64 | 13866 / 13815 | 8345 / 8280 |
+| freeze-256 | 52430 / 52626 | 43896 / 43525 |
+| occupancy-32 | 766 / 765 | 351 / 351 |
+| occupancy-128 | 785 / 778 | 363 / 368 |
+| occupancy-1024 | 602 / 599 | 301 / 314 |
+| content-rows | 30236 / 30215 | 13632 / 13577 |
+| inbox | 41638 / 41644 | 13453 / 13392 |
+| drag-wrap | 3511 / 3519 | 1004 / 989 |
+| drag-limits | 637 / 635 | 470 / 467 |
+| drag-percentages | 985 / 989 | 678 / 678 |
+| local-wrap | 7504 / 7503 | 5878 / 5877 |
+
+Two operations inside these totals became slower. Changing one cap in
+`freeze-256` went from 152 to 230 µs, and an intrinsic edit under 64
+nested stretched containers from 14.6 to about 20. Both totals still
+fell. Reopen either if an application shows the pattern.
+
+Each run matched its planned keys. Direct, Chromium and shaping records
+match. The diagnostic replay passes, and all 32 clean steps skip the
+solver, writes and hooks. UI, application, embedder, shell, SDK consumer,
+browser and Android host checks pass, as do the UI, application and Metal
+suites on macOS.
+
+- `rd110a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd110a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd110a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd110a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd110a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd110a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd110a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd110a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd110a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd110a-linux-x86_64.csv).
+- `rd110c-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd110c-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd110c-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd110c-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd110c-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd110c-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd110c-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd110c-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd110c-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd110c-linux-x86_64.csv).
 
 #### Implementation comparison on Linux
 
@@ -210,8 +224,8 @@ medians of pooled edits over three processes, without paired intervals.
 The ablations matched Aufbau's frames and the ports matched Taffy's on
 every trace below.
 Build flags and temporary edits produced the ablations, so repeating one
-means reapplying it. The port became the [solver candidate](#solver-candidate),
-which Collider builds.
+means reapplying it. The Aufbau columns describe the solver that the
+[solver core](#solver-core) replaced.
 
 | Edit and layout, µs | Aufbau | No side tables | Unchecked access | Both | Taffy | Starlight | Swift port |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -259,51 +273,25 @@ Aufbau's whole run takes 3,840 page faults against 1,929.
 
 The baseline column predates [View links](#view-links-without-side-tables).
 
-#### Solver candidate
+#### Solver core
 
-The [candidate](../../../integration-tests/layout/Benchmarks/LayoutCandidate/Flex.swift)
-follows Aufbau's rules instead of CSS. One noncopyable tree passes down
-by `inout`. It moves back to its host around every measurement callback,
-so a callback can query or edit while no access is open, and edits wait
-for the end of the pass. Each line keeps its items and running totals.
-Priorities order the sharing of a line. A custom container sizes and
-places its children through a callback, and an edit below it measures no
-unaffected leaf. Adding both left the geometry of every trace unchanged
-and moved full feed from 16.3 to 17.4 µs, the largest change. The table
-predates them.
+The comparison led to a candidate that took on Aufbau's rules one at a
+time beside the same trees of real views. It kept its lead and replaced
+the previous solver. One noncopyable [tree](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutTree.swift)
+passes down by `inout`. It moves back to its store around every
+measurement callback, so a callback can query or edit while no access is
+open, and edits wait for the end of the pass. Each [line](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
+keeps its items and running totals.
 
-[Its tests](../../../integration-tests/layout/Tests/LayoutCandidateTests/LayoutCandidateTests.swift)
-lay out 400 generated trees through 12 steps of edits, beside the same
-tree of real views. Frames are identical. Leaves are measured no more
-often in total than Aufbau measures them. Before it followed Aufbau's
-rules, the port measured an edited text 10 times where Aufbau measures
-once, which the traces could not show because their content is free.
+Over 72,000 generated layouts the geometry matched the previous solver
+except for last-digit rounding in 22, where the space left over is summed
+in a different order. Leaves were measured 13% less often.
 
-`benchmark.layout-candidate.linux-x86_64` compares one driver per engine
-on CPU 6 over 20 launches, 300 for cold. Solve medians in µs:
-
-| Edit and layout | Candidate | Aufbau | Taffy | Starlight |
-| --- | ---: | ---: | ---: | ---: |
-| Limits grow | 0.41 | 1.32 | 0.55 | 0.86 |
-| Percentage resize | 0.44 | 1.81 | 0.73 | 1.13 |
-| First of 4 | 0.31 | 1.41 | 0.72 | 1.03 |
-| First of 256 | 2.61 | 4.97 | 17.66 | 41.26 |
-| Last of 256 | 0.25 | 1.39 | 17.69 | 41.81 |
-| Single feed row | 0.88 | 4.62 | 4.69 | 14.82 |
-| Full feed | 15.95 | 85.15 | 55.48 | 48.04 |
-| 341 leaf | 0.87 | 1.77 | 3.14 | 20.01 |
-| 341 resize | 16.91 | 20.19 | 44.12 | 72.78 |
-| Cold mount | 791 | 2,298 | 1,214 | 1,342 |
-| Cold first edit | 5.83 | 11.19 | 6.77 | 292.12 |
-
-Treat the lead over Aufbau as an upper bound. The candidate's views are
-plain objects with a flat style, where Aufbau compiles authored styles
-and reads real views. It omits baselines, overflow, visibility, wrap,
-right to left, aspect ratio, absolute children and grid. The clean row
-ties. Construction, removal and delivery are not comparable.
-
-The remaining 0.27 µs on limits and 0.53 µs on percentage resize have
-no demonstrated cause. Do not optimize them before Phase 11 finds one.
+A destroyed view releases its children from its own `deinit`. Past a
+fixed depth the outermost one releases the rest in a loop, because a
+chain of 4,096 exhausted the stack of an unoptimized build. Keep the
+[deep release test](../../../frameworks/ui/Tests/UITests/ViewLinkTests.swift)
+and the address sanitizer lane for any change to teardown.
 
 #### View links without side tables
 
@@ -329,97 +317,6 @@ release a View on another thread and read every link before its `deinit`
 runs. If the symbol or its behavior changes, store `weak` in `ViewLink`.
 Reconsider it when Swift offers a weak reference without a side table.
 
-#### Delivery and publication
-
-First of 256 delivered 256 writes, including 255 translations.
-Instrumented arrangement took 36.78 / 36.34 µs including 9.66 / 9.60
-in geometry effects. Two remaining hooks took 41 / 40 ns. Full feed
-delivered 96 writes with 3.78 / 4.24 µs in geometry effects and
-97 hooks taking 2.35 / 1.87 µs. These nested probes include clock
-overhead. Use the split driver for [delivery attribution](#frame-delivery-attribution).
-
-Resolving parent and ordinal together and checking existing damage
-first (`rd100a` / `rd100b`) reduced the first-of-256 geometry probe
-to 9.20 µs in the first trial. Whole live p50 rose from 27.57 / 27.56
-to 27.68 / 27.68 µs. Wrap resize also rose slightly. Feed improved
-less than 1%. Discarded the trial. A regression test clears damage
-mid-delivery and requires the next sibling to start a fresh range.
-All seven independent headless publication checks passed, including
-arranged first of 256 at 2.371 ms for the publication benchmark.
-
-On the same Views the median common ratio improved from 0.745× /
-0.733× to 0.732× / 0.718×. The 341 resize regained a repeated lead.
-On repeat its paired advantage over unrounded Taffy was 32.38–32.66 µs
-against a 4.90 µs threshold, previously 70.99 µs. Reference variance
-matters. All seven clean calls remain unresolved.
-
-| Active common same-view gaps | Repeat evidence and next experiment |
-| --- | --- |
-| Three limits, percentage resize, first and last of four | Estimated savings to lead were 463–508, 964, 81 and 258 ns respectively. Test retaining inputs through assignment. |
-| Full feed | Solve including mutation took 106.70 versus 47.83 µs. Test carrying changed operands through each line. |
-| Feed and 341 mount | Need 50 and 61 µs. Test range reservation and charge initialization. |
-| Cold, feed and 341 removal | Need 314, 11 and 19 µs. First diagnostic retirement alone took 376, 15 and 24 µs. Trace survivor preservation and shared destruction separately. |
-
-For the same-view mount, first edit and removal cycle Aufbau took
-15.58 / 15.61 ms against unrounded Taffy at 17.01 / 17.06 ms on cold,
-812 / 812 µs against 782 / 782 on 341 views, and 502 / 502 µs against
-Starlight at 490 / 490 on feed. These descriptive medians include
-ordinary View lifetime and external engine teardown. All drivers
-benefit from forwarding the known parent on attachment. Keep cycle
-results separate from ranked operations.
-
-Work after placement exceeded the entire fastest live reference on
-14 then 13 of 32 mounts and edits, previously 17 twice. Both runs
-include feed and 341 mount, full feed, limits, percentage resize,
-first of four and 256, bar detach and reorder, wrap leaf and intrinsic
-tracks. Last of four crossed only on the first run. On repeat first
-of 256 spent 22.51 µs after placement versus 17.98 µs for the reference.
-For remaining live losses, isolate cold construction, recycling and row
-inputs, resize delivery on 341 and wrap, text hooks and span and track
-assignment. Word resize remains unresolved. Removals include real Views.
-
-#### Supplemental workloads
-
-Median native total per non-warmup launch in µs including teardown.
-Occupancy changes are inconclusive.
-
-| Workload | Prior pair | Current pair |
-| --- | ---: | ---: |
-| nested-stretch-4 | 4441 / 4425 | 4193 / 4192 |
-| nested-wrap-4 | 3566 / 3559 | 3419 / 3409 |
-| nested-grid-4 | 4137 / 4121 | 3942 / 3949 |
-| nested-stretch-16 | 13109 / 13076 | 11449 / 11422 |
-| nested-wrap-16 | 15407 / 15315 | 13891 / 13876 |
-| nested-grid-16 | 15799 / 15737 | 14105 / 14048 |
-| nested-stretch-64 | 82605 / 81860 | 60387 / 60463 |
-| deferred-shrink | 23307 / 23297 | 21914 / 21958 |
-| freeze-16 | 4293 / 4268 | 4083 / 4087 |
-| freeze-64 | 14582 / 14464 | 13866 / 13815 |
-| freeze-256 | 55473 / 55169 | 52430 / 52626 |
-| occupancy-32 | 773 / 767 | 766 / 765 |
-| occupancy-128 | 783 / 778 | 785 / 778 |
-| occupancy-1024 | 604 / 596 | 602 / 599 |
-| content-rows | 31636 / 31660 | 30236 / 30215 |
-| inbox | 43360 / 43372 | 41638 / 41644 |
-| drag-wrap | 3555 / 3563 | 3511 / 3519 |
-| drag-limits | 651 / 666 | 637 / 635 |
-| drag-percentages | 1026 / 1039 | 985 / 989 |
-| local-wrap | 7819 / 7846 | 7504 / 7503 |
-
-Both runs matched 181 check keys, 194 report keys and 146 workload keys
-after replanning. Direct, Chromium, shaping and ordered replay records
-matched byte for byte. Across 931 diagnostic steps the approved path,
-line and scheduling changes saved 318 state accesses, 268 child reads,
-134 record page accesses, 586 host calls, 412 scheduler visits and
-79 invalidation visits. All 32 clean steps skipped solver, writes and
-hooks. Ranked clean calls allocated nothing. UI passed 890 tests in
-83 suites. The app, browser, embedder, shell, editing and SDK consumer
-checks passed with 206 matching keys. Both exports matched the measured
-reports byte for byte.
-
-- `rd90a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd90a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd90a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd90a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd90a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd90a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd90a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd90a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd90a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd90a-linux-x86_64.csv).
-- `rd90b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd90b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd90b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd90b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd90b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd90b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd90b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd90b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd90b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd90b-linux-x86_64.csv).
-
 ### Aufbau redesign results on Linux
 
 In [redesign Phase 25](#dependencies-across-edits-on-linux) Aufbau
@@ -430,7 +327,7 @@ and 3/36 against retained frames. It met 33/38 live budgets twice.
 
 NucleusUI absorbed the solver and retired both standalone modules.
 The view hierarchy owns identity and order. Each root owns compiled
-rules, cached measurements, dirty paths and scratch storage. Validate
+styles, cached answers and container state. Validate
 root transfers and the [module graph](#module-and-consumer-checks)
 whenever ownership changes.
 
@@ -638,7 +535,7 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 19 | 31 leads |
+| Common edits, mount and removal | 31 | 26 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
@@ -951,30 +848,27 @@ Do not infer a ranked percentile from this instrumented maximum.
 For ranked tails join mutation and layout by launch and step within
 each driver.
 
-For each sample compute
-`outsideSolverAndDeliveryNs` as flush less solver and delivery. This
-includes the scheduler, hooks, setup and cleanup. Compute `otherSolverNs`
-as solver less drain, first descent, sizing, refit and placement.
-The first descent ends at the first container requiring redistribution.
-Refit excludes nested sizing. Distribution measures the flex factor loop
-inside sizing. Rule update includes compiling and storing an attached
-style. Scheduling measures the root request following invalidation.
-On mount, construction can also contribute to these inner clocks.
+For each sample the flush less solver and delivery gives the scheduler,
+hooks, setup and cleanup. Scheduling measures the root request following
+invalidation. On mount, construction can also contribute to these clocks.
 
-Count capacity growth on the affected branch stack, refit plan append
-and delivery run append. `pathGrowthNs` times the triggering appends
-inside the surrounding stages. `pathPrefixBytes` sums live element
-strides at those growths. The allocator may grow in place. Keep that
-logical volume separate from measured allocation counts, the number of
-branches copied for sorting and the number of newly written plans.
+Read the solver's work as follows. Every count covers one step.
+
+| Field | Meaning |
+| --- | --- |
+| `hits`, `misses` | Offers answered from the cache, and offers worked out |
+| `placements` | Containers that placed their children |
+| `lines`, `itemsRead` | Flex lines shared out, and the children they asked again |
+| `grids`, `columnProbes`, `rowProbes`, `occupiedCells` | Grids resolved, contributions read per axis and cells held for automatic placement |
+| `invalidationVisits` | Nodes an edit told about itself |
+| `measurements`, `remeasurements` | Calls into leaf content, and those repeating a leaf within the step |
+| `changed`, `delivered` | Nodes whose published result differs, and those passed on to a view |
+| `treeBytes`, `scratchBytes` | Retained layout storage, and storage kept between passes for reuse |
 
 For a [Tracy capture](../../../bindings/tracy/README.md), start at
 `nucleus.layout.schedule` after the clean guard. Compare the inclusive
 `nucleus.layout.evaluate` zone with its sibling `nucleus.layout.deliver`.
-Within evaluation, `nucleus.layout.invalidate` drains pending edits and
-`nucleus.layout.commit` covers placement, including any sizing it needs.
-A measurement query can also drain edits outside evaluation. Do not
-sum nested zones. Use the replay for per-node counts.
+Use the replay for per-node counts.
 
 The 153-line change record for all 15 shared fixtures has SHA-256
 `28776662a326ca910d53ec74cbb8a92b44ecdfc140b9c64566921194ebc59a65`.
@@ -1002,11 +896,11 @@ so far and leave the committed frames and outstanding work intact.
 
 | Case | Evidence to collect |
 | --- | --- |
-| One leaf, repeated edits to that leaf, siblings, then separate branches | Count enqueue attempts, unique attachments, merged paths, queue allocations and nodes visited to drain and reset the queue. Include a large clean sibling subtree. |
+| One leaf, repeated edits to that leaf, siblings, then separate branches | Count the nodes told about the edit and the children read again. Include a large clean sibling subtree. |
 | Move between dirty roots, reorder, detach and reuse a slot before flushing | Check both old and new parent contributions, membership order and generations. Reject stale work and deliveries. |
-| Three edited labels in separate fixed rows | Count rows measured, feed redistributions and siblings assigned when all rows absorb their edits. Grow the middle row, then change only a baseline or visible overflow. Compare clipped overflow separately. |
+| Three edited labels in separate fixed rows | Count rows measured, children read and siblings placed when all rows absorb their edits. Grow the middle row, then change only a baseline or visible overflow. Compare clipped overflow separately. |
 | Edit and resize together | Change percentage bases, direction and environment. Check the final text width, both baselines and assignments against a fresh solve under the new offer. |
-| Default flex and wrap | Cross the shrink threshold in both directions, change the tallest child, reorder and reverse. Record the first line revisited, lines rebuilt, translated siblings and the point where reuse resumes. |
+| Default flex and wrap | Cross the shrink threshold in both directions, change the tallest child, reorder and reverse. Record the children read and the siblings translated. A run that neither changed nor moved costs nothing. |
 | Grid | Change one fixed cell, then an intrinsic or spanning cell. Count cells placed, tracks recomputed and width-sensitive measurements. Compare retained track storage with rebuilding occupancy. |
 | Proposal dependencies | Change each axis, percentage base, direction and environment independently and together. Check nested queries, assignment after eviction, width-sensitive text and a descendant whose changed contribution crosses a line or track boundary. |
 
@@ -1079,48 +973,20 @@ and charge any work moved across that boundary to the full operation.
 
 Pair non-warmup `RetainedSolve` samples by fixture, launch, step and
 operation. Add `solve` and `delivery` within each sample before taking
-the median. This charges mutation, assignment and ordered changes to
+the median. This charges mutation, placement and ordered changes to
 the handoff. Check the independent live and same-view runs for the
 remaining flush, cleanup and impact on competitors.
 
-Use `resultComparisons` for full logical publication checks. A pure
-translation can compare just the origin. Count final assignments that
-skip a sizing lookup in `assignedLeaves`. Count frame reads through
-validated native ordinals and individual attachments in
-`memberFrameReads` and `isolatedFrameReads`. Each reads a 32-byte
-rectangle. Each isolated change or sibling range adds one 32-byte
-entry. These are logical payloads. Use `deliveryBytes` for allocated
-capacity, `recipientChanges` for arrangement calls and `directFrames`
-for plain translations. Check order against the replay after every
-membership change, including a failed range before a valid mixed slot.
+A pass lists each changed node once. Delivery reads its parent, position
+and committed frame from the tree, and `LayoutChanges` owns the list
+until delivery ends. Structural edits made by a callback wait until then,
+so no entry can expire while it is being delivered. Check order against
+the replay after every membership change, including a reorder delivered
+to a new root.
 
-For proven regions and fixed grid cells compare the complete logical
-result, including insets, visibility, baselines and overflow. Check the
-owner generation, membership revision and store before borrowing the
-committed frame. Mixed slots retain their exact owner. End each page
-read before the callback. Include interleaved descendants, repeated
-writes, transfers, compaction and expired roots in the checks.
-
-Across 931 steps, 29,074 changes needed 28,374 frame reads. The 700
-changed roots had no recipient. The remaining writes included 28,198
-arrangement calls and 176 direct translations. Final leaf assignments
-removed 1,100 sizing lookups on 204 steps, all previously hits. No other
-existing non-timing counter changed.
-
-| Operation | Full comparisons | Skipped lookups | Entries | Frame reads / callbacks |
-| --- | ---: | ---: | ---: | ---: |
-| Full feed | 97 | 0 | 96 | 96 |
-| Limits grow | 4 | 0 | 2 | 3 |
-| Percentage resize | 5 | 3 | 3 | 4 |
-| First of four | 2 | 0 | 1 | 4 |
-| Track resize | 65 | 64 | 33 | 64 |
-| Spanning grid resize | 33 | 0 | 33 | 32 |
-
-Carrying a parallel array of frames in `rd30a` preserved the replay
-but raised cold delivery capacity from 76,704 to 335,616 bytes and added
-an allocation to the first sparse edit. Live first of 256 rose from
-30.11 to 31.69 µs and cold mount from 15.41 to 15.74 ms. Revisit only
-if frame reads dominate and the destination can reuse existing storage.
+Carrying a parallel array of frames once raised the cold delivery list
+from 76,704 to 335,616 bytes and slowed first of 256. Revisit only if
+frame reads dominate and the destination can reuse existing storage.
 
 ### View construction and retirement on Linux
 
@@ -1290,84 +1156,19 @@ Repeat the [solver tests](../../../frameworks/ui/Tests/UITests/LayoutSolverTests
 with intervening queries, two consecutive edits, 80 distinct widths,
 direction and environment changes, intrinsic grid tracks and both
 baselines. Compare changed identities and geometry with fresh trees.
-Exercise eviction inside a moving suffix and resize past the last
-child's edge. A clean scheduled root must read zero rules and zero
-children. Size-only and repeated queries must build zero assignments
-and publish nothing. Require one cache hit on the repeated query.
+A clean scheduled root reads no children. Size-only and repeated queries
+publish nothing. Require one cache hit on the repeated query.
 
-Keeping two offers per mode reused a paragraph on width restore and
-broke the shaping counts. A shared single offer let inbox queries evict
-provisional layout work. Keep explicit queries and provisional offers
-separate for each definite-axis combination. Share only the intrinsic
-entry. Changing direction, environment or a resolved percentage can
-require a fresh measurement even when the frame holds.
+Each node keeps the answer it was placed with, its latest answer and the
+last answer to each other kind of question. Sharing one answer let inbox
+queries evict layout's own work. Keeping more than one per kind repeated
+no expensive measurement on any trace. Reopen with a trace whose
+repeated leaf calls cost a visible share of a flush.
 
-### Retained computation Phase 0 on Linux
-
-Replanning all eight Phase 25 runs matched the stored keys. Use the
-[diagnostic extract](../../../integration-tests/layout/Reference/retained-computation-attribution-linux-x86_64.csv)
-to estimate removable work across 931 steps. The temporary history
-probe increased page reads and storage. Exclude both from comparisons.
-The [refit experiment](../../../integration-tests/layout/Reference/retained-computation-refit-linux-x86_64.csv)
-isolated tuple metadata on the first cold edit.
-
-The named result reduced allocation requests from five to one across
-two fresh cold trials. A stack replay stopped in `swift_slowAlloc`
-for the remaining 80 bytes. Reopen with a deeper runtime stack if
-first-use cost remains material after reducing entry work.
-
-#### Measurement opportunity
-
-Replay each lookup against all earlier stored proposals on the same
-attachment since invalidation. Compare with `hasSameInputs`. Keep
-expired keys for classification only. Count misses with no history as
-cold, matching expired inputs as invalidated, unseen inputs on a known
-attachment as incompatible, and matches in current history as displaced.
-Classify in that order with current matches taking precedence. Record
-the requesting intent. The unlimited history deliberately ignores
-capacity and intent isolation to bound potential metric reuse. A
-container assignment still needs valid descendant work.
-
-| Intent | Hit | Cold | Invalidated | Incompatible | Displaced |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Assignment | 25,776 | 13,692 | 393 | 3,574 | 2,709 |
-| Provisional | 5,885 | 815 | 455 | 286 | 122 |
-| Query | 193 | 0 | 10 | 109 | 0 |
-
-Time the actual leaf call including constraints and baselines before
-consulting history. Of 16,731 calls, 2,576 repeated a stored offer,
-246 µs of 2,224 µs observed across this replay. These totals include
-clock overhead and depend on fixture frequency. They bound direct
-leaf work only. The repeating limits and percentages fixtures had
-12 / 9 candidate calls. Continuous drags had one of 448 and zero of
-579 respectively. Cold, both feed edits, four siblings and shaped text
-had none. Freeze-256 had 765 of 1,280 (81 µs), content rows 475 of
-804 (39 µs) and inbox 114 of 450 (10 µs).
-
-Retained computation Phase 7 repeated the leaf check on its Phase 6 implementation.
-Time each actual leaf call and compare its offer with earlier measured
-offers since invalidation using `hasSameInputs`. The temporary shadow
-cache gives displaced assignments a second chance only in unused
-capacity after protecting the existing measurement slots. Mark a hit
-as referenced, clear reference bits while advancing the eviction hand
-and discard history on invalidation. Exclude probe storage from costs.
-
-| Trace | Repeated / measured | Repeated time | Calls with spare space | Shadow hits |
-| --- | ---: | ---: | ---: | ---: |
-| Freeze 256 | 765 / 1,280 | 72.73 µs | 0 | 0 |
-| Content rows | 475 / 804 | 40.41 µs | 0 | 0 |
-| Inbox | 114 / 450 | 10.93 µs | 6 | 0 |
-| Continuous limits | 1 / 448 | 0.11 µs | 0 | 0 |
-| Continuous percentages | 0 / 579 | 0 | 0 | 0 |
-| Shaped labels | 0 / 100 | 0 | 0 | 0 |
-
-Separately, dropping consumed percentage bases and canonicalizing
-equivalent definite bounds reduced alternate entry stride from 128
-to 104 bytes. Peak alternate capacity fell from 38,016 to 30,888
-bytes on inbox and 12,288 to 9,984 on content rows. Inbox totals
-changed from 50.08 / 50.11 to 49.92 / 50.21 ms and content rows
-from 38.62 / 38.43 to 38.36 / 38.60 ms. Reject the extra representation
-until a memory limit or a repeatable speedup justifies it.
+Run the [generated trees](../../../frameworks/ui/Tests/UITests/GeneratedLayoutTests.swift)
+for any change to a container. Each history edits styles, content,
+visibility, order and membership, then compares the edited tree with a
+fresh one after every step. Its named seeds once kept an outdated answer.
 
 ## Public module boundaries
 
