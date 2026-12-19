@@ -64,7 +64,7 @@ import Testing
                 edit.inserted = [LayerInserted(nodeId: id, parentId: 1, index: 0)]
             }
             try store.ingest(edit).get()
-            let snapshot = store.publish()
+            let snapshot = try #require(store.publish())
             if i % 5 == 1 { continue }
             scene.update(snapshot, paints: store.resourceHost.paintContents)
             let frame = FrameInfo(outputId: 1)
@@ -73,6 +73,12 @@ import Testing
                 PresentationWalk.buildFramePlan(tree: snapshot.tree, target: target, frame: frame))
             try #require(!actual.isEmpty)
             #expect(actual.elementsEqual(expected))
+            // A fresh compiler has no local records, even when this
+            // publication describes a delta against a previous revision.
+            let rebuilt = CompiledScene()
+            rebuilt.update(snapshot, paints: store.resourceHost.paintContents)
+            let restored = pixels(rebuilt.buildFramePlan(target: target, frame: frame))
+            #expect(restored.elementsEqual(actual))
             if i == 0 { first = actual }
             if i == 47 { #expect(!first.elementsEqual(actual)) }
         }

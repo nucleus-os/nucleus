@@ -40,7 +40,12 @@ private func heldPublicationWorkload(layerCount: Int) -> BenchmarkWorkload {
                     LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: UInt32(id)))
             }
             try store.ingest(setup).get()
-            let first = store.publish()
+            guard let first = store.publish() else {
+                throw BenchmarkFailure.semantic("initial publication blocked")
+            }
+            let baseline = store.snapshotUsage
+            var peak: UInt64 = 0
+            var reclaimed = 0
             var held = first
             var times = [String: UInt64]()
             var changed: UInt64 = 0
@@ -52,13 +57,17 @@ private func heldPublicationWorkload(layerCount: Int) -> BenchmarkWorkload {
                 value.opacity = opacity
                 edit.propertyUpdates = [value]
                 try phases.measure("ingest") { try store.ingest(edit).get() }
-                let next = phases.measure("publish") { store.publish() }
+                guard let next = phases.measure("publish", { store.publish() }) else {
+                    throw BenchmarkFailure.semantic("sparse publication blocked")
+                }
                 guard held.tree.get(2)?.effectiveOpacity() != opacity,
                     next.tree.get(2)?.effectiveOpacity() == opacity,
                     next.changed.contains(2), next.baseRevision == held.revision
                 else { throw BenchmarkFailure.semantic("snapshot lost a sparse edit") }
                 changed += UInt64(next.changed.count)
+                peak = max(peak, store.snapshotUsage.bytes - baseline.bytes)
                 phases.measure("replace") { held = next }
+                reclaimed += phases.measure("reclaim") { store.reclaimSnapshots() }
                 for (name, ns) in phases.phaseNanoseconds { times[name, default: 0] += ns }
             }
             guard let detached = held.tree.layers.detachedStorage(from: first.tree.layers),
@@ -70,7 +79,13 @@ private func heldPublicationWorkload(layerCount: Int) -> BenchmarkWorkload {
                 metrics: [
                     "detached_pages": detached.pages, "detached_layer_slots": detached.records,
                     "detached_inline_bytes": detached.bytes,
+                    "new_storage_entries": UInt64(
+                        store.snapshotUsage.allocations - baseline.allocations),
+                    "reclaimed_edges": UInt64(reclaimed),
                     "changed_records": changed, "live_layers": UInt64(held.tree.layers.count),
+                ],
+                measurements: [
+                    "baseline_bytes": Int64(baseline.bytes), "peak_extra_bytes": Int64(peak),
                 ],
                 semanticChecksum: held.revision, phaseNanoseconds: times)
         })
@@ -548,7 +563,7 @@ private func sceneWorkload(_ count: Int) -> BenchmarkWorkload {
             try store.ingest(setup).get()
             let compiler = CompiledScene()
             var phases = BenchmarkPhaseRecorder()
-            let first = store.publish()
+            let first = store.publish()!
             phases.measure("cold_compile") { _ = compiler.update(first, paints: paints) }
             var times = phases.phaseNanoseconds
             var detached: UInt64 = 0
@@ -566,7 +581,7 @@ private func sceneWorkload(_ count: Int) -> BenchmarkWorkload {
                 }
                 edit.propertyUpdates = [update]
                 try store.ingest(edit).get()
-                let revision = store.publish()
+                let revision = store.publish()!
                 compiled += UInt64(
                     phases.measure(leaf ? "leaf_compile" : "group_compile") {
                         compiler.update(revision, paints: paints)

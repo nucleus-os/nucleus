@@ -14,6 +14,7 @@ package struct PlannedOutputFrame {
     let treeSnapshotNs: UInt64
     let binding: OutputPresentationLedger.Binding
     let lockGeneration: UInt64
+    var lease: SnapshotLease?
     var prepared = ContinuousClock.now
 
     /// The colors the frame draws, which its target must hold.
@@ -45,11 +46,18 @@ package struct PlannedOutputFrame {
 extension RenderCore {
     /// Publish once before readiness checks, including direct and blocked
     /// outputs. No GPU object or completion callback enters the snapshot.
-    func publishScene() -> (scene: RenderSnapshot, elapsed: UInt64) {
+    func publishScene() -> (scene: RenderSnapshot, elapsed: UInt64)? {
         let started = telemetryClock.now
-        let scene = store.publish(
-            rootContexts: outputRootContexts, rootLayers: outputRootLayerIDs,
-            lockComposition: lockComposition, lockGeneration: lockCompositionGeneration)
+        guard
+            let scene = store.publish(
+                rootContexts: outputRootContexts, rootLayers: outputRootLayerIDs,
+                lockComposition: lockComposition, lockGeneration: lockCompositionGeneration)
+        else {
+            // A disposable baseline must never hold the credit needed for
+            // its own replacement.
+            if store.snapshotUsage.pending == 0 { frameDriver?.scene = CompiledScene() }
+            return nil
+        }
         let elapsed = elapsedNanoseconds(started, telemetryClock.now)
         outputPresentationLedger.publish(scene)
         for id in scene.changed where scene.tree.get(id) == nil {
@@ -58,6 +66,11 @@ extension RenderCore {
         if Trace.enabled {
             Trace.plot("swift.renderer.scene.changed", UInt64(scene.changed.count))
             Trace.plot("swift.renderer.scene.publish_ns", elapsed)
+            let usage = store.snapshotUsage
+            Trace.plot("swift.renderer.scene.snapshot_bytes", usage.bytes)
+            Trace.plot("swift.renderer.scene.restoration_bytes", usage.restorationBytes)
+            Trace.plot("swift.renderer.scene.revisions", UInt64(usage.revisions))
+            Trace.plot("swift.renderer.scene.pending_releases", UInt64(usage.pending))
         }
         return (scene, elapsed)
     }
@@ -68,7 +81,9 @@ extension RenderCore {
         outputID: UInt64,
         forceFullDamage: Bool = false
     ) -> PlannedOutputFrame? {
-        planFrame(outputID: outputID, forceFullDamage: forceFullDamage, publication: publishScene())
+        guard let publication = publishScene() else { return nil }
+        return planFrame(
+            outputID: outputID, forceFullDamage: forceFullDamage, publication: publication)
     }
 
     private func planFrame(
@@ -102,11 +117,11 @@ extension RenderCore {
                 target: renderTarget,
                 frame: frame,
                 colorPipeline: colorPipeline(outputID: outputID)),
-            resolver: RenderCoreFrameResourceResolver(owner: self))
+            resolver: RenderCoreFrameResourceResolver(owner: self, lease: scene.lease))
         return PlannedOutputFrame(
             outputID: outputID, frame: planned, frameSerial: frameSerial,
             treeSnapshotNs: publication.elapsed, binding: binding,
-            lockGeneration: scene.lockGeneration)
+            lockGeneration: scene.lockGeneration, lease: scene.lease)
     }
 
     /// Record `planned` into `target`, which the backend prepared for the
@@ -177,7 +192,7 @@ extension RenderCore {
         let result = unsafe driver.renderFrame(
             planned.frame,
             scanout: surface,
-            resolver: RenderCoreFrameResourceResolver(owner: self),
+            resolver: RenderCoreFrameResourceResolver(owner: self, lease: planned.lease),
             cursor: cursor,
             copying: copies.isEmpty
                 ? nil
@@ -359,7 +374,10 @@ extension RenderCore {
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
         frameDriver?.drainDecodedImages()
-        let publication = publishScene()
+        guard let publication = publishScene() else {
+            for id in outputIDs { report(id, .blocked, nil) }
+            return false
+        }
         let targetRevision = publication.scene.revision
         let targetLockGeneration = publication.scene.lockGeneration
         // Force a redraw across outputs while locked (keep the blank present) and on

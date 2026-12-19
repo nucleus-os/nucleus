@@ -14,7 +14,7 @@ import Testing
         }
         try store.ingest(setup).get()
         let first = store.publish(
-            rootLayers: [7: [1]], lockComposition: [7: [compositorContextId]], lockGeneration: 3)
+            rootLayers: [7: [1]], lockComposition: [7: [compositorContextId]], lockGeneration: 3)!
         #expect(first.allowedContexts(on: 8) == [])
         #expect(first.allowedContexts(on: 7) == [compositorContextId])
         #expect(first.rootLayers[7] == [1])
@@ -27,7 +27,7 @@ import Testing
             edit.propertyUpdates = [property]
             try store.ingest(edit).get()
         }
-        let second = store.publish()
+        let second = store.publish()!
         #expect(second.baseRevision == first.revision)
         #expect(second.changed == [2])
         let detached = try #require(second.tree.layers.detachedStorage(from: first.tree.layers))
@@ -35,18 +35,18 @@ import Testing
         #expect(detached.pages <= 16)
         #expect(second.tree.get(2)?.effectiveOpacity() == 0.5)
         #expect(first.tree.get(2)?.effectiveOpacity() == opacity)
-        #expect(store.publish().changed.isEmpty)
+        #expect(store.publish()!.changed.isEmpty)
         var move = Transaction(contextId: compositorContextId)
         move.inserted = [LayerInserted(nodeId: 2, parentId: 3, index: 0)]
         try store.ingest(move).get()
-        let third = store.publish()
+        let third = store.publish()!
         #expect(third.changed == [1, 2, 3])
         #expect(third.tree.get(3)?.children == [2])
         #expect(second.tree.get(1)?.children.first == 2)
         var remove = Transaction(contextId: compositorContextId)
         remove.removed = [LayerRemoved(nodeId: 3)]
         try store.ingest(remove).get()
-        let final = store.publish()
+        let final = store.publish()!
         #expect(final.tree.get(2) == nil)
         #expect(final.changed == [1, 2, 3])
         #expect(third.tree.get(2)?.parent == 3)
@@ -146,8 +146,8 @@ import Testing
                     completionToken: CompletionToken(raw: token)))
         }
         store.ingest(transaction)
-        #expect(store.publish().damage.count == 5)
-        #expect(store.publish().damage.isEmpty)
+        #expect(store.publish()!.damage.count == 5)
+        #expect(store.publish()!.damage.isEmpty)
         #expect(store.evaluateAnimations(atPresentationNs: 1_000_000_000))
         #expect(events.isEmpty)
         store.markPresented()

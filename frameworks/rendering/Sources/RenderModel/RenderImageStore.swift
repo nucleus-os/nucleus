@@ -94,6 +94,7 @@ package final class ImageStore: Sendable {
         var entries: [UInt64: Entry] = [:]
         var byName: [ImageSourceName: UInt64] = [:]
         var nextHandle: UInt64 = 1
+        var generation: UInt64 = 0
         var mutations: [ImageStoreMutation] = []
     }
 
@@ -120,6 +121,7 @@ package final class ImageStore: Sendable {
             let handle = state.nextHandle
             state.nextHandle &+= 1
             if state.nextHandle == 0 { state.nextHandle = 1 }
+            state.generation &+= 1
             state.entries[handle] = Entry(source: source, refs: 1)
             if let name { state.byName[name] = handle }
             return handle
@@ -143,6 +145,7 @@ package final class ImageStore: Sendable {
                 state.entries[handle] = entry
             } else {
                 if let name = entry.source.name { state.byName[name] = nil }
+                state.generation &+= 1
                 state.entries[handle] = nil
                 state.mutations.append(.evict(handle: handle))
             }
@@ -178,6 +181,7 @@ package final class ImageStore: Sendable {
                 return false
             }
             if let old = entry.source.name { state.byName[old] = nil }
+            state.generation &+= 1
             entry.source = source
             state.entries[handle] = entry
             if let name { state.byName[name] = handle }
@@ -193,6 +197,19 @@ package final class ImageStore: Sendable {
     /// decodes/uploads this at rasterization time.
     package func source(_ handle: UInt64) -> ImageSource? {
         state.withLock { $0.entries[handle]?.source }
+    }
+
+    /// Capture all referenced descriptions under one lock. Mutation draining
+    /// belongs to the renderer and cannot consume this publication signal.
+    func descriptions(
+        for handles: Dictionary<UInt64, Int>.Keys, since generation: UInt64?
+    ) -> (UInt64, [UInt64: ImageSource])? {
+        state.withLock { state in
+            guard state.generation != generation else { return nil }
+            var result: [UInt64: ImageSource] = [:]
+            for handle in handles { result[handle] = state.entries[handle]?.source }
+            return (state.generation, result)
+        }
     }
 
     /// Take explicit lifecycle mutations since the prior render-owner drain.

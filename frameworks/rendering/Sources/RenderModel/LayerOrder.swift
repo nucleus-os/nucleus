@@ -7,6 +7,17 @@ package struct LayerOrder: Sendable, Equatable, ExpressibleByArrayLiteral, Colle
     private var pages: [LayerOrder] = []
     package private(set) var count = 0
 
+    @MainActor
+    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+        if pages.isEmpty {
+            storage.buffer(ids, page: true, into: &keys)
+        } else {
+            storage.buffer(pages, page: true, into: &keys) { children in
+                for page in pages { page.capture(in: storage, into: &children) }
+            }
+        }
+    }
+
     package init(arrayLiteral elements: UInt64...) {
         for id in elements { insert(id, at: count) }
     }

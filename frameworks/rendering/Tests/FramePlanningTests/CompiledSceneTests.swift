@@ -22,7 +22,7 @@ import Testing
         try populate(store, count: 1024)
         let scene = CompiledScene()
         let paints = store.resourceHost.paintContents
-        let first = store.publish()
+        let first = store.publish()!
         #expect(scene.update(first, paints: paints) == 1024)
         #expect(scene.update(first, paints: paints) == 0)
         let high = UInt64(1) << 60
@@ -30,20 +30,20 @@ import Testing
         split.created = [PresentationWalkTests.layer(high, x: 0, y: 0, w: 4, h: 4)]
         split.inserted = [LayerInserted(nodeId: high, parentId: 1, index: 500)]
         try store.ingest(split).get()
-        _ = store.publish()
+        _ = store.publish()!
         var edit = Transaction(contextId: compositorContextId)
         var move = LayerPropertyUpdate(nodeId: 1)
         move.position = Point2D(x: 5, y: 2)
         edit.propertyUpdates = [move]
         try store.ingest(edit).get()
-        let later = store.publish()
+        let later = store.publish()!
         #expect(scene.update(later, paints: paints) <= 17)
         #expect(scene.records[high] != nil)
         #expect(scene.update(first, paints: paints) <= 17)
         #expect(scene.records[high] == nil)
         let other = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try populate(other, count: 3)
-        #expect(scene.update(other.publish(), paints: other.resourceHost.paintContents) == 3)
+        #expect(scene.update(other.publish()!, paints: other.resourceHost.paintContents) == 3)
         #expect(scene.records.count == 3)
     }
 
@@ -64,7 +64,7 @@ import Testing
             edit.propertyUpdates.append(update)
         }
         try store.ingest(edit).get()
-        scene.update(store.publish(), paints: paints)
+        scene.update(store.publish()!, paints: paints)
         let replacement = ImageStoreMutation.replace(
             handle: 41, source: .init(content: .encoded(bytes: [1])))
         #expect(scene.affected(by: [replacement]) == [3, 4])
@@ -73,11 +73,11 @@ import Testing
         var remove = Transaction(contextId: compositorContextId)
         remove.removed = [LayerRemoved(nodeId: 3)]
         try store.ingest(remove).get()
-        scene.update(store.publish(), paints: paints)
+        scene.update(store.publish()!, paints: paints)
         #expect(scene.affected(by: [replacement]) == [4])
         remove.removed = [LayerRemoved(nodeId: 4)]
         try store.ingest(remove).get()
-        scene.update(store.publish(), paints: paints)
+        scene.update(store.publish()!, paints: paints)
         #expect(scene.affected(by: [replacement]).isEmpty)
         #expect(scene.affected(by: .text(12)).isEmpty)
         #expect(scene.affected(by: .rasterScale).isEmpty)
@@ -88,7 +88,7 @@ import Testing
         try populate(store, count: 1000)
         let scene = CompiledScene()
         let paints = store.resourceHost.paintContents
-        scene.update(store.publish(), paints: paints)
+        scene.update(store.publish()!, paints: paints)
         for role in [BackdropMaterialRole.sidebar, .menu] {
             var tx = Transaction(contextId: compositorContextId)
             var update = LayerPropertyUpdate(nodeId: 1)
@@ -101,7 +101,7 @@ import Testing
                 antiAlias: true, transform: .identity)
             tx.propertyUpdates = [update]
             try store.ingest(tx).get()
-            let snapshot = store.publish()
+            let snapshot = store.publish()!
             #expect(scene.update(snapshot, paints: paints) == 1)
             #expect(scene.affected(by: .material(role)) == [1])
             #expect(scene.clips.count == 1)
@@ -113,7 +113,7 @@ import Testing
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try populate(store, count: 100)
         let scene = CompiledScene()
-        scene.update(store.publish(), paints: store.resourceHost.paintContents)
+        scene.update(store.publish()!, paints: store.resourceHost.paintContents)
         var seed: UInt64 = 0xED17
         var previous: [LayerAppearance: LayerFrameSnapshot]?
         for i in 0..<128 {
@@ -139,7 +139,7 @@ import Testing
             }
             tx.propertyUpdates = [update]
             try store.ingest(tx).get()
-            let snapshot = store.publish()
+            let snapshot = store.publish()!
             if i % 7 == 0 { continue }
             scene.update(snapshot, paints: store.resourceHost.paintContents)
             let scale = i.isMultiple(of: 2) ? 1.25 : 2.0

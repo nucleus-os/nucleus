@@ -74,8 +74,9 @@ with fresh plans. Each leaf edit or group translation
 updates one record at both scene sizes. The native and browser paths
 share compilation. Full emission and damage comparison still visit the
 scene. Phase 2 uses the retained local bounds and order to select work.
-Render concurrency Phase 2 owns the remaining shared storage credits and
-reclamation limits across publication, preparation and submission.
+The compiler holds the [publication lease](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+for its baseline. Return the lease when replacing or discarding the index.
+Prepared readers share that credit. Submitted GPU uses retire separately.
 
 ### Example — Moving a toggle thumb
 

@@ -12,7 +12,10 @@ final class RenderCoreFrameResourceResolver<
 >: FrameResourceResolver {
     unowned let owner: RenderCore<GPU>
 
-    init(owner: RenderCore<GPU>) {
+    private let lease: SnapshotLease?
+
+    init(owner: RenderCore<GPU>, lease: SnapshotLease?) {
+        self.lease = lease
         self.owner = owner
     }
 
@@ -32,7 +35,7 @@ final class RenderCoreFrameResourceResolver<
         outputID: UInt64
     ) -> nucleus.skia.Image? {
         guard let driver = owner.frameDriver,
-            let source = owner.resourceHost.images.source(handle)
+            let source = lease?.images[handle]
         else {
             return nil
         }

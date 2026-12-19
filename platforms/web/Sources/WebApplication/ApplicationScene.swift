@@ -16,9 +16,9 @@ private final class ApplicationScene {
     let painter = RetainedPaint()
     var textures: [UInt64: nucleus.skia.Image] = [:]
 
-    private func image(_ id: UInt64) -> nucleus.skia.Image? {
+    private func image(_ id: UInt64, source: ImageSource?) -> nucleus.skia.Image? {
         if let texture = textures[id] { return texture }
-        guard case .encoded(let bytes) = store.resourceHost.images.source(id)?.content else {
+        guard case .encoded(let bytes) = source?.content else {
             return nil
         }
         let texture = decodeWebPNG(bytes.span)
@@ -48,13 +48,23 @@ private final class ApplicationScene {
                     }
                 }
             },
-            resolveImage: { self.image($0) })
+            resolveImage: { self.image($0, source: $1) })
         if result == 0 { application?.publish() }
         return result
     }
 }
 
 @MainActor private var host: ApplicationScene?
+
+// Before the first frame there are no outstanding leases. Later frames
+// use a single synchronous publisher between this check and paintUI.
+@MainActor @c(prepareUIFrame)
+public func prepareUIFrame() -> Bool {
+    guard let host else { return true }
+    if host.store.canPublish() { return true }
+    if host.store.snapshotUsage.pending == 0 { host.painter.reset() }
+    return false
+}
 
 @MainActor @c(releaseWebImages)
 public func releaseWebImages() {

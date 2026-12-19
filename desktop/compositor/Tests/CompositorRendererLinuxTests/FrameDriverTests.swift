@@ -80,7 +80,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         var ledger = OutputPresentationLedger()
         ledger.attach(1)
         ledger.attach(2)
-        ledger.publish(store.publish())
+        ledger.publish(store.publish()!)
         #expect(ledger.needsTreeRevision(store.revision, outputID: 1))
         #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
         #expect(ledger.needsResourceGeneration(5, outputID: 1))

@@ -77,6 +77,11 @@ async function start() {
     const region = document.querySelector("main")
     renderer = graphiteSession(app, device, drawing, 2)
     const frames = frameRequests(signal, () => surface.active && renderer.available, async time => {
+        // Leave the previous image visible while reclaiming old revisions.
+        if (!app._prepareUIFrame()) {
+            frames.request()
+            return
+        }
         const result = surface.submit(renderer.device, (target, width, height) =>
             drawInto(app, target, () => app._uiFrame(width, height, time)))
         if (result !== undefined && await renderer.fence() && !status.hidden) {

@@ -783,8 +783,8 @@ serving. No Nucleus command launches or drives the applications.
 
 ### Retained controls
 
-Collider run `20261219T043748.992Z-1822212557` resolved Web distribution
-`996ec7977845`, portable frame `a639e4451a1e` and returning application
+Collider run `20261219T050738.996Z-2240805868` resolved Web distribution
+`d1336baac727`, portable frame `b03154273785` and returning application
 `81abc7876e35`. The external counter built from that archive and its pinned
 native dependency. The Web compiler used the December 11, 2026 Swift
 development snapshot and native used Swift 6.4.4.
@@ -799,6 +799,14 @@ pixel checksum repeated when resizing from 520 by 340 to 736 by 490.
 Both changed after clicking the counter and the semantic title advanced
 from Count 0 to Count 1. This verifies GPU texture contents. Normal
 desktop presentation remains a separate check.
+
+For the pressure control, instrument the packaged application in a
+disposable browser profile. Return false from `_prepareUIFrame` for four
+animation turns during resize and count `getCurrentTexture` calls. The
+count stayed at two through all four refusals. Restoring the real function
+produced the same resized pixels and allowed the next click. This forces
+the host response. The [lifetime tests](../../graphics/render-benchmarking.md#held-revision-publication)
+exercise actual credit exhaustion and release in Swift.
 
 ### Web 0.9.0 preview 2
 

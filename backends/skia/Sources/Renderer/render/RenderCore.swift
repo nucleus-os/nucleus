@@ -218,6 +218,7 @@ import Tracy
         self.frameDriver = driver
         self.pipelineWarmup = unsafe PipelineWarmup(context: gpu.graphiteContext)
         self.store = store
+        store.publicationWake = { asyncRenderWakeSink.signalRenderWork() }
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots
     }

@@ -32,7 +32,7 @@ final class RetainedPaint {
         scene: WindowScene, store: RetainedTreeStore, frame: Rect, time: UInt64,
         onto canvas: nucleus.skia.Canvas,
         prepareImages: () -> Void,
-        resolveImage: (UInt64) -> nucleus.skia.Image?
+        resolveImage: (UInt64, ImageSource?) -> nucleus.skia.Image?
     ) throws -> Int32 {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
         _ = store.evaluateAnimations(atPresentationNs: time)
@@ -43,8 +43,10 @@ final class RetainedPaint {
                 logicalRect: GlobalLogicalRect(width: w, height: h),
                 pixelSize: OutputPixelSize(width: UInt32(w), height: UInt32(h)), fractionalScale: 1)
         )
-        let publication = store.publish(
-            rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
+        guard
+            let publication = store.publish(
+                rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
+        else { preconditionFailure("Another publisher consumed the browser frame credit") }
         compiled.update(publication, paints: store.resourceHost.paintContents)
         let plan = compiled.buildFramePlan(
             damage: publication.damage, target: target,
@@ -96,7 +98,8 @@ final class RetainedPaint {
             unsafe PaintRasterizer.draw(
                 commands: paint.commands, payload: paint.payload, onto: canvas,
                 scaleX: 1, scaleY: 1,
-                resolveImage: resolveImage, resolveEffect: { self.resolve($0, in: store) })
+                resolveImage: { resolveImage($0, publication.lease?.images[$0]) },
+                resolveEffect: { self.resolve($0, in: store) })
             unsafe canvas.restore()
         }
         return 0

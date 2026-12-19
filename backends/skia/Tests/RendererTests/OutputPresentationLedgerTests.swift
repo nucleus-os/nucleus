@@ -25,7 +25,7 @@ import Testing
                 Issue.record("The scene rejected a content update")
                 return
             }
-            ledger.publish(store.publish())
+            ledger.publish(store.publish()!)
         }
         func acknowledge(_ id: UInt64) {
             ledger.acknowledge(
@@ -41,7 +41,7 @@ import Testing
         let second = RenderRect(x: 60, y: 40, w: 10, h: 20)
         change(first)
         acknowledge(2)
-        ledger.publish(store.publish())
+        ledger.publish(store.publish()!)
         #expect(ledger.entries[2]?.damage.isEmpty == true)
         #expect(ledger.entries[1]?.damage[7]?.localContentRect == first)
         change(second)
@@ -78,7 +78,7 @@ import Testing
         var create = Transaction(contextId: compositorContextId)
         create.created = [LayerCreated(nodeId: 7, kind: .container)]
         try store.ingest(create).get()
-        ledger.publish(store.publish())
+        ledger.publish(store.publish()!)
         let revision = store.revision
         ledger.acknowledge(stale, treeRevision: revision, lockGeneration: 0, resourceGeneration: 0)
         #expect(ledger.needsTreeRevision(revision, outputID: 1))
@@ -87,7 +87,7 @@ import Testing
         property.content = .external(ClientSurfaceID(raw: 41))
         change.propertyUpdates = [property]
         try store.ingest(change).get()
-        ledger.publish(store.publish())
+        ledger.publish(store.publish()!)
         ledger.acknowledge(
             current, treeRevision: revision, lockGeneration: 0, resourceGeneration: 0)
         #expect(ledger.entries[1]?.damage[7]?.flags.content == true)
@@ -107,8 +107,8 @@ import Testing
         var create = Transaction(contextId: compositorContextId)
         create.created = [LayerCreated(nodeId: 7, kind: .container)]
         try store.ingest(create).get()
-        _ = store.publish()
-        ledger.publish(store.publish())
+        _ = store.publish()!
+        ledger.publish(store.publish()!)
         let binding = try #require(ledger.entries[1]?.binding)
         ledger.acknowledge(
             binding, treeRevision: store.revision + 1, lockGeneration: 0, resourceGeneration: 0)
@@ -195,7 +195,7 @@ import Testing
         ledger.attach(1)
         ledger.attach(2)
         func present(_ output: UInt64) {
-            ledger.publish(store.publish())
+            ledger.publish(store.publish()!)
             ledger.acknowledge(
                 ledger.entries[output]?.binding, treeRevision: store.revision, lockGeneration: 0,
                 resourceGeneration: 0)

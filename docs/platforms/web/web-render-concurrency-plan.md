@@ -1,7 +1,7 @@
 # Web render concurrency
 
-Status: active. Phase 1 passed in Chromium. Phase 2 follows
-[render concurrency Phase 2](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-2--publish-an-immutable-render-snapshot).
+Status: active. Phase 1 passed in Chromium. Phase 2 can now test the
+[shared publication](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-2--publish-an-immutable-render-snapshot).
 The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
 delivery independently. Threaded SDK delivery remains open.
 
@@ -67,9 +67,11 @@ explicit worker executor. The ordinary SDK retains unshared memory.
 
 ## Phase 2 — Transfer immutable revisions
 
-After render Phase 2, exercise the actual snapshot, publication limits
-and reclamation rules with a worker consuming the revision in shared
-memory. Establish the executor for Swift tasks and callbacks explicitly.
+Exercise the [snapshot lease and release queue](../../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+with a worker consuming the revision in shared memory. First reproduce
+the [held-reader controls](../../graphics/render-benchmarking.md#held-revision-publication)
+in an isolated page. Return the final lease from the worker and verify
+that the document owner reclaims the shared pages in batches. Establish the executor for Swift tasks and callbacks explicitly.
 Use synchronized publication and return capacity asynchronously. Keep
 worker transport details out of the snapshot type.
 

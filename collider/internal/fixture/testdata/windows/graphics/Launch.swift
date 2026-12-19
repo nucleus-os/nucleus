@@ -425,7 +425,7 @@ private final class Panel: FrameResourceResolver {
             return false
         }
 
-        let scene = store.publish()
+        guard let scene = store.publish() else { return false }
         outputs.publish(scene)
         guard let binding = outputs.entries[target.outputId]?.binding else { return false }
         let stagedResourceRevision = manager.outputRevision(target.outputId)

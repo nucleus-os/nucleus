@@ -3,6 +3,7 @@
 package struct RenderSnapshot: Sendable {
     /// Revision numbers are local to one publishing store.
     package final class Source: Sendable {}
+    package fileprivate(set) var lease: SnapshotLease?
     package let source: Source
     package let revision: UInt64
     package let baseRevision: UInt64?
@@ -60,6 +61,20 @@ package struct RenderPublication: ~Copyable {
 @MainActor
 package final class RetainedTreeStore {
     private var publication = RenderPublication()
+    private let storage: SnapshotStorage
+    package var snapshotUsage: SnapshotUsage { storage.usage }
+    package var publicationWake: (@Sendable () -> Void)? {
+        get { storage.wake }
+        set { storage.wake = newValue }
+    }
+
+    @discardableResult
+    package func reclaimSnapshots() -> Int { storage.reclaim() }
+
+    /// Service a release batch before acquiring an expiring presentation
+    /// target. This does not reserve a revision. Only publish consumes it.
+    package func canPublish() -> Bool { storage.admit() }
+
     /// The authoritative scene. Read by the frame-plan walk each frame.
     package private(set) var tree = LayerTree()
 
@@ -91,8 +106,9 @@ package final class RetainedTreeStore {
     package let resourceHost: SwiftResourceHost
 
     package init(
-        resourceHost: SwiftResourceHost
+        resourceHost: SwiftResourceHost, limits: SnapshotLimits = SnapshotLimits()
     ) {
+        storage = SnapshotStorage(host: resourceHost, limits: limits)
         self.resourceHost = resourceHost
     }
 
@@ -301,22 +317,27 @@ package final class RetainedTreeStore {
 
     /// Transfer the delta once, independently of output readiness. The
     /// published tree remains a complete baseline for a newly bound output.
+    /// A nil result leaves the revision, damage and obligations undrained.
     package func publish(
         rootContexts: [UInt64: [ContextID]] = [:],
         rootLayers: [UInt64: [UInt64]] = [:],
         lockComposition: [UInt64: Set<ContextID>]? = nil,
         lockGeneration: UInt64 = 0
-    ) -> RenderSnapshot {
-        publication.publish(
+    ) -> RenderSnapshot? {
+        guard storage.admit() else { return nil }
+        var snapshot = publication.publish(
             &tree, revision: revision, presentationNs: lastSample?.time,
             rootContexts: rootContexts, rootLayers: rootLayers,
             lockComposition: lockComposition, lockGeneration: lockGeneration)
+        snapshot.lease = storage.capture(snapshot)
+        return snapshot
     }
 
     /// Finish producer bookkeeping once every output has caught up.
     package func markPresented() {
         presentDirty = false
-        _ = publication.drainDamage(&tree, revision: revision) { _, _ in }
+        let changes = publication.drainDamage(&tree, revision: revision) { _, _ in }
+        storage.trackImages(changes, in: tree)
         var completions: [PresentationCompletionEvent] = []
         for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
             guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }

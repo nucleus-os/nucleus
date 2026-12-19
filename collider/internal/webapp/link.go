@@ -47,7 +47,7 @@ func (a application) link() []string {
 		flags = append(flags, "/render/"+obj+".o")
 	}
 	flags = append(flags, "/repo/"+assembly+"ApplicationFrame.cpp", "-I/repo/"+assembly)
-	const exports = "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted,_webEvent,_releaseWebImages"
+	const exports = "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted,_webEvent,_prepareUIFrame,_releaseWebImages"
 	flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", render+"WebImage.cpp", "-I/skia/third_party/libpng", "Client.o")
 	flags = append(flags, exports, "/host/WebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "--js-library", "/kit/imports.js", "/kit/JavaScriptKit.o", "/kit/JavaScriptEventLoop.o", "/kit/_CJavaScriptKit.o", "/kit/_CJavaScriptEventLoop.o")
 	flags = append(flags, a.objects()...)

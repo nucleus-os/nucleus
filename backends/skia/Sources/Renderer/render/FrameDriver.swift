@@ -126,7 +126,7 @@ struct FrameRenderResult {
 /// became of it: a texture whose recording is discarded was never filled, so
 /// its owner forgets it and fills another.
 @safe final class FrameDriver {
-    let scene = CompiledScene()
+    var scene = CompiledScene()
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
     /// Records draws, uploads and surfaces. Only the driver snaps it.

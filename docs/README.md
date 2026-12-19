@@ -117,7 +117,7 @@ verification below.
    Phase 3 still needs physical mixed-display checks. Phase 4
    needs separate render ownership and the Phase 6 overload policy below.
    Then qualify view ownership and compositor integration in order.
-   Phase 2 has started on the existing executor. Before moving ownership,
+   Phase 2 is complete on the existing executor. Before moving ownership,
    use the [frame inspector](graphics/render-benchmarking.md#frame-inspector)
    to finish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
    and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
@@ -125,9 +125,9 @@ verification below.
    with render Phase 1.
    [Incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
-   Phase 1 run on the existing executor. Finish snapshot lifetime accounting,
-   source restoration and bounded reclamation in render Phase 2.
-   After render Phase 2 investigate snapshot handoff in
+   Phase 1 run on the existing executor. Use the
+   [held-reader control](graphics/render-benchmarking.md#held-revision-publication)
+   to check snapshot lifetime and reclamation. Investigate snapshot handoff in
    [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
    Phase 2. Review the runtime and handoff results
    or a demonstrated blocker before freezing render Phase 3 contracts.

@@ -61,6 +61,10 @@ extension RenderCore {
             rejectCapture()
             return nil
         }
+        guard let publication = publishScene() else {
+            rejectCapture()
+            return nil
+        }
         let id = allocateCaptureRequestID()
         // Events wait for the submission: a copy that fails before it is
         // refused instead.
@@ -82,7 +86,6 @@ extension RenderCore {
                 fractionalScale: Double(request.width) / request.logicalWidth))
         target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
-        let publication = publishScene()
         driver.scene.update(publication.scene, paints: resourceHost.paintContents)
         let plan = driver.scene.buildFramePlan(
             target: target,
@@ -98,7 +101,9 @@ extension RenderCore {
         finishPipelineWarmup()
         guard
             let drawn = unsafe driver.renderOffscreen(
-                plan, target: target, resolver: RenderCoreFrameResourceResolver(owner: self))
+                plan, target: target,
+                resolver: RenderCoreFrameResourceResolver(
+                    owner: self, lease: publication.scene.lease))
         else { return nil }
         let recorded = unsafe drawFrameCopies([copy], from: drawn.image, driver: driver)
         guard !recorded.isEmpty else {

@@ -1,0 +1,178 @@
+import NucleusGraphics
+import Testing
+
+@testable import RenderModel
+
+@MainActor
+@Suite struct SnapshotStorageTests {
+    private func populated(_ count: Int, limits: SnapshotLimits) throws -> RetainedTreeStore {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost(), limits: limits)
+        var setup = Transaction(contextId: compositorContextId)
+        for id in UInt64(1)...UInt64(count) {
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: .max))
+        }
+        try store.ingest(setup).get()
+        return store
+    }
+
+    @Test func aStalledReaderPreservesLatestEditsAndDamage() throws {
+        let store = try populated(32, limits: SnapshotLimits(revisions: 1))
+        var held = store.publish()
+        try #require(held != nil)
+        let base = held?.revision
+        for i in 1...256 {
+            var edit = Transaction(contextId: compositorContextId)
+            var value = LayerPropertyUpdate(nodeId: 2)
+            value.opacity = Float(i) / 512
+            value.content = .external(ClientSurfaceID(raw: UInt32(i)))
+            edit.propertyUpdates = [value]
+            try store.ingest(edit).get()
+            #expect(store.publish() == nil)
+        }
+        var remove = Transaction(contextId: compositorContextId)
+        remove.removed = [LayerRemoved(nodeId: 3)]
+        try store.ingest(remove).get()
+        #expect(!store.canPublish())
+        #expect(store.publish() == nil)
+        #expect(store.snapshotUsage.revisions == 1)
+        #expect(held?.tree.get(2)?.effectiveOpacity() == 1)
+        #expect(store.presentDirty)
+        held = nil
+        #expect(store.canPublish())
+        #expect(store.canPublish())
+        let latest = try #require(store.publish())
+        #expect(latest.baseRevision == base)
+        #expect(latest.changed == [1, 2, 3])
+        #expect(latest.tree.get(2)?.effectiveOpacity() == 0.5)
+        #expect(latest.tree.get(3) == nil)
+        #expect(latest.damage[2]?.flags.content == true)
+    }
+
+    @Test func deepReparentKeepsTheWideReadersOrder() throws {
+        let store = try populated(2048, limits: SnapshotLimits())
+        var setup = Transaction(contextId: compositorContextId)
+        for id in UInt64(2049)...2560 {
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(
+                LayerInserted(nodeId: id, parentId: id == 2049 ? 2 : id - 1, index: 0))
+        }
+        try store.ingest(setup).get()
+        let first = try #require(store.publish())
+        let before = store.snapshotUsage.pages
+        var edit = Transaction(contextId: compositorContextId)
+        edit.inserted = [LayerInserted(nodeId: 2048, parentId: 2560, index: 0)]
+        try store.ingest(edit).get()
+        let next = try #require(store.publish())
+        #expect(next.changed == [1, 2048, 2560])
+        #expect(next.tree.get(2560)?.children == [2048])
+        #expect(first.tree.get(2560)?.children.isEmpty == true)
+        #expect(first.tree.get(1)?.children[2046] == 2048)
+        #expect(next.tree.get(1)?.children.count == 2046)
+        // Three radix paths and two local child-order paths.
+        #expect(store.snapshotUsage.pages - before < 64)
+    }
+
+    @Test func sharesPagesAndReclaimsInBoundedSteps() throws {
+        let store = try populated(2048, limits: SnapshotLimits(batch: 2))
+        var held = [try #require(store.publish())]
+        let single = store.snapshotUsage
+        held.append(try #require(store.publish()))
+        #expect(store.snapshotUsage.pages == single.pages)
+        #expect(store.snapshotUsage.allocations == single.allocations)
+        var edit = Transaction(contextId: compositorContextId)
+        var value = LayerPropertyUpdate(nodeId: 2)
+        value.opacity = 0.5
+        edit.propertyUpdates = [value]
+        try store.ingest(edit).get()
+        held.append(try #require(store.publish()))
+        #expect(store.snapshotUsage.pages - single.pages <= 16)
+        #expect(held[0].tree.get(2)?.effectiveOpacity() == 1)
+        held.removeAll()
+        #expect(store.reclaimSnapshots() == 2)
+        #expect(store.snapshotUsage.pending > 0)
+        while store.snapshotUsage.pending > 0 {
+            let steps = store.reclaimSnapshots()
+            try #require((1...2).contains(steps))
+        }
+        #expect(store.snapshotUsage.bytes == 0)
+        #expect(store.snapshotUsage.pages == 0)
+    }
+
+    @Test func deviceLossInvalidatesTextureWithoutRevivingClientContent() throws {
+        let host = SwiftResourceHost()
+        let store = RetainedTreeStore(resourceHost: host)
+        var retired: [TextureHandle] = []
+        let texture = TextureHandle(raw: 83)
+        let handle = host.snapshots.registerTextureHandle(texture, size: Bounds(w: 20, h: 10)) {
+            retired.append($0)
+        }
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [
+            LayerCreated(nodeId: 1, kind: .container, initialContent: .snapshot(handle)),
+            LayerCreated(
+                nodeId: 2, kind: .container, initialContent: .external(ClientSurfaceID(raw: 7))),
+        ]
+        try store.ingest(setup).get()
+        var held = store.publish()
+        host.snapshots.release(handle)
+        #expect(host.snapshots.resolve(handle)?.texture == texture)
+        #expect(store.snapshotUsage.restorationBytes == 0)
+        host.snapshots.releaseAll()
+        #expect(host.snapshots.resolve(handle) == nil)
+        #expect(held?.tree.get(1)?.presentedContent() == .snapshot(handle))
+        held = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(retired == [texture])
+    }
+
+    @Test func bytePressureWakesOnlyAfterReturningCredit() async throws {
+        let store = try populated(64, limits: SnapshotLimits(bytes: 1, batch: 4))
+        var held = store.publish()
+        try #require(held != nil)
+        #expect(store.snapshotUsage.bytes > 1)
+        await confirmation("the blocked producer wakes once") { wake in
+            store.publicationWake = { wake() }
+            #expect(store.publish() == nil)
+            #expect(store.publish() == nil)
+            held = nil
+            store.publicationWake = nil
+        }
+        while store.reclaimSnapshots() > 0 {}
+        #expect(store.snapshotUsage.bytes == 0)
+        #expect(store.publish() != nil)
+    }
+
+    @Test func immutablePaintAndImageSourcesSurviveReplacementAndRelease() throws {
+        let host = SwiftResourceHost()
+        let store = RetainedTreeStore(resourceHost: host)
+        let a = ImageSource(content: .encoded(bytes: [1, 2, 3]))
+        let b = ImageSource(content: .encoded(bytes: [4, 5, 6]))
+        let image = host.images.register(a)
+        let commands = Array(
+            repeating: PaintCommand(kind: .image, w: 4, h: 4, imageHandle: image), count: 128)
+        let handle = host.paintContents.register(commands, width: 4, height: 4)
+        var setup = Transaction(contextId: compositorContextId)
+        for id in UInt64(1)...32 {
+            setup.created.append(
+                LayerCreated(nodeId: id, kind: .container, initialContent: .paint(handle)))
+        }
+        try store.ingest(setup).get()
+        var held = [try #require(store.publish())]
+        let baseline = store.snapshotUsage.restorationBytes
+        #expect(baseline > UInt64(commands.count * MemoryLayout<PaintCommand>.stride))
+        held.append(try #require(store.publish()))
+        #expect(store.snapshotUsage.restorationBytes == baseline)
+        #expect(host.images.replace(image, with: b))
+        held.append(try #require(store.publish()))
+        host.images.release(image)
+        host.paintContents.release(handle)
+        #expect(held[0].lease?.images[image] == a)
+        #expect(held[2].lease?.images[image] == b)
+        #expect(host.paintContents.content(handle)?.commands.count == 128)
+        held.removeAll()
+        while store.reclaimSnapshots() > 0 {}
+        #expect(host.paintContents.count == 0)
+        #expect(store.snapshotUsage.restorationBytes == 0)
+    }
+}

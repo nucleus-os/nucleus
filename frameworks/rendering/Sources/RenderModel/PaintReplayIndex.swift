@@ -33,6 +33,12 @@ struct PaintReplayIndex: Sendable {
         }
     }
 
+    @MainActor
+    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+        storage.buffer(bounds, restoration: true, into: &keys)
+        storage.buffer(state, restoration: true, into: &keys)
+    }
+
     func select(_ commands: [PaintCommand], in damage: RenderRect) -> [PaintCommand] {
         var result: [PaintCommand] = []
         var next = 0

@@ -298,10 +298,42 @@ an unmodified initial reader and consecutive delta bases. Compare
 ingest, publication and replacement separately from setup. Replacement
 includes assignment of the new reader. ARC may move final destruction
 outside that interval. These measurements exclude planning and drawing.
-Measure physical allocations and disposal independently before accepting
-a memory budget.
+Compare the baseline bytes, peak additional bytes, new storage entries and
+edges reclaimed with the initial reader held. Measure the explicit reclaim
+phase separately. These figures count array capacities and logical metadata.
+They exclude allocator overhead, hash-table slack, backend glyph storage and
+GPU residency. Inspect the renderer's `swift.renderer.scene` plots for
+snapshot and restoration bytes, live revisions and queued release edges.
+Use a heap profiler for physical allocations.
 
-On Linux x86_64 with Swift 6.4.4, the release control on December 17
+Run [snapshot lifetime tests](../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
+with `collider test RenderModelTests.linux-x86_64`. Hold the sole available
+revision through 256 edits and a removal, then release it. Require the last
+state, original delta base and accumulated content damage. Change image
+bytes without changing the handle, release the producer and verify both
+readers. Drop device storage and require one retirement. Check a small
+release batch and verify the last reader returns all charges.
+
+With lifetime accounting, Linux x86_64 release run
+`20261219T050708.004Z-2395056299` used Swift 6.4.4 alongside normal
+desktop applications and Chrome. Times are medians of three batches
+divided by 512. Byte values are medians of the measured charges.
+
+| Layers | Ingest µs/edit | Publish µs/edit | Replace µs/edit | Reclaim µs/edit | Baseline bytes | Peak extra bytes | New entries/edit | Edges reclaimed/batch |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1.92 | 1.82 | 0.160 | 1.81 | 1,039,488 | 30,848 | 3 | 11,753 |
+| 10,000 | 2.06 | 2.55 | 0.166 | 2.54 | 10,317,088 | 32,048 | 4 | 19,418 |
+
+Both cases detached 15 layer slots and preserved all 512 changes.
+The extra branch at 10,000 layers costs one entry per edit and more
+references to sibling pages. The extra charge grew 1,200 bytes while
+baseline storage grew almost tenfold. These timings include accounting
+and release work absent from the earlier control below. They do not
+measure a full frame. Allocation capacity varied between iterations,
+so only structural counts enter deterministic checks. A batch excludes
+final teardown of the initial and latest readers.
+
+Before lifetime accounting, the Linux x86_64 Swift 6.4.4 release control on December 17
 reported the following medians across three batches, divided by 512.
 The workstation was shared with ordinary desktop activity. Detached
 storage compares the initial and final readers by array identity and

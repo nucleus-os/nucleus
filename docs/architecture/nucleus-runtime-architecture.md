@@ -585,6 +585,36 @@ The synchronous renderer keeps GPU handles and client obligations outside
 the publication. A detached output or changed lock generation invalidates a
 prepared frame. Layer capture is unavailable while locked.
 
+The [storage owner](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+accounts for shared layer and order pages, animation and region arrays,
+paint payloads, coverage indexes, shader sources and image descriptions.
+A retained native Swift array keeps its storage identity valid until the
+owner removes the accounting entry. A shared page contributes one charge
+and one set of child edges regardless of reader count. Each revision
+also pays for its publication metadata. The compiled baseline and prepared
+outputs retain the same lease. A successful recording transfers the
+necessary GPU references to submission ownership.
+
+A reader can return the last lease from any executor. Its only action is
+to return root keys and signal a waiting publisher. The publication owner
+reclaims at most 128 edges per turn and admits no new work while a batch
+remains. Four live revisions or 256 MiB of retained payload stop admission
+before draining changes. The byte threshold is a high-water mark. One
+admitted scene may cross it, so an oversized current scene can still draw.
+The next attempt waits for returned credit and drops a disposable compiler
+baseline if needed. Keep edits in the authoritative tree, including damage
+and completion obligations. Web checks credit before acquiring the canvas
+texture and requests another animation turn when blocked.
+
+Replayable paint pins its registry entry and effect sources. A revision
+captures the descriptions of referenced images independently of resident
+textures. Replacing bytes under an existing handle cannot change a held
+reader's description. A file description still requires the file to be
+available. A captured render texture is device-only and becomes unavailable
+on loss, even if the original client is still present. A client surface
+identifier can use only content covered by a live buffer commitment.
+Publication grants no additional use and cannot postpone a release fence.
+
 Distribute damage to every output before any can skip a render. Each [binding](../../backends/skia/Sources/Renderer/render/OutputPresentationLedger.swift)
 unions changes in layer-local coordinates until its own acknowledgement.
 An output projects these changes through every appearance of the layer.

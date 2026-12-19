@@ -58,6 +58,9 @@ private struct PaintConsumers {
 /// One mutable index per renderer. Only the latest complete tree is held.
 /// No device state or per-output damage history belongs to this cache.
 package final class CompiledScene {
+    // The compiled baseline borrows the same pages and descriptions as the
+    // publication. Replacing it returns its credit with the last other reader.
+    private var lease: SnapshotLease?
     private var source: RenderSnapshot.Source?
     private var revision: UInt64?
     private(set) var tree = LayerTree()
@@ -72,6 +75,7 @@ package final class CompiledScene {
     /// Return the number of layer records visited, including removals.
     @discardableResult
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
+        lease = scene.lease
         let ids: Set<UInt64>
         if source !== scene.source {
             records = [:]

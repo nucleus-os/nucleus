@@ -1,6 +1,6 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Phase 2 is in progress on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
+Status: active. Phase 2 is complete on the current executor. The [frame inspector](render-benchmarking.md#frame-inspector)
 connects native responses and 4K presentation to the current synchronous renderer.
 Keep the remaining Phase 1 workload and hardware controls open before changing ownership in Phase 3. [Desktop concurrency](../desktop/desktop-concurrency-plan.md)
 Phase 3 is complete. Recheck the [service budgets](../desktop/desktop-handoff-qualification.md#service-budgets)
@@ -229,78 +229,33 @@ ownership.
 
 ## Phase 2 — Publish an immutable render snapshot
 
-The [current publication](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-uses paged layers, ordered child ranges and binding-specific acceptance.
+Complete on the current executor. The [publication owner](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+hands the renderer an immutable, checked Sendable revision. It includes
+presentation state, output roots, lock authority, damage and the changes
+since the previous publication. Paged layers and ordered children share
+unchanged branches. A compiled scene can rebuild from a complete revision
+after skipping updates or losing its caches.
+
+The compiler and output preparations retain the same lease. Publication
+charges shared pages, retained visual content, coverage indexes and
+restoration sources once. Private UI slots stay with the producer.
+A blocked publisher keeps the latest changes and damage. Last readers
+return credit to the owner for incremental reclamation. GPU retirement,
+client buffer uses and output acknowledgement remain independent.
+
 The [held-reader control](render-benchmarking.md#held-revision-publication)
-measures sparse changes. [Incremental scene compilation](incremental-scene-rendering-plan.md)
-Phase 1 updates local records on the existing executor.
-[Retained visuals](visual-primitives-and-materials-plan.md) Phase 1 reuses
-built-in drawings and culls bounded partial replays. Include the visual
-slots and coverage index in storage accounting. Complete source restoration
-and bounded reclamation before moving the executor.
+checks sparse edits at two sizes. Lifetime tests cover deep reparenting,
+a stalled reader, replacement under an unchanged image handle, device loss
+and release in small batches. Renderer and planning tests compare pixels
+and damage against a fresh walk. Output ledger and Wayland checks cover
+binding changes, lock transitions and stale completions.
 
-Keep the published revision authoritative and its persistent
-compiled representation disposable. Measure both sides of publication.
-
-Replace the renderer's direct access to the live `RetainedTreeStore` with an
-immutable `RenderSnapshot` published by the main-actor scene owner. The snapshot
-contains its scene revision, presentation-time animation state, output roots,
-lock-composition authority, immutable resource identities, and the state needed
-to calculate presentation damage. Its complete stored closure is checked
-`Sendable`; do not make the live tree or arbitrary C++-backed values
-`@unchecked Sendable`.
-
-Use persistent subtrees or chunked copy-on-write storage. Copy changed
-records and their affected paths once per transaction. Share unchanged
-geometry, text, image and effect data. Keep identities stable through
-unrelated changes. Store changed roots and dependency invalidations so
-publication never scans the entire tree to discover a small edit. Chunk
-large child lists and maps so changing one element cannot copy every
-sibling. A cursor-plane movement alone publishes no scene snapshot.
-
-Charge unique retained storage across published, preparing and submitted
-revisions. Bound live revisions and pending reclamation bytes. Reclaim
-in bounded batches on the responsible owner. Avoid recursive destruction
-of a superseded tree on the interaction actor. When capacity runs out,
-coalesce further edits in the authoritative model, preserve obligations
-and request publication again on returned credit.
-
-Make snapshot publication transactional. The main actor applies all commits for
-one scene revision, advances animation presentation state once for the target
-time, publishes one snapshot, and retains only the latest unpublished revision.
-Move presentation acknowledgement, transaction completion, and damage clearing
-behind messages identifying both the output generation and the revision.
-A completion cannot clear newer damage or acknowledge a different
-output's share of a revision. Keep session-lock composition in the published
-snapshot as a mandatory scanout choke point rather than a callback into main-
-actor state.
-
-Separate disposable scene state from obligations. Superseding a snapshot
-must carry forward unpresented damage and resolve every presentation
-feedback, completion, buffer use and release fence exactly once. Track the
-surfaces actually sampled separately from resources that need an acquire
-wait. Include SHM with no acquire fence. Keep a shared buffer alive until
-the last output, capture or in-flight submission retires. On lock or device
-revocation invalidate queued work before the next submit and prevent stale
-unlocked content from being presented or captured.
-
-Carry the identity of the current source independently of its cached
-rendering. Classify each source as reproducible, retained under a live
-use, or unavailable after loss. Account for unique restoration storage
-within the snapshot limits. Losing a rendering must never extend the
-client's release obligation retroactively.
-
-Measure copied nodes, bytes, allocations and publication and reclamation
-time. Increase unrelated tree size tenfold at fixed changed paths and depth.
-Require flat copied payload and no linear publication or disposal cost for
-the isolated edit. Check a high-fanout parent, deep nesting, reparenting,
-a held old revision and a burst of replacements with no renderer progress.
-Compare pixels and damage with a complete rebuild in a fixture.
-
-Gate this phase with retained-tree transaction, animation completion, damage,
-multi-output acknowledgement, lock transition, and stale-completion tests. The
-existing renderer still consumes the snapshot synchronously on the main actor
-until Phase 3, which isolates the semantic change from the executor move.
+Keep the authority checks when moving ownership. Revalidate lock and
+device generations before submission and capture. Only the matching output
+binding and revision can retire damage. Carry forward unpresented work
+and resolve every feedback, completion, buffer use and release fence once.
+Track sampled surfaces separately from acquire waits, including SHM.
+Retire shared buffers after the last output, capture or submission use.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 

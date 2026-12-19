@@ -160,6 +160,28 @@ package struct LayerTable: Sendable {
         return visit(root, old.root) ? (pages, records, bytes) : nil
     }
 
+    @MainActor
+    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+        func visit(_ page: Page, _ keys: inout [SnapshotStorage.Key]) {
+            if page.shift == 0 {
+                storage.buffer(page.records, page: true, into: &keys) { children in
+                    for layer in page.records {
+                        layer.children.capture(in: storage, into: &children)
+                        storage.buffer(layer.animations, into: &children)
+                        storage.buffer(
+                            layer.presentation.backgroundEffectRegions.rects, into: &children)
+                        storage.capture(layer.presentedContent(), into: &children)
+                    }
+                }
+            } else {
+                storage.buffer(page.branches, page: true, into: &keys) { children in
+                    for branch in page.branches { visit(branch, &children) }
+                }
+            }
+        }
+        visit(root, &keys)
+    }
+
     private var root = Page()
     package private(set) var count = 0
     package var isEmpty: Bool { count == 0 }
