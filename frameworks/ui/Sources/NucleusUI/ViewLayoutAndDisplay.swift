@@ -46,11 +46,15 @@ private struct LayoutWork: ~Copyable {
 // before a flush can reorder or remove a pending branch. Dense batches
 // use native order directly instead of building and sorting a second list.
 @MainActor
-struct LayoutChildren {
+struct LayoutSchedule {
+    var slot: View.ChildSlot = .ordinary
+    var needsLayout = false
     private var first: ViewID?
     private var others: [ViewID] = []
     private var dense = false
-    var isEmpty: Bool { first == nil }
+    var hasPendingChildren: Bool { first != nil }
+    var hasWork: Bool { needsLayout || hasPendingChildren }
+    var isCleanRoot: Bool { !slot.participates && !hasWork }
 
     mutating func insert(_ id: ViewID, count: Int) {
         guard let first else {
@@ -110,8 +114,8 @@ extension View {
         var node: View? = self
         var branch = id
         while let current = node {
-            let queued = current.subtreeLayoutNeedsUpdate || current.layoutNeedsUpdate
-            current.pendingLayoutChildren.insert(branch, count: current.childViews.count)
+            let queued = current.layoutSchedule.hasWork
+            current.layoutSchedule.insert(branch, count: current.childViews.count)
             if queued { return }
             branch = current.id
             node = current.parentView
@@ -143,15 +147,12 @@ extension View {
     public func layoutIfNeeded() {
         // A nonparticipant is its own scheduling root. A clean member
         // can still have work pending elsewhere in its connected tree.
-        if !childSlot.participates {
-            guard layoutNeedsUpdate || subtreeLayoutNeedsUpdate,
-                !uiContext.deferringLayoutChanges
-            else { return }
-            drainLayout()
-        } else {
-            guard !uiContext.deferringLayoutChanges else { return }
+        guard !layoutSchedule.isCleanRoot, !uiContext.deferringLayoutChanges else { return }
+        if childSlot.participates {
             let root = layoutRoot
-            if root.layoutNeedsUpdate || root.subtreeLayoutNeedsUpdate { root.drainLayout() }
+            if root.layoutSchedule.hasWork { root.drainLayout() }
+        } else {
+            drainLayout()
         }
     }
 
@@ -176,7 +177,7 @@ extension View {
             #if LAYOUT_DIAGNOSTICS
             ViewLayoutDiagnostics.current.schedulerVisits += 1
             #endif
-            guard view.layoutNeedsUpdate || view.subtreeLayoutNeedsUpdate else {
+            guard view.layoutSchedule.hasWork else {
                 continue
             }
             if view.layoutNeedsUpdate {
@@ -201,7 +202,7 @@ extension View {
                 #endif
             }
             if view.subtreeLayoutNeedsUpdate, view.attachmentGeneration == generation {
-                next = view.pendingLayoutChildren.drain(view, into: &work)
+                next = view.layoutSchedule.drain(view, into: &work)
             }
         }
     }

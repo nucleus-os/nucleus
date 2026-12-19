@@ -18,8 +18,9 @@ import Darwin
 // CSV formatting and callback recording out of the timed history.
 @MainActor
 package struct PhaseTrace {
-    private var rows: [(ViewLayoutDiagnostics, Int, Int, Int, Int)] = []
+    private var rows: [(ViewLayoutDiagnostics, Int, Int, Int, Int, Int)] = []
     private var viewport: Double?
+    fileprivate var slowestFlush: (wall: Int, cpu: Int, solve: Int, delivery: Int, hooks: Int)?
 
     package init(count: Int) {
         rows.reserveCapacity(count)
@@ -31,10 +32,12 @@ package struct PhaseTrace {
     ) {
         var clock = 0
         var setter = 0
+        var constructed = 0
         if edit.action == 0, edit.changes.isEmpty, viewport == edit.viewport,
             let root = views.first
         {
             let frame = root.frame
+            let x = frame.x, y = frame.y, width = frame.width, height = frame.height
             // Pair the empty interval with the unchanged setter. Neither
             // interval includes layoutIfNeeded or rectangle construction.
             for _ in 0..<256 {
@@ -42,12 +45,19 @@ package struct PhaseTrace {
                 let b = DispatchTime.now().uptimeNanoseconds
                 root.frame = frame
                 let c = DispatchTime.now().uptimeNanoseconds
+                root.frame = Rect(x: x, y: y, width: width, height: height)
+                let d = DispatchTime.now().uptimeNanoseconds
                 clock += Int(b - a)
                 setter += Int(c - b)
+                constructed += Int(d - c)
             }
         }
         viewport = edit.action == 2 ? nil : edit.viewport
-        rows.append((stats, Int(mutated - ready), Int(done - mutated), clock / 256, setter / 256))
+        rows.append(
+            (
+                stats, Int(mutated - ready), Int(done - mutated), clock / 256, setter / 256,
+                constructed / 256
+            ))
     }
 
     // One fresh line per process, after the complete measured history.
@@ -76,16 +86,34 @@ package struct PhaseTrace {
             first.accessibilityLabel = "Second"
             let end = DispatchTime.now().uptimeNanoseconds
             precondition(first.accessibilityLabel == "Second")
-            return (Int(middle - start), Int(end - middle))
+            let manual = View()
+            row.addSubview(manual)
+            row.layoutIfNeeded()
+            // Neither display nor another layout hook should run here.
+            @MainActor func clean(_ view: View) -> Int {
+                let before = DispatchTime.now().uptimeNanoseconds
+                for _ in 0..<256 { view.layoutIfNeeded() }
+                return Int(DispatchTime.now().uptimeNanoseconds - before) / 256
+            }
+            return (Int(middle - start), Int(end - middle), clean(row), clean(first), clean(manual))
         }
         var output = ""
-        for (stats, mutation, flush, clock, setter) in rows {
+        for (stats, mutation, flush, clock, setter, constructed) in rows {
             let fields =
                 stats.counters([]) + [
                     ("mutationNs", mutation), ("flushNs", flush),
                     ("clockNs", clock), ("unchangedFrameNs", setter),
+                    ("constructedFrameNs", constructed),
                     ("firstLabelNs", output.isEmpty ? probe.0 : 0),
                     ("secondLabelNs", output.isEmpty ? probe.1 : 0),
+                    ("cleanRootNs", output.isEmpty ? probe.2 : 0),
+                    ("cleanMemberNs", output.isEmpty ? probe.3 : 0),
+                    ("cleanManualNs", output.isEmpty ? probe.4 : 0),
+                    ("slowFlushNs", output.isEmpty ? slowestFlush?.wall ?? 0 : 0),
+                    ("slowThreadNs", output.isEmpty ? slowestFlush?.cpu ?? 0 : 0),
+                    ("slowSolveNs", output.isEmpty ? slowestFlush?.solve ?? 0 : 0),
+                    ("slowDeliveryNs", output.isEmpty ? slowestFlush?.delivery ?? 0 : 0),
+                    ("slowHooksNs", output.isEmpty ? slowestFlush?.hooks ?? 0 : 0),
                 ]
             if output.isEmpty { output = fields.map { $0.0 }.joined(separator: ",") + "\n" }
             output += fields.map { String($0.1) }.joined(separator: ",") + "\n"
@@ -223,6 +251,47 @@ package enum ViewRun {
         root.layoutIfNeeded()
         return items
     }
+
+    #if LAYOUT_PHASES && os(Linux)
+    // Repeat a first fixed-leaf edit after the real history. Keep all
+    // components from the same slow sample. Thread time excludes descheduling.
+    private static func probeFirstEdit(_ trace: Trace, into phases: inout PhaseTrace) {
+        guard trace.edits.count >= 2, trace.edits[0].action == 1 else { return }
+        let edit = trace.edits[1]
+        guard edit.action == 0, edit.changes.count == 1, let (index, size) = edit.changes.first,
+            trace.specs[index].kind == .item, edit.viewport == trace.edits[0].viewport
+        else { return }
+        func threadTime() -> Int {
+            var stamp = timespec()
+            precondition(unsafe clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stamp) == 0)
+            return stamp.tv_sec * 1_000_000_000 + stamp.tv_nsec
+        }
+        for _ in 0..<64 {
+            _ = ViewLayoutDiagnostics.begin()
+            trace.sizes = trace.specs.map(\.size)
+            let items = reconstruct(
+                trace, width: edit.viewport, front: false, count: trace.specs.count)
+            let stats = ViewLayoutDiagnostics.begin()
+            trace.sizes[index] = size
+            items[index].layoutStyle = trace.style(index)
+            items[0].frame = Rect(width: edit.viewport, height: trace.sizes[0].height)
+            let cpu = threadTime()
+            let start = DispatchTime.now().uptimeNanoseconds
+            items[0].layoutIfNeeded()
+            let wall = Int(DispatchTime.now().uptimeNanoseconds - start)
+            let elapsed = threadTime() - cpu
+            // Keep destruction of the hierarchy outside both clocks.
+            withExtendedLifetime(items) {}
+            if wall > (phases.slowestFlush?.wall ?? 0) {
+                let fields = Dictionary(uniqueKeysWithValues: stats.counters([]))
+                phases.slowestFlush = (
+                    wall, elapsed, fields["solverNs"]!, fields["deliveryNs"]!, fields["hooksNs"]!
+                )
+            }
+        }
+        trace.sizes = []
+    }
+    #endif
 
     package static func run() throws {
         let verify = CommandLine.arguments[3] == "verify"
@@ -417,6 +486,9 @@ package enum ViewRun {
             }
             precondition(views.isEmpty)
             checkpoint?(-2)
+            #if LAYOUT_PHASES && os(Linux)
+            if !verify { probeFirstEdit(trace, into: &phases) }
+            #endif
             if !verify && checkpoint == nil {
                 #if LAYOUT_SOLVE
                 output = samples.map {

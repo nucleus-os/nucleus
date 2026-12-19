@@ -36,7 +36,10 @@ open class View: Responder, Accessible, ~Sendable {
         case ordinary, arranged, foreign, document
         var participates: Bool { self == .arranged || self == .foreign }
     }
-    var childSlot: ChildSlot = .ordinary
+    final var childSlot: ChildSlot {
+        get { layoutSchedule.slot }
+        set { layoutSchedule.slot = newValue }
+    }
     package weak var parentWindow: Window?
     package weak var owningViewController: ViewController?
     package final var childViews: [View]
@@ -47,12 +50,15 @@ open class View: Responder, Accessible, ~Sendable {
     private var geometryStart: Int32 = 0
     private var geometryEnd: Int32 = 0
     package var intrinsicContentSizeNeedsUpdate: Bool
-    package var layoutNeedsUpdate: Bool
+    final var layoutSchedule = LayoutSchedule()
+    package final var layoutNeedsUpdate: Bool {
+        get { layoutSchedule.needsLayout }
+        set { layoutSchedule.needsLayout = newValue }
+    }
     package var displayNeedsUpdate: Bool
     /// Whether some descendant needs layout, even if this view does not. Without
     /// it `layoutIfNeeded` has to walk every view on every pass to find out.
-    var pendingLayoutChildren = LayoutChildren()
-    package var subtreeLayoutNeedsUpdate: Bool { !pendingLayoutChildren.isEmpty }
+    package final var subtreeLayoutNeedsUpdate: Bool { layoutSchedule.hasPendingChildren }
     package var subtreeDisplayNeedsUpdate: Bool
     package var cachedRecording: PaintRecording
     // Full invalidations (including every initial resize) need no rectangles.
@@ -283,7 +289,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.childViewIndices = [:]
         self.intrinsicContentSizeNeedsUpdate = false
-        self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
@@ -320,7 +325,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.childViewIndices = [:]
         self.intrinsicContentSizeNeedsUpdate = false
-        self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
@@ -519,11 +523,18 @@ open class View: Responder, Accessible, ~Sendable {
         get { storedFrame }
         set {
             if uiContext.deferringLayoutChanges && uiContext.arrangingViewID != id {
-                uiContext.layoutEdits.append { self.frame = newValue }
+                deferFrame(newValue)
                 return
             }
             commitFrame(newValue)
         }
+    }
+
+    // Keep resilient rectangle capture off ordinary writes. Always enqueue
+    // before comparing: a prior deferred write can change the live frame.
+    @inline(never)
+    private func deferFrame(_ rect: Rect) {
+        uiContext.layoutEdits.append { self.frame = rect }
     }
 
     // The view owns the committed rectangle even after detachment. A

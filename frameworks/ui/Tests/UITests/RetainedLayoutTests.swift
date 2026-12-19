@@ -209,6 +209,44 @@ import UITestSupport
         }
     }
 
+    @Test func cleanFlushPreservesQueuedFramesAndPendingDisplay() {
+        let row = View(flow: .row, alignment: .start)
+        let first = Probe(), second = Probe(), manual = View()
+        manual.frame = Rect(width: 8, height: 8)
+        row.replaceArrangedSubviews(with: [first, second])
+        row.addSubview(manual)
+        let original = Rect(width: 100, height: 20)
+        row.arrange(in: original)
+        LayoutScheduler.run(roots: [row])
+        manual.setNeedsDisplay()
+        row.frame = original
+        row.layoutIfNeeded()
+        first.layoutIfNeeded()
+        manual.layoutIfNeeded()
+        #expect(manual.needsDisplay && !row.needsLayout)
+        #expect(first.placements == 1 && second.placements == 1)
+
+        first.onArrange = {
+            row.frame = Rect(width: 120, height: 20)
+            // Still equal to the live frame, but ordered after a queued resize.
+            row.frame = original
+            second.layoutIfNeeded()
+            #expect(second.placements == 1)
+        }
+        first.desired.width = 24
+        first.invalidateIntrinsicContentSize()
+        second.layoutIfNeeded()
+        #expect(row.frame == original && second.frame.x == 24)
+        #expect(first.placements == 2 && second.placements == 2)
+        #expect(manual.needsDisplay)
+        LayoutScheduler.run(roots: [row])
+        #expect(!LayoutScheduler.hasPendingWork(roots: [row]))
+        second.removeFromSuperview()
+        second.setNeedsLayout()
+        second.layoutIfNeeded()
+        #expect(!second.needsLayout)
+    }
+
     @Test func singlePendingChainPrecedesSiblingsAndRevisitsDrainedBranches() {
         final class Hook: View {
             var action: (() -> Void)?

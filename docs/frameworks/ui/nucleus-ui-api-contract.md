@@ -217,7 +217,14 @@ the interval before calling an override or exposing damage to an observer.
 Flush pending propagation before switching parents and release the cursor
 before draining deferred edits. No frame read depends on the cursor.
 
-Layout requests follow the current hierarchy. A dirty child can request
+Layout requests follow the current hierarchy. `layoutIfNeeded()` checks
+the connected root even when the calling member is clean. A manual
+subtree or detached view checks its own pending work. A flush leaves
+display requests pending. During delivery, defer writes to other views
+in order, even if the requested frame matches the current frame. An
+earlier queued write may change it before the assignment runs.
+
+A dirty child can request
 a hook without changing geometry. Run pending hooks in parent-before-child
 order, skip detached recipients and revisit branches scheduled during a
 hook before displaying the result.

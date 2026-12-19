@@ -356,11 +356,13 @@ consumer before verifying published packages.
    Phases 0 and 1 established the [Collider layout opportunity report](frameworks/ui/native-layout-qualification.md#collider-opportunity-report)
    and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
    on Linux. Phase 2 reduced [View lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
-   Phase 3 connected [placement and delivery](frameworks/ui/view-storage-and-layout-plan.md#phase-4--connect-retained-layout-directly-to-delivery).
-   Continue with [clean entry](frameworks/ui/view-storage-and-layout-plan.md#phase-5--minimize-clean-entry-and-scheduling-costs)
-   and structural review in Phases 4–5.
-   Reassess gaps before conditional kernel tuning in Phase 6 and
-   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-7--final-qualification) in Phase 7.
+   Phase 3 connected [placement and delivery](frameworks/ui/native-layout-qualification.md#solver-handoff-on-linux).
+   Phases 4–5 reduced clean entry costs and [reassessed the remaining gaps](frameworks/ui/native-layout-qualification.md#latest-accepted-results).
+   Continue with [first dirty paths](frameworks/ui/aufbau-performance-redesign-plan.md#phase-6--shorten-the-first-dirty-path),
+   short lines, dense edits, membership and lifetime in Phases 6–9.
+   Recheck delivery and the structural threshold in Phase 10 before
+   conditional kernel tuning in Phase 11 and
+   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-12--final-qualification) in Phase 12.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.
