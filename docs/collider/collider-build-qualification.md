@@ -743,7 +743,10 @@ needing x86-64-v3, so those programs are fit only for measurement.
 The static runtime replaces each `swift_retain` call through the
 procedure linkage table with a direct call and adds about 21 MB of code
 to the program. A process must then hold all its Swift in that image.
-These ratios describe layout before its solver core was replaced.
+The table precedes the replacement of the solver core. One run after it
+gave 0.912 without test access, 0.783 for Cross, 0.666 with the static
+runtime, 0.628 with full LTO and 0.601 with the profile. The processor's
+other load was not recorded for that run.
 
 The same policy builds the compositor and the shell, each about 160 MB on
 disk with its own Skia and Swift runtime.
