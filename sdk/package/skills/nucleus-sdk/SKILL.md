@@ -101,9 +101,13 @@ let package = Package(
   number, `0.N.P` to `0.N+1.0`, and one that does not raises the last. `swift package update` then
   takes compatible versions alone. `from:` accepts every version below 1.0, the breaking ones
   included, and `exact:` takes no update at all.
-- To move to a version that breaks the API, read what it breaks in its tag's message and in that of
-  each `0.N.0` between, change the requirement, then fix the code:
-  `gh api repos/nucleus-os/nucleus-sdk/commits/<version> --jq .commit.message`.
+- To move to a version that breaks the API, read what it breaks in its release notes and in those of
+  each breaking version between, change the requirement, then fix the code:
+  `gh release view <version> --repo nucleus-os/nucleus-sdk`.
+- On Linux SwiftPM links Nucleus into the program. `--static-swift-stdlib` links the Swift runtime
+  in as well, so the program runs without a Swift installation. It needs
+  `-Xlinker -L"$(swiftc -print-target-info | jq -r .paths.runtimeResourcePath)/linux"`, without
+  which the link fails on a missing `-lswiftCxx`. On macOS Nucleus is dynamic frameworks.
 - Ship the matching runtime from the resolved SDK. Use Swift availability for OS APIs. It cannot
   check a Nucleus version.
 - One platform's package is published ahead of the version for both, under the tag

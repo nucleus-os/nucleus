@@ -9,8 +9,7 @@ The Swift package for building apps and games on [Nucleus](https://github.com/nu
 It is generated from a verified revision of the Nucleus repository and published as version
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
-Use the latest version, which the [API documentation](https://nucleus-os.github.io/nucleus-sdk/)
-names:
+Use the [latest version](https://github.com/nucleus-os/nucleus-sdk/releases/latest):
 
 ```swift
 .package(url: "https://github.com/nucleus-os/nucleus-sdk", .upToNextMinor(from: "<latest version>"))
@@ -18,9 +17,10 @@ names:
 
 `swift package update` then takes only versions that keep the API you build
 against. A version that removes or changes public API raises the middle
-number, and you move to it by changing the requirement. The message of its
-[commit](https://github.com/nucleus-os/nucleus-sdk/commits/main) lists what
-it breaks. `from:` would accept every version below 1.0, the breaking ones included.
+number, and you move to it by changing the requirement. Its
+[release](https://github.com/nucleus-os/nucleus-sdk/releases) lists what
+it breaks and what else changed. `from:` would accept every version below 1.0,
+the breaking ones included.
 
 Build and distribute the app with the runtime from the same resolved SDK.
 The package does not check the version of a separately installed runtime.
@@ -94,6 +94,15 @@ Both platforms use Swift 6.4 and `swift build`.
   Excavator. The Skia bundle is compiled for it and says so, and a program
   the GNU linker links from it is refused by the loader on a lesser
   processor.
+
+  Nucleus is linked into the program. To link the Swift runtime in as well, so
+  that the program runs without a Swift installation, name the directory where
+  the toolchain keeps its C++ interoperability libraries:
+
+  ```sh
+  swift build -c release --static-swift-stdlib \
+    -Xlinker -L"$(swiftc -print-target-info | jq -r .paths.runtimeResourcePath)/linux"
+  ```
 
 - API documentation: <https://nucleus-os.github.io/nucleus-sdk/>
 - Samples: <https://github.com/nucleus-os/samples>

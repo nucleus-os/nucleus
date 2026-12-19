@@ -41,7 +41,10 @@ func appleClosure(build framework.Build) applePackage {
 	return p
 }
 
+// section declares the package's binaries: in place without checksums, and
+// otherwise as the downloads whose checksums these are, by file name.
 func (p applePackage) section(checksums map[string]string) string {
+	tag := sdk.MacOS.AssetTag(checksums)
 	var products, targets []string
 	for _, root := range p.products {
 		products = append(products, fmt.Sprintf(".library(name: %q, targets: [%s])", root, sdk.QuotedList(p.targets[root])))
@@ -53,7 +56,7 @@ func (p applePackage) section(checksums map[string]string) string {
 		if checksums == nil {
 			targets = append(targets, target.LocalBinary())
 		} else {
-			targets = append(targets, target.RemoteBinary(checksums[u]))
+			targets = append(targets, target.RemoteBinary(tag, checksums[target.Asset()]))
 		}
 	}
 	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s\n]\n", strings.Join(products, ", "), strings.Join(targets, ",\n    "))
@@ -136,7 +139,7 @@ func Slice(build framework.Build, name string) task.Task {
 				if err := archive.WriteZip(filepath.Join(pkg, bundle), zip); err != nil {
 					return nil, err
 				}
-				sums[u], err = sdk.SHA256File(zip)
+				sums[filepath.Base(zip)], err = sdk.SHA256File(zip)
 				if err != nil {
 					return nil, err
 				}

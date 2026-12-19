@@ -18,23 +18,28 @@ cannot resolve:
 1. A tree identical to the latest version's publishes no version: that
    version is the release's.
 2. The tree is committed on `main` and pushed.
-3. Each asset gets a checksum-addressed release, reused across SDK versions
-   and shared with the platform packages, which publish the same assets
-   first.
+3. Each platform's assets have one pre-release, whose tag their checksums
+   name. The platform's package published it first, and the version's
+   manifest downloads from it.
 4. Each asset is downloaded through its public URL and its checksum compared.
    The URL of a release published a moment ago may not answer yet, so a
    missing asset is asked for again for up to a minute.
-5. Only then is the annotated version tag pushed. `--breaks` names what
-   `collider ci breaks` found the release to break of the newest version: the
-   tag is `0.N+1.0` when it breaks anything and `0.N.P+1` when it does not.
-   Its message lists the breaks and names the source revision and the release
-   digest. A comparison made with any other version publishes nothing.
+5. Only then is the annotated version tag pushed. `--changes` names what
+   `collider ci changes` found the release to change of the newest version:
+   the tag is `0.N+1.0` when it breaks anything and `0.N.P+1` when it does
+   not. Its message lists the breaks and the commits, and names the source
+   revision and the release digest. A comparison made with any other version
+   publishes nothing.
 6. The version's documentation joins the `gh-pages` branch, which GitHub
    Pages serves: the newest DOCS_KEPT versions' sites, a root page
    redirecting to the newest, and `.nojekyll`, as one commit with no
-   history so the repository does not grow with every publication. A tree
-   identical to the latest version's re-checks its documentation, so a
-   publication whose pages push failed is repaired by the next run.
+   history so the repository does not grow with every publication.
+7. The version's GitHub release shows the tag's message as its notes and
+   carries every platform's assets. Nothing resolves through it.
+
+A tree identical to the latest version's goes through the documentation and
+the GitHub release again, so a publication that stopped after its tag is
+completed by the next run.
 
 Either way the step's outputs name the version that exposes the release and
 the commit it resolves to, so what follows can exercise and record it: a
@@ -46,8 +51,8 @@ With `--platform TARGET` the archive is instead what
 published as that target's own package, apart from every version:
 
 1. The archive must be the bytes the digest names.
-2. Each asset gets its checksum-addressed release and is verified through its
-   public URL, as above.
+2. Its assets get their one pre-release and are verified through their public
+   URLs, as above.
 3. Only then is the annotated tag `platform/TARGET/HEX` pushed. It points at
    a commit that holds the package tree alone, and its message names the
    target, the package digest and the source revision. An application for
@@ -89,6 +94,8 @@ ARCHIVE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 DOCS_BRANCH = "gh-pages"
 DOCS_KEPT = 5
 ASSET_WAIT = 60
+# GitHub refuses release notes of more than 125,000 characters.
+LISTED = 400
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Nucleus SDK",
     "GIT_AUTHOR_EMAIL": "sdk@nucleus-os.org",
@@ -138,15 +145,44 @@ def next_version(latest, breaks):
     return f"0.{minor + 1}.0" if breaks else f"0.{minor}.{patch + 1}"
 
 
-def load_breaks(path, latest):
-    """Reads what the release breaks, which must be judged against `latest`."""
+def load_changes(path, latest):
+    """Reads the breaks and commits, which must be told from `latest`."""
     comparison = json.loads(path.read_text())
-    follows, breaks = comparison["follows"], comparison["breaks"]
+    follows = comparison["follows"]
     if follows != (latest or ""):
         raise SystemExit(f"the release was compared with {follows or 'no version'}, and the newest is {latest or 'none'}")
-    if not isinstance(breaks, list) or not all(isinstance(entry, str) and entry.isprintable() for entry in breaks):
-        raise SystemExit(f"{path} lists no breaks as collider ci breaks writes them")
-    return breaks
+    breaks = comparison["breaks"]
+    commits = [f"{commit['title']} (nucleus-os/nucleus@{commit['revision'][:12]})" for commit in comparison["commits"]]
+    if not all(isinstance(entry, str) and entry.isprintable() for entry in breaks + commits):
+        raise SystemExit(f"{path} lists no changes as collider ci changes writes them")
+    return breaks, commits
+
+
+def listing(title, entries):
+    """Renders a titled list, or nothing for no entries."""
+    if not entries:
+        return ""
+    lines = [f"- {entry}" for entry in entries[:LISTED]]
+    if len(entries) > LISTED:
+        lines.append(f"- and {len(entries) - LISTED} more")
+    return "\n".join([f"{title}:", "", *lines, "", ""])
+
+
+def release_notes(record, version, message):
+    """Renders a version's tag message as its GitHub release's notes.
+
+    A declaration or a commit title is plain text: what Markdown would take
+    for HTML or emphasis is escaped, and an attribute such as `@MainActor`
+    must not notify the account of that name.
+    """
+    def literal(match):
+        text = match.group()
+        return text if text[0] == "`" else f"`{text}`" if text[0] == "@" else f"\\{text}"
+
+    body = re.sub(r"`[^`\n]*`|(?<!\w)@[\w.]+|[<*_]", literal, message.partition("\n\n")[2])
+    url = f"https://github.com/{record['repository']}"
+    return (f"```swift\n.package(url: \"{url}\", .upToNextMinor(from: \"{version}\"))\n```\n\n{body}\n\n"
+            "SwiftPM downloads the binaries an application needs. They are attached here for reference.\n")
 
 
 class Repository:
@@ -223,40 +259,55 @@ def served(url):
         time.sleep(1)
 
 
+def ensure_release(repository, tag, files, described, token):
+    """Publishes `tag`'s release with every file.
+
+    GitHub's client uploads the files to a draft and then publishes it. A
+    publisher that stopped between leaves the draft, and this completes it.
+    Deliveries take turns, so no other publisher is at work on the release.
+    """
+    result = gh("release", "view", tag, "--repo", repository, "--json", "assets,isDraft", token=token, capture=True, check=False)
+    if result.returncode:
+        gh("release", "create", tag, *map(str, files), "--repo", repository, *described, token=token)
+        return
+    release = json.loads(result.stdout)
+    names = {asset["name"] for asset in release["assets"]}
+    if missing := [str(file) for file in files if file.name not in names]:
+        gh("release", "upload", tag, *missing, "--repo", repository, token=token)
+    if release["isDraft"]:
+        gh("release", "edit", tag, "--draft=false", "--repo", repository, token=token)
+
+
 def ensure_assets(record, bundle, target, token):
-    """Gives each asset its checksum-addressed release and verifies its download.
+    """Gives each platform's assets their one pre-release and verifies every download.
 
     `target` is the commit a new release's tag points at; without one it is
-    the default branch. A platform's publisher and the versions' publisher
-    may reach the same asset at once: whichever creates the release, both
-    then read the same bytes back, and the downloaded checksum decides.
+    the default branch.
     """
     repository = record["repository"]
+    tags = {}
     for asset in record["assets"]:
-        name, tag = asset["name"], asset["tag"]
+        tags.setdefault(asset["tag"], []).append(asset)
+    for tag, assets in tags.items():
+        platform = {"linux": "Linux", "macos": "macOS"}[tag.split("-")[1]]
+        notes = (f"What SwiftPM downloads for {platform}. Platform packages and versions refer to these files. "
+                 "The versions are the releases to read.")
+        ensure_release(
+            repository, tag, [bundle / asset["name"] for asset in assets],
+            (*(("--target", target) if target else ()), "--title", f"{platform} binaries {tag.split('-')[2][:12]}",
+             "--prerelease", "--notes", notes), token)
+        for asset in assets:
+            url = f"https://github.com/{repository}/releases/download/{tag}/{asset['name']}"
+            if served(url) != asset["checksum"]:
+                raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
+            print(f"verified {asset['name']}")
 
-        def held():
-            result = gh("release", "view", tag, "--repo", repository,
-                        "--json", "assets", token=token, capture=True, check=False)
-            return None if result.returncode else {a["name"] for a in json.loads(result.stdout)["assets"]}
 
-        names = held()
-        if names is None:
-            created = gh("release", "create", tag, str(bundle / name), "--repo", repository,
-                         *(("--target", target) if target else ()), "--title", name, "--latest=false",
-                         "--notes", f"SHA-256 {asset['checksum']}", token=token, check=False)
-            if created.returncode:
-                names = held()
-                if names is None:
-                    sys.stderr.write(created.stderr)
-                    raise subprocess.CalledProcessError(created.returncode, ("gh", "release", "create", tag))
-        if names is not None and name not in names:
-            gh("release", "upload", tag, str(bundle / name), "--repo", repository, token=token, check=False)
-        url = f"https://github.com/{repository}/releases/download/{tag}/{name}"
-        digest = served(url)
-        if digest != asset["checksum"]:
-            raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
-        print(f"verified {name}")
+def ensure_version_release(record, bundle, version, message, token):
+    """Publishes the version's own release: its notes, and every platform's assets."""
+    ensure_release(
+        record["repository"], version, [bundle / asset["name"] for asset in record["assets"]],
+        ("--verify-tag", "--title", f"Nucleus SDK {version}", "--latest", "--notes", release_notes(record, version, message)), token)
 
 
 def unpack(archive_path, destination, mode):
@@ -356,7 +407,7 @@ def load_record(bundle):
     for asset in record["assets"]:
         if not re.fullmatch(r"[A-Za-z0-9_]+\.(xcframework|artifactbundle)\.zip", asset["name"]):
             raise SystemExit("unexpected release asset name")
-        if not re.fullmatch(r"[a-z0-9-]+", asset["tag"]):
+        if not re.fullmatch(r"binaries-(linux|macos)-[0-9a-f]{64}", asset["tag"]):
             raise SystemExit("unexpected release asset tag")
         path = bundle / asset["name"]
         with path.open("rb") as file:
@@ -435,7 +486,6 @@ def publish_platform(options, token):
 def publish_version(options, token):
     """Publishes the release for every platform as the next version."""
     named_archive(options)
-    breaks = []
     source = f"nucleus-os/nucleus@{options.revision}"
     with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
         bundle = Path(unpacked) / "release"
@@ -464,12 +514,10 @@ def publish_version(options, token):
             if not options.skip_releases:
                 ensure_assets(record, bundle, commit, token)
         else:
-            breaks = load_breaks(options.breaks, latest)
+            breaks, commits = load_changes(options.changes, latest)
             version, state = next_version(latest, breaks), "published"
-            message = f"Nucleus SDK {version}\n\n"
-            if breaks:
-                message += f"Breaks {latest}:\n\n" + "".join(f"- {entry}\n" for entry in breaks) + "\n"
-            message += f"Generated from {source}."
+            message = (f"Nucleus SDK {version}\n\n" + listing(f"Breaks {latest}", breaks) +
+                       listing(f"Changes since {latest}", commits) + f"Generated from {source}.")
             repository.git("commit", "--quiet", "--allow-empty", "-m", message)
             commit = repository.git("rev-parse", "HEAD", capture=True)
             repository.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
@@ -482,12 +530,14 @@ def publish_version(options, token):
             with open(output, "a") as handle:
                 handle.write(f"version={version}\ncommit={commit}\n")
         publish_docs(record, docs, version, remote, token)
+        if not options.skip_releases:
+            notes = repository.git("tag", "--list", "--format=%(contents)", version, capture=True)
+            ensure_version_release(record, bundle, version, notes, token)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a") as handle:
                 if state == "published":
-                    handle.write(f"Published Nucleus SDK `{version}` from `{options.revision}`.\n")
-                    if breaks:
-                        handle.write(f"\nIt breaks {latest}:\n\n" + "".join(f"- {entry}\n" for entry in breaks))
+                    handle.write(f"Published [Nucleus SDK {version}](https://github.com/{record['repository']}/releases/tag/{version}) "
+                                 f"from `{options.revision}`.\n")
                 else:
                     handle.write(f"Nucleus SDK `{version}` already exposes the package of `{options.revision}`.\n")
 
@@ -498,15 +548,15 @@ def main():
     parser.add_argument("--revision", required=True, help="the monorepo revision the archive came from")
     parser.add_argument("--digest", required=True, help="the digest the archive must have, as its qualification records it")
     parser.add_argument("--platform", default=None, help="publish this target's package and no version")
-    parser.add_argument("--breaks", type=Path, default=None, help="what collider ci breaks found the release to break, which numbers its version")
+    parser.add_argument("--changes", type=Path, default=None, help="what collider ci changes printed of the release, which numbers and describes its version")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
     options = parser.parse_args()
 
     if not re.fullmatch(r"[0-9a-f]{40}", options.revision):
         raise SystemExit("--revision must be a full commit hash")
-    if bool(options.platform) == bool(options.breaks):
-        raise SystemExit("a version is numbered by --breaks, and a platform's package has no number")
+    if bool(options.platform) == bool(options.changes):
+        raise SystemExit("a version is numbered by --changes, and a platform's package has no number")
     if options.skip_releases != bool(options.remote) or (options.remote and not Path(options.remote).is_absolute()):
         raise SystemExit("git-only tests require an absolute local repository")
     token = "" if options.skip_releases else os.environ.get("GH_TOKEN", "")

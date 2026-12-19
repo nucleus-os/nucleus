@@ -60,14 +60,9 @@ func Unified(name string, packages []string, docs string) task.Task {
 				if err := archive.Extract(tree, unpacked); err != nil {
 					return nil, err
 				}
-				part, err := join(unpacked, stage, &record)
-				if err != nil {
+				if parts, err = join(unpacked, stage, &record, parts); err != nil {
 					return nil, fmt.Errorf("join %s: %w", member, err)
 				}
-				if slices.ContainsFunc(parts, func(joined sdk.Part) bool { return joined.OS == part.OS }) {
-					return nil, fmt.Errorf("join %s: another package already declares %s", member, part.OS)
-				}
-				parts = append(parts, part)
 			}
 			manifest := filepath.Join(stage, PackageDirectory, "Package.swift")
 			if err := os.WriteFile(manifest, []byte(sdk.Manifest(parts)), 0644); err != nil {
@@ -87,77 +82,78 @@ func Unified(name string, packages []string, docs string) task.Task {
 }
 
 // join adds one platform's unpacked package to the staged release: its
-// sources, its downloads and their records. It returns the platform's
-// manifest section. The package is taken as its own record describes it:
-// every download must be the bytes the record names and one the section
-// declares, and the package may carry nothing its record leaves out.
-func join(unpacked, stage string, record *Record) (sdk.Part, error) {
+// sources, its downloads and their records. It returns parts with the
+// platform's manifest section, which none of them may declare already. The
+// package is taken as its own record describes it: every download must be
+// the bytes the record names and one the section declares, and the package
+// may carry nothing its record leaves out.
+func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part, error) {
 	data, err := os.ReadFile(filepath.Join(unpacked, RecordFile))
 	if err != nil {
-		return sdk.Part{}, err
+		return nil, err
 	}
 	var member Record
 	if err := json.Unmarshal(data, &member); err != nil {
-		return sdk.Part{}, fmt.Errorf("read its record: %w", err)
+		return nil, fmt.Errorf("read its record: %w", err)
 	}
 	if member.Repository != record.Repository {
-		return sdk.Part{}, fmt.Errorf("it is published in %s, not %s", member.Repository, record.Repository)
+		return nil, fmt.Errorf("it is published in %s, not %s", member.Repository, record.Repository)
 	}
 	manifest, err := os.ReadFile(filepath.Join(unpacked, PackageDirectory, "Package.swift"))
 	if err != nil {
-		return sdk.Part{}, err
+		return nil, err
 	}
 	part, err := section(string(manifest))
 	if err != nil {
-		return sdk.Part{}, err
+		return nil, err
+	}
+	if slices.ContainsFunc(parts, func(joined sdk.Part) bool { return joined.OS == part.OS }) {
+		return nil, fmt.Errorf("another package already declares %s", part.OS)
 	}
 	if len(member.Assets) == 0 || len(member.Assets) != strings.Count(part.Section, ".binaryTarget(") {
-		return sdk.Part{}, fmt.Errorf("its record names %d downloads, which differs from its manifest", len(member.Assets))
+		return nil, fmt.Errorf("its record names %d downloads, which differs from its manifest", len(member.Assets))
 	}
 	entries, err := os.ReadDir(unpacked)
 	if err != nil {
-		return sdk.Part{}, err
+		return nil, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if name != PackageDirectory && name != RecordFile && !slices.ContainsFunc(member.Assets, func(asset Asset) bool { return asset.Name == name }) {
-			return sdk.Part{}, fmt.Errorf("it carries %s, which its record does not name", name)
+			return nil, fmt.Errorf("it carries %s, which its record does not name", name)
 		}
 	}
 	if err := merge(filepath.Join(unpacked, PackageDirectory), filepath.Join(stage, PackageDirectory), func(string) bool { return false }); err != nil {
-		return sdk.Part{}, err
+		return nil, err
 	}
 	for _, asset := range member.Assets {
 		if asset.Name != filepath.Base(asset.Name) || asset.Name == PackageDirectory || asset.Name == RecordFile || asset.Name == DocsAsset {
-			return sdk.Part{}, fmt.Errorf("its record names the download %q", asset.Name)
+			return nil, fmt.Errorf("its record names the download %q", asset.Name)
 		}
 		file := filepath.Join(unpacked, asset.Name)
 		checksum, err := sdk.SHA256File(file)
 		if err != nil {
-			return sdk.Part{}, err
+			return nil, err
 		}
 		if checksum != asset.Checksum {
-			return sdk.Part{}, fmt.Errorf("%s is not the download its record names", asset.Name)
+			return nil, fmt.Errorf("%s is not the download its record names", asset.Name)
 		}
 		// SwiftPM downloads what the manifest names, and the publisher
 		// uploads what the record names: both must be this file.
 		url := "https://github.com/" + member.Repository + "/releases/download/" + asset.Tag + "/" + asset.Name
 		if !strings.Contains(part.Section, "url: "+strconv.Quote(url)+", checksum: "+strconv.Quote(asset.Checksum)+")") {
-			return sdk.Part{}, fmt.Errorf("its manifest does not download %s from the release its record names", asset.Name)
+			return nil, fmt.Errorf("its manifest does not download %s from the release its record names", asset.Name)
 		}
-		// A download two packages share is one release, named by its bytes.
-		if index := slices.IndexFunc(record.Assets, func(joined Asset) bool { return joined.Name == asset.Name }); index >= 0 {
-			if record.Assets[index] != asset {
-				return sdk.Part{}, fmt.Errorf("the packages disagree on the download %s", asset.Name)
-			}
-			continue
+		// The version's own release holds every download beside the others.
+		if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Name == asset.Name }) {
+			return nil, fmt.Errorf("another package already carries the download %s", asset.Name)
 		}
 		if err := os.Rename(file, filepath.Join(stage, asset.Name)); err != nil {
-			return sdk.Part{}, err
+			return nil, err
 		}
 		record.Assets = append(record.Assets, asset)
 	}
-	return part, nil
+	return append(parts, part), nil
 }
 
 // section reads back the one platform section of a platform package's

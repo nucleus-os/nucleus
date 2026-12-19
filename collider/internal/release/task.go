@@ -40,8 +40,9 @@ type Record struct {
 	PackageEntries         []string `json:"packageEntries"`
 }
 
-// Asset is a platform's binary download: the GitHub release that holds it,
-// derived from its checksum, and the checksum SwiftPM verifies.
+// Asset is one of a platform's binary downloads: the GitHub release that
+// holds them all, named by their checksums, and the checksum SwiftPM
+// verifies.
 type Asset struct {
 	Name     string `json:"name"`
 	Tag      string `json:"tag"`
@@ -144,13 +145,16 @@ func Package(name string, slice Slice, report string) task.Task {
 			if len(entries) == 0 || len(entries) != strings.Count(string(text), ".binaryTarget(") {
 				return nil, fmt.Errorf("%s binary count differs from manifest", platform.Name)
 			}
+			checksums := map[string]string{}
 			for _, entry := range entries {
-				filename := entry.Name()
-				asset := filepath.Join(unzip, filename)
-				checksum, err := sdk.SHA256File(asset)
-				if err != nil {
+				if checksums[entry.Name()], err = sdk.SHA256File(filepath.Join(unzip, entry.Name())); err != nil {
 					return nil, err
 				}
+			}
+			tag := platform.AssetTag(checksums)
+			for _, entry := range entries {
+				filename := entry.Name()
+				checksum := checksums[filename]
 				target := platform
 				if platform == sdk.MacOS {
 					target.Bundle = strings.TrimSuffix(filename, ".zip")
@@ -159,13 +163,13 @@ func Package(name string, slice Slice, report string) task.Task {
 				if platform == sdk.Linux && filename == sdk.Slang.Asset() {
 					target = sdk.Slang
 				}
-				if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(checksum)) {
+				if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(tag, checksum)) {
 					return nil, fmt.Errorf("unmatched SDK asset %s", filename)
 				}
-				if err := os.Rename(asset, filepath.Join(stage, filename)); err != nil {
+				if err := os.Rename(filepath.Join(unzip, filename), filepath.Join(stage, filename)); err != nil {
 					return nil, err
 				}
-				record.Assets = append(record.Assets, Asset{Name: filename, Tag: target.AssetTag(checksum), Checksum: checksum})
+				record.Assets = append(record.Assets, Asset{Name: filename, Tag: tag, Checksum: checksum})
 			}
 			manifest := sdk.Manifest([]sdk.Part{{OS: platform.OS, Section: string(text)}})
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {

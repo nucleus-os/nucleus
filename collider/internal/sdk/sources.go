@@ -39,6 +39,26 @@ type SourcePackage struct {
 	Staged  map[string][]string
 }
 
+// Paths are the repository paths whose changes reach the SDK's clients: the
+// published package's own files and the sources of every module the
+// products of a platform link.
+func Paths(graph framework.Graph, platforms ...Platform) ([]string, error) {
+	paths := map[string]bool{PackageFiles: true}
+	for _, platform := range platforms {
+		modules, _, err := closure(graph, platform.Platform, Products(graph, platform.Platform))
+		if err != nil {
+			return nil, err
+		}
+		for _, module := range modules {
+			paths[filepath.ToSlash(filepath.Clean(module.Path))] = true
+			if module.Checkout != (framework.Checkout{}) {
+				paths[module.Checkout.Submodule] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(paths)), nil
+}
+
 // ResolveSourcePackage selects the sources platform's SwiftPM reaches from
 // roots, and the files of each extra directory at the package's root.
 func ResolveSourcePackage(ctx context.Context, workspace string, graph framework.Graph, platform framework.Platform, roots, extra []string) (SourcePackage, error) {

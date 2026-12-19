@@ -39,12 +39,16 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 	// The slice also holds its manifest and its binary in place.
 	write(pkg, map[string]string{"Package.swift": "// the slice's own manifest\n", platform.Bundle + "/info.json": "{}\n"})
 	write(assets, downloads)
-	var binaries []string
-	for _, name := range slices.Sorted(maps.Keys(downloads)) {
+	checksums := map[string]string{}
+	for name := range downloads {
 		checksum, err := sdk.SHA256File(filepath.Join(assets, name))
 		if err != nil {
 			t.Fatal(err)
 		}
+		checksums[name] = checksum
+	}
+	var binaries []string
+	for _, name := range slices.Sorted(maps.Keys(downloads)) {
 		target := platform
 		switch {
 		case platform == sdk.MacOS:
@@ -53,7 +57,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 		case name == sdk.Slang.Asset():
 			target = sdk.Slang
 		}
-		binaries = append(binaries, target.RemoteBinary(checksum))
+		binaries = append(binaries, target.RemoteBinary(platform.AssetTag(checksums), checksums[name]))
 	}
 	section := "let sdkProducts: [Product] = []\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    " +
 		strings.Join(binaries, ",\n    ") + "\n]\n"
@@ -222,6 +226,14 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 	if !slices.Equal(joined.Assets, published) || len(published) != 4 {
 		t.Errorf("the version records %v, and the packages published %v", joined.Assets, published)
 	}
+	// Each package's binaries share one release, apart from the other's.
+	tags := map[string]int{}
+	for _, asset := range published {
+		tags[asset.Tag]++
+	}
+	if len(tags) != 2 || slices.Contains(slices.Collect(maps.Values(tags)), 1) {
+		t.Errorf("the packages' downloads are spread over the releases %v", tags)
+	}
 	if joined.DocsVersionPlaceholder == "" || read(release, DocsAsset) == "" {
 		t.Error("the version carries no documentation")
 	}
@@ -256,7 +268,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 	})), order, site, "Nucleus.xcframework.zip is not the download its record names")
 	refused("a download recorded under another release", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		changed := record(root)
-		changed.Assets[0].Tag = "nucleus-macos-earlier"
+		changed.Assets[0].Tag = "binaries-macos-earlier"
 		data, err := json.Marshal(changed)
 		if err != nil {
 			t.Fatal(err)

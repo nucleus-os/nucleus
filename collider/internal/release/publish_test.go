@@ -63,7 +63,7 @@ func TestPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		record.Assets = append(record.Assets, Asset{name, platform.AssetTag(sum), sum})
+		record.Assets = append(record.Assets, Asset{name, platform.AssetTag(map[string]string{name: sum}), sum})
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
@@ -77,14 +77,14 @@ func TestPublication(t *testing.T) {
 	// digest, or under named when the test gives another. The publisher
 	// must say want, and end as succeeds says. It returns the step's
 	// outputs and the digest of the archive.
-	comparison := filepath.Join(root, "breaks.json")
+	comparison := filepath.Join(root, "changes.json")
 	compared := func(text string) {
 		t.Helper()
 		if err := os.WriteFile(comparison, []byte(text), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	compared(`{"follows": "", "breaks": []}`)
+	compared(`{"follows": "", "breaks": [], "commits": []}`)
 	publish := func(named, want string, succeeds bool) (map[string]string, string) {
 		t.Helper()
 		release := filepath.Join(root, "release.tar")
@@ -102,7 +102,7 @@ func TestPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-			"--revision", strings.Repeat("a", 40), "--digest", "sha256:"+named, "--breaks", comparison, "--skip-releases", "--remote", repo)
+			"--revision", strings.Repeat("a", 40), "--digest", "sha256:"+named, "--changes", comparison, "--skip-releases", "--remote", repo)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != succeeds || !strings.Contains(string(out), want) {
 			t.Fatalf("%v: %s", err, out)
@@ -168,7 +168,7 @@ func TestPublication(t *testing.T) {
 	if git("show-ref") != before {
 		t.Fatal("a release compared with another version advanced the remote")
 	}
-	compared(`{"follows": "0.1.0", "breaks": ["class Spacer has been removed"]}`)
+	compared(`{"follows": "0.1.0", "breaks": ["class Spacer has been removed"], "commits": []}`)
 	// A publication that stops after its tag is completed by the next,
 	// under the same version: the tree is exposed once.
 	hook := filepath.Join(repo, "hooks", "pre-receive")
@@ -197,11 +197,12 @@ func TestPublication(t *testing.T) {
 	// versions before it.
 	write("stage/package/Sources/Layout/Grid.swift", "grid")
 	write("stage/package/Sources/Layout.swift", "layout")
-	compared(`{"follows": "0.2.0", "breaks": []}`)
+	compared(`{"follows": "0.2.0", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
 	added, _ := publish("", "published 0.2.1", true)
 	exposes(added, "0.2.1")
-	if message := git("cat-file", "-p", "refs/tags/0.2.1"); strings.Contains(message, "Breaks") {
-		t.Fatalf("a compatible version lists breaks:\n%s", message)
+	const changed = "Changes since 0.2.0:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+	if message := git("cat-file", "-p", "refs/tags/0.2.1"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
+		t.Fatalf("a compatible version does not list its changes alone:\n%s", message)
 	}
 	for _, path := range []string{"Sources/Layout", ".hidden"} {
 		if err := os.RemoveAll(filepath.Join(stage, "package", path)); err != nil {
@@ -213,7 +214,7 @@ func TestPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("stage/"+RecordFile, string(data))
-	compared(`{"follows": "0.2.1", "breaks": []}`)
+	compared(`{"follows": "0.2.1", "breaks": [], "commits": []}`)
 	removed, _ := publish("", "published 0.2.2", true)
 	exposes(removed, "0.2.2")
 	if files := git("ls-tree", "-r", "--name-only", "0.2.2"); files != "Package.swift\nSources/Layout.swift" {
@@ -225,7 +226,7 @@ func TestPublication(t *testing.T) {
 	// Versions are ordered by number: 0.2.10 follows 0.2.9.
 	git("update-ref", "refs/tags/0.2.9", git("rev-parse", "0.2.1^{commit}"))
 	git("update-ref", "refs/tags/0.2.10", git("rev-parse", "0.2.1^{commit}"))
-	compared(`{"follows": "0.2.10", "breaks": ["class Layout has been removed"]}`)
+	compared(`{"follows": "0.2.10", "breaks": ["class Layout has been removed"], "commits": []}`)
 	next, _ := publish("", "published 0.3.0", true)
 	exposes(next, "0.3.0")
 	for _, tag := range []string{"0.1.0", "0.2.0", "0.2.1", "0.2.2", "0.3.0"} {
@@ -274,7 +275,7 @@ func TestPlatformPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 		data, err := json.Marshal(Record{
-			Repository: sdk.Repository, Assets: []Asset{{platform.Asset(), platform.AssetTag(sum), sum}},
+			Repository: sdk.Repository, Assets: []Asset{{platform.Asset(), platform.AssetTag(map[string]string{platform.Asset(): sum}), sum}},
 			PackageEntries: []string{"Package.swift", ".hidden"},
 		})
 		if err != nil {
@@ -435,12 +436,12 @@ func TestPlatformPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comparison := filepath.Join(root, "breaks.json")
-	if err := os.WriteFile(comparison, []byte(`{"follows": "", "breaks": []}`), 0644); err != nil {
+	comparison := filepath.Join(root, "changes.json")
+	if err := os.WriteFile(comparison, []byte(`{"follows": "", "breaks": [], "commits": []}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-		"--revision", strings.Repeat("e", 40), "--digest", "sha256:"+releaseDigest, "--breaks", comparison, "--skip-releases", "--remote", repo).CombinedOutput()
+		"--revision", strings.Repeat("e", 40), "--digest", "sha256:"+releaseDigest, "--changes", comparison, "--skip-releases", "--remote", repo).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "published 0.1.0") {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -459,6 +460,69 @@ func TestPlatformPublication(t *testing.T) {
 	}
 	if changed := git("diff", "--name-only", tip, squatted); changed != "Package.swift" {
 		t.Fatalf("the platform's commit changes %q from main", changed)
+	}
+}
+
+// One GitHub release carries a version's notes and every platform's
+// downloads. A publisher that stopped while it uploaded them left a draft,
+// which the next completes with what it lacks and publishes. The notes show
+// declarations and titles as they are written: Markdown formats none of it,
+// and an attribute notifies no account.
+func TestAVersionHasOneRelease(t *testing.T) {
+	dir := t.TempDir()
+	// The client answers a view with the file the test left and records
+	// each call's arguments, one to a line.
+	client := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$GH_STATE/calls\"\n[ \"$2\" != view ] || exec cat \"$GH_STATE/release\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(client), 0755); err != nil {
+		t.Fatal(err)
+	}
+	const publish = `import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusSkiaLinux.artifactbundle.zip"}]}
+publisher.ensure_version_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")`
+	const message = "Nucleus SDK 0.2.0\n\nBreaks 0.1.0:\n\n- func Grid.row<Value>(_:) has been removed\n\n" +
+		"Changes since 0.1.0:\n\n- Use @inline in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+	released := func(existing string) string {
+		t.Helper()
+		_ = os.Remove(filepath.Join(dir, "calls"))
+		_ = os.Remove(filepath.Join(dir, "release"))
+		if existing != "" {
+			if err := os.WriteFile(filepath.Join(dir, "release"), []byte(existing), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", publish, "../../../tools/publish-nucleus-sdk.py", message)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GH_STATE="+dir)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(calls)
+	}
+
+	const apple, skia = "/bundle/Nucleus.xcframework.zip\n", "/bundle/NucleusSkiaLinux.artifactbundle.zip\n"
+	created := released("")
+	for _, want := range []string{
+		"release\ncreate\n0.2.0\n" + apple + skia, "--verify-tag\n", "--latest\n", `.upToNextMinor(from: "0.2.0")`,
+		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n",
+	} {
+		if !strings.Contains(created, want) {
+			t.Errorf("the release is created without %q:\n%s", want, created)
+		}
+	}
+	completed := released(`{"isDraft": true, "assets": [{"name": "Nucleus.xcframework.zip"}]}`)
+	if !strings.Contains(completed, "release\nupload\n0.2.0\n"+skia+"--repo\n") || !strings.Contains(completed, "release\nedit\n0.2.0\n--draft=false\n") ||
+		strings.Contains(completed, "create\n") {
+		t.Errorf("an interrupted release is completed by:\n%s", completed)
+	}
+	whole := released(`{"isDraft": false, "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusSkiaLinux.artifactbundle.zip"}]}`)
+	if strings.Count(whole, "release\n") != 1 {
+		t.Errorf("a complete release is changed by:\n%s", whole)
 	}
 }
 

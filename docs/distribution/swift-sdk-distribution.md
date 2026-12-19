@@ -182,7 +182,7 @@ on a native version.
   `.upToNextMinor(from:)`, which SwiftPM holds below the next break. Before 1.0
   a release may break anything, and its number always says so.
 - Breaks are found, never declared. Each package carries in `abi/` the API and
-  ABI `sdk.surface` measured of its own build. `collider ci breaks` compares
+  ABI `sdk.surface` measured of its own build. `collider ci changes` compares
   them with the newest public version's for every platform: a removed or
   changed declaration, a removed module and a platform no longer supported
   are breaks, and an addition is none. The publisher refuses a comparison
@@ -193,13 +193,22 @@ on a native version.
   publishes nothing: that version is the release's, and a retry, a rerun
   and a publication interrupted after its tag are reconciled with it. A
   release the store already records as published starts no publisher.
-- Publish binary assets once per checksum. Generated remote targets use
-  the verified asset URL and checksum. Local paths stay in snapshots. The
-  version shares each asset with the platform package that published it
-  first.
-- The version tag is pushed last, after each asset is downloaded through
+- A platform package's binaries share one GitHub pre-release, whose tag
+  `binaries-<platform>-<digest>` names their checksums, so packages with the
+  same binaries share it. Generated remote targets use its asset URLs and
+  checksums. Local paths stay in snapshots. The pre-release exists before any
+  version does, and the version's manifest is the one the candidate ran, so
+  it downloads from there too.
+- The version tag is pushed after each asset is downloaded through
   its public URL and its checksum matches, so no tag names an unreachable
   binary.
+- A version has one GitHub release, under its tag: every platform's binaries
+  and notes that list what it breaks and each monorepo commit since the
+  version before that touched the SDK's sources or package files. The notes
+  are the tag's message. Nothing resolves through this release, so it
+  follows the tag, and a publication interrupted before it is completed by
+  the next. Versions before this rule have none, and their manifests
+  download from one release per binary, which must stay.
 - Only a delivery publishes, and only the newest revision of `main` that
   qualified. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again
@@ -359,13 +368,21 @@ repository as macOS.
   XCFramework's headers carry them the same way.
   The tree carries the toolchain's `<swift/bridging>` as well, at its
   toolchain-relative path, because a stock Linux toolchain's clang does not
-  search the toolchain's own `usr/include`. Each binary ships zipped as its
-  own release asset, under a tag named by its own checksum, and the manifest
+  search the toolchain's own `usr/include`. Each binary ships zipped as a
+  release asset beside the platform's others, and the manifest
   declares it as a remote binary target, so the package repository holds only
   sources. Collider writes the zip itself, so its bytes follow its contents,
   and the checksum in the manifest is the one SwiftPM computes. The release
   tree's `release.json` tells the publisher each asset's tag and checksum,
   the package's entries and the placeholder the site holds for its version.
+- **Static linking.** SwiftPM compiles the SDK's sources into the
+  application, so a program loads no Nucleus library.
+  `--static-swift-stdlib` links the Swift runtime in as well. Swift keeps
+  `libswiftCxx.a` and `libswiftCxxStdlib.a`, which C++ interoperability
+  links, only in its dynamic library directory, so the build must name that
+  directory. The [package README](../../sdk/package/README.md) gives the
+  command. A macOS program loads the XCFrameworks and the system's runtime
+  until the [source SDK](../collider/native-swift-deployment-plan.md#phase-3--deliver-swift-sources-on-both-native-platforms).
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux

@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -62,20 +64,22 @@ func (platform Platform) binarySlot() string {
 // Asset is the file name of the platform's binary download.
 func (platform Platform) Asset() string { return platform.Bundle + ".zip" }
 
-// AssetTag names the GitHub release that holds a binary with this checksum,
-// so an unchanged binary keeps its download.
-func (platform Platform) AssetTag(checksum string) string {
-	return "nucleus-" + platform.Name + "-" + checksum
+// AssetTag names the one GitHub release that holds every binary of a
+// platform's package, given each download's checksum by its file name. Two
+// packages with the same binaries share the release.
+func (platform Platform) AssetTag(checksums map[string]string) string {
+	hash := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(checksums)) {
+		fmt.Fprintf(hash, "%s  %s\n", checksums[name], name)
+	}
+	return "binaries-" + platform.Name + "-" + hex.EncodeToString(hash.Sum(nil))
 }
 
-// AssetURL is where SwiftPM downloads the binary with this checksum.
-func (platform Platform) AssetURL(checksum string) string {
-	return "https://github.com/" + Repository + "/releases/download/" + platform.AssetTag(checksum) + "/" + platform.Asset()
-}
-
-// RemoteBinary declares the binary as the release downloads it.
-func (platform Platform) RemoteBinary(checksum string) string {
-	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", url: " + strconv.Quote(platform.AssetURL(checksum)) +
+// RemoteBinary declares the binary as SwiftPM downloads it from the release
+// tag names.
+func (platform Platform) RemoteBinary(tag, checksum string) string {
+	url := "https://github.com/" + Repository + "/releases/download/" + tag + "/" + platform.Asset()
+	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", url: " + strconv.Quote(url) +
 		", checksum: " + strconv.Quote(checksum) + ")"
 }
 
@@ -153,7 +157,7 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			remoteBinary := platform.RemoteBinary(checksum)
+			checksums := map[string]string{platform.Asset(): checksum}
 			if platform == Linux {
 				tool, err := env.Fetch(ctx, slang.Linux, "archive")
 				if err != nil {
@@ -165,11 +169,14 @@ func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 				if err := CopyFile(tool, filepath.Join(assets, Slang.Asset())); err != nil {
 					return nil, err
 				}
-				sum, err := SHA256File(tool)
-				if err != nil {
+				if checksums[Slang.Asset()], err = SHA256File(tool); err != nil {
 					return nil, err
 				}
-				remoteBinary += ", " + Slang.RemoteBinary(sum)
+			}
+			tag := platform.AssetTag(checksums)
+			remoteBinary := platform.RemoteBinary(tag, checksum)
+			if platform == Linux {
+				remoteBinary += ", " + Slang.RemoteBinary(tag, checksums[Slang.Asset()])
 			}
 			remote, err := Section(graph, platform.Platform, remoteBinary)
 			if err != nil {

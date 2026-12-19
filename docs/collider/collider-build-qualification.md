@@ -320,7 +320,9 @@ beside the versions.
 publisher against a local repository: a digest that does not match the
 archive, an interrupted push and its retry, a repeated publication, five
 simultaneous publishers, a tag that already holds another tree, and a
-version published beside the platform tags. `TestPublishedAssetIsAwaited`
+version published beside the platform tags. `TestAVersionHasOneRelease`
+holds what a version's GitHub release carries and that a draft an
+interrupted publisher left is completed. `TestPublishedAssetIsAwaited`
 serves an asset on the third request and requires its digest, and requires
 a server error to fail on the first. The tests in
 `collider/internal/product` hold that a publication and a consumption are
@@ -370,7 +372,8 @@ and from `collider ci versions`:
 | Event | Required result |
 | --- | --- |
 | Both packages and the release qualify at the revision and the release is new | `candidate` passes on both roles beside the packages' consumers, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` starts after all of them and pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
-| The release removes or changes public API of the newest version | `collider ci breaks` lists each break on the Linux candidate. The version is `0.N+1.0`, and its commit and tag list the same breaks. |
+| The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.N+1.0`, and its commit, tag and GitHub release list the same breaks. |
+| A version is published | One GitHub release under its tag carries every platform's binaries and lists the commits since the version before. Each platform's binaries have at most one new pre-release. |
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
 | A later revision assembles the same release | `select` finds it published. No candidate or publisher runs and no version appears. |
