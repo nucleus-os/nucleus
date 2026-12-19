@@ -31,6 +31,10 @@ const (
 	// Downstream lanes read something built from the change, and the code
 	// they cover is what it was. They can still fail.
 	Downstream Group = "downstream"
+	// Measures lanes time code that uses a module whose files changed. They
+	// judge no change by themselves, since one timing says nothing without
+	// another to compare it with.
+	Measures Group = "measures"
 )
 
 // State says what a change did to something a module's compile writes.
@@ -240,11 +244,22 @@ func Lanes(graph framework.Graph, lanes []testlane.Lane, host string, modules []
 			}
 			return slices.Sorted(maps.Keys(named))
 		}
-		if entry.Modules = because(direct[entry.Role]); len(entry.Modules) > 0 {
+		if lane.Measure {
+			for _, module := range modules {
+				if slices.ContainsFunc(lane.Roots(), func(root string) bool {
+					return root == module.Name || slices.Contains(coverage[entry.Role].importers[module.Name], root)
+				}) {
+					entry.Modules = append(entry.Modules, module.Name)
+				}
+			}
+			if len(entry.Modules) == 0 {
+				continue
+			}
+			entry.Group = Measures
+		} else if entry.Modules = because(direct[entry.Role]); len(entry.Modules) > 0 {
 			entry.Group = Direct
 		} else if !strings.HasPrefix(lane.Name, "test.") {
-			// A sanitizer or a benchmark is worth naming only for what it
-			// covers.
+			// A sanitizer is worth naming only for what it covers.
 			continue
 		} else if entry.Modules = because(contract[entry.Role]); len(entry.Modules) > 0 {
 			entry.Group = Contract
@@ -256,7 +271,7 @@ func Lanes(graph framework.Graph, lanes []testlane.Lane, host string, modules []
 		found = append(found, entry)
 	}
 	slices.SortStableFunc(found, func(a, b Lane) int {
-		order := []Group{Direct, Contract, Downstream}
+		order := []Group{Direct, Contract, Downstream, Measures}
 		return cmp.Compare(slices.Index(order, a.Group), slices.Index(order, b.Group))
 	})
 	return changed, found
@@ -278,8 +293,9 @@ func needs(lane testlane.Lane) string {
 // one role's platform.
 type coverage struct {
 	graph framework.Graph
-	// roots are what the role's lanes run, in lane order, and importers the
-	// modules that import each module.
+	// roots are what the role's tests run, in lane order, and importers the
+	// modules that import each module, among those tests and benchmarks
+	// build.
 	roots     []string
 	importers map[string][]string
 }
@@ -287,8 +303,13 @@ type coverage struct {
 func newCoverage(graph framework.Graph, lanes []testlane.Lane, build framework.Build) *coverage {
 	platform := build.Platform()
 	c := &coverage{graph: graph, importers: map[string][]string{}}
+	var measured []string
 	for _, lane := range lanes {
 		if lane.Build.Role != build.Role {
+			continue
+		}
+		if lane.Measure {
+			measured = append(measured, lane.Roots()...)
 			continue
 		}
 		for _, root := range lane.Roots() {
@@ -297,7 +318,7 @@ func newCoverage(graph framework.Graph, lanes []testlane.Lane, build framework.B
 			}
 		}
 	}
-	for _, name := range graph.Closure(c.roots, platform) {
+	for _, name := range graph.Closure(append(measured, c.roots...), platform) {
 		for _, edge := range graph.Module(name).Imports {
 			if edge.Use == framework.LinkOnly || (len(edge.Platforms) > 0 && !slices.Contains(edge.Platforms, platform)) {
 				continue

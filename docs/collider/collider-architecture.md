@@ -1208,6 +1208,12 @@ reaches:
 | Direct | a module whose files changed | runs it |
 | Contract | a module whose own code compiled differently against a changed interface | runs it |
 | Downstream | only code that stayed as it was, linked with the change | lists it, and `--downstream` runs it |
+| Measures | nothing: it times code that uses a module whose files changed | lists it |
+
+A benchmark judges a change only against another measurement, so the report
+names the ones whose program uses a changed module and runs none. The
+amount of work an operation does is a test of the module that does it: its
+suite checks the count, on any machine.
 
 A lane that needs a GPU, a seat, a quiet machine or a sanitizer build runs
 only by name, whatever its group. The report names every lane it leaves out

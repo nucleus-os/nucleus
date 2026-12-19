@@ -30,7 +30,7 @@ Subcommands:
 
 ## `collider affected`
 
-Compare the checkout, uncommitted files included, with where its work left origin/main, and sort the test lanes the change reaches. A direct lane covers a module whose files changed. A contract lane covers one whose own code compiled differently against a changed interface. A downstream lane only links the change. A suite covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed modules, and those that import a changed interface, to compare them with what they were, and runs no test: collider test --changed runs the direct and contract lanes.
+Compare the checkout, uncommitted files included, with where its work left origin/main, and sort the test lanes the change reaches. A direct lane covers a module whose files changed. A contract lane covers one whose own code compiled differently against a changed interface. A downstream lane only links the change. A benchmark that uses a changed module is named and never run. A suite covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed modules, and those that import a changed interface, to compare them with what they were, and runs no test: collider test --changed runs the direct and contract lanes.
 
 Usage: `collider affected [flags]`
 

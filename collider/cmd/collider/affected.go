@@ -34,8 +34,8 @@ func affectedCommand() *cobra.Command {
 			"origin/main, and sort the test lanes the change reaches. A direct lane covers a " +
 			"module whose files changed. A contract lane covers one whose own code compiled " +
 			"differently against a changed interface. A downstream lane only links the " +
-			"change. A suite covers the modules it imports from its own area; a module " +
-			"without one is covered by what imports it. The command builds the changed " +
+			"change. A benchmark that uses a changed module is named and never run. A suite " +
+			"covers the modules it imports from its own area; a module without one is covered by what imports it. The command builds the changed " +
 			"modules, and those that import a changed interface, to compare them with what " +
 			"they were, and runs no test: collider test --changed runs the direct and " +
 			"contract lanes.",
@@ -235,7 +235,7 @@ func writeAffected(output io.Writer, report affected.Report, downstream bool) {
 		fmt.Fprintln(output, "  Collider's own code: run collider --go-tool test ./... from collider/")
 	}
 	selected := chosen(report, host, downstream)
-	var named, skipped, passed, elsewhere []string
+	var named, skipped, passed, elsewhere, measures []string
 	fmt.Fprintf(output, "Selected  %d\n", len(selected))
 	for _, lane := range report.Lanes {
 		switch {
@@ -243,6 +243,12 @@ func writeAffected(output io.Writer, report affected.Report, downstream bool) {
 			if lane.Group == affected.Direct && lane.Needs == "" {
 				elsewhere = append(elsewhere, lane.Name)
 			}
+		case lane.Group == affected.Measures:
+			line := fmt.Sprintf("  %s  %s", lane.Name, strings.Join(lane.Modules, ", "))
+			if lane.Passed {
+				line += "  already measured"
+			}
+			measures = append(measures, line)
 		case slices.Contains(selected, lane.Name):
 			line := fmt.Sprintf("  %-10s %s  %s", lane.Group, lane.Name, strings.Join(lane.Modules, ", "))
 			if lane.Passed {
@@ -262,6 +268,9 @@ func writeAffected(output io.Writer, report affected.Report, downstream bool) {
 	}
 	if len(named) > 0 {
 		fmt.Fprintf(output, "Not run: %s only by name\n%s\n", count(len(named), "lane"), strings.Join(named, "\n"))
+	}
+	if len(measures) > 0 {
+		fmt.Fprintf(output, "Measures this change, by name on a quiet machine\n%s\n", strings.Join(measures, "\n"))
 	}
 	if len(passed) > 0 {
 		fmt.Fprintf(output, "Already passed as they stand: %s\n", some(passed))

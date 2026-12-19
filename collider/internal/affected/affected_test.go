@@ -137,6 +137,44 @@ func TestALaneThatNeedsHardwareSaysSo(t *testing.T) {
 	}
 }
 
+// A benchmark is named for what it times, and covers nothing: a module only
+// it uses has no lane that judges it.
+func TestABenchmarkMeasuresAChangeAndCoversNothing(t *testing.T) {
+	graph, err := framework.NewGraph(framework.Declarations{Modules: []framework.Module{
+		{Name: "Views", Kind: framework.Library, Domain: "model", Path: "views/Sources/Views"},
+		{Name: "Beneath", Kind: framework.Library, Domain: "model", Path: "views/Sources/Beneath"},
+		{Name: "Timed", Kind: framework.Library, Domain: "model", Path: "views/Sources/Timed", Imports: framework.Imports("Beneath")},
+		{Name: "ViewTests", Kind: framework.TestSuite, Domain: "validation", Path: "views/Tests/ViewTests", Imports: framework.Imports("Views")},
+		{Name: "Clock", Kind: framework.Executable, Domain: "validation", Path: "views/Benchmarks/Clock", Imports: framework.Imports("Views", "Timed")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := framework.Build{Graph: graph, Configuration: framework.Release, Role: role.Linux}
+	lanes := []testlane.Lane{
+		{Name: "benchmark.clock", Build: build, Executables: []string{"Clock"}, Measure: true, Hardware: "a quiet machine"},
+		{Name: "test.ViewTests", Build: build, Suites: []string{"ViewTests"}},
+	}
+	for _, test := range []struct {
+		module, want string
+		covered      bool
+	}{
+		{"Views", "test.ViewTests=direct benchmark.clock=measures", true},
+		{"Timed", "benchmark.clock=measures", false},
+		{"Beneath", "", false},
+		{"Clock", "benchmark.clock=measures", false},
+	} {
+		modules, found := Lanes(graph, lanes, role.Linux, []framework.Module{graph.Module(test.module)}, Reach{}, nil)
+		var got []string
+		for _, lane := range found {
+			got = append(got, lane.Name+"="+string(lane.Group))
+		}
+		if strings.Join(got, " ") != test.want || modules[0].Covered != test.covered {
+			t.Errorf("%s: got %v, covered %v", test.module, got, modules[0].Covered)
+		}
+	}
+}
+
 func canonical(t *testing.T, inputs identity.Inputs) (string, json.RawMessage) {
 	t.Helper()
 	key, encoded, err := inputs.Key()
