@@ -17,7 +17,7 @@ boundary. Swift and NitroUI use the same views.
 
 ## Execution order
 
-Run Phases 0–15 in order. Supporting plans number their own steps.
+Run Phases 0–16 in order. Supporting plans number their own steps.
 Use the [Linux scorecard](native-layout-qualification.md#linux-scorecard)
 and [execution cost checks](native-layout-qualification.md#execution-cost-checks)
 for baselines and targets. At each change predict the work reduction,
@@ -183,15 +183,23 @@ Move the port and the replay ablations into Collider as diagnostic
 drivers outside the ranked set, so each result can be repeated. Then
 extend the port into a candidate solver core, riskiest requirement first:
 
-1. Measurement callbacks that edit, query or lay out again. End every
-   access to the tree before a callback and validate on return.
-2. Retained computation. An edit that cannot affect a subtree or sibling
+1. Aufbau's sizing rules and measurement counts. The port follows CSS:
+   it probes each child for a content-sized minimum, which Aufbau and
+   AppKit do not have. Its extra measurements cost little in the traces
+   and would dominate with shaped text.
+2. Measurement callbacks that edit, query or lay out again. End every
+   access to the tree before a callback.
+3. Retained computation. An edit that cannot affect a subtree or sibling
    must not visit it. First of 256 is the control: Aufbau takes 5.0 µs,
    the port 14.6 and Taffy 17.7.
-3. Baselines, overflow and change detection.
-4. Wrap, right to left, aspect ratio and absolute children.
+4. Compression and hugging priorities, and an internal container
+   boundary that lets built-in containers keep direct code.
+5. Baselines, overflow and change detection.
+6. Wrap, right to left, aspect ratio and absolute children.
 
-Price each addition on every trace and keep frames identical. Attribute
+Compare the candidate with real views over generated trees. Geometry must
+be identical and no leaf may be measured more often than Aufbau measures
+it. Price each addition on every trace. Attribute
 the flex grow and percentage time that remains in Aufbau, and compare
 first of four.
 
@@ -225,7 +233,31 @@ through delivery without a compiler flag. Pass reentrant measurement,
 transfer, partial detach, off-actor release and environment change
 during teardown. Hold every existing solver lead.
 
-## Phase 13 — Reduce View construction, styling and delivery costs
+## Phase 13 — Complete the layout model
+
+Build the [layout model](nucleus-ui-api-contract.md#layout-model) on the
+selected core in this order:
+
+1. Compression and hugging priorities on each axis. They order the
+   existing sharing: the lowest compression priority shrinks first and
+   the lowest hugging priority grows first, and equal priorities share by
+   `shrink` and `grow`. NitroUI drives the same views with flex styles,
+   so a tree that sets no priority keeps its geometry.
+2. Native defaults for stacks built in Swift, with filling as the
+   default distribution. Compare each shared arrangement with
+   `NSStackView` on macOS.
+3. A public container protocol with the same caching and skipped work as
+   the built-in containers. Only a custom container pays for a callback.
+4. Anchored placement, then alignment guides resolved by a named
+   ancestor. Prototype both on shell screens before making either
+   public. Guides join otherwise independent rows, so bound an edit to
+   the subtree of that ancestor.
+
+**Gate.** Arrangements shared with AppKit match it. A tree without
+priorities keeps its geometry, measurement counts and cost. A custom
+container skips unaffected children.
+
+## Phase 14 — Reduce View construction, styling and delivery costs
 
 The solver does not own these costs. Attribute View construction, the
 work after mount and removal by the same ablation method. Compile an
@@ -244,9 +276,9 @@ leads. Require 30/36 repeated common same-view leads before dedicated
 kernel work. Below that threshold return to Phase 11 for the rows that
 still lose. Keep unresolved and clean rows in the original scorecard.
 
-## Phase 14 — Specialize measured numerical kernels
+## Phase 15 — Specialize measured numerical kernels
 
-Select candidates from the Phase 13 profiles. Estimate the best possible
+Select candidates from the Phase 14 profiles. Estimate the best possible
 whole-operation gain by removing the measured kernel time. Skip a trial
 when even that bound cannot move the targeted result beyond noise.
 
@@ -269,7 +301,7 @@ actor. Retain the [Highway and GPU criteria](native-layout-plan.md#cpu-and-gpu-e
 precision and callback order. Record code size, memory, small cases
 and tail latency. Drop unsuccessful variants and record the evidence.
 
-## Phase 15 — Final qualification
+## Phase 16 — Final qualification
 
 Compare the complete engine with the [original integrated baseline](native-layout-qualification.md#integrated-qualification-on-linux) and report the
 [competitive targets](native-layout-qualification.md#execution-cost-checks).

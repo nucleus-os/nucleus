@@ -55,7 +55,7 @@ edits distinct. Judge each operation on each host independently.
 
 Preserve the [original integrated comparison](#integrated-qualification-on-linux)
 and the [retained engine baseline](#retained-engine-baseline) through
-[final qualification](aufbau-performance-redesign-plan.md#phase-15--final-qualification).
+[final qualification](aufbau-performance-redesign-plan.md#phase-16--final-qualification).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
 and repeat its baseline before attributing a difference to Aufbau.

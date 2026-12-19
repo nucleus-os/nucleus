@@ -123,7 +123,7 @@ hit targets and shared layer edges across resize and scale changes.
 
 **Cost gate open.** The [retained engine](native-layout-qualification.md#retained-engine-baseline)
 is integrated into NucleusUI. Follow the [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
-from competitive attribution through [final qualification](aufbau-performance-redesign-plan.md#phase-15--final-qualification).
+from competitive attribution through [final qualification](aufbau-performance-redesign-plan.md#phase-16--final-qualification).
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
 and original budgets before Phase 5. Repeat the ownership and lifetime

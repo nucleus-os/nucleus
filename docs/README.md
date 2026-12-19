@@ -360,10 +360,10 @@ consumer before verifying published packages.
    Phases 4–9 reduced scheduling, dirty path, line and attachment costs.
    The [Phase 10 review](frameworks/ui/native-layout-qualification.md#latest-accepted-results)
    keeps kernel tuning conditional. Continue with the [implementation comparison](frameworks/ui/aufbau-performance-redesign-plan.md#phase-11--compare-implementations-before-optimizing)
-   in Phase 11, the solver core in Phase 12 and View construction, styling
-   and delivery in Phase 13. Recheck the
-   structural threshold before tuning in Phase 14 and
-   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-15--final-qualification) in Phase 15.
+   in Phase 11, the solver core in Phase 12, the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
+   in Phase 13 and View construction, styling and delivery in Phase 14.
+   Recheck the structural threshold before tuning in Phase 15 and
+   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.

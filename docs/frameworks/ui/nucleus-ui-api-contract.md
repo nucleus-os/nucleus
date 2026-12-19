@@ -259,6 +259,27 @@ Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,
 discard the remainder on reversal, and cap wheel events at one step apiece.
 
+### Layout model
+
+Every container follows one protocol. A parent offers space, a child
+answers with its size and baselines, and the parent places it. Layout
+information crosses only parent and child, so an edit has a bounded
+reach. Stacks and grid are the built-in containers.
+
+Layout aims at the behavior of a native Apple application: when a row
+runs short its content compresses and truncates, and a child has no
+content-sized floor unless its style sets a minimum. Where a Nucleus
+container and an AppKit stack view express the same arrangement, AppKit
+is the reference for the result. Nucleus promises neither source
+compatibility with AppKit nor CSS conformance.
+
+There is no global constraint solver. An arrangement that relates views
+across containers names the ancestor that resolves it.
+The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
+adds priorities, custom containers, anchored placement and alignment
+guides. None of them is available yet: space is shared by `grow` and
+`shrink`, and a view that needs another arrangement overrides `layout()`.
+
 ## Responder, focus, pointer, and keyboard behavior
 
 Keyboard events carry the physical key in `keyCode` and composed text in
