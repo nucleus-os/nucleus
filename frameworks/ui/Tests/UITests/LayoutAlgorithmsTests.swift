@@ -151,41 +151,6 @@ import UITestSupport
         #expect(root.layoutResult?.lastBaseline == 35)
     }
 
-    @Test func orderedCapsMatchOrdinaryFreezing() {
-        // A final inert zero forces ordinary distribution without changing
-        // any weight, basis, available space or subtraction in the line.
-        func solve(_ items: [FlexFactor], _ target: Double, inert: Bool) -> [Double] {
-            withTemporaryAllocation(of: FlexFactor.self, capacity: items.count + 1) { line in
-                for item in items { line.append(item) }
-                if inert {
-                    line.append(FlexFactor(basis: 0, lower: .auto, upper: .auto, base: nil))
-                }
-                FlexFactor.resolve(&line, target: target)
-                var result: [Double] = []
-                for i in items.indices { result.append(line[i].target) }
-                return result
-            }
-        }
-        for count in [2, 7, 64, 256] {
-            for ratio in [0.25, 0.375, 0.5, 0.5.nextUp] {
-                var factors: [FlexFactor] = []
-                var weight = Double(sign: .plus, exponent: count * 2, significand: 1.125)
-                var cap = 512.0
-                for i in 0..<count {
-                    var item = FlexFactor(basis: 0, lower: .auto, upper: .points(cap), base: nil)
-                    item.activate(growing: true, factor: weight)
-                    factors.append(item)
-                    weight *= ratio
-                    cap *= i == 10 && count == 64 ? 0.625 : 0.5
-                }
-                for width in [513, 768, 1024.0.nextDown, 1024, 1024.0.nextUp, 4096] {
-                    let expected = solve(factors, width, inert: true)
-                    #expect(solve(factors, width, inert: false) == expected)
-                }
-            }
-        }
-    }
-
     @Test func resizedLinesPreserveExactOffersAcrossBoundsAndTextEdits() {
         for percentages in [false, true] {
             for flow in [LayoutFlow.row, .column] {
@@ -234,11 +199,6 @@ import UITestSupport
                     LayoutSolver.layout(fresh, proposal: offer)
                     #expect(root.layoutResult == fresh.layoutResult)
                     #expect(probes.map(\.layoutResult) == copies.map(\.layoutResult))
-                    for i in probes.indices {
-                        let actual = probes[i].withLayoutState { $0.placement?.proposal }
-                        let expected = copies[i].withLayoutState { $0.placement?.proposal }
-                        #expect(actual == expected)
-                    }
                 }
             }
         }
@@ -288,11 +248,6 @@ import UITestSupport
                 #expect(members.map(\.layoutResult) == expected.map(\.layoutResult))
                 let edited = members.indices.filter { expected[$0].layoutResult != previous[$0] }
                 #expect(ids == edited.map { members[$0].id })
-                for i in children.indices {
-                    let actual = children[i].withLayoutState { $0.placement?.proposal }
-                    let wanted = expected[i].withLayoutState { $0.placement?.proposal }
-                    #expect(actual == wanted)
-                }
             }
         }
     }

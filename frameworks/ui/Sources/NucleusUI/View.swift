@@ -254,7 +254,7 @@ open class View: Responder, Accessible, ~Sendable {
     private var storedBoundsOrigin: Point
     private var storedClipsToBounds: Bool
     private var storedIsHitTestingEnabled: Bool
-    var authoredLayout = LayoutRules.Authored.initial
+    var authoredLayout = AuthoredStyle.initial
     final var layoutAttachment: LayoutAttachment?
     final var detachedLayout: DetachedLayout?
     var measuringLayout = false
@@ -268,8 +268,6 @@ open class View: Responder, Accessible, ~Sendable {
         return provider
     }
     final var layoutMemberCount = 0
-    final var layoutRevision: UInt64 = 0
-    final var layoutUsesNativePrefix = true
     var explicitSize: Size?
     var removalTransaction: LayoutRemovalTransaction?
     var storedLayoutDirection = LayoutDirection.leftToRight
@@ -415,9 +413,7 @@ open class View: Responder, Accessible, ~Sendable {
             childViews.remove(at: currentIndex)
             childViews.insert(child, at: index)
             reindexChildren(startingAt: min(currentIndex, index), through: max(currentIndex, index))
-            layoutMembershipChanged(
-                from: min(currentIndex, index),
-                keepingLast: childViews.count - max(currentIndex, index) - 1)
+            layoutMembershipChanged()
             markSubtreeNeedsDisplay()
             recordMutation(.structure)
             return
@@ -438,7 +434,7 @@ open class View: Responder, Accessible, ~Sendable {
         }
         child.parentView = self
         if index + 1 < childViews.count, layoutMemberCount > 0 {
-            layoutAttachment!.store.updateChildren(of: self)
+            layoutAttachment!.store.membersChanged(self)
         }
         // Controls can resolve their colors before entering the hierarchy.
         if let (appearance, palette) = previous,
@@ -506,7 +502,7 @@ open class View: Responder, Accessible, ~Sendable {
         childViews = retained
         childViewIndices.removeAll(keepingCapacity: retained.count >= childViewIndices.capacity / 4)
         reindexChildren(startingAt: 0)
-        layoutMembershipChanged(from: firstRemoval, keepingLast: tail)
+        layoutMembershipChanged()
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
@@ -589,12 +585,12 @@ open class View: Responder, Accessible, ~Sendable {
     @inline(never)
     private func assignExplicitSize(_ rect: borrowing Rect) {
         explicitSize = rect.size
-        if childSlot.participates { invalidateLayout(.assignment) }
+        if childSlot.participates { invalidateLayout(.content) }
     }
 
     /// Hides and collapses a layout member. Use `layoutStyle.visibility` to reserve space.
     public var isHidden: Bool {
-        get { storedIsHidden || authoredLayout.rules.visibility != .visible }
+        get { storedIsHidden || authoredLayout.visibility != .visible }
         set {
             if uiContext.deferringLayoutChanges {
                 uiContext.layoutEdits.append { self.isHidden = newValue }
@@ -827,15 +823,15 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     func acceptTranslation(
-        _ child: View, at index: Int, to target: LayoutFrame, run: inout TranslationRun
+        _ child: View, at index: Int, to target: Placed, run: inout TranslationRun
     ) -> Bool {
         let context = uiContext
         assert(type(of: child) == View.self && index >= 0)
         guard context.deferringLayoutChanges, context.frameRequestPending,
             context.deliveryWindow?.textInputContext.activeClient == nil,
             context.currentActionPolicy == .none, child.storedMutationActionPolicies.isEmpty,
-            child.storedFrame.width == target.size.width,
-            child.storedFrame.height == target.size.height
+            child.storedFrame.width == target.width,
+            child.storedFrame.height == target.height
         else { return false }
         let x = child.storedFrame.x
         let y = child.storedFrame.y
@@ -1219,7 +1215,7 @@ open class View: Responder, Accessible, ~Sendable {
             uiContext.layoutEdits.append { self.invalidateIntrinsicContentSize() }
             return
         }
-        invalidateLayout(.intrinsic)
+        invalidateLayout(.content)
         intrinsicContentSizeNeedsUpdate = true
         setNeedsLayout()
         parentView?.setNeedsLayout()

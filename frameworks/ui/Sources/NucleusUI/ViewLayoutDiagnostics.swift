@@ -56,21 +56,10 @@ package final class ViewLayoutDiagnostics {
     var geometryEffects = Duration.zero
     var finishingPass = Duration.zero
     #endif
-    var countReads = 0
-    var childReads = 0
-    var styleReads = 0
-    var ruleReads = 0
-    var stateAccesses = 0
     var measurements = 0
-    var tightMeasurements = 0
     var forwardedLinks = 0
-    var nativePrefixUpdates = 0
-    var directRetirements = 0
     var measured: Set<ObjectIdentifier> = []
     var changed = 0
-    var isolatedChanges = 0
-    var siblingRanges = 0
-    var deliveryBytes = 0
     package private(set) var delivered: Set<ObjectIdentifier> = []
     var solver = Duration.zero
     var delivery = Duration.zero
@@ -92,17 +81,13 @@ package final class ViewLayoutDiagnostics {
     }
     package private(set) var callbacks: [Callback] = []
 
-    func measure(_ view: View, _ proposal: LayoutProposal) {
+    func measure(_ view: View, _ offer: LayoutConstraints) {
         measurements += 1
         measured.insert(ObjectIdentifier(view))
-        func axis(_ value: LayoutAxis) -> String {
-            func number(_ value: Double?) -> String { value.map { String($0) } ?? "-" }
-            return
-                "\(value.minimum) \(value.available) \(number(value.definite)) \(number(value.percentageBase))"
-        }
-        let offer =
-            "\(axis(proposal.width)) \(axis(proposal.height)) \(proposal.direction) \(proposal.environmentRevision)"
-        callbacks.append(.measure(ObjectIdentifier(view), offer))
+        callbacks.append(
+            .measure(
+                ObjectIdentifier(view),
+                "\(offer.minWidth) \(offer.maxWidth) \(offer.minHeight) \(offer.maxHeight)"))
     }
 
     package static var typeSizes: [(String, Int, Int, Int)] {
@@ -143,35 +128,18 @@ package final class ViewLayoutDiagnostics {
             ("retireNs", retiring.layoutNanoseconds),
         ]
         #else
-        let calls =
-            countReads + childReads + styleReads + ruleReads + stateAccesses
-            + measurements
+        let store = views.first?.layoutAttachment?.store
         return LayoutDiagnostics.current.counters + [
-            ("hostCalls", calls), ("countReads", countReads),
-            ("childReads", childReads), ("styleReads", styleReads),
-            ("stateAccesses", stateAccesses),
-            ("tightMeasurements", tightMeasurements),
-            ("forwardedLinks", forwardedLinks), ("nativePrefixUpdates", nativePrefixUpdates),
-            ("directRetirements", directRetirements),
+            ("forwardedLinks", forwardedLinks),
             ("measurements", measurements), ("remeasurements", measurements - measured.count),
             ("changed", changed), ("delivered", delivered.count), ("hookCalls", hookCalls),
-            ("isolatedChanges", isolatedChanges), ("siblingRanges", siblingRanges),
-            ("deliveryBytes", deliveryBytes),
             ("schedulerVisits", schedulerVisits), ("frameWrites", frameWrites),
             ("translatedFrames", translatedFrames),
             ("directFrames", directFrames), ("recipientChanges", recipientChanges),
             ("ancestorMarks", ancestorMarks), ("frameRequests", frameRequests),
             ("dirtyChildInsertions", dirtyChildInsertions),
             ("hostNotifications", hostNotifications),
-            (
-                "alternateBytes",
-                views.reduce(0) { sum, view in
-                    guard let attachment = view.layoutAttachment else { return sum }
-                    return sum + attachment.store.withState(attachment.token) { $0.alternateBytes }
-                }
-            ),
-            ("ruleReads", ruleReads),
-            ("scratchBytes", views.first?.layoutAttachment?.store.scratchBytes ?? 0),
+            ("treeBytes", store?.capacityBytes ?? 0), ("scratchBytes", store?.scratchBytes ?? 0),
         ]
         #endif
     }

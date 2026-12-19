@@ -306,7 +306,7 @@ import UITestSupport
         nodes[3].layoutStyle.width = .points(25)
         #expect(layout(nodes) == [3])
         let results = nodes.map(\.layoutResult)
-        for node in nodes { node.withLayoutState { $0 = LayoutState() } }
+        for node in nodes { node.evictLayoutCache() }
         layout(nodes)
         #expect(nodes.map(\.layoutResult) == results)
     }
@@ -425,8 +425,7 @@ import UITestSupport
         #expect(nodes[1].layoutResult?.frame.x == 70)
         offer.environmentRevision += 1
         #expect(layout(nodes, proposal: offer).isEmpty)
-        #expect(nodes[1].withLayoutState { $0.sizing?.key.environmentRevision } == 1)
-        #expect(nodes[1].offers.count == 6)
+        #expect(nodes[1].offers.count == 5)
     }
 
     @Test func viewsMatchFreshSolvesThroughMovesAndPartialEviction() {
@@ -560,7 +559,7 @@ import UITestSupport
         #expect(layout(nodes).sorted() == [0, 1])
         #expect(nodes[0].layoutResult?.overflow == LayoutInsets())
         let results = nodes.map(\.layoutResult)
-        for node in nodes { node.withLayoutState { $0 = LayoutState() } }
+        for node in nodes { node.evictLayoutCache() }
         layout(nodes)
         #expect(nodes.map(\.layoutResult) == results)
     }
@@ -1020,11 +1019,11 @@ import UITestSupport
 
     @Test func invalidAndExtremeInputsProduceFiniteGeometry() {
         let width = LayoutAxis(minimum: 5, available: .limited(.nan), percentageBase: .infinity)
-        #expect(width.definite == 5)
+        #expect(width.offer.definite == 5)
         #expect(width.percentageBase == nil)
         #expect(LayoutAxis(minimum: .infinity, available: .limited(.infinity)) == LayoutAxis())
         #expect(LayoutSize(width: -.infinity, height: -1) == LayoutSize())
-        #expect(LayoutMetrics(firstBaseline: .nan).firstBaseline == nil)
+        #expect(!Metrics(first: .nan).hasBaseline)
         let nodes = mount([[1, 2], [], []])
         nodes[0].layoutStyle = LayoutStyle(
             flow: .row, padding: LayoutInsets(top: .nan), gap: .greatestFiniteMagnitude)

@@ -39,21 +39,19 @@ func TestViewTracesChangeRealInputs(t *testing.T) {
 }
 
 func TestWorkRejectsMissingOrInconsistentObservations(t *testing.T) {
-	fields := "hostCalls,stateAccesses,hits,misses,displacements,invalidatedEntries,plansBuilt,alternateBytes,occupiedCells,sizingNs,placementNs,solverNs,invalidationNs,deliveryNs,hooksNs,enqueueAttempts,queuedEdits,queueGrowths,drainedEdits,dirtyBranches,invalidationVisits,drainNs,rootDistributions,schedulerVisits,frameWrites,ancestorMarks,frameRequests,hookCalls,styleReads,ruleReads"
-	fields += ",wrapLines,reusedBreaks,columnProbes,rowProbes"
+	fields := "measurements,misses,hits,placements,lines,itemsRead,grids,columnProbes,rowProbes,occupiedCells,invalidationVisits,remeasurements,changed,delivered,treeBytes,scratchBytes,schedulerVisits,frameWrites,ancestorMarks,frameRequests,hookCalls,invalidationNs,solverNs,deliveryNs,hooksNs"
 	parse := func(lines ...string) error {
 		var buf bytes.Buffer
 		var header string
 		return recordWork(&buf, &header, fixture{name: "check"}, []edit{{label: "root-check"}}, lines)
 	}
-	good := "1,1,0,0,0,0,0,0,0,0,0,42,0,0,10,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0"
+	good := "0,0,1,0,0,0,0,0,0,0,0,0,0,0,9,0,1,0,0,0,1,0,42,0,10"
 	if err := parse(fields, good); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][]string{
-		{fields, "2" + strings.TrimSuffix(good[1:], "0,0") + "1,0"},
 		{fields}, {fields, good, good}, {fields, good + ",0"}, {fields, "-1" + good[1:]},
-		{fields, "3" + good[1:]}, {fields, strings.Replace(good, "0,0,42", "22,21,42", 1)},
+		{fields, "3" + good[1:]}, {fields, "x" + good[1:]},
 		{strings.Replace(fields, "solverNs", "other", 1), good},
 	} {
 		if err := parse(bad...); err == nil {
@@ -76,14 +74,11 @@ func TestEditBatchRejectsRepeatedWork(t *testing.T) {
 		if e.label != "repeat" {
 			continue
 		}
-		work := map[string]int{
-			"hostCalls": 1, "measurements": 1, "enqueueAttempts": 3, "queuedEdits": 1,
-			"drainedEdits": 1, "dirtyBranches": 3, "invalidationVisits": 3,
-		}
+		work := map[string]int{"measurements": 1, "misses": 3, "invalidationVisits": 4}
 		if err := checkWork(f, e, work); err != nil {
 			t.Fatal(err)
 		}
-		for _, field := range []string{"queuedEdits", "drainedEdits", "queueGrowths", "dirtyBranches", "invalidationVisits"} {
+		for _, field := range []string{"measurements", "invalidationVisits"} {
 			work[field]++
 			if err := checkWork(f, e, work); err == nil {
 				t.Errorf("accepted excessive %s", field)
@@ -101,14 +96,11 @@ func TestIndependentRowsRequireLocalWorkAndCompleteDelivery(t *testing.T) {
 		if e.label != "independent" {
 			continue
 		}
-		work := map[string]int{
-			"hostCalls": 3, "measurements": 3, "sizingVisits": 6, "placementVisits": 9,
-			"changed": 6, "delivered": 6, "plansBuilt": 6,
-		}
+		work := map[string]int{"measurements": 3, "misses": 7, "itemsRead": 6, "changed": 6, "delivered": 6}
 		if err := checkWork(f, e, work); err != nil {
 			t.Fatal(err)
 		}
-		for field, delta := range map[string]int{"sizingVisits": 1, "placementVisits": 1, "rootDistributions": 1, "plansBuilt": 1, "delivered": -1} {
+		for field, delta := range map[string]int{"itemsRead": 1, "measurements": 1, "delivered": -1} {
 			work[field] += delta
 			if err := checkWork(f, e, work); err == nil {
 				t.Errorf("accepted incorrect %s", field)
@@ -125,7 +117,7 @@ func TestSizeQueriesCannotPublishFrames(t *testing.T) {
 	if err := checkWork(fixture{}, repeat, map[string]int{"hits": 1}); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"changed", "placementVisits", "plansBuilt", "misses"} {
+	for _, field := range []string{"changed", "placements", "misses"} {
 		if err := checkWork(fixture{}, repeat, map[string]int{"hits": 1, field: 1}); err == nil {
 			t.Errorf("accepted repeated query with %s", field)
 		}

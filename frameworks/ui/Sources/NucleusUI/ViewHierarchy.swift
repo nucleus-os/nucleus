@@ -75,7 +75,7 @@ extension View {
             })
         {
             let attachment = ensureLayoutAttachment()
-            attachment.store.reserveChildren(additions)
+            attachment.store.reserve(additions)
             // The verified positions already describe the complete group.
             // Keep independent array storage for later incremental edits.
             childViews.append(contentsOf: desired)
@@ -119,8 +119,7 @@ extension View {
         if let firstChange {
             reindexChildren(startingAt: firstChange, through: lastChange)
             recordMutation(.structure)
-            layoutMembershipChanged(
-                from: firstChange, keepingLast: childViews.count - lastChange - 1)
+            layoutMembershipChanged()
             markSubtreeNeedsDisplay()
         }
     }
@@ -147,8 +146,7 @@ extension View {
             parentView.reindexChildren(startingAt: index)
             if childSlot.participates { parentView.detachLayoutChild(self) }
             childSlot = .ordinary
-            parentView.layoutMembershipChanged(
-                from: index, keepingLast: parentView.childViews.count - index)
+            parentView.layoutMembershipChanged()
             parentView.recordMutation(.structure)
             parentView.markSubtreeNeedsDisplay()
         }

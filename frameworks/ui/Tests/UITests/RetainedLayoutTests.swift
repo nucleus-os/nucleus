@@ -6,12 +6,6 @@ import UITestSupport
 @Suite(.uiContext) struct RetainedLayoutTests {
     init() { installTestTextBackend() }
 
-    private func deliveredFrame(_ delivery: LayoutDelivery) -> LayoutFrame? {
-        var frame: LayoutFrame?
-        delivery.forEach { _, _, rect in frame = rect }
-        return frame
-    }
-
     private final class Probe: View {
         var measurements = 0
         var placements = 0
@@ -132,12 +126,12 @@ import UITestSupport
         let key = LayoutProposal(
             width: LayoutAxis(minimum: 12, available: .minContent),
             height: LayoutAxis(minimum: 8, available: .limited(20)))
-        let first = leaf.measureLeaf(proposal: key)
+        let first = leaf.measureLeaf(LayoutConstraints(key.offer))
         #expect(first.size == LayoutSize(width: 12, height: 20))
         #expect(first.lastBaseline == 18)
         let tight = LayoutProposal(
             width: LayoutAxis(definite: 15), height: LayoutAxis(definite: 10))
-        let next = leaf.measureLeaf(proposal: tight)
+        let next = leaf.measureLeaf(LayoutConstraints(tight.offer))
         #expect(next.size == LayoutSize(width: 15, height: 10))
         #expect(next.lastBaseline == 8)
         #expect(
@@ -540,14 +534,14 @@ import UITestSupport
         row.replaceArrangedSubviews(with: [a, b, c])
         row.arrange(in: Rect(x: 0, y: 0, width: 100, height: 20))
         let store = try #require(row.layoutAttachment?.store)
-        let bytes = store.deliveryScratch.bytes
+        let bytes = store.scratchBytes
         let previous = b.frame
         let custom = Rect(x: 26, y: 1, width: 12, height: 10)
         var order: [String] = []
         a.onArrange = {
             order.append("a")
             #expect(b.frame == previous && b.layoutResult?.frame.x == 24)
-            #expect(store.deliveryScratch.bytes == 0)
+            #expect(store.scratchBytes == 0)
             #expect(row.measure(.unconstrained).width == 56)
             row.addArrangedSubview(Probe())
         }
@@ -567,7 +561,7 @@ import UITestSupport
         #expect(order == ["a", "b", "c"])
         #expect(row.arrangedSubviews.last?.frame.origin.x == 56)
         #expect(b.frame == custom && b.placements == 2)
-        #expect(bytes > 0 && store.deliveryScratch.bytes == bytes)
+        #expect(bytes > 0 && store.scratchBytes == bytes)
         b.removeFromSuperview()
         #expect(b.frame == custom && b.layoutResult?.frame.x == 24)
     }
@@ -681,52 +675,21 @@ import UITestSupport
         #expect(repeated.observed == writes)
     }
 
-    @Test func siblingDeliveryRejectsReorderedAndTransferredAttachments() {
+    @Test func reorderedSiblingsDeliverInTheirNewOrderAndMoveToANewRoot() {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()
         let b = Probe()
         row.replaceArrangedSubviews(with: [a, b])
-        let beforeMove = LayoutSolver.layout(row)
+        LayoutSolver.layout(row)
         row.replaceArrangedSubviews(with: [b, a])
-        beforeMove.forEach { view, _, _ in
-            #expect(view === row, "delivered a stale ordinal")
-        }
-        let beforeTransfer = LayoutSolver.layout(row)
         var order: [ViewID] = []
-        beforeTransfer.forEach { view, _, _ in order.append(view.id) }
+        LayoutSolver.layout(row).forEach { view, _, _ in order.append(view.id) }
         #expect(order == [b.id, a.id])
         let next = View(flow: .column)
         next.addArrangedSubview(row)
-        beforeTransfer.forEach { _, _, _ in Issue.record("delivered a retired attachment") }
         b.layoutStyle.width = .points(20)
         next.arrange(in: Rect(x: 0, y: 0, width: 80, height: 20))
         #expect(b.frame.origin.x == 0 && a.frame.origin.x == 20)
-    }
-
-    @Test func invalidatedRunDoesNotShiftLaterFramesAcrossMixedSlots() {
-        let root = View(flow: .column, alignment: .start)
-        let first = View(flow: .row, alignment: .start)
-        let last = View(flow: .row, alignment: .start)
-        let a = Probe()
-        let b = Probe()
-        let c = Probe()
-        let d = Probe()
-        c.desired.width = 29
-        d.desired.width = 31
-        first.replaceArrangedSubviews(with: [a, b])
-        last.replaceArrangedSubviews(with: [c, d])
-        root.addArrangedSubview(first)
-        root.addSubview(View())
-        root.addArrangedSubview(last)
-        let changes = LayoutSolver.layout(root)
-        first.replaceArrangedSubviews(with: [b, a])
-        var order: [ViewID] = []
-        changes.forEach { node, _, frame in
-            #expect(frame == node.layoutResult?.frame)
-            order.append(node.id)
-        }
-        #expect(order == [first.id, c.id, d.id, last.id, root.id])
-        #expect(d.layoutResult?.frame.x == 29)
     }
 
     @Test func unchangedFramesStillReceiveResultChangesAndExitsKeepTheirPosition() {
@@ -834,19 +797,15 @@ import UITestSupport
         #expect(manual.frame == .zero)
     }
 
-    @Test func compactionPreservesIdentityAndRejectsRecycledDeliveries() throws {
+    @Test func reorderPreservesIdentityAndRemovalRetiresIt() throws {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()
         let b = Probe()
         let c = Probe()
         row.replaceArrangedSubviews(with: [a, b, c])
         row.arrange(in: Rect(x: 0, y: 0, width: 200, height: 30))
-        let store = try #require(row.layoutAttachment?.store)
         let first = try #require(a.layoutAttachment?.token)
         let last = try #require(c.layoutAttachment?.token)
-        let queued = LayoutDelivery(a)
-        let retained = LayoutDelivery(c)
-        let hole = store.denseIndex(first)
         row.replaceArrangedSubviews(with: [c, b, a])
         row.replaceArrangedSubviews(with: [c, b, b])
         b.addArrangedSubview(row)
@@ -854,13 +813,9 @@ import UITestSupport
         #expect(row.arrangedSubviews.map(\.id) == [c.id, b.id, a.id])
         #expect(a.layoutAttachment?.token == first && c.layoutAttachment?.token == last)
         row.removeArrangedSubview(a)
-        #expect(store.denseIndex(last) == hole)
-        #expect(store.denseIndex(first) == nil && deliveredFrame(queued) == nil)
-        #expect(deliveredFrame(retained) == c.layoutResult?.frame)
         row.addArrangedSubview(a)
         let recycled = try #require(a.layoutAttachment?.token)
         #expect(recycled.slot == first.slot && recycled.generation != first.generation)
-        #expect(deliveredFrame(queued) == nil && store.denseIndex(first) == nil)
         row.layoutIfNeeded()
         #expect(c.frame.origin.x == 0 && a.frame.origin.x == 32)
         #expect(c.placements == 2 && a.placements == 2 && b.placements == 1)
@@ -869,7 +824,7 @@ import UITestSupport
         row.addArrangedSubview(d)
         row.layoutIfNeeded()
         #expect(d.layoutAttachment?.token.slot == first.slot)
-        #expect(deliveredFrame(queued) == nil && d.placements == 1 && a.placements == 2)
+        #expect(d.placements == 1 && a.placements == 2)
     }
 
     @Test func detachedLeavesPreserveResultsAndRecompileEditedRules() throws {
@@ -878,9 +833,8 @@ import UITestSupport
         row.replaceArrangedSubviews(with: items)
         row.arrange(in: Rect(width: 1000, height: 16))
         let result = try #require(items[72].layoutResult)
-        let pending = LayoutDelivery(items[72])
         row.replaceArrangedSubviews(with: [])
-        #expect(items[72].layoutResult == result && deliveredFrame(pending) == nil)
+        #expect(items[72].layoutResult == result)
         items[72].layoutStyle.width = .points(6)
         #expect(items[72].layoutResult == result)
         let other = View(flow: .row, alignment: .start)
@@ -888,7 +842,6 @@ import UITestSupport
         other.arrange(in: row.frame)
         #expect(items[72].frame.width == 6)
         #expect(items[73].frame.x == 294)
-        #expect(deliveredFrame(pending) == nil)
     }
 
     @Test func structureObservationBetweenAppendsSeesEachNewGeneration() {
@@ -937,19 +890,17 @@ import UITestSupport
         for cycle in 0..<3 {
             branch.arrange(in: bounds)
             let old = try #require(branch.layoutAttachment?.store)
-            let pending = LayoutDelivery(children[65])
             let result = try #require(children[65].layoutResult)
             children[0].layoutStyle.width = .points(Double(10 + cycle))
             _ = branch.measure(.unconstrained)
             root.addArrangedSubview(branch)
             #expect(old.count == 0 && old.capacityBytes == 0 && old.scratchBytes == 0)
-            #expect(deliveredFrame(pending) == nil && children[65].layoutResult == result)
+            #expect(children[65].layoutResult == result)
             #expect(root.layoutAttachment?.store.count == 133)
             root.arrange(in: bounds)
             #expect(children[65].frame.origin.x == Double(522 + cycle))
-            let attached = LayoutDelivery(children[65])
             branch.removeFromSuperview()
-            #expect(deliveredFrame(attached) == nil && branch.layoutRoot === branch)
+            #expect(branch.layoutRoot === branch)
             #expect(root.layoutAttachment?.store.count == 2 && anchor.superview === root)
             #expect(manual.superview === branch && manual.layoutAttachment == nil)
         }
@@ -1041,11 +992,10 @@ import UITestSupport
         first.addArrangedSubview(branch)
         first.arrange(in: Rect(x: 0, y: 0, width: 100, height: 20))
         let published = try #require(leaf.layoutResult)
-        let delivery = LayoutDelivery(leaf)
         branch.removeFromSuperview()
         #expect(branch.layoutRoot === branch && leaf.layoutRoot === branch)
         #expect(branch.measure(.unconstrained) == leaf.desired)
-        #expect(leaf.layoutResult == published && deliveredFrame(delivery) == nil)
+        #expect(leaf.layoutResult == published)
         first.addArrangedSubview(branch)
         second.frame = Rect(x: 0, y: 0, width: 100, height: 50)
         leaf.onMeasure = {
@@ -1060,7 +1010,7 @@ import UITestSupport
         #expect(second.layoutAttachment?.store.count == 3)
         second.layoutIfNeeded()
         #expect(branch.frame.size.height == 50)
-        #expect(leaf.layoutResult != nil && deliveredFrame(delivery) == nil)
+        #expect(leaf.layoutResult != nil)
     }
 
     @Test func rootRetirementDropsPagesAndRejectsPendingFrames() throws {
@@ -1071,14 +1021,11 @@ import UITestSupport
             owner!.arrange(in: Rect(x: 0, y: 0, width: 4096, height: 32))
             let store = try #require(owner!.layoutAttachment?.store)
             let before = store.capacityBytes
-            let pending = LayoutDelivery(survivor)
             let result = survivor.layoutResult
-            #expect(deliveredFrame(pending) != nil)
             survivor.invalidateIntrinsicContentSize()
             owner = nil
             #expect(store.count == 1 && store.capacityBytes < before / 2)
             #expect(survivor.layoutResult == result)
-            #expect(deliveredFrame(pending) == nil)
             survivor.addArrangedSubview(Probe())
             #expect(survivor.measure(.unconstrained) == Size(width: 16, height: 12))
             #expect(store.count == 0 && store.capacityBytes == 0)
@@ -1199,7 +1146,6 @@ import UITestSupport
         let store = try #require(root.layoutAttachment?.store)
         let peak = store.capacityBytes
         let count = store.count
-        #expect(peak < count * MemoryLayout<LayoutStore.Record>.stride * 11 / 10)
         let survivor = root.subviews[0]
         let token = try #require(survivor.layoutAttachment?.token)
         root.replaceArrangedSubviews(with: [survivor])
@@ -1232,8 +1178,6 @@ import UITestSupport
         row.replaceForeignSubviews(with: [first])
         row.insertSubview(overlay, at: -1)
         row.insertSubview(first, at: Int.max)
-        // Exercise recovery when the derived order needs refreshing.
-        row.layoutRevision += 1
         row.arrange(in: Rect(x: 5, y: 7, width: 100, height: 24))
         #expect(row.subviews.map(\.id) == [last.id, overlay.id, foreign.id, first.id])
         #expect(row.arrangedSubviews.map(\.id) == [last.id, first.id])

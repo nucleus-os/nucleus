@@ -1,4 +1,3 @@
-// The cross-file scratch owner needs module-visible element metadata.
 struct GridTrack {
     var size = 0.0
     var maximum = Double.greatestFiniteMagnitude
@@ -6,19 +5,19 @@ struct GridTrack {
     var stretch = false
     var offset = 0.0
 
-    init(_ rule: LayoutTrack, definite: Double?) {
+    init(_ rule: LayoutTrack, definite: Double) {
         switch rule {
         case .fixed(let value):
             size = extent(value)
             maximum = size
         case .percent(let fraction):
-            if let definite {
+            if definite.present {
                 size = coordinate(definite * extent(fraction))
                 maximum = size
             }
         case .fraction(let weight):
             fraction = extent(weight)
-            if definite != nil { maximum = 0 }
+            if definite.present { maximum = 0 }
         case .bounded(let minimum, let limit):
             size = extent(minimum)
             maximum = max(size, extent(limit))
@@ -28,90 +27,73 @@ struct GridTrack {
     }
 }
 
-struct Tracks: ~Copyable {
-    struct Mark {
-        let base: Int
-        let size: Double
-        let gap: Double
-        let uniform: Double?
-    }
-    private var uniform: Double?
-    private var tracks = ScratchRange<GridTrack>()
-    var bytes: Int { tracks.bytes }
-    var size = 0.0
-    var gap = 0.0
+/// The columns or rows of one grid, sized from their rules and contents.
+struct GridTracks: ~Copyable {
+    private var tracks = UniqueArray<GridTrack>()
+    private(set) var size = 0.0
+    private var gap = 0.0
+    /// Implicit tracks of one fixed length need no storage. This is their
+    /// length, with their number and the first one's offset.
+    private var uniform = Double.absent
+    private var count = 0
+    private var start = 0.0
 
-    // Before distribution, definite fractional tracks have zero size.
-    // Only percentages can read the actual viewport at this stage.
-    func bases() -> [Double]? {
-        guard uniform == nil else { return nil }
-        return tracks.indices.map { tracks[$0].size }
-    }
+    var bytes: Int { tracks.capacity * MemoryLayout<GridTrack>.stride }
 
-    mutating func push(
-        _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, axis: LayoutAxis, gap: Double,
-        distribution: LayoutDistribution, bases: [Double]? = nil
-    ) -> Mark {
-        let mark = Mark(base: tracks.push(), size: size, gap: self.gap, uniform: uniform)
-        uniform = nil
+    mutating func start(
+        _ explicit: [LayoutTrack], implicit: LayoutTrack, count: Int, definite: Double, gap: Double
+    ) {
         self.gap = gap
-        // Integer products through 2^53 match the ordered additions
-        // exactly. Other spans retain their original rounding order.
-        if explicit.isEmpty, case .fixed(let unit) = implicit, gap == 0, distribution == .start,
-            unit >= 0, unit.rounded() == unit, unit * Double(count) <= 0x1p53
-        {
-            uniform = unit
-            size = axis.constrain(unit * Double(count))
-            return mark
+        self.count = count
+        if explicit.isEmpty, case .fixed(let length) = implicit {
+            if tracks.capacity > 0 { tracks = UniqueArray() }
+            uniform = extent(length)
+            return
         }
+        uniform = .absent
+        tracks.removeAll()
         tracks.reserveCapacity(count)
         for i in 0..<count {
             tracks.append(
-                GridTrack(i < explicit.count ? explicit[i] : implicit, definite: axis.definite))
-            if let bases { tracks[i].size = bases[i] }
+                GridTrack(i < explicit.count ? explicit[i] : implicit, definite: definite))
         }
-        size = 0
-        return mark
-    }
-
-    mutating func pop(_ mark: Mark) {
-        tracks.pop(mark.base)
-        size = mark.size
-        gap = mark.gap
-        uniform = mark.uniform
     }
 
     func origin(_ index: Int) -> Double {
-        if let uniform { return uniform * Double(index) }
-        return tracks[index].offset
+        uniform.present
+            ? coordinate(start + Double(index) * (uniform + gap)) : tracks[index].offset
     }
 
-    // Fixed tracks, resolved percentages and fractions under a definite
-    // offer have no capacity for intrinsic contributions.
+    /// Fixed tracks, resolved percentages and fractions under a definite
+    /// offer have no capacity for intrinsic contributions.
     func needsContribution(_ start: Int, _ span: Int) -> Bool {
-        uniform == nil && (start..<(start + span)).contains { tracks[$0].size < tracks[$0].maximum }
+        if uniform.present { return false }
+        for i in start..<(start + span) where tracks[i].size < tracks[i].maximum { return true }
+        return false
     }
 
     func length(_ start: Int, _ span: Int) -> Double {
-        if let uniform { return uniform * Double(span) }
-        let gaps = coordinate(Double(span - 1) * gap)
-        return (start..<(start + span)).reduce(gaps) { sum($0, tracks[$1].size) }
+        if uniform.present { return coordinate(Double(span) * uniform + Double(span - 1) * gap) }
+        var total = coordinate(Double(span - 1) * gap)
+        for i in start..<(start + span) { total = sum(total, tracks[i].size) }
+        return total
     }
 
-    // Distribute an unsatisfied spanning contribution only over tracks
-    // that can still grow. A bounded track can freeze before its peers.
-    mutating func contribute(_ value: Double, start: Int, span: Int) {
-        if uniform != nil { return }
+    /// Distribute an unsatisfied spanning contribution only over tracks
+    /// that can still grow. A bounded track can freeze before its peers.
+    mutating func contribute(_ value: Double, _ start: Int, _ span: Int) {
+        if uniform.present { return }
         let range = start..<(start + span)
         var remaining = value - length(start, span)
         while remaining > 0 {
-            let count = range.count { tracks[$0].size < tracks[$0].maximum }
+            var count = 0
+            for i in range where tracks[i].size < tracks[i].maximum { count += 1 }
             if count == 0 { break }
             let amount = remaining / Double(count)
             var capped = false
-            for index in range where tracks[index].size < tracks[index].maximum {
-                let added = min(amount, tracks[index].maximum - tracks[index].size)
-                tracks[index].size = sum(tracks[index].size, added)
+            for i in range where tracks[i].size < tracks[i].maximum {
+                let added = min(amount, tracks[i].maximum - tracks[i].size)
+                tracks[i].size = sum(tracks[i].size, added)
                 remaining -= added
                 capped = capped || added < amount
             }
@@ -119,58 +101,249 @@ struct Tracks: ~Copyable {
         }
     }
 
-    mutating func finish(axis: LayoutAxis, distribution: LayoutDistribution) {
-        if uniform != nil { return }
-        if tracks.count == 0 {
+    mutating func finish(_ axis: OfferAxis, _ distribution: LayoutDistribution) {
+        if count == 0 {
             size = axis.constrain(0)
+            return
+        }
+        if uniform.present {
+            let used = length(0, count)
+            size = axis.constrain(used)
+            let spacing: Double
+            (start, spacing) = distribution.place(size - used, count)
+            gap = sum(gap, spacing)
             return
         }
         // Under indefinite space, choose the smallest common fraction
         // satisfying every intrinsic contribution.
-        if axis.definite == nil {
+        if axis.fixed < 0 {
             var unit = 0.0
-            for index in tracks.indices where tracks[index].fraction > 0 {
-                let track = tracks[index]
-                unit = max(unit, coordinate(track.size / track.fraction))
+            for i in 0..<count where tracks[i].fraction > 0 {
+                unit = max(unit, coordinate(tracks[i].size / tracks[i].fraction))
             }
-            for i in tracks.indices where tracks[i].fraction > 0 {
+            for i in 0..<count where tracks[i].fraction > 0 {
                 tracks[i].size = coordinate(unit * tracks[i].fraction)
             }
         }
-        let used = length(0, tracks.count)
+        let used = length(0, count)
         size = axis.constrain(used)
         let free = max(0, size - used)
-        let weights = tracks.indices.reduce(0.0) { sum($0, tracks[$1].fraction) }
+        var weights = 0.0
+        var stretching = 0
+        for i in 0..<count {
+            weights = sum(weights, tracks[i].fraction)
+            if tracks[i].stretch { stretching += 1 }
+        }
         if weights > 0 {
-            for i in tracks.indices where tracks[i].fraction > 0 {
+            for i in 0..<count where tracks[i].fraction > 0 {
                 tracks[i].size = sum(tracks[i].size, free * (tracks[i].fraction / max(1, weights)))
             }
         } else if distribution == .stretch {
-            let share = free / Double(max(1, tracks.indices.count { tracks[$0].stretch }))
-            for i in tracks.indices where tracks[i].stretch {
+            let share = free / Double(max(1, stretching))
+            for i in 0..<count where tracks[i].stretch {
                 tracks[i].size = sum(tracks[i].size, share)
             }
         }
-        let extra = size - length(0, tracks.count)
-        let (start, spacing) = distribution.distribute(extra, tracks.count)
+        let (start, spacing) = distribution.place(size - length(0, count), count)
         gap = sum(gap, spacing)
         var cursor = start
-        for i in tracks.indices {
+        for i in 0..<count {
             tracks[i].offset = cursor
             cursor = coordinate(cursor + tracks[i].size + gap)
         }
     }
 }
 
+/// A child's place in its grid and its contributions to the tracks. Like a
+/// flex item it outlives the evaluation.
+struct GridCell {
+    let node: Int32
+    /// The child or something below it changed since these were read.
+    var stale = true
+    /// The child may need placing for its current offer.
+    var unplaced = true
+    var isLeaf = false
+    var isStatic = false
+    var hasOffsets = false
+    var propagates = true
+    var fillsWidth = false
+    var fillsHeight = false
+    /// Whether the height of the cell's area can change the offer.
+    var readsHeight = false
+    /// The row needs nothing from this cell, so only its final offer counts.
+    var deferred = false
+    var visibility = LayoutVisibility.visible
+    var align = LayoutAlignment.start
+    var justify = LayoutAlignment.start
+    var columns = LayoutPlacement()
+    var rows = LayoutPlacement()
+    var column = 0
+    var row = 0
+    var margin = Extent()
+    var marginStart = Extent()
+    /// The width wanted from the columns and the question it answers.
+    var contribution = Double.absent
+    var contributionSpace = 0.0
+    /// The answer at the column area's width, before rows are sized.
+    var rowOffer = Offer()
+    var rowAnswer = Metrics()
+    var hasRowAnswer = false
+    /// The offer that placement commits.
+    var offer = Offer()
+    var answer = Metrics()
+    var hasAnswer = false
+
+    init(node: Int32) { self.node = node }
+}
+
+/// What a grid container remembers about its children.
+struct GridState: ~Copyable {
+    private(set) var definition: LayoutGrid
+    var cells = UniqueArray<GridCell>()
+    var asides = UniqueArray<Aside>()
+    var columns = GridTracks()
+    var rows = GridTracks()
+    var rowBaselines = UniqueArray<Baselines>()
+    var columnCount = 0
+    var rowCount = 0
+    /// Whether the cells match the container's children.
+    var built = false
+    /// Whether every cell has its tracks.
+    var assigned = false
+    var overflow = LayoutInsets()
+
+    init(_ definition: LayoutGrid) { self.definition = definition }
+
+    var bytes: Int {
+        cells.capacity * MemoryLayout<GridCell>.stride
+            + asides.capacity * MemoryLayout<Aside>.stride + columns.bytes + rows.bytes
+            + rowBaselines.capacity * MemoryLayout<Baselines>.stride
+    }
+
+    mutating func redefine(_ definition: LayoutGrid) {
+        if self.definition == definition { return }
+        self.definition = definition
+        reset()
+    }
+
+    /// Forget every cell, so that all are read and placed again.
+    mutating func reset() {
+        cells.removeAll()
+        asides.removeAll()
+        built = false
+        assigned = false
+    }
+
+    mutating func invalidate(_ ordinal: Int32, _ node: Int32) {
+        let i = Int(ordinal)
+        guard i >= 0, i < cells.count, cells[i].node == node else { return }
+        cells[i].stale = true
+        cells[i].unplaced = true
+    }
+
+    mutating func forget(_ ordinal: Int32, _ node: Int32) {
+        let i = Int(ordinal)
+        if i >= 0, i < cells.count, cells[i].node == node { cells[i] = GridCell(node: node) }
+    }
+
+    @MainActor
+    mutating func build(_ children: [View], _ tree: inout LayoutTree) {
+        var old = UniqueArray<GridCell>()
+        swap(&old, &cells)
+        asides.removeAll()
+        cells.reserveCapacity(old.count)
+        for native in children.indices where children[native].childSlot.participates {
+            let node = Int32(children[native].layoutAttachment!.token.slot)
+            tree.links[Int(node)].native = Int32(native)
+            guard tree.styles[Int(node)].inFlow else {
+                tree.links[Int(node)].ordinal = -1
+                asides.append(Aside(node: node, before: cells.count))
+                continue
+            }
+            let ordinal = Int(tree.links[Int(node)].ordinal)
+            let reuses = ordinal >= 0 && ordinal < old.count && old[ordinal].node == node
+            tree.links[Int(node)].ordinal = Int32(cells.count)
+            cells.append(reuses ? old[ordinal] : GridCell(node: node))
+        }
+        built = true
+        assigned = false
+    }
+
+    /// Reserve fully explicit areas before cells locked to a row, then
+    /// place the rest in source order using the sparse cursor. Explicit
+    /// areas may overlap. With no automatic cells there is no later
+    /// occupancy query, even for a full-grid span.
+    @MainActor
+    mutating func assignTracks() {
+        // With automatic placement and one-row spans, every occupied
+        // cell is behind the cursor. Column spans still wrap normally.
+        var tracksOccupancy = false
+        var allExplicit = true
+        var columns = definition.columns.count
+        for i in cells.indices {
+            let x = cells[i].columns
+            let y = cells[i].rows
+            if x.start == nil || y.start == nil { allExplicit = false }
+            if x.start != nil || y.start != nil || y.span > 1 { tracksOccupancy = true }
+            columns = max(columns, (x.start ?? 0) + x.span)
+        }
+        var occupancy = GridOccupancy(columns: columns, rows: definition.rows.count)
+        for pass in allExplicit ? 0...0 : (tracksOccupancy ? 0 : 2)...2 {
+            for i in cells.indices {
+                let priority =
+                    cells[i].rows.start == nil ? 2 : cells[i].columns.start == nil ? 1 : 0
+                if pass == priority {
+                    occupancy.reserve(
+                        &cells[i], trackOccupancy: tracksOccupancy && !allExplicit)
+                }
+            }
+        }
+        #if LAYOUT_DIAGNOSTICS
+        LayoutDiagnostics.current.occupiedCells += occupancy.occupiedCells
+        #endif
+        columnCount = occupancy.columns
+        rowCount = occupancy.rows
+        assigned = true
+    }
+
+    /// Visit cells with shorter spans first, and equal spans in order.
+    func bySpan(_ span: (borrowing GridCell) -> Int) -> [Int]? {
+        var previous = 0
+        for i in cells.indices {
+            let current = span(cells[i])
+            if current < previous {
+                return (0..<cells.count).sorted {
+                    let (a, b) = (span(cells[$0]), span(cells[$1]))
+                    return a == b ? $0 < $1 : a < b
+                }
+            }
+            previous = current
+        }
+        return nil
+    }
+}
+
 // Only mixed placement needs occupancy. Grow by rows as areas are
 // reserved, keeping a fixed pitch as implicit columns are discovered.
-private struct Cells: ~Copyable {
-    var occupied = UniqueArray<UInt64>()
-    var row = 0
-    var column = 0
+struct GridOccupancy: ~Copyable {
+    private var occupied = UniqueArray<UInt64>()
+    private var row = 0
+    private var column = 0
     var columns: Int
     var rows: Int
-    let limit = LayoutGrid.limit
+    private let limit = LayoutGrid.limit
+
+    init(columns: Int, rows: Int) {
+        self.columns = columns
+        self.rows = rows
+    }
+    #if LAYOUT_DIAGNOSTICS
+    var occupiedCells: Int {
+        var total = 0
+        for i in occupied.indices { total += occupied[i].nonzeroBitCount }
+        return total
+    }
+    #endif
 
     private var pitch: Int { (limit + 63) / 64 }
 
@@ -212,9 +385,9 @@ private struct Cells: ~Copyable {
         }
     }
 
-    mutating func reserve(_ item: inout Item, trackOccupancy: Bool) {
-        let x = item.style.gridColumn
-        let y = item.style.gridRow
+    mutating func reserve(_ cell: inout GridCell, trackOccupancy: Bool) {
+        let x = cell.columns
+        let y = cell.rows
         let lastRow = limit - y.span
         let lastColumn = (y.start == nil ? columns : limit) - x.span
         var r = y.start ?? min(row, lastRow)
@@ -237,8 +410,8 @@ private struct Cells: ~Copyable {
                 }
             }
         }
-        item.column = c
-        item.row = r
+        cell.column = c
+        cell.row = r
         if trackOccupancy { mark(c..<(c + x.span), r..<(r + y.span)) }
         columns = max(columns, c + x.span)
         rows = max(rows, r + y.span)
@@ -249,416 +422,284 @@ private struct Cells: ~Copyable {
     }
 }
 
-struct GridInputs {
-    let program: GridProgram
-    let sameRowOffers: Bool
-    var cells: [GridCell] { program.cells }
-    let dirty: Bool
-    let sameOrder: Bool
-    let firstAffected: Int?
-}
-
-// Keep the ordering proof and operands separate from width-dependent
-// contributions. A resize shares the immutable columns across passes.
-final class GridProgram: Sendable {
-    let cells: [GridCell]
-    let topology: GridTopology
-    let bases: [Double]?
-
-    init(cells: [GridCell], topology: GridTopology, bases: [Double]?) {
-        self.cells = cells
-        self.topology = topology
-        self.bases = bases
-    }
-
-    @MainActor
-    func accepts(_ node: View, dirty: Bool, first: Int?) -> Bool {
-        if !dirty { return true }
-        guard var index = first else { return false }
-        while index >= 0 {
-            let (changed, next) = node.layoutChild(at: index).withLayoutState {
-                ($0.changes.contains(.style), $0.nextAffected)
-            }
-            if changed { return false }
-            index = next
-        }
-        return true
-    }
-}
-
-private extension LayoutTrack {
-    var readsViewport: Bool {
-        if case .percent = self { return true }
-        return false
-    }
-}
-
-struct GridTopology: Sendable {
-    let rules: [LayoutRules]
-    let columns: [Int]?
-    let rows: [Int]?
-}
-
-// Both intrinsic offers replace the viewport axes. The row probe also
-// reads the resolved column area. Keep its baseline before row stretch.
-struct GridCell: Sendable {
-    let column: UInt16
-    let row: UInt16
-    var fixedLeaf = false
-    let contribution: Double?
-    var rowWidth: Double?
-    var rowMetrics = LayoutMetrics()
-}
-
-struct GridMark {
-    let columns: Tracks.Mark
-    let rows: Tracks.Mark
-    let baselines: Int
-    let prior: [GridCell]?
-    var cells: [GridCell]?
-    var topology: GridTopology?
-    var bases: [Double]?
-    var unchanged: GridProgram?
-}
-
-extension SizingScratch {
-    mutating func popGrid() {
-        let mark = grids.removeLast()
-        columns.pop(mark.columns)
-        rows.pop(mark.rows)
-        rowBaselines.pop(mark.baselines)
-    }
-
-    private mutating func placeCells(_ grid: LayoutGrid) -> (columns: Int, rows: Int) {
-        var cells = Cells(columns: grid.columns.count, rows: grid.rows.count)
-        swap(&cells.occupied, &occupancy)
-        // With automatic placement and one-row spans, every occupied
-        // cell is behind the cursor. Column spans still wrap normally.
-        var trackOccupancy = false
-        var allExplicit = true
-        for i in items.indices {
-            let x = items[i].style.gridColumn
-            let y = items[i].style.gridRow
-            if x.start == nil || y.start == nil { allExplicit = false }
-            if x.start != nil || y.start != nil || y.span > 1 { trackOccupancy = true }
-            cells.columns = max(cells.columns, (x.start ?? 0) + x.span)
-        }
-        // Reserve fully explicit areas before items locked to a row, then
-        // place remaining items in source order using the sparse cursor.
-        // Explicit areas may overlap. With no automatic items there is
-        // no subsequent occupancy query, even for a full-grid span.
-        let passes = allExplicit ? 0...0 : (trackOccupancy ? 0 : 2)...2
-        for pass in passes {
-            for i in items.indices {
-                let child = items[i].style
-                let priority =
-                    child.gridRow.start == nil ? 2 : child.gridColumn.start == nil ? 1 : 0
-                if pass == priority {
-                    cells.reserve(&items[i], trackOccupancy: trackOccupancy && !allExplicit)
-                }
-            }
-        }
+extension LayoutTree {
+    mutating func grid(_ node: Int32, _ offer: Offer, _ pass: LayoutPass) -> Metrics {
+        let arrangement = styles[Int(node)].arrangement
+        let edges = edges(node)
+        let inner = offer.inset(edges.total)
         #if LAYOUT_DIAGNOSTICS
-        var occupied = 0
-        for word in cells.occupied { occupied += word.nonzeroBitCount }
-        LayoutDiagnostics.record { $0.occupiedCells += occupied }
+        LayoutDiagnostics.current.grids += 1
         #endif
-        cells.occupied.removeAll()
-        swap(&cells.occupied, &occupancy)
-        return (cells.columns, cells.rows)
+
+        // As for a line, a nested query of this grid uses its own state.
+        let slot = links[Int(node)].container
+        var grid = GridState(grids[slot].definition)
+        swap(&grid, &grids[slot])
+        defer { swap(&grid, &grids[slot]) }
+        if !grid.built {
+            let view = views[Int(node)].view
+            grid.build(view.childViews, &self)
+        }
+        for i in grid.cells.indices where grid.cells[i].stale {
+            if read(&grid.cells[i], arrangement) { grid.assigned = false }
+        }
+        if !grid.assigned { grid.assignTracks() }
+
+        sizeColumns(&grid, inner, arrangement, pass)
+        sizeRows(&grid, inner, arrangement, pass)
+        if deep.isPending {
+            grid.reset()
+            return Metrics()
+        }
+
+        let content = Extent(width: grid.columns.size, height: grid.rows.size)
+        var first = Double.absent
+        var last = Double.absent
+        for i in grid.cells.indices where grid.cells[i].answer.hasBaseline {
+            let y = top(grid.cells[i], grid)
+            let answer = grid.cells[i].answer
+            if !first.present, answer.first.present { first = coordinate(y + answer.first) }
+            if answer.last.present { last = coordinate(y + answer.last) }
+        }
+        let metrics = outer(Metrics(content, first: first, last: last), edges, offer)
+        if pass.places {
+            place(node, &grid, content, metrics.size, edges.start, pass)
+            if deep.isPending { grid.reset() }
+        }
+        return metrics
     }
 
-    @MainActor
-    mutating func prepareGrid(
-        _ grid: LayoutGrid, node: View, prior: GridInputs?, topology: GridTopology?
-    ) {
-        var cells = (columns: grid.columns.count, rows: grid.rows.count)
-        var placed = prior?.sameOrder == true && prior?.cells.count == items.count
-        // Only contributors can invalidate intrinsic column bases.
-        var bases = topology == nil ? nil : prior?.program.bases
-        if let prior, placed, let first = prior.firstAffected,
-            node.layoutChildCount == items.count
-        {
-            // Dense, unchanged membership gives the dirty list and the
-            // contribution table the same index space. A changed span
-            // can still invalidate placement for every following cell.
-            for i in items.indices { items[i].priorCell = Int32(i) }
-            var index = first
-            while index >= 0 {
-                let (next, changes) = node.layoutChild(at: index).withLayoutState {
-                    ($0.nextAffected, $0.changes)
-                }
-                if changes.contains(.style) { placed = false }
-                if prior.cells[index].contribution != nil { bases = nil }
-                items[index].priorCell = -1
-                index = next
-            }
-        } else if let prior, prior.dirty {
-            bases = nil
-            for i in items.indices {
-                let child = node.layoutChild(at: items[i].plan.index)
-                let (ordinal, changes) = child.withLayoutState { ($0.ordinal, $0.changes) }
-                if ordinal != i || changes.contains(.style) { placed = false }
-                if changes.isEmpty && ordinal >= 0 && ordinal < prior.cells.count {
-                    items[i].priorCell = ordinal
-                }
-            }
-        }
-        if let prior, placed {
-            for i in items.indices {
-                let cell = prior.cells[i]
-                if !prior.dirty { items[i].priorCell = Int32(i) }
-                items[i].column = Int(cell.column)
-                items[i].row = Int(cell.row)
-                cells.columns = max(
-                    cells.columns, Int(cell.column) + items[i].style.gridColumn.span)
-                cells.rows = max(cells.rows, Int(cell.row) + items[i].style.gridRow.span)
+    /// Read one child's style. Returns whether its area may have changed.
+    private func read(_ cell: inout GridCell, _ arrangement: Arrangement) -> Bool {
+        let i = Int(cell.node)
+        let extra = styles[i].rare
+        cell.stale = false
+        cell.contribution = .absent
+        cell.hasRowAnswer = false
+        cell.hasAnswer = false
+        cell.isLeaf = links[i].kind == .leaf
+        cell.isStatic = styles[i].position == .static
+        cell.propagates = styles[i].propagatesOverflow
+        cell.visibility = styles[i].visibility
+        cell.align = styles[i].alignSelf ?? arrangement.alignItems
+        cell.justify = styles[i].justifySelf ?? arrangement.justifyItems
+        cell.fillsWidth = cell.justify == .stretch && styles[i].width.isAuto
+        cell.fillsHeight = cell.align == .stretch && styles[i].height.isAuto
+        cell.readsHeight = styles[i].height.isPercent
+        var columns = LayoutPlacement()
+        var rows = LayoutPlacement()
+        if extra >= 0 {
+            columns = rare[extra].gridColumn
+            rows = rare[extra].gridRow
+            cell.margin = rare[extra].margin.total
+            cell.marginStart = rare[extra].margin.start
+            cell.hasOffsets = styles[i].position == .relative && rare[extra].hasOffsets
+            if rare[extra].minHeight.isPercent || rare[extra].maxHeight.isPercent {
+                cell.readsHeight = true
             }
         } else {
-            cells = placeCells(grid)
+            cell.margin = Extent()
+            cell.marginStart = Extent()
+            cell.hasOffsets = false
         }
-        let unchanged =
-            bases != nil && prior?.sameRowOffers == true ? prior?.program : nil
-        let columnMark = columns.push(
-            grid.columns, implicit: grid.autoColumn, count: cells.columns,
-            axis: inner.width, gap: style.horizontalGap, distribution: style.justifyContent,
-            bases: bases)
-        let rowMark = rows.push(
-            grid.rows, implicit: grid.autoRow, count: cells.rows,
-            axis: inner.height, gap: style.verticalGap, distribution: style.alignContent)
-        grids.append(
-            GridMark(
-                columns: columnMark, rows: rowMark, baselines: rowBaselines.push(),
-                prior: prior?.cells, topology: topology, bases: bases, unchanged: unchanged))
-        for i in items.indices {
-            let item = items[i]
-            let align = item.style.alignSelf ?? style.alignItems
-            if rowBaselines.count == 0 && (align == .firstBaseline || align == .lastBaseline) {
-                rowBaselines.reserveCapacity(cells.rows)
-                for _ in 0..<cells.rows { rowBaselines.append(Baselines()) }
-            }
-            if bases != nil {
-                items[i].needsSize = false
+        if columns == cell.columns, rows == cell.rows { return false }
+        cell.columns = columns
+        cell.rows = rows
+        return true
+    }
+
+    private mutating func sizeColumns(
+        _ grid: inout GridState, _ inner: Offer, _ arrangement: Arrangement, _ pass: LayoutPass
+    ) {
+        let rule = grid.definition
+        grid.columns.start(
+            rule.columns, implicit: rule.autoColumn, count: grid.columnCount,
+            definite: inner.width.definite, gap: arrangement.columnGap)
+        var contributes = false
+        for i in grid.cells.indices {
+            let column = grid.cells[i].column
+            guard grid.columns.needsContribution(column, grid.cells[i].columns.span) else {
+                grid.cells[i].deferred = true
                 continue
             }
-            if !columns.needsContribution(item.column, item.style.gridColumn.span) {
-                items[i].deferred = true
-                items[i].needsSize = false
-                continue
-            }
-            if let cell = priorCell(item), cell.column == item.column, cell.contribution != nil {
-                items[i].needsSize = false
+            grid.cells[i].deferred = false
+            contributes = true
+            let track = column < rule.columns.count ? rule.columns[column] : rule.autoColumn
+            let space = track == .minContent ? OfferAxis.minContent : OfferAxis.maxContent
+            if grid.cells[i].contribution.present, grid.cells[i].contributionSpace == space {
                 continue
             }
             #if LAYOUT_DIAGNOSTICS
-            LayoutDiagnostics.record { $0.columnProbes += 1 }
+            LayoutDiagnostics.current.columnProbes += 1
             #endif
-            let rule =
-                item.column < grid.columns.count ? grid.columns[item.column] : grid.autoColumn
-            var offer = inner
-            offer.width = LayoutAxis(available: rule == .minContent ? .minContent : .maxContent)
-            offer.height = LayoutAxis()
-            items[i].request(item.style.resolve(offer))
+            let child = grid.cells[i].node
+            let offer = resolve(child, Offer(width: OfferAxis(space: space)), base: .absent)
+            let answer = ask(child, offer, pass, final: false)
+            grid.cells[i].contribution = sum(answer.size.width, grid.cells[i].margin.width)
+            grid.cells[i].contributionSpace = space
         }
-    }
-
-    private func priorCell(_ item: borrowing Item) -> GridCell? {
-        guard item.priorCell >= 0 else { return nil }
-        return grids[grids.count - 1].prior?[Int(item.priorCell)]
-    }
-
-    private func columnContribution(_ item: borrowing Item) -> Double {
-        if let cell = priorCell(item), cell.column == item.column,
-            let width = cell.contribution
-        {
-            return width
-        }
-        return item.outerWidth
-    }
-
-    // Equal spans contribute in source order. Allocate a permutation only
-    // when a shorter span actually follows a longer one.
-    private func contributionOrder(_ span: (Item) -> Int) -> [Int]? {
-        var previous = 0
-        for i in items.indices {
-            let current = span(items[i])
-            if current < previous {
-                return items.indices.sorted { span(items[$0]) < span(items[$1]) }
+        if contributes {
+            let order = grid.bySpan { $0.columns.span }
+            for index in grid.cells.indices {
+                let i = order?[index] ?? index
+                if grid.cells[i].deferred { continue }
+                grid.columns.contribute(
+                    grid.cells[i].contribution, grid.cells[i].column, grid.cells[i].columns.span)
             }
-            previous = current
         }
-        return nil
+        grid.columns.finish(inner.width, arrangement.justifyContent)
     }
 
-    @MainActor
-    mutating func sizeColumns() {
-        let current = grids.count - 1
-        if grids[current].bases != nil {
-            // A bounded track may have filled to its maximum. Restore
-            // the original contributions too, for the next dirty pass.
-            let cells = grids[current].prior
-            if grids[current].unchanged == nil { grids[current].cells = cells }
-        } else {
-            contributeColumns()
-        }
-        columns.finish(axis: inner.width, distribution: style.justifyContent)
-        requestRows()
-    }
-
-    private mutating func contributeColumns() {
-        let current = grids.count - 1
-        let topology = grids[current].topology
-        let order =
-            topology == nil ? contributionOrder { $0.style.gridColumn.span } : topology?.columns
-        var intrinsic = false
-        for index in items.indices {
-            let i = order?[index] ?? index
-            let item = items[i]
-            if item.deferred { continue }
-            intrinsic = true
-            columns.contribute(
-                columnContribution(item), start: item.column,
-                span: item.style.gridColumn.span)
-        }
-        if intrinsic || items.count > 1, frame.intent == .assignment, inner.width.definite != nil,
-            items.indices.allSatisfy({ items[$0].plan.index == $0 })
-        {
-            if topology == nil {
-                let input = GridTopology(
-                    rules: items.indices.map { items[$0].style }, columns: order,
-                    rows: contributionOrder { $0.style.gridRow.span })
-                grids[current].topology = input
-            }
-            if let grid = style.grid,
-                !grid.autoColumn.readsViewport, !grid.columns.contains(where: \.readsViewport)
+    private mutating func sizeRows(
+        _ grid: inout GridState, _ inner: Offer, _ arrangement: Arrangement, _ pass: LayoutPass
+    ) {
+        let rule = grid.definition
+        grid.rows.start(
+            rule.rows, implicit: rule.autoRow, count: grid.rowCount,
+            definite: inner.height.definite, gap: arrangement.rowGap)
+        var alignsBaselines = false
+        for i in grid.cells.indices {
+            let cell = grid.cells[i]
+            if cell.align.isBaseline { alignsBaselines = true }
+            let area = grid.columns.length(cell.column, cell.columns.span)
+            let available = max(0, area - cell.margin.width)
+            let track = cell.row < rule.rows.count ? rule.rows[cell.row] : rule.autoRow
+            let offer = resolve(
+                cell.node,
+                Offer(
+                    width: OfferAxis(
+                        space: styles[Int(cell.node)].width.isAuto
+                            ? available : OfferAxis.unbounded,
+                        definite: cell.fillsWidth ? available : .absent),
+                    height: OfferAxis(
+                        space: track == .minContent ? OfferAxis.minContent : OfferAxis.maxContent)),
+                base: Extent(width: area, height: .absent))
+            // A cell that fills its area has no baseline to align, so its
+            // answer matters only to a row that can grow.
+            let deferred =
+                cell.fillsHeight && !grid.rows.needsContribution(cell.row, cell.rows.span)
+            grid.cells[i].deferred = deferred
+            if cell.hasRowAnswer, offer == cell.rowOffer { continue }
+            grid.cells[i].rowOffer = offer
+            grid.cells[i].hasRowAnswer = false
+            if deferred { continue }
+            if cell.hasAnswer, cell.isLeaf, !cell.readsHeight, offer.width.fixed >= 0,
+                offer.height.fixed >= 0, !styles[Int(cell.node)].height.isAuto,
+                edges(cell.node) == LayoutInsets(),
+                views[Int(cell.node)].view.layoutBaselineProvider == nil
             {
-                grids[current].bases = columns.bases()
+                // The content was read since it changed, and contributes
+                // nothing more to a cell whose size is given.
+                grid.cells[i].rowAnswer = Metrics(
+                    Extent(width: offer.width.fixed, height: offer.height.fixed))
+                grid.cells[i].hasRowAnswer = true
+                continue
             }
-            grids[grids.count - 1].cells = items.indices.map { i in
-                GridCell(
-                    column: UInt16(items[i].column), row: UInt16(items[i].row),
-                    contribution: items[i].deferred ? nil : columnContribution(items[i]))
-            }
+            #if LAYOUT_DIAGNOSTICS
+            LayoutDiagnostics.current.rowProbes += 1
+            #endif
+            grid.cells[i].rowAnswer = ask(
+                cell.node, offer, pass, final: !cell.fillsHeight && !cell.readsHeight)
+            grid.cells[i].hasRowAnswer = true
         }
-    }
 
-    @MainActor
-    private mutating func requestRows() {
-        for i in items.indices {
-            let item = items[i]
-            let area = columns.length(item.column, item.style.gridColumn.span)
-            let available = max(0, area - item.style.margin.horizontal)
-            let stretch =
-                (item.style.justifySelf ?? style.justifyItems) == .stretch
-                && item.style.width == .auto
-            var offer = inner
-            offer.width = LayoutAxis(
-                available: item.style.width == .auto ? .limited(available) : .unbounded,
-                definite: stretch ? available : nil, percentageBase: area)
-            let grid = style.grid!
-            let rule = item.row < grid.rows.count ? grid.rows[item.row] : grid.autoRow
-            offer.height = LayoutAxis(available: rule == .minContent ? .minContent : .maxContent)
-            // Only a stretched item is guaranteed a final row assignment
-            // and cannot contribute to a baseline group.
-            let deferRow =
-                (item.style.alignSelf ?? style.alignItems) == .stretch
-                && item.style.height == .auto
-                && !rows.needsContribution(item.row, item.style.gridRow.span)
-            items[i].request(item.style.resolve(offer))
-            if deferRow {
-                items[i].needsSize = false
-            } else {
-                let prior = priorCell(item)
-                let fixed: Bool
-                if let prior {
-                    fixed = prior.fixedLeaf
-                } else if grids[grids.count - 1].cells != nil, !item.style.dependsOnHeight,
-                    item.style.height != .auto, !item.style.isGrid,
-                    item.style.insets == LayoutInsets()
-                {
-                    let child = frame.node.layoutChild(at: item.plan.index)
-                    fixed = child.layoutChildCount == 0 && child.layoutBaselineProvider == nil
-                } else {
-                    fixed = false
-                }
-                grids[grids.count - 1].cells?[i].rowWidth = area
-                grids[grids.count - 1].cells?[i].fixedLeaf = fixed
-                if let cell = prior, cell.row == item.row, cell.rowWidth == area {
-                    items[i].metrics = cell.rowMetrics
-                    items[i].needsSize = false
-                } else if fixed, prior != nil,
-                    let width = items[i].plan.key.width.definite,
-                    let height = items[i].plan.key.height.definite
-                {
-                    // Neither content nor baselines contribute to this
-                    // final assignment. Install it during placement.
-                    items[i].metrics = LayoutMetrics(size: LayoutSize(width: width, height: height))
-                    items[i].plan.measurement = .fixedLeaf
-                    items[i].needsSize = false
-                } else {
-                    items[i].needsSize = true
-                    #if LAYOUT_DIAGNOSTICS
-                    LayoutDiagnostics.record { $0.rowProbes += 1 }
-                    #endif
-                }
-            }
-            items[i].deferred = deferRow
+        grid.rowBaselines.removeAll()
+        if alignsBaselines {
+            grid.rowBaselines.reserveCapacity(grid.rowCount)
+            for _ in 0..<grid.rowCount { grid.rowBaselines.append(Baselines()) }
         }
-    }
-
-    mutating func sizeRows() {
-        let topology = grids[grids.count - 1].topology
-        let order = topology == nil ? contributionOrder { $0.style.gridRow.span } : topology?.rows
-        for index in items.indices {
+        let order = grid.bySpan { $0.rows.span }
+        for index in grid.cells.indices {
             let i = order?[index] ?? index
-            let item = items[i]
-            if item.deferred { continue }
-            grids[grids.count - 1].cells?[i].rowMetrics = item.metrics
-            let span = item.style.gridRow.span
-            var height = item.outerHeight
-            if span == 1, rowBaselines.count > 0 {
-                rowBaselines[item.row].include(
-                    item, alignment: item.style.alignSelf ?? style.alignItems)
-                height = max(height, rowBaselines[item.row].height)
+            let cell = grid.cells[i]
+            if cell.deferred { continue }
+            var height = sum(cell.rowAnswer.size.height, cell.margin.height)
+            if cell.rows.span == 1, alignsBaselines {
+                grid.rowBaselines[cell.row].include(
+                    cell.align, cell.rowAnswer, cell.margin, cell.marginStart)
+                height = max(height, grid.rowBaselines[cell.row].height)
             }
-            rows.contribute(height, start: item.row, span: span)
+            grid.rows.contribute(height, cell.row, cell.rows.span)
         }
-        rows.finish(axis: inner.height, distribution: style.alignContent)
-        for i in items.indices {
-            let item = items[i]
-            let area = rows.length(item.row, item.style.gridRow.span)
-            let stretch =
-                (item.style.alignSelf ?? style.alignItems) == .stretch && item.style.height == .auto
-            // Resolve percentage limits only after intrinsic contributions
-            // have fixed the row area, including for non-stretched items.
-            if !stretch && !item.style.dependsOnHeight { continue }
-            var offer = item.plan.key
-            offer.height = LayoutAxis(
-                definite: stretch ? area - item.style.margin.vertical : nil, percentageBase: area)
-            items[i].request(item.style.resolve(offer))
-            if item.deferred { items[i].needsSize = true }
+        grid.rows.finish(inner.height, arrangement.alignContent)
+
+        for i in grid.cells.indices {
+            let cell = grid.cells[i]
+            var offer = cell.rowOffer
+            // Percentage limits read the final row, also for a cell that
+            // does not fill it.
+            if cell.fillsHeight || cell.readsHeight {
+                let area = grid.rows.length(cell.row, cell.rows.span)
+                offer.height = OfferAxis(
+                    definite: cell.fillsHeight ? extent(area - cell.margin.height) : .absent)
+                offer = resolve(cell.node, offer, base: Extent(width: .absent, height: area))
+            }
+            if cell.hasAnswer, offer == cell.offer { continue }
+            if !offer.asks(cell.offer) { grid.cells[i].unplaced = true }
+            grid.cells[i].offer = offer
+            grid.cells[i].hasAnswer = true
+            grid.cells[i].answer =
+                cell.hasRowAnswer && offer == cell.rowOffer
+                ? cell.rowAnswer : ask(cell.node, offer, pass, final: true)
         }
     }
 
-    mutating func placeGrid(assigning: Bool) -> LayoutSize {
-        for i in items.indices {
-            let item = items[i]
-            if !assigning && !item.metrics.hasBaseline { continue }
-            let h = rows.length(item.row, item.style.gridRow.span)
-            let align = item.style.alignSelf ?? style.alignItems
-            if assigning {
-                let w = columns.length(item.column, item.style.gridColumn.span)
-                let justify = item.style.justifySelf ?? style.justifyItems
-                let inline = columns.origin(item.column) + justify.offset(w - item.outerWidth)
-                let x =
-                    inner.direction == .leftToRight
-                    ? inline : columns.size - inline - item.outerWidth
-                items[i].plan.x = coordinate(x + item.style.margin.left)
+    /// A cell's top edge in the content box.
+    private func top(_ cell: GridCell, _ grid: borrowing GridState) -> Double {
+        let height = grid.rows.length(cell.row, cell.rows.span)
+        let offset =
+            cell.align.isBaseline
+            ? grid.rowBaselines[cell.row].offset(cell.align, cell.answer, height)
+            : cell.marginStart.height
+                + cell.align.offset(height - sum(cell.answer.size.height, cell.margin.height))
+        return coordinate(grid.rows.origin(cell.row) + offset)
+    }
+
+    private mutating func place(
+        _ node: Int32, _ grid: inout GridState, _ content: Extent, _ size: Extent,
+        _ start: Extent, _ pass: LayoutPass
+    ) {
+        let block = containingBlock(node, size)
+        var reach = Reach()
+        var aside = 0
+        for i in grid.cells.indices {
+            while aside < grid.asides.count, grid.asides[aside].before == i {
+                placeAside(grid.asides[aside].node, block, &reach, pass)
+                aside += 1
             }
-            let group = rowBaselines.count == 0 ? Baselines() : rowBaselines[item.row]
-            let dy = group.offset(item, alignment: align, height: h)
-            items[i].plan.y = coordinate(rows.origin(item.row) + dy)
+            let cell = grid.cells[i]
+            let child = cell.node
+            let width = grid.columns.length(cell.column, cell.columns.span)
+            let outer = sum(cell.answer.size.width, cell.margin.width)
+            let inline = grid.columns.origin(cell.column) + cell.justify.offset(width - outer)
+            let x = rightToLeft ? content.width - inline - outer : inline
+            var origin = Extent(
+                width: coordinate(coordinate(x + cell.marginStart.width) + start.width),
+                height: coordinate(top(cell, grid) + start.height))
+            if cell.hasOffsets { shift(&origin, child, content) }
+            let frame = Placed(
+                x: origin.width, y: origin.height, width: cell.answer.size.width,
+                height: cell.answer.size.height)
+            let visibility = pass.visibility(cell.visibility)
+            if cell.isLeaf {
+                if cell.unplaced {
+                    store(child, cell.offer, cell.answer, placed: true, query: false)
+                }
+            } else {
+                if cell.isStatic { inherit(child, block, frame) }
+                if prepare(child, visibility) || cell.isStatic || cell.unplaced {
+                    _ = evaluate(child, cell.offer, pass.inside(visibility))
+                    if deep.isPending { return }
+                }
+            }
+            grid.cells[i].unplaced = false
+            let overflow = publish(child, frame, cell.answer, visibility)
+            reach.include(frame, cell.propagates ? overflow : LayoutInsets())
         }
-        return LayoutSize(width: columns.size, height: rows.size)
+        while aside < grid.asides.count {
+            placeAside(grid.asides[aside].node, block, &reach, pass)
+            aside += 1
+        }
+        grid.overflow = reach.overflow(size)
     }
 }

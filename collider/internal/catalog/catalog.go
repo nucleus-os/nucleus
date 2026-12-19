@@ -92,7 +92,6 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		for _, owner := range []string{role.Linux, role.MacOS} {
 			build := framework.Build{Graph: graph, Role: owner, Configuration: test}
 			local = append(local, layoutbench.Tasks(build)...)
-			local = append(local, layoutbench.CandidateTask(build))
 			if owner == role.Linux {
 				local = append(local, layoutbench.ViewTasks(build)...)
 				local = append(local, layoutreport.Views(owner))

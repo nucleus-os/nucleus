@@ -217,10 +217,9 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 	if *header == "" {
 		*header = lines[0]
 		columns := strings.Split(*header, ",")
-		for _, field := range []string{"hostCalls", "styleReads", "ruleReads", "stateAccesses", "hits", "misses", "displacements", "invalidatedEntries",
-			"enqueueAttempts", "queuedEdits", "queueGrowths", "drainedEdits", "dirtyBranches", "invalidationVisits", "drainNs", "rootDistributions",
-			"plansBuilt", "alternateBytes", "occupiedCells", "sizingNs", "placementNs", "solverNs", "invalidationNs", "deliveryNs", "hooksNs",
-			"wrapLines", "reusedBreaks", "columnProbes", "rowProbes",
+		for _, field := range []string{"hits", "misses", "placements", "lines", "itemsRead", "grids", "columnProbes", "rowProbes", "occupiedCells",
+			"invalidationVisits", "measurements", "remeasurements", "changed", "delivered", "treeBytes", "scratchBytes",
+			"invalidationNs", "solverNs", "deliveryNs", "hooksNs",
 			"schedulerVisits", "frameWrites", "ancestorMarks", "frameRequests", "hookCalls"} {
 			if !slices.Contains(columns, field) {
 				return fmt.Errorf("missing diagnostic field %q", field)
@@ -254,45 +253,33 @@ func recordWork(report *bytes.Buffer, header *string, f fixture, edits []edit, l
 }
 
 func checkWork(f fixture, e edit, v map[string]int) error {
-	calls := v["countReads"] + v["childReads"] + v["styleReads"] + v["ruleReads"] + v["stateAccesses"] + v["measurements"]
-	if v["hostCalls"] != calls || v["measurements"] < v["remeasurements"] || v["changed"] < v["delivered"] ||
-		v["hookCalls"] > v["schedulerVisits"] ||
-		v["solverNs"] < v["sizingNs"]+v["placementNs"]+v["drainNs"] || v["displacements"] > v["stores"] ||
-		v["queuedEdits"] > v["enqueueAttempts"] || v["dirtyBranches"] > v["invalidationVisits"] {
+	if v["measurements"] > v["misses"] || v["measurements"] < v["remeasurements"] || v["changed"] < v["delivered"] ||
+		v["placements"] > v["misses"] || v["hookCalls"] > v["schedulerVisits"] {
 		return fmt.Errorf("inconsistent counters %v", v)
 	}
-	if f.name == "local-wrap" && e.label == "local" {
-		if v["wrapLines"] != 1 || v["reusedBreaks"] != 15 || v["placementVisits"] != 17 || v["measurements"] != 1 {
-			return fmt.Errorf("local edit escaped its line %v", v)
-		}
+	if f.name == "local-wrap" && e.label == "local" && (v["itemsRead"] != 1 || v["measurements"] != 1) {
+		return fmt.Errorf("local edit read its siblings again %v", v)
 	}
 	if f.name == "content-rows" && e.label == "text" && (v["columnProbes"] != 0 || v["rowProbes"] != 1) {
 		return fmt.Errorf("text edit reprobed unrelated cells %v", v)
 	}
 	if f.name == "edit-batch" {
-		// Each path contains a leaf, its column and the shared root. The
-		// size-only step leaves the root dirty for the following edit.
-		distinct, branches, visits := len(e.changes), 0, 0
+		// Each path contains a leaf, its column and the shared root. A
+		// second edit stops at the first container already invalidated.
+		distinct, visits := len(e.changes), 0
 		switch e.label {
 		case "repeat":
-			distinct = 1
-			fallthrough
+			distinct, visits = 1, 2+len(e.changes)-1
 		case "one", "size-only":
-			branches, visits = 3, 3
+			visits = 2
 		case "siblings":
-			branches, visits = 4, 5
+			visits = 3
 		case "branches":
-			branches, visits = 5, 6
-			if v["rootDistributions"] != 0 || v["placementVisits"] > 18 {
-				return fmt.Errorf("independent columns revisited the feed %v", v)
-			}
+			visits = 4
 		case "after-query":
-			branches, visits = 2, 3
+			visits = 2
 		}
-		if v["enqueueAttempts"] != len(e.changes) || v["queuedEdits"] != distinct || v["drainedEdits"] != distinct ||
-			v["dirtyBranches"] != branches || v["invalidationVisits"] > visits ||
-			(e.label != "mount" && v["measurements"] != distinct) ||
-			v["queueGrowths"] > 1 || (e.label != "siblings" && v["queueGrowths"] != 0) {
+		if v["invalidationVisits"] > visits || e.label != "mount" && v["measurements"] != distinct {
 			return fmt.Errorf("unexpected edit batch work %v", v)
 		}
 	}
@@ -300,20 +287,19 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 		switch e.label {
 		case "independent", "after-query":
 			// Each changed label moves its trailing sibling. Only the three
-			// affected rows and their six children need new assignments.
-			if v["rootDistributions"] != 0 || v["sizingVisits"] > 6 || v["placementVisits"] > 9 ||
-				v["plansBuilt"] > 6 || v["delivered"] != 6 || v["measurements"] != len(e.changes) {
+			// affected rows and their labels are worked out or placed.
+			if v["delivered"] != 6 || v["measurements"] != len(e.changes) || v["itemsRead"] > 2*len(e.changes) {
 				return fmt.Errorf("independent rows failed to contain the edit %v", v)
 			}
 		case "grow":
-			if v["rootDistributions"] > 1 || v["delivered"] != 22 {
-				return fmt.Errorf("incorrect row growth or duplicate feed work %v", v)
+			if v["delivered"] != 22 {
+				return fmt.Errorf("incorrect row growth %v", v)
 			}
 		}
 	}
 	switch e.label {
 	case "mount":
-		if calls == 0 || v["delivered"] != len(f.nodes)-1 || v["misses"] == 0 || v["peakStackAndItemBytes"] == 0 || v["solverNs"] == 0 {
+		if v["delivered"] != len(f.nodes)-1 || v["misses"] == 0 || v["placements"] == 0 || v["treeBytes"] == 0 || v["solverNs"] == 0 {
 			return fmt.Errorf("missing mount observations %v", v)
 		}
 		if strings.HasPrefix(f.name, "nested-") && v["measurements"] > 2 {
@@ -327,23 +313,19 @@ func checkWork(f fixture, e edit, v map[string]int) error {
 			return fmt.Errorf("sibling edit measured %d leaves", v["measurements"])
 		}
 	case "clean":
-		if calls != 0 || v["schedulerVisits"] != 0 || v["frameWrites"] != 0 {
+		if v["hits"] != 0 || v["misses"] != 0 || v["schedulerVisits"] != 0 || v["frameWrites"] != 0 {
 			return fmt.Errorf("clean tree entered layout %v", v)
 		}
 	case "root-check":
-		if v["styleReads"] != 0 || v["ruleReads"] != 0 || v["childReads"] != 0 || v["measurements"] != 0 || v["delivered"] != 0 {
+		if v["misses"] != 0 || v["delivered"] != 0 {
 			return fmt.Errorf("clean root revisited its subtree %v", v)
 		}
 	case "size-only", "size-repeat":
-		if v["plansBuilt"] != 0 || v["placementVisits"] != 0 || v["changed"] != 0 || v["delivered"] != 0 {
-			return fmt.Errorf("measurement built or published placement")
+		if v["placements"] != 0 || v["changed"] != 0 || v["delivered"] != 0 {
+			return fmt.Errorf("measurement published placement")
 		}
-		if e.label == "size-repeat" && (v["hits"] != 1 || v["misses"] != 0 || v["measurements"] != 0) {
+		if e.label == "size-repeat" && (v["hits"] != 1 || v["misses"] != 0) {
 			return fmt.Errorf("repeated measurement failed to reuse the root")
-		}
-	case "cascade":
-		if v["freezeRounds"] > len(f.nodes)-1 {
-			return fmt.Errorf("more freeze rounds than items")
 		}
 	}
 	return nil

@@ -18,99 +18,51 @@ extension LayoutConstraints {
             height: LayoutAxis(minimum: minHeight, available: .limited(maxHeight)))
     }
 
-    init(_ offer: LayoutProposal) {
-        func maximum(_ axis: LayoutAxis) -> Double {
-            if let fixed = axis.definite { return fixed }
-            if case .limited(let limit) = axis.available { return limit }
-            if axis.available == .minContent { return axis.minimum }
-            return .infinity
+    init(_ offer: Offer) {
+        func maximum(_ axis: OfferAxis) -> Double {
+            if axis.fixed >= 0 { return axis.fixed }
+            if axis.space >= 0 { return axis.space }
+            return axis.space == OfferAxis.minContent ? axis.minimum : .infinity
         }
-        // LayoutAxis already canonicalized the range. Intrinsic minimum
+        // The offer already canonicalized the range. Intrinsic minimum
         // content collapses to the lower bound even when it is positive.
-        minWidth = offer.width.definite ?? offer.width.minimum
-        minHeight = offer.height.definite ?? offer.height.minimum
+        minWidth = offer.width.definite.or(offer.width.minimum)
+        minHeight = offer.height.definite.or(offer.height.minimum)
         maxWidth = max(minWidth, maximum(offer.width))
         maxHeight = max(minHeight, maximum(offer.height))
     }
 }
 
 extension View {
-    var layoutChildCount: Int {
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.countReads += 1
-        #endif
-        return layoutMemberCount
-    }
-
-    func layoutChild(at index: Int) -> View {
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.childReads += 1
-        #endif
-        if layoutUsesNativePrefix { return childViews[index] }
-        #if LAYOUT_DIAGNOSTICS
-        LayoutDiagnostics.current.mixedChildReads += 1
-        #endif
-        return layoutAttachment!.store.child(of: self, at: index)
-    }
-
     private func storeLayoutStyle(_ style: borrowing LayoutStyle) {
         #if LAYOUT_PHASES
         let start = ContinuousClock.now
         defer { ViewLayoutDiagnostics.current.compiling += start.duration(to: .now) }
         #endif
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.styleReads += 1
-        #endif
-        authoredLayout = LayoutRules.Authored(style)
+        authoredLayout = AuthoredStyle(style)
     }
 
-    var layoutRules: LayoutRules {
+    func measureLeaf(_ constraints: LayoutConstraints) -> Metrics {
         #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.ruleReads += 1
+        ViewLayoutDiagnostics.current.measure(self, constraints)
         #endif
-        let attachment = layoutAttachment!
-        var rules = attachment.store.rules(attachment.token)
-        if collapsesLayout { rules.visibility = .excluded }
-        return rules
-    }
-
-    func measureLeaf(proposal: LayoutProposal) -> LayoutMetrics {
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.measure(self, proposal)
-        #endif
-        let constraints = LayoutConstraints(proposal)
         // Even a tight offer must run the callback before reading baselines.
         let measured = measure(constraints)
-        #if LAYOUT_DIAGNOSTICS
-        if constraints.hasTightWidth && constraints.hasTightHeight {
-            ViewLayoutDiagnostics.current.tightMeasurements += 1
-        }
-        #endif
         let size =
             constraints.hasTightWidth && constraints.hasTightHeight
             ? Size(width: constraints.minWidth, height: constraints.minHeight)
             : constraints.constrain(measured)
-        let baseline = layoutBaselineProvider?.layoutBaselines(for: size)
-        return LayoutMetrics(
-            size: LayoutSize(width: size.width, height: size.height),
-            firstBaseline: baseline?.firstFromTop,
-            lastBaseline: baseline.map { size.height - $0.lastFromBottom })
+        let extent = Extent(width: size.width, height: size.height)
+        guard let provider = layoutBaselineProvider else { return Metrics(extent) }
+        let baseline = provider.layoutBaselines(for: size)
+        return Metrics(
+            extent, first: baseline.firstFromTop, last: size.height - baseline.lastFromBottom)
     }
+}
 
-    func withLayoutState<Result>(_ body: (inout LayoutState) -> Result) -> Result {
-        #if LAYOUT_DIAGNOSTICS
-        ViewLayoutDiagnostics.current.stateAccesses += 1
-        #endif
-        // The root establishes the connected store before traversal.
-        // Keep first attachment and survivor restoration out of the loop.
-        let attachment: LayoutAttachment
-        if let current = layoutAttachment, !current.store.retiring {
-            attachment = current
-        } else {
-            attachment = ensureLayoutAttachment()
-        }
-        return attachment.store.withState(attachment.token, body)
-    }
+/// Why a view's layout must be read again.
+enum LayoutChange {
+    case style, content, children
 }
 
 extension View {
@@ -149,22 +101,13 @@ extension View {
             // A changed dimension proves inequality without expanding
             // the previous authored style. Preserve exact authored equality
             // for gaps and other fields that can compile to the same rules.
-            let old = authoredLayout.rules
-            if old.width == newValue.width, old.height == newValue.height,
-                authoredLayout.style == newValue
-            {
+            // A changed dimension proves inequality without expanding
+            // the previous authored style.
+            let old = authoredLayout
+            if old.width == newValue.width, old.height == newValue.height, old.style == newValue {
                 return
             }
             storeLayoutStyle(newValue)
-            if let attachment = layoutAttachment {
-                #if LAYOUT_PHASES
-                let started = ContinuousClock.now
-                #endif
-                attachment.store.updateRules(attachment.token, authoredLayout.rules)
-                #if LAYOUT_PHASES
-                LayoutDiagnostics.current.ruleUpdateTime += started.duration(to: .now)
-                #endif
-            }
             if old.visibility != newValue.visibility { recordMutation(.visibility) }
             if old.overflow != newValue.overflow { clipsToBounds = newValue.overflow != .visible }
             if old.flow != newValue.flow {
@@ -188,14 +131,14 @@ extension View {
             }
             guard storedLayoutDirection != newValue else { return }
             storedLayoutDirection = newValue
-            invalidateLayout(.environment)
+            invalidateLayout(.content)
         }
     }
 
     /// Most recent logical geometry, including baselines, insets and overflow.
     public var layoutResult: LayoutResult? {
         guard let attachment = layoutAttachment else { return detachedLayout?.result }
-        return attachment.store.withState(attachment.token) { $0.result }
+        return attachment.store.published(attachment.token)
     }
 
     /// Swift-managed layout members in native child order.
@@ -224,23 +167,29 @@ extension View {
     }
 
     func invalidateLayout(_ change: LayoutChange) {
-        LayoutSolver.invalidate(self, change)
         #if LAYOUT_PHASES
         let started = ContinuousClock.now
         #endif
+        if let attachment = layoutAttachment {
+            switch change {
+            case .style: attachment.store.restyle(self)
+            case .content: attachment.store.invalidate(attachment.token)
+            case .children:
+                attachment.store.membersChanged(self)
+                attachment.store.invalidate(attachment.token)
+            }
+        }
+        #if LAYOUT_PHASES
+        let invalidated = ContinuousClock.now
+        LayoutDiagnostics.current.invalidationTime += started.duration(to: invalidated)
+        #endif
         layoutRoot.setNeedsLayout()
         #if LAYOUT_PHASES
-        LayoutDiagnostics.current.scheduleTime += started.duration(to: .now)
+        LayoutDiagnostics.current.scheduleTime += invalidated.duration(to: .now)
         #endif
     }
 
-    func layoutMembershipChanged(
-        from start: Int = 0, keepingLast tail: Int = 0, appending child: View? = nil
-    ) {
-        layoutAttachment?.store.updateChildren(
-            of: self, appending: child, edit: (start, tail))
-        invalidateLayout(.children)
-    }
+    func layoutMembershipChanged() { invalidateLayout(.children) }
 
     func measureLayout(_ constraints: LayoutConstraints) -> Size {
         guard !measuringLayout else { return constraints.constrain(.zero) }
@@ -304,7 +253,7 @@ extension View {
         #if LAYOUT_PHASES
         let finishing = ContinuousClock.now
         #endif
-        changed.recycle(in: layoutAttachment!.store)
+        changed.recycle()
         uiContext.finishLayoutPass()
         #if LAYOUT_PHASES
         ViewLayoutDiagnostics.current.finishingPass += finishing.duration(to: .now)

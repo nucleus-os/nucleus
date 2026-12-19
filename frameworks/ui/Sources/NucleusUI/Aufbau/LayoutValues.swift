@@ -1,12 +1,3 @@
-// Logical lengths are finite and nonnegative. Only positions can be negative.
-func extent(_ value: Double) -> Double {
-    value.isFinite ? max(0, value) : 0
-}
-
-func sum(_ a: Double, _ b: Double) -> Double {
-    min(a + b, .greatestFiniteMagnitude)
-}
-
 /// A measured extent in logical units.
 public struct LayoutSize: Equatable, Sendable {
     /// Horizontal extent.
@@ -44,31 +35,6 @@ public struct LayoutInsets: Equatable, Sendable {
     var vertical: Double { sum(top, bottom) }
 }
 
-/// The size and optional text baselines of one box.
-struct LayoutMetrics: Equatable, Sendable {
-    /// Extent of the box.
-    let size: LayoutSize
-    /// Distance from the top edge to the first baseline.
-    let firstBaseline: Double?
-    /// Distance from the top edge to the last baseline.
-    let lastBaseline: Double?
-
-    var hasBaseline: Bool { firstBaseline != nil || lastBaseline != nil }
-
-    /// Discards nonfinite baselines and bounds the remaining offsets by the height.
-    init(
-        size: LayoutSize = .init(), firstBaseline: Double? = nil, lastBaseline: Double? = nil
-    ) {
-        self.size = size
-        self.firstBaseline = firstBaseline.flatMap {
-            $0.isFinite ? min(size.height, extent($0)) : nil
-        }
-        self.lastBaseline = lastBaseline.flatMap {
-            $0.isFinite ? min(size.height, extent($0)) : nil
-        }
-    }
-}
-
 /// A rectangle relative to the parent's top left corner.
 public struct LayoutFrame: Equatable, Sendable {
     /// Horizontal position, increasing to the right.
@@ -93,13 +59,6 @@ public struct LayoutResult: Equatable, Sendable {
     public let firstBaseline: Double?
     /// Last baseline relative to the frame's top edge.
     public let lastBaseline: Double?
-
-    func at(x: Double, y: Double) -> LayoutResult {
-        LayoutResult(
-            visibility: visibility, frame: LayoutFrame(x: x, y: y, size: frame.size),
-            contentInsets: contentInsets,
-            overflow: overflow, firstBaseline: firstBaseline, lastBaseline: lastBaseline)
-    }
 }
 
 /// Space offered on one axis, including explicit intrinsic sizing queries.
@@ -114,36 +73,10 @@ enum LayoutSpace: Equatable, Sendable {
     case maxContent
 }
 
-/// Independent constraints and percentage reference for a single axis.
+/// A root's constraints on one axis and the reference for its percentages.
 struct LayoutAxis: Equatable, Sendable {
-    /// Lower bound in logical units.
-    let minimum: Double
-    // All lengths are finite and nonnegative after normalization. Encode
-    // modes outside that domain, retaining every bit of logical precision.
-    private let space: Double
-    private let fixed: Double
-    private let base: Double
-    var available: LayoutSpace {
-        switch space {
-        case -1: .unbounded
-        case -2: .minContent
-        case -3: .maxContent
-        default: .limited(space)
-        }
-    }
-    var definite: Double? { fixed < 0 ? nil : fixed }
-    var percentageBase: Double? { base < 0 ? nil : base }
-
-    // After percentage resolution, a definite axis fixes both bounds
-    // delivered to View.measure and the result of constrain(). Insetting
-    // it subtracts the same amount from the definite size in either case.
-    // Child offers derive their limits and percentage bases from that
-    // same definite size. Intrinsic modes still affect line breaking.
-    func hasSameBounds(as other: Self) -> Bool {
-        if self == other { return true }
-        return fixed >= 0 && fixed == other.fixed && base < 0 && other.base < 0
-            && space >= -1 && other.space >= -1
-    }
+    let offer: OfferAxis
+    let percentageBase: Double?
 
     /// Normalizes a range. Positive infinity means unbounded space. Invalid
     /// maxima collapse to the minimum. Equal bounds imply a definite size.
@@ -151,33 +84,15 @@ struct LayoutAxis: Equatable, Sendable {
         minimum: Double = 0, available: LayoutSpace = .unbounded,
         definite: Double? = nil, percentageBase: Double? = nil
     ) {
-        let lower = extent(minimum)
-        self.minimum = lower
-        base = percentageBase.flatMap { $0.isFinite ? extent($0) : nil } ?? -1
-        let target = definite.flatMap { $0.isFinite ? max(lower, $0) : nil }
-        switch available {
-        case .limited(let limit) where limit != .infinity:
-            let upper = max(lower, extent(limit))
-            space = upper
-            fixed = lower == upper ? lower : target.map { min(upper, $0) } ?? -1
-        case .limited, .unbounded:
-            space = -1
-            fixed = target ?? -1
-        case .minContent:
-            space = -2
-            fixed = target ?? -1
-        case .maxContent:
-            space = -3
-            fixed = target ?? -1
-        }
-    }
-
-    /// Resolves a content contribution against this axis.
-    func constrain(_ length: Double) -> Double {
-        if let definite { return definite }
-        let value = max(minimum, extent(length))
-        if case .limited(let upper) = available { return min(upper, value) }
-        return value
+        let space =
+            switch available {
+            case .unbounded: OfferAxis.unbounded
+            case .limited(let limit): limit == .infinity ? limit : extent(limit)
+            case .minContent: OfferAxis.minContent
+            case .maxContent: OfferAxis.maxContent
+            }
+        offer = OfferAxis(minimum: minimum, space: space, definite: definite ?? .absent)
+        self.percentageBase = percentageBase.flatMap { $0.isFinite ? extent($0) : nil }
     }
 }
 
@@ -191,12 +106,6 @@ public enum LayoutDirection: Sendable {
 
 /// All external sizing and placement inputs for a box.
 struct LayoutProposal: Equatable, Sendable {
-    func hasSameInputs(as other: Self) -> Bool {
-        direction == other.direction && environmentRevision == other.environmentRevision
-            && width.hasSameBounds(as: other.width)
-            && height.hasSameBounds(as: other.height)
-    }
-
     /// Horizontal constraints.
     var width: LayoutAxis
     /// Vertical constraints.
@@ -215,6 +124,11 @@ struct LayoutProposal: Equatable, Sendable {
         self.height = height
         self.direction = direction
         self.environmentRevision = environmentRevision
+    }
+
+    var offer: Offer { Offer(width: width.offer, height: height.offer) }
+    var base: Extent {
+        Extent(width: width.percentageBase ?? .absent, height: height.percentageBase ?? .absent)
     }
 }
 
