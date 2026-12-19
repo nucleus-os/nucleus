@@ -69,27 +69,26 @@ and repeat its baseline before attributing a difference to Aufbau.
 | Live against retained frames, grid | 1/6 | 1/6 | 6/6 |
 | Original live budgets | 28/38 | 37/38 | 38/38 |
 
-Keep the current pair, the retained engine reports, the two [fixed controls](#aufbau-redesign-results-on-linux)
-and evidence used by open investigations. At each accepted phase replace
-the current tables and linked reports together. Keep new failure modes,
-tests and reopening conditions with their checks. Leave superseded
-experiments in repository history. Never overwrite the frozen targets.
+Keep the results of the current pair, the retained engine, the two
+[fixed controls](#aufbau-redesign-results-on-linux) and open
+investigations here as tables and findings, and replace the current
+tables at each accepted phase. The reports a run exports stay out of the
+repository: the [controls](#run-the-controls) repeat a run at its
+revision, and revision `f9b0b03d7` holds the reports checked in before
+this rule. Keep new failure modes, tests and reopening
+conditions with their checks. Leave superseded experiments in repository
+history. Only the frozen targets are checked in, because the reports read
+them. Never overwrite them.
 
 ### Retained engine baseline
 
 The completed retained computation work established the starting point
 for the performance redesign. Its solver has since been
-[replaced](#solver-core). Keep these reports as the control for the
-cumulative gain.
+[replaced](#solver-core). It is the control for the cumulative gain.
 
 The Linux reference pair is `entrypath78` and `entrypath78b`, with
 `entrypath78v` and `entrypath78w` for identical views. Phase numbers
 in those measurements refer to the completed retained computation work.
-
-- `entrypath78-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78-linux-x86_64.csv).
-- `entrypath78b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-entrypath78b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-entrypath78b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-entrypath78b-linux-x86_64.csv).
-- `entrypath78v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78v-linux-x86_64.csv).
-- `entrypath78w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-entrypath78w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-entrypath78w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-entrypath78w-linux-x86_64.csv).
 
 ### Ordered delivery baseline
 
@@ -192,9 +191,6 @@ executor for every isolated `deinit`, and allocates 8 bytes when the
 caller holds a task-local value. Only building and releasing a subtree
 as a whole can close the rest.
 
-- `vw140a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-vw140a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-vw140a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-vw140a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-vw140a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-vw140a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-vw140a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-vw140a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-vw140a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-vw140a-linux-x86_64.csv).
-- `vw140b-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-vw140b-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-vw140b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-vw140b-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-vw140b-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-vw140b-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-vw140b-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-vw140b-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-vw140b-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-vw140b-linux-x86_64.csv).
-
 ### Latest accepted results
 
 These runs accepted the solver core over shared release libraries. Linux
@@ -296,9 +292,6 @@ match. The diagnostic replay passes, and all 32 clean steps skip the
 solver, writes and hooks. UI, application, embedder, shell, SDK consumer,
 browser and Android host checks pass, as do the UI, application and Metal
 suites on macOS.
-
-- `rd110a-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd110a-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd110a-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd110a-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd110a-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd110a-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd110a-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd110a-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd110a-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd110a-linux-x86_64.csv).
-- `rd110c-cpu6` [opportunities](../../../integration-tests/layout/Reference/opportunities-rd110c-linux-x86_64.csv), [opportunity detail](../../../integration-tests/layout/Reference/opportunity-detail-rd110c-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-rd110c-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/scorecard-rd110c-linux-x86_64.csv), [solve](../../../integration-tests/layout/Reference/solve-rd110c-linux-x86_64.csv), [solve scorecard](../../../integration-tests/layout/Reference/solve-scorecard-rd110c-linux-x86_64.csv), [views](../../../integration-tests/layout/Reference/views-rd110c-linux-x86_64.csv), [views scorecard](../../../integration-tests/layout/Reference/views-scorecard-rd110c-linux-x86_64.csv), [views adapter](../../../integration-tests/layout/Reference/views-adapter-rd110c-linux-x86_64.csv).
 
 #### Implementation comparison on Linux
 
@@ -425,24 +418,12 @@ The original integration's Phase 11 repeated the release lanes on CPU 6 with Swi
 application, shell, UI tests, browser and validation adapters. The four
 Phase 7A replays matched byte for byte.
 
-- `qual04-cpu6` [retained](../../../integration-tests/layout/Reference/retained-qual04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-qual04-linux-x86_64.csv).
-- `qual04-cpu6` [solve](../../../integration-tests/layout/Reference/solve-qual04-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-qual04-linux-x86_64.csv).
-- `qual05r1-cpu6` [retained](../../../integration-tests/layout/Reference/retained-qual05r1-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-qual05r1-linux-x86_64.csv).
-- `qual05-cpu6` [solve](../../../integration-tests/layout/Reference/solve-qual05-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-qual05-linux-x86_64.csv).
-- `same02-cpu6` [same views](../../../integration-tests/layout/Reference/views-same02-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-same02-linux-x86_64.csv) and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-same02-linux-x86_64.csv).
-- `same03-cpu6` [same views](../../../integration-tests/layout/Reference/views-same03-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-same03-linux-x86_64.csv) and [adapter replay](../../../integration-tests/layout/Reference/views-adapter-same03-linux-x86_64.csv).
-
 ### Dependencies across edits on Linux
 
 Retaining grid dependencies removed 64 measurements per track resize
 without changing frame writes across 931 steps. This is the cumulative
 control for direct evaluation. The paired runs met 33/38 live budgets,
 led two live grid operations and led one solver grid operation twice.
-
-- `inputs25-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25-linux-x86_64.csv).
-- `inputs25b-cpu6` [solve](../../../integration-tests/layout/Reference/solve-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/solve-scorecard-inputs25b-linux-x86_64.csv), [retained](../../../integration-tests/layout/Reference/retained-inputs25b-linux-x86_64.csv) and [scorecard](../../../integration-tests/layout/Reference/scorecard-inputs25b-linux-x86_64.csv).
-- `inputs25v-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25v-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25v-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25v-linux-x86_64.csv).
-- `inputs25w-cpu6` [comparisons](../../../integration-tests/layout/Reference/views-inputs25w-linux-x86_64.csv), [scorecard](../../../integration-tests/layout/Reference/views-scorecard-inputs25w-linux-x86_64.csv) and [adapter costs](../../../integration-tests/layout/Reference/views-adapter-inputs25w-linux-x86_64.csv).
 
 ## Run the controls
 
@@ -475,7 +456,8 @@ the release's host `shermes`. All five files must match the release.
 
 ## Retained integration
 
-Export accepted CSVs with Collider's `--output`. Reuse the exact
+Export accepted CSVs with Collider's `--output` below `.nucleus`, which
+Git ignores, and record their findings here. Reuse the exact
 run label, verify the task keys against the original run and compare
 the exported files byte for byte. Use distinct destinations for each
 trial. Keep the [frozen targets](#swift-solver-targets) read-only.
