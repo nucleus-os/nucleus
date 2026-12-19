@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "modules/skparagraph/include/Paragraph.h"
+#include "modules/skparagraph/include/ParagraphPainter.h"
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkData.h"
 #include "include/core/SkMatrix.h"
@@ -873,10 +874,43 @@ extern "C" bool nucleus_skia_borrow_text_layout(
 }
 
 namespace {
+// Only plain, single-foreground runs use this painter. SkParagraph retains
+// the glyph blobs, positioning and line clips. Change a local paint copy.
+class ForegroundPainter final : public ::skia::textlayout::ParagraphPainter {
+public:
+    ForegroundPainter(SkCanvas *canvas, Color color)
+        : canvas_(canvas), color_{color.r, color.g, color.b, 1} {}
+
+    void drawTextBlob(const sk_sp<SkTextBlob>& blob, SkScalar x, SkScalar y,
+                      const SkPaintOrID& source) override {
+        const auto *original = std::get_if<SkPaint>(&source);
+        SkPaint paint = original ? *original : SkPaint{};
+        paint.setColor(color_, nullptr);
+        canvas_->drawTextBlob(blob, x, y, paint);
+    }
+
+    void save() override { canvas_->save(); }
+    void restore() override { canvas_->restore(); }
+    void translate(SkScalar x, SkScalar y) override { canvas_->translate(x, y); }
+    void clipRect(const SkRect& rect) override { canvas_->clipRect(rect); }
+
+    // Rich text always goes through Skia's standard painter.
+    void drawTextShadow(const sk_sp<SkTextBlob>&, SkScalar, SkScalar, SkColor, SkScalar) override {}
+    void drawRect(const SkRect&, const SkPaintOrID&) override {}
+    void drawFilledRect(const SkRect&, const DecorationStyle&) override {}
+    void drawPath(const SkPath&, const DecorationStyle&) override {}
+    void drawLine(SkScalar, SkScalar, SkScalar, SkScalar, const DecorationStyle&) override {}
+
+private:
+    SkCanvas *canvas_;
+    SkColor4f color_;
+};
+
 struct TextLayoutPaintContext final {
     SkCanvas *canvas;
     RectF dst;
-    float alpha;
+    Color color;
+    bool overrideForeground;
 };
 
 void paintBorrowedTextLayout(
@@ -899,17 +933,22 @@ void paintBorrowedTextLayout(
         : 1.0f;
     context->canvas->save();
     context->canvas->translate(context->dst.x, context->dst.y);
-    if (context->alpha < 1.0f) {
+    if (context->color.a < 1.0f) {
         SkPaint layerPaint;
         layerPaint.setAlphaf(
-            std::clamp(context->alpha, 0.0f, 1.0f));
+            std::clamp(context->color.a, 0.0f, 1.0f));
         context->canvas->saveLayer(nullptr, &layerPaint);
     }
     if (scale > 0.0f && scale != 1.0f) {
         context->canvas->scale(scale, scale);
     }
-    paragraph->paint(context->canvas, 0.0f, 0.0f);
-    if (context->alpha < 1.0f) {
+    if (context->overrideForeground) {
+        ForegroundPainter filtered(context->canvas, context->color);
+        paragraph->paint(&filtered, 0.0f, 0.0f);
+    } else {
+        paragraph->paint(context->canvas, 0.0f, 0.0f);
+    }
+    if (context->color.a < 1.0f) {
         context->canvas->restore();
     }
     context->canvas->restore();
@@ -920,12 +959,13 @@ void paintBorrowedTextLayout(
 void Canvas::drawTextLayout(
     uint64_t handle,
     RectF dst,
-    float alpha) const noexcept {
+    Color color,
+    bool overrideForeground) const noexcept {
     interopVoid([&] {
         if (!isValid() || handle == 0) {
             return;
         }
-        TextLayoutPaintContext context{impl_->canvas, dst, alpha};
+        TextLayoutPaintContext context{impl_->canvas, dst, color, overrideForeground};
         (void)nucleus_skia_borrow_text_layout(
             handle,
             &context,

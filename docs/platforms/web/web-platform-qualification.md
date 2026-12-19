@@ -781,6 +781,25 @@ Run applications directly using the [samples repository](https://github.com/nucl
 That repository owns application source, SDK pins, build instructions and
 serving. No Nucleus command launches or drives the applications.
 
+### Retained controls
+
+Collider run `20261219T043748.992Z-1822212557` resolved Web distribution
+`996ec7977845`, portable frame `a639e4451a1e` and returning application
+`81abc7876e35`. The external counter built from that archive and its pinned
+native dependency. The Web compiler used the December 11, 2026 Swift
+development snapshot and native used Swift 6.4.4.
+
+Headless Chrome 159.0.8154.58 with Vulkan ANGLE and WebGPU enabled
+reported an RTX 4090 renderer and a non-fallback NVIDIA adapter.
+The headless page capture returned transparent pixels. To check drawing,
+queue a test-only copy of the current RGBA8 canvas texture after submission
+and before expiry. Map the buffer asynchronously. The 180 by 48 button
+and 240 by 48 field contained 137 and 85 distinct values. Each region's
+pixel checksum repeated when resizing from 520 by 340 to 736 by 490.
+Both changed after clicking the counter and the semantic title advanced
+from Count 0 to Count 1. This verifies GPU texture contents. Normal
+desktop presentation remains a separate check.
+
 ### Web 0.9.0 preview 2
 
 The [experimental archive](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.2)

@@ -55,9 +55,8 @@ public struct PaintRecording: Sendable, Equatable {
     package var isEmpty: Bool { commands.isEmpty }
 
     /// Runtime effects may sample outside the invalidated region, so the
-    /// renderer must rebuild the complete backing for those recordings. Every
-    /// other command is replayed from the beginning under an outer damage clip,
-    /// preserving save/restore, clip, and destination-blend semantics.
+    /// renderer must rebuild the complete backing for those recordings. Bounded
+    /// draws may be culled under the damage clip in original state and blend order.
     package var supportsLocalizedDamage: Bool {
         !commands.contains {
             $0.shading == .effect || $0.effectHandle != 0
@@ -90,7 +89,17 @@ struct FillVisual {
         }
     }
 
+    struct Material: Equatable {
+        let color: Color
+        let blend: BlendMode
+        let alpha: Double
+        let antialias: Bool
+    }
+
     fileprivate(set) var geometry: Geometry?
+    fileprivate(set) var material: Material?
+    fileprivate(set) var placement: AffineTransform?
+    fileprivate(set) var command = PaintCommand(kind: .path)
 }
 
 /// The drawing surface handed to `View.draw(in:)`.
@@ -122,7 +131,7 @@ public final class GraphicsContext {
         return balanced
     }
 
-    private struct State {
+    fileprivate struct State: Equatable {
         var fillColor = Color(1, 1, 1, 1)
         var strokeColor = Color(1, 1, 1, 1)
         var lineWidth: Double = 1
@@ -132,6 +141,62 @@ public final class GraphicsContext {
         var alpha: Double = 1
         var antialias = true
         var transform = AffineTransform.identity
+    }
+
+    /// One immutable generation of a named, balanced built-in drawing. The
+    /// owning property supplies identity even when adjacent elements disappear.
+    /// Keys use the input values themselves so unrelated generations never wrap.
+    final class Visual<Key: Equatable> {
+        fileprivate let key: Key
+        fileprivate let initial: State
+        fileprivate let final: State
+        fileprivate let drawing: PaintRecording
+
+        fileprivate init(_ key: Key, _ initial: State, _ final: State, _ drawing: PaintRecording) {
+            self.key = key
+            self.initial = initial
+            self.final = final
+            self.drawing = drawing
+        }
+    }
+
+    /// Only closed framework operations may be retained. User overrides see
+    /// the live context and run on every requested display pass.
+    func retain<Key>(_ slot: inout Visual<Key>?, _ key: Key, draw: (GraphicsContext) -> Void) {
+        let visual: Visual<Key>
+        if let current = slot, current.key == key, current.initial == state {
+            visual = current
+        } else {
+            let local = GraphicsContext(textSystem: textSystem)
+            local.state = state
+            draw(local)
+            precondition(local.stack.isEmpty)
+            visual = Visual(key, state, local.state, local.storedRecording)
+            slot = visual
+        }
+        state = visual.final
+        let part = visual.drawing
+        if storedRecording.commands.isEmpty {
+            storedRecording = part
+            return
+        }
+        guard let offset = UInt32(exactly: storedRecording.payload.count),
+            part.payload.count <= Int.max - storedRecording.payload.count,
+            let count = UInt32(exactly: part.payload.count), count <= UInt32.max - offset
+        else { return }
+        for var command in part.commands {
+            if command.payloadLength != 0 { command.payloadOffset += offset }
+            if command.textLayoutHandle != 0 {
+                command.textLayoutHandle += UInt64(storedRecording.textLayouts.count)
+            }
+            if command.effectHandle != 0 {
+                command.effectHandle += UInt64(storedRecording.shaderSources.count)
+            }
+            append(command)
+        }
+        storedRecording.payload.append(contentsOf: part.payload)
+        storedRecording.textLayouts.append(contentsOf: part.textLayouts)
+        storedRecording.shaderSources.append(contentsOf: part.shaderSources)
     }
 
     private var state = State()
@@ -252,14 +317,24 @@ public final class GraphicsContext {
         guard let bytes = visual.geometry?.payload,
             let offset = UInt32(exactly: storedRecording.payload.count),
             let length = UInt32(exactly: bytes.count),
-            bytes.count <= Int.max - storedRecording.payload.count
+            length <= UInt32.max - offset, bytes.count <= Int.max - storedRecording.payload.count
         else { return }
-        var command = PaintCommand(kind: .path)
-        applyStyle(&command, color: color)
+        let material = FillVisual.Material(
+            color: color, blend: state.blendMode,
+            alpha: state.alpha, antialias: state.antialias)
+        if visual.material != material {
+            applyStyle(&visual.command, color: color)
+            visual.material = material
+        }
         let transform = state.transform
         defer { state.transform = transform }
         translateBy(x: rect.origin.x, y: rect.origin.y)
-        guard applyCurrentTransform(to: &command) else { return }
+        if visual.placement != state.transform {
+            guard applyCurrentTransform(to: &visual.command) else { return }
+            visual.placement = state.transform
+        }
+        // Only the offsets belong to this particular assembly.
+        var command = visual.command
         command.payloadOffset = offset
         command.payloadLength = length
         storedRecording.payload.append(contentsOf: bytes)
@@ -336,6 +411,30 @@ public final class GraphicsContext {
     /// Draw a shaped text layout. Plain `public` — text is a headline drawing
     /// operation, not publication plumbing.
     public func draw(_ layout: TextLayout, in rect: Rect) {
+        draw(layout, overridingForeground: false, in: rect)
+    }
+
+    struct GlyphInputs: Equatable {
+        let handle: UInt64
+        let rect: Rect
+        let color: Color
+    }
+
+    func drawPlain(
+        _ layout: TextLayout, in rect: Rect, color: Color,
+        retaining slot: inout Visual<GlyphInputs>?
+    ) {
+        fillColor = color
+        guard layout.hasBackendResource(in: textSystem), let storage = layout.storage else {
+            slot = nil
+            draw(layout, overridingForeground: true, in: rect)
+            return
+        }
+        let key = GlyphInputs(handle: storage.handle.rawValue, rect: rect, color: color)
+        retain(&slot, key) { $0.draw(layout, overridingForeground: true, in: rect) }
+    }
+
+    private func draw(_ layout: TextLayout, overridingForeground: Bool, in rect: Rect) {
         guard !layout.isEmpty, rect.isFinite, !rect.isEmpty else { return }
         guard layout.hasBackendResource(in: textSystem) else {
             // A host/backend failure is recoverable, but invisible text is not
@@ -347,6 +446,7 @@ public final class GraphicsContext {
         }
         storedRecording.textLayouts.append(layout.applyingDefaultColor(state.fillColor))
         var command = PaintCommand(kind: .textLayout)
+        command.overridesForeground = overridingForeground
         applyStyle(&command, color: state.fillColor)
         guard setGeometry(&command, rect) else {
             storedRecording.textLayouts.removeLast()

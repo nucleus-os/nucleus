@@ -31,7 +31,6 @@ open class Button: Control, ~Sendable {
     public var foregroundColor: Color {
         didSet {
             guard foregroundColor != oldValue else { return }
-            invalidateLayoutCache()
             setNeedsDisplay()
         }
     }
@@ -111,6 +110,10 @@ open class Button: Control, ~Sendable {
     private static let titleInsetWidth: Double = 24
     private static let titleInsetHeight: Double = 10
 
+    private var titleVisual: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+    private var chromeVisual: GraphicsContext.Visual<RingInputs>?
+    private var closeVisual: GraphicsContext.Visual<Size>?
+
     public override func draw(in context: GraphicsContext) {
         drawChrome(in: context)
         switch glyph {
@@ -118,28 +121,30 @@ open class Button: Control, ~Sendable {
             guard !title.isEmpty else { return }
             let layout = titleTextLayout(containerWidth: Double(frame.size.width))
             let y = max(0, (frame.size.height - layout.usedRect.size.height) * 0.5)
-            context.fillColor = foregroundColor
-            context.draw(
+            context.drawPlain(
                 layout,
                 in: Rect(
                     x: 0, y: y,
                     width: layout.usedRect.size.width,
-                    height: layout.usedRect.size.height))
+                    height: layout.usedRect.size.height), color: foregroundColor,
+                retaining: &titleVisual)
         case .close:
             // One stroked path with a round cap, rather than two rects faking
             // strokes. The rects could not express the cap at all.
-            let extent = max(0, min(frame.size.width, frame.size.height) * 0.5)
-            let centerX = frame.size.width * 0.5
-            let centerY = frame.size.height * 0.5
-            var path = Path()
-            path.move(to: Point(x: centerX - extent, y: centerY - extent))
-            path.addLine(to: Point(x: centerX + extent, y: centerY + extent))
-            path.move(to: Point(x: centerX + extent, y: centerY - extent))
-            path.addLine(to: Point(x: centerX - extent, y: centerY + extent))
             context.strokeColor = foregroundColor
-            context.lineWidth = 1.5
-            context.lineCap = .round
-            context.stroke(path)
+            context.retain(&closeVisual, frame.size) { context in
+                let extent = max(0, min(frame.size.width, frame.size.height) * 0.5)
+                let centerX = frame.size.width * 0.5
+                let centerY = frame.size.height * 0.5
+                var path = Path()
+                path.move(to: Point(x: centerX - extent, y: centerY - extent))
+                path.addLine(to: Point(x: centerX + extent, y: centerY + extent))
+                path.move(to: Point(x: centerX + extent, y: centerY - extent))
+                path.addLine(to: Point(x: centerX - extent, y: centerY + extent))
+                context.lineWidth = 1.5
+                context.lineCap = .round
+                context.stroke(path)
+            }
         }
     }
 
@@ -155,19 +160,18 @@ open class Button: Control, ~Sendable {
         } else {
             color = .role(.surfaceVariant)
         }
-        var path = Path()
-        path.addRoundedRect(
-            Rect(origin: .zero, size: bounds.size),
-            radii: cornerRadius.map { max(6, $0) })
-        context.fillColor = resolve(color)
-        context.fill(path)
+        let inputs = RingInputs(size: bounds.size, radii: cornerRadius, color: resolve(color))
+        context.retain(&chromeVisual, inputs) { context in
+            var path = Path()
+            path.addRoundedRect(
+                Rect(origin: .zero, size: bounds.size),
+                radii: cornerRadius.map { max(6, $0) })
+            context.fillColor = inputs.color
+            context.fill(path)
+        }
     }
 
-    /// One measured title layout per containerWidth, reused across intrinsicContentSize
-    /// and displayCommands instead of re-running a Skia paragraph measurement for each.
-    /// Built with the current foregroundColor so the color-independent metrics and the
-    /// color-matched draw path both reuse it; title/fontSize/foregroundColor changes
-    /// clear the cache.
+    /// Foreground changes reuse the measured paragraph.
     private var layoutCache: [Double?: TextLayout] = [:]
 
     private func titleTextLayout(containerWidth: Double?) -> TextLayout {
@@ -178,7 +182,7 @@ open class Button: Control, ~Sendable {
                     text: title,
                     font: Font.systemFont(ofSize: fontSize)
                         .scaled(by: uiContext.environment.textScale),
-                    color: foregroundColor)
+                    color: Color(1, 1, 1, 1))
             ],
             containerWidth: containerWidth,
             lineBreakMode: .byTruncatingTail,
@@ -189,6 +193,7 @@ open class Button: Control, ~Sendable {
     }
 
     private func invalidateLayoutCache() {
+        titleVisual = nil
         layoutCache.removeAll(keepingCapacity: true)
     }
 }

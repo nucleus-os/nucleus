@@ -332,49 +332,71 @@ public final class ImageView: View, ~Sendable {
             size: size)
     }
 
+    struct ImageInputs: Equatable {
+        let image: ImageHandle
+        let destination: Rect
+        let size: Size
+        let radii: CornerRadius
+        let mode: ImageContentMode
+        let tint: Color?
+        let saturation: Double
+        let blur: Double
+    }
+
+    var imageVisual: GraphicsContext.Visual<ImageInputs>?
+
     public override func draw(in context: GraphicsContext) {
-        guard let image else { return }
+        guard let image else {
+            imageVisual = nil
+            return
+        }
         let destination = destinationRect()
         guard destination.size.width > 0, destination.size.height > 0 else { return }
 
         let resolvedTint = tint.map { resolve($0) }
         let radii = cornerRadius.fitted(to: bounds.size)
-        let frame = Rect(origin: .zero, size: bounds.size)
-        func drawImage(in rect: Rect) {
-            context.draw(
-                image, in: rect, tint: resolvedTint, saturation: saturation,
-                blurRadius: blurRadius)
-        }
-        let overflows =
-            destination.origin.x < 0 || destination.origin.y < 0
-            || destination.origin.x + destination.size.width > frame.size.width
-            || destination.origin.y + destination.size.height > frame.size.height
-            || contentMode == .tile
-        if radii.isUniform && !overflows {
-            context.draw(
-                image, in: destination, cornerRadius: radii.topLeft,
-                tint: resolvedTint, saturation: saturation, blurRadius: blurRadius)
-            return
-        }
-        // Content that can overflow the frame, or rounded unevenly, is clipped
-        // to the frame's own shape.
-        context.saveGState()
-        var shape = Path()
-        shape.addRoundedRect(frame, radii: radii)
-        context.clip(to: shape)
-        if contentMode == .tile {
-            var y = 0.0
-            while y < frame.size.height {
-                var x = 0.0
-                while x < frame.size.width {
-                    drawImage(in: Rect(origin: Point(x: x, y: y), size: destination.size))
-                    x += destination.size.width
-                }
-                y += destination.size.height
+        let inputs = ImageInputs(
+            image: image, destination: destination, size: bounds.size,
+            radii: radii, mode: contentMode, tint: resolvedTint, saturation: saturation,
+            blur: blurRadius)
+        context.retain(&imageVisual, inputs) { context in
+            let frame = Rect(origin: .zero, size: bounds.size)
+            @MainActor func drawImage(in rect: Rect) {
+                context.draw(
+                    image, in: rect, tint: resolvedTint, saturation: saturation,
+                    blurRadius: blurRadius)
             }
-        } else {
-            drawImage(in: destination)
+            let overflows =
+                destination.origin.x < 0 || destination.origin.y < 0
+                || destination.origin.x + destination.size.width > frame.size.width
+                || destination.origin.y + destination.size.height > frame.size.height
+                || contentMode == .tile
+            if radii.isUniform && !overflows {
+                context.draw(
+                    image, in: destination, cornerRadius: radii.topLeft,
+                    tint: resolvedTint, saturation: saturation, blurRadius: blurRadius)
+                return
+            }
+            // Content that can overflow the frame, or rounded unevenly, is clipped
+            // to the frame's own shape.
+            context.saveGState()
+            var shape = Path()
+            shape.addRoundedRect(frame, radii: radii)
+            context.clip(to: shape)
+            if contentMode == .tile {
+                var y = 0.0
+                while y < frame.size.height {
+                    var x = 0.0
+                    while x < frame.size.width {
+                        drawImage(in: Rect(origin: Point(x: x, y: y), size: destination.size))
+                        x += destination.size.width
+                    }
+                    y += destination.size.height
+                }
+            } else {
+                drawImage(in: destination)
+            }
+            context.restoreGState()
         }
-        context.restoreGState()
     }
 }

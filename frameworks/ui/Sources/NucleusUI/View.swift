@@ -647,6 +647,19 @@ open class View: Responder, Accessible, ~Sendable {
         setNeedsDisplay()
     }
 
+    struct StyleInputs: Equatable {
+        let style: ViewStyle
+        let size: Size
+    }
+    var styleVisual: GraphicsContext.Visual<StyleInputs>?
+
+    struct RingInputs: Equatable {
+        let size: Size
+        let radii: CornerRadius
+        let color: Color
+    }
+    var ringVisual: GraphicsContext.Visual<RingInputs>?
+
     /// Whether the standard ring is added after this view draws.
     open var drawsFocusRing: Bool { acceptsFirstResponder }
 
@@ -654,17 +667,21 @@ open class View: Responder, Accessible, ~Sendable {
         guard isFocused, drawsFocusRing,
             bounds.size.width > 0, bounds.size.height > 0
         else { return }
-        var path = Path()
-        path.addRoundedRect(
-            Rect(
-                x: 1,
-                y: 1,
-                width: max(0, bounds.size.width - 2),
-                height: max(0, bounds.size.height - 2)),
-            radii: cornerRadius.map { max(2, $0) })
-        context.strokeColor = resolve(.role(.primary))
-        context.lineWidth = 2
-        context.stroke(path)
+        let inputs = RingInputs(
+            size: bounds.size, radii: cornerRadius, color: resolve(.role(.primary)))
+        context.retain(&ringVisual, inputs) { context in
+            var path = Path()
+            path.addRoundedRect(
+                Rect(
+                    x: 1,
+                    y: 1,
+                    width: max(0, bounds.size.width - 2),
+                    height: max(0, bounds.size.height - 2)),
+                radii: cornerRadius.map { max(2, $0) })
+            context.strokeColor = inputs.color
+            context.lineWidth = 2
+            context.stroke(path)
+        }
     }
 
     // MARK: - Tracking

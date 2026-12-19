@@ -166,7 +166,7 @@ final class TextureProducer {
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
         width: Int32, height: Int32, kind: ProducerKind, range: ContentRange,
         damage: PlanRect? = nil,
-        draw: (nucleus.skia.Canvas) -> Void
+        draw: (nucleus.skia.Canvas, PlanRect?) -> Void
     ) -> UInt64? {
         let start = Trace.enabled ? ContinuousClock.now : nil
         var hit = false
@@ -279,13 +279,13 @@ final class TextureProducer {
         damage: PlanRect?,
         width: Int32,
         height: Int32,
-        draw: (nucleus.skia.Canvas) -> Void
+        draw: (nucleus.skia.Canvas, PlanRect?) -> Void
     ) -> Bool {
         var clear = nucleus.skia.Color()
         clear.a = 0
         guard let damage, let previousImage = unsafe previousImage else {
             unsafe canvas.clear(clear)
-            unsafe draw(canvas)
+            unsafe draw(canvas, nil)
             return false
         }
 
@@ -307,7 +307,7 @@ final class TextureProducer {
         clearPaint.alpha = 1
         clearPaint.blend = .src
         unsafe canvas.drawRect(damageRect, clearPaint)
-        unsafe draw(canvas)
+        unsafe draw(canvas, damage)
         unsafe canvas.restore()
         return true
     }
@@ -340,10 +340,17 @@ final class TextureProducer {
             imageDependencies: imageDependencies,
             width: width, height: height, kind: .paint, range: range,
             damage: rasterDamage
-        ) { canvas in
+        ) { canvas, preservedDamage in
+            let commands =
+                preservedDamage.map { rect in
+                    content.commands(
+                        intersecting: RenderModel.RenderRect(
+                            x: (rect.x - 1) / sx, y: (rect.y - 1) / sy,
+                            w: (rect.w + 2) / sx, h: (rect.h + 2) / sy))
+                } ?? content.commands
             if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
             unsafe PaintRasterizer.draw(
-                commands: content.commands, payload: content.payload, onto: canvas,
+                commands: commands, payload: content.payload, onto: canvas,
                 scaleX: sx, scaleY: sy,
                 resolveImage: resolveImage, resolveEffect: resolveEffect)
         }
@@ -403,7 +410,7 @@ final class TextureProducer {
             recorder: recorder, layerId: layerId, revision: revision,
             width: shadow.width, height: shadow.height, kind: .shadow,
             range: extended ? .extended : .standard
-        ) { canvas in
+        ) { canvas, _ in
             unsafe Self.drawShadow(shadow, on: canvas)
         }
     }

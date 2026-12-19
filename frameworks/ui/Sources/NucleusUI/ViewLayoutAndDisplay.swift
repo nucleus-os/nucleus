@@ -149,7 +149,17 @@ extension View {
                 view.pendingDisplayDamage = nil
                 let context = GraphicsContext(
                     textSystem: view.uiContext.services.textSystem)
-                view.storedStyle.draw(in: context, bounds: view.bounds)
+                var style = view.storedStyle
+                if style.border.isEmpty { style.cornerRadius = .zero }
+                if style.backgroundColor != nil || !style.border.isEmpty {
+                    let bounds = view.bounds
+                    context.retain(&view.styleVisual, StyleInputs(style: style, size: bounds.size))
+                    {
+                        style.draw(in: $0, bounds: bounds)
+                    }
+                } else {
+                    view.styleVisual = nil
+                }
                 view.draw(in: context)
                 view.drawFocusRing(in: context)
                 let recording = context.recording

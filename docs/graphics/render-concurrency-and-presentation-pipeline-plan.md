@@ -233,12 +233,13 @@ The [current publication](../architecture/nucleus-runtime-architecture.md#render
 uses paged layers, ordered child ranges and binding-specific acceptance.
 The [held-reader control](render-benchmarking.md#held-revision-publication)
 measures sparse changes. [Incremental scene compilation](incremental-scene-rendering-plan.md)
-Phase 1 now updates local records on the existing executor. Complete retained
-visuals, storage accounting, source restoration and bounded reclamation
-before moving the executor.
+Phase 1 updates local records on the existing executor.
+[Retained visuals](visual-primitives-and-materials-plan.md) Phase 1 reuses
+built-in drawings and culls bounded partial replays. Include the visual
+slots and coverage index in storage accounting. Complete source restoration
+and bounded reclamation before moving the executor.
 
-Complete [retained visuals](visual-primitives-and-materials-plan.md)
-Phase 1 here. Keep the published revision authoritative and its persistent
+Keep the published revision authoritative and its persistent
 compiled representation disposable. Measure both sides of publication.
 
 Replace the renderer's direct access to the live `RetainedTreeStore` with an

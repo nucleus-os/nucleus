@@ -126,6 +126,8 @@ public struct PaintCommand: Swift.Equatable, Swift.Sendable {
     public var saturation: Swift.Float
     public var color: NucleusGraphics.Color
     public var imageHandle: Swift.UInt64
+    /// A monochrome layout takes its foreground from this draw, preserving the shaped resource.
+    package var overridesForeground = false
     public var textLayoutHandle: Swift.UInt64
     public var effectHandle: Swift.UInt64
     public var payloadOffset: Swift.UInt32

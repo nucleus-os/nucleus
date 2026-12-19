@@ -1,8 +1,7 @@
 # Visual primitives and materials
 
-Status: active. [Rendering and presentation](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation) established paint production and fills owned by controls.
-Use the [incremental compiler](incremental-scene-rendering-plan.md#phase-1--compile-immutable-revisions-incrementally)
-for Phase 1. Complete Phase 2 after [native execution](native-render-execution-plan.md)
+Status: active. Phase 1 is complete on the existing executor.
+Complete Phase 2 after [native execution](native-render-execution-plan.md)
 Phase 2. Complete Phase 3 after incremental Phase 4 and before native
 execution Phase 4. Finish Phase 4 with view pixel alignment Phase 9.
 
@@ -23,30 +22,21 @@ does not change layout, hit testing or semantic identity.
 
 ## Phase 1 — Retain independently changing visuals
 
-The [first controls](../frameworks/ui/nucleus-ui-api-contract.md#coordinates-scale-and-drawing)
-share a view backing and retain local path geometry. Slider and toggle
-still emit complete recordings after invalidation. Preserve their drawing
-comparisons while reducing the commands that change.
+[Built-in controls](../frameworks/ui/nucleus-ui-api-contract.md#coordinates-scale-and-drawing)
+retain named local recordings. Track and thumb geometry, placement and
+paint update independently. Plain text reuses the same shaped paragraph
+when foreground changes. Selection, preedit, caret, focus, image and style
+drawings stay local to the control. Shadows and corner masks retain their
+layer identities. The [renderer](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+selects bounded draws only after preserving the prior backing. Custom
+overrides still produce a complete recording on the UI owner.
 
-Give built-in controls stable local identities for fills, borders, rounded
-shapes, paths, icons, images, glyph runs, decorations, focus rings, shadows
-and masks. Keep geometry, material, placement and resource generations
-independent. A switch moves its thumb without recording its track. A label
-changes foreground without reshaping. A caret or focus ring changes without
-replacing its owner’s drawing. Keep one layout for drawing, selection,
-input methods and accessibility and one glyph resource authority.
-
-Lower these values through the existing layer transactions. Retain complete
-custom recordings from GraphicsContext. Index large recordings by local
-coverage with the transform, clip and state needed to replay a range.
-Preserve balanced state and destination reads. Keep complete replay for
-unbounded operations. Never call a user drawing override on a render worker.
-
-**Gate.** Compare a bar, switch, multilingual label, selection and custom
-control with independent complete drawings. Count shaping, callbacks,
-changed records and replayed commands. Change one icon in a dense panel
-and one small region in a long recording. Verify localized work, identical
-clipping, transparent edges and correct removal after reuse.
+**Gate met.** [Retained visual checks](render-benchmarking.md#retained-visual-checks)
+compare bar and switch recordings, multilingual glyph pixels, selection,
+caret and custom drawing. One of 128 icon slots changed. Seven of 132
+commands reproduced the damaged pixels with clipping and destination
+removal. The layer transaction still carries a complete paint list.
+Measure assembly, index storage and backing copies in Phase 2.
 
 ## Phase 2 — Select drawing and storage by cost
 

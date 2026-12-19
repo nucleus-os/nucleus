@@ -56,11 +56,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     }
     public var textColor: Color {
         didSet {
-            // The cached layout carries the run color, so a color change must rebuild
-            // it (metrics are unaffected, but drawing would otherwise re-color
-            // and drop the paragraph storage).
-            if textColor != oldValue { invalidateLayoutCache() }
-            setNeedsDisplay()
+            if textColor != oldValue { setNeedsDisplay() }
         }
     }
 
@@ -139,25 +135,23 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         )
     }
 
+    var glyphVisual: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+
     public override func draw(in context: GraphicsContext) {
         let layout = textLayout(containerWidth: Double(frame.size.width))
-        guard !layout.isEmpty else { return }
-        context.fillColor = textColor
-        context.draw(
+        guard !layout.isEmpty else {
+            glyphVisual = nil
+            return
+        }
+        context.drawPlain(
             layout,
             in: Rect(
                 x: 0, y: 0,
                 width: layout.usedRect.size.width,
-                height: layout.usedRect.size.height))
+                height: layout.usedRect.size.height), color: textColor, retaining: &glyphVisual)
     }
 
-    /// Text layouts are expensive (each runs a full Skia paragraph measurement), and a
-    /// single label lays out its text several times per pass — intrinsicContentSize,
-    /// the baseline getters, and draw(in:). Cache one layout per containerWidth
-    /// (the only per-call variable); the run color is the current textColor, so the
-    /// metrics reads (color-independent) and drawing (color matches, so
-    /// its paragraph storage is preserved) both reuse the same measured layout. Any
-    /// layout- or color-affecting property change clears the cache.
+    /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
     private var layoutCache: [Double?: TextLayout] = [:]
 
     private func textLayout(containerWidth: Double?) -> TextLayout {
@@ -167,7 +161,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
                 TextRun(
                     text: text,
                     font: font.scaled(by: uiContext.environment.textScale),
-                    color: textColor)
+                    color: Color(1, 1, 1, 1))
             ],
             containerWidth: containerWidth,
             alignment: alignment.textAlignment,
@@ -180,6 +174,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     }
 
     private func invalidateLayoutCache() {
+        glyphVisual = nil
         layoutCache.removeAll(keepingCapacity: true)
     }
 }

@@ -368,6 +368,24 @@ full emission still scaled with draw count. The Skia comparison matched
 all 38 sampled frames. Recheck both measurements when changing the
 indices, order traversal or target projection.
 
+### Retained visual checks
+
+Run `collider build test.UITests.linux-x86_64 test.RendererTests.linux-x86_64`.
+Compare complete paths for both switch positions and the empty, partial
+and full bar. Move a slider and blink a caret, then select text. Check
+glyph identity and compare plain foreground pixels at half opacity with a
+separately shaped multilingual paragraph. Draw the original again to
+detect shared paint mutation.
+
+Change one of 128 icons, then remove it. Require one replacement and no
+stale paint. Reuse a fragment with and without preceding text and path
+payloads. Count one recording for three assemblies and one custom callback
+per invalidation. Compare the seven commands selected from a 132-command
+list against complete rasterization inside damage, including a transformed
+clip, destination removal and transparent edges. A blur restores full
+replay. These counts describe retained work and say nothing about elapsed
+time or bytes copied during publication.
+
 ### Frame copies and live scheduling
 
 Keep wall-clock budgets in performance qualification. In correctness tests

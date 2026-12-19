@@ -1,4 +1,4 @@
-import NucleusUI
+@testable import NucleusUI
 import UITestSupport
 import Testing
 
@@ -378,6 +378,30 @@ import Testing
 
         field.selectAllText()
         #expect(!field.isCaretVisible, "a range selection shows no caret")
+    }
+
+    @Test func caretAndSelectionKeepOneGlyphResource() throws {
+        let (field, window) = makeField("abc שלום")
+        #expect(window.makeFirstResponder(field))
+        field.displayIfNeeded()
+        let glyph = try #require(field.glyphVisual)
+        let first = field.cachedRecording
+        field.advanceCaretBlink(nowNs: 600_000_000)
+        field.displayIfNeeded()
+        #expect(field.glyphVisual === glyph)
+        #expect(field.cachedRecording.commands.count == first.commands.count - 1)
+        field.advanceCaretBlink(nowNs: 1_200_000_000)
+        field.displayIfNeeded()
+        #expect(field.cachedRecording == first)
+        field.selectAllText()
+        field.displayIfNeeded()
+        #expect(field.glyphVisual === glyph)
+        let selected = field.cachedRecording
+        field.selectionVisual = nil
+        field.glyphVisual = nil
+        field.setNeedsDisplay()
+        field.displayIfNeeded()
+        #expect(field.cachedRecording == selected)
     }
 
     @Test func theCaretBlinksOverTime() {

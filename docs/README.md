@@ -124,8 +124,9 @@ verification below.
    and [display composition](desktop/compositor/display-composition-plan.md)
    with render Phase 1.
    [Incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
-   Phase 1 runs on the existing executor. Finish [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
-   Phase 1 and snapshot lifetime accounting in render Phase 2.
+   Phase 1 and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md)
+   Phase 1 run on the existing executor. Finish snapshot lifetime accounting,
+   source restoration and bounded reclamation in render Phase 2.
    After render Phase 2 investigate snapshot handoff in
    [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
    Phase 2. Review the runtime and handoff results

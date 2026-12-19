@@ -17,6 +17,12 @@ internal import NucleusSynchronization
 package final class PaintContentStore: Sendable {
     package struct Content: Sendable {
         package let commands: [PaintCommand]
+        private let replay: PaintReplayIndex?
+
+        /// Caller includes the antialias fringe in recording-local points.
+        package func commands(intersecting damage: RenderRect) -> [PaintCommand] {
+            replay?.select(commands, in: damage) ?? commands
+        }
         /// Unique image resources referenced by this immutable command list.
         /// The renderer consumes this directly instead of rescanning commands
         /// every frame to infer cache dependencies.
@@ -35,6 +41,7 @@ package final class PaintContentStore: Sendable {
             width: Float, height: Float
         ) {
             self.commands = commands
+            replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(
                 Set(
                     commands.compactMap {

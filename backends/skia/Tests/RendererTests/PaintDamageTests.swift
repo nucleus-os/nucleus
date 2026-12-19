@@ -118,7 +118,7 @@ import Testing
             damage: PlanRect(x: 2, y: 0, w: 2, h: 4),
             width: width,
             height: height
-        ) { canvas in
+        ) { canvas, _ in
             var blue = nucleus.skia.Color()
             blue.b = 1
             blue.a = 1

@@ -455,6 +455,23 @@ connects it to views, focus, clipboard services and input methods.
 [Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
 carry line geometry and source positions without a live backend.
 
+The UI owner keys built-in drawings by their named property, input values
+and incoming graphics state. Reuse restores the outgoing state and rebases
+payload, text and effect references into the ordered view recording. These
+slots stay on the main actor. Custom overrides always record the entire view.
+Layer transactions continue to publish complete comparable values. The
+paragraph registry remains the only glyph resource owner.
+
+[PaintReplayIndex](../../frameworks/rendering/Sources/RenderModel/PaintReplayIndex.swift)
+indexes consecutive ranges in recording coordinates for bounded lists of
+at least 64 commands. Filled path bounds include every control point.
+Apply each draw's affine transform and keep state commands in source order.
+Pointwise destination blends retain every contributing predecessor.
+Strokes, uncertain glyph ink, filters, shaders and invalid bounds disable
+culling. Only a preserved backing permits a query. Expand the pixel clip
+by one pixel for antialiasing before mapping to local units. The original
+payload and complete list remain authoritative for fresh targets.
+
 Each native frame driver and browser painter owns one disposable
 [compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
 Its index maps layer identities to local geometry, scroll offsets, effect

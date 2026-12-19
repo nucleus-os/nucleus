@@ -142,6 +142,39 @@ private enum PaintFixtureResources {
 
     // MARK: - Geometry
 
+    @Test func localizedReplayPreservesTransformedClipsAndDestinationBlends() {
+        var bytes: [UInt8] = []
+        let (verbs, points) = rectPath(0, 0, 6.5, 8)
+        let shift = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 240, ty: 0)
+        var clip = pathCommand(verbs: verbs, points: points, into: &bytes, transform: shift)
+        clip.kind = .clipPath
+        var erase = pathCommand(verbs: verbs, points: points, into: &bytes, transform: shift)
+        erase.blend = .dstOut
+        erase.antialias = true
+        var commands = (0..<128).map {
+            PaintCommand(kind: .rect, x: Float($0 * 8), y: 0, w: 8, h: 8)
+        }
+        commands += [PaintCommand(kind: .save), clip, erase, PaintCommand(kind: .restore)]
+        let content = PaintContentStore.Content(
+            commands: commands, payload: bytes, width: 1024, height: 8)
+        let damage = RenderRect(x: 239, y: -1, w: 10, h: 10)
+        let selected = content.commands(intersecting: damage)
+        #expect(selected.count == 7)
+        let full = render(width: 1024, height: 8, commands: commands, payload: bytes)
+        let partial = render(width: 1024, height: 8, commands: selected, payload: bytes)
+        for y in 0..<8 {
+            for x in 240..<248 {
+                #expect(pixel(full, x, y, width: 1024) == pixel(partial, x, y, width: 1024))
+            }
+        }
+        #expect(pixel(partial, 240, 4, width: 1024).3 == 0)
+        #expect(pixel(partial, 247, 4, width: 1024).3 == 255)
+        commands[0].blurSigma = 1
+        let filtered = PaintContentStore.Content(
+            commands: commands, payload: bytes, width: 1024, height: 8)
+        #expect(filtered.commands(intersecting: damage) == commands)
+    }
+
     @Test func imageCommandDrawsResolvedPixels() {
         let command = PaintCommand(
             kind: .image, x: 0, y: 0, w: 20, h: 20,

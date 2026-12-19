@@ -72,11 +72,13 @@ Origins are top-left and Y increases downward. A host-provided
 geometry remains in `Double` until transaction lowering narrows it once for
 the render model.
 
-Controls can retain separate local paths for their fills. A slider or
-toggle updates the thumb transform and color independently of its track.
-The progress bar records its fill under the view's rounded clip. These
-visuals share one view, hit target and backing. Each draw still records
-all visible parts in order.
+Built-in controls retain named drawings within a view. A slider or toggle
+updates a thumb's placement and material independently of its track. A
+progress bar keeps the track under the layer's rounded clip. Plain labels,
+buttons and fields supply foreground at paint time. Selection, composition
+underlines, the caret and the focus ring can change while the paragraph
+and its glyphs remain live. Rich text keeps its run paints. Each control
+still has one hit target and one backing.
 
 `draw(in:)` recreates the view's complete retained recording after display
 invalidation. Save/restore, transforms, clips, paths, gradients, text and
@@ -85,7 +87,9 @@ optimization and does not change this semantic contract. Publication retains
 equal recordings by content. When the backing size, color range and image
 dependencies are stable and every command is localizable, the renderer
 copies the prior backing, clears only the outward-rounded pixel damage,
-and replays the complete recording under that clip. A replaced image can
+and replays contributing commands in order under that clip. Large bounded
+recordings use a [coverage index](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Short or uncertain recordings replay in full. A replaced image can
 change pixels outside the view's local damage, so its new generation
 requires a full backing repaint. First paint, size changes, invalid
 damage and composite-property changes conservatively

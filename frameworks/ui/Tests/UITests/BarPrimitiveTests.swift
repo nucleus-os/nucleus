@@ -302,6 +302,130 @@ import Testing
         #expect(fill.geometry !== geometry)
     }
 
+    @Test func unchangedFragmentsReuseTheirRecordingAndRebaseLocalOffsets() {
+        var visual: GraphicsContext.Visual<Int>?
+        var calls = 0
+        let system = testTextSystem()
+        let layout = TextLayout(text: "text", font: .systemFont(ofSize: 12), textSystem: system)
+        let rect = Rect(x: 0, y: 0, width: 20, height: 20)
+        func draw(_ context: GraphicsContext) {
+            context.fill(rect)
+            context.draw(layout, in: rect)
+        }
+        for prefix in [false, true, false] {
+            let retained = GraphicsContext(textSystem: system)
+            let complete = GraphicsContext(textSystem: system)
+            if prefix {
+                draw(retained)
+                draw(complete)
+            }
+            retained.retain(&visual, 1) {
+                calls += 1
+                draw($0)
+            }
+            draw(complete)
+            #expect(retained.recording == complete.recording)
+        }
+        #expect(calls == 1)
+    }
+
+    @Test func aSwitchMatchesIndependentPathsInBothPositions() {
+        let control = Toggle()
+        control.frame = Rect(x: 0, y: 0, width: 38, height: 22)
+        for on in [false, true, false] {
+            control.isOn = on
+            control.displayIfNeeded()
+            let expected = GraphicsContext(textSystem: testTextSystem())
+            var track = Path()
+            track.addRoundedRect(control.bounds, radius: 11)
+            expected.fill(
+                track, with: .color(control.resolve(on ? .role(.primary) : .role(.surfaceVariant))))
+            var thumb = Path()
+            thumb.addEllipse(in: Rect(x: 0, y: 0, width: 16, height: 16))
+            expected.translateBy(x: on ? 19 : 3, y: 3)
+            expected.fill(
+                thumb,
+                with: .color(control.resolve(on ? .role(.onPrimary) : .role(.onSurfaceVariant))))
+            #expect(control.cachedRecording == expected.recording)
+        }
+    }
+
+    @Test func aChangingBarKeepsTheTrack() throws {
+        let bar = ProgressIndicator()
+        bar.frame = Rect(x: 0, y: 0, width: 100, height: 8)
+        bar.layoutIfNeeded()
+        bar.displayIfNeeded()
+        let track = try #require(bar.styleVisual)
+        for value in [0.5, 1, 0] {
+            bar.progress = value
+            bar.displayIfNeeded()
+            let expected = GraphicsContext(textSystem: testTextSystem())
+            expected.fillRect(bar.bounds, color: bar.resolve(bar.trackColor), cornerRadius: 0)
+            expected.fillRect(
+                Rect(x: 0, y: 0, width: 100 * value, height: 8),
+                color: bar.resolve(bar.fillColor), cornerRadius: 0)
+            #expect(bar.styleVisual === track)
+            #expect(bar.cachedRecording == expected.recording)
+        }
+    }
+
+    @Test func aCustomOverrideRunsOncePerInvalidationAndKeepsItsWholeRecording() {
+        final class Panel: View {
+            var draws = 0
+            override func draw(in context: GraphicsContext) {
+                draws += 1
+                for i in 0..<128 {
+                    context.fill(Rect(x: Double(i), y: 0, width: 1, height: 1))
+                }
+            }
+        }
+        let view = Panel()
+        view.frame = Rect(x: 0, y: 0, width: 128, height: 1)
+        view.displayIfNeeded()
+        view.displayIfNeeded()
+        #expect(view.draws == 1)
+        let first = view.cachedRecording
+        view.setNeedsDisplay(Rect(x: 4, y: 0, width: 1, height: 1))
+        view.displayIfNeeded()
+        #expect(view.draws == 2)
+        #expect(view.cachedRecording == first)
+        #expect(first.commands.count == 128)
+    }
+
+    @Test func recoloringALabelKeepsTheShapedParagraph() throws {
+        let label = Label("Ångström שלום مرحبا")
+        label.frame = Rect(x: 0, y: 0, width: 260, height: 40)
+        label.displayIfNeeded()
+        let first = try #require(label.cachedRecording.textLayouts.first?.storage)
+        label.textColor = Color(0.25, 1, 0, 0.5)
+        label.displayIfNeeded()
+        let next = try #require(label.cachedRecording.textLayouts.first?.storage)
+        #expect(first.handle == next.handle)
+        #expect(label.cachedRecording.commands.first?.color == label.textColor)
+        #expect(label.cachedRecording.commands.first?.overridesForeground == true)
+    }
+
+    @Test func onlyTheReplacedIconChangesInADensePanel() {
+        let panel = View()
+        let icons = (1...128).map { i in
+            let view = ImageView(
+                image: ImageHandle(id: UInt64(i)), imageSize: Size(width: 16, height: 16))
+            view.frame = Rect(x: Double(i * 16), y: 0, width: 16, height: 16)
+            panel.addSubview(view)
+            return view
+        }
+        panel.displayIfNeeded()
+        let before = icons.map(\.imageVisual)
+        icons[55].image = ImageHandle(id: 999)
+        panel.displayIfNeeded()
+        #expect(icons.indices.filter { before[$0] !== icons[$0].imageVisual } == [55])
+        #expect(icons[55].cachedRecording.commands.first?.imageHandle == 999)
+        icons[55].image = nil
+        panel.displayIfNeeded()
+        #expect(icons[55].cachedRecording.isEmpty)
+        #expect(icons[55].imageVisual == nil)
+    }
+
     @Test func aSliderMovesItsThumbWithoutChangingTheTrack() throws {
         let slider = Slider()
         slider.frame = Rect(x: 0, y: 0, width: 100, height: 24)

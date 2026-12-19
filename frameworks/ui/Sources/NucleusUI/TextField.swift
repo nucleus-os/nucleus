@@ -65,7 +65,7 @@ open class TextField:
         didSet { if font != oldValue { invalidateTextLayout() } }
     }
     public var textColor: Color = Color(1, 1, 1, 1) {
-        didSet { if textColor != oldValue { invalidateTextLayout() } }
+        didSet { if textColor != oldValue { setNeedsDisplay() } }
     }
     public var placeholderColor: Color = Color(1, 1, 1, 0.4) {
         didSet { if placeholderColor != oldValue { invalidateTextLayout() } }
@@ -243,7 +243,7 @@ open class TextField:
         let visible = phase == 0
         if visible != caretVisibleOverride {
             caretVisibleOverride = visible
-            setNeedsDisplay()
+            setNeedsDisplay(caretRect)
         }
     }
 
@@ -286,7 +286,7 @@ open class TextField:
                 TextRun(
                     text: string,
                     font: font.scaled(by: uiContext.environment.textScale),
-                    color: textColor)
+                    color: Color(1, 1, 1, 1))
             ],
             containerWidth: allowsMultilineText && textRect.size.width > 0
                 ? textRect.size.width : nil,
@@ -300,6 +300,9 @@ open class TextField:
 
     private func invalidateTextLayout() {
         cachedLayout = nil
+        glyphVisual = nil
+        selectionVisual = nil
+        decorationVisual = nil
         invalidateIntrinsicContentSize()
         revealCaret()
         setNeedsDisplay()
@@ -391,30 +394,55 @@ open class TextField:
 
     // MARK: - Drawing
 
+    struct SelectionInputs: Equatable {
+        let range: Range<Int>
+        let origin: Point
+        let color: Color
+    }
+
+    var glyphVisual: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+    var selectionVisual: GraphicsContext.Visual<SelectionInputs>?
+    private struct DecorationInputs: Equatable {
+        let range: Range<Int>
+        let spans: [TextInputPreeditSpan]
+        let origin: Point
+        let color: Color
+    }
+    private var decorationVisual: GraphicsContext.Visual<DecorationInputs>?
+    private var clipVisual: GraphicsContext.Visual<Rect>?
+    private var caretVisual: GraphicsContext.Visual<Rect>?
+
     open override func draw(in context: GraphicsContext) {
         let layout = textLayout()
         let origin = Point(x: textRect.origin.x - scrollOffset, y: textRect.origin.y)
 
         context.saveGState()
         // Clip so text scrolled out of view does not paint over the border.
-        var clip = Path()
-        clip.addRect(textRect)
-        context.clip(to: clip)
+        let rect = textRect
+        context.retain(&clipVisual, rect) { context in
+            var clip = Path()
+            clip.addRect(rect)
+            context.clip(to: clip)
+        }
 
         if !model.selection.isCollapsed {
-            context.fillColor = selectionColor
-            for selectionRect in layout.selectionRects(
-                forUTF16Range: model.selection.range,
-                in: uiContext.services.textSystem
-            ) {
-                var path = Path()
-                path.addRect(
-                    Rect(
-                        x: origin.x + selectionRect.rect.origin.x,
-                        y: origin.y + selectionRect.rect.origin.y,
-                        width: selectionRect.rect.size.width,
-                        height: selectionRect.rect.size.height))
-                context.fill(path)
+            let inputs = SelectionInputs(
+                range: model.selection.range, origin: origin, color: selectionColor)
+            context.retain(&selectionVisual, inputs) { context in
+                context.fillColor = selectionColor
+                for selectionRect in layout.selectionRects(
+                    forUTF16Range: model.selection.range,
+                    in: uiContext.services.textSystem
+                ) {
+                    var path = Path()
+                    path.addRect(
+                        Rect(
+                            x: origin.x + selectionRect.rect.origin.x,
+                            y: origin.y + selectionRect.rect.origin.y,
+                            width: selectionRect.rect.size.width,
+                            height: selectionRect.rect.size.height))
+                    context.fill(path)
+                }
             }
         }
 
@@ -437,60 +465,68 @@ open class TextField:
                     origin: Point(x: textRect.origin.x, y: origin.y),
                     size: placeholder.usedRect.size))
         } else if !layout.isEmpty {
-            context.fillColor = textColor
-            context.draw(layout, in: Rect(origin: origin, size: layout.usedRect.size))
+            context.drawPlain(
+                layout, in: Rect(origin: origin, size: layout.usedRect.size),
+                color: textColor, retaining: &glyphVisual)
         }
 
         // A composition is underlined so provisional text is visibly distinct
         // from committed text.
         if let markedRange = model.markedRange {
-            let spans =
-                preeditStyles.isEmpty
-                ? [
-                    TextInputPreeditSpan(
-                        range: 0..<markedRange.count,
-                        style: .active
-                    )
-                ]
-                : preeditStyles
-            for span in spans {
-                let lower =
-                    markedRange.lowerBound
-                    + min(max(0, span.range.lowerBound), markedRange.count)
-                let upper =
-                    markedRange.lowerBound
-                    + min(max(0, span.range.upperBound), markedRange.count)
-                guard lower < upper else { continue }
-                context.fillColor =
-                    span.style == .incorrect
-                    ? Color(0.95, 0.25, 0.25, 0.9)
-                    : textColor.opacity(span.style == .inactive ? 0.45 : 0.7)
-                let thickness: Double =
-                    span.style == .selected
-                        || span.style == .highlighted ? 2 : 1
-                for rect in layout.selectionRects(
-                    forUTF16Range: lower..<upper,
-                    in: uiContext.services.textSystem
-                ) {
-                    var underline = Path()
-                    underline.addRect(
-                        Rect(
-                            x: origin.x + rect.rect.origin.x,
-                            y: origin.y + rect.rect.origin.y
-                                + rect.rect.size.height - thickness,
-                            width: rect.rect.size.width,
-                            height: thickness
-                        ))
-                    context.fill(underline)
+            let inputs = DecorationInputs(
+                range: markedRange, spans: preeditStyles, origin: origin, color: textColor)
+            context.retain(&decorationVisual, inputs) { context in
+                let spans =
+                    preeditStyles.isEmpty
+                    ? [
+                        TextInputPreeditSpan(
+                            range: 0..<markedRange.count,
+                            style: .active
+                        )
+                    ]
+                    : preeditStyles
+                for span in spans {
+                    let lower =
+                        markedRange.lowerBound
+                        + min(max(0, span.range.lowerBound), markedRange.count)
+                    let upper =
+                        markedRange.lowerBound
+                        + min(max(0, span.range.upperBound), markedRange.count)
+                    guard lower < upper else { continue }
+                    context.fillColor =
+                        span.style == .incorrect
+                        ? Color(0.95, 0.25, 0.25, 0.9)
+                        : textColor.opacity(span.style == .inactive ? 0.45 : 0.7)
+                    let thickness: Double =
+                        span.style == .selected
+                            || span.style == .highlighted ? 2 : 1
+                    for rect in layout.selectionRects(
+                        forUTF16Range: lower..<upper,
+                        in: uiContext.services.textSystem
+                    ) {
+                        var underline = Path()
+                        underline.addRect(
+                            Rect(
+                                x: origin.x + rect.rect.origin.x,
+                                y: origin.y + rect.rect.origin.y
+                                    + rect.rect.size.height - thickness,
+                                width: rect.rect.size.width,
+                                height: thickness
+                            ))
+                        context.fill(underline)
+                    }
                 }
             }
         }
 
         if isCaretVisible {
             context.fillColor = caretColor
-            var caret = Path()
-            caret.addRect(caretRect)
-            context.fill(caret)
+            let rect = caretRect
+            context.retain(&caretVisual, rect) { context in
+                var caret = Path()
+                caret.addRect(rect)
+                context.fill(caret)
+            }
         }
 
         context.restoreGState()
