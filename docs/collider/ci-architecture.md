@@ -297,6 +297,8 @@ the added setup and product transfers cost, and keep portable work off
 the Mac runner where its inputs and consumers allow. A test-only
 miss still selects just the outstanding work. The independent Collider
 check and published SDK consumer check retain their own environments.
+The [build role placement plan](ci-build-role-placement-plan.md) tracks
+portable work and measures how Mac provisioning affects independent jobs.
 
 Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only

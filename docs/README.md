@@ -438,9 +438,12 @@ and the following work independent of each other.
    and handing its own between its jobs. Keep full role checks and hygiene.
    [Selective execution](collider/contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
    remains deferred independently of the architecture sequence.
-3. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
+3. Follow [CI build role placement](collider/ci-build-role-placement-plan.md)
+   to reduce dependence on hosted Mac capacity, starting with Vulkan
+   generation. Keep selective check execution under contributor CI.
+4. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-4. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
+5. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 
