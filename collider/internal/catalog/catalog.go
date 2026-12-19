@@ -46,6 +46,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
+	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
@@ -89,10 +90,10 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	local := windispatch.Tasks()
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
-		local = append(local, websdk.Task(), webport.Task(), webruntime.Task(),
+		local = append(local, websdk.Task(websdk.Name), websdk.Task(websdk.Threaded), webport.Task(), webruntime.Task(),
 			webkitbindings.Task(), webskia.Task(), webcompiler.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(web), webapp.Task(web))
+			webrender.Task(web), webapp.Task(web), webthreads.Probe(webthreads.Control), webthreads.Probe(webthreads.Swift))
 	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {

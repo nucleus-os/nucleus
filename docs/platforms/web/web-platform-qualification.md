@@ -85,7 +85,7 @@ observed presentation. Record worker experiments separately.
 
 ## Threaded rendering investigation
 
-These are proposed checks for [Web render concurrency](web-render-concurrency-plan.md).
+Use these checks for [Web render concurrency](web-render-concurrency-plan.md).
 Run the [baseline](#shared-rendering-changes) first. Use the same Swift
 source, browser, GPU, scene, scale, input and build settings apart from
 the execution model. Compare on the same isolated origin, then exercise
@@ -136,6 +136,61 @@ candidate results, failure reproducer and decision. Define comparison
 budgets before collecting paired runs. Keep elapsed-time comparisons in
 benchmark evidence and exact semantic checks in correctness tests. Mark
 unavailable observations explicitly and name the change needed to retry.
+
+### Threaded runtime controls
+
+Run on Linux x86_64. These exact-name Collider tasks stay outside hosted
+selection and the Web SDK dependency graph. Only the Swift probe adds
+the Swift compiler and a threaded runtime built from the
+[SDK pins](../../../collider/internal/websdk/sdk.go).
+
+```sh
+collider plan web.threads.control web.threads.swift
+collider build web.threads.control web.threads.swift \
+  --output web.threads.control:record=.nucleus/control.json \
+  --output web.threads.swift:record=.nucleus/swift.json
+```
+
+Check the run for executed versus reused tasks. The [runner](../../../platforms/web/qualification/threads/run.mjs)
+serves the probe on loopback inside an offline network namespace with
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. Require cross-origin isolation
+and shared Wasm memory. Run twice across a page reload with GPU access
+disabled. Use the timeout solely to detect a hang.
+
+The [pthread control](../../../platforms/web/qualification/threads/probe.cpp)
+starts a coordinator from the browser and two consumers from the
+coordinator. Force contention with a barrier and a failed try-lock.
+Grow the heap on a later browser turn while both consumers wait. Verify
+both observe the new size, retain distinct thread-local values and free
+storage allocated by the coordinator. Join the consumers on the coordinator
+and poll its termination without blocking the document.
+
+The [full Swift variant](../../../platforms/web/qualification/threads/Probe.swift)
+hands a cancelled task to a single-slot task executor. Verify that its
+body runs once on the coordinator and observes cancellation. Each consumer
+performs 20,000 retain, read and release cycles on the same array owner.
+The initial reference survives both joins. Releasing it on the coordinator
+must run the finalizer exactly once.
+
+The Linux x86_64 run used Swift snapshot 2026-12-11-a, runtime source
+`85458febdc1f`, Emscripten `0c579737e35d` and Chrome Headless Shell
+159.0.8154.59. With a 2 GiB maximum, both loads of each probe grew
+from 16,777,216 to 20,185,088 bytes and completed 40,000
+visits. Each module imported one shared memory. The C++ module measured
+40,166 raw Wasm bytes with 15 function imports. Full Swift measured
+2,914,316 bytes with 24 function imports. Its atomic count matched the
+mutex-protected count and each load finalized one owner. These sizes
+exclude JavaScript and measure the probes alone.
+
+Build the threaded standard library with pthreads, single-threaded
+concurrency disabled and Synchronization enabled. The pinned configuration
+otherwise fails to import Synchronization. Pass pthread, atomics and
+bulk-memory options through the Clang importer. This required no upstream
+patch. The cancellation result covers an explicit executor with one job.
+General task scheduling, actor hops, suspension, browser callbacks and
+worker graphics remain unverified. Emscripten warns about the cost of
+growing shared memory for JavaScript access. This check measures no timing.
 
 ## Portable frame preparation
 

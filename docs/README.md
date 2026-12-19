@@ -125,9 +125,9 @@ verification below.
    with render Phase 1.
    With render Phase 2 complete Phase 1 of both [incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md).
-   Start [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
-   Phase 1 alongside render Phase 2. After render Phase 2 investigate
-   snapshot handoff in Web render concurrency Phase 2. Review both results
+   After render Phase 2 investigate snapshot handoff in
+   [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
+   Phase 2. Review the runtime and handoff results
    or a demonstrated blocker before freezing render Phase 3 contracts.
    After publishing immutable revisions, complete Swift Vulkan Phases 3
    and 4 on the existing executor. Then separate the scene, GPU and
@@ -190,8 +190,8 @@ owning contracts change. Keep the native desktop sequence above.
    evidence. Neither waits for full browser delivery.
 
 [Web render concurrency](platforms/web/web-render-concurrency-plan.md)
-is an independent investigation. Follow the [decision order](platforms/web/web-render-concurrency-plan.md#decision-order)
-for the early runtime and handoff review. Test worker graphics alongside
+passed the threaded runtime checks in Chromium. Follow the [decision order](platforms/web/web-render-concurrency-plan.md#decision-order)
+for the handoff review. Test worker graphics alongside
 render Phase 3, integrate after it and compare independent progress as
 render Phases 4 through 7 land. Decide threaded SDK delivery last. Keep
 the single-threaded Web SDK independent of threaded delivery.

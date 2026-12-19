@@ -1094,10 +1094,10 @@ The browser Wasm baseline uses a single owner. Collider checks for unshared
 wasm32 memory before execution. The lock rejects recursive access before
 projecting the value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
-This guard cannot synchronize concurrent workers. The
-[threaded browser investigation](../platforms/web/web-render-concurrency-plan.md#phase-1--establish-the-threaded-toolchain)
-must establish mutual exclusion and publication ordering before sharing
-Swift state across workers.
+This guard cannot synchronize concurrent workers. The isolated
+[threaded runtime controls](../platforms/web/web-platform-qualification.md#threaded-runtime-controls)
+use pthread mutexes and Swift atomics. Shared application state requires
+its own [handoff checks](../platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions).
 
 `NucleusLogging.install` selects a synchronous receiver for bounded
 UTF-8 lines. The registry snapshots the receiver before delivery and

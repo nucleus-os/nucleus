@@ -1,7 +1,6 @@
 package check
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -9,38 +8,25 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/chromium"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 const (
-	chromium      = "159.0.8154.59"
-	browserDigest = "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693"
-	loader        = "platforms/web/qualification/browser/consumer.js"
-	appLoader     = "platforms/web/qualification/browser/application.js"
-	bridgeLoader  = "platforms/web/qualification/browser/bridge.js"
+	loader       = "platforms/web/qualification/browser/consumer.js"
+	appLoader    = "platforms/web/qualification/browser/application.js"
+	bridgeLoader = "platforms/web/qualification/browser/bridge.js"
 )
 
 func prepareBrowser(ctx context.Context, env *task.Env, dir string, wasm, bindings []byte, driver string) (process.Command, error) {
-	const source = "https://storage.googleapis.com/chrome-for-testing-public/" + chromium + "/linux64/chrome-headless-shell-linux64.zip"
 	root := env.Workspace
 	sandbox, err := linuxroot.BrowserRun.Root(ctx, env)
 	if err != nil {
 		return process.Command{}, err
 	}
-	download, err := acquire.Fetch(ctx, source, browserDigest)
-	if err != nil {
-		return process.Command{}, err
-	}
-	defer download.Release()
-	reader, err := zip.OpenReader(download.Path)
-	if err != nil {
-		return process.Command{}, err
-	}
-	defer reader.Close()
-	if err := os.CopyFS(dir, reader); err != nil {
+	if err := chromium.Stage(ctx, dir); err != nil {
 		return process.Command{}, err
 	}
 	js, err := os.ReadFile(filepath.Join(root, loader))

@@ -21,6 +21,7 @@ import (
 
 const (
 	Name        = "web.swift-sdk"
+	Threaded    = "web.threads.runtime"
 	Compiler    = "swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu26.04"
 	Development = "85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f"
 	processing  = "86d0b57972ffe10fae19f82005181c90d3ff580d"
@@ -62,19 +63,21 @@ func (input Input) Open(ctx context.Context, root string) (string, func(), error
 	return lease.Path, lease.Release, err
 }
 
-func Task() task.Task {
+func Task(name string) task.Task {
 	// LLVM 22 is the cross-build's own, a tree no native task reads.
 	return linuxroot.WebRuntime.Reads(task.Task{
-		Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+		Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
 		Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			return identity.Inputs{Arguments: []string{Swift.SHA256, Sources.SHA256, stringsSource.SHA256, Emscripten.SHA256}}, nil
+			return identity.Inputs{Arguments: []string{name, Swift.SHA256, Sources.SHA256, stringsSource.SHA256, Emscripten.SHA256}}, nil
 		},
-		Run: build,
+		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			return build(ctx, env, dir, name)
+		},
 	})
 }
 
-func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+func build(ctx context.Context, env *task.Env, dir, name string) (map[string]string, error) {
 	const d = "/work"
 	bin := d + "/" + Compiler + "/usr/bin"
 	sys := d + "/install/emscripten/cache/sysroot"
@@ -87,7 +90,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	root = root.With(process.Bind{Source: dir, Target: d, Writable: true})
 	var actions []task.Action
 	step := func(label, class, tool string, args ...string) {
-		action := task.Action{Name: Name + "." + label, Class: class, Command: process.Command{
+		action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
 			Path: tool, Args: args, Dir: d, Isolated: true, Root: root,
 			Env: []string{"PATH=/usr/bin", "HOME=/tmp", "LC_ALL=C", "SOURCE_DATE_EPOCH=0"},
 		}}
@@ -106,8 +109,15 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		root = root.With(process.Bind{Source: file, Target: path})
 		step(fmt.Sprintf("extract%d", i), task.Acquire, "/usr/bin/tar", "-xf", path)
 	}
+	threading, single, synchronization := "none", "ON", "OFF"
+	swiftFlags, cFlags := "-Xfrontend;-internalize-at-link", "-isystem;"+sys+"/include/compat"
+	if name == Threaded {
+		threading, single, synchronization = "pthreads", "OFF", "ON"
+		swiftFlags += ";-Xcc;-pthread;-Xcc;-matomics;-Xcc;-mbulk-memory"
+		cFlags += ";-pthread"
+	}
 	step("configure", task.Generate, "/usr/bin/cmake", "-G", "Ninja", "-S", "swift-"+Development, "-B", "stdlib",
-		"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS=-Xfrontend;-internalize-at-link",
+		"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="+swiftFlags, "-DSWIFT_ENABLE_SYNCHRONIZATION="+synchronization,
 		"-DZLIB_LIBRARY=/usr/lib/x86_64-linux-gnu/libz.so", "-DZLIB_INCLUDE_DIR=/usr/include",
 		"-DLLVM_BUILD_LIBRARY_DIR=/usr/lib/llvm-22/lib", "-DLLVM_MAIN_INCLUDE_DIR=/usr/lib/llvm-22/include", "-DClang_DIR=/usr/lib/llvm-22/lib/cmake/clang",
 		"-DCMAKE_SYSTEM_NAME=Emscripten", "-DCMAKE_SYSTEM_PROCESSOR=wasm32", "-DUNIX=ON", "-DCMAKE_BUILD_TYPE=Release",
@@ -115,8 +125,8 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		"-DCMAKE_AR="+bin+"/llvm-ar", "-DCMAKE_RANLIB="+bin+"/llvm-ranlib",
 		"-DSWIFT_NATIVE_CLANG_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_LLVM_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_SWIFT_TOOLS_PATH="+bin,
 		"-DSWIFT_EMSCRIPTEN_SYSROOT_PATH="+sys, "-DSWIFT_PRIMARY_VARIANT_SDK=EMSCRIPTEN", "-DSWIFT_PRIMARY_VARIANT_ARCH=wasm32",
-		"-DSWIFT_SDKS=EMSCRIPTEN", "-DSWIFT_THREADING_PACKAGE=none", "-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=ON",
-		"-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS=-isystem;"+sys+"/include/compat",
+		"-DSWIFT_SDKS=EMSCRIPTEN", "-DSWIFT_THREADING_PACKAGE="+threading, "-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY="+single,
+		"-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS="+cFlags,
 		"-DSWIFT_STDLIB_BUILD_TYPE=Release", "-DBOOTSTRAPPING_MODE=CROSSCOMPILE", "-DSWIFT_BUILD_RUNTIME_WITH_HOST_COMPILER=OFF",
 		"-DCMAKE_C_COMPILER_WORKS=ON", "-DCMAKE_CXX_COMPILER_WORKS=ON", "-DCMAKE_Swift_COMPILER_WORKS=ON", "-DLLVM_COMPILER_CHECKED=ON",
 		"-DLLVM_DIR=/usr/lib/llvm-22/lib/cmake/llvm", "-DSWIFT_INCLUDE_TOOLS=OFF", "-DSWIFT_INCLUDE_DOCS=OFF", "-DSWIFT_BUILD_REMOTE_MIRROR=OFF",

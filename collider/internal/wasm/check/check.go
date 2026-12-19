@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/chromium"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -71,7 +72,7 @@ func (c Comparison) Task() task.Task {
 				consumed[producer] = digest
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, paths)
-			args := []string{c.Target, c.Configuration, c.Package, chromium, browserDigest}
+			args := []string{c.Target, c.Configuration, c.Package, chromium.Version, chromium.Digest}
 			for _, p := range c.Native {
 				args = append(args, p.Name)
 			}
@@ -164,7 +165,7 @@ func (c Comparison) Task() task.Task {
 			record, err := json.MarshalIndent(struct {
 				Target, Runtime, Swift, Output string
 				contract
-			}{c.Target, "Chromium " + chromium, pins.Snapshot, string(outputBytes), abi}, "", "  ")
+			}{c.Target, "Chromium " + chromium.Version, pins.Snapshot, string(outputBytes), abi}, "", "  ")
 			if err != nil {
 				return nil, err
 			}

@@ -102,6 +102,7 @@ Android stages only the Vulkan sources selected for that target.
 | Wayland client dispatch | Client dispatch and affected application and shell links and tests | Compositor policy and server builds | 2 |
 | Linux evdev translation | Linux translator and affected input paths | Portable input and UI compiles, macOS translator | 3 |
 | Wasm SDK, target options or runtime | [Wasm build or execution consumers](../platforms/web/web-platform-qualification.md#build-and-reuse) that read the change | Native framework and host-tool keys | 3 |
+| [Threaded browser fixtures](../platforms/web/web-platform-qualification.md#threaded-runtime-controls) | Both probes for shared harness changes, Swift probe alone for Swift consumer edits | Compilers, runtime builds, baseline Web distribution and hosted selection | 3 |
 | Browser binding or canvas implementation | Browser fixture and dependent packaging | Portable Wasm without application bindings, native offscreen rendering | 6 onward |
 | Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
 | Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |

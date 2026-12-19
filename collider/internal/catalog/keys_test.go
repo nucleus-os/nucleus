@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
@@ -33,6 +34,20 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	}
 	if len(selectWeb("*", "web.*")) != 0 {
 		t.Fatal("wildcard selected opt-in browser toolchain")
+	}
+	control := selectWeb(webthreads.Control)
+	if len(control) != 1 || control[0].Name != webthreads.Control {
+		t.Fatal("pthread control pulled in the Swift runtime")
+	}
+	for _, name := range []string{webthreads.Swift, "web.distribution"} {
+		var baseline, threaded bool
+		for _, product := range selectWeb(name) {
+			baseline = baseline || product.Name == websdk.Name
+			threaded = threaded || product.Name == websdk.Threaded
+		}
+		if baseline != (name == "web.distribution") || threaded != (name == webthreads.Swift) {
+			t.Fatalf("%s resolved incorrect runtimes: baseline=%t threaded=%t", name, baseline, threaded)
+		}
 	}
 	kit := selectWeb(webkitbindings.Name)
 	if len(kit) != 2 || kit[0].Name != websdk.Name || kit[1].Name != webkitbindings.Name {

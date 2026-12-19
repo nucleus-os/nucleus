@@ -1,9 +1,9 @@
 # Web render concurrency
 
-Status: active. Phase 1 is ready for investigation alongside
+Status: active. Phase 1 passed in Chromium. Phase 2 follows
 [render concurrency Phase 2](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-2--publish-an-immutable-render-snapshot).
 The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
-delivery independently. No threaded configuration has qualified.
+delivery independently. Threaded SDK delivery remains open.
 
 ## Invariant
 
@@ -58,17 +58,12 @@ outside the native gate.
 
 ## Phase 1 — Establish the threaded toolchain
 
-Start from the [browser SDK inputs](web-platform-qualification.md#browser-build-products).
-Use isolated Collider experiments to build the full Swift runtime, C++
-runtime and a minimal Emscripten pthread consumer with compatible memory,
-atomics and thread-local storage. Keep the production baseline and its
-unshared-memory import checks intact. Audit single-owner assumptions,
-starting with [Lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift).
-
-**Gate.** Prove worker startup, real synchronization under contention,
-cross-thread allocation and release, ARC, memory growth and shutdown in
-Chromium before passing scene objects. If blocked, isolate the failing
-compiler, runtime or browser operation. Retry when that input changes.
+Complete. The [threaded runtime controls](web-platform-qualification.md#threaded-runtime-controls)
+passed in Chromium with the pinned compiler and a separate pthread build
+of full Swift. Workers exercised thread-local storage, mutex contention,
+cross-thread allocation and release, concurrent ARC, shared heap growth
+and shutdown across two loads. A Swift job observed cancellation on an
+explicit worker executor. The ordinary SDK retains unshared memory.
 
 ## Phase 2 — Transfer immutable revisions
 
@@ -77,6 +72,11 @@ and reclamation rules with a worker consuming the revision in shared
 memory. Establish the executor for Swift tasks and callbacks explicitly.
 Use synchronized publication and return capacity asynchronously. Keep
 worker transport details out of the snapshot type.
+
+Audit the shared path starting with [Lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift).
+Its wasm32 guard assumes a single owner. Select synchronization by runtime
+capability before sharing state. Verify mutual exclusion under contention
+and publication ordering without waiting on the document thread.
 
 **Gate.** Hold an old reader through edits, cancel preparation, saturate
 capacity and stop either owner. Require stable reads, bounded storage,
