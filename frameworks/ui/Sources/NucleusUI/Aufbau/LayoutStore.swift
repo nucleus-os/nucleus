@@ -74,7 +74,11 @@ struct RefitPath {
 /// The native hierarchy owns the views. This index owns only derived data.
 @MainActor
 final class LayoutStore {
-    weak var root: View?
+    private var rootLink: ViewLink
+    var root: View? {
+        get { rootLink.view }
+        set { rootLink = ViewLink(newValue) }
+    }
     private(set) var retiring = false
     var hasQueries = false
 
@@ -286,7 +290,7 @@ final class LayoutStore {
     private var firstFree = 0
 
     init(root: View) {
-        self.root = root
+        rootLink = ViewLink(root)
     }
 
     func enqueue(_ token: LayoutToken, _ change: LayoutChange) {
@@ -426,6 +430,7 @@ final class LayoutStore {
 
     private func beginRetirement() {
         retiring = true
+        root = nil
         queue = LayoutQueue()
         pendingPath = UniqueArray()
         sizingScratch = SizingScratch()
@@ -438,7 +443,6 @@ final class LayoutStore {
     // so its source slots can stay stable until all generations change.
     fileprivate func finishRootTransfer() {
         beginRetirement()
-        root = nil
         records = Records()
     }
 

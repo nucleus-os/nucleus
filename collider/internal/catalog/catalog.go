@@ -241,7 +241,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			// Ownership is policy: neither field changes how a module compiles.
 			plain := framework.Module{Name: name, Domain: m.Domain, Targets: m.Targets, Path: m.Path,
 				Kind: framework.Library, Public: m.Public, Client: m.Client}
-			if name == "SecureMemoryC" {
+			if wasm.CLibrary(name) {
 				plain.Kind = framework.CLibrary
 			}
 			for _, dep := range m.Imports {

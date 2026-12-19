@@ -12,6 +12,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
@@ -162,7 +163,7 @@ func TestWindowsNative(t *testing.T) {
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
 			"--ro-bind", bridge, bridge, "--ro-bind", render, render,
 			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
-		for _, name := range append(ui, "TracyBridge", "SecureMemoryC", "BlockingSynchronizationC") {
+		for _, name := range append(ui, "TracyBridge", "SecureMemoryC", "ObjectLivenessC", "BlockingSynchronizationC") {
 			dir := paths[name]
 			sandbox = append(sandbox, "--ro-bind", dir, dir)
 		}
@@ -239,7 +240,7 @@ func TestWindowsNative(t *testing.T) {
 	t.Run("UI", func(t *testing.T) {
 		for _, name := range ui {
 			t.Run(name, func(t *testing.T) {
-				files, err := filepath.Glob(paths[name] + "/*.swift")
+				files, err := webframework.SwiftFiles(paths[name])
 				if err != nil || len(files) == 0 {
 					t.Fatal(name, err)
 				}

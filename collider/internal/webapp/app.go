@@ -50,7 +50,8 @@ func Task(m webframework.Modules) task.Task {
 			files := []string{raster(m), bridge + "/include", bridge + "/DrawingPriv.hpp", rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp"}
 			files = append(files, assembly+"Launch.swift", assembly+"ApplicationScene.swift", assembly+"ApplicationFrame.cpp", assembly+"ApplicationFrame.hpp",
 				rendering+"WebFrame.cpp", rendering+"WebFrame.hpp", rendering+"RetainedPaint.swift", rendering+"WebImage.hpp", rendering+"WebImage.cpp",
-				m.Trace()+"/include", m.Path("SecureMemoryC")+"/include", webrender.TextBridge(m)+"/include", clientLock)
+				webrender.TextBridge(m)+"/include", clientLock)
+			files = append(files, m.Headers()...)
 			files = append(files, distributionInputs()...)
 			in, err := webframework.Inputs(ctx, env, needs, files)
 			in.Arguments = append(in.Arguments, a.objects()...)

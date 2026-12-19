@@ -39,7 +39,7 @@ func Task(m webframework.Modules) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webframework.Frameworks}
 	return webtools.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			in, err := webframework.Inputs(ctx, env, needs, []string{Bridge(m), Text(m), TextBridge(m), m.Trace() + "/include", m.Path("SecureMemoryC") + "/include", backend(m)})
+			in, err := webframework.Inputs(ctx, env, needs, append(m.Headers(), Bridge(m), Text(m), TextBridge(m), backend(m)))
 			in.Arguments = append(in.Arguments, websdk.Sources.SHA256)
 			return in, err
 		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {

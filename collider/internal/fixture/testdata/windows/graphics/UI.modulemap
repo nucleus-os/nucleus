@@ -10,6 +10,10 @@ module SecureMemoryC {
   header "../../../../../../frameworks/typography/Sources/SecureMemoryC/include/SecureMemoryC.h"
   export *
 }
+module ObjectLivenessC {
+  header "../../../../../../frameworks/ui/Sources/ObjectLivenessC/include/ObjectLivenessC.h"
+  export *
+}
 module TextRenderingBridge {
   requires cplusplus
   header "../../../../../../backends/skia/Sources/TextRenderingBridge/include/TextRenderingBridge/TextRenderingBridge.hpp"

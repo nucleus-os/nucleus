@@ -256,8 +256,34 @@ one process takes 1,505 against 1,136 µs. First use therefore adds
 505 µs to Aufbau and 68 to Taffy, over half of the remaining gap.
 Aufbau's whole run takes 3,840 page faults against 1,929.
 
+The baseline column predates [View links](#view-links-without-side-tables).
+
 The remaining 0.27 µs on limits and 0.53 µs on percentage resize have
 no demonstrated cause. Do not optimize them before Phase 11 finds one.
+
+#### View links without side tables
+
+`ViewLink` replaces `weak` for references that every View or container
+carries. It reads as nil from the start of the final release, on any
+thread, without moving the View's reference counts out of line. It calls
+the runtime's `swift_tryRetain` through `ObjectLivenessC`, the only module
+in the `swift-runtime` domain. An unowned reference keeps the address
+valid. Use `weak` everywhere else.
+
+| Diagnostic median, µs | Weak | `ViewLink` |
+| --- | ---: | ---: |
+| Limits grow | 1.48 | 1.34 |
+| Percentage resize | 2.11 | 1.81 |
+| Single feed row | 5.38 | 4.75 |
+| Full feed | 105.5 | 86.0 |
+| Cold construction | 7,953 | 6,968 |
+| Cold mount solve | 2,875 | 2,321 |
+
+Cold mount makes 5,461 fewer allocations for 5,461 Views. Frames match on
+all six traces. Repeat `ViewLinkTests` on every toolchain change: they
+release a View on another thread and read every link before its `deinit`
+runs. If the symbol or its behavior changes, store `weak` in `ViewLink`.
+Reconsider it when Swift offers a weak reference without a side table.
 
 #### Delivery and publication
 

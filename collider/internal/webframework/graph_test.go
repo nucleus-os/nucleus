@@ -10,7 +10,7 @@ import (
 
 func TestBrowserModules(t *testing.T) {
 	m := webframework.Resolve(modules.Declared())
-	built := map[string]bool{"SecureMemoryC": true}
+	built := map[string]bool{"SecureMemoryC": true, "ObjectLivenessC": true}
 	for _, name := range slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App,
 		[]string{"JavaScriptKit", "JavaScriptEventLoop", "WebHost"}) {
 		if built[name] {

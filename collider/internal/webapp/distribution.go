@@ -175,7 +175,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 			}
 		}
 	}
-	for _, path := range []string{a.Trace() + "/include", a.Path("SecureMemoryC") + "/include"} {
+	for _, path := range a.Headers() {
 		if err := stage(env.Workspace+"/"+path, out+"/repo/"+path); err != nil {
 			return err
 		}

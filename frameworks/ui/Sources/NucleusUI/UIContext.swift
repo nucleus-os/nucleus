@@ -182,12 +182,12 @@ public final class UIContext: ~Sendable {
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 
-    private struct WeakEnvironmentConsumer {
-        weak var view: View?
+    private struct EnvironmentConsumer {
+        var link: ViewLink
         var nextFree = -1
     }
 
-    private var environmentConsumers: [WeakEnvironmentConsumer] = []
+    private var environmentConsumers: [EnvironmentConsumer] = []
     private var firstFreeConsumer = -1
     private var consumerCount = 0
     private var glyphConsumers: [ViewID: WeakGlyphConsumer] = [:]
@@ -397,11 +397,11 @@ public final class UIContext: ~Sendable {
             finishMotionScaledValueAnimationsForReducedMotion()
         }
 
-        // Array iteration snapshots the weak entries. A callback can
-        // release another view and reuse its slot without notifying the
+        // Array iteration snapshots the links. A callback can release
+        // another view and reuse its slot without notifying the
         // replacement until the next update.
         for consumer in environmentConsumers {
-            guard let view = consumer.view else { continue }
+            guard let view = consumer.link.view else { continue }
             let relevant = view.environmentDependencies
                 .intersection(changes)
             if !relevant.isEmpty {
@@ -415,10 +415,10 @@ public final class UIContext: ~Sendable {
         if firstFreeConsumer >= 0 {
             let index = firstFreeConsumer
             firstFreeConsumer = environmentConsumers[index].nextFree
-            environmentConsumers[index] = WeakEnvironmentConsumer(view: view)
+            environmentConsumers[index] = EnvironmentConsumer(link: ViewLink(view))
             return index
         }
-        environmentConsumers.append(WeakEnvironmentConsumer(view: view))
+        environmentConsumers.append(EnvironmentConsumer(link: ViewLink(view)))
         return environmentConsumers.count - 1
     }
 
@@ -428,8 +428,8 @@ public final class UIContext: ~Sendable {
             environmentConsumers = []
             firstFreeConsumer = -1
         } else {
-            environmentConsumers[index] = WeakEnvironmentConsumer(
-                view: nil, nextFree: firstFreeConsumer)
+            environmentConsumers[index] = EnvironmentConsumer(
+                link: ViewLink(nil), nextFree: firstFreeConsumer)
             firstFreeConsumer = index
         }
     }

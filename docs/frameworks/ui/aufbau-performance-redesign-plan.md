@@ -174,51 +174,65 @@ and the next two:
 - Aufbau already visits each feed container once, like Starlight, where
   Taffy visits twice. Skipping more work does not address these gaps.
 
+The first demonstrated cause is closed. Views no longer carry side
+tables: the environment registry, parent link and store root use
+[`ViewLink`](native-layout-qualification.md#view-links-without-side-tables),
+which keeps the nil-on-release behavior of `weak`.
+
 Move the port and the replay ablations into Collider as diagnostic
-drivers outside the ranked set, so each result can be repeated. Extend
-the port one NucleusUI requirement at a time to price overflow,
-baselines, change detection, authored style and View delivery. Then
-attribute the flex grow and percentage time that remains after both
-ablations, and compare first of four.
+drivers outside the ranked set, so each result can be repeated. Then
+extend the port into a candidate solver core, riskiest requirement first:
+
+1. Measurement callbacks that edit, query or lay out again. End every
+   access to the tree before a callback and validate on return.
+2. Retained computation. An edit that cannot affect a subtree or sibling
+   must not visit it. First of 256 is the control: Aufbau takes 5.0 µs,
+   the port 14.6 and Taffy 17.7.
+3. Baselines, overflow and change detection.
+4. Wrap, right to left, aspect ratio and absolute children.
+
+Price each addition on every trace and keep frames identical. Attribute
+the flex grow and percentage time that remains in Aufbau, and compare
+first of four.
 
 **Gate.** Every solver row that loses by more than its threshold has a
-cause demonstrated by removing it, not inferred from a profile. Phases
-12 and 13 change only for a demonstrated cause.
+cause demonstrated by removing it, not inferred from a profile. The
+candidate either keeps a clear lead over Aufbau on flex grow, percentage
+resize, full feed and cold mount without losing first of 256, or the
+requirement that removed the lead is named. That result selects the
+first or second form of Phase 12.
 
-## Phase 12 — Remove access and identity overhead
+## Phase 12 — Replace or restructure the solver core
 
-Give Views identity without a side table. The environment registry holds
-a weak reference to every View, which moves each reference count out of
-line and allocates once per View. Replace it, the parent link and the
-store's root link with references the hierarchy can prove. A View can be
-released off the main actor before its isolated `deinit` runs, so the
-registry must never hand out a View whose release has begun. Weak
-references held by applications keep working.
+**If the candidate keeps its lead,** it becomes the solver core. One
+noncopyable tree owns nodes addressed by index and passes down by
+`inout`, so the compiler proves exclusivity. Add grid, intrinsic tracks
+and the remaining rules, then delete the current solver, store and
+scratch in the same change.
 
-Resolve the View, attachment and store once per container and pass the
-borrowed store down. Keep records behind one noncopyable owner whose
-exclusivity the compiler proves statically. Use a per-property
-`@exclusivity(unchecked)` only where that proof cannot reach, and
-document the invariant beside it. Disabling enforcement for the module
-would remove a safety check from SDK clients' reentrant callbacks and
-stays a measurement tool.
+**If it does not,** keep the current algorithm. Resolve the View,
+attachment and store once per container, pass the borrowed store down
+and hold records behind one noncopyable owner.
 
-**Gate.** Approach the ablated medians on flex grow, percentage resize,
-full feed and cold mount without a compiler flag. Pass reentrant
-measurement, transfer, partial detach, off-actor release and environment
-change during teardown. Hold every existing solver lead.
+Either form keeps the View contract, callback order and ordered delivery.
+Use a per-property `@exclusivity(unchecked)` only where the compiler
+cannot reach, with the invariant beside it. Disabling enforcement for the
+module would remove a safety check from SDK clients' reentrant callbacks
+and stays a measurement tool.
 
-## Phase 13 — Rebuild retained state around touched memory
+**Gate.** Improve flex grow, percentage resize, full feed and cold mount
+through delivery without a compiler flag. Pass reentrant measurement,
+transfer, partial detach, off-actor release and environment change
+during teardown. Hold every existing solver lead.
 
-Divide the 504-byte record by use. Keep the fields a dirty line reads
-contiguous, and move queries, grids, overflow and rare rules out of line.
-Pass sizing results by borrow instead of copying enum payloads through
-witnesses. Reserve a known subtree once so mount touches each page once.
-Compare this against a per-container item array in the form the port
-uses, and adopt that execution model if it wins through delivery.
+## Phase 13 — Reduce View construction, styling and delivery costs
 
-Use the same evidence for View construction, the deferred work after
-mount and removal. Keep one hierarchy and synchronous teardown.
+The solver does not own these costs. Attribute View construction, the
+work after mount and removal by the same ablation method. Compile an
+authored style once per change: style edits add 30 µs to full feed
+against 4 for Taffy. Keep the state a dirty line reads contiguous, and
+reserve a known subtree once so mount touches each page once. Keep one
+hierarchy and synchronous teardown.
 
 Carry these controls from the superseded first-use and retained-line
 experiments: the first cold edit targets 7.409 µs p50 and 8.942 µs p99,

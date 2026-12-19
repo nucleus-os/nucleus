@@ -35,7 +35,7 @@ func Flags(resources string) []string {
 func (m Modules) Trace() string { return m.Path("TracyBridge") }
 
 func (m Modules) UIImports(root, dir string) []string {
-	return []string{"-Xcc", "-fmodule-map-file=" + root + "/" + m.Trace() + "/include/TracyBridge.modulemap", "-Xcc", "-fmodule-map-file=" + dir + "/Secure.modulemap"}
+	return []string{"-Xcc", "-fmodule-map-file=" + root + "/" + m.Trace() + "/include/TracyBridge.modulemap", "-Xcc", "-fmodule-map-file=" + dir + "/C.modulemap"}
 }
 func KitImports() []string {
 	return []string{"-I", "/kit", "-I", "/kit/_CJavaScriptKit", "-I", "/kit/_CJavaScriptEventLoop"}
@@ -59,11 +59,11 @@ func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
 	names := slices.Concat(m.Frame, []string{"Tracy"}, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"})
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
-	paths := []string{secure, trace}
+	paths := append(m.Headers(), secure, trace)
 	if name == Host {
 		needs = append(needs, Frameworks, webkitbindings.Name)
 		names = []string{"WebHost"}
-		paths = []string{secure + "/include", trace + "/include"}
+		paths = m.Headers()
 	}
 	sources := func(root, n string) ([]string, error) {
 		switch n {
@@ -119,7 +119,7 @@ func (m Modules) Task(name string) task.Task {
 				flags = append(flags, "-I", "/frameworks")
 				flags = append(flags, m.UIImports("/repo", "/frameworks")...)
 			} else {
-				if err = compileBridges(w, secure, trace); err != nil {
+				if err = m.compileBridges(w); err != nil {
 					return nil, err
 				}
 				flags = append(flags, "-I", "/work/modules")
@@ -149,10 +149,13 @@ func (m Modules) Task(name string) task.Task {
 		}})
 }
 
-func compileBridges(w *webtools.Workspace, secure, trace string) error {
-	secure, trace = "/repo/"+secure, "/repo/"+trace
-	module := "module SecureMemoryC { header \"" + secure + "/include/SecureMemoryC.h\" export * }"
-	if err := os.WriteFile(w.Dir+"/modules/Secure.modulemap", []byte(module), 0644); err != nil {
+func (m Modules) compileBridges(w *webtools.Workspace) error {
+	secure, trace := "/repo/"+m.Path("SecureMemoryC"), "/repo/"+m.Trace()
+	var moduleMap strings.Builder
+	for _, name := range cModules {
+		fmt.Fprintf(&moduleMap, "module %[1]s { header \"/repo/%[2]s/include/%[1]s.h\" export * }\n", name, m.Path(name))
+	}
+	if err := os.WriteFile(w.Dir+"/modules/C.modulemap", []byte(moduleMap.String()), 0644); err != nil {
 		return err
 	}
 	const em = "/work/install/emscripten/"

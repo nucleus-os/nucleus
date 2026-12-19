@@ -13,11 +13,11 @@ open class View: Responder, Accessible, ~Sendable {
     var attachmentGeneration: UInt64 = 0
     package let semanticLayerKind: Layers.LayerKind
     package var semanticBackdropMaterial: BackdropMaterial
-    private weak var storedParent: View?
+    private var parentLink = ViewLink(nil)
     package final var parentView: View? {
-        get { storedParent }
+        get { parentLink.view }
         set {
-            storedParent = newValue
+            parentLink = ViewLink(newValue)
             updateAppearanceInheritance(from: newValue)
         }
     }
@@ -369,6 +369,9 @@ open class View: Responder, Accessible, ~Sendable {
         uiContext.cancelAnimations(owner: self)
         uiContext.cancelFrameCallbacks(owner: self)
         cancelOwnedAnimationHandles()
+        // The links already read as nil. Drop them so a surviving child
+        // does not keep this view's memory.
+        for child in childViews { child.parentLink = ViewLink(nil) }
         if let attachment = layoutAttachment {
             #if LAYOUT_PHASES
             let start = ContinuousClock.now
