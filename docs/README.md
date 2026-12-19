@@ -359,8 +359,9 @@ consumer before verifying published packages.
    Phase 3 connected [placement and delivery](frameworks/ui/native-layout-qualification.md#solver-handoff-on-linux).
    Phases 4–9 reduced scheduling, dirty path, line and attachment costs.
    The [Phase 10 review](frameworks/ui/native-layout-qualification.md#latest-accepted-results)
-   keeps kernel tuning conditional. Continue with [first use](frameworks/ui/aufbau-performance-redesign-plan.md#phase-11--isolate-first-use-and-bypass-repeated-descent),
-   retained line inputs and View lifetime in Phases 11–13. Recheck the
+   keeps kernel tuning conditional. Continue with the [implementation comparison](frameworks/ui/aufbau-performance-redesign-plan.md#phase-11--compare-implementations-before-optimizing)
+   in Phase 11, access and identity overhead in Phase 12 and retained
+   state in Phase 13. Recheck the
    structural threshold before tuning in Phase 14 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-15--final-qualification) in Phase 15.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)

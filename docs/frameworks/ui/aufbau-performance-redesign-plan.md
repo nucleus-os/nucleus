@@ -1,6 +1,6 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–10 are complete on Linux. Phase 11 is next.
+Status: active. Phases 0–10 are complete on Linux. Phase 11 is active.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -153,68 +153,82 @@ and testing existing damage first failed to improve wide changes
 consistently. Removed the trial and kept callback coverage. Measure
 [publication separately](native-layout-qualification.md#delivery-and-publication).
 
-The 30/36 checkpoint remains open. Phases 11–13 address first use,
-the 12 remaining active common same-view gaps and the cost of delivering
+The 30/36 checkpoint remains open. Phases 11–13 explain and close the
+12 remaining active common same-view gaps and the cost of delivering
 to actual Views. Keep all seven clean comparisons in the totals.
 
-## Phase 11 — Isolate first use and bypass repeated descent
+## Phase 11 — Compare implementations before optimizing
 
-Start with fresh processes and compare the first edit to a second
-identical-path edit and a different cold branch. Attribute the remaining
-[first-use allocation](native-layout-qualification.md#retained-computation-phase-0-on-linux),
-page touches, mutation, descent, assignment and hooks. Match samples
-by launch and step. Keep all initialization in the charged cycle.
+**Active.** Explain each solver gap by running the fastest reference and
+Aufbau on one trace, then removing one suspected cost at a time. The
+[implementation comparison](native-layout-qualification.md#implementation-comparison-on-linux)
+shows three results that replace the earlier direction of this phase
+and the next two:
 
-Test jumping to the affected line directly from the invalidation drain.
-Use a short-lived reference from the edited branch and validated store
-indices for ancestor repair. Discard the proof on a query, ambiguous
-proposal, root or membership change, overflow escape or second branch.
-Keep no new strong back edge. Stop borrowing records before callbacks.
+- A minimal Swift port of Taffy's flexbox passes beats Taffy on flex
+  grow, full feed and cold mount with identical frames. Swift does not
+  set the limit. The port omits features and measures no View contract.
+- Dynamic exclusivity checks and reference-count side tables account for
+  nearly all of the full feed gap to Taffy, 70% of flex grow, 61% of
+  percentage resize and 62% of the cold mount solve.
+- Aufbau already visits each feed container once, like Starlight, where
+  Taffy visits twice. Skipping more work does not address these gaps.
 
-**Gate.** Target 7.409 µs p50 and 8.942 µs p99 on the first cold edit.
-Require fewer child reads and two faster cycles before retaining the
-change. Check sustained and 341 leaf edits, arbitrary depth, transfer,
-survivors, page release and memory. Record any residual miss separately.
+Move the port and the replay ablations into Collider as diagnostic
+drivers outside the ranked set, so each result can be repeated. Extend
+the port one NucleusUI requirement at a time to price overflow,
+baselines, change detection, authored style and View delivery. Then
+attribute the flex grow and percentage time that remains after both
+ablations, and compare first of four.
 
-## Phase 12 — Retain line inputs through assignment
+**Gate.** Every solver row that loses by more than its threshold has a
+cause demonstrated by removing it, not inferred from a profile. Phases
+12 and 13 change only for a demonstrated cause.
 
-Measure how much of each short line goes to rebuilding inputs, querying
-leaves and committing results. Test one retained line program mapping
-changed dimensions to the affected constraints and destinations. Keep
-resolved operands only while proposal, style and membership remain valid.
-Exercise limits in both directions, percentage changes, first and last
-of four, and the first edit after a query. Preserve tight measurements,
-baseline order and width-sensitive text.
+## Phase 12 — Remove access and identity overhead
 
-Extend the same dependency tracking to dense feed rows only if sparse
-edits stay cheap. Drain changed children once in native order and carry
-their inputs through assignment. Invalidate the program on mixed
-membership changes until a current ordinal mapping is proven. Check
-both recycling directions, bar changes, grid dependencies and inbox.
+Give Views identity without a side table. The environment registry holds
+a weak reference to every View, which moves each reference count out of
+line and allocates once per View. Replace it, the parent link and the
+store's root link with references the hierarchy can prove. A View can be
+released off the main actor before its isolated `deinit` runs, so the
+registry must never hand out a View whose release has begun. Weak
+references held by applications keep working.
 
-**Gate.** Require fewer input reads and repeated through-delivery gains.
-Charge compilation, added storage, edits and disposal. Reject savings
-that rely on skipping an observable callback or penalize one-row edits.
+Resolve the View, attachment and store once per container and pass the
+borrowed store down. Keep records behind one noncopyable owner whose
+exclusivity the compiler proves statically. Use a per-property
+`@exclusivity(unchecked)` only where that proof cannot reach, and
+document the invariant beside it. Disabling enforcement for the module
+would remove a safety check from SDK clients' reentrant callbacks and
+stays a measurement tool.
 
-## Phase 13 — Reconcile View lifetime and delivery costs
+**Gate.** Approach the ablated medians on flex grow, percentage resize,
+full feed and cold mount without a compiler flag. Pass reentrant
+measurement, transfer, partial detach, off-actor release and environment
+change during teardown. Hold every existing solver lead.
 
-Compare the three complete cycles on identical views. Attribute ordinary
-View creation, weak links, effective appearance, record binding, survivor
-preservation and destruction against each adapter. Test reserving dense
-child ranges at a known-size insertion and separating dead records from
-survivor data. Reject deferred teardown or a duplicate hierarchy.
+## Phase 13 — Rebuild retained state around touched memory
 
-For wide edits measure accepted writes, unchanged recipients, translation
-runs, hooks and the remaining flush. Reopen batching only for work that
-can cross a proven callback-free region. Keep observable damage, host
-requests and active input geometry current at every override. Report
-layer publication separately. Repeat the [competitive review](native-layout-qualification.md#competitive-gap-review).
+Divide the 504-byte record by use. Keep the fields a dirty line reads
+contiguous, and move queries, grids, overflow and rare rules out of line.
+Pass sizing results by borrow instead of copying enum payloads through
+witnesses. Reserve a known subtree once so mount touches each page once.
+Compare this against a per-container item array in the form the port
+uses, and adopt that execution model if it wins through delivery.
+
+Use the same evidence for View construction, the deferred work after
+mount and removal. Keep one hierarchy and synchronous teardown.
+
+Carry these controls from the superseded first-use and retained-line
+experiments: the first cold edit targets 7.409 µs p50 and 8.942 µs p99,
+tight measurements and baseline order hold, and dense rows may not
+penalize one-row edits. Repeat the [competitive review](native-layout-qualification.md#competitive-gap-review).
 
 **Gate.** Target all 31 active common and four active grid same-view
 leads. Require 30/36 repeated common same-view leads before dedicated
-kernel work. Below that threshold revise the structural phases against
-the remaining measured costs. Keep unresolved and clean rows in the
-original scorecard.
+kernel work. Below that threshold return to Phase 11 for the rows that
+still lose. Keep unresolved and clean rows in the original scorecard.
 
 ## Phase 14 — Specialize measured numerical kernels
 

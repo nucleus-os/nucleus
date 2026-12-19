@@ -192,14 +192,72 @@ separate from sustained edits.
 At live p99 the matched mutation and layout intervals were 2.15 + 18.50
 and 3.38 + 15.48 µs. The repeat led unrounded Taffy by 2.23–2.68 µs
 against a 1.64 µs threshold. In split runs cold first solve regressed
-2.2% / 6.1% to 12.33 / 13.17 µs. Trace first-touch state, page access
-and first-use allocation before optimizing another warm traversal.
+2.2% / 6.1% to 12.33 / 13.17 µs. The [implementation comparison](#implementation-comparison-on-linux)
+separates runtime overhead from first-touch memory.
 
 Solver leads stayed on the same operations. The median common ratio
 fell from 1.466× / 1.448× to 1.424× / 1.423×. Beyond the same-view
 gaps, investigate cold mount, first edit, single feed row, bar detach
 and reorder, both recycling directions and intrinsic tracks in solve.
 The seven clean rows measure entry and clocks.
+
+#### Implementation comparison on Linux
+
+These diagnostic runs compare implementations and never enter the
+scorecard. Each engine replayed one trace on CPU 6 with an i9-13900KF,
+Swift 6.4.4 and Taffy 0.17.0, beside ordinary desktop activity. Values are
+medians of pooled edits over three processes, without paired intervals.
+The ablations matched Aufbau's frames and the ports matched Taffy's on
+every trace below.
+The drivers are not in Collider yet; [Phase 11](aufbau-performance-redesign-plan.md#phase-11--compare-implementations-before-optimizing)
+moves them there.
+
+| Edit and layout, µs | Aufbau | No side tables | Unchecked access | Both | Taffy | Starlight | Swift port |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Limits grow | 1.45 | 1.32 | 0.98 | 0.81 | 0.54 | 0.84 | 0.27 |
+| Percentage resize | 2.09 | 1.79 | 1.55 | 1.26 | 0.73 | 1.13 | 0.36 |
+| First of 4 | 1.53 | 1.40 | 1.03 | 0.86 | 0.72 | 1.02 | 0.33 |
+| First of 256 | 5.23 | 5.04 | 3.44 | 3.18 | 17.70 | 41.12 | 14.63 |
+| Single feed row | 5.35 | 4.54 | 4.05 | 3.05 | 4.71 | 14.79 | 3.66 |
+| Full feed | 105.6 | 82.2 | 85.1 | 55.8 | 55.6 | 48.0 | 35.9 |
+| Cold mount solve | 3,108 | 2,518 | 2,676 | 2,046 | 1,390 | 1,473 | 1,150 |
+
+`No side tables` replaces the weak environment registry, parent and store
+root links with unowned references. Replacing only the last two changed
+nothing, because the registry still gave every View a side table. The
+cold trace with both made 5,462 fewer allocations for 5,461 Views. `Unchecked
+access` builds with `-enforce-exclusivity=unchecked`. Neither variant is
+safe to ship. Cold mount is the median of 40 launches, except the port
+at 30 in a separate run. The rows hold the edit and the layout call.
+
+The port keeps Taffy's passes, cache and per-container items. It omits
+wrap, right to left, aspect ratio, absolute children, scroll gutters and
+full baseline alignment, so its lead over Taffy is an upper bound. Its
+figures include Views as objects, overridable measurement and changed
+frame detection. Moving its nodes behind a class store reached through
+each View raised limits from 0.27 to 0.49 µs and full feed from 36.1 to
+65.4. Unchecked access returned them to 0.29 and 43.5. The access path
+therefore costs the same order of time outside Aufbau.
+
+Work counts for one full feed edit show why skipping is not the gap:
+
+| Per edit | Aufbau, both | Taffy | Starlight |
+| --- | ---: | ---: | ---: |
+| Container evaluations | 65 | 129 | 65 |
+| Instructions in the solver | 706,591 | 1,077,721 | 851,182 |
+
+Style edits add 30.3 µs to full feed against 3.7 for Taffy and 1.3 for
+Starlight, and 14.6 with both ablations. With both, a quarter of solver
+instructions still copy values through witnesses and `memcpy`.
+
+Cold mount with both ablations runs 23.3 million solver instructions
+against 26.0 million for Taffy, yet takes longer. Repeating the mount in
+one process takes 1,505 against 1,136 µs. First use therefore adds
+505 µs to Aufbau and 68 to Taffy, over half of the remaining gap.
+Aufbau's whole run takes 3,840 page faults against 1,929.
+
+The remaining 0.27 µs on limits and 0.53 µs on percentage resize have
+no demonstrated cause. Do not optimize them before Phase 11 finds one.
 
 #### Delivery and publication
 
