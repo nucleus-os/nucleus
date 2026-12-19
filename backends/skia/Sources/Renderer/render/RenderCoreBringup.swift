@@ -3,6 +3,16 @@ import SkiaGraphiteBridge
 
 @MainActor
 extension RenderCore {
+    #if os(Linux)
+    /// Prepare the compositor's narrow backdrop passes on the frame recorder.
+    /// The pipeline worker has its own scratch cache. Applications need neither
+    /// this allocation nor a second owner for the textures.
+    package func prepareBackdropScratch() {
+        backdropScratchRequested = true
+        _ = unsafe frameDriver?.recorder.warmBackdropScratch()
+    }
+    #endif
+
     @discardableResult
     func recreateGraphiteRenderer() -> Bool {
         // Uploads still waiting for a frame stay queued for the replacement
@@ -29,6 +39,9 @@ extension RenderCore {
             return false
         }
         frameDriver = driver
+        #if os(Linux)
+        if backdropScratchRequested { prepareBackdropScratch() }
+        #endif
         pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
         outputsNeedingInitialFrame.formUnion(outputTargets.keys)
         return true

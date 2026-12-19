@@ -66,6 +66,62 @@ import VulkanC
         #expect(!badIsValid, "vibrancy-no-child-fails")
     }
 
+    @Test func gpuHeadless_fractionalBackdropScratchPreservesPixels() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "BackdropScratch"
+        ) { _, context, cold in
+            func render(
+                _ recorder: nucleus.skia.Recorder, region: PlanRect, serial: UInt64
+            ) throws -> [UInt8] {
+                let surface = unsafe recorder.makeOffscreenSurface(1024, 160, .extended)
+                try requireTrue(unsafe surface.isValid(), "backdrop target")
+                let canvas = unsafe surface.getCanvas()
+                unsafe canvas.clear(nucleus.skia.Color())
+                var white = nucleus.skia.Paint()
+                white.color = nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1)
+                unsafe canvas.drawRect(
+                    nucleus.skia.RectF(x: 512, y: 0, width: 512, height: 160), white)
+                let prefix = unsafe surface.snapshotImage()
+                let spec = ExecSpec(
+                    layerId: 1, groupId: 1, region: region,
+                    shape: .rrect(
+                        rect: (region.x, region.y, region.w, region.h), radii: (8, 8, 0, 0)),
+                    mask: .none)
+                let draws = unsafe Backdrop.execute(
+                    spec, liveSnapshot: prefix, prefix: prefix, onto: canvas)
+                #expect(draws == 1)
+                try requireTrue(
+                    unsafe submitGraphiteAndWait(
+                        context: context, recording: recorder.snapRecording(), serial: serial),
+                    "backdrop submission")
+                return try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+                    "backdrop readback")
+            }
+
+            // Adjacent opening frames cover 28, 29 and 28 rows. The blur
+            // crosses the black/white boundary in each one.
+            let regions = [
+                PlanRect(x: 121.660, y: 91.583, w: 780.680, h: 27.324),
+                PlanRect(x: 119.256, y: 89.696, w: 785.488, h: 27.492),
+                PlanRect(x: 115.885, y: 87.050, w: 792.230, h: 27.728),
+            ]
+            var reference: [[UInt8]] = []
+            for (index, region) in regions.enumerated() {
+                let pixels = try unsafe render(cold, region: region, serial: UInt64(index + 1))
+                let edge = pixels[(100 * 1024 + 511) * 4]
+                #expect(edge > 0 && edge < 255)
+                reference.append(pixels)
+            }
+            let warm = unsafe context.makeRecorder()
+            try requireTrue(unsafe warm.warmBackdropScratch(), "prime backdrop scratch")
+            for (index, region) in regions.enumerated() {
+                let pixels = try unsafe render(warm, region: region, serial: UInt64(index + 4))
+                #expect(pixels.elementsEqual(reference[index]))
+            }
+        }
+    }
+
     @Test func gpuHeadless_bandExecution() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,

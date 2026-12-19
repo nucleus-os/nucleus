@@ -833,6 +833,12 @@ No frame waits on a GPU pipeline compile:
   `PipelineWarmup`'s catalog of the frame path's draws on a worker recorder
   and snaps it unsubmitted, which compiles their pipelines into the
   context's cache. A frame that finds the warm-up running waits for it.
+- **Backdrop storage.** The Linux compositor primes the frame recorder's
+  scratch textures and the context's shareable depth attachments for
+  [narrow blur passes](../graphics/native-render-qualification.md#backdrop-scratch-storage)
+  at bring-up and after renderer replacement. Graphite owns and can evict
+  these resources. No frame depends on their residence. The pipeline
+  worker uses a separate recorder with its own scratch cache.
 - **Coverage.** A change that adds a draw to the frame path (a paint, blend,
   shader, mask, or effect shape) adds its catalog entry in the same change.
   Client buffers in a declared SDR color space are catalogued too: Graphite

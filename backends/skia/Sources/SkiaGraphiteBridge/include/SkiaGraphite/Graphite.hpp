@@ -813,6 +813,11 @@ public:
     NUCLEUS_SKIA_OWNED_VALUE(Recorder)
     explicit Recorder(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
+#if defined(__linux__) && !defined(__ANDROID__)
+    /// Prime common narrow blur targets on the context owner before recording.
+    /// A miss leaves normal on-demand allocation available.
+    bool warmBackdropScratch() const noexcept;
+#endif
     /// A render-target surface holding `range`'s colors.
     Surface makeOffscreenSurface(int32_t width, int32_t height, SurfaceRange range) const noexcept;
     /// A render-target surface in a scanout color type, as an output's

@@ -72,6 +72,13 @@
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "src/gpu/GpuTypesPriv.h"
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "src/gpu/graphite/Caps.h"
+#include "src/gpu/graphite/ContextPriv.h"
+#include "src/gpu/graphite/RecorderPriv.h"
+#include "src/gpu/graphite/RenderPassDesc.h"
+#include "src/gpu/graphite/Texture.h"
+#endif
 #if defined(__APPLE__)
 // The C++ half of Skia's Metal types: Metal objects cross as `CFTypeRef`, so
 // this translation unit stays C++ rather than Objective-C++.
@@ -1135,6 +1142,55 @@ Recording::Recording(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl
 bool Recording::isValid() const noexcept { return impl_ && impl_->recording != nullptr; }
 
 // MARK: - Recorder
+
+#if defined(__linux__) && !defined(__ANDROID__)
+bool Recorder::warmBackdropScratch() const noexcept {
+    return interopOr(false, [&] {
+        using namespace skgpu::graphite;
+        if (!isValid()) return false;
+        const auto* caps = impl_->recorder->priv().caps();
+        const auto color = caps->getDefaultSampledTextureInfo(
+            kRGBA_F16_SkColorType, skgpu::Mipmapped::kNo, skgpu::Protected::kNo,
+            skgpu::Renderable::kYes);
+        if (!color.isValid() || caps->avoidDepthMode()) return false;
+        AttachmentDesc desc;
+        desc.fFormat = caps->getDepthStencilFormat(DepthStencilFlags::kDepth);
+        if (desc.fFormat == TextureFormat::kUnsupported) return false;
+        const auto depth = caps->getDefaultAttachmentTextureInfo(
+            desc, skgpu::Protected::kNo, Discardable::kYes);
+        if (!depth.isValid()) return false;
+
+        // Snap uses the frame recorder's scratch cache. RenderPassTask looks
+        // up its shareable depth attachment on the context during insertion.
+        // Let Graphite budget and evict both. No recording or GPU work.
+        auto* scratch = impl_->recorder->priv().resourceProvider();
+        auto* attachments = impl_->context->context->priv().resourceProvider();
+        // Approximate backing rounds each axis separately. At the narrow
+        // band transition the smaller passes still run alongside the taller
+        // target. Cover three width classes with 1,089,536 bytes of texels
+        // for RGBA16F and D16, independent of window and output count.
+        auto prepare = [&](int width, int height) {
+            const auto size = SkISize::Make(width, height);
+            ResourceCache::ScratchResourceSet unavailable;
+            auto first = scratch->findOrCreateScratchTexture(size, color, "Backdrop", unavailable);
+            if (!first) return false;
+            if (height == 16) {
+                // Two small intermediates overlap in the separable blur.
+                unavailable.add(first.get());
+                if (!scratch->findOrCreateScratchTexture(size, color, "Backdrop", unavailable)) {
+                    return false;
+                }
+            }
+            return attachments->findOrCreateShareableTexture(
+                caps->getDepthAttachmentDimensions(color, size), depth, "DepthStencilAttachment") != nullptr;
+        };
+        for (int width : {256, 512, 1024}) {
+            if (!prepare(width, 16) || !prepare(width, 32)) return false;
+        }
+        return true;
+    });
+}
+#endif
 
 Surface Recorder::makeOffscreenSurface(
     int32_t width, int32_t height, ScanoutColorType scanoutColorType) const noexcept {

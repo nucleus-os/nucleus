@@ -184,6 +184,7 @@ package struct ImportedClientBuffer {
             rendererDrmLog.error("no Vulkan device matched the selected DRM node")
             return nil
         }
+        core.prepareBackdropScratch()
         return CompositorRenderer(core: core, device: device)
     }
 

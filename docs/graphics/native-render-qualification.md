@@ -359,6 +359,54 @@ by sustained composition. Check idle release and first-frame readiness
 before changing lease timing. Preserve the blur footprint and image
 keys in that comparison.
 
+### Backdrop scratch storage
+
+Run `gpuHeadless_fractionalBackdropScratchPreservesPixels` in
+`gpu-headless.linux-x86_64`. Compare the full readback of a blurred
+black and white edge for three consecutive fractional titlebar positions
+with and without priming the recorder. Require the edge to blur and the
+two results to match byte for byte on each frame. Replay
+`nativeFrameResponse` with tracing and run the
+[allocation query](#allocation-cost-at-window-opening). Check the first
+transition to 29 covered rows for new image allocations. Count the cost
+before the first output request on its dispatch thread separately.
+
+```sql
+WITH start AS (
+  SELECT s.upid,w.utid,min(w.ts) AS first_request FROM nucleus_stages s
+  JOIN nucleus_dispatch_windows w USING(request_id) GROUP BY 1,2
+)
+SELECT a.upid,count(*),sum(z.dur),max(z.ts+z.dur)-min(z.ts) AS span_ns
+FROM start a JOIN thread_track t USING(utid) JOIN slice z ON z.track_id=t.id
+WHERE z.name GLOB '*allocateImageMemory*' AND z.ts<a.first_request
+GROUP BY a.upid;
+SELECT upid,submission,operations,frame_snap_ns,ready_margin_ns
+FROM nucleus_stages WHERE damage_pixels=682520;
+```
+
+Graphite can use two 16-row color targets concurrently and needs an
+additional 32-row target when fractional coverage grows. Depth is
+shareable across passes of the same size. Prime these backing sizes
+at widths 256, 512 and 1024, covering the observed 512-wide transition
+and its neighboring power-of-two widths. Nine RGBA16F and six D16
+images total 1,089,536 bytes of texels before driver padding and
+allocation granularity. The compositor requests these once per context.
+The caches retain their normal budgets and eviction rules. Larger
+bands, other formats and cache pressure can still require allocations.
+Recheck the keys when changing Skia or the backdrop filter.
+
+On December 19 the 220942 UTC replay on the shared RTX 4090 with
+virtual KMS and concurrent builds recorded 15 image allocations on
+each compositor dispatch thread before the first request. They spanned
+0.797 and 0.798 ms from first start to last return. No dispatch after
+the initial window draw (fixture submission 2, installed shell 6)
+allocated an image. The matching 682,520-pixel frame snapped in 0.041 ms
+and was ready 2.807 ms before target. All 107 timed frames were ready by
+target. Two initial flips remained unresolved. All 46 application pixel
+checks and the three readback comparisons passed. Perf skipped 14 samples
+with no reported trace loss. This verifies reuse in the opening workload.
+Driver contention during other allocations remains open.
+
 ## Graphics launch and packaging
 
 Use the same external Swift application and scene for all
