@@ -372,4 +372,122 @@ private func run(_ host: LayoutHost, _ width: Double, _ height: Double = 200) {
         _ = host.measure(texts[0][0])
         #expect(host.measure(texts[0][1]).width == 33)
     }
+
+    /// A row of given width whose children have these widths and styles.
+    private func line(_ width: Double, _ items: [(Double, (inout FlexStyle) -> Void)]) -> [Double] {
+        let host = LayoutHost()
+        let row = CandidateView()
+        host.add(row)
+        let views = items.map { item in
+            var style = FlexStyle()
+            style.width = .points(item.0)
+            style.shrink = 1
+            item.1(&style)
+            let view = CandidateView(style)
+            host.add(view, to: row)
+            return view
+        }
+        run(host, width)
+        return views.map(\.frame.width)
+    }
+
+    @Test func theLowestPriorityGivesWayFirst() {
+        let keep: (inout FlexStyle) -> Void = { $0.compression = 1 }
+        // A title truncates before its buttons, until nothing is left.
+        #expect(line(100, [(80, { _ in }), (30, keep), (30, keep)]) == [40, 30, 30])
+        #expect(line(40, [(80, { _ in }), (30, keep), (30, keep)]) == [0, 20, 20])
+        // A limit passes the rest of the shortage on.
+        #expect(
+            line(100, [(80, { $0.minWidth = .points(50) }), (30, keep), (30, keep)]) == [
+                50, 25, 25,
+            ])
+        // Equal priorities share, whatever their value.
+        #expect(line(70, [(80, keep), (30, keep), (30, keep)]) == [40, 15, 15])
+    }
+
+    @Test func theLowestHuggingPriorityFillsFirst() {
+        let grow: (inout FlexStyle) -> Void = { $0.grow = 1 }
+        let hug: (inout FlexStyle) -> Void = {
+            $0.grow = 1
+            $0.hugging = 1
+        }
+        #expect(line(100, [(20, hug), (20, grow), (20, hug)]) == [20, 60, 20])
+        #expect(
+            line(
+                100,
+                [
+                    (20, hug),
+                    (
+                        20,
+                        {
+                            $0.grow = 1
+                            $0.maxWidth = .points(40)
+                        }
+                    ), (20, hug),
+                ]) == [30, 40, 30])
+    }
+
+    /// A column written as a custom container.
+    private final class Column: CustomContainer {
+        var sizes = 0
+        override func size(_ children: Children, _ bounds: Bounds) -> Extent {
+            sizes += 1
+            var size = Extent()
+            for i in 0..<children.count {
+                let child = children.measure(i, maxWidth: bounds.maxWidth)
+                size.width = max(size.width, child.width)
+                size.height += child.height
+            }
+            return size
+        }
+        override func place(_ children: Children, in size: Extent) {
+            var y = 0.0
+            for i in 0..<children.count {
+                let child = children.measure(i, maxWidth: size.width)
+                children.place(i, x: 0, y: y, size: child)
+                y += child.height
+            }
+        }
+    }
+
+    @Test func aCustomContainerSkipsWhatAnEditCannotReach() {
+        func tree(_ column: CandidateView) -> (LayoutHost, [CandidateView], [Text]) {
+            let host = LayoutHost()
+            host.add(column)
+            var views = [column]
+            var texts: [Text] = []
+            for _ in 0..<20 {
+                let row = CandidateView()
+                host.add(row, to: column)
+                views.append(row)
+                for _ in 0..<3 {
+                    let text = Text(20)
+                    host.add(text, to: row)
+                    views.append(text)
+                    texts.append(text)
+                }
+            }
+            run(host, 100)
+            return (host, views, texts)
+        }
+        var flow = FlexStyle()
+        flow.row = false
+        let column = Column()
+        let (host, views, texts) = tree(column)
+        let (control, expected, peers) = tree(CandidateView(flow))
+        #expect(frames(views) == frames(expected))
+
+        let before = texts.map(\.measurements)
+        let sizes = column.sizes
+        for (tree, text) in [(host, texts[30]), (control, peers[30])] {
+            text.length = 35
+            text.contentChanged()
+            run(tree, 100)
+        }
+        #expect(frames(views) == frames(expected))
+        for i in texts.indices where i != 30 { #expect(texts[i].measurements == before[i]) }
+        #expect(column.sizes == sizes + 1)
+        run(host, 100)
+        #expect(host.work == LayoutHost.Work())
+    }
 }

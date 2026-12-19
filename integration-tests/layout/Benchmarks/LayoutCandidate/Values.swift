@@ -71,7 +71,8 @@ struct Axis: BitwiseCopyable, Equatable {
     /// The only acceptable length, or -1.
     var fixed: Double
 
-    @inline(always) init(minimum: Double = 0, space: Double = unbounded, definite: Double = .absent) {
+    @inline(always) init(minimum: Double = 0, space: Double = unbounded, definite: Double = .absent)
+    {
         let lower = extent(minimum)
         let target = definite.isFinite ? max(lower, definite) : -1
         self.minimum = lower
@@ -229,6 +230,11 @@ package struct FlexStyle: BitwiseCopyable {
     package var basis = Length.auto
     package var grow = 0.0
     package var shrink = 0.0
+    /// The lowest compression priority on a line gives up space first and
+    /// the lowest hugging priority takes spare space first. Equal
+    /// priorities share by `shrink` and `grow`.
+    package var compression: Int16 = 0
+    package var hugging: Int16 = 0
     package var gap = 0.0
     package var margin = Insets()
     package var padding = Insets()

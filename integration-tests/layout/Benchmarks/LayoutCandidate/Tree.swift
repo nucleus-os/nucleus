@@ -59,7 +59,11 @@ struct Cache: BitwiseCopyable {
 struct Link: ~Copyable {
     var parent: Int32 = -1
     var ordinal: Int32 = 0
-    /// Index of a container's line, or -1 for a leaf.
+    /// Built-in containers run directly. Only a custom one pays for a
+    /// callback.
+    enum Kind: UInt8 { case leaf, line, custom }
+    var kind = Kind.leaf
+    /// Index of a built-in container's line.
     var line: Int32 = -1
     var children = UniqueArray<Int32>()
 }
@@ -73,7 +77,7 @@ struct Tree: ~Copyable {
     var caches = UniqueArray<Cache>()
     var lines = UniqueArray<Line>()
     var views: [CandidateView] = []
-    /// Nodes whose frame changed, parents first. A withdrawn entry is -1.
+    /// Nodes whose frame changed, parents first.
     var changed = UniqueArray<Int32>()
 
     mutating func reserve(_ count: Int) {
@@ -87,15 +91,17 @@ struct Tree: ~Copyable {
     mutating func append(_ view: CandidateView, style: FlexStyle, to parent: Int?) -> Int {
         let node = links.count
         var link = Link()
+        if view is CustomContainer { link.kind = .custom }
         if let parent {
-            if links[parent].line < 0 {
+            if links[parent].kind == .leaf {
+                links[parent].kind = .line
                 links[parent].line = Int32(lines.count)
                 lines.append(Line())
             }
             link.parent = Int32(parent)
             link.ordinal = Int32(links[parent].children.count)
             links[parent].children.append(Int32(node))
-            lines[Int(links[parent].line)].built = false
+            if links[parent].kind == .line { lines[Int(links[parent].line)].built = false }
             invalidate(parent)
         }
         links.append(link)
@@ -120,7 +126,11 @@ struct Tree: ~Copyable {
             caches[node].clear()
             let parent = Int(links[node].parent)
             guard parent >= 0 else { return }
-            guard lines[Int(links[parent].line)].invalidate(Int(links[node].ordinal)) else { return }
+            if links[parent].kind == .line,
+                !lines[Int(links[parent].line)].invalidate(Int(links[node].ordinal))
+            {
+                return
+            }
             node = parent
         }
     }
@@ -180,7 +190,7 @@ package final class LayoutHost {
             tree.changed.removeAll()
             tree.layout(width: width, height: height, host: self)
         }
-        for i in tree.changed.indices where tree.changed[i] >= 0 { work.changed += 1 }
+        work.changed = tree.changed.count
     }
 
     /// Give each view its changed frame, parents first, then apply the
@@ -189,7 +199,6 @@ package final class LayoutHost {
         let count = tree.changed.count
         for i in 0..<count {
             let node = Int(tree.changed[i])
-            guard node >= 0 else { continue }
             let frame = tree.frames[node]
             tree.views[node].frame = frame
         }
@@ -233,9 +242,25 @@ package final class LayoutHost {
 
     func call(_ view: CandidateView, _ tree: inout Tree, _ bounds: Bounds) -> Extent {
         work.measurements += 1
+        return outside(&tree) { view.measure(bounds) }
+    }
+
+    /// Run view code with no access to the tree open.
+    @inline(always)
+    func outside<Result>(_ tree: inout Tree, _ body: () -> Result) -> Result {
         swap(&tree, &self.tree)
         defer { swap(&tree, &self.tree) }
-        return view.measure(bounds)
+        return body()
+    }
+
+    func measureChild(_ index: Int, of node: Int, _ limit: Extent) -> Extent {
+        var size = Extent()
+        withTree { size = $0.measureChild(index, of: node, limit, self) }
+        return size
+    }
+
+    func placeChild(_ index: Int, of node: Int, _ frame: Frame) {
+        withTree { $0.placeChild(index, of: node, frame, self) }
     }
 
     @inline(always) func count(lines: Int = 0, items: Int = 0) {

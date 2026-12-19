@@ -181,7 +181,7 @@ which keeps the nil-on-release behavior of `weak`.
 
 Extend the port into a candidate solver core, riskiest requirement
 first. Collider builds it with a diagnostic lane outside the ranked set.
-The first three hold with a [lead on every row that does layout work](native-layout-qualification.md#solver-candidate):
+The first four hold with a [lead on every row that does layout work](native-layout-qualification.md#solver-candidate):
 
 1. Done. Aufbau's sizing rules and measurement counts. CSS probes each
    child for a content-sized minimum, which Aufbau and AppKit do not
@@ -190,7 +190,7 @@ The first three hold with a [lead on every row that does layout work](native-lay
    access to the tree ends before a callback.
 3. Done. Retained computation. An edit does not visit subtrees or
    siblings it cannot affect.
-4. Compression and hugging priorities, and an internal container
+4. Done. Compression and hugging priorities, and an internal container
    boundary that lets built-in containers keep direct code.
 5. Baselines, overflow and change detection.
 6. Wrap, right to left, aspect ratio and absolute children.

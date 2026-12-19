@@ -12,6 +12,8 @@ struct Item: BitwiseCopyable {
     var stretches = false
     var isLeaf = false
     var align = Alignment.start
+    var compression: Int16 = 0
+    var hugging: Int16 = 0
     var grow = 0.0
     var shrink = 0.0
     var margin = Extent()
@@ -118,7 +120,7 @@ extension Tree {
     }
 
     mutating func evaluate(_ node: Int, _ offer: Offer, _ pass: Pass) -> Extent {
-        let isLeaf = links[node].line < 0
+        let isLeaf = links[node].kind == .leaf
         var offer = offer
         if isLeaf {
             // Content sees the same open bounds for both questions.
@@ -126,7 +128,12 @@ extension Tree {
             if offer.height.space == Axis.maxContent { offer.height.space = Axis.unbounded }
         }
         if let size = caches[node].lookup(offer, placed: pass.places && !isLeaf) { return size }
-        let size = isLeaf ? leaf(node, offer, pass.host) : flex(node, offer, pass)
+        let size =
+            switch links[node].kind {
+            case .line: flex(node, offer, pass)
+            case .leaf: leaf(node, offer, pass.host)
+            case .custom: custom(node, offer, pass)
+            }
         caches[node].store(
             offer, size, placed: isLeaf ? pass.final : pass.places, query: pass.query)
         return size
@@ -145,7 +152,8 @@ extension Tree {
         let content = bounds.constrain(host.call(view, &self, bounds))
         return offer.constrain(
             Extent(
-                width: sum(content.width, insets.width), height: sum(content.height, insets.height)))
+                width: sum(content.width, insets.width), height: sum(content.height, insets.height))
+        )
     }
 
     private mutating func flex(_ node: Int, _ offer: Offer, _ pass: Pass) -> Extent {
@@ -193,7 +201,9 @@ extension Tree {
         let mainSize = inner[row].constrain(used)
         // Leave room for rounding: near the limit, the exact test decides.
         line.independent =
-            !line.grows && (!line.shrinks || used <= mainSize * (1 - 0x1p-40) || inner[row].limit.present == false)
+            !line.grows
+            && (!line.shrinks || used <= mainSize * (1 - 0x1p-40)
+                || inner[row].limit.present == false)
         if !line.independent {
             from = 0
             var target = mainSize - coordinate(Double(count - 1) * gap)
@@ -230,7 +240,8 @@ extension Tree {
         if pass.places { place(node, &line, content, gap, row, pass) }
         return offer.constrain(
             Extent(
-                width: sum(content.width, insets.width), height: sum(content.height, insets.height)))
+                width: sum(content.width, insets.width), height: sum(content.height, insets.height))
+        )
     }
 
     private func build(_ node: Int, _ line: inout Line) {
@@ -248,8 +259,10 @@ extension Tree {
     private func firstOffer(_ item: Item, _ inner: Offer, _ row: Bool) -> Offer {
         let node = Int(item.node)
         let base = Extent(width: inner.width.definite, height: inner.height.definite)
-        let width = row && styles[node].basis.intrinsic != nil ? styles[node].basis : styles[node].width
-        let height = !row && styles[node].basis.intrinsic != nil ? styles[node].basis : styles[node].height
+        let width =
+            row && styles[node].basis.intrinsic != nil ? styles[node].basis : styles[node].width
+        let height =
+            !row && styles[node].basis.intrinsic != nil ? styles[node].basis : styles[node].height
         var offer = Offer(
             width: inner.width.child(
                 main: row, margin: item.margin.width,
@@ -291,12 +304,14 @@ extension Tree {
         let node = Int(item.node)
         let base = inner[row].definite
         item.stale = false
-        item.isLeaf = links[node].line < 0
+        item.isLeaf = links[node].kind == .leaf
         item.align = styles[node].alignSelf ?? align
         item.stretches =
             item.align == .stretch && (row ? styles[node].height : styles[node].width).isAuto
         item.grow = styles[node].grow
         item.shrink = styles[node].shrink
+        item.compression = styles[node].compression
+        item.hugging = styles[node].hugging
         item.margin = styles[node].margin.total
         item.marginStart = styles[node].margin.start
         item.lower = (row ? styles[node].minWidth : styles[node].minHeight).resolve(base).or(0)
@@ -369,7 +384,8 @@ extension Tree {
     ) {
         if item.offeredCross == crossSize { return }
         let node = Int(item.node)
-        var offer = item.offeredCross.present ? sharedOffer(item, item.offeredMain, inner, row) : item.offer
+        var offer =
+            item.offeredCross.present ? sharedOffer(item, item.offeredMain, inner, row) : item.offer
         offer[!row] = Axis(definite: extent(crossSize - item.margin[!row]))
         // Percentages on the main axis were consumed by the first offer.
         offer = styles[node].resolve(offer, base: Extent(width: .absent, height: .absent))
@@ -379,21 +395,49 @@ extension Tree {
         item.size = ask(item, pass, final: true)
     }
 
-    /// Share the space left on the line, fixing items that reach a limit
-    /// and sharing again among the rest.
+    /// Share the space left on the line, one priority at a time. A higher
+    /// priority takes part only once every lower one has reached its limits.
     private func share(_ items: inout UniqueArray<Item>, _ target: Double, growing: Bool) {
-        if growing {
-            var grows = false
-            for i in items.indices where items[i].grow > 0 { grows = true }
-            if !grows { return }
+        var lowest = Int16.max
+        var highest = Int16.min
+        for i in items.indices where (growing ? items[i].grow : items[i].shrink) > 0 {
+            let priority = growing ? items[i].hugging : items[i].compression
+            lowest = min(lowest, priority)
+            highest = max(highest, priority)
         }
+        // No item takes part, or all of them do at once.
+        if lowest > highest { return }
+        while true {
+            share(&items, target, growing: growing, priority: lowest)
+            if lowest == highest { return }
+            var next = highest
+            for i in items.indices where (growing ? items[i].grow : items[i].shrink) > 0 {
+                let priority = growing ? items[i].hugging : items[i].compression
+                if priority == lowest,
+                    items[i].target != (growing ? items[i].upper : items[i].lower)
+                {
+                    return
+                }
+                if priority > lowest { next = min(next, priority) }
+            }
+            lowest = next
+        }
+    }
+
+    /// Share among one priority's items, fixing those that reach a limit
+    /// and sharing again among the rest.
+    private func share(
+        _ items: inout UniqueArray<Item>, _ target: Double, growing: Bool, priority: Int16
+    ) {
         var remaining = target
         var total = 0.0
         var factors = 0.0
         var active = 0
         for i in items.indices {
             let basis = items[i].basis
-            let fixed = growing ? basis > items[i].target : basis < items[i].target
+            let fixed =
+                (growing ? items[i].hugging : items[i].compression) != priority
+                || (growing ? basis > items[i].target : basis < items[i].target)
             let factor = fixed ? 0 : extent(growing ? items[i].grow : items[i].shrink)
             items[i].factor = factor
             items[i].weight = growing ? factor : coordinate(factor * basis)
@@ -408,7 +452,9 @@ extension Tree {
         }
         let initial = remaining
         while active > 0 {
-            if factors < 1, abs(initial * factors) < abs(remaining) { remaining = initial * factors }
+            if factors < 1, abs(initial * factors) < abs(remaining) {
+                remaining = initial * factors
+            }
             var correction = 0.0
             for i in items.indices where items[i].factor != 0 {
                 let share = total > 0 ? remaining * (items[i].weight / total) : 0
@@ -449,7 +495,9 @@ extension Tree {
         var spacing = 0.0
         if justify != .start {
             var used = coordinate(Double(line.items.count - 1) * gap)
-            for i in line.items.indices { used = sum(used, sum(line.items[i].size[row], line.items[i].margin[row])) }
+            for i in line.items.indices {
+                used = sum(used, sum(line.items[i].size[row], line.items[i].margin[row]))
+            }
             (cursor, spacing) = justify.place(content[row] - used, line.items.count)
         }
         let from = justify == .start ? min(line.movedFrom, line.items.count) : 0
@@ -467,7 +515,8 @@ extension Tree {
                 case .start, .stretch: 0
                 }
             var origin = Extent()
-            origin[row] = coordinate(coordinate(cursor + line.items[i].marginStart[row]) + start[row])
+            origin[row] = coordinate(
+                coordinate(cursor + line.items[i].marginStart[row]) + start[row])
             origin[!row] = coordinate(
                 coordinate(line.items[i].marginStart[!row] + aligned) + start[!row])
             let frame = Frame(

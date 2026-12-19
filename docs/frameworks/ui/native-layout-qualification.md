@@ -266,6 +266,11 @@ follows Aufbau's rules instead of CSS. One noncopyable tree passes down
 by `inout`. It moves back to its host around every measurement callback,
 so a callback can query or edit while no access is open, and edits wait
 for the end of the pass. Each line keeps its items and running totals.
+Priorities order the sharing of a line. A custom container sizes and
+places its children through a callback, and an edit below it measures no
+unaffected leaf. Adding both left the geometry of every trace unchanged
+and moved full feed from 16.3 to 17.4 µs, the largest change. The table
+predates them.
 
 [Its tests](../../../integration-tests/layout/Tests/LayoutCandidateTests/LayoutCandidateTests.swift)
 lay out 400 generated trees through 12 steps of edits, beside the same
