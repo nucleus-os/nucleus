@@ -351,19 +351,14 @@ consumer before verifying published packages.
 1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phases 1 and 2 in order. In Phase 1, complete
    [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. The [completed redesign phases](frameworks/ui/native-layout-qualification.md#aufbau-redesign-results-on-linux)
-   integrated Aufbau into NucleusUI. Finish the cost gate in native
-   layout Phase 4. Follow the [Aufbau retained computation plan](frameworks/ui/aufbau-retained-computation-plan.md#execution-order).
-   Check the [latest accepted results](frameworks/ui/native-layout-qualification.md#latest-accepted-results).
-   Phases 7 and 8 retained the measurement policy and reduced entry
-   costs. The same-view comparison remains at 18 of 36. Run the
-   [retained computation Phase 9 review](frameworks/ui/native-layout-qualification.md#competitive-gap-review)
-   with the [Collider layout opportunity report](collider/layout-opportunity-report-plan.md)
+   through 4. Close the Phase 4 cost gate through the
+   [Aufbau and NucleusUI performance redesign](frameworks/ui/aufbau-performance-redesign-plan.md#execution-order).
+   Start Phase 0 with the [Collider layout opportunity report](collider/layout-opportunity-report-plan.md)
    and [ordered frame delivery](frameworks/ui/ordered-frame-delivery-plan.md)
-   attribution. Finish delivery, then follow [View storage and layout
-   integration](frameworks/ui/view-storage-and-layout-plan.md) through
-   lifecycle, direct delivery handoff and clean calls. Reassess the gaps
-   before conditional kernel work and [final qualification](frameworks/ui/aufbau-retained-computation-plan.md#phase-11--final-qualification).
+   attribution. Finish delivery in Phase 1. Follow [View storage and layout
+   integration](frameworks/ui/view-storage-and-layout-plan.md) in Phases 2–5.
+   Reassess gaps before conditional kernel tuning in Phase 6 and
+   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-7--final-qualification) in Phase 7.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.

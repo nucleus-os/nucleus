@@ -7,7 +7,7 @@ frames to live views. Use each host's own results to budget Swift layout.
 ## Integrated redesign checks
 
 Use the live NucleusUI hierarchy to decide whether the
-[retained computation plan](aufbau-retained-computation-plan.md) meets
+[Aufbau and NucleusUI performance redesign](aufbau-performance-redesign-plan.md) meets
 the cost gate. Start with the [Linux scorecard](#linux-scorecard).
 Use the [controls](#run-the-controls) to reproduce a comparison and
 the [gap review](#competitive-gap-review) to qualify a change.
@@ -53,25 +53,57 @@ edits distinct. Judge each operation on each host independently.
 
 ### Execution cost checks
 
-Preserve the [redesign Phase 11 observations](#integrated-qualification-on-linux)
-through retained computation Phase 11.
+Preserve the [original integrated comparison](#integrated-qualification-on-linux)
+and the [retained engine baseline](#retained-engine-baseline) through
+[final qualification](aufbau-performance-redesign-plan.md#phase-7--final-qualification).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
 and repeat its baseline before attributing a difference to Aufbau.
 
-| Linux measure | Redesign Phase 11 repeated passes | Intermediate target | Final target |
+| Linux measure | Original integration | Retained engine | Final target |
 | --- | ---: | ---: | ---: |
-| Same views, common | 10/36 | 30/36 | 36/36 |
-| Solver only, common | 3/33 | 24/33 | 33/33 |
-| Live against retained frames, common | 2/36 | 18/36 | 36/36 |
-| Live against retained frames, grid | 1/6 | 4/6 | 6/6 |
-| Original live budgets | 28/38 | 38/38 | 38/38 |
+| Same views, common | 10/36 | 18/36 | 36/36 |
+| Solver only, common | 3/33 | 12/33 | 33/33 |
+| Live against retained frames, common | 2/36 | 4/36 | 36/36 |
+| Live against retained frames, grid | 1/6 | 1/6 | 6/6 |
+| Original live budgets | 28/38 | 37/38 | 38/38 |
 
-Keep the current pair, the two [fixed controls](#aufbau-redesign-results-on-linux)
+Keep the current pair, the retained engine reports, the two [fixed controls](#aufbau-redesign-results-on-linux)
 and evidence used by open investigations. At each accepted phase replace
 the current tables and linked reports together. Keep new failure modes,
 tests and reopening conditions with their checks. Leave superseded
 experiments in repository history. Never overwrite the frozen targets.
+
+### Retained engine baseline
+
+The completed retained computation work established the starting point
+for the performance redesign. Keep these checks when changing the handoff.
+
+- [Placement](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Placement.swift)
+  evaluates eligible lines across containers. Validate offers, limits,
+  wrap breaks, grid contributions and membership before dependent writes.
+  Fall back to iterative evaluation without repeating a measurement.
+  Percentage resize fell from 22 to 15 state accesses and 341-view resize
+  from 86 temporary child plans to zero.
+- [Geometry records](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutState.swift)
+  keep simple frames inline and share immutable extended geometry.
+  Records shrank from 632 to 504 bytes. [Attachment storage](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
+  reserves siblings and their index together. Whole-root adoption installs
+  fresh generations and releases the source store as a unit. Test partial
+  moves and surviving members separately. Mount allocations fell from
+  20,374 to 17,645 at that step without gaining a lifetime win.
+- Repair independent lines in native order and preserve unrelated
+  regions. Full-feed visits fell from 256 to 128. Reorder, detach and
+  window recycling stopped building temporary child plans. Verify
+  query isolation, baseline and overflow dependencies, changed ordinals
+  and attachment validity after callbacks.
+- Keep [measurement policy](#measurement-opportunity) until replay shows
+  expensive recoverable misses. A clean root skips tracing and solving.
+  Dirty single branches avoid the scheduling stack.
+
+The Linux reference pair is `entrypath78` and `entrypath78b`, with
+`entrypath78v` and `entrypath78w` for identical views. Phase numbers
+in those measurements refer to the completed retained computation work.
 
 ### Latest accepted results
 
@@ -115,7 +147,7 @@ runs. Its paired intervals against unrounded Taffy were −931 to −410
 and −616 to +532 ns at thresholds of 866 and 1,595 ns. Both remain
 unresolved. Bar insertion rose about 2%. Inbox totals rose from
 50.08 / 50.11 to 50.38 / 50.76 ms. Recheck setup and tail costs in
-Phase 9.
+[performance redesign Phase 0](aufbau-performance-redesign-plan.md#phase-0--attribute-competitive-gaps).
 
 All seven ranked clean operations recorded zero scheduler visits and
 solver entries. The split driver measured 51–78 ns of mutation and
@@ -175,7 +207,7 @@ whenever ownership changes.
 
 ### Integrated qualification on Linux
 
-Phase 11 repeated the release lanes on CPU 6 with Swift 6.4.4. All
+The original integration's Phase 11 repeated the release lanes on CPU 6 with Swift 6.4.4. All
 372 tasks matched the warm plan, including the staged SDK consumer,
 application, shell, UI tests, browser and validation adapters. The four
 Phase 7A replays matched byte for byte.
@@ -602,7 +634,7 @@ for inconsistent results and keep the original observations.
 
 Use matched traces to identify removable work. Never add overlapping
 stages or subtract independent percentiles. Measure [layer publication](incremental-ui-layer-publication-plan.md#phase-1--attribute-publication-cost)
-separately. At the [Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
+separately. At the [Phase 5 review](aufbau-performance-redesign-plan.md#phase-5--reassess-competitive-gaps)
 record the next experiment or reopening condition for each gap.
 
 Use the [planned Collider opportunity report](../../collider/layout-opportunity-report-plan.md)
@@ -730,7 +762,7 @@ the retained report. The [driver](../../../collider/internal/layoutbench/benchma
 adds delivery and the rest of the flush within each sample. Never sum
 phase medians or subtract independent percentiles.
 
-In each [accepted Phase 8 run](#latest-accepted-results), `entrypath78`
+In each [retained engine run](#retained-engine-baseline), `entrypath78`
 and `entrypath78b`, that interval exceeded the entire fastest reference
 median on 24 of 32 rows. For example, in the second run, first of 256
 took 38.93 µs after placement against 17.97 µs for the full reference
@@ -907,7 +939,7 @@ leaf work only. The repeating limits and percentages fixtures had
 had none. Freeze-256 had 765 of 1,280 (81 µs), content rows 475 of
 804 (39 µs) and inbox 114 of 450 (10 µs).
 
-Phase 7 repeated the leaf check on the Phase 6 implementation.
+Retained computation Phase 7 repeated the leaf check on its Phase 6 implementation.
 Time each actual leaf call and compare its offer with earlier measured
 offers since invalidation using `hasSameInputs`. The temporary shadow
 cache gives displaced assignments a second chance only in unused

@@ -1,9 +1,9 @@
 # View storage and layout integration
 
 Status: active. Begin Phase 1 after [ordered frame delivery](ordered-frame-delivery-plan.md#phase-6--decide-from-whole-operations)
-reports its surviving design. Complete the sequence inside the
-[Aufbau Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
-on Linux x86_64.
+reports its surviving design. Run Phases 1–3 during [performance redesign
+Phase 2](aufbau-performance-redesign-plan.md#phase-2--redesign-view-storage-and-lifecycle)
+and Phases 4–6 during redesign Phases 3–5 respectively on Linux x86_64.
 
 ## Invariant
 
@@ -15,7 +15,7 @@ delivery can offer that result to the view. Preserve the
 [View contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
 and existing public API throughout.
 
-The [Phase 8 same-view pair](native-layout-qualification.md#latest-accepted-results)
+The [retained engine same-view pair](native-layout-qualification.md#retained-engine-baseline)
 left 13 common operations without a repeated win among 31 that exercise
 the engine or integration. Six are mount or removal of the cold tree,
 feed and 341-view tree. The others cover feed updates, limits, percentages
@@ -71,7 +71,7 @@ accessibility, damage and layer snapshots with and without optional state.
 
 ## Phase 3 — Construct and retire attachment groups
 
-[Retained computation Phase 4](aufbau-retained-computation-plan.md#phase-4--manage-attachment-storage-by-subtree)
+The [retained engine](native-layout-qualification.md#retained-engine-baseline)
 already reserves sibling storage and adopts whole stores. Target remaining
 per-member initialization, indexing and release in
 [LayoutStore](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
@@ -129,7 +129,7 @@ bytes and publication. Route remaining purely numerical costs to review.
 
 ## Phase 5 — Minimize clean entry and scheduling costs
 
-The [Phase 8 controls](native-layout-qualification.md#latest-accepted-results)
+The [retained engine controls](native-layout-qualification.md#retained-engine-baseline)
 already show zero scheduler visits and solver entries on seven clean
 calls. Inspect the path before traversal. Separate fixture mutation,
 rectangle construction, unchanged setter, observer checks, root lookup,
@@ -161,7 +161,8 @@ and current live, same-view and solver results independently. Include
 all workload totals, first-use tails, memory and teardown. Explain
 remaining losses by measured cost or state which evidence is missing.
 
-**Gate.** Return the generated report and decisions to Aufbau Phase 9.
+**Gate.** Return the generated report and decisions to [performance
+redesign Phase 5](aufbau-performance-redesign-plan.md#phase-5--reassess-competitive-gaps).
 For each remaining structural opportunity record the proposed experiment
 or reopening condition. Keep conditional kernel tuning and final
-qualification under the existing retained computation gates.
+qualification under the performance redesign gates.

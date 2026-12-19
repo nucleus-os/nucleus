@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
 Phase 4 passed the native behavior checks with the original two modules.
-Its cost gate remains open. Complete the [Aufbau retained computation plan](aufbau-retained-computation-plan.md)
+Its cost gate remains open. Complete the [Aufbau and NucleusUI performance redesign](aufbau-performance-redesign-plan.md)
 inside Phase 4. Optimize on Linux x86_64, then confirm on macOS once
 the live engine leads the Linux comparisons. Keep the [frozen budgets](native-layout-qualification.md#swift-solver-targets)
 for both hosts. This work belongs to [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
@@ -121,21 +121,9 @@ hit targets and shared layer edges across resize and scale changes.
 
 ### Retain layout computations across edits
 
-**Cost gate open.** The [completed redesign phases](native-layout-qualification.md#aufbau-redesign-results-on-linux)
-integrated Aufbau into NucleusUI and retained container rules inside
-each root. The [redesign Phase 25 comparison](native-layout-qualification.md#dependencies-across-edits-on-linux)
-met 33 of 38 live budgets twice.
-
-Follow the [retained computation order](aufbau-retained-computation-plan.md#execution-order).
-Compile relationships across eligible containers into
-[retained regions](aufbau-retained-computation-plan.md#retained-regions) that write
-geometry directly. Compact simple leaves, manage attachment storage by
-subtree and update only dependent values. Phases 7 and 8 retained the
-measurement policy and reduced entry costs. Follow the
-[retained computation Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps)
-through delivery, View lifetime, direct handoff and clean entry before
-selecting numerical kernels. Keep Phase 4
-open through [final qualification](aufbau-retained-computation-plan.md#phase-11--final-qualification).
+**Cost gate open.** The [retained engine](native-layout-qualification.md#retained-engine-baseline)
+is integrated into NucleusUI. Follow the [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
+from competitive attribution through [final qualification](aufbau-performance-redesign-plan.md#phase-7--final-qualification).
 
 **Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
 and original budgets before Phase 5. Repeat the ownership and lifetime

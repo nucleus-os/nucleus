@@ -1,6 +1,7 @@
 # Ordered NucleusUI frame delivery
 
-Status: active. Phase 1 starts in the [Aufbau Phase 9 review](aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps).
+Status: active. Run Phase 1 during [performance redesign Phase 0](aufbau-performance-redesign-plan.md#phase-0--attribute-competitive-gaps)
+and Phases 2–6 during [performance redesign Phase 1](aufbau-performance-redesign-plan.md#phase-1--redesign-ordered-frame-delivery).
 Work on Linux x86_64. Keep the public View API unchanged.
 
 ## Decision
@@ -11,9 +12,9 @@ share the work of propagating those writes. Pay for a callback wherever
 the application can observe one. Make the common case of an override
 calling `super.arrange` cheap.
 
-The [Linux scorecard](native-layout-qualification.md#linux-scorecard)
+The [retained engine baseline](native-layout-qualification.md#execution-cost-checks)
 shows 4/36 repeated live common wins and 18/36 on the same views.
-In both Phase 8 runs, [work after placement](native-layout-qualification.md#frame-delivery-attribution)
+In both baseline runs, [work after placement](native-layout-qualification.md#frame-delivery-attribution)
 alone exceeded the fastest reference's entire median on 24 of 32
 mount and update rows. That interval includes scheduling. A solver
 speedup alone cannot account for these gaps. The same-view controls
@@ -67,7 +68,7 @@ costs shared by both providers and costs of resolving Aufbau attachments.
 trace. Name the dominant removable work per row and the whole-operation
 gain needed to change its classification. If scheduling dominates, fix
 that dependency before expanding delivery optimizations. Leave unrelated
-solver and construction losses in the Phase 9 review.
+solver and construction losses in the opportunity report for later phases.
 
 ## Phase 2 — Give the pass one delivery cursor
 

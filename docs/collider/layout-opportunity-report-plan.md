@@ -1,7 +1,7 @@
 # Collider layout opportunity report
 
 Status: active. Start Phase 1 with [ordered delivery attribution](../frameworks/ui/ordered-frame-delivery-plan.md#phase-1--locate-the-work-after-placement)
-in the [Aufbau Phase 9 review](../frameworks/ui/aufbau-retained-computation-plan.md#phase-9--review-remaining-competitive-gaps).
+in [performance redesign Phase 0](../frameworks/ui/aufbau-performance-redesign-plan.md#phase-0--attribute-competitive-gaps).
 
 ## Decision
 
