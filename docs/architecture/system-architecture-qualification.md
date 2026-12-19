@@ -339,14 +339,14 @@ per executable. macOS `20261217T010750.215Z-1357177576` loaded one core
 framework per client. Only the combined selection included the tree.
 
 The [integrated layout engine](../frameworks/ui/native-layout-qualification.md#module-and-consumer-checks)
-removes the standalone products `Aufbau` and `AufbauCore`. Both Linux
-reports move the same 20 public value types to NucleusUI. Only the
+removes the standalone products `Aufbau` and `AufbauCore`. Both
+reports on each host move the same 20 public value types to NucleusUI. Only the
 corresponding type references on `View` changed among existing declarations.
 The host, tree, handles, solver and state have left the public surface.
 Follow the [SDK migration notes](../../sdk/package/README.md) and rebuild
-clients. Linux is the reviewed baseline for this change. The macOS
-descriptors still describe the previous graph and require review before
-the next macOS qualification.
+clients. Both hosts' descriptors record this change, and their NucleusUI
+declarations match. On 2026-12-19 the macOS release check, package and
+staged consumer passed against them.
 
 The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
 to its parent `RenderDevice`. Rebuild existing device conformances and
