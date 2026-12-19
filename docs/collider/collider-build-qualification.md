@@ -2203,12 +2203,14 @@ passed the lane on both.
   after `sdk-bundle` started and `sdk-publication` ended 2 m 59 s later:
   9 m 9 s in all, against the 11 m 10 s of
   [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
-  4 m 3 s of them after its promotion. Its jobs' logs are unread: confirm
-  from them the first row of [unified promotion](#unified-promotion), the
-  macOS candidate running the preceding version's executables beside a
-  candidate that differs from it, and `sdk-publication` resolving the
-  version before it records. Three failure rows stay
-  open after that, and only a run shows them: executables that fail beside
+  4 m 3 s of them after its promotion. Its logs show the first row of
+  [unified promotion](#unified-promotion). The macOS candidate resolved
+  the SDK at `0.33.0`, linked `GPUConsumer` and `FoundationConsumer` with
+  it, and ran both unchanged beside the candidate's frameworks before its
+  test passed. `publish-sdk` pushed `0.34.0` alone. `sdk-publication`
+  resolved the package at `0.34.0` in `TestPublishedSDK` and only then ran
+  the command that records. Three failure rows stay
+  open, and only a run shows them: executables that fail beside
   the candidate, a version that does not resolve, and a job that stops
   between the promotion and the publication.
 - **An Xcode update under the confinement.** Deferred until Xcode 27.4 is
