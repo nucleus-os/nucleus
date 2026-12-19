@@ -263,6 +263,42 @@ The first allocation in each matched replay was color (0.132 and
 color as the likely 14.319 ms call by replay. The original descriptor
 is unknown.
 
+The December 19 220322 UTC replay checked the
+[moving-layer rule](../frameworks/ui/view-pixel-alignment-plan.md#phase-1--resting-layers-on-whole-output-pixels)
+at scale 1. The titlebar retained its 28-point layout height. For the
+matched installed shell frame the transformed height was 27.492 px.
+The top at 89.696 and bottom at 117.188 touched rows 89 through 117.
+The adjacent frames covered 28 rows each. All 56 nonempty device clips
+matched the floor of the top and ceiling of the bottom, including 33
+covering 29 rows. The other 46 clips were empty on client-only damage.
+Across 102 paired draws the titlebar bottom matched the client top
+exactly. The settled titlebar spanned 84 to 112. This checks geometry
+only. Preserve fractional edges when investigating scratch texture reuse.
+
+Both application pixel runs passed. Perf skipped 20 samples. The temporary
+`geom` marker recorded sigma, destination x, y, width, height, bottom,
+device clip top and bottom, and rounded source width and height for
+image draws wider than 700 px. Load the frame inspector before querying.
+
+```sql
+WITH draws AS (
+  SELECT s.upid,s.submission,str_split(z.name,':',1) AS sigma,
+         cast(str_split(z.name,':',3) AS REAL) AS y,
+         cast(str_split(z.name,':',5) AS REAL) AS h,
+         cast(str_split(z.name,':',6) AS REAL) AS bottom,
+         cast(str_split(z.name,':',7) AS INT) AS ct,
+         cast(str_split(z.name,':',8) AS INT) AS cb,z.name
+  FROM nucleus_stages s JOIN nucleus_dispatch_windows w USING(request_id)
+  JOIN thread_track t ON t.utid=w.utid
+  JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
+  WHERE z.name GLOB 'geom:*'
+)
+SELECT count(*),max(b.h),max(abs(b.bottom-c.y)),sum(b.cb>b.ct),
+       sum(b.ct=floor(b.y) AND b.cb=ceil(b.bottom)),sum(b.cb-b.ct=29)
+FROM draws b JOIN draws c USING(upid,submission)
+WHERE b.sigma='9.00' AND c.name GLOB '*:800:600';
+```
+
 ```sql
 SELECT s.upid,s.submission,s.damage_pixels,s.operations,z.name,z.dur
 FROM nucleus_stages s JOIN nucleus_dispatch_windows w USING(request_id)
