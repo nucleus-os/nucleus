@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -30,25 +31,17 @@ func policies(release framework.Configuration, profile string) []framework.Confi
 		change(&c)
 		return c
 	}
-	deploy := step(release, "deploy", func(c *framework.Configuration) { c.DisableTesting = true })
-	cross := step(deploy, "cross", func(c *framework.Configuration) {
+	sealed := step(release, "sealed", func(c *framework.Configuration) { c.DisableTesting = true })
+	cross := step(sealed, "cross", func(c *framework.Configuration) {
 		c.Bundled = true
 		c.Swift = append(c.Swift, "-cross-module-optimization")
 	})
 	static := step(cross, "static", func(c *framework.Configuration) { c.Static = true })
-	// The compile names the static libraries its objects autolink.
-	runtime := step(static, "runtime", func(c *framework.Configuration) { c.Swift = append(c.Swift, "-static-stdlib") })
-	thin := step(runtime, "runtime-thin", func(c *framework.Configuration) { c.LTO = "llvm-thin" })
-	full := step(runtime, "runtime-full", func(c *framework.Configuration) { c.LTO = "llvm-full" })
-	guided := step(runtime, "runtime-guided", func(c *framework.Configuration) { c.Profile = profile })
-	return []framework.Configuration{deploy, cross, static, runtime, thin, full, guided}
-}
-
-// Static is the policy a deployed program takes: one image that holds the
-// Swift runtime, optimized across its modules.
-func Static(release framework.Configuration) framework.Configuration {
-	all := policies(release, "")
-	return all[slices.IndexFunc(all, func(c framework.Configuration) bool { return c.Name == "layout-runtime" })]
+	deployed := framework.Deployed
+	thin := step(deployed, "deployed-thin", func(c *framework.Configuration) { c.LTO = "llvm-thin" })
+	full := step(deployed, "deployed-full", func(c *framework.Configuration) { c.LTO = "llvm-full" })
+	guided := step(deployed, "deployed-guided", func(c *framework.Configuration) { c.Profile = profile })
+	return []framework.Configuration{sealed, cross, static, deployed, thin, full, guided}
 }
 
 // trainTasks record the profile that guides optimization. It comes from the
@@ -100,9 +93,9 @@ func trainTasks(build framework.Build, name string) []task.Task {
 	}))
 }
 
-// desktop are the programs a policy must also build, and the benchmarks
-// that measure the libraries they share. No lane runs them here.
-var desktop = []string{"NucleusCompositor", "NucleusShell", "HeadlessBenchmarks", "LinuxBenchmarks"}
+// desktop are the benchmarks of the libraries the desktop's programs share,
+// built under each policy. No lane runs them here.
+var desktop = []string{"HeadlessBenchmarks", "LinuxBenchmarks"}
 
 const wayland = "WaylandBenchmarks"
 
@@ -126,7 +119,7 @@ func PolicyTasks(build framework.Build) []task.Task {
 			roots = append(roots, desktop...)
 		}
 		tasks = append(tasks, variant.Tasks(roots)...)
-		if configuration.Name == "layout-runtime" && build.Role == role.Linux {
+		if configuration.Name == framework.Deployed.Name && build.Role == role.Linux {
 			// The Wayland benchmarks reach into the compositor's runtime.
 			testable := variant
 			testable.Configuration.Name, testable.Configuration.DisableTesting = "layout-testable", false
@@ -137,7 +130,7 @@ func PolicyTasks(build framework.Build) []task.Task {
 		for _, unit := range variant.RuntimeLibraries([]string{swift}) {
 			needs = append(needs, variant.LinkTask(unit))
 		}
-		name := "Retained-" + configuration.Name[len("layout-"):]
+		name := "Retained-" + strings.TrimPrefix(configuration.Name, "layout-")
 		runners = append(runners, runner{name, product, "bin/" + swift, nil})
 	}
 	for _, engine := range []string{"taffy", "starlight", "yoga"} {

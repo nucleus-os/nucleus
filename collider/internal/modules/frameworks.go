@@ -22,7 +22,7 @@ var frameworkModules = []Module{
 	{Name: "ObjectLivenessC", Domain: "swift-runtime", Kind: CLibrary, Path: "frameworks/ui/Sources/ObjectLivenessC"},
 	{Name: "NucleusUI", Domain: "ui", Kind: Library, Public: true, Path: "frameworks/ui/Sources/NucleusUI", Imports: append(Imports("NucleusTypography", "TimeConversion", "NucleusGeometry", "NucleusInput", "Layers", "NucleusTextEditing", "NucleusAnimation", "NucleusComposition", "NucleusGraphics", "ObjectLivenessC"), Only("Tracy", Linux, MacOS, Android))},
 	{Name: "NucleusApp", Domain: "ui", Kind: Library, Public: true, Path: "frameworks/application/Sources/NucleusApp", Imports: Imports("NucleusUI", "Layers", "NucleusDiagnostics")},
-	{Name: "RenderModel", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/RenderModel", Imports: Imports("NucleusSynchronization", "NucleusComposition", "NucleusGraphics")},
+	{Name: "RenderModel", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/RenderModel", Imports: Imports("NucleusSynchronization", "NucleusComposition", "NucleusGraphics"), HiddenStorage: true},
 	{Name: "AppHostBundle", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/AppHostBundle", Imports: Imports("NucleusSynchronization", "Layers", "RenderModel", "NucleusComposition", "NucleusGraphics"), Upcoming: []string{"InternalImportsByDefault"}},
 	{Name: "RenderHost", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/RenderHost", Imports: Imports("Layers", "RenderModel", "NucleusComposition", "NucleusGraphics")},
 	{Name: "UIEmbedder", Domain: "ui", Kind: Library, Path: "frameworks/ui/Sources/UIEmbedder", Imports: Imports("NucleusUI", "Layers", "NucleusGraphics")},

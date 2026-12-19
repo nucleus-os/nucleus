@@ -19,7 +19,7 @@ func TestShippingKeysFollowLoadedModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	optimized := Release
-	optimized.PackageOptimization = []string{"-package-cmo"}
+	optimized.PackageOptimization = PackageOptimization
 	for _, config := range []Configuration{Release, optimized} {
 		build := Build{Graph: graph, Configuration: config, Role: role.MacOS}
 		c := build.compilation(graph.Module("Face"))

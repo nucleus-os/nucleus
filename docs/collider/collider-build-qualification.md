@@ -711,7 +711,9 @@ flags without a diagnostic unless each follows `-Xfrontend`. It honors
 or beside `-cross-module-optimization`, the other mode wins. Package
 therefore repeated Release, and All repeated Cross. Check a compiler
 policy by its effect on a client's undefined symbols, never by a
-passing build.
+passing build. `TestPackageOptimizationInlinesAcrossModules` does so for
+the shipping configuration's flags on either host. Shipping builds before
+2026-12-19 carried neither flag, so they measured no package optimization.
 
 `benchmark.layout-policy.linux-x86_64` runs one layout driver under each
 [policy](../../collider/internal/layoutbench/policy.go) beside the
@@ -750,10 +752,17 @@ other load was not recorded for that run.
 
 The same policy builds the compositor and the shell, each about 160 MB on
 disk with its own Skia and Swift runtime.
-`collider test static-session-kms.linux-x86_64` runs the session suite
-over that runtime, and `static-session-seat.linux-x86_64` runs it on the
-machine's own display. The toolchain has no static Testing library, so a
-test suite's own program cannot take the policy. On 2026-12-18 and 19:
+It is the `deployed` configuration of the default runtime, which
+`collider test session-kms.linux-x86_64` runs the session suite over and
+`session-seat.linux-x86_64` runs on the machine's own display. Test
+suites keep the release configuration, because the toolchain ships no
+static Testing library. Its source builds one: swift-testing at
+`swift-6.4.4-RELEASE`, configured with `BUILD_SHARED_LIBS=OFF` and the
+toolchain's own macro plugin, gave archives whose static test program ran
+async, parameterized, failing and exit tests. Upstream
+[declined to ship that](https://github.com/swiftlang/swift-testing/pull/1815).
+Compared before it became the default, on
+2026-12-18 and 19:
 
 | Measurement | Static against Release |
 | --- | --- |

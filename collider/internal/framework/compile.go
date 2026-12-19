@@ -90,7 +90,9 @@ func (build Build) compilation(module Module) compilation {
 			c.Swift = append([]string{"-enable-testing"}, c.Swift...)
 		}
 		if c.Kind == Library && c.Package == "" && !c.Client && len(build.Configuration.PackageOptimization) != 0 {
-			c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
+			if !module.HiddenStorage {
+				c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
+			}
 			c.BinaryImports = true
 		}
 		if c.Kind == Library && c.Package == "" && build.Configuration.Bundled {

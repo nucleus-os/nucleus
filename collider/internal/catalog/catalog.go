@@ -118,9 +118,6 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			webrender.Task(web), webapp.Task(web), webthreads.Probe(webthreads.Control, web),
 			webthreads.Probe(webthreads.Swift, web), webthreads.Probe(webthreads.Snapshot, web))
 	}
-	if test.Name == framework.Release.Name {
-		local = Merge(local, staticTasks(graph, skia.Prebuilt(skia.Linux).Name, patterns))
-	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {
 		wanted[name] = true
@@ -135,7 +132,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	for _, candidate := range local {
 		if wanted[candidate.Name] {
-			tasks = Merge(tasks, []task.Task{candidate})
+			tasks = append(tasks, candidate)
 		}
 	}
 	return tasks
@@ -246,8 +243,10 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 				continue
 			}
 			// Ownership is policy: neither field changes how a module compiles.
+			// Wasm compiles without package optimization, so HiddenStorage
+			// excludes nothing.
 			plain := framework.Module{Name: name, Domain: m.Domain, Targets: m.Targets, Path: m.Path,
-				Kind: framework.Library, Public: m.Public, Client: m.Client}
+				Kind: framework.Library, Public: m.Public, Client: m.Client, HiddenStorage: m.HiddenStorage}
 			if wasm.CLibrary(name) {
 				plain.Kind = framework.CLibrary
 			}

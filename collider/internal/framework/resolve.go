@@ -57,15 +57,32 @@ type LibraryLayout struct {
 	Symbols     string `json:"symbols,omitempty"`
 }
 
-// Release serves tests, benchmarks, editors and the development runtime. Debug is
+// Release serves tests, benchmarks and editors. Deployed serves the
+// desktop's programs: each is one image that holds its frameworks and the
+// Swift runtime, optimized across modules. Its compiles name the static
+// runtime too, since an object records the libraries it links. Debug is
 // unoptimized and local. Sanitizer workloads require test access.
 var (
+	Deployed = Configuration{
+		Name: "deployed", Swift: []string{"-O", "-cross-module-optimization", "-static-stdlib"}, C: []string{"-Os"},
+		Bundled: true, Static: true, DisableTesting: true, Group: "tests",
+	}
 	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
 	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")
 	Undefined = sanitized("undefined")
 )
+
+// PackageOptimization lets first-party libraries inline and lay out each
+// other's package declarations while clients outside the package keep
+// resilient boundaries. The driver drops either flag, without a diagnostic,
+// unless it goes to the frontend.
+var PackageOptimization = []string{
+	"-Xfrontend", "-allow-non-resilient-access", "-Xfrontend", "-package-cmo",
+	// Package optimization needs the module its own compile emits.
+	"-no-emit-module-separately-wmo",
+}
 
 // Sanitized are the sanitizer configurations.
 var Sanitized = []Configuration{Address, Thread, Undefined}
@@ -179,6 +196,10 @@ func (build Build) Tasks(roots []string) []task.Task {
 		}
 	}
 	tasks = append(tasks, checks...)
+	if build.Configuration.Static {
+		// Programs link the objects: a static library has no image.
+		units = nil
+	}
 	for _, module := range build.Graph.Modules {
 		if unit := build.Graph.unit(module.Name); units[unit] {
 			tasks = append(tasks, build.link(unit))

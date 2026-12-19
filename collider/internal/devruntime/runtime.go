@@ -14,7 +14,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/notices"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -63,19 +62,12 @@ type Selection struct {
 	Tracy bool
 	// Sanitizer instruments the runtime: address, thread, or undefined.
 	Sanitizer string
-	// Static links each program, its frameworks and the Swift runtime into
-	// one image, optimized across modules.
-	Static bool
 }
 
 // configuration is the framework configuration the selection builds in.
 func (s Selection) configuration() (framework.Configuration, error) {
-	configuration := framework.Release
+	configuration := framework.Deployed
 	switch {
-	case s.Static && (s.Debug || s.Sanitizer != ""):
-		return framework.Configuration{}, fmt.Errorf("a static runtime is optimized and not sanitized")
-	case s.Static:
-		configuration = layoutbench.Static(framework.Release)
 	case s.Sanitizer != "" && s.Debug:
 		return framework.Configuration{}, fmt.Errorf("a sanitized runtime is already unoptimized")
 	case s.Sanitizer != "":
@@ -105,14 +97,11 @@ func (s Selection) Name() string {
 	if s.Sanitizer != "" {
 		parts = append(parts, s.Sanitizer)
 	}
-	if s.Static {
-		parts = append(parts, "static")
-	}
 	return strings.Join(parts, ".") + "." + role.Linux
 }
 
 func (s Selection) arguments() []string {
-	configuration := "release"
+	configuration := framework.Deployed.Name
 	if s.Debug {
 		configuration = "debug"
 	}
@@ -122,9 +111,6 @@ func (s Selection) arguments() []string {
 	}
 	if s.Sanitizer != "" {
 		arguments = append(arguments, "sanitize="+s.Sanitizer)
-	}
-	if s.Static {
-		arguments = append(arguments, "static")
 	}
 	return arguments
 }
@@ -164,20 +150,14 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 	}
 	built := build.Tasks(roots(executables))
 	var needs []string
-	if s.Static {
-		for _, module := range roots(executables) {
-			needs = append(needs, build.ProductTask(module))
-		}
-	} else {
-		for _, t := range built {
-			if t.Outputs[0] == "tree" {
-				needs = append(needs, t.Name)
-			}
+	for _, t := range built {
+		if t.Outputs[0] == "tree" {
+			needs = append(needs, t.Name)
 		}
 	}
 	var modules, interfaces []string
 	for _, module := range build.Graph.Closure(roots(executables), build.Platform()) {
-		if build.Graph.Module(module).Public && !s.Static {
+		if build.Graph.Module(module).Public && !build.Configuration.Static {
 			modules = append(modules, module)
 			interfaces = append(interfaces, build.CompileTask(module))
 		}
@@ -217,7 +197,8 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				return nil, err
 			}
 			// Every framework library, then the Swift runtime, which the
-			// toolchain carries outside any product.
+			// toolchain carries outside any product. Deployed programs
+			// hold both.
 			for _, producer := range needs {
 				tree, err := env.Tree(ctx, producer)
 				if err != nil {
@@ -247,7 +228,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 			if err != nil {
 				return nil, err
 			}
-			if !s.Static {
+			if !build.Configuration.Static {
 				if err := installAll(filepath.Join(toolchain, "usr", "lib", "swift", "linux"), lib); err != nil {
 					return nil, err
 				}

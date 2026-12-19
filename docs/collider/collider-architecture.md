@@ -613,8 +613,13 @@ reuse. Declared test reach alone says nothing about execution.
 
 The Linux session and compositor install from `runtime.linux-x86_64`.
 The native shell and its PAM helper install from
-`shell.runtime.linux-x86_64`. Each prefix contains its own runtime
-libraries. Both use the same framework producers. `collider run` and
+`shell.runtime.linux-x86_64`. Each program is one image holding its
+frameworks, Skia and the Swift runtime, built in the `deployed`
+configuration: without test access or library evolution, and
+[optimized across modules](collider-build-qualification.md#static-programs-and-the-swift-runtime).
+It loads only system libraries. Debug and sanitizer runtimes keep shared
+libraries, which each prefix then carries. Tests, benchmarks and editors
+build in `release`. Both prefixes use the same framework producers. `collider run` and
 the session test lanes extract the shell under `shell/` and link the
 default executable into `bin/`. Each lane consumes both archive digests.
 `collider run` starts the session on this machine's seat from the
@@ -758,7 +763,7 @@ The catalog assembles test suites, benchmarks and sanitizer workloads
 as lanes. The execution recipe in `internal/testlane` imports the build
 model in `internal/framework`. Compiler and linker recipes never import
 lane execution or session installation. Edits to either preserve build
-keys. The development runtime installs libraries and executables. Every Linux lane renders on one GPU: the render node
+keys. The development runtime installs executables, and the libraries of a debug or sanitizer build. Every Linux lane renders on one GPU: the render node
 `NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other

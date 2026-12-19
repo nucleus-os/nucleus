@@ -44,8 +44,8 @@ the configured optimization, test access and instrumentation of
 programs, debug builds and sanitizer lanes. Exclude
 `-enable-cmo-everything` from the candidate: it
 [matched aggressive optimization](collider-build-qualification.md#static-programs-and-the-swift-runtime)
-on layout and does not compile without test access. Compare static
-programs with a static Swift runtime for the desktop. Check direct imports and
+on layout and does not compile without test access. The Linux desktop
+runtime already takes this policy with a static Swift runtime. Check direct imports and
 C++ mode through test helpers, starting with `WaylandTestSupport` and
 `WaylandServer`. Keep C++ implementation dependencies out of public APIs.
 
@@ -126,7 +126,8 @@ independent results.
 ## Phase 4 — Isolate desktop installations
 
 Stage each Linux development runtime from the exact executable and
-library outputs recorded by Collider. Validate the transitive load paths
+library outputs recorded by Collider. The default runtime's programs hold
+their libraries; debug and sanitizer ones load them. Validate the transitive load paths
 and artifact digests before activation. Reject a missing library or a
 same-named library substituted from another build. Remove installed Swift
 interfaces once no consumer depends on them. Keep the compositor and

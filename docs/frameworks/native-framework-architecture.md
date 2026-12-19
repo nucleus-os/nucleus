@@ -30,17 +30,24 @@ that applications, engine users, and third-party developers build against.
   their reasons, made for value types and hot paths the release benchmarks
   hold; a public type is resilient otherwise.
 - **Native package boundaries.** Every native framework
-  compiles with library evolution and `-package-name Nucleus`, and clients
+  compiles with library evolution and `-package-name Nucleus`, except in
+  the Linux desktop's `deployed` programs, which ship as one image, and clients
   inside the package compile against binary modules, never interfaces.
   - Debug and sanitizer configurations keep resilient boundaries between
     frameworks, so a compile is keyed by the `package` interfaces it imports:
     an edit inside a framework recompiles that framework alone, and its
     clients relink and retest.
-  - The shipping configuration adds `-allow-non-resilient-access` and
-    `-package-cmo`: frameworks inside the package access each other's types
+  - The shipping configuration passes `-allow-non-resilient-access` and
+    `-package-cmo` to the compiler's frontend, since the driver drops
+    them: frameworks inside the package access each other's types
     directly and inline across modules, while clients outside it still see
     resilient boundaries. A shipping compile is keyed by the binary modules
     it imports, since their layouts compile in.
+    A type that stores a value from an `internal` import cannot be laid out
+    by a client that does not load that module: the compiler warns and leaves
+    the field out, which warnings as errors stop. Declare its library
+    `HiddenStorage`, which keeps that library's boundary resilient. Never
+    silence the warning.
 - **A framework is a product.** For each configuration Collider builds a
   framework once as a product holding its interfaces, its binary modules for
   the pinned compiler, and its target link inputs, and every machine fetches it
@@ -239,8 +246,8 @@ Verify that a shared application needs no conditional imports.
     specialize to the concrete backend. Inline GPUProfile.zone so a
     disabled zone reduces to its body.
 - **Package optimization in the shipping build.** The SDK's shipping
-  build adds `-allow-non-resilient-access` and
-  `-package-cmo`, and its compiles key on the binary modules they import.
+  build passes `-allow-non-resilient-access` and
+  `-package-cmo` to the frontend, and its compiles key on the binary modules they import.
   Keep ordinary release builds keyed on package interfaces. The
   [native release comparison](../architecture/system-architecture-qualification.md#native-release-comparison)
   exercises both configurations.
