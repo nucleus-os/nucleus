@@ -500,9 +500,22 @@ parent leaves its children's local records intact.
 
 Index immutable paint lists by image, text and runtime effect. Track
 material roles and scale-dependent raster producers separately. Image
-replacement under the same handle evicts affected native producers.
+replacement under the same handle evicts affected native paint textures.
 Device residency and per-output presentation history stay with their
 existing owners.
+
+The native [texture producer](../../backends/skia/Sources/Renderer/render/TextureProducer.swift)
+shares a shadow within one renderer when its physical raster extent,
+fractional shape rectangle, corner radii, blur sigma and color match.
+Rasterize the visible portion of the resolved layer bounds at output
+density. Apply the layer's scale to the whole quad, including offset,
+spread and blur padding, consistent with its damage footprint. Placement
+and inherited opacity also apply when drawing. A change in local bounds
+or output density can require a new raster. Each layer
+holds one reference per output. Release that reference on replacement,
+shadow removal, layer destruction or output detach. Discarding a recording
+releases every reference to shadows first drawn in that recording.
+See the [shadow cache checks](../graphics/native-render-qualification.md#shadow-cache).
 
 The [frame planner](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
 walks the retained revision for one target. It keeps ordered appearances

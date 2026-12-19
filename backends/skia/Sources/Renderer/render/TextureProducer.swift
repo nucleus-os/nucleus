@@ -1,14 +1,4 @@
 internal import NucleusGraphics
-// content and blurred shadows into cache textures. Each
-// rasterization is keyed by layer, authored content revision, and resolved
-// resource dependency revision so unchanged content is suppressed without
-// preserving a placeholder after an asynchronous image decode completes; the
-// per-frame `ProducerWorkStats` count the repaints vs suppressions.
-//
-// The work-stats accumulation + the suppression decision are pure and tested
-// hardware-independently; the rasterization into a cache surface runs
-// best-effort over a real Graphite recorder.
-
 internal import FramePlanning
 internal import RenderModel
 import SkiaGraphiteBridge
@@ -39,38 +29,44 @@ struct ProducerWorkStats: Equatable {
     }
 }
 
-/// What kind of content a producer rasterizes (selects the work-stat counter).
-enum ProducerKind: Hashable {
-    case paint
-    case shadow
-}
-
-struct ProducerCacheKey: Hashable {
+struct PaintCacheKey: Hashable {
     var layerId: UInt64
     var revision: UInt64
     var imageDependencies = PaintImageDependencies()
     var width: Int32
     var height: Int32
-    var kind: ProducerKind
     var range: ContentRange = .standard
 
     /// Local damage describes changes to the drawing. A replacement image
     /// can change pixels anywhere the old recording sampled that handle.
-    func canPreservePixels(from previous: ProducerCacheKey) -> Bool {
-        layerId == previous.layerId && kind == previous.kind && revision != previous.revision
+    func canPreservePixels(from previous: PaintCacheKey) -> Bool {
+        layerId == previous.layerId && revision != previous.revision
             && imageDependencies == previous.imageDependencies
             && width == previous.width && height == previous.height && range == previous.range
     }
 }
 
-/// A drop-shadow decoration to rasterize: a blurred rounded rect.
-struct ShadowDecoration {
+/// Exact physical inputs to drawShadow. Placement and inherited opacity
+/// belong to the quad. Fractional geometry matters even at equal raster sizes.
+struct ShadowDecoration: Hashable {
     var width: Int32
     var height: Int32
-    var shapeRect: PlanRect
-    var cornerRadii: Float4
+    var shape: SIMD4<Float>
+    var cornerRadii: SIMD4<Float>
     var blurSigma: Float
-    var color: nucleus.skia.Color
+    var color: SIMD4<Float>
+
+    init(
+        width: Int32, height: Int32, shapeRect: PlanRect, cornerRadii: Float4,
+        blurSigma: Float, color: Float4
+    ) {
+        self.width = width
+        self.height = height
+        shape = SIMD4(shapeRect.x, shapeRect.y, shapeRect.w, shapeRect.h)
+        self.cornerRadii = SIMD4(cornerRadii.0, cornerRadii.1, cornerRadii.2, cornerRadii.3)
+        self.blurSigma = blurSigma
+        self.color = SIMD4(color.0, color.1, color.2, color.3)
+    }
 }
 
 /// Rasterizes paint/shadow content into cache textures held in a
@@ -81,36 +77,47 @@ struct ShadowDecoration {
 /// cache, so its content is rasterized again.
 final class TextureProducer {
     let registry: TextureRegistry
-    private var handlesByKey: [ProducerCacheKey: UInt64] = [:]
-    private var keysByLayer: [UInt64: Set<ProducerCacheKey>] = [:]
-    private var failedKeys: Set<ProducerCacheKey> = []
+    private var handlesByKey: [PaintCacheKey: UInt64] = [:]
+    private var keysByLayer: [UInt64: Set<PaintCacheKey>] = [:]
+    private var failedKeys: Set<PaintCacheKey> = []
+    // One registry reference per layer and output. Resizing replaces that
+    // reference while another output may still need its own scale variant.
+    private var shadowHandles: [ShadowDecoration: UInt64] = [:]
+    private var shadowsByLayer: [UInt64: [UInt64: ShadowDecoration]] = [:]
     /// The rasterizations no submitted recording carries yet.
-    private var unsubmittedKeys: Set<ProducerCacheKey> = []
+    private var unsubmittedKeys: Set<PaintCacheKey> = []
+    private var unsubmittedShadows: Set<ShadowDecoration> = []
     private var stats = ProducerWorkStats()
 
     init(registry: TextureRegistry) {
         self.registry = registry
     }
 
-    func handle(for key: ProducerCacheKey) -> UInt64? { handlesByKey[key] }
+    func handle(for key: PaintCacheKey) -> UInt64? { handlesByKey[key] }
 
-    var cachedTextureCount: Int { handlesByKey.count }
+    var cachedTextureCount: Int { handlesByKey.count + shadowHandles.count }
 
     static func supersededKeys(
-        in keys: Set<ProducerCacheKey>, replacing key: ProducerCacheKey
-    ) -> Set<ProducerCacheKey> {
+        in keys: Set<PaintCacheKey>, replacing key: PaintCacheKey
+    ) -> Set<PaintCacheKey> {
         Set(
             keys.filter {
-                $0.kind == key.kind
-                    && ($0.revision != key.revision
-                        || $0.imageDependencies != key.imageDependencies)
+                $0.revision != key.revision || $0.imageDependencies != key.imageDependencies
             })
     }
 
-    /// Reclaim the cache texture for a single layer (its content is gone). Releases
-    /// the registry entry (refcount 1 → evict) and drops the mapping. No-op if the
-    /// layer has no cached texture.
     func evict(layerId: UInt64) {
+        evictPaint(layerId: layerId)
+        evictShadows(layerId: layerId)
+    }
+
+    func evictShadows(layerId: UInt64) {
+        if let shadows = shadowsByLayer.removeValue(forKey: layerId) {
+            for shadow in shadows.values { releaseShadow(shadow) }
+        }
+    }
+
+    func evictPaint(layerId: UInt64) {
         for key in keysByLayer.removeValue(forKey: layerId) ?? [] {
             if let handle = handlesByKey.removeValue(forKey: key) {
                 _ = registry.release(.renderer(handle))
@@ -123,7 +130,7 @@ final class TextureProducer {
     /// Called once per render pass with the tree's live-layer set, so a destroyed
     /// layer's paint/decoration texture does not linger for the process lifetime.
     func retainOnly(liveLayerIds: Set<UInt64>) {
-        let dead = keysByLayer.keys.filter { !liveLayerIds.contains($0) }
+        let dead = Set(keysByLayer.keys).union(shadowsByLayer.keys).subtracting(liveLayerIds)
         for layerId in dead { evict(layerId: layerId) }
     }
 
@@ -131,6 +138,7 @@ final class TextureProducer {
     /// textures are drawn.
     func recordingSubmitted() {
         unsubmittedKeys.removeAll(keepingCapacity: true)
+        unsubmittedShadows.removeAll(keepingCapacity: true)
     }
 
     /// The recording that carried the rasterizations made since the last
@@ -138,6 +146,13 @@ final class TextureProducer {
     /// them. The content they replaced was released when they were made, so
     /// each is next rasterized in full.
     func recordingDiscarded() {
+        if !unsubmittedShadows.isEmpty {
+            for (layer, outputs) in shadowsByLayer {
+                for (output, shadow) in outputs where unsubmittedShadows.contains(shadow) {
+                    removeShadow(layerId: layer, outputID: output)
+                }
+            }
+        }
         for key in unsubmittedKeys {
             guard let handle = handlesByKey.removeValue(forKey: key) else { continue }
             _ = registry.release(.renderer(handle))
@@ -156,15 +171,11 @@ final class TextureProducer {
 
     func noteInvalidate() { stats.invalidate += 1 }
 
-    /// Rasterize-or-reuse `layerId`'s content at `revision`. On a cache hit the
-    /// work is suppressed and the existing handle returned; otherwise `draw`
-    /// paints onto a fresh cache surface, the snapshot is registered, and the
-    /// matching repaint counter is bumped. Returns nil only if a needed
-    /// rasterization could not allocate a surface (no GPU).
-    func produce(
+    /// Keep scale variants of one paint revision and its resolved dependencies.
+    private func produce(
         recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
-        width: Int32, height: Int32, kind: ProducerKind, range: ContentRange,
+        width: Int32, height: Int32, range: ContentRange,
         damage: PlanRect? = nil,
         draw: (nucleus.skia.Canvas, PlanRect?) -> Void
     ) -> UInt64? {
@@ -173,18 +184,17 @@ final class TextureProducer {
         defer {
             if let start {
                 let ns = elapsedNanoseconds(start, .now)
-                switch (kind, hit) {
-                case (.paint, true): Trace.plot("swift.producer.paint.hit_ns", ns)
-                case (.paint, false): Trace.plot("swift.producer.paint.miss_ns", ns)
-                case (.shadow, true): Trace.plot("swift.producer.shadow.hit_ns", ns)
-                case (.shadow, false): Trace.plot("swift.producer.shadow.miss_ns", ns)
+                if hit {
+                    Trace.plot("swift.producer.paint.hit_ns", ns)
+                } else {
+                    Trace.plot("swift.producer.paint.miss_ns", ns)
                 }
             }
         }
-        let key = ProducerCacheKey(
+        let key = PaintCacheKey(
             layerId: layerId, revision: revision,
             imageDependencies: imageDependencies,
-            width: width, height: height, kind: kind, range: range)
+            width: width, height: height, range: range)
         if let existing = handlesByKey[key] {
             hit = true
             return existing
@@ -214,12 +224,10 @@ final class TextureProducer {
             width: width,
             height: height,
             draw: draw)
-        if kind == .paint {
-            if localized {
-                stats.paintPartialRepaint += 1
-            } else {
-                stats.paintFullRepaint += 1
-            }
+        if localized {
+            stats.paintPartialRepaint += 1
+        } else {
+            stats.paintFullRepaint += 1
         }
 
         let image = unsafe surface.snapshotImage()
@@ -245,7 +253,6 @@ final class TextureProducer {
         failedKeys = Set(
             failedKeys.filter {
                 !($0.layerId == layerId
-                    && $0.kind == kind
                     && ($0.revision != revision
                         || $0.imageDependencies != imageDependencies))
             })
@@ -259,10 +266,7 @@ final class TextureProducer {
         unsubmittedKeys.insert(key)
         failedKeys.remove(key)
 
-        switch kind {
-        case .paint: stats.paintRepaint += 1
-        case .shadow: stats.shadowRepaint += 1
-        }
+        stats.paintRepaint += 1
         return handle
     }
 
@@ -338,7 +342,7 @@ final class TextureProducer {
         return unsafe produce(
             recorder: recorder, layerId: production.layerID, revision: production.revision,
             imageDependencies: imageDependencies,
-            width: width, height: height, kind: .paint, range: range,
+            width: width, height: height, range: range,
             damage: rasterDamage
         ) { canvas, preservedDamage in
             let commands =
@@ -399,35 +403,95 @@ final class TextureProducer {
             h: bottom - top)
     }
 
-    /// Rasterize a drop-shadow decoration (blurred rounded rect filling the cache).
+    private func releaseShadow(_ shadow: ShadowDecoration) {
+        guard let handle = shadowHandles[shadow] else { return }
+        if registry.release(.renderer(handle)) {
+            shadowHandles[shadow] = nil
+            unsubmittedShadows.remove(shadow)
+        }
+    }
+
+    private func removeShadow(layerId: UInt64, outputID: UInt64) {
+        guard let old = shadowsByLayer[layerId]?.removeValue(forKey: outputID) else { return }
+        if shadowsByLayer[layerId]?.isEmpty == true { shadowsByLayer[layerId] = nil }
+        releaseShadow(old)
+    }
+
+    func dropShadows(outputID: UInt64) {
+        for layer in shadowsByLayer.keys {
+            removeShadow(layerId: layer, outputID: outputID)
+        }
+    }
+
     func produceShadow(
-        recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64, shadow: ShadowDecoration
+        recorder: nucleus.skia.Recorder, layerId: UInt64, outputID: UInt64,
+        shadow: ShadowDecoration
     ) -> UInt64? {
-        let extended = [shadow.color.r, shadow.color.g, shadow.color.b].contains {
+        let start = Trace.enabled ? ContinuousClock.now : nil
+        let existing = shadowHandles[shadow]
+        defer {
+            if let start {
+                let ns = elapsedNanoseconds(start, .now)
+                if existing != nil {
+                    Trace.plot("swift.producer.shadow.hit_ns", ns)
+                } else {
+                    Trace.plot("swift.producer.shadow.miss_ns", ns)
+                }
+            }
+        }
+        let handle: UInt64
+        if let existing {
+            if shadowsByLayer[layerId]?[outputID] == shadow { return existing }
+            registry.retain(.renderer(existing))
+            handle = existing
+        } else {
+            guard let fresh = unsafe rasterizeShadow(shadow, recorder: recorder) else { return nil }
+            shadowHandles[shadow] = fresh
+            unsubmittedShadows.insert(shadow)
+            stats.shadowRepaint += 1
+            handle = fresh
+        }
+        if let old = shadowsByLayer[layerId, default: [:]].updateValue(shadow, forKey: outputID) {
+            releaseShadow(old)
+        }
+        return handle
+    }
+
+    private func rasterizeShadow(
+        _ shadow: ShadowDecoration, recorder: nucleus.skia.Recorder
+    ) -> UInt64? {
+        let extended = [shadow.color.x, shadow.color.y, shadow.color.z].contains {
             $0 < 0 || $0 > 1
         }
-        return unsafe produce(
-            recorder: recorder, layerId: layerId, revision: revision,
-            width: shadow.width, height: shadow.height, kind: .shadow,
-            range: extended ? .extended : .standard
-        ) { canvas, _ in
-            unsafe Self.drawShadow(shadow, on: canvas)
-        }
+        let surface = unsafe recorder.makeOffscreenSurface(
+            shadow.width, shadow.height, extended ? .extended : .standard)
+        guard unsafe surface.isValid() else { return nil }
+        let canvas = unsafe surface.getCanvas()
+        unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+        unsafe Self.drawShadow(shadow, on: canvas)
+        let image = unsafe surface.snapshotImage()
+        guard unsafe image.isValid() else { return nil }
+        let handle = registry.allocRendererHandle()
+        unsafe registry.register(
+            key: .renderer(handle), image: image,
+            width: shadow.width, height: shadow.height, contentRevision: handle)
+        return handle
     }
 
     /// Draw `shadow`'s blurred rounded rect onto its cleared cache canvas.
     static func drawShadow(_ shadow: ShadowDecoration, on canvas: nucleus.skia.Canvas) {
         var rect = nucleus.skia.RectF()
-        rect.x = shadow.shapeRect.x
-        rect.y = shadow.shapeRect.y
-        rect.width = shadow.shapeRect.w
-        rect.height = shadow.shapeRect.h
+        rect.x = shadow.shape.x
+        rect.y = shadow.shape.y
+        rect.width = shadow.shape.z
+        rect.height = shadow.shape.w
         var paint = nucleus.skia.Paint()
-        paint.color = shadow.color
+        paint.color = nucleus.skia.Color(
+            r: shadow.color.x, g: shadow.color.y, b: shadow.color.z, a: shadow.color.w)
         paint.blurSigma = shadow.blurSigma
         let radii = nucleus.skia.RRectRadii(
-            topLeft: shadow.cornerRadii.0, topRight: shadow.cornerRadii.1,
-            bottomRight: shadow.cornerRadii.2, bottomLeft: shadow.cornerRadii.3)
+            topLeft: shadow.cornerRadii.x, topRight: shadow.cornerRadii.y,
+            bottomRight: shadow.cornerRadii.z, bottomLeft: shadow.cornerRadii.w)
         unsafe canvas.drawRRect(rect, radii, paint)
     }
 

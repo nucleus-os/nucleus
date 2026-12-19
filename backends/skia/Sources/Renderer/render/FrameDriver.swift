@@ -315,10 +315,6 @@ struct FrameRenderResult {
         compiledEffects[handle] = nil
     }
 
-    func evictProducer(layerID: UInt64) {
-        producer.evict(layerId: layerID)
-    }
-
     func takeProducerWorkStats() -> ProducerWorkStats {
         producer.drainStats()
     }
@@ -338,6 +334,7 @@ struct FrameRenderResult {
     /// GPU render target), so it does not leak for the process lifetime when an
     /// output is removed. No-op for an unknown output.
     func dropAccumulator(output: UInt64) {
+        producer.dropShadows(outputID: output)
         accumulators[output] = nil
         finalPass?.forget(output)
         previousLayerSnapshots[output] = nil
@@ -467,7 +464,7 @@ struct FrameRenderResult {
         if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
         let mutations = resourceHost.images.takeMutations()
         imageResources.apply(mutations)
-        for id in scene.affected(by: mutations) { evictProducer(layerID: id) }
+        for id in scene.affected(by: mutations) { producer.evictPaint(layerId: id) }
         let plan = scene.buildFramePlan(
             damage: request.damage,
             target: request.target,

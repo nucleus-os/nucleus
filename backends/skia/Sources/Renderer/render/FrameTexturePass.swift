@@ -74,7 +74,7 @@ package protocol FrameResourceResolver: AnyObject {
                 unsafe resolved[request.reference] = unsafe image
             }
         }
-        let shadows = unsafe produceShadowTextures(summary: summary)
+        let shadows = unsafe produceShadowTextures(summary: summary, outputID: target.outputId)
         unsafe Self.resolveGenericTextures(summary: summary, resolver: resolver, into: &resolved)
         return unsafe (resolved, shadows)
     }
@@ -105,23 +105,18 @@ package protocol FrameResourceResolver: AnyObject {
     }
 
     private func produceShadowTextures(
-        summary: FrameResourceSummary
+        summary: FrameResourceSummary, outputID: UInt64
     ) -> [UInt64: nucleus.skia.Image] {
         var resolved: [UInt64: nucleus.skia.Image] = unsafe [:]
         for material in summary.shadowMaterials {
-            var color = nucleus.skia.Color()
-            color.r = material.color.0
-            color.g = material.color.1
-            color.b = material.color.2
-            color.a = material.color.3
             let decoration = ShadowDecoration(
                 width: material.rasterWidth, height: material.rasterHeight,
                 shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
-                blurSigma: material.blurSigma, color: color)
+                blurSigma: material.blurSigma, color: material.color)
             guard
                 let handle = unsafe producer.produceShadow(
                     recorder: recorder, layerId: material.layerId,
-                    revision: material.revision, shadow: decoration),
+                    outputID: outputID, shadow: decoration),
                 let image = unsafe producer.registry.resolve(.renderer(handle))
             else { continue }
             unsafe resolved[material.layerId] = unsafe image

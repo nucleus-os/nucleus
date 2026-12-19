@@ -7,12 +7,12 @@ import Testing
 
 @Suite struct PaintDamageTests {
     @Test func localPaintDamageCannotPreservePixelsFromAReplacedImage() {
-        let previous = ProducerCacheKey(
+        let previous = PaintCacheKey(
             layerId: 7, revision: 3,
             imageDependencies: PaintImageDependencies(versions: [
                 ImageDependencyVersion(handle: 1, version: 2, phase: .ready(generation: 1))
             ]),
-            width: 40, height: 8, kind: .paint)
+            width: 40, height: 8)
         var next = previous
         next.revision += 1
         #expect(next.canPreservePixels(from: previous))

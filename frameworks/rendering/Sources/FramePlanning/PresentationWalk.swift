@@ -414,21 +414,31 @@ package enum PresentationWalk {
 
     private static func emitShadow(_ input: LayerInput, _ target: RenderTarget, _ plan: FramePlan) {
         guard let shadow = input.layer.model.visualStyle?.shadow,
-            shadow.color.a > 0,
+            shadow.color.a > 0, let visible = input.visibleRect,
+            input.bounds.w > 0, input.bounds.h > 0,
             let dst = physicalRect(input, target)
         else { return }
         let s = Float(target.fractionalScale)
+        // Rasterize in layer coordinates at output density. A transform
+        // scales the entire decoration, just as it scales the damage outset.
+        // Preserve the visible fraction for an ancestor's partial clip.
+        let width = input.bounds.w * s * Float(visible.width / input.layerRect.width)
+        let height = input.bounds.h * s * Float(visible.height / input.layerRect.height)
+        guard width > 0, height > 0 else { return }
+        let scaleX = dst.w / width
+        let scaleY = dst.h / height
         let spread = max(0, shadow.spreadRadius * s)
         let sigma = max(0, shadow.blurRadius * 0.5 * s)
         let padding = (3 * sigma).rounded(.up)
-        let shapeWidth = max(1, dst.w + 2 * spread)
-        let shapeHeight = max(1, dst.h + 2 * spread)
-        let rasterWidth = max(1, Int32((shapeWidth + 2 * padding).rounded(.up)))
-        let rasterHeight = max(1, Int32((shapeHeight + 2 * padding).rounded(.up)))
+        let shapeWidth = max(1, width + 2 * spread)
+        let shapeHeight = max(1, height + 2 * spread)
+        guard let rasterWidth = Int32(exactly: (shapeWidth + 2 * padding).rounded(.up)),
+            let rasterHeight = Int32(exactly: (shapeHeight + 2 * padding).rounded(.up))
+        else { return }
         let expanded = PlanRect(
-            x: dst.x + shadow.offsetX * s - spread - padding,
-            y: dst.y + shadow.offsetY * s - spread - padding,
-            w: Float(rasterWidth), h: Float(rasterHeight))
+            x: dst.x + (shadow.offsetX * s - spread - padding) * scaleX,
+            y: dst.y + (shadow.offsetY * s - spread - padding) * scaleY,
+            w: Float(rasterWidth) * scaleX, h: Float(rasterHeight) * scaleY)
         let styleRadii = input.layer.effectiveCornerRadii()
         let radii: Float4
         if shadow.cornerRadius > 0 {
@@ -444,7 +454,7 @@ package enum PresentationWalk {
             ShadowQuad(
                 texture: nil,
                 material: ShadowMaterial(
-                    layerId: input.layerId, revision: input.layer.model.visualRevision,
+                    layerId: input.layerId,
                     rasterWidth: rasterWidth, rasterHeight: rasterHeight,
                     shapeRect: PlanRect(x: padding, y: padding, w: shapeWidth, h: shapeHeight),
                     cornerRadii: radii, blurSigma: sigma, color: float4(shadow.color, plan)),

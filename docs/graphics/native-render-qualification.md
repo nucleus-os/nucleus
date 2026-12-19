@@ -88,6 +88,58 @@ FROM nucleus_render_controls c JOIN nucleus_stages s USING(upid,output,generatio
 WHERE c.evidence='producer';
 ```
 
+## Shadow cache
+
+Run the [planner tests](../../frameworks/rendering/Tests/FramePlanningTests/PresentationWalkTests.swift)
+at fractional output density. Check that scaling changes the destination
+and a bounds resize changes the source. Run the [producer tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/TextureProducerTests.swift)
+in `gpu-headless.linux-x86_64` for sharing, fractional geometry, independent
+output and layer retirement, and discard before submission. Run
+`gpu-drm.linux-x86_64 --filter gpuDRM_shadowReuse` for virtual display
+writeback. Require the initial blue shadow and its replacement in red
+to rasterize once each. Repainting the content, changing the offset
+and halving the layer scale must reuse the shadow and clear old pixels.
+
+Trace `nativeFrameResponse` with the [frame inspector](render-benchmarking.md#frame-inspector).
+Keep the fixture and installed shell separate. Compare the opening
+animation with the settled window. A shadow miss records the entire
+production interval. Check for allocation and scheduling waits inside it.
+
+```sql
+SELECT upid,name,count(*),max(value) FROM nucleus_points
+WHERE name GLOB 'swift.producer.shadow.*' GROUP BY 1,2;
+SELECT s.upid,s.submission,s.shadow_miss_ns,d.blocked_ns,max(z.dur) AS allocation_ns
+FROM nucleus_stages s JOIN nucleus_dispatch_cost d USING(request_id)
+JOIN nucleus_dispatch_windows w USING(request_id) JOIN thread_track t ON t.utid=w.utid
+JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
+WHERE s.shadow_miss_ns>0 AND z.name GLOB '*allocateImageMemory*'
+GROUP BY 1,2 ORDER BY allocation_ns DESC LIMIT 6;
+```
+
+On December 17, 2026, the two long misses in the 074959 UTC trace
+included Vulkan image allocations of 10.243 and 17.135 ms. Dispatch
+was blocked for 10.129 and 17.002 ms. The December 19 replay at 212230
+UTC keyed shadows by exact screen geometry. Scaling the window from
+95% to 100% still produced 19 and 22 misses with peaks of 13.148 and
+9.105 ms. Rounding backing dimensions to multiples of 128 pixels
+(212652 UTC) left peaks of 9.129 and 10.183 ms. A nine-slice prototype
+changed channels by up to three code values against a full blur on
+white at quarter-pixel positions. Reconsider sliced rendering for
+true bounds changes only with a pixel match within one code value.
+
+The 213042 UTC replay on December 19 rasterized in layer coordinates
+and scaled the quad. The fixture recorded 50 hits and one miss, the
+installed shell 159 hits and three misses. The longest individual
+miss took 0.377 ms. All 46 application responses passed their center
+pixel checks. Of 109 composed frames, 103 were ready by target. Two
+initial flips had invalid timing. Two submissions and two render
+fences crossed target. One submission had only 0.672 ms available for
+0.372 ms of paint and 0.376 ms of shadow production. The other three
+remain unresolved. Perf skipped 24 samples with no reported trace loss.
+These are diagnostic runs on a shared RTX 4090 with virtual KMS,
+driver 620.73.04 and concurrent build activity. They establish reuse
+during scaling. They do not bound allocation latency during a resize.
+
 ## Graphics launch and packaging
 
 Use the same external Swift application and scene for all

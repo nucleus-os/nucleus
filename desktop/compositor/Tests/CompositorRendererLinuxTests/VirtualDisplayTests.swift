@@ -49,6 +49,71 @@ import Testing
         return (presenter, output)
     }
 
+    @Test func gpuDRM_shadowReusePreservesDisplayedPixels() throws {
+        let (presenter, output) = try virtualDisplay()
+        let store = presenter.renderer.store
+        let paints = store.resourceHost.paintContents
+        let red = Color(1, 0, 0, 1)
+        let green = Color(0, 1, 0, 1)
+        let blue = Color(0, 0, 1, 1)
+        // Offset the blurred rectangle clear of the paint so writeback
+        // independently identifies both the content and its shadow.
+        for step in 0...4 {
+            let paint = paints.register(
+                [
+                    PaintCommand(
+                        kind: .rect, x: 0, y: 0, w: 64, h: 64,
+                        color: step == 0 ? red : green)
+                ], width: 64, height: 64)
+            defer { paints.release(paint) }
+            let shadow = LayerShadow(
+                offsetX: step < 2 ? 96 : 192, blurRadius: 8, color: step >= 3 ? red : blue)
+            var transaction = Transaction(contextId: compositorContextId)
+            if step == 0 {
+                var layer = LayerCreated(
+                    nodeId: 1, kind: .container, position: Point2D(x: 32, y: 32),
+                    anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+                layer.initialContent = .paint(paint)
+                layer.visualStyle = VisualStyle(shadow: shadow)
+                transaction.created = [layer]
+                transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+            } else {
+                var update = LayerPropertyUpdate(nodeId: 1)
+                update.content = .paint(paint)
+                update.shadow = .set(shadow)
+                if step == 4 { update.transform = .scale(0.5, 0.5, 1) }
+                transaction.propertyUpdates = [update]
+            }
+            guard case .success = store.ingest(transaction) else {
+                throw VulkanLaneTestFailure.requirement("shadow transaction rejected")
+            }
+            var captured: WritebackFrame??
+            try requireTrue(
+                presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
+                "no writeback")
+            let result = presenter.renderOutput(output.id)
+            let sample = try requireValue(result.telemetry, "no composition")
+            #expect(sample.shadowRepaintCount == (step == 0 || step == 3 ? 1 : 0))
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while captured == nil, ContinuousClock.now < deadline {
+                presenter.handleDrmEvents()
+                usleep(1_000)
+            }
+            let image = try requireValue(captured ?? nil, "no shadow frame")
+            if step == 4 {
+                #expect(image.rgb(x: 48, y: 48) == 0x00FF00)
+                #expect(image.rgb(x: 144, y: 48) == 0xFF0000)
+                #expect(image.rgb(x: 256, y: 64) == 0)
+                continue
+            }
+            #expect(image.rgb(x: 64, y: 64) == (step == 0 ? 0xFF0000 : 0x00FF00))
+            #expect(image.rgb(x: 160, y: 64) == (step < 2 ? 0x0000FF : 0))
+            let moved: UInt32 = step == 3 ? 0xFF0000 : 0x0000FF
+            #expect(image.rgb(x: 256, y: 64) == (step < 2 ? 0 : moved))
+        }
+        #expect(presenter.prepareShutdown() == .complete)
+    }
+
     @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
         let (presenter, output) = try virtualDisplay()
         let renderer = presenter.renderer

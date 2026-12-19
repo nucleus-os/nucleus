@@ -179,7 +179,6 @@ package struct VisualStyleQuad {
 
 package struct ShadowMaterial {
     package var layerId: UInt64
-    package var revision: UInt64
     package var rasterWidth: Int32
     package var rasterHeight: Int32
     package var shapeRect: PlanRect

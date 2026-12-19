@@ -529,10 +529,10 @@ private final class Panel: FrameResourceResolver {
             guard let paint = paints[PaintContentHandle(raw: ref.handle.raw)],
                 let image = images[ref], image.isValid(),
                 let handle = producer.handle(
-                    for: ProducerCacheKey(
+                    for: PaintCacheKey(
                         layerId: request.layerID, revision: ref.handle.raw,
                         imageDependencies: manager.dependencies(for: paint.imageDependencies),
-                        width: image.width(), height: image.height(), kind: .paint))
+                        width: image.width(), height: image.height()))
             else { return false }
             if let prior = textures.updateValue(handle, forKey: request.layerID), prior != handle {
                 guard registry.resolve(.renderer(prior)) == nil else { return false }

@@ -31,6 +31,48 @@ import Testing
         }
     }
 
+    @Test func shadowTransformsReuseLocalPixelsWhileResizingChangesThem() throws {
+        var tree = LayerTree()
+        var layer = Self.layer(1, x: 40, y: 40, w: 80, h: 64)
+        layer.visualStyle = VisualStyle(
+            shadow: LayerShadow(
+                offsetX: 4, offsetY: 8, blurRadius: 8, spreadRadius: 2,
+                color: .init(0, 0, 0, 0.5)))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [layer]
+        create.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        Self.apply(create, to: &tree)
+        let target = RenderTarget(
+            outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 200, height: 200),
+            pixelSize: PixelSize(width: 300, height: 300),
+            scale: 1, fractionalScale: 1.5, overlayUsableArea: UsableArea())
+        func quad() throws -> ShadowQuad {
+            let plan = PresentationWalk.buildFramePlan(
+                tree: tree, target: target, frame: FrameInfo(outputId: 1))
+            let shadows = plan.ops.compactMap { op -> ShadowQuad? in
+                if case .shadowQuad(let shadow) = op { return shadow }
+                return nil
+            }
+            return try #require(shadows.first)
+        }
+        let initial = try quad()
+        var update = LayerPropertyUpdate(nodeId: 1)
+        update.transform = .scale(0.5, 0.75, 1)
+        var change = Transaction(contextId: compositorContextId)
+        change.propertyUpdates = [update]
+        Self.apply(change, to: &tree)
+        let scaled = try quad()
+        #expect(scaled.src == initial.src)
+        #expect(scaled.material?.shapeRect == initial.material?.shapeRect)
+        #expect(scaled.dst == PlanRect(x: 52.5, y: 53.25, w: 81, h: 103.5))
+        update.bounds = Bounds(w: 100, h: 64)
+        change.propertyUpdates = [update]
+        Self.apply(change, to: &tree)
+        let resized = try quad()
+        #expect(resized.src.w == 192)
+        #expect(resized.dst.w == 96)
+    }
+
     @Test func walkLayerTreeIntoFramePlan() {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)
@@ -223,8 +265,7 @@ import Testing
             #expect(
                 q.dst == PlanRect(x: -4, y: 224, w: 168, h: 168), "walk-shadow-padded-destination")
             #expect(q.src == PlanRect(x: 0, y: 0, w: 168, h: 168), "walk-shadow-full-raster-source")
-            #expect(
-                q.material?.layerId == 4 && q.material?.revision == 0, "walk-shadow-cache-identity")
+            #expect(q.material?.rasterWidth == 168 && q.material?.rasterHeight == 168)
             #expect(
                 q.material?.shapeRect == PlanRect(x: 24, y: 24, w: 120, h: 120),
                 "walk-shadow-shape-inset")

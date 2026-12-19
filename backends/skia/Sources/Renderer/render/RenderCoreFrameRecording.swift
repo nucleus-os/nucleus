@@ -60,8 +60,14 @@ extension RenderCore {
         }
         let elapsed = elapsedNanoseconds(started, telemetryClock.now)
         outputPresentationLedger.publish(scene)
-        for id in scene.changed where scene.tree.get(id) == nil {
-            frameDriver?.evictProducer(layerID: id)
+        for id in scene.changed {
+            guard let layer = scene.tree.get(id) else {
+                frameDriver?.producer.evict(layerId: id)
+                continue
+            }
+            if layer.model.visualStyle?.shadow == nil {
+                frameDriver?.producer.evictShadows(layerId: id)
+            }
         }
         if Trace.enabled {
             Trace.plot("swift.renderer.scene.changed", UInt64(scene.changed.count))
