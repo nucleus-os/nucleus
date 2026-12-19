@@ -7,27 +7,22 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
 )
 
-// A delivery workflow reads each output as a matrix, whose entries name what
-// a job runs on and what it delivers, and reads an empty one as [].
-func TestWhatIsUndeliveredReachesTheWorkflowAsMatrices(t *testing.T) {
-	nothing := &cijobs.Undelivered{Packages: []cijobs.PlatformPackage{}, Candidates: []cijobs.Host{}}
-	linux := cijobs.Host{Role: "linux-x86_64", Runner: "ubuntu-26.04"}
+// A delivery workflow reads the candidates as a matrix, whose entries name
+// what a job runs on, and reads an empty one as [].
+func TestWhatIsUndeliveredReachesTheWorkflowAsAMatrix(t *testing.T) {
+	nothing := &cijobs.Undelivered{Candidates: []cijobs.Host{}}
 	due := &cijobs.Undelivered{
-		Revision: "revision",
-		Packages: []cijobs.PlatformPackage{{
-			Qualified: cijobs.Qualified{Release: "sdk.package.linux", Package: "sha256:package", Key: "key"}, Target: "linux-x86_64", Host: linux,
-		}},
-		Version:    &cijobs.Qualified{Release: "sdk.release", Package: "sha256:release", Key: "another"},
-		Candidates: []cijobs.Host{linux},
+		Revision:   "revision",
+		Version:    &cijobs.Qualified{Release: "sdk.release", Package: "sha256:release", Key: "key"},
+		Candidates: []cijobs.Host{{Role: "linux-x86_64", Runner: "ubuntu-26.04"}},
 	}
 	for _, trial := range []struct {
 		next *cijobs.Undelivered
 		want map[string]string
 	}{
-		{nothing, map[string]string{"revision": "", "packages": "[]", "candidates": "[]", "release": ""}},
+		{nothing, map[string]string{"revision": "", "candidates": "[]", "release": ""}},
 		{due, map[string]string{
 			"revision":   "revision",
-			"packages":   `[{"release":"sdk.package.linux","package":"sha256:package","key":"key","target":"linux-x86_64","role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
 			"candidates": `[{"role":"linux-x86_64","runner":"ubuntu-26.04"}]`,
 			"release":    "sha256:release",
 		}},

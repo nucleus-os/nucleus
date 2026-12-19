@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release the SDK"
+  short_description: "Preview, release and confirm a Nucleus SDK version"
+  default_prompt: "Use $release-sdk to preview what the next Nucleus SDK version would contain."

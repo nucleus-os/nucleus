@@ -64,8 +64,8 @@ func NewSweepSigner(verifier *Verifier, token string) (*Signer, error) {
 
 // NewDeliverySigner prepares signing in a job of the delivery workflow, whose
 // proofs verifier must accept as the delivery's on protected main. A delivery
-// signs the publication, consumption and promotion of what protected main
-// qualified, and no product or qualification.
+// signs the publication and promotion of what protected main qualified, and no
+// product or qualification.
 func NewDeliverySigner(verifier *Verifier, token string) (*Signer, error) {
 	return newSigner(verifier.checkDeliveryBundle, token)
 }

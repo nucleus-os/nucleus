@@ -460,8 +460,7 @@ func RoleGate(name string) string { return "collider (" + Runners[name] + ")" }
 
 // A Release is something the catalog publishes outside the product store:
 // the closed list of what it requires, and whether this run may publish it.
-// The lists follow from the targets the release is for, so a platform's own
-// package requires nothing of another platform.
+// The lists follow from the targets the release is for.
 type Release struct {
 	Name string `json:"name"`
 	// Targets are the targets it is for.
@@ -572,9 +571,7 @@ type Fetch struct {
 
 // Fetches are the releases each available role retrieves as a consumer of
 // the store does: every release the run does not hold that is for a target
-// the role hosts. A platform's package is a candidate on its own role while
-// the release for every platform is held, and a role with no candidate is
-// left out.
+// the role hosts. A role with no candidate is left out.
 func (s *Selection) Fetches(releases []Release) []Fetch {
 	fetches := []Fetch{}
 	for _, host := range s.Available() {

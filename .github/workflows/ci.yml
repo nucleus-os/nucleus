@@ -35,8 +35,7 @@ jobs:
   # The job and step names are the ones a later run looks for when it asks
   # which push last ran every role's checks, so a run that left a role out is
   # none. Each role's work is a chain of jobs of its own, here and below, so
-  # one role's builds and reproduction wait for no other role's, and a role
-  # that fails or is suspended holds back no other platform's package.
+  # one role's builds and reproduction wait for no other role's.
   collider-linux:
     needs: linux-role
     if: ${{ !cancelled() && needs.linux-role.result == 'success' }}
@@ -105,8 +104,7 @@ jobs:
   # product store as the attempt's opened inventory before any job starts,
   # so what an interrupted attempt published is found by the keys it planned.
   # It says once whether the run is protected main's: only such a run
-  # publishes, records and starts a delivery, and each job that does asks
-  # the plan.
+  # publishes and records, and each job that does asks the plan.
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -341,10 +339,10 @@ jobs:
   # release alone against the closed list of what it requires: its gates in
   # this attempt, a product under this revision's key for every required
   # task, and a reproduction record for every input. A release that meets
-  # them all is recorded in the product store as qualified at this revision,
-  # whatever became of another platform's checks. The attempt's closed
-  # inventory is recorded beside them. The job records and does not judge
-  # the run.
+  # them all is recorded in the product store as qualified at this revision.
+  # The attempt's closed inventory is recorded beside them. The job records
+  # and does not judge the run, and it releases nothing: someone starts
+  # deliver.yml to make a version of what qualified.
   qualify:
     needs:
       - plan
@@ -365,8 +363,6 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    outputs:
-      qualified: ${{ steps.qualify.outputs.qualified }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -375,12 +371,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/planning
       - name: Qualify each release and record the attempt's inventory
-        id: qualify
         env:
           COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci qualify --record --github-output > "$RUNNER_TEMP/qualification.json"
+        run: tools/collider ci qualify --record > "$RUNNER_TEMP/qualification.json"
       - name: Keep the attempt's verdicts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -388,25 +383,6 @@ jobs:
           path: ${{ runner.temp }}/qualification.json
           if-no-files-found: error
           retention-days: 90
-
-  # What qualified is delivered by a run of its own, deliver.yml: the verdict
-  # on a push waits for no publication, and the next push, which cancels this
-  # run, cancels no delivery. The delivery decides from the recorded
-  # qualifications what to deliver, so this job hands it nothing. The job
-  # runs no code of the repository, and no job that runs any may start a
-  # workflow.
-  deliver:
-    needs: qualify
-    if: ${{ !cancelled() && needs.qualify.result == 'success' && needs.qualify.outputs.qualified != '' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Start the delivery
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deliver.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   # The attempt's record: what its plan left out and how each job ended. A
   # suspension is no failure and a failure is no suspension, so the record
@@ -424,7 +400,6 @@ jobs:
       - reproduce-linux
       - reproduce-macos
       - qualify
-      - deliver
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10

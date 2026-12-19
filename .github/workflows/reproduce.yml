@@ -12,8 +12,7 @@ name: Reproduce products
 # The sweep also retrieves each release as a consumer of the store does: a
 # role fetches every candidate for a target it hosts on a fresh runner with
 # no product cache, executes nothing, and requires the planned key, its proof
-# and the stored digest. A platform's package is a candidate on its own role
-# while the release for every platform is held.
+# and the stored digest.
 #
 # The plan is the one a push runs under. A role the hosted availability
 # policy suspends repeats and fetches nothing, and a release the policy holds

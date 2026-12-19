@@ -301,7 +301,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 			linuxReport, release.Check(linuxSlice, linuxReport),
 			release.Package(linuxPackage, linuxSlice, linuxReport.Name),
 			release.Package(macOSPackage, macOSSlice, macOSReport.Name),
-			release.Unified(sdkRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
+			release.Unified(SDKRelease, []string{macOSPackage, linuxPackage}, "sdk.docs"))
 	}
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -402,26 +402,24 @@ func sessionTiming(graph framework.Graph, patterns []string) []task.Task {
 // manager starts their applications, so its lane names them.
 var sessionPackages = []string{"at-spi2-core", "dbus-daemon"}
 
-// The deliverables: each native platform's own SDK package, complete for
-// that platform and built from nothing of the other, and the SDK release
-// that joins them under one version with the documentation.
+// The SDK's assembly: each native platform's own package, complete for that
+// platform and built from nothing of the other, and the release that joins
+// them with the documentation.
 const (
 	linuxPackage = "sdk.package.linux"
 	macOSPackage = "sdk.package.macos"
-	sdkRelease   = "sdk.release"
+
+	// SDKRelease is the release a version of the public SDK repository
+	// exposes.
+	SDKRelease = "sdk.release"
 )
 
 // Releases are the tasks whose outputs protected main publishes beyond the
-// product store. Each is for the targets of its scope, and qualifies on the
-// checks of those targets and the shared ones alone, so a platform's package
-// waits on nothing of another platform. A run reproduces what a release
-// reads before it publishes any.
-var Releases = []string{linuxPackage, macOSPackage, sdkRelease}
-
-// VersionedRelease is the release a version of the public SDK repository
-// exposes: the one that joins every native target's package. A platform's
-// package is exposed alone, under a reference its digest names.
-const VersionedRelease = sdkRelease
+// product store. Each qualifies on the checks of the targets of its scope
+// and the shared ones. The SDK is for every native target, so a version
+// follows only from a revision that passes on all of them. A run reproduces
+// what a release reads before it publishes any.
+var Releases = []string{SDKRelease}
 
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.

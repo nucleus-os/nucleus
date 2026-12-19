@@ -210,7 +210,7 @@ interfaces. Check each staged slice before publication. Repeat the
 focused external consumer checks against the published tag.
 
 A version is built and run once, as its
-[candidate](#unified-promotion), and read back once it is public. From
+[candidate](#version-publication), and read back once it is public. From
 `collider/`, set `NUCLEUS_SDK_VERSION` to a public version and
 `NUCLEUS_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
 `collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture`.
@@ -246,16 +246,15 @@ geometry type and load the preceding version's landing page and module data.
 #### Platform packages
 
 `sdk.package.linux` and `sdk.package.macos` are each one target's complete
-package, [qualified alone](ci-architecture.md#release-qualification). Export
+package, which [`sdk.release` joins](ci-architecture.md#release-qualification). Export
 one with `collider build --output sdk.package.linux:release=FILE sdk.package.linux`.
 Its manifest names one platform and fails on any other with the platform it
 supports. It carries the products, usage instructions, SDK skill, notices
 and that target's measured API and ABI and its assets, and no documentation
 site.
 
-Read `releases` in `collider ci jobs` for each release's gates, checks and
-inputs. A package's checks hold every task of its own target with the
-shared ones and none of the other target's. Compare the keys of three edits
+Read `releases` in `collider ci jobs` for the release's gates, checks and
+inputs. Compare the keys of these edits
 with the unedited tree. A task below a changed one has no key until that
 task is built, so build the Linux package to see what the edit reaches.
 
@@ -266,123 +265,39 @@ task is built, so build the Linux package to see what the edit reaches.
 | A role's baseline in `sdk/abi` | That role's release check | Both slices, both surfaces, the other role's release check and package |
 | The package README | Both slices, both release checks and consumers, both packages, the documentation | Every framework product and both surfaces |
 
-Suspend a role and require the other target's package to qualify with its
-own consumer check: `collider ci qualify` names it qualified and records
-the evidence, and the suspended target's package is held. A changed digest,
-a missing proof, a failed required check and a pull request each leave a
-release unqualified. The tests in `collider/internal/product` and
+A changed digest, a missing proof, a failed required check, a suspended
+native target and a pull request each leave the release unqualified. The
+tests in `collider/internal/product` and
 `collider/internal/cijobs` hold those rejections. Read the hosted verdicts
 from the `hosted-qualification` artifact.
 
-[Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
-qualified the macOS package with the Linux target suspended, and
-[run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
-the Linux package with the macOS role suspended: each held the other
-package and `sdk.release` with the suspension's reason.
-[Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
-qualified both. A package qualifies again at each later revision from its
-recorded inputs under that attempt's own gates.
-
-#### Platform publication
-
-Each qualified package is [published alone](../distribution/swift-sdk-distribution.md#publication-contract)
-by a [delivery](ci-architecture.md#delivery). Exercise a change to its
-jobs, the publisher or the records on protected main, and read each row
-from the delivery's run and from the public repository:
-
-| Event | Required result |
-| --- | --- |
-| A Mac job fails and Linux passes | The verification run fails on the Mac job, qualifies `sdk.package.linux` and starts a delivery, which publishes and consumes that package alone. No macOS tag appears. |
-| `linux-x86_64` is suspended | `sdk.package.macos` qualifies and is delivered unless it is already public. `sdk.package.linux` and `sdk.release` are held. |
-| `plan`, `hygiene` or the Linux Collider check fails | No release qualifies, no delivery starts and nothing is published. |
-| A later revision assembles the same package | The release qualifies at the later revision and the delivery finds the package public and consumed. The publisher and the consumers are skipped. The tag, its commit and both records are unchanged. |
-| The same package is delivered again without a record of its consumer | The publisher reports the tag already published, and the consumer runs and records its result. |
-| `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
-| Two revisions qualify during a delivery | One delivery waits. It takes the newer revision, and the older one is never delivered. |
-| A delivery's run is started again | The publishers refuse, name the dispatch that retries, and publish nothing. |
-| The publisher stops before pushing the tag | No tag exists, and the next delivery completes it. |
-| A release's asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
-| The public consumer fails | The publication is recorded without a consumption, and `collider ci publication` fails naming it. |
-
-From `collider/`, set `NUCLEUS_SDK_REVISION` to the public commit and
-`NUCLEUS_SDK_TARGET` to its target and run
-`collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedPlatformSDK$' ./internal/fixture`.
-On the platform's role it requires a clean resolution, a lockfile that
-holds the revision and no version, a build and running clients. On any
-other host it requires the package to fail naming the platform it
-supports. Read `collider ci publication RELEASE REVISION` for the
-qualification, the public tag and commit, and each consumer's result.
-Resolve a client that declares `from:` afterwards: it must still select
-the newest version, and `git ls-remote --tags` must show the platform tags
-beside the versions.
-
-`TestPlatformPublication` in `collider/internal/release` drives the
-publisher against a local repository: a digest that does not match the
-archive, an interrupted push and its retry, a repeated publication, five
-simultaneous publishers, a tag that already holds another tree, and a
-version published beside the platform tags. `TestAVersionHasOneRelease`
-holds what a version's GitHub release carries and that a draft an
-interrupted publisher left is completed. `TestPublishedAssetIsAwaited`
-serves an asset on the third request and requires its digest, and requires
-a server error to fail on the first. The tests in
-`collider/internal/product` hold that a publication and a consumption are
-read only for their own release, package and consumer and only under
-protected main's proof.
-
-[Run 50025349142](https://github.com/nucleus-os/nucleus/actions/runs/50025349142)
-published the first macOS package while the run failed on two Linux tests,
-and [run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
-the first Linux package. Each publisher pushed one `platform/TARGET/DIGEST`
-tag as a child of the SDK's `main`, which stayed where it was and started
-no sample run, and each consumer pinned that commit, built and ran. On the
-other role the pin failed naming the platform it supports, and a client
-declaring `from: "0.1.0"` still resolved the newest version.
-[Run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
-assembled the same macOS package at a later revision: the package job
-qualified it, found it public and consumed, and no publisher or consumer
-ran. In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
-a release's asset answered 404 one second after the release was created,
-which is why the publisher waits for a missing asset.
-
-Those runs published from jobs of the verification run. No delivery by
-`deliver.yml` is recorded yet, so its rows stay [open](#open).
-
-No protected run has failed `plan`, `hygiene` or the Linux Collider check
-since packages are published alone, and none has failed a Mac job while
-Linux published. `TestAReleaseQualifiesOnItsOwnEvidenceWhileAnotherTargetFails`
-in `collider/internal/cijobs` holds both rules: a gate that did not succeed
-blocks every release that requires it, and a package qualifies while
-another target's job fails. The runs above show the second row from the
-macOS side. Read both rows from the first protected run in which one occurs.
-`TestADeliveryCompletesTheNewestQualifiedRevision` beside it holds what a
-delivery selects: the newest revision that qualified a release and no older
-one, only the packages that lack a record, and a version only when each
-package it joins is qualified there as the bytes it joins.
-
-#### Unified promotion
+#### Version publication
 
 `sdk.release` joins the two platform packages and the documentation, and
 one version exposes it under the
 [publication contract](../distribution/swift-sdk-distribution.md#publication-contract).
 Exercise a change to the assembly, the delivery records, the publisher or
 the [delivery jobs](ci-architecture.md#delivery) on protected main, and read
-each row from the run, from `collider ci publication sdk.release REVISION`
+each row from the run, from `collider ci publication REVISION`
 and from `collider ci versions`:
 
 | Event | Required result |
 | --- | --- |
-| Both packages and the release qualify at the revision and the release is new | `candidate` passes on both roles beside the packages' consumers, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` starts after all of them and pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. |
+| A push changes the SDK | The run qualifies `sdk.release` and starts no delivery. No version appears. |
+| A delivery is started and the newest qualified release is new | `candidate` passes on both roles while nothing is public, on macOS after the preceding version's executables ran beside the candidate. `publish-sdk` pushes exactly one version. `sdk-publication` resolves the version at the publisher's commit, then records the promotion and the publication. `tag` puts `sdk-VERSION` on the revision. |
 | The release removes or changes public API of the newest version | `collider ci changes` lists each break on the Linux candidate. The version is `0.N+1.0`, and its commit, tag and GitHub release list the same breaks. |
-| A version is published | One GitHub release under its tag carries every platform's binaries and lists the commits since the version before. Each platform's binaries have at most one new pre-release. |
+| A version is published | Exactly one GitHub release appears, under its tag. It carries every platform's binaries, which the manifest downloads from it, and lists the commits since the version before. |
 | The release only adds API or changes implementation | The comparison lists nothing and the version is `0.N.P+1`. |
 | The comparison was made with another version than the newest | `publish-sdk` fails naming both and publishes nothing. |
-| A later revision assembles the same release | `select` finds it published. No candidate or publisher runs and no version appears. |
-| A native target is suspended | `sdk.release` is held and no candidate runs. The last version stays while the other platform publishes its package. |
-| The suspension is removed | The first complete run promotes one version, which joins the package each platform publishes at that revision. |
-| A package's publisher or consumer fails | `publish-sdk` is skipped. The next delivery takes up what lacks a record and promotes the version then. |
+| A later revision assembles the same release | `select` finds it published. Every later job is skipped and no version appears. |
+| A check or a gate fails, or a native target is suspended | Nothing qualifies at that revision. A delivery takes the newest revision that did. |
+| `main` advances during a delivery | The push cancels its predecessor's verification and not the delivery, which finishes its own revision. |
+| A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
 | The candidate fails on either role | `publish-sdk` is skipped and no version appears. |
 | The preceding version's executables fail beside the macOS candidate, or do not build against that version | `candidate` fails on macOS, `publish-sdk` is skipped and no version appears. |
-| A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, and the missing records are completed under it. |
+| The publisher stops before its push | Neither a commit nor a tag is public. The next delivery replaces the draft release it left. |
+| A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, publishes its draft, and the missing records are completed under it. |
+| An asset answers 404 just after the release is published | The publisher asks for it again for up to a minute. Any other answer fails at once. |
 | The public version does not resolve at the publisher's commit | `sdk-publication` fails before it records. The release stays incomplete, and the next delivery reads the version back again. |
 | `sdk-publication` stops after the promotion and before the publication | The release stays incomplete. The next delivery finds the promotion at the same commit and records the publication. |
 
@@ -390,40 +305,52 @@ Export the release with `collider build --output sdk.release:release=FILE sdk.re
 From `collider/`, set `NUCLEUS_SDK_CANDIDATE` to that file and run
 `collider --go-tool test -v -count=1 -timeout 25m -run '^TestCandidateSDK$' ./internal/fixture`
 on each role: a fresh application resolves the package through a SwiftPM
-mirror of the public URL, downloads the binaries its manifest names, builds
-and runs. Check that macOS downloads XCFrameworks without compiling Nucleus
+mirror of the public URL, takes the archive's binaries from SwiftPM's
+download cache, builds and runs. A role's own package archive stands in for
+the release there. Check that macOS uses XCFrameworks without compiling Nucleus
 sources, and that Linux builds from source with its native artifact bundle.
 On macOS the test first links the two executables with the newest public
 version and afterwards runs them beside the candidate's frameworks, as
 [native SDK delivery](#native-sdk-delivery) describes.
 
 Follow a version from `collider ci versions` to its promotion, then
-`collider ci qualified sdk.release REVISION` for the release's inputs and
-`collider ci publication RELEASE REVISION` for each package the promotion
-names. A version without a promotion was published before the records
-existed. The store also holds a consumption of `sdk.release` on each role
-for the versions the retired `sdk-consumer` job built again after their
-publication, 0.33.0 the last. Nothing reads those records now.
+`collider ci qualified sdk.release REVISION` for the release's inputs. A
+version without a promotion was published before the records
+existed. The store also holds the publications and consumptions of the
+platform packages that deliveries published through 0.40.0. Nothing reads
+those records now.
 
-`TestAVersionIsExactlyThePackagesEachPlatformPublishes` in
+`TestAVersionIsExactlyThePackagesEachPlatformAssembles` in
 `collider/internal/release` assembles a release from two packages and
 requires the manifest sections, trees and assets to be theirs. It refuses a
 shared file the packages disagree on, a platform declared twice, a download
-the package's record does not name, an entry the record does not list, a
+from another release, an entry the record does not list, a
 manifest for several platforms and a release without documentation.
-`TestAVersionWaitsForEveryPackageItJoinsAtTheSameRevision` in
-`collider/internal/cijobs` holds the readiness rule: a package unqualified
-at the revision, qualified as other bytes, unpublished or unconsumed leaves
-the release unready and named. It also holds that the release's own
-publication completes it and that only a platform's package asks for a
-consumer. `TestPublication` in
-`collider/internal/release` drives the publisher's version mode against a
-local repository: an archive that is not its digest, a retry, a damaged
-asset, a release without documentation and a publication interrupted after
+`TestADeliveryCompletesTheNewestQualifiedRevision` in
+`collider/internal/cijobs` holds what a delivery selects: the newest
+revision that qualified and no older one, and a version only when its
+package has no publication. `TestPublication` in
+`collider/internal/release` drives the publisher against a
+local repository: an archive that is not its digest, a push the remote
+refuses in part, a retry, a damaged
+asset, a manifest that downloads from elsewhere, a release without
+documentation and a publication interrupted after
 its tag, which the next one completes under the same version.
-`TestAPromotionCoversExactlyItsVersion` in `collider/internal/product`
-holds that a promotion is read only for its own version and only under
-protected main's proof.
+`TestAVersionHasOneRelease` holds what the version's GitHub release
+carries, that an interrupted draft is replaced and that a public release is
+left alone. `TestPublishedAssetIsAwaited`
+serves an asset on the third request and requires its digest, and requires
+a server error to fail on the first. The tests in
+`collider/internal/product` hold that a publication and a promotion are
+read only for their own package and version and only under protected main's
+proof.
+
+In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+a release's asset answered 404 one second after the release was created,
+which is why the publisher waits for a missing asset. The runs below
+published each platform's package ahead of the version. No delivery has yet
+published a version with its downloads alone, so the rows that follow from
+that stay [open](#open).
 
 [Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
 promoted `0.29.0`, the first version from published packages.
@@ -2485,20 +2412,15 @@ passed the lane on both.
   expire on 2027-03-08, and keep [collection](product-store-collection-plan.md)
   deferred until it shows material bytes that only expired roots name.
 - **Publication rows no protected run has shown.** Under
-  [platform publication](#platform-publication): a shared gate that fails,
-  a Mac job that fails while Linux publishes, a publisher that stops before
-  its tag, and a public consumer that fails. Under
-  [unified promotion](#unified-promotion): a candidate that fails and a
-  package whose publisher or consumer fails. Fixtures hold each rule. Read
+  [version publication](#version-publication): a shared gate that fails, a
+  candidate that fails and a publisher that stops before or after its push.
+  Fixtures hold each rule. Read
   each row from the first protected run in which it occurs.
-- **A delivery by its own workflow.** `deliver.yml` runs only on protected
-  main, so nothing before its first run shows it. Read from that run that
-  the store accepts the records it signs, that `candidate` and `consumer`
-  overlap, and how long the delivery takes against the 14 m 26 s the same
-  steps took inside
-  [run 50518848490](https://github.com/nucleus-os/nucleus/actions/runs/50518848490).
-  Then read the rows only its scheduling shows: a push during a delivery, two
-  revisions that qualify during one, and a run started again.
+- **A version with one release.** `deliver.yml` runs only on protected
+  main, so only a delivery shows it. Read from the first one that exactly
+  one GitHub release appears, that the manifest downloads from it, that
+  the store accepts the records the workflow signs, and that `tag` marks the
+  revision. Then read a push during a delivery and a run started again.
 - **A version promoted without its public rebuild.**
   [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
   promoted `0.34.0`, the first version since `sdk-consumer` was removed.
@@ -2507,7 +2429,7 @@ passed the lane on both.
   9 m 9 s in all, against the 11 m 10 s of
   [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
   4 m 3 s of them after its promotion. Its logs show the first row of
-  [unified promotion](#unified-promotion). The macOS candidate resolved
+  [version publication](#version-publication). The macOS candidate resolved
   the SDK at `0.33.0`, linked `GPUConsumer` and `FoundationConsumer` with
   it, and ran both unchanged beside the candidate's frameworks before its
   test passed. `publish-sdk` pushed `0.34.0` alone. `sdk-publication`

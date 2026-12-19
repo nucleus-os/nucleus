@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -28,11 +29,9 @@ const recipe = identity.Module + "/internal/docc"
 
 const sdkURL = "https://github.com/nucleus-os/nucleus-sdk"
 
-// VersionPlaceholder stands for the release version in the site's hosting
-// path. Release assembly replaces it in HTML, so it must appear nowhere else.
-const VersionPlaceholder = "NUCLEUS-SDK-VERSION"
-
-const hostingBasePath = "nucleus-sdk/" + VersionPlaceholder
+// The publisher fills the version into the site's HTML pages, so its
+// placeholder must appear nowhere else.
+const hostingBasePath = "nucleus-sdk/" + sdklayout.VersionPlaceholder
 
 // Site builds the documentation of every module the SDK's products reach
 // through @_exported imports on macOS, merges it under one landing page, and

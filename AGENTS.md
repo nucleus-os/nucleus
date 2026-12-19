@@ -194,10 +194,8 @@ implementation and qualification records.
 - Hosted CI plans each pushed revision and runs only the role jobs with work.
   Check the hosted result for each pushed source revision; a newer push to
   `main` cancels the run in progress, and its run then covers both. A
-  Markdown-only push starts no run. A separate delivery run publishes changed
-  SDK packages after verification, and no push cancels it. Retry one that
-  failed with `gh workflow run deliver.yml --ref main`. Check the published consumer results under
-  [native SDK delivery](docs/collider/collider-build-qualification.md#native-sdk-delivery).
+  Markdown-only push starts no run. A push never publishes the SDK. Release a
+  version only when the user asks for one, with the `release-sdk` skill.
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its
   post-checkout hook links the main checkout's `AGENTS.local.md` and
   `CLAUDE.local.md` into a new worktree. Its pre-push

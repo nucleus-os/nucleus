@@ -100,14 +100,13 @@ Product and SDK plumbing for hosted CI
 Subcommands:
 
 - `changes`: List what a release changes of the newest public SDK version
-- `consumed`: Record that an external application used a platform's public package on its role
 - `fetch`: Verify and materialize a product output
 - `inspect`: Print verified output digests without downloading their payloads
 - `inventory`: Read the product store inventories of a run attempt
 - `jobs`: Divide the hosted tasks with work among a run's jobs
 - `outcome`: Record what a hosted run attempt planned and how its jobs ended
-- `publication`: Print a release's qualification, publication and consumption at a revision
-- `published`: Check a release's public reference and record its publication
+- `publication`: Print the SDK release's qualification and publication at a revision
+- `published`: Check a public SDK version and record its publication
 - `qualified`: Print a release's verified qualification at a revision
 - `qualify`: Judge each release against the store and the attempt's jobs
 - `undelivered`: Find the newest qualified revision and what is left to deliver of it
@@ -119,17 +118,6 @@ Subcommands:
 Compare an sdk.release archive the checked-out revision exported with the newest version the public SDK repository publishes, and print that version, what the release breaks of it and the commits between them that changed what the SDK publishes. A break is a removed or changed declaration, a removed module or a platform no longer supported, and a break of one platform alone names it. Each package carries the API and ABI measured of its own build for every platform, and one toolchain compares them all. An addition breaks nothing. The publisher advances the minor version for a release that breaks anything and the patch version for one that does not, and writes the version's notes from the result. The checkout must hold the history back to the revision the newest version was made from. This runs the pinned toolchain of the Linux role, assembling it first when the account holds none.
 
 Usage: `collider ci changes ARCHIVE`
-
-## `collider ci consumed`
-
-After a fresh external application on ROLE resolved COMMIT of the public SDK repository, held it in its lockfile, built and ran, read the publication of the release's package at REVISION and require it to name COMMIT. With --record, protected main's delivery records the consumption in the product store beside the publication. Only a success is recorded, and the first one for a package on a role stands, so a package whose public consumer failed has no such record until one passes. A platform's package is consumed on the role that hosts its target. The release for every platform records no consumer: it joins consumed packages, and its joined package runs on each role before a version names it.
-
-Usage: `collider ci consumed RELEASE REVISION COMMIT ROLE [flags]`
-
-Flags:
-
-- `--record`: Record the consumption in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
-- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci fetch`
 
@@ -186,9 +174,9 @@ Flags:
 
 ## `collider ci publication`
 
-Read from the product store, verifying each proof, the qualification of a release at a revision and the publication of the package the qualification names, with the public reference and the commit an application pins. For a platform's package, read also the record of an external application on the role that hosts its target. For the release that joins every platform under one version, read instead the same for each platform package it joins, at the same revision, and say whether it is ready to be published: every such package is qualified as the bytes it joins, is public and was consumed. Print them, and fail naming each record the store lacks: a qualified release whose package was not published, or a platform's package whose public consumer did not pass, is not complete.
+Read from the product store, verifying each proof, the qualification of sdk.release at a revision and the publication of the package the qualification names, with the version that exposes it and the commit an application pins. Print them, and fail when no version of the package is recorded.
 
-Usage: `collider ci publication RELEASE REVISION [flags]`
+Usage: `collider ci publication REVISION [flags]`
 
 Flags:
 
@@ -196,15 +184,14 @@ Flags:
 
 ## `collider ci published`
 
-Read the qualification of a release at REVISION, derive the public reference that exposes its package, and require the public SDK repository to resolve that reference to COMMIT. A platform's package is exposed as platform/TARGET/DIGEST. The release for every platform is exposed as the version --version names, and only once each platform package it joins is qualified at this revision as the bytes it joins, is public and has run in an external application on its own role. With --record, protected main's delivery records the publication in the product store: the reference and the commit, bound to the package digest, the qualification and, for a version, the platform packages it joins. The record is named by the release and the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. A version is also recorded under its own name, so the store can be asked what stands behind any public version. The publication is the last record of a version, which has no consumer of its own: with it the release is complete.
+Read the qualification of sdk.release at REVISION and require the public SDK repository to resolve VERSION to COMMIT. With --record, protected main's delivery records the publication in the product store: the version and the commit, bound to the package digest and the qualification. The record is named by the package, and the first one stands: a later revision that assembles the same bytes finds it, and one that names another commit fails. It is also recorded under the version's own name, so the store can be asked what stands behind any public version. The publication is the last record of a version: with it the release is delivered.
 
-Usage: `collider ci published RELEASE REVISION COMMIT [flags]`
+Usage: `collider ci published REVISION VERSION COMMIT [flags]`
 
 Flags:
 
 - `--record`: Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
-- `--version` `<string>`: The version that exposes the release for every platform
 
 ## `collider ci qualified`
 
@@ -218,26 +205,25 @@ Flags:
 
 ## `collider ci qualify`
 
-Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Each release is judged alone, so a platform's package qualifies while another platform's check is failed, cancelled or suspended. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
+Plan every hosted task again and judge each release against the closed list of what it requires: the gates that check the revision must have succeeded in this attempt, every required task must have a product in the protected store under the key this revision derives, and every input must have its reproduction record. Print each verdict, with the evidence of a release that qualifies and otherwise each requirement that lacks evidence. With --record, protected main records each qualification in the product store by release and revision, where the first record of a release at a revision stands, and the attempt's closed inventory. The command records and does not judge the run: a failed job fails its run on its own.
 
 Usage: `collider ci qualify [flags]`
 
 Flags:
 
-- `--github-output`: Also write the qualified releases, separated by spaces, as this step's qualified output
 - `--record`: Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider ci undelivered`
 
-Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified a release. Read from the product store, verifying each proof, what it lacks of each release qualified there, and print it: the platform packages with no record of their publication or of an external application on their role, and the release for every platform while no version of it is recorded, with the roles that must run it first. An older revision is never delivered once a newer one qualified, and a version is left out while a package it joins is not qualified at the same revision as the bytes it joins. With --fetch, retrieve each package a qualification names from the store into a directory, under the key the qualification holds, as TARGET.tar and release.tar. A package whose digest is not the qualified one fails. Nothing is planned or built.
+Walk the checkout's history back from its commit, along the first parent, to the newest revision at which protected main qualified sdk.release. Read from the product store, verifying each proof, whether a version of its package is recorded, and print the package a version is due for with the roles that must run it first. An older revision is never delivered once a newer one qualified. With --fetch, retrieve that package from the store under the key the qualification holds. A package whose digest is not the qualified one fails. Nothing is planned or built.
 
 Usage: `collider ci undelivered [flags]`
 
 Flags:
 
-- `--fetch` `<string>`: Retrieve each undelivered package into this directory, which must exist
-- `--github-output`: Also write this step's outputs: the revision, the packages and the candidates' roles as matrices, and the digest of the release for every platform, empty when no version is due
+- `--fetch` `<string>`: Retrieve the undelivered package as this file
+- `--github-output`: Also write this step's outputs: the revision, the candidates' roles as a matrix, and the digest of the package, empty when no version is due
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--within` `<int>`: How many revisions to look back through (default `50`)
 
@@ -253,7 +239,7 @@ Flags:
 
 ## `collider ci versions`
 
-List every version the public SDK repository publishes, oldest first, with the commit it names, and read from the product store, verifying each proof, the promotion recorded for it: the release it exposes, the revision and qualification it was published under, and the platform packages it joins, each with its own public reference. A version published before promotions were recorded is listed without one, so what the store cannot account for stays visible. Fail when a promotion names another commit than the public version: a version never moves.
+List every version the public SDK repository publishes, oldest first, with the commit it names, and read from the product store, verifying each proof, the promotion recorded for it: the release it exposes, and the revision and qualification it was published under. A version published before promotions were recorded is listed without one, so what the store cannot account for stays visible. Fail when a promotion names another commit than the public version: a version never moves.
 
 Usage: `collider ci versions [flags]`
 

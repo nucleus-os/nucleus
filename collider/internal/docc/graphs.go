@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 // coverage counts public declarations and those with a doc comment. It is
@@ -99,7 +101,7 @@ func count(data []byte) (coverage, error) {
 }
 
 // validateSite requires a page for every documented module and keeps the
-// version placeholder to HTML, the only files release assembly rewrites.
+// version placeholder to HTML, the only files of it the publisher rewrites.
 func validateSite(site string, modules map[string]bool) error {
 	for module := range modules {
 		page := filepath.Join(site, "documentation", strings.ToLower(module), "index.html")
@@ -107,7 +109,7 @@ func validateSite(site string, modules map[string]bool) error {
 			return fmt.Errorf("the site has no page for %s", module)
 		}
 	}
-	placeholder := []byte(VersionPlaceholder)
+	placeholder := []byte(sdklayout.VersionPlaceholder)
 	var misplaced []string
 	err := filepath.WalkDir(site, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || filepath.Ext(path) == ".html" {

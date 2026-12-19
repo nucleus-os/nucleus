@@ -1,16 +1,19 @@
 package fixture
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
@@ -47,15 +50,48 @@ func TestOnlyABinaryVersionPrecedesTheNext(t *testing.T) {
 	}
 }
 
+// cacheDownloads places a release's binaries where SwiftPM keeps what it
+// has downloaded, under the addresses the manifest names. Nothing is public
+// before the candidate passes, so SwiftPM finds each one as though it had
+// fetched it, and still checks it against the manifest's checksum. SwiftPM
+// names a cached download by its address with every character outside an
+// identifier replaced. An address it does not find there has no server to
+// answer it yet, so a binary that is missed fails the resolution.
+func cacheDownloads(t *testing.T, release, cache string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(release, "release.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Assets []struct{ Name string }
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	if len(record.Assets) == 0 {
+		t.Fatal("the release records no binary")
+	}
+	artifacts := filepath.Join(cache, "artifacts")
+	if err := os.MkdirAll(artifacts, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, asset := range record.Assets {
+		key := regexp.MustCompile(`[^A-Za-z0-9_]`).ReplaceAllString(sdk.DownloadURL(asset.Name), "_")
+		if err := os.Rename(filepath.Join(release, asset.Name), filepath.Join(artifacts, key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestCandidateSDK exercises the release for every platform before a version
-// names it. The exported sdk.release archive's package becomes a repository
-// the public URL mirrors to, so a fresh copy of the consumer resolves its
-// version requirement against exactly that tree, while each binary comes
-// from the download the manifest names, which the platform's own package
-// already published. The lockfile must hold the candidate, and this host's
-// clients must build and run. On macOS the probes linked with the newest
-// public version, the one this candidate follows, must then run unchanged
-// beside the candidate's frameworks.
+// names it and before any of it is public. The exported sdk.release
+// archive's package becomes a repository the public URL mirrors to, so a
+// fresh copy of the consumer resolves its version requirement against
+// exactly that tree, and each binary is the archive's own. The lockfile must
+// hold the candidate, and this host's clients must build and run. On macOS
+// the probes linked with the newest public version, the one this candidate
+// follows, must then run unchanged beside the candidate's frameworks.
 func TestCandidateSDK(t *testing.T) {
 	release := os.Getenv("NUCLEUS_SDK_CANDIDATE")
 	if release == "" {
@@ -79,6 +115,7 @@ func TestCandidateSDK(t *testing.T) {
 	if err := archive.Extract(release, unpacked); err != nil {
 		t.Fatal(err)
 	}
+	cacheDownloads(t, unpacked, swiftPMCache(state))
 	tree := filepath.Join(state, "package.tar")
 	if err := archive.Write(filepath.Join(unpacked, "package"), tree); err != nil {
 		t.Fatal(err)

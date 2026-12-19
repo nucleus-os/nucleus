@@ -119,7 +119,7 @@ and [release qualification](ci-architecture.md#release-qualification)
 with Mac jobs queued, failed, cancelled and explicitly suspended. Exercise
 both present and missing trusted inputs. Check an independent Linux
 package, a genuinely shared dependency, a changed Apple package and
-combined SDK promotion. Verify that retries request only outstanding
+the SDK release. Verify that retries request only outstanding
 product work and repeat every mandatory gate.
 
 Require independent results to finish without waiting for the overall

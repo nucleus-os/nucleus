@@ -8,3 +8,8 @@ const LinuxSkiaBundle = "NucleusSkiaLinux.artifactbundle"
 
 // SkiaXCFramework is the macOS Skia library the SDK package declares.
 const SkiaXCFramework = "NucleusSkia.xcframework"
+
+// VersionPlaceholder stands for the version in what is built before the
+// version has a number: the manifest's download addresses and the
+// documentation site's base path. The publisher fills it in.
+const VersionPlaceholder = "NUCLEUS-SDK-VERSION"

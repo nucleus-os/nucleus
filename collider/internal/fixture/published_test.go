@@ -19,8 +19,8 @@ import (
 // from the public URL, which loads its manifest and downloads the binaries
 // the manifest names for this host against their checksums. The lockfile
 // must hold that version at the commit the publisher named. Nothing is
-// built: the candidate built and ran this tree, with these downloads, before
-// the version named it.
+// built: the candidate built and ran this package with these binaries
+// before the version exposed them.
 func TestPublishedSDK(t *testing.T) {
 	version, commit := os.Getenv("NUCLEUS_SDK_VERSION"), os.Getenv("NUCLEUS_SDK_COMMIT")
 	if version == "" {
@@ -56,71 +56,6 @@ func TestPublishedSDK(t *testing.T) {
 	if pin := resolvedSDK(t, dir); pin.Version != version || pin.Revision != commit {
 		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
 	}
-}
-
-// TestPublishedPlatformSDK resolves one platform's published package as an
-// application for that platform pins it, by revision, in a fresh copy of the
-// consumer. On a host of that platform the lockfile must hold the revision
-// and no version, and the clients must build and run. On any other host the
-// package must say which platform it supports.
-func TestPublishedPlatformSDK(t *testing.T) {
-	revision, target := os.Getenv("NUCLEUS_SDK_REVISION"), os.Getenv("NUCLEUS_SDK_TARGET")
-	if revision == "" {
-		t.Skip("requires a published platform package revision")
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revision) {
-		t.Fatal("invalid SDK revision")
-	}
-	platform, known := map[string]struct{ goos, name string }{
-		"linux-x86_64": {"linux", "Linux"}, "macos-arm64": {"darwin", "macOS"},
-	}[target]
-	if !known {
-		t.Fatalf("no platform package is published for %q", target)
-	}
-	source, err := filepath.Abs(filepath.Join("../../..", consumer))
-	if err != nil {
-		t.Fatal(err)
-	}
-	state := t.TempDir()
-	dir := filepath.Join(state, "consumer")
-	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
-		t.Fatal(err)
-	}
-	manifest := filepath.Join(dir, "Package.swift")
-	data, err := os.ReadFile(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	versioned := `.package(url: "` + sdkURL + `", from: "0.1.0")`
-	if strings.Count(string(data), versioned) != 1 {
-		t.Fatalf("the consumer does not declare %s once", versioned)
-	}
-	pinned := `.package(url: "` + sdkURL + `", revision: "` + revision + `")`
-	if err := os.WriteFile(manifest, []byte(strings.Replace(string(data), versioned, pinned, 1)), 0644); err != nil {
-		t.Fatal(err)
-	}
-	command := func(op string, args ...string) *exec.Cmd {
-		return isolatedSwift(t, state, dir, op, args...)
-	}
-	swift := func(op string, args ...string) ([]byte, error) {
-		out, err := command(op, args...).CombinedOutput()
-		os.Stdout.Write(out)
-		return out, err
-	}
-	if runtime.GOOS != platform.goos {
-		want := "This Nucleus SDK supports " + platform.name
-		if out, err := swift("package", "resolve"); err == nil || !strings.Contains(string(out), want) {
-			t.Fatalf("resolving the %s package here did not say %q: %v", target, want, err)
-		}
-		return
-	}
-	if _, err := swift("package", "resolve"); err != nil {
-		t.Fatalf("swift package resolve: %v", err)
-	}
-	if pin := resolvedSDK(t, dir); pin != (sdkPin{Revision: revision}) {
-		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want the revision %s alone", pin, revision)
-	}
-	buildAndRunClients(t, command)
 }
 
 // buildAndRunClients builds the resolved consumer as its lockfile pins it,
@@ -161,8 +96,8 @@ func runClient(t *testing.T, bin, name string) {
 }
 
 // An sdkPin is how a lockfile holds the SDK: a version at the revision its
-// tag names, or a revision alone.
-type sdkPin struct{ Revision, Version, Branch string }
+// tag names.
+type sdkPin struct{ Revision, Version string }
 
 // resolvedSDK reads how the lockfile of the consumer in dir holds the SDK.
 func resolvedSDK(t *testing.T, dir string) sdkPin {
@@ -193,11 +128,14 @@ func resolvedSDK(t *testing.T, dir string) sdkPin {
 // configuration directories are all under state, so it resolves as a
 // machine that has never seen the SDK does.
 func isolatedSwift(t *testing.T, state, dir, op string, args ...string) *exec.Cmd {
-	opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", filepath.Join(state, "cache"), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
+	opts := []string{op, "--scratch-path", filepath.Join(state, "build"), "--cache-path", swiftPMCache(state), "--security-path", filepath.Join(state, "security"), "--config-path", filepath.Join(state, "config")}
 	cmd := stockSwift(t, append(opts, args...)...)
 	cmd.Dir = dir
 	return cmd
 }
+
+// swiftPMCache is where isolatedSwift keeps what it downloads.
+func swiftPMCache(state string) string { return filepath.Join(state, "cache") }
 
 // stockSwift is the swift an application developer's build starts. On
 // macOS that is the selected Xcode's. On Linux it is the stock toolchain of

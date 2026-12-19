@@ -29,8 +29,8 @@ on the command line.
   and is never edited by hand. Source changes are made only in the monorepo.
 - It lives in its own repository, `nucleus-os/nucleus-sdk`. Each version is one
   commit on `main` and one semantic-version tag, annotated with the monorepo
-  revision it was generated from. One platform's package is a commit beside
-  `main` under a tag its digest names, which an application pins by revision.
+  revision it was generated from, and has one GitHub release that carries
+  every platform's downloads.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
 - Since 0.8.0 macOS consumes verified XCFrameworks and Linux
@@ -98,66 +98,33 @@ use `@executable_path` for the frameworks SwiftPM places beside them.
 
 ## Publication contract
 
-Collider builds a complete package for each platform, `sdk.package.linux`
-and `sdk.package.macos`. Protected main
-[qualifies each alone](../collider/ci-architecture.md#release-qualification)
-and [delivers](../collider/ci-architecture.md#delivery) each that qualified,
-whatever became of the other platform. One version covers every platform. It is promoted from those
-published packages and from nothing else, under the rules after these.
+One version covers every platform, and exactly one GitHub release carries
+it. Protected main
+[qualifies](../collider/ci-architecture.md#release-qualification) the SDK at
+each revision where every platform passes. Someone decides when one becomes a
+version and [starts its delivery](../collider/ci-architecture.md#delivery).
+No platform is published ahead of another, and there are no pre-releases.
 
 A version requires Linux x86_64 and macOS arm64, whatever CI can host on a
-given day. Adding a target to that set is a product decision. Android and
+given day. A suspended or failed platform leaves the last version in place.
+Adding a target to that set is a product decision. Android and
 the browser archive deliver through their own gates,
 [Android qualification](../platforms/android/android-swift-java-qualification.md)
 and [Web distribution](#web-distribution), each once its own packaging and
 consumer requirements pass, and the browser archive keeps its requirement
 on a native version.
 
-- A platform's package is published in `nucleus-os/nucleus-sdk` under the
-  annotated tag `platform/<target>/<package digest>`, where the digest is
-  the SHA-256 of the package Collider exported and its qualification names.
-  The tag's message names the target, the digest and the monorepo revision.
-  The tag is no version: SwiftPM version resolution, `main`, the versioned
-  documentation and the samples never see it.
-- The tag points at a commit that holds the package tree alone. Its parent
-  is the tip of `main`, which it never joins, so the commit leaves the
-  package's workflow file as it found it. An application for that one
-  platform pins the commit with `.package(url:, revision:)`. The package
-  identity, products and imports are those of every version, and the
-  manifest fails on any other platform with the one it supports. A pin
-  never updates: the application returns to a version requirement once a version
-  carries the change. The package's README says so.
-- The same bytes are published once. The digest names the tag, so a retry,
-  a rerun and a later revision that assembles an identical package find the
-  tag, verify that it holds the same tree and its assets still resolve, and
-  publish nothing. A tag never moves: one that holds another tree fails the
-  publication.
-- Each asset is downloaded through its public URL and checked before the
-  tag is pushed. A publication interrupted before the tag leaves nothing a
-  consumer can resolve, and the next one completes it.
-- Deliveries take turns. The two targets share no tag and no asset, so one
-  that fails leaves the other's package published.
-- A fresh external application on the platform's own role pins the public
-  commit, checks that its lockfile holds that revision and no version,
-  builds and runs. Protected main records the publication and then the
-  consumer's result in the product store, bound to the package digest and
-  the qualification. `collider ci publication RELEASE REVISION` reads all
-  three and fails while any is missing.
-
-- The version's package is `sdk.release`: the platforms' packages joined
+- The version's package is `sdk.release`: each platform's tested package,
+  `sdk.package.linux` and `sdk.package.macos`, joined
   under one manifest, with the documentation. Collider assembles it from
   the two package archives alone. Each platform's manifest section, tree
   and binaries are the ones its package holds, a download a package's
   record does not name fails the assembly, and so does a missing
   documentation site.
-- A version is promoted only at a revision where each platform's package is
-  qualified as the bytes the release joins, is public under its platform
-  tag and ran in an external application on its own role. A suspended,
-  failed or unpublished platform leaves the last version in place, and an
-  earlier revision's evidence never fills the gap.
-- Before the version advances, a fresh external application on Ubuntu and
-  on macOS resolves the candidate package, with the public binaries its
-  manifest names, builds and runs. The macOS job uses the product build's
+- Before anything is public, a fresh external application on Ubuntu and
+  on macOS resolves the candidate package, with the release's own binaries
+  in SwiftPM's download cache, builds and runs. SwiftPM checks each against
+  the checksum its manifest names. The macOS job uses the product build's
   declared Xcode. A candidate that fails on either publishes nothing, and
   this is the version's only build: nothing builds it again once it is
   public.
@@ -193,27 +160,31 @@ on a native version.
   publishes nothing: that version is the release's, and a retry, a rerun
   and a publication interrupted after its tag are reconciled with it. A
   release the store already records as published starts no publisher.
-- A platform package's binaries share one GitHub pre-release, whose tag
-  `binaries-<platform>-<digest>` names their checksums, so packages with the
-  same binaries share it. Generated remote targets use its asset URLs and
-  checksums. Local paths stay in snapshots. The pre-release exists before any
-  version does, and the version's manifest is the one the candidate ran, so
-  it downloads from there too.
-- The version tag is pushed after each asset is downloaded through
-  its public URL and its checksum matches, so no tag names an unreachable
-  binary.
 - A version has one GitHub release, under its tag: every platform's binaries
   and notes that list what it breaks and each monorepo commit since the
   version before that touched the SDK's sources or package files. The notes
-  are the tag's message. Nothing resolves through this release, so it
-  follows the tag, and a publication interrupted before it is completed by
-  the next. Versions before this rule have none, and their manifests
-  download from one release per binary, which must stay.
+  are the tag's message. Generated remote targets download from that release
+  by checksum. Local paths stay in snapshots.
+- The number is known only to the publisher, so the candidate's manifest
+  holds `NUCLEUS-SDK-VERSION` in each download's address and the publisher
+  fills it in. A manifest that does not hold it once for each binary fails
+  the publication. The addresses are all the publication changes of what the
+  candidate ran.
+- Nothing is public until everything is in place. The publisher uploads the
+  binaries to a draft release, which no one else sees, then pushes the
+  commit and the tag as one atomic update, then publishes the draft and
+  checks every download through its public URL. A publication that stops
+  before the push leaves a draft, which the next replaces. One that stops
+  after it leaves a tag whose draft is whole, which the next publishes.
+- An application downloads a version's binaries anew even when they equal
+  the last version's, because the address names the version.
+- The releases of versions through 0.40.0 must stay. Their manifests
+  download from releases named for a binary or a platform.
 - Only a delivery publishes, and only the newest revision of `main` that
   qualified. Deliveries take turns and no push cancels one, so a version
   never goes back to an earlier tree. Dispatch the delivery workflow again
   to retry a failed publication: it reads from the records what is missing,
-  and the publishers refuse a rerun of an old run. Publication runs in jobs
+  and the publisher refuses a rerun of an old run. Publication runs in a job
   separate from every one that builds or runs the package, so none of those
   holds the credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
@@ -229,19 +200,16 @@ on a native version.
   against their checksums, and its lockfile must hold the version at the
   publisher's commit. Nothing is built.
 - Protected main then records the promotion in the product store: the
-  version and its commit, the release digest and its qualification, and
-  each platform package the version joins with that package's own tag,
-  commit and publication. The record is named by the version and written
+  version and its commit, the release digest and its qualification. The
+  record is named by the version and written
   once, and the release's publication after it completes the release.
   `collider ci versions` lists every public version beside its promotion
-  and fails when the two name different commits.
-- A version records no consumer of its own. Each package it joins ran in
-  an external application on its own role, and the joined package ran on
-  both as the candidate. Nucleus CI requires no sample revision, checkout
-  or credentials.
-- A version pin and a platform pin are both permanent. A platform tag
-  never moves and a version never moves, so an application that pins
-  either resolves the same commit whatever is promoted later.
+  and fails when the two name different commits. Last, the monorepo revision
+  receives the tag `sdk-<version>`.
+- Nucleus CI requires no sample revision, checkout or credentials.
+- A version never moves. The `platform/<target>/<digest>` tags that older
+  deliveries published stay where they are, so an application that pinned
+  one still resolves it.
 - Each version tag starts the public samples. The package carries a
   [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
   `sdk/package/.github/workflows/samples.yml`, which calls the samples
@@ -259,8 +227,8 @@ on a native version.
   pushes a change to the package's workflow to the SDK repository's
   `main` before the publication that carries it, and the generated tree
   then leaves the file as it found it. GitHub refuses a publication
-  whose tree changes the file at the push to `main`, before any asset or
-  tag.
+  whose tree changes the file at the push, so neither the commit nor the
+  tag appears.
 
 Follow the [native qualification procedure](../collider/collider-build-qualification.md#native-sdk-delivery)
 for staged and published consumers. Repeating the publisher job at
@@ -373,8 +341,9 @@ repository as macOS.
   declares it as a remote binary target, so the package repository holds only
   sources. Collider writes the zip itself, so its bytes follow its contents,
   and the checksum in the manifest is the one SwiftPM computes. The release
-  tree's `release.json` tells the publisher each asset's tag and checksum,
-  the package's entries and the placeholder the site holds for its version.
+  tree's `release.json` tells the publisher each asset's checksum,
+  the package's entries and the placeholder the manifest and the site hold
+  for the version.
 - **Static linking.** SwiftPM compiles the SDK's sources into the
   application, so a program loads no Nucleus library.
   `--static-swift-stdlib` links the Swift runtime in as well. Swift keeps

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -50,12 +49,20 @@ func TestPublication(t *testing.T) {
 	if err := archive.Write(filepath.Join(root, "site"), site); err != nil {
 		t.Fatal(err)
 	}
-	write("stage/package/Package.swift", "first")
+	// The manifest downloads each platform's binary from the release of the
+	// version that carries it.
+	manifest := func(text, version string) string {
+		for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
+			text += "\nhttps://github.com/" + sdk.Repository + "/releases/download/" + version + "/" + platform.Asset()
+		}
+		return text
+	}
+	write("stage/package/Package.swift", manifest("first", "VERSION"))
 	write("stage/package/.hidden", "keep")
 	if err := compress(site, filepath.Join(stage, DocsAsset)); err != nil {
 		t.Fatal(err)
 	}
-	record := Record{Repository: sdk.Repository, DocsVersionPlaceholder: "VERSION", PackageEntries: []string{"Package.swift", ".hidden"}}
+	record := Record{Repository: sdk.Repository, VersionPlaceholder: "VERSION", PackageEntries: []string{"Package.swift", ".hidden"}}
 	for _, platform := range []sdk.Platform{sdk.MacOS, sdk.Linux} {
 		name := platform.Asset()
 		write("stage/"+name, name)
@@ -63,7 +70,7 @@ func TestPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		record.Assets = append(record.Assets, Asset{name, platform.AssetTag(map[string]string{name: sum}), sum})
+		record.Assets = append(record.Assets, Asset{name, sum})
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
@@ -131,8 +138,34 @@ func TestPublication(t *testing.T) {
 	if git("for-each-ref") != "" {
 		t.Fatal("a rejected release reached the remote")
 	}
+	// The commit and the tag become public together or not at all.
+	hook := filepath.Join(repo, "hooks", "pre-receive")
+	refuse := func(ref string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(hook), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = "+ref+" ] && exit 1; done\nexit 0\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accept := func() {
+		t.Helper()
+		if err := os.Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse("refs/tags/0.1.0")
+	publish("", "", false)
+	if git("for-each-ref") != "" {
+		t.Fatal("a version without its tag reached the remote")
+	}
+	accept()
 	first, digest := publish("", "published 0.1.0", true)
 	exposes(first, "0.1.0")
+	if text := git("show", "0.1.0:Package.swift"); text != manifest("first", "0.1.0") {
+		t.Fatalf("the version does not download from its own release:\n%s", text)
+	}
 	if message := git("cat-file", "-p", "refs/tags/0.1.0"); !strings.Contains(message, "Release: sha256:"+digest) ||
 		!strings.Contains(message, "nucleus-os/nucleus@"+strings.Repeat("a", 40)) {
 		t.Fatalf("the version does not record its release and source:\n%s", message)
@@ -144,7 +177,13 @@ func TestPublication(t *testing.T) {
 	if git("show-ref") != before || git("show", "0.1.0:.hidden") != "keep" {
 		t.Fatal("retry changed publication")
 	}
-	write("stage/package/Package.swift", "second")
+	// A manifest that downloads a binary from elsewhere is no version.
+	write("stage/package/Package.swift", manifest("second", "0.1.0"))
+	publish("", "does not download each asset from the version's release", false)
+	if git("show-ref") != before {
+		t.Fatal("a manifest of another version's downloads advanced the remote")
+	}
+	write("stage/package/Package.swift", manifest("second", "VERSION"))
 	write("stage/"+sdk.Linux.Asset(), "bad")
 	publish("", "does not match release.json", false)
 	if git("show-ref") != before {
@@ -171,17 +210,12 @@ func TestPublication(t *testing.T) {
 	compared(`{"follows": "0.1.0", "breaks": ["class Spacer has been removed"], "commits": []}`)
 	// A publication that stops after its tag is completed by the next,
 	// under the same version: the tree is exposed once.
-	hook := filepath.Join(repo, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = refs/heads/gh-pages ] && exit 1; done\nexit 0\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	refuse("refs/heads/gh-pages")
 	publish("", "published 0.2.0", false)
-	if git("show", "0.2.0:Package.swift") != "second" {
+	if git("show", "0.2.0:Package.swift") != manifest("second", "0.2.0") {
 		t.Fatal("version did not advance")
 	}
-	if err := os.Remove(hook); err != nil {
-		t.Fatal(err)
-	}
+	accept()
 	interrupted := git("for-each-ref", "refs/tags", "refs/heads/main")
 	completed, _ := publish("", "unchanged since 0.2.0", true)
 	exposes(completed, "0.2.0")
@@ -236,236 +270,10 @@ func TestPublication(t *testing.T) {
 	}
 }
 
-// A platform's package is published under a tag its digest names, beside
-// the versions and apart from them: it moves no branch, a retry and a later
-// revision with the same bytes publish nothing, a tag that exists is never
-// moved, and an interrupted publication is completed by the next.
-func TestPlatformPublication(t *testing.T) {
-	root := t.TempDir()
-	repo := filepath.Join(root, "remote.git")
-	git := func(args ...string) string {
-		t.Helper()
-		output, err := exec.CommandContext(t.Context(), "git", append([]string{"--git-dir", repo}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %s", err, output)
-		}
-		return strings.TrimSpace(string(output))
-	}
-	git("init", "--bare", "--initial-branch=main")
-	// packaged assembles one platform's package archive, as sdk.package
-	// exports it, and returns the archive with its digest.
-	packaged := func(name string, platform sdk.Platform, manifest string) (string, string) {
-		t.Helper()
-		stage := filepath.Join(root, name)
-		write := func(path, data string) {
-			t.Helper()
-			path = filepath.Join(stage, path)
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(data), 0644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		write("package/Package.swift", manifest)
-		write("package/.hidden", "keep")
-		write(platform.Asset(), platform.Asset())
-		sum, err := sdk.SHA256File(filepath.Join(stage, platform.Asset()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := json.Marshal(Record{
-			Repository: sdk.Repository, Assets: []Asset{{platform.Asset(), platform.AssetTag(map[string]string{platform.Asset(): sum}), sum}},
-			PackageEntries: []string{"Package.swift", ".hidden"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(RecordFile, string(data))
-		output := filepath.Join(root, name+".tar")
-		if err := archive.Write(stage, output); err != nil {
-			t.Fatal(err)
-		}
-		digest, err := sdk.SHA256File(output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return output, digest
-	}
-	t.Setenv("GITHUB_OUTPUT", "")
-	t.Setenv("GITHUB_STEP_SUMMARY", "")
-	run := func(archive, target, digest, revision string) (string, error) {
-		cmd := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", archive,
-			"--revision", strings.Repeat(revision, 40), "--platform", target, "--digest", "sha256:"+digest, "--skip-releases", "--remote", repo)
-		out, err := cmd.CombinedOutput()
-		return string(out), err
-	}
-	publish := func(archive, target, digest, revision, want string, succeeds bool) {
-		t.Helper()
-		if out, err := run(archive, target, digest, revision); (err == nil) != succeeds || !strings.Contains(out, want) {
-			t.Fatalf("%v: %s", err, out)
-		}
-	}
-	linux, linuxDigest := packaged("linux", sdk.Linux, "linux manifest")
-	tag := "platform/linux-x86_64/" + linuxDigest
-
-	// An archive that is not the bytes the digest names publishes nothing,
-	// and neither does a target no package is published for.
-	publish(linux, "linux-x86_64", strings.Repeat("0", 64), "a", "is not the archive", false)
-	publish(linux, "android-arm64", linuxDigest, "a", "no platform package is published for android-arm64", false)
-	if git("for-each-ref") != "" {
-		t.Fatal("a rejected package reached the remote")
-	}
-
-	// An interrupted publication leaves nothing public, and the retry
-	// completes it.
-	hook := filepath.Join(repo, "hooks", "pre-receive")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := run(linux, "linux-x86_64", linuxDigest, "a"); err == nil {
-		t.Fatalf("a rejected push published: %s", out)
-	}
-	if git("for-each-ref") != "" {
-		t.Fatal("an interrupted publication left a reference")
-	}
-	if err := os.Remove(hook); err != nil {
-		t.Fatal(err)
-	}
-	publish(linux, "linux-x86_64", linuxDigest, "a", "published "+tag, true)
-	message := git("cat-file", "-p", "refs/tags/"+tag)
-	for _, want := range []string{"Target: linux-x86_64", "Package: sha256:" + linuxDigest, "Source: nucleus-os/nucleus@" + strings.Repeat("a", 40)} {
-		if !strings.Contains(message, want) {
-			t.Fatalf("the tag does not record %q:\n%s", want, message)
-		}
-	}
-	// The tag holds the package tree alone, and no branch moved. The
-	// repository has no main yet, so the commit has no parent.
-	if git("show", tag+":Package.swift") != "linux manifest" || git("show", tag+":.hidden") != "keep" ||
-		git("rev-list", "--count", tag) != "1" || git("for-each-ref", "refs/heads") != "" {
-		t.Fatal("the platform tag is not a package of its own")
-	}
-
-	// A retry, and a later revision that assembled the same bytes, publish
-	// nothing and name the same commit.
-	before := git("show-ref")
-	publish(linux, "linux-x86_64", linuxDigest, "b", "already published "+tag, true)
-	if git("show-ref") != before {
-		t.Fatal("a retry changed the publication")
-	}
-
-	// Both platforms publish at once, and the Linux package once more beside
-	// them: each tag exists once, whoever exposed it.
-	mac, macDigest := packaged("macos", sdk.MacOS, "macos manifest")
-	changed, changedDigest := packaged("changed", sdk.Linux, "changed linux manifest")
-	type attempt struct{ archive, target, digest string }
-	attempts := []attempt{
-		{mac, "macos-arm64", macDigest}, {mac, "macos-arm64", macDigest},
-		{changed, "linux-x86_64", changedDigest}, {changed, "linux-x86_64", changedDigest}, {linux, "linux-x86_64", linuxDigest},
-	}
-	failures := make(chan string, len(attempts))
-	for _, attempt := range attempts {
-		go func() {
-			if out, err := run(attempt.archive, attempt.target, attempt.digest, "c"); err != nil {
-				failures <- out
-				return
-			}
-			failures <- ""
-		}()
-	}
-	for range attempts {
-		if failure := <-failures; failure != "" {
-			t.Fatalf("a simultaneous publication failed: %s", failure)
-		}
-	}
-	refs := strings.Split(git("for-each-ref", "--format=%(refname)"), "\n")
-	slices.Sort(refs)
-	want := []string{"refs/tags/platform/linux-x86_64/" + changedDigest, "refs/tags/" + tag, "refs/tags/platform/macos-arm64/" + macDigest}
-	slices.Sort(want)
-	if !slices.Equal(refs, want) || git("rev-parse", "refs/tags/"+tag) != strings.Fields(before)[0] ||
-		git("show", "platform/macos-arm64/"+macDigest+":Package.swift") != "macos manifest" {
-		t.Fatalf("simultaneous publications left %v", refs)
-	}
-
-	// A tag that already names another tree is never moved.
-	other, otherDigest := packaged("other", sdk.Linux, "another linux manifest")
-	squatted := "platform/linux-x86_64/" + otherDigest
-	git("update-ref", "refs/tags/"+squatted, git("rev-parse", tag+"^{commit}"))
-	before = git("show-ref")
-	publish(other, "linux-x86_64", otherDigest, "d", "a published reference never moves", false)
-	if git("show-ref") != before {
-		t.Fatal("a published reference moved")
-	}
-	git("update-ref", "-d", "refs/tags/"+squatted)
-
-	// Versions are counted without the platform tags, and a version moves
-	// none of them.
-	unified := filepath.Join(root, "unified")
-	if err := os.CopyFS(unified, os.DirFS(filepath.Join(root, "linux"))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(unified, "site", "documentation"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(unified, "site", "documentation", "index.html"), []byte("/VERSION/"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	site := filepath.Join(root, "unified-site.tar")
-	if err := archive.Write(filepath.Join(unified, "site"), site); err != nil {
-		t.Fatal(err)
-	}
-	if err := compress(site, filepath.Join(unified, DocsAsset)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(unified, "site")); err != nil {
-		t.Fatal(err)
-	}
-	record, err := os.ReadFile(filepath.Join(unified, RecordFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(unified, RecordFile), []byte(strings.Replace(string(record), `"docsVersionPlaceholder":""`, `"docsVersionPlaceholder":"VERSION"`, 1)), 0644); err != nil {
-		t.Fatal(err)
-	}
-	platforms := git("for-each-ref", "refs/tags/platform")
-	release := filepath.Join(root, "unified.tar")
-	if err := archive.Write(unified, release); err != nil {
-		t.Fatal(err)
-	}
-	releaseDigest, err := sdk.SHA256File(release)
-	if err != nil {
-		t.Fatal(err)
-	}
-	comparison := filepath.Join(root, "changes.json")
-	if err := os.WriteFile(comparison, []byte(`{"follows": "", "breaks": [], "commits": []}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.CommandContext(t.Context(), "python3", "-I", "../../../tools/publish-nucleus-sdk.py", release,
-		"--revision", strings.Repeat("e", 40), "--digest", "sha256:"+releaseDigest, "--changes", comparison, "--skip-releases", "--remote", repo).CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "published 0.1.0") {
-		t.Fatalf("%v: %s", err, out)
-	}
-	if git("show", "0.1.0:Package.swift") != "linux manifest" || git("for-each-ref", "refs/tags/platform") != platforms {
-		t.Fatal("a version and the platform tags disturbed each other")
-	}
-
-	// Once main exists, a platform's commit is a child of its tip, which
-	// leaves main and the version where they were: the commit changes only
-	// what its package changes from main, and never joins it.
-	tip := git("rev-parse", "refs/heads/main")
-	publish(other, "linux-x86_64", otherDigest, "f", "published "+squatted, true)
-	if git("rev-parse", squatted+"^{commit}^") != tip || git("rev-parse", "refs/heads/main") != tip ||
-		git("rev-parse", "0.1.0^{commit}") != tip || git("show", squatted+":Package.swift") != "another linux manifest" {
-		t.Fatal("a platform's commit is not a child of main that leaves main alone")
-	}
-	if changed := git("diff", "--name-only", tip, squatted); changed != "Package.swift" {
-		t.Fatalf("the platform's commit changes %q from main", changed)
-	}
-}
-
 // One GitHub release carries a version's notes and every platform's
-// downloads. A publisher that stopped while it uploaded them left a draft,
-// which the next completes with what it lacks and publishes. The notes show
+// downloads. It is drafted whole before the version's tag and published
+// after it. A draft without a tag was interrupted, perhaps with another
+// tree's downloads, so the next publication replaces it. The notes show
 // declarations and titles as they are written: Markdown formats none of it,
 // and an attribute notifies no account.
 func TestAVersionHasOneRelease(t *testing.T) {
@@ -481,10 +289,15 @@ spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusSkiaLinux.artifactbundle.zip"}]}
-publisher.ensure_version_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")`
+if sys.argv[3] == "draft":
+    publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
+else:
+    publisher.publish_release(record, "0.2.0", "token")`
 	const message = "Nucleus SDK 0.2.0\n\nBreaks 0.1.0:\n\n- func Grid.row<Value>(_:) has been removed\n\n" +
 		"Changes since 0.1.0:\n\n- Use @inline in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
-	released := func(existing string) string {
+	// released runs one step with the release GitHub has, and returns the
+	// client's calls.
+	released := func(step, existing string, succeeds bool) string {
 		t.Helper()
 		_ = os.Remove(filepath.Join(dir, "calls"))
 		_ = os.Remove(filepath.Join(dir, "release"))
@@ -493,9 +306,9 @@ publisher.ensure_version_release(record, pathlib.Path("/bundle"), "0.2.0", sys.a
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", publish, "../../../tools/publish-nucleus-sdk.py", message)
+		cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", publish, "../../../tools/publish-nucleus-sdk.py", message, step)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GH_STATE="+dir)
-		if output, err := cmd.CombinedOutput(); err != nil {
+		if output, err := cmd.CombinedOutput(); (err == nil) != succeeds {
 			t.Fatalf("%v: %s", err, output)
 		}
 		calls, err := os.ReadFile(filepath.Join(dir, "calls"))
@@ -506,24 +319,35 @@ publisher.ensure_version_release(record, pathlib.Path("/bundle"), "0.2.0", sys.a
 	}
 
 	const apple, skia = "/bundle/Nucleus.xcframework.zip\n", "/bundle/NucleusSkiaLinux.artifactbundle.zip\n"
-	created := released("")
+	const draft, public = `{"isDraft": true}`, `{"isDraft": false}`
+	const create, remove, edit = "release\ncreate\n0.2.0\n", "release\ndelete\n0.2.0\n", "release\nedit\n0.2.0\n--draft=false\n--latest\n"
+	created := released("draft", "", true)
+	if strings.Contains(created, remove) {
+		t.Errorf("a first draft replaces another:\n%s", created)
+	}
 	for _, want := range []string{
-		"release\ncreate\n0.2.0\n" + apple + skia, "--verify-tag\n", "--latest\n", `.upToNextMinor(from: "0.2.0")`,
+		create + apple + skia, "--draft\n", `.upToNextMinor(from: "0.2.0")`,
 		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n",
 	} {
 		if !strings.Contains(created, want) {
 			t.Errorf("the release is created without %q:\n%s", want, created)
 		}
 	}
-	completed := released(`{"isDraft": true, "assets": [{"name": "Nucleus.xcframework.zip"}]}`)
-	if !strings.Contains(completed, "release\nupload\n0.2.0\n"+skia+"--repo\n") || !strings.Contains(completed, "release\nedit\n0.2.0\n--draft=false\n") ||
-		strings.Contains(completed, "create\n") {
-		t.Errorf("an interrupted release is completed by:\n%s", completed)
+	replaced := released("draft", draft, true)
+	if removed, drafted := strings.Index(replaced, remove), strings.Index(replaced, create+apple+skia); removed < 0 || drafted < removed {
+		t.Errorf("an interrupted draft is replaced by:\n%s", replaced)
 	}
-	whole := released(`{"isDraft": false, "assets": [{"name": "Nucleus.xcframework.zip"}, {"name": "NucleusSkiaLinux.artifactbundle.zip"}]}`)
-	if strings.Count(whole, "release\n") != 1 {
-		t.Errorf("a complete release is changed by:\n%s", whole)
+	// A public release without a tag is nothing a publication leaves.
+	if refused := released("draft", public, false); strings.Contains(refused, remove) || strings.Contains(refused, create) {
+		t.Errorf("a public release is changed by:\n%s", refused)
 	}
+	if published := released("publish", draft, true); !strings.Contains(published, edit) {
+		t.Errorf("a draft is published by:\n%s", published)
+	}
+	if repeated := released("publish", public, true); strings.Contains(repeated, edit) {
+		t.Errorf("a public release is published again by:\n%s", repeated)
+	}
+	released("publish", "", false)
 }
 
 // A release's download answers 404 for a moment after the release is

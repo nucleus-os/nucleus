@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -32,20 +33,20 @@ const (
 	RecordFile       = "release.json"
 )
 
-// Record describes a release tree to the step that publishes it.
+// Record describes a release tree to the step that publishes it. The
+// manifest and the site's pages hold VersionPlaceholder where the version
+// belongs.
 type Record struct {
-	Repository             string   `json:"repository"`
-	Assets                 []Asset  `json:"assets"`
-	DocsVersionPlaceholder string   `json:"docsVersionPlaceholder"`
-	PackageEntries         []string `json:"packageEntries"`
+	Repository         string   `json:"repository"`
+	Assets             []Asset  `json:"assets"`
+	VersionPlaceholder string   `json:"versionPlaceholder"`
+	PackageEntries     []string `json:"packageEntries"`
 }
 
-// Asset is one of a platform's binary downloads: the GitHub release that
-// holds them all, named by their checksums, and the checksum SwiftPM
-// verifies.
+// Asset is one of a platform's binary downloads, which the version's GitHub
+// release carries, and the checksum SwiftPM verifies.
 type Asset struct {
 	Name     string `json:"name"`
-	Tag      string `json:"tag"`
 	Checksum string `json:"checksum"`
 }
 
@@ -94,7 +95,7 @@ func Package(name string, slice Slice, report string) task.Task {
 			if err := os.MkdirAll(pkg, 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository}
+			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder}
 			tree, err := env.Fetch(ctx, slice.Task, "package")
 			if err != nil {
 				return nil, err
@@ -145,16 +146,12 @@ func Package(name string, slice Slice, report string) task.Task {
 			if len(entries) == 0 || len(entries) != strings.Count(string(text), ".binaryTarget(") {
 				return nil, fmt.Errorf("%s binary count differs from manifest", platform.Name)
 			}
-			checksums := map[string]string{}
-			for _, entry := range entries {
-				if checksums[entry.Name()], err = sdk.SHA256File(filepath.Join(unzip, entry.Name())); err != nil {
-					return nil, err
-				}
-			}
-			tag := platform.AssetTag(checksums)
 			for _, entry := range entries {
 				filename := entry.Name()
-				checksum := checksums[filename]
+				checksum, err := sdk.SHA256File(filepath.Join(unzip, filename))
+				if err != nil {
+					return nil, err
+				}
 				target := platform
 				if platform == sdk.MacOS {
 					target.Bundle = strings.TrimSuffix(filename, ".zip")
@@ -163,13 +160,13 @@ func Package(name string, slice Slice, report string) task.Task {
 				if platform == sdk.Linux && filename == sdk.Slang.Asset() {
 					target = sdk.Slang
 				}
-				if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(tag, checksum)) {
+				if target.Asset() != filename || !strings.Contains(string(text), target.RemoteBinary(checksum)) {
 					return nil, fmt.Errorf("unmatched SDK asset %s", filename)
 				}
 				if err := os.Rename(filepath.Join(unzip, filename), filepath.Join(stage, filename)); err != nil {
 					return nil, err
 				}
-				record.Assets = append(record.Assets, Asset{Name: filename, Tag: tag, Checksum: checksum})
+				record.Assets = append(record.Assets, Asset{Name: filename, Checksum: checksum})
 			}
 			manifest := sdk.Manifest([]sdk.Part{{OS: platform.OS, Section: string(text)}})
 			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {

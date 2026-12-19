@@ -52,16 +52,10 @@ func (s storeRecords) Published(release, pkg string) (*cijobs.Publication, strin
 	return decoded[cijobs.Publication]("the publication of "+release, evidence, descriptor, found, err)
 }
 
-func (s storeRecords) Consumed(release, pkg, role string) (*cijobs.Consumption, string, error) {
-	evidence, descriptor, found, err := s.verifier.Consumed(s.ctx, s.repository, release, pkg, role)
-	return decoded[cijobs.Consumption]("the consumption of "+release+" on "+role, evidence, descriptor, found, err)
-}
-
-// delivered reads a release's delivery at a revision from the protected
-// store: its qualification and the publication of the package the
-// qualification names, with the consumption of a platform's package, and
-// for a version the same for each platform package it joins.
-func delivered(ctx context.Context, trustedRoot, release, revision string) (*cijobs.Delivery, storeRecords, error) {
+// delivered reads the SDK's delivery at a revision from the protected
+// store: the release's qualification and the publication of the package the
+// qualification names.
+func delivered(ctx context.Context, trustedRoot, revision string) (*cijobs.Delivery, storeRecords, error) {
 	if !commitName.MatchString(revision) {
 		return nil, storeRecords{}, fmt.Errorf("invalid revision %q", revision)
 	}
@@ -74,27 +68,8 @@ func delivered(ctx context.Context, trustedRoot, release, revision string) (*cij
 		return nil, storeRecords{}, err
 	}
 	records := storeRecords{ctx: ctx, verifier: verifier, repository: repository}
-	delivery, err := cijobs.Delivered(records, release, revision, catalog.Releases, catalog.Hosts)
+	delivery, err := cijobs.Delivered(records, catalog.SDKRelease, revision)
 	return delivery, records, err
-}
-
-// publicTag is the reference that exposes a delivery's package: the version
-// for the release that joins every platform, and for a platform's package
-// the tag its digest names.
-func publicTag(delivery *cijobs.Delivery, version string) (string, error) {
-	if delivery.Release == catalog.VersionedRelease {
-		if _, err := cijobs.ParseVersion(version); err != nil {
-			return "", fmt.Errorf("%s is published as a version: --version %w", delivery.Release, err)
-		}
-		return version, nil
-	}
-	if version != "" {
-		return "", fmt.Errorf("%s is a platform's package, which no version names", delivery.Release)
-	}
-	if len(delivery.Targets) != 1 {
-		return "", fmt.Errorf("%s is for %v: a platform package is for one target", delivery.Release, delivery.Targets)
-	}
-	return cijobs.PlatformTag(delivery.Targets[0], delivery.Package)
 }
 
 // publicTags asks the public SDK repository what tags matching a pattern
@@ -139,32 +114,28 @@ func printJSON(cmd *cobra.Command, value any) error {
 	return encoder.Encode(value)
 }
 
-// publishedCommand records that a qualified release's package is public.
+// publishedCommand records that a version exposes a qualified release.
 func publishedCommand() *cobra.Command {
-	var trustedRoot, version string
+	var trustedRoot string
 	var record bool
 	command := &cobra.Command{
-		Use:   "published RELEASE REVISION COMMIT",
-		Short: "Check a release's public reference and record its publication",
-		Long: "Read the qualification of a release at REVISION, derive the " +
-			"public reference that exposes its package, and require the public SDK " +
-			"repository to resolve that reference to COMMIT. A platform's package is " +
-			"exposed as platform/TARGET/DIGEST. The release for every platform is " +
-			"exposed as the version --version names, and only once each platform " +
-			"package it joins is qualified at this revision as the bytes it joins, is " +
-			"public and has run in an external application on its own role. With " +
-			"--record, protected main's delivery records the publication in the product store: " +
-			"the reference and the commit, bound to the package digest, the " +
-			"qualification and, for a version, the platform packages it joins. The " +
-			"record is named by the release and the package, and the first one stands: " +
-			"a later revision that assembles the same bytes finds it, and one that " +
-			"names another commit fails. A version is also recorded under its own " +
-			"name, so the store can be asked what stands behind any public version. " +
-			"The publication is the last record of a version, which has no consumer " +
-			"of its own: with it the release is complete.",
+		Use:   "published REVISION VERSION COMMIT",
+		Short: "Check a public SDK version and record its publication",
+		Long: "Read the qualification of sdk.release at REVISION and require the public " +
+			"SDK repository to resolve VERSION to COMMIT. With --record, protected main's " +
+			"delivery records the publication in the product store: the version and the " +
+			"commit, bound to the package digest and the qualification. The record is " +
+			"named by the package, and the first one stands: a later revision that " +
+			"assembles the same bytes finds it, and one that names another commit " +
+			"fails. It is also recorded under the version's own name, so the store can " +
+			"be asked what stands behind any public version. The publication is the " +
+			"last record of a version: with it the release is delivered.",
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			release, revision, commit := args[0], args[1], args[2]
+			revision, version, commit := args[0], args[1], args[2]
+			if _, err := cijobs.ParseVersion(version); err != nil {
+				return err
+			}
 			if !commitName.MatchString(commit) {
 				return fmt.Errorf("invalid commit %q", commit)
 			}
@@ -172,44 +143,32 @@ func publishedCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, revision)
+			delivery, records, err := delivered(cmd.Context(), trustedRoot, revision)
 			if err != nil {
 				return err
 			}
-			tag, err := publicTag(delivery, version)
-			if err != nil {
-				return err
-			}
-			if !delivery.Ready {
-				return fmt.Errorf("%s joins packages that are not delivered at %s: %s", release, revision, strings.Join(delivery.Missing, "; "))
-			}
-			public, err := publicCommit(cmd.Context(), tag)
+			public, err := publicCommit(cmd.Context(), version)
 			if err != nil {
 				return err
 			}
 			if public != commit {
-				return fmt.Errorf("%s resolves to %s, not %s", tag, public, commit)
+				return fmt.Errorf("%s resolves to %s, not %s", version, public, commit)
 			}
 			publication := delivery.Publication
-			if publication != nil && (publication.Commit != commit || publication.Tag != tag) {
-				return fmt.Errorf("%s is recorded as published as %s at %s, and a published reference never moves", delivery.Package, publication.Tag, publication.Commit)
+			if publication != nil && (publication.Commit != commit || publication.Tag != version) {
+				return fmt.Errorf("%s is recorded as published as %s at %s, and a published version never moves", delivery.Package, publication.Tag, publication.Commit)
 			}
 			if publication == nil {
 				publication = &cijobs.Publication{
-					Release: release, Package: delivery.Package, Repository: sdk.Repository, Tag: tag, Commit: commit,
+					Release: delivery.Release, Package: delivery.Package, Repository: sdk.Repository, Tag: version, Commit: commit,
 					Revision: revision, Run: attempt.run, Attempt: attempt.attempt, Qualification: delivery.Qualification,
-				}
-				if version == "" {
-					publication.Target = delivery.Targets[0]
-				} else if publication.Packages, err = delivery.Joined(); err != nil {
-					return err
 				}
 			}
 			if record {
-				if err := recordPublication(cmd.Context(), records, publication, delivery.Publication == nil, version); err != nil {
+				if err := recordPublication(cmd.Context(), records, publication, delivery.Publication == nil); err != nil {
 					return err
 				}
-				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, revision); err != nil {
+				if delivery, _, err = delivered(cmd.Context(), trustedRoot, revision); err != nil {
 					return err
 				}
 			}
@@ -218,19 +177,18 @@ func publishedCommand() *cobra.Command {
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.StringVar(&version, "version", "", "The version that exposes the release for every platform")
 	flags.BoolVar(&record, "record", false, "Record the publication in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
 	return command
 }
 
-// recordPublication writes for a version the promotion that names it, and
-// then a publication the store lacks. The publication completes a version's
-// delivery, so it is written last: a job that stops between the two leaves
-// the release incomplete, and the next delivery adds what is missing. A
-// version already promoted stands when it names the same commit: another
-// release whose package is the same tree shares the version and leaves its
-// first promotion in place.
-func recordPublication(ctx context.Context, records storeRecords, publication *cijobs.Publication, unrecorded bool, version string) error {
+// recordPublication writes the promotion that names the version, and then a
+// publication the store lacks. The publication completes the delivery, so it
+// is written last: a job that stops between the two leaves the release
+// undelivered, and the next delivery adds what is missing. A version already
+// promoted stands when it names the same commit: another release whose
+// package is the same tree shares the version and leaves its first promotion
+// in place.
+func recordPublication(ctx context.Context, records storeRecords, publication *cijobs.Publication, unrecorded bool) error {
 	recorder, err := newRecorder(records.verifier, product.NewDeliverySigner)
 	if err != nil {
 		return err
@@ -239,19 +197,18 @@ func recordPublication(ctx context.Context, records storeRecords, publication *c
 	if err != nil {
 		return err
 	}
-	if version != "" {
-		evidence, descriptor, found, err := records.verifier.Promoted(ctx, records.repository, publication.Release, version)
-		promoted, _, err := decoded[cijobs.Publication]("the promotion of "+version, evidence, descriptor, found, err)
-		if err != nil {
-			return err
-		}
-		if promoted != nil && promoted.Commit != publication.Commit {
-			return fmt.Errorf("%s is recorded as promoted at %s, and a version never moves", version, promoted.Commit)
-		}
-		if promoted == nil {
-			if _, err := product.MarkPromoted(ctx, recorder.repository, publication.Release, version, data, recorder.sign(ctx)); err != nil {
-				return fmt.Errorf("record the promotion of %s: %w", version, err)
-			}
+	version := publication.Tag
+	evidence, descriptor, found, err := records.verifier.Promoted(ctx, records.repository, publication.Release, version)
+	promoted, _, err := decoded[cijobs.Publication]("the promotion of "+version, evidence, descriptor, found, err)
+	if err != nil {
+		return err
+	}
+	if promoted != nil && promoted.Commit != publication.Commit {
+		return fmt.Errorf("%s is recorded as promoted at %s, and a version never moves", version, promoted.Commit)
+	}
+	if promoted == nil {
+		if _, err := product.MarkPromoted(ctx, recorder.repository, publication.Release, version, data, recorder.sign(ctx)); err != nil {
+			return fmt.Errorf("record the promotion of %s: %w", version, err)
 		}
 	}
 	if unrecorded {
@@ -262,104 +219,28 @@ func recordPublication(ctx context.Context, records storeRecords, publication *c
 	return nil
 }
 
-// consumedCommand records that an external application used a public package.
-func consumedCommand() *cobra.Command {
-	var trustedRoot string
-	var record bool
-	command := &cobra.Command{
-		Use:   "consumed RELEASE REVISION COMMIT ROLE",
-		Short: "Record that an external application used a platform's public package on its role",
-		Long: "After a fresh external application on ROLE resolved COMMIT of the public " +
-			"SDK repository, held it in its lockfile, built and ran, read the " +
-			"publication of the release's package at REVISION and require " +
-			"it to name COMMIT. With --record, protected main's delivery records the consumption " +
-			"in the product store beside the publication. Only a success is recorded, " +
-			"and the first one for a package on a role stands, so a package whose " +
-			"public consumer failed has no such record until one passes. A platform's " +
-			"package is consumed on the role that hosts its target. The release for " +
-			"every platform records no consumer: it joins consumed packages, and its " +
-			"joined package runs on each role before a version names it.",
-		Args: cobra.ExactArgs(4),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			release, revision, commit, host := args[0], args[1], args[2], args[3]
-			attempt, err := attemptOfJob("a consumption")
-			if err != nil {
-				return err
-			}
-			delivery, records, err := delivered(cmd.Context(), trustedRoot, release, revision)
-			if err != nil {
-				return err
-			}
-			roles := delivery.Roles(catalog.Hosts)
-			if len(roles) == 0 {
-				return fmt.Errorf("%s joins the platforms' packages and records no consumer of its own", release)
-			}
-			if !slices.Contains(roles, host) {
-				return fmt.Errorf("%s hosts no target of %s, which is for %v", host, release, delivery.Targets)
-			}
-			if delivery.Publication == nil {
-				return fmt.Errorf("the package %s of %s has no record of its publication", delivery.Package, release)
-			}
-			if delivery.Publication.Commit != commit {
-				return fmt.Errorf("%s is published at %s, not %s", delivery.Publication.Tag, delivery.Publication.Commit, commit)
-			}
-			if _, recorded := delivery.Consumed[host]; !recorded && record {
-				recorder, err := newRecorder(records.verifier, product.NewDeliverySigner)
-				if err != nil {
-					return err
-				}
-				data, err := json.Marshal(cijobs.Consumption{
-					Release: release, Package: delivery.Package, Commit: commit, Role: host,
-					Revision: revision, Run: attempt.run, Attempt: attempt.attempt,
-				})
-				if err != nil {
-					return err
-				}
-				if _, err := product.MarkConsumed(cmd.Context(), recorder.repository, release, delivery.Package, host, data, recorder.sign(cmd.Context())); err != nil {
-					return fmt.Errorf("record the consumption of %s on %s: %w", release, host, err)
-				}
-				if delivery, _, err = delivered(cmd.Context(), trustedRoot, release, revision); err != nil {
-					return err
-				}
-			}
-			return printJSON(cmd, delivery)
-		},
-	}
-	flags := command.Flags()
-	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&record, "record", false, "Record the consumption in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
-	return command
-}
-
-// publicationCommand reads what the store holds for a release at a revision.
+// publicationCommand reads what the store holds for the SDK at a revision.
 func publicationCommand() *cobra.Command {
 	var trustedRoot string
 	command := &cobra.Command{
-		Use:   "publication RELEASE REVISION",
-		Short: "Print a release's qualification, publication and consumption at a revision",
-		Long: "Read from the product store, verifying each proof, the qualification of a " +
-			"release at a revision and the publication of the package the " +
-			"qualification names, with the public reference and the commit an " +
-			"application pins. For a platform's package, read also the record of an " +
-			"external application on the role that hosts its target. For the release " +
-			"that joins every platform under one version, read instead the same for " +
-			"each platform package it joins, at the same revision, and say whether it " +
-			"is ready to be published: every such package is qualified as the bytes it " +
-			"joins, is public and was consumed. Print them, and fail naming each " +
-			"record the store lacks: a qualified release whose package was not " +
-			"published, or a platform's package whose public consumer did not pass, is " +
-			"not complete.",
-		Args: cobra.ExactArgs(2),
+		Use:   "publication REVISION",
+		Short: "Print the SDK release's qualification and publication at a revision",
+		Long: "Read from the product store, verifying each proof, the qualification of " +
+			"sdk.release at a revision and the publication of the package the " +
+			"qualification names, with the version that exposes it and the commit an " +
+			"application pins. Print them, and fail when no version of the package is " +
+			"recorded.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			delivery, _, err := delivered(cmd.Context(), trustedRoot, args[0], args[1])
+			delivery, _, err := delivered(cmd.Context(), trustedRoot, args[0])
 			if err != nil {
 				return err
 			}
 			if err := printJSON(cmd, delivery); err != nil {
 				return err
 			}
-			if !delivery.Complete() {
-				return fmt.Errorf("%s at %s: %s", args[0], args[1], strings.Join(delivery.Missing, "; "))
+			if delivery.Publication == nil {
+				return fmt.Errorf("the package %s of %s has no record of its publication", delivery.Package, args[0])
 			}
 			return nil
 		},
@@ -373,9 +254,9 @@ func publicationCommand() *cobra.Command {
 type publicVersion struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
-	// Promotion is the digest of the record that the version is a release
-	// for every platform. A version published before promotions were
-	// recorded has none, and stays listed so.
+	// Promotion is the digest of the record that the version is a release.
+	// A version published before promotions were recorded has none, and
+	// stays listed so.
 	Promotion   string              `json:"promotion,omitempty"`
 	Publication *cijobs.Publication `json:"publication,omitempty"`
 }
@@ -409,12 +290,11 @@ func versionsCommand() *cobra.Command {
 		Short: "List the public SDK versions and the promotion recorded behind each",
 		Long: "List every version the public SDK repository publishes, oldest first, " +
 			"with the commit it names, and read from the product store, verifying each " +
-			"proof, the promotion recorded for it: the release it exposes, the " +
-			"revision and qualification it was published under, and the platform " +
-			"packages it joins, each with its own public reference. A version " +
-			"published before promotions were recorded is listed without one, so " +
-			"what the store cannot account for stays visible. Fail when a promotion " +
-			"names another commit than the public version: a version never moves.",
+			"proof, the promotion recorded for it: the release it exposes, and the " +
+			"revision and qualification it was published under. A version published " +
+			"before promotions were recorded is listed without one, so what the store " +
+			"cannot account for stays visible. Fail when a promotion names another " +
+			"commit than the public version: a version never moves.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repository, err := productRepository(productStore)
@@ -432,7 +312,7 @@ func versionsCommand() *cobra.Command {
 			var moved []string
 			for index := range versions {
 				version := &versions[index]
-				evidence, descriptor, found, err := verifier.Promoted(cmd.Context(), repository, catalog.VersionedRelease, version.Version)
+				evidence, descriptor, found, err := verifier.Promoted(cmd.Context(), repository, catalog.SDKRelease, version.Version)
 				if version.Publication, version.Promotion, err = decoded[cijobs.Publication]("the promotion of "+version.Version, evidence, descriptor, found, err); err != nil {
 					return err
 				}

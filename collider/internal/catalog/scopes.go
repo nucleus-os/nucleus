@@ -71,7 +71,7 @@ var scopes = map[string]task.Scope{
 	// The documentation is the unified release's, though a Mac builds it.
 	"sdk.documentation-sources": forRelease,
 	"sdk.docs":                  forRelease,
-	sdkRelease:                  forRelease,
+	SDKRelease:                  forRelease,
 }
 
 // scope is what a task verifies or delivers. A task the catalog declares no

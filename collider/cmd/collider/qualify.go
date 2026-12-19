@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -32,7 +31,7 @@ type qualified struct {
 // qualifyCommand judges releases against the store and the attempt's jobs.
 func qualifyCommand() *cobra.Command {
 	var trustedRoot string
-	var record, githubOutput bool
+	var record bool
 	command := &cobra.Command{
 		Use:   "qualify",
 		Short: "Judge each release against the store and the attempt's jobs",
@@ -40,9 +39,7 @@ func qualifyCommand() *cobra.Command {
 			"list of what it requires: the gates that check the revision must have " +
 			"succeeded in this attempt, every required task must have a product in the " +
 			"protected store under the key this revision derives, and every input must " +
-			"have its reproduction record. Each release is judged alone, so a platform's " +
-			"package qualifies while another platform's check is failed, cancelled or " +
-			"suspended. Print each verdict, with the evidence of a release that " +
+			"have its reproduction record. Print each verdict, with the evidence of a release that " +
 			"qualifies and otherwise each requirement that lacks evidence. With " +
 			"--record, protected main records each qualification in the product store " +
 			"by release and revision, where the first record of a release at a " +
@@ -114,16 +111,12 @@ func qualifyCommand() *cobra.Command {
 			}
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetIndent("", "  ")
-			if err := encoder.Encode(decided); err != nil || !githubOutput {
-				return err
-			}
-			return stepOutputs(map[string]string{"qualified": strings.Join(qualifiedReleases(decided.Verdicts), " ")})
+			return encoder.Encode(decided)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&record, "record", false, "Record each qualification and the attempt's closed inventory in the product store, signed with the job's identity and written with the registry credentials in COLLIDER_REGISTRY_USER and COLLIDER_REGISTRY_TOKEN")
-	flags.BoolVar(&githubOutput, "github-output", false, "Also write the qualified releases, separated by spaces, as this step's qualified output")
 	return command
 }
 
@@ -207,17 +200,6 @@ func (judged *judgement) decide(ctx context.Context, attempt hostedAttempt) erro
 		judged.verdicts = append(judged.verdicts, verdict)
 	}
 	return nil
-}
-
-// qualifiedReleases names the releases a judgement qualified.
-func qualifiedReleases(verdicts []cijobs.Verdict) []string {
-	var names []string
-	for _, verdict := range verdicts {
-		if verdict.Qualification != nil {
-			names = append(names, verdict.Release)
-		}
-	}
-	return names
 }
 
 // qualifiedCommand reads a release's qualification at a revision.

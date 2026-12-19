@@ -57,7 +57,7 @@ func platformPackage(t *testing.T, platform sdk.Platform, owner string, sources,
 		case name == sdk.Slang.Asset():
 			target = sdk.Slang
 		}
-		binaries = append(binaries, target.RemoteBinary(platform.AssetTag(checksums), checksums[name]))
+		binaries = append(binaries, target.RemoteBinary(checksums[name]))
 	}
 	section := "let sdkProducts: [Product] = []\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    " +
 		strings.Join(binaries, ",\n    ") + "\n]\n"
@@ -123,7 +123,7 @@ func altered(t *testing.T, pkg string, change func(root string)) string {
 	return output
 }
 
-func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
+func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	shared := map[string]string{"README.md": "Nucleus\n", "LICENSE": "Apache-2.0\n"}
 	with := func(own map[string]string) map[string]string {
 		files := map[string]string{}
@@ -210,31 +210,27 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 			t.Errorf("the version carries the in-place binary %s", bundle)
 		}
 	}
-	// Every download is the file its package published, under the same
-	// release, in the packages' order.
+	// Every download is the file its package holds, in the packages' order.
 	joined := record(release)
-	var published []Asset
+	var held []Asset
 	for _, pkg := range []string{macOS, linux} {
 		root := unpack(pkg)
 		for _, asset := range record(root).Assets {
-			published = append(published, asset)
+			held = append(held, asset)
 			if read(release, asset.Name) != read(root, asset.Name) {
-				t.Errorf("%s is not the download its package published", asset.Name)
+				t.Errorf("%s is not the download its package holds", asset.Name)
 			}
 		}
 	}
-	if !slices.Equal(joined.Assets, published) || len(published) != 4 {
-		t.Errorf("the version records %v, and the packages published %v", joined.Assets, published)
+	if !slices.Equal(joined.Assets, held) || len(held) != 4 {
+		t.Errorf("the version records %v, and the packages hold %v", joined.Assets, held)
 	}
-	// Each package's binaries share one release, apart from the other's.
-	tags := map[string]int{}
-	for _, asset := range published {
-		tags[asset.Tag]++
+	// Each comes from the version's own release, whose number the publisher
+	// fills in wherever the placeholder stands.
+	if joined.VersionPlaceholder == "" || strings.Count(manifest, "/releases/download/"+joined.VersionPlaceholder+"/") != len(held) {
+		t.Errorf("the manifest does not download %d binaries from the version's release:\n%s", len(held), manifest)
 	}
-	if len(tags) != 2 || slices.Contains(slices.Collect(maps.Values(tags)), 1) {
-		t.Errorf("the packages' downloads are spread over the releases %v", tags)
-	}
-	if joined.DocsVersionPlaceholder == "" || read(release, DocsAsset) == "" {
+	if read(release, DocsAsset) == "" {
 		t.Error("the version carries no documentation")
 	}
 	if want := []string{"LICENSE", "Package.swift", "README.md", "Sources", "abi"}; !slices.Equal(joined.PackageEntries, want) {
@@ -266,15 +262,11 @@ func TestAVersionIsExactlyThePackagesEachPlatformPublishes(t *testing.T) {
 	refused("a download that is not the bytes its record names", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		write(filepath.Join(root, "Nucleus.xcframework.zip"), "another build")
 	})), order, site, "Nucleus.xcframework.zip is not the download its record names")
-	refused("a download recorded under another release", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
-		changed := record(root)
-		changed.Assets[0].Tag = "binaries-macos-earlier"
-		data, err := json.Marshal(changed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(filepath.Join(root, RecordFile), string(data))
-	})), order, site, "from the release its record names")
+	refused("a download from another release", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
+		path := filepath.Join(root, "package/Package.swift")
+		write(path, strings.Replace(read(root, "package/Package.swift"), sdk.DownloadURL("Nucleus.xcframework.zip"),
+			"https://github.com/"+sdk.Repository+"/releases/download/0.1.0/Nucleus.xcframework.zip", 1))
+	})), order, site, "does not download Nucleus.xcframework.zip from the version's release")
 	refused("an entry its record leaves out", replacing("sdk.package.linux", altered(t, linux, func(root string) {
 		write(filepath.Join(root, "Extra.artifactbundle.zip"), "unrecorded")
 	})), order, site, "it carries Extra.artifactbundle.zip, which its record does not name")

@@ -209,12 +209,11 @@ and qualify shared selection, transfer and search in the plan's order.
 
 ### Frameworks and SDK publication
 
-Each platform's package qualifies and publishes independently, and one
-SwiftPM version is promoted from them at the same source revision, under
+Every native platform must pass before the SDK qualifies, and someone
+[releases it](collider/ci-architecture.md#delivery) as one SwiftPM version under
 the [publication contract](distribution/swift-sdk-distribution.md#publication-contract).
-The [platform publication](collider/collider-build-qualification.md#platform-publication)
-and [unified promotion](collider/collider-build-qualification.md#unified-promotion)
-records hold the matrices and the rows no protected run has shown yet.
+The [version publication](collider/collider-build-qualification.md#version-publication)
+record holds the matrix and the rows no protected run has shown yet.
 
 1. The [framework ABI policy](frameworks/native-framework-architecture.md#abi-and-performance-policy)
    established the [approved native surface](architecture/system-architecture-qualification.md#baseline-review).

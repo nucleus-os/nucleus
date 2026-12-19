@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -21,8 +21,8 @@ import (
 // carries for every platform: one package whose manifest gives each
 // platform its own section, the union of the packages' sources, every
 // platform's binary as the download its package already names, and the
-// site docs builds. It reads the packages as each platform publishes them
-// and nothing they were assembled from, so the version holds exactly those
+// site docs builds. It reads the packages as each platform assembled them
+// and nothing they were made from, so the version holds exactly those
 // bytes: it builds no framework and reads no tools. Packages that share a
 // path must agree on its bytes, and no two may declare one platform.
 func Unified(name string, packages []string, docs string) task.Task {
@@ -49,7 +49,7 @@ func Unified(name string, packages []string, docs string) task.Task {
 			if err := os.MkdirAll(filepath.Join(stage, PackageDirectory), 0755); err != nil {
 				return nil, err
 			}
-			record := Record{Repository: sdk.Repository}
+			record := Record{Repository: sdk.Repository, VersionPlaceholder: sdklayout.VersionPlaceholder}
 			var parts []sdk.Part
 			for _, member := range packages {
 				tree, err := env.Fetch(ctx, member, "release")
@@ -75,7 +75,6 @@ func Unified(name string, packages []string, docs string) task.Task {
 			if err := compress(site, filepath.Join(stage, DocsAsset)); err != nil {
 				return nil, err
 			}
-			record.DocsVersionPlaceholder = docc.VersionPlaceholder
 			return seal(stage, record, directory)
 		},
 	}
@@ -140,11 +139,10 @@ func join(unpacked, stage string, record *Record, parts []sdk.Part) ([]sdk.Part,
 		}
 		// SwiftPM downloads what the manifest names, and the publisher
 		// uploads what the record names: both must be this file.
-		url := "https://github.com/" + member.Repository + "/releases/download/" + asset.Tag + "/" + asset.Name
-		if !strings.Contains(part.Section, "url: "+strconv.Quote(url)+", checksum: "+strconv.Quote(asset.Checksum)+")") {
-			return nil, fmt.Errorf("its manifest does not download %s from the release its record names", asset.Name)
+		if !strings.Contains(part.Section, "url: "+strconv.Quote(sdk.DownloadURL(asset.Name))+", checksum: "+strconv.Quote(asset.Checksum)+")") {
+			return nil, fmt.Errorf("its manifest does not download %s from the version's release", asset.Name)
 		}
-		// The version's own release holds every download beside the others.
+		// One release holds every download beside the others.
 		if slices.ContainsFunc(record.Assets, func(joined Asset) bool { return joined.Name == asset.Name }) {
 			return nil, fmt.Errorf("another package already carries the download %s", asset.Name)
 		}

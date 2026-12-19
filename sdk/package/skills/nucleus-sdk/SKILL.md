@@ -110,11 +110,6 @@ let package = Package(
   which the link fails on a missing `-lswiftCxx`. On macOS Nucleus is dynamic frameworks.
 - Ship the matching runtime from the resolved SDK. Use Swift availability for OS APIs. It cannot
   check a Nucleus version.
-- One platform's package is published ahead of the version for both, under the tag
-  `platform/<target>/<package digest>` (`linux-x86_64` or `macos-arm64`). Only an app for that one
-  platform that needs a change before its version pins the tag's commit with `revision:`. The
-  products and imports are the same, and the package fails to load on the other platform. Go back
-  to the version requirement and `swift package update` once a version carries the change.
 - Developing against a local Nucleus checkout: `swift package edit nucleus-sdk --path <export>` builds
   the app with an unpacked local SDK export, whatever version the manifest requires.
   `swift package unedit nucleus-sdk` returns to the published version.

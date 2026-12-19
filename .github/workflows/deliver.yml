@@ -1,10 +1,14 @@
 name: SDK delivery
 
-# Delivers what protected main qualified. A verification run starts a
-# delivery once it has recorded a qualification, and anyone who may dispatch
-# a workflow starts one to retry: a delivery holds no state. It takes the
-# newest qualified revision on main and adds what the product store does not
-# record yet, so one that failed or stopped is completed by the next.
+# Releases the SDK. Nothing else does: a push to main only qualifies what it
+# changed, and someone who may dispatch a workflow decides when that becomes
+# a version:
+#
+#   gh workflow run deliver.yml --ref main
+#
+# A delivery holds no state. It takes the newest qualified revision on main
+# and publishes its package unless the product store records a version of it,
+# so one that failed or stopped is completed by starting another.
 #
 # Deliveries take turns, and no push cancels one. While one runs, GitHub
 # keeps only the newest waiting, so a delivery finishes its release and the
@@ -21,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Nothing is planned or built here. The signed qualification names each
+  # Nothing is planned or built here. The signed qualification names the
   # package by its digest and the key the store holds it under, and the
   # package fetched under that key must have that digest.
   select:
@@ -32,7 +36,6 @@ jobs:
     timeout-minutes: 15
     outputs:
       revision: ${{ steps.select.outputs.revision }}
-      packages: ${{ steps.select.outputs.packages }}
       candidates: ${{ steps.select.outputs.candidates }}
       release: ${{ steps.select.outputs.release }}
     steps:
@@ -47,16 +50,11 @@ jobs:
       - name: Find what is undelivered and fetch it
         id: select
         run: |
-          mkdir "$RUNNER_TEMP/packages"
-          tools/collider ci undelivered --fetch "$RUNNER_TEMP/packages" --github-output > "$RUNNER_TEMP/undelivered.json"
+          tools/collider ci undelivered --fetch "$RUNNER_TEMP/release.tar" --github-output > "$RUNNER_TEMP/undelivered.json"
           jq -r '
             if .revision == "" then "No recent revision of main qualified a release."
-            else
-              "Delivering `\(.revision)`.",
-              "",
-              (.packages[] | "- `\(.release)` is to be published and consumed."),
-              if .version then "- `\(.version.release)` is to become a version." else empty end,
-              if (.packages | length) == 0 and (.version | not) then "Nothing is left to deliver." else empty end
+            elif .version then "The SDK of `\(.revision)` is to become a version."
+            else "`\(.revision)` is delivered as `\(.delivery.publication.tag)`."
             end' "$RUNNER_TEMP/undelivered.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the decision
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -65,168 +63,25 @@ jobs:
           path: ${{ runner.temp }}/undelivered.json
           if-no-files-found: error
           retention-days: 90
-      - name: Hand the platform packages to their publisher
-        if: steps.select.outputs.packages != '[]'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: platform-packages
-          path: |
-            ${{ runner.temp }}/packages
-            !${{ runner.temp }}/packages/release.tar
-          if-no-files-found: error
-          retention-days: 3
       - name: Hand the release to the candidate's consumers and the publisher
         if: steps.select.outputs.release != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release
-          path: ${{ runner.temp }}/packages/release.tar
+          path: ${{ runner.temp }}/release.tar
           if-no-files-found: error
           retention-days: 3
 
-  # Only the publishers write to the SDK repository. They hold that
-  # repository's token and no store credentials, run no build, and receive
-  # each package as its qualification named it. A platform's package is
-  # exposed under a tag its digest names, after every asset resolves through
-  # its public URL. The tag never moves, so a package whose consumer failed
-  # is published again as the same commit. One platform's failure leaves the
-  # other's package published, and fails the job.
-  publish-packages:
-    needs: select
-    if: needs.select.outputs.packages != '[]'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    environment: nucleus-sdk
-    outputs:
-      published: ${{ steps.publish.outputs.published }}
-    steps:
-      # A rerun would publish what this run selected, which may no longer be
-      # the newest.
-      - name: Refuse a rerun
-        if: github.run_attempt != 1
-        run: |
-          echo "::error::start a new delivery instead of rerunning this one: gh workflow run deliver.yml --ref main"
-          exit 1
-      - name: Check out the publisher
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ needs.select.outputs.revision }}
-          sparse-checkout: tools/publish-nucleus-sdk.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Receive the qualified packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: platform-packages
-          path: ${{ runner.temp }}/packages
-      - name: Take the SDK repository's credential
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        id: publisher
-        with:
-          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
-          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
-          repositories: nucleus-sdk
-      - name: Publish each package under the tag its digest names
-        id: publish
-        env:
-          GH_TOKEN: ${{ steps.publisher.outputs.token }}
-          PACKAGES: ${{ needs.select.outputs.packages }}
-          REVISION: ${{ needs.select.outputs.revision }}
-        run: |
-          # The consumers' matrix: each package published, with its commit.
-          published='[]'
-          failed=0
-          while read -r target package; do
-            # The publisher writes the commit as a step output of its own.
-            if GITHUB_OUTPUT="$RUNNER_TEMP/$target.output" python3 -I tools/publish-nucleus-sdk.py \
-              "$RUNNER_TEMP/packages/$target.tar" --revision "$REVISION" --platform "$target" --digest "$package" < /dev/null; then
-              commit=$(sed -n 's/^commit=//p' "$RUNNER_TEMP/$target.output")
-              published=$(jq -c --argjson published "$published" --arg target "$target" --arg commit "$commit" \
-                '$published + [.[] | select(.target == $target) + {commit: $commit}]' <<< "$PACKAGES")
-            else
-              echo "::error::the package for $target was not published"
-              failed=1
-            fi
-          done < <(jq -r '.[] | "\(.target) \(.package)"' <<< "$PACKAGES")
-          echo "published=$published" >> "$GITHUB_OUTPUT"
-          exit "$failed"
-
-  # A fresh application on the platform's own role pins the public commit by
-  # revision, as a single-platform application does: it resolves the pin,
-  # holds it in its lockfile, builds and runs. The job first reads the
-  # public tag back and records the publication in the product store, bound
-  # to the package digest and the qualification, and records the consumer's
-  # result beside it once it passes. A package whose consumer failed has a
-  # publication and no such result, and the next delivery tries it again.
-  consumer:
-    needs: [select, publish-packages]
-    if: ${{ !cancelled() && needs.publish-packages.outputs.published != '' && needs.publish-packages.outputs.published != '[]' }}
-    name: consumer (${{ matrix.target }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.publish-packages.outputs.published) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    # The records are written to the product store and signed.
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    env:
-      RELEASE: ${{ matrix.release }}
-      REVISION: ${{ needs.select.outputs.revision }}
-      COMMIT: ${{ matrix.commit }}
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ needs.select.outputs.revision }}
-          persist-credentials: false
-      - uses: ./.github/actions/go-cache
-      - uses: ./.github/actions/linux-role
-        if: runner.os == 'Linux'
-        with:
-          trees: swift
-      - uses: ./.github/actions/select-xcode
-        if: runner.os == 'macOS'
-      - name: Record the publication the public tag shows
-        env:
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci published "$RELEASE" "$REVISION" "$COMMIT" --record > "$RUNNER_TEMP/publication.json"
-      - name: Pin the public commit and exercise external clients
-        env:
-          NUCLEUS_SDK_REVISION: ${{ matrix.commit }}
-          NUCLEUS_SDK_TARGET: ${{ matrix.target }}
-        run: tools/collider --go-tool test -v -count=1 -timeout 25m -run '^TestPublishedPlatformSDK$' ./internal/fixture
-      - name: Record the consumer's result
-        env:
-          ROLE: ${{ matrix.role }}
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/collider ci consumed "$RELEASE" "$REVISION" "$COMMIT" "$ROLE" --record > "$RUNNER_TEMP/publication.json"
-      - name: Keep the publication's records
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: sdk-publication-${{ matrix.target }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/publication.json
-          if-no-files-found: ignore
-          retention-days: 90
-
-  # Beside the packages' own consumers, a fresh application on each role
-  # resolves the version's candidate: the release's package as the repository
-  # the public URL mirrors to, and each binary from the download its manifest
-  # names, which the platforms' packages have published by now. On macOS the
-  # executables linked with the newest public version, the one the candidate
-  # follows, then run unchanged beside the candidate's frameworks. A merged
-  # package that fails on either host never becomes a version.
+  # A fresh application on each role resolves the version's candidate before
+  # anything of it is public: the release's package as the repository the
+  # public URL mirrors to, and each binary from the release itself, where
+  # SwiftPM would have put its download. On macOS the executables linked with
+  # the newest public version, the one the candidate follows, then run
+  # unchanged beside the candidate's frameworks. A release that fails on
+  # either host never becomes a version.
   candidate:
-    needs: [select, publish-packages]
-    if: >-
-      !cancelled() && needs.select.result == 'success' && needs.select.outputs.release != '' &&
-      (needs.publish-packages.result == 'success' || needs.select.outputs.packages == '[]')
+    needs: select
+    if: needs.select.outputs.release != ''
     name: candidate (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -275,17 +130,15 @@ jobs:
           overwrite: true
           retention-days: 90
 
-  # One version covers every native target. It follows the candidate on every
-  # role and every platform package's own consumer, so each package it joins
-  # is public and has run in an external application. The release is the one
-  # its qualification names. What the candidate's comparison found decides
-  # whether the minor or the patch version advances. A tree the latest version
-  # already exposes publishes none, and its version is this release's.
+  # One version covers every native target, and follows the candidate on every
+  # role. This job alone writes to the SDK repository: it holds that
+  # repository's token and no store credentials, runs no build, and receives
+  # the release as its qualification named it. What the candidate's comparison
+  # found decides whether the minor or the patch version advances. A tree the
+  # latest version already exposes publishes none, and its version is this
+  # release's.
   publish-sdk:
-    needs: [select, consumer, candidate]
-    if: >-
-      !cancelled() && needs.candidate.result == 'success' &&
-      (needs.consumer.result == 'success' || needs.select.outputs.packages == '[]')
+    needs: [select, candidate]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: nucleus-sdk
@@ -293,6 +146,8 @@ jobs:
       version: ${{ steps.publish.outputs.version }}
       commit: ${{ steps.publish.outputs.commit }}
     steps:
+      # A rerun would publish what this run selected, which may no longer be
+      # the newest.
       - name: Refuse a rerun
         if: github.run_attempt != 1
         run: |
@@ -335,13 +190,11 @@ jobs:
   # The public version is read back: a fresh application selects it from the
   # public URL as any application does, and must pin the publisher's commit.
   # The promotion is then recorded in the product store: the version and its
-  # commit, bound to the release's digest, its qualification and the platform
-  # packages it joins, each with its own public reference. The record is the
-  # version's root: everything the version was made from is reached from it,
-  # and it completes the release.
+  # commit, bound to the release's digest and its qualification. The record is
+  # the version's root: everything the version was made from is reached from
+  # it, and it completes the delivery.
   sdk-publication:
     needs: [select, publish-sdk]
-    if: ${{ !cancelled() && needs.publish-sdk.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     # The records are written to the product store and signed.
@@ -372,8 +225,7 @@ jobs:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tools/collider ci published sdk.release "$REVISION" "$COMMIT" --version "$VERSION" --record \
-            > "$RUNNER_TEMP/publication.json"
+          tools/collider ci published "$REVISION" "$VERSION" "$COMMIT" --record > "$RUNNER_TEMP/publication.json"
       - name: Keep the promotion's records
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -382,3 +234,26 @@ jobs:
           path: ${{ runner.temp }}/publication.json
           if-no-files-found: ignore
           retention-days: 90
+
+  # The revision the version came from is tagged here, last, so a tag always
+  # names a version that shipped. A tag that exists stays where it is. This
+  # job alone may write to this repository, and it runs no code of it. It
+  # selects nothing, so it may be rerun by itself.
+  tag:
+    needs: [select, publish-sdk, sdk-publication]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the released revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.select.outputs.revision }}
+          TAG: sdk-${{ needs.publish-sdk.outputs.version }}
+        run: |
+          if [[ -n "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG")" ]]; then
+            echo "$TAG exists"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$REVISION" --silent
+          fi

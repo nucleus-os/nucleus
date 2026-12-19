@@ -8,11 +8,10 @@ import (
 	"oras.land/oras-go/v2/content/memory"
 )
 
-// A publication and a consumption are read back by the release and the
-// package they were written for, and a consumption by its consumer too. No
-// record stands in for another: not another package's, another release's,
-// another consumer's, the other kind, nor one a stranger signed.
-func TestAPublicationCoversExactlyItsReleasePackageAndConsumer(t *testing.T) {
+// A publication is read back by the release and the package it was written
+// for. No record stands in for another: not another package's, another
+// release's, nor one a stranger signed.
+func TestAPublicationCoversExactlyItsReleaseAndPackage(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
 	n := &notary{proven: map[string]bool{}}
@@ -43,34 +42,10 @@ func TestAPublicationCoversExactlyItsReleasePackageAndConsumer(t *testing.T) {
 		t.Fatalf("an unaccepted proof publishes: %t, %v", found, err)
 	}
 
-	// A publication is no consumption, and a consumption belongs to one
-	// consumer.
-	if _, _, found, err := Consumed(ctx, store, "sdk.package.linux", pkg, "linux-x86_64", n.accepts); err != nil || found {
-		t.Fatalf("a publication reads as a consumption: %t, %v", found, err)
-	}
-	used := []byte(`{"role":"linux-x86_64"}`)
-	if _, err := MarkConsumed(ctx, store, "sdk.package.linux", pkg, "linux-x86_64", used, n.tagged); err != nil {
-		t.Fatal(err)
-	}
-	if read, _, found, err := Consumed(ctx, store, "sdk.package.linux", pkg, "linux-x86_64", n.accepts); err != nil || !found || string(read) != string(used) {
-		t.Fatalf("the consumption reads as %q: %t, %v", read, found, err)
-	}
-	if _, _, found, err := Consumed(ctx, store, "sdk.package.linux", pkg, "macos-arm64", n.accepts); err != nil || found {
-		t.Fatalf("one consumer's record serves another: %t, %v", found, err)
-	}
-	if read, _, found, err := Published(ctx, store, "sdk.package.linux", pkg, n.accepts); err != nil || !found || string(read) != string(evidence) {
-		t.Fatalf("a consumption disturbed the publication: %q, %t, %v", read, found, err)
-	}
-
 	// Names that could reach another record's tag are refused.
-	for _, bad := range [][3]string{
-		{"sdk.package.linux", "sha256:short", "linux-x86_64"},
-		{"Bad Release", pkg, "linux-x86_64"},
-		{"sdk.package.linux", pkg, "a consumer"},
-		{"sdk.package.linux", pkg, ""},
-	} {
-		if _, err := MarkConsumed(ctx, store, bad[0], bad[1], bad[2], used, n.tagged); err == nil {
-			t.Errorf("a consumption was recorded for %q", bad)
+	for _, bad := range [][2]string{{"sdk.release", "sha256:short"}, {"Bad Release", pkg}} {
+		if _, err := MarkPublished(ctx, store, bad[0], bad[1], evidence, n.tagged); err == nil {
+			t.Errorf("a publication was recorded for %q", bad)
 		}
 	}
 }

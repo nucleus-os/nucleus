@@ -1,7 +1,6 @@
 package cijobs
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -500,19 +499,9 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 				}
 			}
 		}
-		// A platform's package waits on its own target and on the Linux
-		// role, where the run is planned and its tree checked. The release
-		// for both platforms waits on either. The Mac runs a generator for
-		// every target: while its role is suspended the Linux package also
-		// waits until the store holds that product, as a warm store does.
-		linuxRole, macRole := trial.entry.Role == role.Linux, trial.entry.Role == role.MacOS
-		warm := map[string]bool{
-			"sdk.package.linux": linuxRole || name == catalog.LinuxTarget,
-			"sdk.package.macos": linuxRole || macRole || name == catalog.MacOSTarget,
-		}
-		warm["sdk.release"] = warm["sdk.package.linux"] || warm["sdk.package.macos"]
-		cold := maps.Clone(warm)
-		cold["sdk.package.linux"] = cold["sdk.package.linux"] || macRole
+		// The SDK is for both native platforms, so its release waits on
+		// either target and either role, however warm the store is.
+		held := trial.entry.Role != "" || name == catalog.LinuxTarget || name == catalog.MacOSTarget
 		releases, err := selection.Releases(catalog.Releases)
 		if err != nil {
 			t.Fatal(err)
@@ -524,19 +513,15 @@ func TestEachSuspensionOfTheCatalogKeepsTheOtherTargetsChecks(t *testing.T) {
 		}
 		reproduced := false
 		for index, release := range releases {
-			held, known := cold[release.Name]
-			if !known {
-				t.Fatalf("the catalog releases %s, which this test does not judge", release.Name)
-			}
 			if (release.Held != "") != held {
 				t.Errorf("suspending %s: on a cold store %s is held for %q", name, release.Name, release.Held)
 			}
-			if (reused[index].Held != "") != warm[release.Name] {
+			if (reused[index].Held != "") != held {
 				t.Errorf("suspending %s: on a warm store %s is held for %q", name, release.Name, reused[index].Held)
 			}
 			reproduced = reproduced || roots[release.Name].State == Selected
 		}
-		if len(releases) != len(cold) {
+		if len(releases) != 1 || releases[0].Name != catalog.SDKRelease {
 			t.Errorf("suspending %s: the releases are %+v", name, releases)
 		}
 		// A run repeats what its selected releases read, and nothing of a
