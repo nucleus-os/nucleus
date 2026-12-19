@@ -86,6 +86,103 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	}
 }
 
+func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
+	selected := func(tasks []task.Task) []string {
+		var names []string
+		for _, candidate := range tasks {
+			if strings.HasPrefix(candidate.Name, "layout-reference.") || strings.HasPrefix(candidate.Name, "benchmark.layout.") ||
+				strings.HasPrefix(candidate.Name, "layout.retained.") || strings.HasPrefix(candidate.Name, "layout.diagnose.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-solve.") || strings.HasPrefix(candidate.Name, "layout.solve.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-views.") || strings.HasPrefix(candidate.Name, "layout.views.") ||
+				strings.HasPrefix(candidate.Name, "benchmark.layout-workloads.") || strings.HasPrefix(candidate.Name, "layout.opportunities.") {
+				names = append(names, candidate.Name)
+			}
+		}
+		return names
+	}
+	for _, tasks := range [][]task.Task{
+		Tasks(framework.Release),
+		Local(framework.Release, []string{"*", "benchmark.*", "layout-reference.*"}),
+		Local(framework.Debug, []string{"benchmark.layout." + role.Linux, "benchmark.layout-workloads." + role.Linux, "layout.solve." + role.Linux, "layout.views." + role.Linux}),
+		Local(framework.Release, []string{"layout.views." + role.MacOS, "layout.opportunities." + role.MacOS}),
+	} {
+		if got := selected(tasks); len(got) != 0 {
+			t.Errorf("unrequested layout toolchains: %v", got)
+		}
+	}
+	for _, owner := range []string{role.Linux, role.MacOS} {
+		check := "layout.diagnose." + owner
+		views := "benchmark.layout-workloads." + owner
+		shipped := framework.Release.Name
+		if owner == role.Linux {
+			shipped = framework.Deployed.Name
+		}
+		tasks := Local(framework.Release, []string{views})
+		if got := selected(tasks); !slices.Equal(got, []string{"layout-reference.shaping." + owner, check, views}) {
+			t.Errorf("%s unexpectedly selected %v", views, got)
+		}
+		for _, candidate := range tasks {
+			if candidate.Name == views {
+				for _, input := range candidate.Needs {
+					if input != check && !strings.HasSuffix(input, "."+shipped+"."+owner) {
+						t.Errorf("timed driver can load instrumented product %s", input)
+					}
+				}
+			}
+		}
+		target := "benchmark.layout." + owner
+		got := selected(Local(framework.Release, []string{target}))
+		want := []string{"layout-reference.taffy." + owner, "layout-reference.starlight." + owner, "layout-reference.yoga." + owner}
+		want = append(want, "layout-reference.bindings."+owner, "layout-reference.shaping."+owner)
+		if owner == role.Linux {
+			want = append(want, "layout-reference.chromium."+owner)
+		}
+		want = append(want, target)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s selected %v, want %v", target, got, want)
+		}
+		report := "layout.retained." + owner
+		if got := selected(Local(framework.Release, []string{report})); !slices.Equal(got, append(slices.Clone(want), report)) {
+			t.Errorf("%s must reuse the live view lane alone, selected %v", report, got)
+		}
+		if owner == role.Linux {
+			joined := "layout.opportunities." + owner
+			selection := selected(Local(framework.Release, []string{joined}))
+			for _, required := range []string{joined, check, report, "layout.views." + owner, "layout.solve." + owner} {
+				if !slices.Contains(selection, required) {
+					t.Errorf("%s missing %s", joined, required)
+				}
+			}
+			target := "layout.views." + owner
+			expected := slices.Clone(want[3 : len(want)-1])
+			for _, engine := range []string{"taffy", "starlight", "yoga"} {
+				expected = append(expected, "layout-reference.adapter."+engine+"."+owner)
+			}
+			expected = append(expected, "benchmark.layout-views."+owner, target)
+			if got := selected(Local(framework.Release, []string{target})); !slices.Equal(got, expected) {
+				t.Errorf("%s selected %v, want %v", target, got, expected)
+			}
+		}
+		solve := "benchmark.layout-solve." + owner
+		report = "layout.solve." + owner
+		want[len(want)-1] = solve
+		tasks = Local(framework.Release, []string{report})
+		if got := selected(tasks); !slices.Equal(got, append(want, report)) {
+			t.Errorf("%s must use independently matched controls, selected %v", report, got)
+		}
+		for _, candidate := range tasks {
+			if candidate.Name != solve {
+				continue
+			}
+			for _, input := range candidate.Needs {
+				if strings.HasPrefix(input, "framework.") && !strings.HasSuffix(input, ".layout-solve."+owner) {
+					t.Errorf("split measurement mixed configurations: %s", input)
+				}
+			}
+		}
+	}
+}
+
 func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
 	hosted := Tasks(framework.Release)
 	local := Local(framework.Release, []string{"*", "dispatch.*", windispatch.Games})

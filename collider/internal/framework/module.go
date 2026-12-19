@@ -104,6 +104,10 @@ type Module struct {
 	// A session owns its processes through a cgroup its user's systemd
 	// manager delegates to it, so the suite runs in a delegated unit.
 	StartsSessions bool
+	// HiddenStorage excludes a library from package optimization: a type of
+	// its stores a value whose module its clients do not load, so a client
+	// that laid the type out directly would leave that field out.
+	HiddenStorage bool
 }
 
 // Checkout is a directory inside a pinned submodule.

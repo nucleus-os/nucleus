@@ -39,6 +39,12 @@ func ReadPins(root string) (pins, error) {
 	return p, nil
 }
 
+// CLibrary reports a module the portable build compiles as freestanding C.
+// Each has one source and one header and reads nothing beyond stddef.h.
+func CLibrary(module string) bool {
+	return module == "SecureMemoryC" || module == "ObjectLivenessC"
+}
+
 // Library compiles a Swift module once for all portable consumers.
 func Library(module, path, packageName string, imports []string) task.Task {
 	return build("wasm.module."+module, module, path, packageName, imports)
@@ -112,6 +118,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				return compiler(append(args, "-module-alias", "WasmLibc=WASILibc")...)
 			}
 			var objects []string
+			var moduleMap strings.Builder
 			for i, dep := range modules {
 				for _, slot := range reads {
 					file, err := env.Fetch(ctx, dep, slot)
@@ -119,12 +126,9 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 						return nil, err
 					}
 					dest := filepath.Join(dir, imports[i]+".swiftmodule")
-					if imports[i] == "SecureMemoryC" && slot == "module" {
+					if CLibrary(imports[i]) && slot == "module" {
 						dest = filepath.Join(dir, imports[i]+".h")
-						contents := []byte("module SecureMemoryC { header \"SecureMemoryC.h\" export * }\n")
-						if err := os.WriteFile(filepath.Join(dir, "module.modulemap"), contents, 0600); err != nil {
-							return nil, err
-						}
+						fmt.Fprintf(&moduleMap, "module %[1]s { header \"%[1]s.h\" export * }\n", imports[i])
 					}
 					if slot == "object" {
 						dest = filepath.Join(dir, imports[i]+".o")
@@ -133,6 +137,11 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 					if err := os.Symlink(file, dest); err != nil {
 						return nil, err
 					}
+				}
+			}
+			if moduleMap.Len() != 0 {
+				if err := os.WriteFile(filepath.Join(dir, "module.modulemap"), []byte(moduleMap.String()), 0600); err != nil {
+					return nil, err
 				}
 			}
 			execute := func(class string, args []string) error {
@@ -171,8 +180,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				return nil, err
 			}
 			object := filepath.Join(dir, module+".o")
-			if module == "SecureMemoryC" {
-				// The volatile wipe requires only the compiler's stddef.h.
+			if CLibrary(module) {
 				header := filepath.Join(dir, module+".h")
 				data, err := os.ReadFile(filepath.Join(path, "include", module+".h"))
 				if err != nil {

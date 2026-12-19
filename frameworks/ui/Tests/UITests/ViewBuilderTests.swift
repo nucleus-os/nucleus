@@ -193,7 +193,7 @@ import Testing
     // MARK: - Stacks
 
     @Test func aStackBodyPopulatesArrangedSubviews() {
-        let stack = StackView(axis: .vertical, spacing: 4, alignment: .fill)
+        let stack = View(flow: .column, gap: 4, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         let first = Label("one")
         let second = Label("two")
@@ -212,7 +212,7 @@ import Testing
     }
 
     @Test func aStackBodyRebuildsAndReorders() {
-        let stack = StackView(axis: .vertical)
+        let stack = View(flow: .column)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         let kept = Label("kept")
         let dropped = Label("dropped")
@@ -229,7 +229,7 @@ import Testing
     }
 
     @Test func aStackBodyOrdersFromTheExpression() {
-        let stack = StackView(axis: .vertical)
+        let stack = View(flow: .column)
         let first = Label("one")
         let second = Label("two")
 

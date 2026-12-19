@@ -31,6 +31,13 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
+            name: "RetainedLayoutConsumer",
+            dependencies: [
+                .product(name: "Nucleus", package: "nucleus-sdk")
+            ],
+            swiftSettings: [.interoperabilityMode(.Cxx)],
+            linkerSettings: runtime),
+        .executableTarget(
             name: "FoundationConsumer",
             dependencies: [.product(name: "NucleusFoundation", package: "nucleus-sdk")],
             linkerSettings: runtime),

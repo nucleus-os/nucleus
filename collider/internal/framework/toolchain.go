@@ -38,6 +38,8 @@ type toolchain struct {
 	// libraries when a product runs: products carry no path into a
 	// toolchain, which differs between machines.
 	testing, testingLink, runtimeVariables []string
+	// testingArchive is the static Swift Testing's, when a program links it.
+	testingArchive string
 	// runtime is the Swift runtime's library directory on Linux.
 	runtime string
 	// isolated runs the role's commands in the sandbox.
@@ -207,6 +209,22 @@ func linuxSwiftTarget() []string {
 
 func linuxClangTarget() []string {
 	return append(linuxroot.ClangProcessor(), "-fno-omit-frame-pointer")
+}
+
+// staticTesting makes the toolchain use the static Swift Testing that
+// producer's tree holds, when it names one.
+func (chain *toolchain) staticTesting(ctx context.Context, env *task.Env, producer string) error {
+	if producer == "" {
+		return nil
+	}
+	tree, err := env.Tree(ctx, producer)
+	if err != nil {
+		return err
+	}
+	chain.testing = append([]string{"-I", tree}, chain.testing...)
+	chain.testingLink = append([]string{"-L", tree}, chain.testingLink...)
+	chain.testingArchive = filepath.Join(tree, "libTesting.a")
+	return nil
 }
 
 // plugins is the directory of Swift Testing's macro plugin, which the

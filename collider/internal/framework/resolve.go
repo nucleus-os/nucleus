@@ -26,7 +26,25 @@ type Configuration struct {
 	// PackageOptimization applies only to first-party Swift libraries.
 	// Cross-module optimizations make imported binary modules inputs.
 	PackageOptimization []string
-	DisableTesting      bool
+	// Bundled builds first-party Swift for a product that ships with its
+	// own frameworks: without library evolution or textual interfaces.
+	// Clients compile in the layouts and bodies they import, so they key
+	// on binary modules.
+	Bundled bool
+	// Static links every library a program reaches into the program.
+	Static bool
+	// LTO is the Swift driver's link-time optimization mode, for Static
+	// programs. LLD links them.
+	LTO string
+	// Link are the flags of a Static program's link alone.
+	Link []string
+	// Profile is a task whose "profile" output guides the optimization of
+	// first-party Swift libraries.
+	Profile string
+	// Testing is a task whose tree is a static Swift Testing, for programs
+	// that hold the Swift runtime.
+	Testing        string
+	DisableTesting bool
 	// Layout resolves a unit's installed paths before key derivation.
 	Layout func(unit string) LibraryLayout
 	// Sanitizer is the sanitizer the configuration instruments with.
@@ -42,15 +60,40 @@ type LibraryLayout struct {
 	Symbols     string `json:"symbols,omitempty"`
 }
 
-// Release serves tests, benchmarks, editors and the development runtime. Debug is
+// Release serves tests, benchmarks and editors. Deployed serves the
+// desktop's programs: each is one image that holds its frameworks and the
+// Swift runtime, optimized across modules. Its compiles name the static
+// runtime too, since an object records the libraries it links. Debug is
 // unoptimized and local. Sanitizer workloads require test access.
 var (
+	Deployed = Configuration{
+		Name: "deployed", Swift: []string{"-O", "-cross-module-optimization", "-static-stdlib"}, C: []string{"-Os"},
+		Bundled: true, Static: true, DisableTesting: true, Group: "tests",
+	}
 	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
 	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")
 	Undefined = sanitized("undefined")
 )
+
+// DeployedTests is Deployed for programs that reach internals, such as test
+// suites: with test access, and the static Swift Testing testing builds.
+func DeployedTests(testing string) Configuration {
+	c := Deployed
+	c.Name, c.DisableTesting, c.Testing = "deployed-tests", false, testing
+	return c
+}
+
+// PackageOptimization lets first-party libraries inline and lay out each
+// other's package declarations while clients outside the package keep
+// resilient boundaries. The driver drops either flag, without a diagnostic,
+// unless it goes to the frontend.
+var PackageOptimization = []string{
+	"-Xfrontend", "-allow-non-resilient-access", "-Xfrontend", "-package-cmo",
+	// Package optimization needs the module its own compile emits.
+	"-no-emit-module-separately-wmo",
+}
 
 // Sanitized are the sanitizer configurations.
 var Sanitized = []Configuration{Address, Thread, Undefined}
@@ -158,12 +201,16 @@ func (build Build) Tasks(roots []string) []task.Task {
 			if module.Kind != SystemLibrary {
 				units[build.Graph.unit(name)] = true
 			}
-			if module.Kind == Library && module.Public {
+			if module.Kind == Library && module.Public && !build.Configuration.Bundled {
 				checks = append(checks, build.public(module))
 			}
 		}
 	}
 	tasks = append(tasks, checks...)
+	if build.Configuration.Static {
+		// Programs link the objects: a static library has no image.
+		units = nil
+	}
 	for _, module := range build.Graph.Modules {
 		if unit := build.Graph.unit(module.Name); units[unit] {
 			tasks = append(tasks, build.link(unit))
@@ -409,8 +456,12 @@ func Consume(env *task.Env, consumed map[string]string, slot string, producers .
 // short is a digest without its algorithm.
 func short(digest string) string { return strings.TrimPrefix(digest, "sha256:") }
 
-// RuntimeLibraries returns the link units loaded by roots and the programs they launch.
+// RuntimeLibraries returns the link units loaded by roots and the programs they launch:
+// none for Static programs.
 func (build Build) RuntimeLibraries(roots []string) []string {
+	if build.Configuration.Static {
+		return nil
+	}
 	var units []string
 	add := func(name string) {
 		for _, unit := range build.units(build.linkDependencies(build.Graph.Module(name))) {

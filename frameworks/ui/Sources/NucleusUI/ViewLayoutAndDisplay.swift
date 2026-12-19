@@ -1,3 +1,130 @@
+#if canImport(Tracy)
+internal import Tracy
+#endif
+
+/// The siblings still to visit at each level of a layout pass. Keep shallow
+/// schedules local: only a deeper tree needs a buffer.
+@MainActor
+private struct LayoutWork: ~Copyable {
+    /// One parent's children as they were when it finished. A callback can
+    /// detach any of them, and the list keeps them alive until it is done.
+    @MainActor
+    struct Level {
+        let parent: ObjectIdentifier
+        let children: [View]
+        /// The positions to visit, or none for all of them.
+        let chosen: [Int32]
+        var next = 0
+
+        /// The next child that is still here and still has work.
+        mutating func advance() -> NodeView? {
+            while next < (chosen.isEmpty ? children.count : chosen.count) {
+                let index = chosen.isEmpty ? next : Int(chosen[next])
+                next += 1
+                let child = NodeView(children[index])
+                if child.borrow({ $0.hasLayoutWork && $0.isChild(of: parent) }) { return child }
+            }
+            return nil
+        }
+    }
+
+    private var local: InlineArray<4, Level?> = .init(repeating: nil)
+    private var count = 0
+    private var spill = UniqueArray<Level>()
+
+    mutating func append(_ level: Level) {
+        if count < local.count {
+            local[count] = level
+        } else {
+            spill.append(level)
+        }
+        count += 1
+    }
+
+    /// The next view to visit. It stays valid until the next call.
+    mutating func next() -> NodeView? {
+        while count > 0 {
+            let spilled = count - local.count - 1
+            if spilled >= 0 {
+                if let child = spill[spilled].advance() { return child }
+                _ = spill.removeLast()
+            } else {
+                if let child = local[count - 1]!.advance() { return child }
+                local[count - 1] = nil
+            }
+            count -= 1
+        }
+        return nil
+    }
+}
+
+/// The children of a view with layout work at or below them. They are known
+/// by position, the first here and any more in the view. After an edit moves
+/// them, every child is asked instead, as when much of a wide parent has work.
+@MainActor
+struct PendingLayout {
+    var first: Int32 = -1
+    var dense = false
+    var isEmpty: Bool { first < 0 }
+
+    mutating func childrenMoved() { if !isEmpty { dense = true } }
+}
+
+extension View {
+    fileprivate func addPendingLayout(_ index: Int32) {
+        if pendingLayout.first < 0 {
+            pendingLayout.first = index
+        } else if !pendingLayout.dense, pendingLayout.first != index {
+            if childViews.count <= 16 || (otherPendingLayout.count + 2) * 8 >= childViews.count {
+                pendingLayout.dense = true
+            } else {
+                otherPendingLayout.append(index)
+            }
+        }
+    }
+
+    /// The only child with work, or nil when there are none or several.
+    private var onlyPendingLayout: Int? {
+        if pendingLayout.isEmpty || pendingLayout.dense { return nil }
+        if childViews.count > 16, !otherPendingLayout.isEmpty { return nil }
+        return Int(pendingLayout.first)
+    }
+
+    // A single branch runs before every pending sibling. Keep it off
+    // the stack, including at each ancestor along a deep edited path.
+    fileprivate func takePendingLayout(into work: inout LayoutWork) -> View? {
+        if pendingLayout.isEmpty { return nil }
+        if let only = onlyPendingLayout {
+            pendingLayout = PendingLayout()
+            var child = childViews[only]
+            // No callback can run between these links. Stop before a hook or
+            // fork so reentrant work still observes the normal drain order.
+            while !child.layoutNeedsUpdate, let next = child.onlyPendingLayout {
+                child.pendingLayout = PendingLayout()
+                #if LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.forwardedLinks += 1
+                #endif
+                child = child.childViews[next]
+            }
+            return child
+        }
+        var chosen: [Int32] = []
+        if !otherPendingLayout.isEmpty {
+            swap(&chosen, &otherPendingLayout)
+            if pendingLayout.dense {
+                chosen = []
+            } else {
+                chosen.append(pendingLayout.first)
+                chosen.sort()
+            }
+        }
+        pendingLayout = PendingLayout()
+        work.append(
+            LayoutWork.Level(parent: ObjectIdentifier(self), children: childViews, chosen: chosen))
+        return nil
+    }
+}
+
 extension View {
     public var needsIntrinsicContentSizeUpdate: Bool {
         intrinsicContentSizeNeedsUpdate
@@ -6,147 +133,117 @@ extension View {
     public var needsLayout: Bool { layoutNeedsUpdate }
     public var needsDisplay: Bool { displayNeedsUpdate }
 
-    public var growFactor: Double {
-        get { storedGrowFactor }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedGrowFactor else { return }
-            storedGrowFactor = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var shrinkFactor: Double {
-        get { storedShrinkFactor }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedShrinkFactor else { return }
-            storedShrinkFactor = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var layoutBasis: Double? {
-        get { storedLayoutBasis }
-        set {
-            let value = newValue.map { $0.isFinite ? max(0, $0) : 0 }
-            guard value != storedLayoutBasis else { return }
-            storedLayoutBasis = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var minimumLayoutExtent: Double {
-        get { storedMinimumLayoutExtent }
-        set {
-            let value = newValue.isFinite ? max(0, newValue) : 0
-            guard value != storedMinimumLayoutExtent else { return }
-            storedMinimumLayoutExtent = value
-            if storedMaximumLayoutExtent < value {
-                storedMaximumLayoutExtent = value
-            }
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    public var maximumLayoutExtent: Double {
-        get { storedMaximumLayoutExtent }
-        set {
-            let value: Double
-            if newValue == .infinity {
-                value = .infinity
-            } else if newValue.isFinite {
-                value = max(storedMinimumLayoutExtent, max(0, newValue))
-            } else {
-                value = storedMinimumLayoutExtent
-            }
-            guard value != storedMaximumLayoutExtent else { return }
-            storedMaximumLayoutExtent = value
-            parentView?.setNeedsLayout()
-        }
-    }
-
-    package func markSubtreeNeedsLayout() {
-        var node: View? = self
-        while let current = node, !current.subtreeLayoutNeedsUpdate {
-            current.subtreeLayoutNeedsUpdate = true
-            node = current.parentView
+    func scheduleLayoutChild(_ child: View) {
+        var index = child.siblingIndex
+        var link = ViewLink(self)
+        while let next = link.borrow({ current -> ViewLink? in
+            let queued = current.hasLayoutWork
+            current.addPendingLayout(index)
+            if queued { return nil }
+            index = current.siblingIndex
+            return current.parentLink
+        }), let next {
+            link = next
         }
     }
 
     package func markSubtreeNeedsDisplay() {
-        var node: View? = self
-        while let current = node, !current.subtreeDisplayNeedsUpdate {
+        if subtreeDisplayNeedsUpdate { return }
+        subtreeDisplayNeedsUpdate = true
+        var link = parentLink
+        while let next = link.borrow({ current -> ViewLink? in
+            if current.subtreeDisplayNeedsUpdate { return nil }
             current.subtreeDisplayNeedsUpdate = true
-            node = current.parentView
+            return current.parentLink
+        }), let next {
+            link = next
         }
     }
 
     package func invalidateDisplay(_ rect: Rect) {
-        guard let damage = normalizedDisplayDamage(rect) else { return }
-        if !displayNeedsUpdate {
-            pendingDisplayDamage = damage
-        } else if damage == .zero {
-            pendingDisplayDamage = .zero
-        } else if let pendingDisplayDamage,
-            pendingDisplayDamage != .zero
-        {
-            self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
+        switch rect.coverage(of: bounds) {
+        case .empty: return
+        case .full: invalidateAllPaint()
+        case .partial(let damage): invalidatePartialPaint(damage)
         }
         displayNeedsUpdate = true
-        uiContext.requestFrame()
-        parentView?.markSubtreeNeedsDisplay()
+        if !uiContext.frameRequestPending { uiContext.requestFrame() }
+        parentLink.borrow { $0.markSubtreeNeedsDisplay() }
     }
 
-    private func normalizedDisplayDamage(_ rect: Rect) -> Rect? {
-        guard rect.isFinite, !rect.isEmpty,
-            bounds.isFinite, !bounds.isEmpty
-        else { return nil }
-        let left = max(rect.origin.x, bounds.origin.x)
-        let top = max(rect.origin.y, bounds.origin.y)
-        let right = min(
-            rect.origin.x + rect.size.width,
-            bounds.origin.x + bounds.size.width)
-        let bottom = min(
-            rect.origin.y + rect.size.height,
-            bounds.origin.y + bounds.size.height)
-        guard right > left, bottom > top else { return nil }
-        let clipped = Rect(
-            x: left - bounds.origin.x,
-            y: top - bounds.origin.y,
-            width: right - left,
-            height: bottom - top)
-        return clipped.origin == .zero && clipped.size == bounds.size
-            ? .zero
-            : clipped
-    }
-
+    /// Resolves the connected layout once before invoking manual layout hooks.
     public func layoutIfNeeded() {
-        var work: [View] = [self]
-        while let view = work.popLast() {
-            guard view.layoutNeedsUpdate || view.subtreeLayoutNeedsUpdate else {
-                continue
-            }
+        // A nonparticipant is its own scheduling root. A clean member
+        // can still have work pending elsewhere in its connected tree.
+        guard childSlot.participates || hasLayoutWork, !uiContext.deferringLayoutChanges
+        else { return }
+        if childSlot.participates {
+            let root = layoutRoot
+            if root.hasLayoutWork { root.drainLayout() }
+        } else {
+            drainLayout()
+        }
+    }
+
+    private func drainLayout() {
+        #if canImport(Tracy)
+        let schedule = Trace.enabled ? Trace.beginZone("nucleus.layout.schedule") : nil
+        defer { schedule?.end() }
+        #endif
+        var work = LayoutWork()
+        repeat {
+            settleLayout(&work)
+            while let child = work.next() { child.borrow { $0.settleLayout(&work) } }
+            // A hook can schedule a branch after its parent finished.
+        } while subtreeLayoutNeedsUpdate
+    }
+
+    /// Run this view's layout and hook, and then its pending children. An
+    /// only child is handled here, several wait in `work`. A view that a
+    /// callback moved elsewhere is left to its new parent.
+    private func settleLayout(_ work: inout LayoutWork) {
+        var view = self
+        while true {
+            let generation = view.attachmentGeneration
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.schedulerVisits += 1
+            #endif
+            guard view.hasLayoutWork else { return }
             if view.layoutNeedsUpdate {
                 view.layoutNeedsUpdate = false
                 view.intrinsicContentSizeNeedsUpdate = false
+                if view.layoutMemberCount > 0 && !view.childSlot.participates {
+                    view.solveLayout()
+                    // A callback can queue edits that schedule another solve.
+                    if view.layoutNeedsUpdate { continue }
+                }
+                #if LAYOUT_PHASES
+                let start = ContinuousClock.now
+                #endif
                 view.layout()
+                #if LAYOUT_PHASES
+                ViewLayoutDiagnostics.current.hooks += start.duration(to: .now)
+                #elseif LAYOUT_DIAGNOSTICS
+                ViewLayoutDiagnostics.current.layout(view)
+                #endif
             }
-            view.subtreeLayoutNeedsUpdate = false
-            work.append(contentsOf: view.childViews.reversed())
+            guard view.subtreeLayoutNeedsUpdate, view.attachmentGeneration == generation
+            else { return }
+            guard let child = view.takePendingLayout(into: &work) else { return }
+            view = child
         }
     }
 
     public func displayIfNeeded() {
+        guard !uiContext.deferringLayoutChanges else { return }
         var work: [View] = [self]
         while let view = work.popLast() {
             guard view.displayNeedsUpdate || view.subtreeDisplayNeedsUpdate else {
                 continue
             }
             if view.displayNeedsUpdate {
-                let requestedDamage = view.pendingDisplayDamage
+                let requestedDamage = view.takePaintDamage()
                 view.displayNeedsUpdate = false
-                view.pendingDisplayDamage = nil
                 let context = GraphicsContext(
                     textSystem: view.uiContext.services.textSystem)
                 var style = view.storedStyle
@@ -162,13 +259,7 @@ extension View {
                 }
                 view.draw(in: context)
                 view.drawFocusRing(in: context)
-                let recording = context.recording
-                if recording != view.cachedRecording {
-                    view.cachedRecording = recording
-                    view.cachedPaintDamage =
-                        requestedDamage == .zero ? nil : requestedDamage
-                    view.recordMutation(.content)
-                }
+                view.finishPaint(context.recording, damage: requestedDamage)
             }
             view.subtreeDisplayNeedsUpdate = false
             work.append(contentsOf: view.childViews.reversed())

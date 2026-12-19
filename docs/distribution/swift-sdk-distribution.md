@@ -6,16 +6,18 @@ delivers those products, their runtime dependencies and their documentation.
 
 ## Runtime compatibility
 
-The reviewed [native API and ABI](../architecture/system-architecture-qualification.md#baseline-review)
-define the external contract for native consumers. Keep Swift availability
-for actual host APIs. A source package resolves its runtime together
-with its sources. For independent shared deployment, declare an ABI
-family and minimum Nucleus runtime in application metadata readable
-before loading code. Default to the SDK version linked. Require a
-consumer check against any lower minimum. Reject an incompatible family
-or insufficient runtime before initialization and identify the required
-installation. Query capabilities for optional device features. Qualify
-the Wasm artifact against its own loader, entry points and imports.
+An application ships the Nucleus code resolved with its SDK. Upgrading
+the desktop leaves independently installed applications on their own
+versions. Application owners rebuild and redistribute to pick up fixes.
+Keep Swift availability for actual host APIs. Query capabilities for
+optional device features. Qualify the Wasm artifact against its own
+loader, entry points and imports.
+
+The [native API and ABI checks](../architecture/system-architecture-qualification.md#baseline-review)
+and macOS executable swap still apply to binary Swift releases. Phase 3
+of the [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
+replaces the Swift binary compatibility checks with rebuilds from consumer
+source. Keep the public source review on both platforms.
 
 ## Invariant
 
@@ -67,6 +69,9 @@ qualification proceed on their existing gates.
   only the publication step changes.
 - **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`
   and `NucleusGPU`. Linux adds `NucleusDesktop` and `NucleusSessionProtocol`.
+  Verify the [layout consumer](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
+  through `Nucleus`. See the [source and ABI migration](../../sdk/package/README.md)
+  for former standalone consumers.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
   Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
@@ -246,11 +251,10 @@ served from the SDK repository's GitHub Pages at
 `https://nucleus-os.github.io/nucleus-sdk/<version>/documentation/`, with the
 site root redirecting to the newest version.
 
-- **The documented surface is what the products re-export.** The products are
-  facades, so their own symbol graphs repeat other modules' symbols without
-  their doc comments. The site documents each module reachable from a product
-  through `@_exported` imports, under its own name, and the products
-  themselves contribute only the landing page.
+- **Document each public declaration in its defining module.** A facade's
+  symbol graph repeats re-exported symbols without their doc comments.
+  Use its landing page and document modules reached through `@_exported`
+  imports under their own names. NucleusUI defines and documents the layout values.
 - **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
   as a dependency, so `sdk.docs` builds a host package that
   depends on the supported macOS products from the local snapshot, with the compiler
@@ -353,8 +357,8 @@ repository as macOS.
   Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the Linux slice, then builds it offline in the Linux
-  role's sandbox with the host's toolchain. It runs the GPU and foundation
-  clients on both hosts and the desktop and session client on Linux.
+  role's sandbox with the host's toolchain. It runs the GPU, foundation
+  and layout clients on both hosts and the desktop and session client on Linux.
 - **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the

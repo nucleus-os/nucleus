@@ -95,6 +95,11 @@ requires a full backing repaint. First paint, size changes, invalid
 damage and composite-property changes conservatively
 repaint and damage the complete affected footprint.
 
+The view keeps pending damage separate from damage for the last changed
+recording. A draw consumes the pending region at entry. An invalidation
+raised during that draw belongs to the next display. Full invalidation
+supersedes any pending region and needs no rectangle storage.
+
 The view fills its rectangular backing. The layer applies the presented
 corner radii once when compositing that backing. Changing only the corner
 mask reuses a plain background recording. Borders retain their own inset
@@ -150,19 +155,85 @@ supersedes the previous request.
 
 ## Layout, scrolling, and collection identity
 
-Layout is a two-phase main-actor contract. `measure(_:)` returns a size without
-mutating geometry; `arrange(in:)` assigns final frames. `LayoutConstraints`
-canonicalizes minimums, maximums, and invalid proposals. Baseline alignment is
-explicit. `StackView`, `FlexView`, and `GridView` use the same measure/arrange
-contract rather than owning independent geometry pipelines.
+Layout runs on the main actor. Use `import Nucleus` for the layout values
+defined by NucleusUI. [Aufbau](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+is internal. `measure(_:)` returns a size without changing geometry.
+`arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
+minimums, maximums and invalid proposals. Each view stores its own
+[`LayoutStyle`](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
+The connected layout root stores measurement caches and logical
+results. Reordering preserves identity. Moving to another root retires
+the old attachment and preserves the last published geometry for
+comparison. A detached subtree can measure independently.
+When a root dies, outstanding deliveries expire. The retiring store
+preserves each surviving member's last result until it moves to a new
+store or dies. Its pages release as their final members leave.
+`View(flow:)` configures flex and `View(grid:)` configures grid. A view's
+style also controls its size and placement in the parent's layout. The
+default view shrink factor is one. A label measures, reports baselines
+and draws with the shaped text for the final width.
 
 A view owns one ordered set of native children. Layout membership is a
-slot on that attachment. Stack, flex and grid layout read the arranged
-slot in native order. Reordering that slot preserves unrelated siblings
+slot on that attachment. `addSubview` and `setBody` leave placement to
+`layout()`. Use `addArrangedSubview` or `setArrangedBody` for automatic
+placement. Flex and grid read arranged and foreign slots in native order.
+Replacing one slot preserves unrelated siblings
 and the identity and focus of retained members. A replacement with a
 duplicate, an ancestor or a child from another context leaves the tree
 unchanged. A scroll document belongs to its clip view. Moving a child
 clears its previous membership, including document and window roots.
+
+The native order is authoritative. Short runs of consecutive child IDs
+can use their first ID and count as an index. A gap, reorder or growth
+can replace that index with explicit positions. Resolve pending work
+by identity after every edit. Recheck ownership after callbacks before
+installing a layout attachment.
+
+Invalidate intrinsic size when a measurement input changes. The scheduler
+commits the connected root's logical results before arranging its members.
+Each changed member receives one arrangement in placement order, even
+when only insets, visibility, overflow or baselines change. An exiting
+member keeps its animated frame. Inside an arrangement callback,
+`layoutResult` exposes committed geometry. A later sibling's `frame`
+still holds its previous value until that sibling is arranged. An override
+can decline the write or assign multiple frames. The view owns the last
+accepted frame across detachment and root retirement. Layer publication
+snapshots that frame. A rejected transaction preserves the last accepted
+layer state and leaves the pending damage available for retry.
+Measurement and arrangement callbacks defer
+hierarchy and style edits until delivery finishes.
+
+Each frame write records its own animation policy and generation. Consecutive
+siblings share propagation of the latest geometry generation up their
+ancestor path. A read of subtree generations during arrangement sees all
+preceding writes. The host can observe a frame request during delivery.
+Active text input follows its view synchronously. Hit testing uses fractional bounds.
+
+The delivery cursor scopes the window, parent and current recipient to
+one pass. Animated removal can authorize another writer without changing
+the recipient. Commit exact absolute origins immediately. Adjacent plain
+views moving by different amounts can share a damage interval. Finish
+the interval before calling an override or exposing damage to an observer.
+Flush pending propagation before switching parents and release the cursor
+before draining deferred edits. No frame read depends on the cursor.
+
+Layout requests follow the current hierarchy. `layoutIfNeeded()` checks
+the connected root even when the calling member is clean. A manual
+subtree or detached view checks its own pending work. A flush leaves
+display requests pending. During delivery, defer writes to other views
+in order, even if the requested frame matches the current frame. An
+earlier queued write may change it before the assignment runs.
+
+A dirty child can request
+a hook without changing geometry. Run pending hooks in parent-before-child
+order, skip detached recipients and revisit branches scheduled during a
+hook before displaying the result.
+
+Pixel alignment belongs to publication. Setting `isHidden` collapses an
+arranged view. Style visibility `.hidden` reserves space and `.excluded`
+zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll
+owners control offsets. Animated removals serialize exit and reflow,
+cancel on detach and complete each request once, including reduced motion.
 
 `frame` positions a view in its parent; `bounds.origin` scrolls the view's
 contents without rewriting child frames. Scroll views clip to bounds and keep
@@ -187,6 +258,27 @@ executor belongs to [native motion](../../graphics/render-concurrency-and-presen
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,
 discard the remainder on reversal, and cap wheel events at one step apiece.
+
+### Layout model
+
+Every container follows one protocol. A parent offers space, a child
+answers with its size and baselines, and the parent places it. Layout
+information crosses only parent and child, so an edit has a bounded
+reach. Stacks and grid are the built-in containers.
+
+Layout aims at the behavior of a native Apple application: when a row
+runs short its content compresses and truncates, and a child has no
+content-sized floor unless its style sets a minimum. Where a Nucleus
+container and an AppKit stack view express the same arrangement, AppKit
+is the reference for the result. Nucleus promises neither source
+compatibility with AppKit nor CSS conformance.
+
+There is no global constraint solver. An arrangement that relates views
+across containers names the ancestor that resolves it.
+The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
+adds priorities, custom containers, anchored placement and alignment
+guides. None of them is available yet: space is shared by `grow` and
+`shrink`, and a view that needs another arrangement overrides `layout()`.
 
 ## Responder, focus, pointer, and keyboard behavior
 

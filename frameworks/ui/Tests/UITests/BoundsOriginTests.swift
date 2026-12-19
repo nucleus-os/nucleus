@@ -45,8 +45,7 @@ import Testing
     /// The whole point of storing the offset here: layout rewrites child frames
     /// on every pass, and must not disturb the scroll position.
     @Test func layoutDoesNotDisturbTheBoundsOrigin() {
-        let stack = StackView()
-        stack.axis = .vertical
+        let stack = View(flow: .column)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         stack.addArrangedSubview(makeView(Rect(x: 0, y: 0, width: 100, height: 60)))
         stack.addArrangedSubview(makeView(Rect(x: 0, y: 0, width: 100, height: 60)))

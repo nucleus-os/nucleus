@@ -8,143 +8,432 @@ open class View: Responder, Accessible, ~Sendable {
     public let id: ViewID
     public let accessibilityID: AccessibilityID
     public let uiContext: UIContext
+    private var environmentIndex = -1
     /// Distinguish work for an earlier attachment of the same view.
     var attachmentGeneration: UInt64 = 0
     package let semanticLayerKind: Layers.LayerKind
-    package var semanticBackdropMaterial: BackdropMaterial
-    package weak var parentView: View? {
-        didSet { updateAppearanceInheritance() }
+    private(set) final var parentLink = ViewLink(nil)
+    final var parentView: View? {
+        get { parentLink.view }
+        set {
+            parentLink = ViewLink(newValue)
+            updateAppearanceInheritance(from: newValue)
+        }
     }
 
     // A false value proves that both lookups can go straight to the
     // environment. Losing a weak parent can leave a conservative true.
     private(set) var hasAppearanceOverrides = false
 
-    private func updateAppearanceInheritance() {
+    private func updateAppearanceInheritance(from parent: View?) {
         let active =
-            appearance != nil || palette != nil || parentView?.hasAppearanceOverrides == true
+            appearance != nil || paletteOverride != nil
+            || parent?.hasAppearanceOverrides == true
         guard active != hasAppearanceOverrides else { return }
         hasAppearanceOverrides = active
         for child in childViews {
-            child.updateAppearanceInheritance()
+            child.updateAppearanceInheritance(from: self)
         }
     }
 
-    enum ChildSlot { case ordinary, arranged, document }
-    var childSlot: ChildSlot = .ordinary
-    package weak var parentWindow: Window?
-    package weak var owningViewController: ViewController?
-    package var childViews: [View]
-    package var childViewsByID: [ViewID: View]
-    package var childViewIndices: [ViewID: Int]
-    package var dirtyChildViewIDs: Set<ViewID>
-    package var intrinsicContentSizeNeedsUpdate: Bool
-    package var layoutNeedsUpdate: Bool
-    package var displayNeedsUpdate: Bool
+    enum ChildSlot {
+        case ordinary, arranged, foreign, document
+        var participates: Bool { self == .arranged || self == .foreign }
+    }
+    final var childSlot = ChildSlot.ordinary
+
+    /// What most views never have. One empty slot keeps it out of their
+    /// construction and release. Reading a default never allocates.
+    private final class Extras {
+        weak var parentWindow: Window?
+        weak var owningViewController: ViewController?
+        var semanticBackdropMaterial = BackdropMaterial.none
+        var dirtyOthers: [Int32] = []
+        var otherPendingLayout: [Int32] = []
+        var partialDamage: PartialDamage?
+        var paletteOverride: Override<Palette>?
+        var transformOverride: Override<Transform>?
+        var presentationOverride: Override<ViewLayerPresentation>?
+        var shadowOverride: Override<Shadow>?
+        var accessibilityStorage: AccessibilityStorage?
+        var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy] = [:]
+        var interaction: Interaction?
+        var storedDropDestinationGeneration: UInt64 = 1
+        var animations: Animations?
+        var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
+        var storedFadeTargetOpacity: Double?
+        var removalTransaction: LayoutRemovalTransaction?
+        var externalLayerFrame: ExternalLayerFrame?
+        var focusKey: String?
+        var ringVisual: GraphicsContext.Visual<RingInputs>?
+        var trackingAreas: [TrackingArea] = []
+    }
+    private final var extras: Extras?
+    private final var activeExtras: Extras {
+        if let extras { return extras }
+        let created = Extras()
+        extras = created
+        return created
+    }
+    final var parentWindow: Window? {
+        get { extras?.parentWindow }
+        set { if newValue != nil || extras != nil { activeExtras.parentWindow = newValue } }
+    }
+    final var owningViewController: ViewController? {
+        get { extras?.owningViewController }
+        set { if newValue != nil || extras != nil { activeExtras.owningViewController = newValue } }
+    }
+    final package var semanticBackdropMaterial: BackdropMaterial {
+        get { extras?.semanticBackdropMaterial ?? .none }
+        set {
+            if newValue != .none || extras != nil {
+                activeExtras.semanticBackdropMaterial = newValue
+            }
+        }
+    }
+    final private(set) var childViews: [View]
+    /// Edit the children outside their property. No other access to it can
+    /// then overlap the edit, so every read of it goes unchecked.
+    final func editChildren(_ edit: (inout [View]) -> Void) {
+        var children: [View] = []
+        swap(&children, &childViews)
+        edit(&children)
+        childViews = children
+    }
+    /// This view's position among its parent's children.
+    final var siblingIndex: Int32 = 0
+    // Children with changes to publish: a run of positions, and the ones
+    // outside it. Positions hold until a structure change, after which the
+    // publisher visits every child.
+    private var dirtyStart: Int32 = 0
+    private var dirtyEnd: Int32 = 0
+    private final var dirtyOthers: [Int32] {
+        get { extras?.dirtyOthers ?? [] }
+        _modify { yield &activeExtras.dirtyOthers }
+    }
+    /// The generation after which the children above were recorded, and the
+    /// one at which this view was recorded among its parent's.
+    private var dirtyChildrenSince: UInt64 = 0
+    private var dirtyGeneration: UInt64 = 0
+    final var intrinsicContentSizeNeedsUpdate: Bool
+    final var layoutNeedsUpdate = false
+    final var pendingLayout = PendingLayout()
+    final var otherPendingLayout: [Int32] {
+        get { extras?.otherPendingLayout ?? [] }
+        _modify { yield &activeExtras.otherPendingLayout }
+    }
+    final var displayNeedsUpdate: Bool
     /// Whether some descendant needs layout, even if this view does not. Without
     /// it `layoutIfNeeded` has to walk every view on every pass to find out.
-    package var subtreeLayoutNeedsUpdate: Bool
-    package var subtreeDisplayNeedsUpdate: Bool
+    final var subtreeLayoutNeedsUpdate: Bool { !pendingLayout.isEmpty }
+    final var hasLayoutWork: Bool { layoutNeedsUpdate || subtreeLayoutNeedsUpdate }
+    final var subtreeDisplayNeedsUpdate: Bool
     package var cachedRecording: PaintRecording
-    package var cachedPaintDamage: Rect?
-    package var pendingDisplayDamage: Rect?
-    package var storedStyle: ViewStyle
-    package var storedAccessibilityProperties: AccessibilityProperties
-    package var storedAccessibilityChildren: [any Accessible]?
-    package var storedAccessibilityVirtualChildrenProvider:
+    // Full invalidations (including every initial resize) need no rectangles.
+    // A pending partial repaint and the last recording's damage can coexist.
+    private final class PartialDamage {
+        var cached: Rect?
+        var pending: Rect?
+    }
+    private var fullDisplayDamage = false
+    private final var partialDamage: PartialDamage? {
+        get { extras?.partialDamage }
+        set { if newValue != nil || extras != nil { activeExtras.partialDamage = newValue } }
+    }
+    var cachedPaintDamage: Rect? { partialDamage?.cached }
+    var pendingDisplayDamage: Rect? { fullDisplayDamage ? .zero : partialDamage?.pending }
+
+    func invalidateAllPaint() {
+        fullDisplayDamage = true
+        partialDamage?.pending = nil
+    }
+
+    func invalidatePartialPaint(_ rect: Rect) {
+        guard !fullDisplayDamage else { return }
+        if !displayNeedsUpdate {
+            if partialDamage == nil { partialDamage = PartialDamage() }
+            partialDamage!.pending = rect
+        } else if let pending = partialDamage?.pending {
+            partialDamage?.pending = pending.union(rect)
+        }
+    }
+
+    func takePaintDamage() -> Rect? {
+        fullDisplayDamage = false
+        let damage = partialDamage?.pending
+        partialDamage?.pending = nil
+        return damage
+    }
+
+    func finishPaint(_ recording: PaintRecording, damage: Rect?) {
+        if recording != cachedRecording {
+            cachedRecording = recording
+            // A nested display during draw may have cleared the previous damage.
+            if damage != nil && partialDamage == nil { partialDamage = PartialDamage() }
+            partialDamage?.cached = damage
+            recordMutation(.content)
+        }
+        if let partialDamage, partialDamage.cached == nil, partialDamage.pending == nil {
+            self.partialDamage = nil
+        }
+    }
+    // Empty views carry no theme, decoration, drag or animation payload.
+    // Each capability has its own lifetime and default reads never allocate.
+    private final class Override<Value> {
+        var value: Value
+        init(_ value: Value) { self.value = value }
+        static func store(_ value: Value?, in slot: inout Override?) {
+            guard let value else {
+                slot = nil
+                return
+            }
+            if let slot { slot.value = value } else { slot = Override(value) }
+        }
+    }
+    private final var paletteOverride: Override<Palette>? {
+        get { extras?.paletteOverride }
+        set { if newValue != nil || extras != nil { activeExtras.paletteOverride = newValue } }
+    }
+    private var styleOverride: Override<ViewStyle>?
+    private final var transformOverride: Override<Transform>? {
+        get { extras?.transformOverride }
+        set { if newValue != nil || extras != nil { activeExtras.transformOverride = newValue } }
+    }
+    private final var presentationOverride: Override<ViewLayerPresentation>? {
+        get { extras?.presentationOverride }
+        set { if newValue != nil || extras != nil { activeExtras.presentationOverride = newValue } }
+    }
+    private final var shadowOverride: Override<Shadow>? {
+        get { extras?.shadowOverride }
+        set { if newValue != nil || extras != nil { activeExtras.shadowOverride = newValue } }
+    }
+
+    package var storedStyle: ViewStyle {
+        get { styleOverride?.value ?? .none }
+        set {
+            Override.store(newValue == .none ? nil : newValue, in: &styleOverride)
+        }
+    }
+    // Read default properties without allocating. The first mutation
+    // installs the record and subsequent field edits borrow it in place.
+    private final class AccessibilityStorage {
+        var properties = AccessibilityProperties()
+        var children: [any Accessible]?
+        var provider: (@MainActor () -> [AccessibilityVirtualElement])?
+        var actions: [AccessibilityAction: @MainActor (AccessibilityActionRequest) -> Bool] = [:]
+    }
+    private final var accessibilityStorage: AccessibilityStorage? {
+        get { extras?.accessibilityStorage }
+        set { if newValue != nil || extras != nil { activeExtras.accessibilityStorage = newValue } }
+    }
+    private var activeAccessibility: AccessibilityStorage {
+        if let accessibilityStorage { return accessibilityStorage }
+        let storage = AccessibilityStorage()
+        accessibilityStorage = storage
+        return storage
+    }
+    var storedAccessibilityProperties: AccessibilityProperties {
+        get { accessibilityStorage?.properties ?? AccessibilityProperties() }
+        _modify {
+            yield &activeAccessibility.properties
+        }
+    }
+    var storedAccessibilityChildren: [any Accessible]? {
+        get { accessibilityStorage?.children }
+        set {
+            if let newValue {
+                activeAccessibility.children = newValue
+            } else {
+                accessibilityStorage?.children = nil
+            }
+        }
+    }
+    var storedAccessibilityVirtualChildrenProvider:
         (@MainActor () -> [AccessibilityVirtualElement])?
-    package var storedAccessibilityActions:
-        [AccessibilityAction:
-            @MainActor (AccessibilityActionRequest) -> Bool]
-    package var storedTransform: Transform
-    package var storedLayerPresentation: ViewLayerPresentation
-    package var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy]
-    package var storedContextMenuProvider: (@MainActor () -> Menu)?
-    package var storedDragSource: DragSourceConfiguration?
-    package var storedDropDestination: DropDestinationConfiguration?
-    package var storedDropDestinationGeneration: UInt64
-    package var animationRequests: [LayerAnimationKeyPath: ViewAnimationRequest]
-    package var animationHandles: [UInt64: AnimationHandle]
-    package var currentAnimationHandleIDs: [LayerAnimationKeyPath: UInt64]
-    package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken]
-    package var storedFadeTargetOpacity: Double?
-    package var dirtyGenerations: ViewDirtyGenerations
-    package var subtreeDirtyGenerations: ViewDirtyGenerations
+    {
+        get { accessibilityStorage?.provider }
+        set {
+            if let newValue {
+                activeAccessibility.provider = newValue
+            } else {
+                accessibilityStorage?.provider = nil
+            }
+        }
+    }
+    var storedAccessibilityActions:
+        [AccessibilityAction: @MainActor (AccessibilityActionRequest) -> Bool]
+    {
+        get { accessibilityStorage?.actions ?? [:] }
+        _modify { yield &activeAccessibility.actions }
+    }
+    package var storedTransform: Transform { transformOverride?.value ?? .identity }
+    final var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy] {
+        extras?.storedMutationActionPolicies ?? [:]
+    }
+    private final var hasMutationActionPolicies: Bool {
+        extras?.storedMutationActionPolicies.isEmpty == false
+    }
+    private final class Interaction {
+        var menu: (@MainActor () -> Menu)?
+        var source: DragSourceConfiguration?
+        var destination: DropDestinationConfiguration?
+    }
+    private final var interaction: Interaction? {
+        get { extras?.interaction }
+        set { if newValue != nil || extras != nil { activeExtras.interaction = newValue } }
+    }
+    private func trimInteraction() {
+        if let interaction, interaction.menu == nil, interaction.source == nil,
+            interaction.destination == nil
+        {
+            self.interaction = nil
+        }
+    }
+    var storedContextMenuProvider: (@MainActor () -> Menu)? {
+        get { interaction?.menu }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.menu = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
+    var storedDragSource: DragSourceConfiguration? {
+        get { interaction?.source }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.source = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
+    var storedDropDestination: DropDestinationConfiguration? {
+        get { interaction?.destination }
+        set {
+            if interaction == nil && newValue != nil { interaction = Interaction() }
+            interaction?.destination = newValue
+            if newValue == nil { trimInteraction() }
+        }
+    }
+    final package var storedDropDestinationGeneration: UInt64 {
+        get { extras?.storedDropDestinationGeneration ?? 1 }
+        set {
+            if newValue != 1 || extras != nil {
+                activeExtras.storedDropDestinationGeneration = newValue
+            }
+        }
+    }
+    final class Animations {
+        var requests: [LayerAnimationKeyPath: ViewAnimationRequest] = [:]
+        var handles: [UInt64: AnimationHandle] = [:]
+        var current: [LayerAnimationKeyPath: UInt64] = [:]
+    }
+    final var animations: Animations? {
+        get { extras?.animations }
+        set { if newValue != nil || extras != nil { activeExtras.animations = newValue } }
+    }
+    var activeAnimations: Animations {
+        if let animations { return animations }
+        let state = Animations()
+        animations = state
+        return state
+    }
+    final package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] {
+        get { extras?.ownedObservationTokens ?? [:] }
+        _modify { yield &activeExtras.ownedObservationTokens }
+    }
+    final package var storedFadeTargetOpacity: Double? {
+        get { extras?.storedFadeTargetOpacity }
+        set {
+            if newValue != nil || extras != nil { activeExtras.storedFadeTargetOpacity = newValue }
+        }
+    }
+    final var dirtyGenerations: ViewDirtyGenerations
+    private var subtreeGenerations = ViewDirtyGenerations()
+    final var subtreeDirtyGenerations: ViewDirtyGenerations {
+        // A callback may query accessibility or publish during arrangement.
+        uiContext.flushGeometry()
+        uiContext.observeGenerations()
+        return subtreeGenerations
+    }
 
     private var storedFrame: Rect
     private var storedIsHidden: Bool
     private var storedAlphaValue: Double
     private var storedBoundsOrigin: Point
     private var storedClipsToBounds: Bool
-    private var storedShadow: Shadow
     private var storedIsHitTestingEnabled: Bool
-    package var storedGrowFactor: Double = 0
-    package var storedShrinkFactor: Double = 1
-    package var storedLayoutBasis: Double?
-    package var storedMinimumLayoutExtent: Double = 0
-    package var storedMaximumLayoutExtent: Double = .infinity
+    final var authoredLayout = AuthoredStyle.initial
+    final var layoutAttachment: LayoutAttachment?
+    final var detachedLayout: DetachedLayout?
+    var measuringLayout = false
+    // Conformance is a property of the concrete view, independent of
+    // membership and offers. Never cache the provider or its metrics here.
+    private var lacksLayoutBaselines = false
+    final var layoutBaselineProvider: (any LayoutBaselineProviding)? {
+        if lacksLayoutBaselines { return nil }
+        // Runs of one class are common, and the cast searches conformances.
+        let concrete = ObjectIdentifier(type(of: self))
+        if uiContext.classWithoutBaselines != concrete {
+            if let provider = self as? any LayoutBaselineProviding { return provider }
+            uiContext.classWithoutBaselines = concrete
+        }
+        lacksLayoutBaselines = true
+        return nil
+    }
+    final var layoutMemberCount = 0
+    var explicitSize: Size?
+    final var removalTransaction: LayoutRemovalTransaction? {
+        get { extras?.removalTransaction }
+        set { if newValue != nil || extras != nil { activeExtras.removalTransaction = newValue } }
+    }
+    var storedLayoutDirection = LayoutDirection.leftToRight
     public var appearance: Appearance? {
         didSet {
             guard appearance != oldValue else { return }
-            updateAppearanceInheritance()
+            updateAppearanceInheritance(from: parentView)
             notifyEffectiveAppearanceChanged()
         }
     }
     public var palette: Palette? {
-        didSet {
-            guard palette != oldValue else { return }
-            updateAppearanceInheritance()
+        get { paletteOverride?.value }
+        set {
+            guard newValue != paletteOverride?.value else { return }
+            Override.store(newValue, in: &paletteOverride)
+            updateAppearanceInheritance(from: parentView)
             notifyEffectiveAppearanceChanged()
         }
     }
 
     public override init() {
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        #endif
         let uiContext = Application.currentUIContext
         self.id = uiContext.allocateViewID()
         self.accessibilityID = uiContext.allocateAccessibilityID()
         self.uiContext = uiContext
         self.semanticLayerKind = .container
-        self.semanticBackdropMaterial = .none
         self.childViews = []
-        self.childViewsByID = [:]
-        self.childViewIndices = [:]
-        self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
-        self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeLayoutNeedsUpdate = false
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
-        self.cachedPaintDamage = nil
-        self.pendingDisplayDamage = nil
-        self.storedStyle = .none
-        self.storedAccessibilityProperties = AccessibilityProperties()
-        self.storedAccessibilityChildren = nil
-        self.storedAccessibilityVirtualChildrenProvider = nil
-        self.storedAccessibilityActions = [:]
-        self.storedTransform = .identity
-        self.storedLayerPresentation = .default
-        self.storedMutationActionPolicies = [:]
-        self.storedContextMenuProvider = nil
-        self.storedDragSource = nil
-        self.storedDropDestination = nil
-        self.storedDropDestinationGeneration = 1
-        self.animationRequests = [:]
-        self.animationHandles = [:]
-        self.currentAnimationHandleIDs = [:]
-        self.ownedObservationTokens = [:]
-        self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
-        self.subtreeDirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = .zero
         self.storedIsHidden = false
         self.storedAlphaValue = 1
         self.storedBoundsOrigin = .zero
         self.storedClipsToBounds = false
-        self.storedShadow = .none
         self.storedIsHitTestingEnabled = true
         super.init()
-        uiContext.registerEnvironmentConsumer(self)
+        #if LAYOUT_PHASES
+        let registration = ContinuousClock.now
+        #endif
+        environmentIndex = uiContext.registerEnvironmentConsumer(self)
+        #if LAYOUT_PHASES
+        let end = ContinuousClock.now
+        ViewLayoutDiagnostics.current.initializing += start.duration(to: registration)
+        ViewLayoutDiagnostics.current.registering += registration.duration(to: end)
+        #endif
     }
 
     init(layerDescriptor: LayerDescriptor) {
@@ -153,52 +442,22 @@ open class View: Responder, Accessible, ~Sendable {
         self.accessibilityID = uiContext.allocateAccessibilityID()
         self.uiContext = uiContext
         self.semanticLayerKind = layerDescriptor.kind
-        self.semanticBackdropMaterial = layerDescriptor.backdropMaterial
         self.childViews = []
-        self.childViewsByID = [:]
-        self.childViewIndices = [:]
-        self.dirtyChildViewIDs = []
         self.intrinsicContentSizeNeedsUpdate = false
-        self.layoutNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeLayoutNeedsUpdate = false
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
-        self.cachedPaintDamage = nil
-        self.pendingDisplayDamage = nil
-        self.storedStyle = .none
-        self.storedAccessibilityProperties = AccessibilityProperties()
-        self.storedAccessibilityChildren = nil
-        self.storedAccessibilityVirtualChildrenProvider = nil
-        self.storedAccessibilityActions = [:]
-        self.storedTransform = .identity
-        self.storedLayerPresentation = .default
-        self.storedMutationActionPolicies = [:]
-        self.storedContextMenuProvider = nil
-        self.storedDragSource = nil
-        self.storedDropDestination = nil
-        self.storedDropDestinationGeneration = 1
-        self.animationRequests = [:]
-        self.animationHandles = [:]
-        self.currentAnimationHandleIDs = [:]
-        self.ownedObservationTokens = [:]
-        self.storedFadeTargetOpacity = nil
         self.dirtyGenerations = ViewDirtyGenerations()
-        self.subtreeDirtyGenerations = ViewDirtyGenerations()
-        self.storedFrame = Rect(
-            x: layerDescriptor.frame.x,
-            y: layerDescriptor.frame.y,
-            width: layerDescriptor.frame.width,
-            height: layerDescriptor.frame.height
-        )
+        self.storedFrame = layerDescriptor.frame
         self.storedIsHidden = layerDescriptor.isHidden
         self.storedAlphaValue = layerDescriptor.opacity
         self.storedBoundsOrigin = .zero
         self.storedClipsToBounds = false
-        self.storedShadow = layerDescriptor.shadow
         self.storedIsHitTestingEnabled = true
         super.init()
-        uiContext.registerEnvironmentConsumer(self)
+        semanticBackdropMaterial = layerDescriptor.backdropMaterial
+        if layerDescriptor.shadow != .none { shadowOverride = Override(layerDescriptor.shadow) }
+        environmentIndex = uiContext.registerEnvironmentConsumer(self)
     }
 
     // Every public subclass declares `isolated deinit {}`, even an empty one:
@@ -206,36 +465,68 @@ open class View: Responder, Accessible, ~Sendable {
     // module interface, which then fails verification. The declaration
     // changes nothing at runtime, since an override must keep the isolation.
     isolated deinit {
-        cancelOwnedObservations()
-        uiContext.unregisterEnvironmentConsumer(id)
+        if extras != nil {
+            removalTransaction?.cancel()
+            cancelOwnedObservations()
+            cancelOwnedAnimationHandles()
+        }
+        uiContext.unregisterEnvironmentConsumer(environmentIndex)
         uiContext.cancelAnimations(owner: self)
         uiContext.cancelFrameCallbacks(owner: self)
-        cancelOwnedAnimationHandles()
+        if let attachment = layoutAttachment {
+            #if LAYOUT_PHASES
+            let start = ContinuousClock.now
+            defer { ViewLayoutDiagnostics.current.retiring += start.duration(to: .now) }
+            #endif
+            attachment.store.remove(attachment.token)
+        }
+        guard !childViews.isEmpty else { return }
+        for child in childViews {
+            // The link already reads as nil, but still holds this address.
+            child.parentLink = ViewLink(nil)
+            if layoutAttachment != nil, child.childSlot.participates {
+                child.childSlot = .ordinary
+                if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
+            }
+        }
+        var children: [View] = []
+        swap(&children, &childViews)
+        uiContext.releaseChildren(&children)
     }
 
     public func addSubview(_ child: View) {
         insertSubview(child, at: childViews.count)
     }
 
+    /// Inserts or reorders a native child. Invalid indices leave both trees intact.
     public func insertSubview(_ child: View, at requestedIndex: Int) {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append { self.insertSubview(child, at: requestedIndex) }
+            return
+        }
         guard canAdopt(child) else { return }
-        let currentIndex =
-            child.parentView === self
-            ? childViewIndices[child.id]
-            : nil
+        insertValidatedSubview(child, at: requestedIndex, owner: child.parentView)
+    }
+
+    // Both arranged and ordinary insertion validate adoption before this
+    // step. Resolve ownership once, before detach or appearance callbacks.
+    func insertValidatedSubview(_ child: View, at requestedIndex: Int, owner: View?) {
+        let currentIndex = owner === self ? indexOfChild(child) : nil
         let finalCount =
             childViews.count
             - (currentIndex == nil ? 0 : 1)
-        let index = min(max(0, requestedIndex), finalCount)
+        guard (0...childViews.count).contains(requestedIndex) else { return }
+        let index = min(requestedIndex, finalCount)
         if currentIndex == index {
             return
         }
         if let currentIndex {
-            childViews.remove(at: currentIndex)
-            childViews.insert(child, at: index)
-            reindexChildren(startingAt: min(currentIndex, index))
-            if child.childSlot != .ordinary { setNeedsLayout() }
-            markSubtreeNeedsLayout()
+            editChildren {
+                $0.remove(at: currentIndex)
+                $0.insert(child, at: index)
+            }
+            reindexChildren(startingAt: min(currentIndex, index), through: max(currentIndex, index))
+            layoutMembershipChanged()
             markSubtreeNeedsDisplay()
             recordMutation(.structure)
             return
@@ -243,19 +534,21 @@ open class View: Responder, Accessible, ~Sendable {
 
         // A detached view and its new parent share a UI context. Without
         // overrides, attachment cannot change the environment it resolves.
-        let compareAppearance =
-            hasAppearanceOverrides || child.parentView != nil || child.parentWindow != nil
-            || child.owningViewController != nil
+        let attached =
+            owner != nil || child.parentWindow != nil || child.owningViewController != nil
+        let compareAppearance = hasAppearanceOverrides || attached
         let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
-        child.detachFromSwiftTree()
+        if attached { child.detachFromSwiftTree() }
         if index == childViews.endIndex {
-            childViews.append(child)
+            appendNativeChild(child)
         } else {
-            childViews.insert(child, at: index)
+            editChildren { $0.insert(child, at: index) }
+            reindexChildren(startingAt: index)
         }
-        childViewsByID[child.id] = child
-        reindexChildren(startingAt: index)
         child.parentView = self
+        if index + 1 < childViews.count, layoutMemberCount > 0 {
+            layoutAttachment!.store.membersChanged(self)
+        }
         // Controls can resolve their colors before entering the hierarchy.
         if let (appearance, palette) = previous,
             appearance != child.effectiveAppearance || palette != child.effectivePalette
@@ -264,7 +557,9 @@ open class View: Responder, Accessible, ~Sendable {
         }
         // The new child carries its own dirty state; the ancestors that will run
         // the next pass have to learn there is now work under them.
-        markSubtreeNeedsLayout()
+        if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
+            scheduleLayoutChild(child)
+        }
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
@@ -277,19 +572,31 @@ open class View: Responder, Accessible, ~Sendable {
     /// transaction-sized teardown use this instead of repeatedly shifting and
     /// reindexing the same sibling array.
     public func removeSubviews(_ children: [View]) {
-        let removedIDs = Set(
-            children.lazy.compactMap { child in
-                child.parentView === self ? child.id : nil
-            })
-        guard !removedIDs.isEmpty else { return }
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append { self.removeSubviews(children) }
+            return
+        }
+        var removed = Array(repeating: false, count: childViews.count)
+        var count = 0
+        for child in children {
+            guard let index = indexOfChild(child), !removed[index] else { continue }
+            removed[index] = true
+            count += 1
+        }
+        guard count > 0 else { return }
 
         var retained: [View] = []
-        retained.reserveCapacity(childViews.count - removedIDs.count)
-        for child in childViews {
-            guard removedIDs.contains(child.id) else {
+        var firstRemoval = childViews.count
+        var tail = 0
+        retained.reserveCapacity(childViews.count - count)
+        for (index, child) in childViews.enumerated() {
+            guard removed[index] else {
                 retained.append(child)
+                tail += 1
                 continue
             }
+            firstRemoval = min(firstRemoval, retained.count)
+            tail = 0
             child.notifyRetainedHierarchyWillDetach()
             child.window?.windowScene?.cancelInputSequences(capturedBy: child)
             if let owningViewController = child.owningViewController,
@@ -297,18 +604,15 @@ open class View: Responder, Accessible, ~Sendable {
             {
                 owningViewController.clearLoadedView()
             }
+            if child.childSlot.participates { detachLayoutChild(child) }
             child.parentView = nil
-            if child.childSlot != .ordinary { setNeedsLayout() }
             child.childSlot = .ordinary
             child.parentWindow = nil
             child.owningViewController = nil
-            childViewsByID[child.id] = nil
-            childViewIndices[child.id] = nil
         }
         childViews = retained
-        childViewIndices.removeAll(keepingCapacity: true)
         reindexChildren(startingAt: 0)
-        markSubtreeNeedsLayout()
+        layoutMembershipChanged()
         markSubtreeNeedsDisplay()
         recordMutation(.structure)
     }
@@ -341,30 +645,78 @@ open class View: Responder, Accessible, ~Sendable {
     public var frame: Rect {
         get { storedFrame }
         set {
-            precondition(
-                newValue.isFinite
-                    && newValue.size.width >= 0
-                    && newValue.size.height >= 0,
-                "a view frame must be finite with nonnegative dimensions")
-            guard newValue != storedFrame else { return }
-            let sizeChanged = newValue.size != storedFrame.size
-            storedFrame = newValue
-            recordMutation(.geometry)
-            if sizeChanged {
-                setNeedsLayout()
-                setNeedsDisplay()
+            if uiContext.deferringLayoutChanges && uiContext.arrangingViewID != id {
+                deferFrame(newValue)
+                return
             }
+            commitFrame(newValue)
         }
     }
 
+    // Keep resilient rectangle capture off ordinary writes. Always enqueue
+    // before comparing: a prior deferred write can change the live frame.
+    @inline(never)
+    private func deferFrame(_ rect: Rect) {
+        uiContext.layoutEdits.append { self.frame = rect }
+    }
+
+    // The view owns the committed rectangle even after detachment. A
+    // logical result is only a proposal until arrange accepts it.
+    private func commitFrame(_ rect: borrowing Rect, fromArrange: Bool = false) {
+        let sizeChanged: Bool
+        // Compare outside the property, which no other access then overlaps.
+        var next = storedFrame
+        switch next.commit(rect) {
+        case .invalid:
+            preconditionFailure("a view frame must be finite with nonnegative dimensions")
+        case .unchanged: return
+        case .translated: sizeChanged = false
+        case .resized: sizeChanged = true
+        }
+        storedFrame = next
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameWrites += 1
+        if !sizeChanged { ViewLayoutDiagnostics.current.translatedFrames += 1 }
+        #endif
+        // Overrides and animated removals may assign through the setter.
+        // Only a resize outside arrangement changes the explicit size.
+        if sizeChanged && !fromArrange && uiContext.arrangingViewID != id {
+            assignExplicitSize(rect)
+        }
+        if uiContext.isDelivering(to: id) {
+            recordDeliveredGeometry()
+        } else {
+            recordMutation(.geometry)
+        }
+        if sizeChanged {
+            setNeedsLayout()
+            setNeedsDisplay()
+        }
+    }
+
+    // Keep Size metadata and the invalidation walk off the arrangement path.
+    @inline(never)
+    private func assignExplicitSize(_ rect: borrowing Rect) {
+        explicitSize = rect.size
+        if childSlot.participates { invalidateLayout(.content) }
+    }
+
+    /// Hides and collapses a layout member. Use `layoutStyle.visibility` to reserve space.
     public var isHidden: Bool {
-        get { storedIsHidden }
+        get { storedIsHidden || authoredLayout.visibility != .visible }
         set {
+            if uiContext.deferringLayoutChanges {
+                uiContext.layoutEdits.append { self.isHidden = newValue }
+                return
+            }
             guard newValue != storedIsHidden else { return }
             storedIsHidden = newValue
+            if childSlot.participates { invalidateLayout(.style) }
             recordMutation(.visibility)
         }
     }
+
+    var collapsesLayout: Bool { storedIsHidden && childSlot.participates }
 
     public var alphaValue: Double {
         get { storedAlphaValue }
@@ -393,9 +745,7 @@ open class View: Responder, Accessible, ~Sendable {
     /// `bounds.origin`, and so stays unaware that scrolling exists.
     public var bounds: Rect {
         get {
-            Rect(
-                x: boundsOrigin.x, y: boundsOrigin.y,
-                width: frame.size.width, height: frame.size.height)
+            Rect(origin: storedBoundsOrigin, size: storedFrame.size)
         }
         set {
             // Size is the frame's to own; assigning it here would contradict
@@ -441,7 +791,7 @@ open class View: Responder, Accessible, ~Sendable {
                 newValue.isFinite,
                 "a view transform must be finite")
             guard newValue != storedTransform else { return }
-            storedTransform = newValue
+            Override.store(newValue == .identity ? nil : newValue, in: &transformOverride)
             recordMutation(.transform)
         }
     }
@@ -495,10 +845,10 @@ open class View: Responder, Accessible, ~Sendable {
     /// (composite NSShadow-style) — sets all four CALayer split shadow
     /// properties at once.
     public var shadow: Shadow {
-        get { storedShadow }
+        get { shadowOverride?.value ?? .none }
         set {
-            guard newValue != storedShadow else { return }
-            storedShadow = newValue
+            guard newValue != shadow else { return }
+            Override.store(newValue == .none ? nil : newValue, in: &shadowOverride)
             recordMutation(.style)
         }
     }
@@ -508,10 +858,10 @@ open class View: Responder, Accessible, ~Sendable {
     /// pose into one value keeps publication state snapshot-based instead of
     /// spreading lifecycle fields across the view.
     public var layerPresentation: ViewLayerPresentation {
-        get { storedLayerPresentation }
+        get { presentationOverride?.value ?? .default }
         set {
-            guard newValue != storedLayerPresentation else { return }
-            storedLayerPresentation = newValue
+            guard newValue != layerPresentation else { return }
+            Override.store(newValue == .default ? nil : newValue, in: &presentationOverride)
             recordMutation(.style)
         }
     }
@@ -559,31 +909,197 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// The client surface this view's layer displays instead of its drawing;
     /// set only by `ExternalImageView`.
-    package var externalLayerFrame: ExternalLayerFrame?
+    final package var externalLayerFrame: ExternalLayerFrame? {
+        get { extras?.externalLayerFrame }
+        set { if newValue != nil || extras != nil { activeExtras.externalLayerFrame = newValue } }
+    }
+
+    // Preserve each child's identity and policy. Carry only the latest
+    // generation up a shared path, even if the child was already dirty.
+    private func recordDeliveredGeometry() {
+        #if LAYOUT_PHASES
+        let start = ContinuousClock.now
+        defer { ViewLayoutDiagnostics.current.geometryEffects += start.duration(to: .now) }
+        #endif
+        let context = uiContext
+        dirtyGenerations.geometry = context.recordGeometryWrite()
+        if context.hasActionPolicy || hasMutationActionPolicies {
+            recordActionPolicy(.geometry)
+        }
+        parentLink.borrow { $0.markDirtyChild(self) }
+        if !context.frameRequestPending { context.requestFrame() }
+        if context.hasActiveTextInput {
+            invalidateActiveTextInputGeometry(in: context.deliveryWindow)
+        }
+    }
+
+    // Only the parent's damage interval waits. Adjacent absolute writes
+    // can share damage even when they moved by different amounts.
+    struct TranslationRun {
+        var start = 0
+        var end = 0
+    }
+
+    func acceptTranslation(
+        _ child: View, at index: Int, to target: Placed, run: inout TranslationRun
+    ) -> Bool {
+        let context = uiContext
+        assert(type(of: child) == View.self && index >= 0)
+        guard context.deferringLayoutChanges, context.frameRequestPending,
+            !context.hasActiveTextInput,
+            context.currentActionPolicy == .none, !child.hasMutationActionPolicies,
+            child.storedFrame.width == target.width,
+            child.storedFrame.height == target.height
+        else { return false }
+        let x = child.storedFrame.x
+        let y = child.storedFrame.y
+        guard target.x.isFinite, target.y.isFinite, x != target.x || y != target.y else {
+            return false
+        }
+        if run.end != index { finishTranslations(&run) }
+        if run.start == run.end { run.start = index }
+        run.end = index + 1
+        if x != target.x { child.storedFrame.x = target.x }
+        if y != target.y { child.storedFrame.y = target.y }
+        child.dirtyGenerations.geometry = context.recordGeometryWrite()
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameWrites += 1
+        ViewLayoutDiagnostics.current.translatedFrames += 1
+        ViewLayoutDiagnostics.current.directFrames += 1
+        #endif
+        return true
+    }
+
+    func finishTranslations(_ run: inout TranslationRun) {
+        guard run.start < run.end else { return }
+        let start = Int32(run.start)
+        let end = Int32(run.end)
+        if dirtyStart == dirtyEnd {
+            dirtyStart = start
+            dirtyEnd = end
+        } else if start <= dirtyEnd && end >= dirtyStart {
+            dirtyStart = min(start, dirtyStart)
+            dirtyEnd = max(end, dirtyEnd)
+        } else {
+            for i in run.start..<run.end { markDirtyChild(childViews[i]) }
+        }
+        run.start = run.end
+    }
+
+    private func recordActionPolicy(_ domain: ViewDirtyDomain) {
+        // ViewLayerDiff treats absence as .none. A later unanimated edit
+        // must still cancel a policy recorded earlier in the transaction.
+        let policy = uiContext.currentActionPolicy
+        if policy == .none {
+            if hasMutationActionPolicies {
+                activeExtras.storedMutationActionPolicies.removeValue(forKey: domain)
+            }
+        } else {
+            activeExtras.storedMutationActionPolicies[domain] = policy
+        }
+    }
+
+    private func markDirtyChild(_ child: View) {
+        let index = child.siblingIndex
+        if index >= dirtyStart && index < dirtyEnd { return }
+        if dirtyStart == dirtyEnd {
+            dirtyStart = index
+            dirtyEnd = index + 1
+        } else if index == dirtyEnd {
+            dirtyEnd += 1
+        } else if index + 1 == dirtyStart {
+            dirtyStart = index
+        } else {
+            guard child.dirtyGeneration <= dirtyChildrenSince else { return }
+            child.dirtyGeneration = uiContext.latestGeneration
+            dirtyOthers.append(index)
+        }
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.dirtyChildInsertions += 1
+        #endif
+    }
+
+    func clearDirtyChildren() {
+        uiContext.observeGenerations()
+        discardDirtyChildren()
+    }
+
+    func discardDirtyChildren() {
+        dirtyStart = 0
+        dirtyEnd = 0
+        if !dirtyOthers.isEmpty { dirtyOthers.removeAll(keepingCapacity: true) }
+        dirtyChildrenSince = uiContext.latestGeneration
+    }
+
+    // Append in reverse native order for the publisher's traversal stack.
+    // The run may since have grown over some of the others.
+    func visitDirtyChildren(scratch: inout [Int], _ visit: (Int, View) -> Void) {
+        let start = Int(dirtyStart)
+        let end = Int(dirtyEnd)
+        scratch.removeAll(keepingCapacity: true)
+        for other in dirtyOthers {
+            let index = Int(other)
+            if index < start || index >= end { scratch.append(index) }
+        }
+        scratch.sort()
+        while let index = scratch.last, index >= end {
+            visit(index, childViews[index])
+            scratch.removeLast()
+        }
+        for index in (start..<end).reversed() { visit(index, childViews[index]) }
+        for index in scratch.reversed() { visit(index, childViews[index]) }
+    }
+
+    func propagateGeometry(_ generation: UInt64) {
+        if subtreeGenerations.geometry > uiContext.observedGenerations { return }
+        subtreeGenerations.geometry = generation
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.ancestorMarks += 1
+        #endif
+        markAncestors(.geometry, generation)
+    }
+
+    /// Tell every ancestor that something below it changed. An ancestor
+    /// marked since anyone last read a summary already differs from what they
+    /// read, and so does everything above it. A moved subtree keeps its marks:
+    /// its new parent records a structure change, which visits every child.
+    private func markAncestors(_ domain: ViewDirtyDomain, _ generation: UInt64) {
+        let observed = uiContext.observedGenerations
+        var branch = ViewLink(self)
+        var link = parentLink
+        while let next = link.borrow({ current -> ViewLink? in
+            branch.borrow { current.markDirtyChild($0) }
+            guard current.subtreeGenerations[domain] <= observed else { return nil }
+            current.subtreeGenerations[domain] = generation
+            #if LAYOUT_DIAGNOSTICS
+            ViewLayoutDiagnostics.current.ancestorMarks += 1
+            #endif
+            branch = link
+            return current.parentLink
+        }), let next {
+            link = next
+        }
+    }
 
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {
+        if domain == .structure {
+            discardDirtyChildren()
+        }
+        if domain == .geometry { uiContext.flushGeometry() }
         let generation = uiContext.allocateGeneration()
         uiContext.requestFrame()
         dirtyGenerations[domain] = generation
         if domain != .accessibility {
-            storedMutationActionPolicies[domain] = uiContext.currentActionPolicy
+            recordActionPolicy(domain)
         }
-        var branch = self
-        var ancestor = parentView
-        while let current = ancestor {
-            current.subtreeDirtyGenerations[domain] = generation
-            current.dirtyChildViewIDs.insert(branch.id)
-            branch = current
-            ancestor = current.parentView
-        }
-        if domain == .geometry
-            || domain == .scrolling
-            || domain == .transform
-            || domain == .structure
-        {
-            // The dirty walk already reached the root, the only view attached to a window.
-            invalidateActiveTextInputGeometry(in: branch.parentWindow)
+        markAncestors(domain, generation)
+        if uiContext.hasActiveTextInput {
+            switch domain {
+            case .geometry, .scrolling, .transform, .structure:
+                invalidateActiveTextInputGeometry(in: window)
+            default: break
+            }
         }
         return generation
     }
@@ -632,7 +1148,10 @@ open class View: Responder, Accessible, ~Sendable {
     /// so typing in a search field that rebuilds its results would drop focus on
     /// every keystroke. With it, focus is restored by name to whatever view now
     /// occupies that role.
-    public var focusKey: String?
+    public var focusKey: String? {
+        get { extras?.focusKey }
+        set { if newValue != nil || extras != nil { activeExtras.focusKey = newValue } }
+    }
 
     /// Marks a subtree as a focus group or modal focus boundary.
     public var focusScopeBehavior: FocusScopeBehavior = .none
@@ -658,7 +1177,10 @@ open class View: Responder, Accessible, ~Sendable {
         let radii: CornerRadius
         let color: Color
     }
-    var ringVisual: GraphicsContext.Visual<RingInputs>?
+    private final var ringVisual: GraphicsContext.Visual<RingInputs>? {
+        get { extras?.ringVisual }
+        _modify { yield &activeExtras.ringVisual }
+    }
 
     /// Whether the standard ring is added after this view draws.
     open var drawsFocusRing: Bool { acceptsFirstResponder }
@@ -687,7 +1209,7 @@ open class View: Responder, Accessible, ~Sendable {
     // MARK: - Tracking
 
     /// This view's tracking areas, in the order added.
-    public private(set) var trackingAreas: [TrackingArea] = []
+    public var trackingAreas: [TrackingArea] { extras?.trackingAreas ?? [] }
 
     /// Whether the pointer is currently inside one of this view's tracking
     /// areas. Maintained by the scene, which is the only thing that can know the
@@ -707,11 +1229,11 @@ open class View: Responder, Accessible, ~Sendable {
 
     public func addTrackingArea(_ area: TrackingArea) {
         area.attach(to: self)
-        trackingAreas.append(area)
+        activeExtras.trackingAreas.append(area)
     }
 
     public func removeTrackingArea(_ area: TrackingArea) {
-        trackingAreas.removeAll { $0 === area }
+        extras?.trackingAreas.removeAll { $0 === area }
         if trackingAreas.isEmpty { isHovered = false }
     }
 
@@ -769,16 +1291,35 @@ open class View: Responder, Accessible, ~Sendable {
     /// This view's natural unconstrained size. Reading it is side-effect free.
     open var intrinsicContentSize: Size { .zero }
 
+    /// Measures a styled hierarchy or a manual view without publishing geometry.
     open func measure(_ constraints: LayoutConstraints) -> Size {
-        constraints.constrain(intrinsicContentSize)
+        if layoutMemberCount > 0 {
+            return measureLayout(constraints)
+        }
+        let intrinsic = intrinsicContentSize
+        if childSlot.participates, intrinsic == .zero, let explicitSize {
+            return constraints.constrain(explicitSize)
+        }
+        return constraints.constrain(intrinsic)
     }
 
+    /// Assigns a local frame. The enclosing layout pass settles nested participants.
     open func arrange(in rect: Rect) {
-        if frame != rect { frame = rect }
-        layoutIfNeeded()
+        if uiContext.arrangingViewID == id {
+            commitFrame(rect, fromArrange: true)
+        } else if frame != rect {
+            frame = rect
+        }
+        if !uiContext.deferringLayoutChanges { layoutIfNeeded() }
     }
 
+    /// Invalidates measurement and the ancestor path that depends on it.
     open func invalidateIntrinsicContentSize() {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append { self.invalidateIntrinsicContentSize() }
+            return
+        }
+        invalidateLayout(.content)
         intrinsicContentSizeNeedsUpdate = true
         setNeedsLayout()
         parentView?.setNeedsLayout()
@@ -787,8 +1328,8 @@ open class View: Responder, Accessible, ~Sendable {
     open func setNeedsLayout() {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
-        uiContext.requestFrame()
-        parentView?.markSubtreeNeedsLayout()
+        if !uiContext.frameRequestPending { uiContext.requestFrame() }
+        if !subtreeLayoutNeedsUpdate { parentLink.borrow { $0.scheduleLayoutChild(self) } }
     }
 
     open func setNeedsDisplay() {

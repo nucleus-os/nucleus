@@ -223,6 +223,7 @@ public final class TextInputContext {
             adapter?.textInputDidDeactivate(activeClient)
         }
         activeClient = client
+        (client as? View)?.uiContext.textInputDidActivate(self)
         adapter?.textInputDidActivate(client)
     }
 

@@ -1,8 +1,9 @@
 # Hermes runtime plan
 
-Status: active. Phase 1 is next and opens the NitroUI
-track: Phase 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
-consumes what this plan produces. Phase 6 waits with the
+Status: active. Phases 1 through 5 land in
+[NitroUI platform Phase 2](nitro-ui-platform-plan.md) after the native
+Swift layout migration. Phase 5 verifies the runtime integration.
+Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
 
 ## Invariant
@@ -32,22 +33,26 @@ comes from the same build:
 
 ## Current state
 
-NitroUI's `nitro-hermes` 0.5.0 builds Hermes `static_h` at `26fbb82fad`
-(release `260318099.0.0`) as a Swift package for Apple platforms only. Its
+The [selected NitroUI release](nitro-ui-upstream-compatibility-plan.md#phase-1--reproduce-the-dependency-set)
+uses `nitro-hermes` 0.6.1 at [563b73fc8684](https://github.com/facebook/hermes/tree/563b73fc868409b3b59ca77278b9fad963e507aa).
+Its [Swift package](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-hermes/Package.swift)
+builds `static_h` for Apple platforms with release string `260318099.0.0`. Its
 manifest lists the sources and settings of the pinned revision by hand,
 reaches C++'s exception and RTTI boundaries through `unsafeFlags`, links
 Foundation, and always defines `NDEBUG`, so it has no debugger. Its host
 compilers build separately through upstream CMake and ship as npm packages
 for `darwin-arm64`, `darwin-x64`, `linux-x64`, and `win32-x64`, with `Intl`
 disabled everywhere but macOS. At that revision Hermes implements `Intl` for
-Apple platforms (`PlatformIntlApple.mm`, 2,680 lines over Foundation) and
+Apple platforms (`PlatformIntlApple.mm` over Foundation) and
 Android (`PlatformIntlAndroid.cpp`, over Java), and for nothing else:
 upstream deleted its unfinished ICU4C backend and the ICU dependency in
 `5cf80e4e97`, and `HERMES_ENABLE_INTL=ON` is a configure error on any other
 platform. Hermes's own Unicode layer, which serves normalization, case
 conversion, and comparison when `Intl` is off, needs no ICU.
 
-Collider builds no Hermes, and no Nucleus target links it.
+Collider uses the release compiler packages only to reproduce the
+upstream layout bindings. No Nucleus target links Hermes. Compile every
+unit for a shipping runtime again with that runtime's own compiler.
 
 ## Decisions
 

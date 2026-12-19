@@ -205,6 +205,7 @@ extension UIContext {
     }
 
     public func cancelAnimations(owner: AnyObject) {
+        guard !valueAnimationRecords.isEmpty else { return }
         let ownerID = ObjectIdentifier(owner)
         let ids = valueAnimationRecords.compactMap { id, record in
             record.slot.owner == ownerID ? id : nil
@@ -430,8 +431,14 @@ extension UIContext {
     /// Ask the host for a frame, once until the frame runs. Work arriving
     /// while a frame runs is that frame's own and asks for nothing.
     package func requestFrame() {
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.frameRequests += 1
+        #endif
         guard !frameRequestPending, !isRunningFrame else { return }
         frameRequestPending = true
+        #if LAYOUT_DIAGNOSTICS
+        if frameRequestHandler != nil { ViewLayoutDiagnostics.current.hostNotifications += 1 }
+        #endif
         frameRequestHandler?()
     }
 }

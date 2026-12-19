@@ -9,6 +9,9 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
+const manifestHeader = "// swift-tools-version: 6.4\nimport PackageDescription\n"
+const nativePlatforms = `platforms: [.macOS("27")]`
+
 // Products selects only library products among the target's build roots.
 func Products(graph framework.Graph, platform framework.Platform) []string {
 	roots := graph.Roots(platform)
@@ -179,7 +182,7 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 			return "", fmt.Errorf("no prebuilt Android dependency for %s", pkg.Name)
 		}
 	}
-	return fmt.Sprintf("// swift-tools-version: 6.4\nimport PackageDescription\n\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
+	return fmt.Sprintf(manifestHeader+"\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
 		product, product, QuotedList(roots), strings.Join(targets, ",\n        ")), nil
 }
 
@@ -214,7 +217,11 @@ func QuotedList(values []string) string {
 // and targets its SwiftPM evaluates, from Collider's declarations, with
 // binary as the native binary target.
 func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
-	modules, packages, err := closure(graph, platform, Products(graph, platform))
+	return section(graph, platform, Products(graph, platform), binary)
+}
+
+func section(graph framework.Graph, platform framework.Platform, roots []string, binary string) (string, error) {
+	modules, packages, err := closure(graph, platform, roots)
 	if err != nil {
 		return "", err
 	}
@@ -226,7 +233,9 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		}
 		targets = append(targets, target)
 	}
-	targets = append(targets, binary)
+	if binary != "" {
+		targets = append(targets, binary)
+	}
 	var dependencies []string
 	for _, pkg := range packages {
 		if pkg.Local != "" {
@@ -235,11 +244,11 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		dependencies = append(dependencies, dependency(pkg))
 	}
 	var products []string
-	if platform == framework.Linux {
+	if platform == framework.Linux && binary != "" {
 		products = append(products, `.plugin(name: "NucleusShaders", targets: ["NucleusShaders"])`)
 		targets = append(targets, `.plugin(name: "NucleusShaders", capability: .buildTool(), dependencies: ["slangc"])`)
 	}
-	for _, name := range Products(graph, platform) {
+	for _, name := range roots {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
 	}
@@ -258,7 +267,7 @@ type Part struct {
 // and downloads only its own binary.
 func Manifest(parts []Part) string {
 	var manifest strings.Builder
-	manifest.WriteString("// swift-tools-version: 6.4\nimport PackageDescription\n")
+	manifest.WriteString(manifestHeader)
 	var supported []string
 	for index, part := range parts {
 		keyword := "#elseif"
@@ -269,6 +278,6 @@ func Manifest(parts []Part) string {
 		supported = append(supported, part.OS)
 	}
 	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
-	manifest.WriteString("let package = Package(name: \"NucleusSDK\", platforms: [.macOS(\"27\")], products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")
+	manifest.WriteString("let package = Package(name: \"NucleusSDK\", " + nativePlatforms + ", products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")
 	return manifest.String()
 }

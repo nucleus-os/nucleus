@@ -217,7 +217,7 @@ for process-wide limits and prolonged stalls.
 
 Run `inputPresentationAndCapture` and
 `connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed` in
-`session-kms.linux-x86_64`. Before changing the wake path, run
+`session-timing.linux-x86_64`. Before changing the wake path, run
 `20261217T023449.311Z-2395219255` on the shared RTX 4090 at virtual
 60 Hz produced the following median / nearest-rank p99 in milliseconds.
 Each row contains 500 samples. Input ends at client receipt. Presentation
@@ -422,7 +422,7 @@ group by 1,2 order by 1,2;
 
 ### Matching an input to GPU work
 
-Run `collider test session-kms.linux-x86_64 --trace --filter fullImageComposition`.
+Run `collider test session-timing.linux-x86_64 --trace --filter fullImageComposition`.
 In `20261217T044004.567Z/test.session-kms.linux-x86_64.pftrace`, which
 work missed a target? This 3840×2160 virtual 60 Hz run with capture
 checks every response and includes client pixel preparation. Keep it

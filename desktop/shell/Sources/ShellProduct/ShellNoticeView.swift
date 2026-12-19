@@ -8,11 +8,11 @@ package final class ShellNoticeView: View {
     package let titleLabel: Label
     package let bodyLabel: Label
 
-    private let column: StackView
+    private let column: View
     private var actionButtons: [Button] = []
 
     package init(title: String = "", body: String = "") {
-        column = StackView(axis: .vertical, spacing: 4, alignment: .fill)
+        column = View(flow: .column, gap: 4, alignment: .stretch)
         titleLabel = Label(title)
         bodyLabel = Label(body)
         super.init()
@@ -22,7 +22,7 @@ package final class ShellNoticeView: View {
         bodyLabel.lineBreakMode = .byWordWrapping
         bodyLabel.numberOfLines = 6
 
-        column.layoutMargins = EdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        column.layoutStyle.padding = LayoutInsets(top: 8, right: 10, bottom: 8, left: 10)
         addSubview(column)
         column.addArrangedSubview(titleLabel)
         column.addArrangedSubview(bodyLabel)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/chromium"
+	"github.com/nucleus-os/nucleus/collider/internal/headless"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -155,7 +156,7 @@ func (c Comparison) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			outputBytes, err := browserResult(actual.Bytes())
+			outputBytes, err := headless.Result(actual.Bytes())
 			if err != nil {
 				return nil, err
 			}

@@ -1,0 +1,115 @@
+import Dispatch
+import Testing
+import UITestSupport
+
+@testable import NucleusUI
+
+@MainActor
+@Suite(.uiContext) struct ViewLinkTests {
+    private final class Probe: View {
+        var received = 0
+        var onEnvironment: (() -> Void)?
+        var onDestroy: (() -> Void)?
+
+        override func environmentDidChange(_ changes: UIEnvironmentChanges) {
+            received += 1
+            onEnvironment?()
+            super.environmentDidChange(changes)
+        }
+
+        isolated deinit { onDestroy?() }
+    }
+
+    private func toggleAppearance(of context: UIContext) {
+        context.updateEnvironment(
+            UIEnvironment(appearance: context.environment.appearance == .light ? .dark : .light))
+    }
+
+    /// Drop the last reference on another thread while the main actor
+    /// waits, leaving a view whose release began and whose deinit has not.
+    private func releaseElsewhere(_ view: consuming View) {
+        nonisolated(unsafe) let reference = unsafe Unmanaged.passRetained(view)
+        _ = consume view
+        let released = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            unsafe reference.release()
+            released.signal()
+        }
+        released.wait()
+    }
+
+    @Test func releaseOnAnotherThreadClearsLinksBeforeDestruction() async {
+        let child = Probe()
+        var destroyed = 0
+        releaseElsewhere(
+            {
+                let parent = Probe()
+                parent.onDestroy = { destroyed += 1 }
+                parent.addArrangedSubview(child)
+                return parent
+            }())
+        #expect(destroyed == 0)
+
+        // Both the parent link and the environment registry can still see
+        // the dying view. Neither may revive it.
+        #expect(child.parentView == nil)
+        toggleAppearance(of: child.uiContext)
+        #expect(child.received == 1)
+        child.layoutStyle = LayoutStyle(width: .points(20))
+        child.layoutIfNeeded()
+
+        while destroyed == 0 { await Task.yield() }
+        #expect(child.parentView == nil)
+        let next = View()
+        next.addArrangedSubview(child)
+        #expect(child.parentView === next)
+    }
+
+    @Test func destroyedViewIsAbsentFromItsOwnLinks() {
+        let child = View()
+        var seen: View? = child
+        do {
+            let parent = Probe()
+            parent.addSubview(child)
+            parent.onDestroy = { seen = child.parentView }
+            #expect(child.parentView === parent)
+        }
+        #expect(seen == nil)
+        #expect(child.parentView == nil)
+    }
+
+    @Test(arguments: [false, true]) func deepTreeReleasesWithoutExhaustingTheStack(
+        arranged: Bool
+    ) {
+        var destroyed = 0
+        do {
+            var root = View()
+            for level in 0..<50_000 {
+                let parent: View
+                if level % 10_000 == 0 {
+                    let probe = Probe()
+                    probe.onDestroy = { destroyed += 1 }
+                    parent = probe
+                } else {
+                    parent = View()
+                }
+                if arranged { parent.addArrangedSubview(root) } else { parent.addSubview(root) }
+                root = parent
+            }
+            #expect(destroyed == 0)
+        }
+        #expect(destroyed == 5)
+    }
+
+    @Test func viewReleasedDuringNotificationIsNotNotified() {
+        let first = Probe()
+        var second: Probe? = Probe()
+        var notified = false
+        second?.onEnvironment = { notified = true }
+        first.onEnvironment = { second = nil }
+        toggleAppearance(of: first.uiContext)
+        #expect(first.received == 1)
+        #expect(second == nil)
+        #expect(!notified)
+    }
+}

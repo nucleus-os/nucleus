@@ -220,7 +220,7 @@ extension View {
             completionToken: handle.presentationToken?.rawValue ?? 0
         )
         let generation = recordMutation(.animation)
-        animationRequests[keyPath] = ViewAnimationRequest(
+        activeAnimations.requests[keyPath] = ViewAnimationRequest(
             generation: generation,
             operation: .add(animation)
         )
@@ -273,7 +273,7 @@ extension View {
             completionToken: handle.presentationToken?.rawValue ?? 0
         )
         let generation = recordMutation(.animation)
-        animationRequests[.transform] = ViewAnimationRequest(
+        activeAnimations.requests[.transform] = ViewAnimationRequest(
             generation: generation,
             operation: .add(animation)
         )
@@ -348,18 +348,21 @@ extension View {
     }
 
     package func markAnimationRequestsPublished(through generation: UInt64) {
-        for request in animationRequests.values
+        guard let animations else { return }
+        for request in animations.requests.values
         where request.generation <= generation {
             guard case .add(let animation) = request.operation else { continue }
-            animationHandles[animation.id]?.markPublished()
+            animations.handles[animation.id]?.markPublished()
         }
+        // The sink may have completed a handle synchronously and its
+        // callback may already have authored the next request.
+        animations.requests = animations.requests.filter { $0.value.generation > generation }
+        if animations.handles.isEmpty && animations.requests.isEmpty { self.animations = nil }
     }
 
     package func cancelOwnedAnimationHandles() {
-        let handles = Array(animationHandles.values)
-        animationHandles.removeAll(keepingCapacity: false)
-        currentAnimationHandleIDs.removeAll(keepingCapacity: false)
-        animationRequests.removeAll(keepingCapacity: false)
+        guard let handles = animations?.handles.values else { return }
+        animations = nil
         for handle in handles where !handle.isFinished {
             if let token = handle.presentationToken {
                 uiContext.runtimeHost.presentationCompletions.resolve(
@@ -379,12 +382,12 @@ extension View {
     ) -> AnimationHandle {
         precondition(id != 0, "animation id zero is reserved")
         precondition(
-            animationHandles[id] == nil,
+            animations?.handles[id] == nil,
             "animation id \(id) is already active on this view"
         )
 
-        if let currentID = currentAnimationHandleIDs[keyPath],
-            let current = animationHandles[currentID],
+        if let currentID = animations?.current[keyPath],
+            let current = animations?.handles[currentID],
             !current.isPublished
         {
             completeWithoutPresentation(current, result: .superseded)
@@ -404,8 +407,8 @@ extension View {
             guard let self, let handle else { return }
             cancel(handle, keyPath: keyPath)
         }
-        animationHandles[id] = handle
-        currentAnimationHandleIDs[keyPath] = id
+        activeAnimations.handles[id] = handle
+        activeAnimations.current[keyPath] = id
         return handle
     }
 
@@ -414,12 +417,12 @@ extension View {
         keyPath: Layers.LayerAnimationKeyPath
     ) {
         guard !handle.isFinished else { return }
-        guard currentAnimationHandleIDs[keyPath] == handle.id else {
+        guard animations?.current[keyPath] == handle.id else {
             return
         }
 
         let generation = recordMutation(.animation)
-        animationRequests[keyPath] = ViewAnimationRequest(
+        activeAnimations.requests[keyPath] = ViewAnimationRequest(
             generation: generation,
             operation: .remove(keyPath)
         )
@@ -432,12 +435,12 @@ extension View {
         forKeyPath keyPath: Layers.LayerAnimationKeyPath
     ) {
         let generation = recordMutation(.animation)
-        animationRequests[keyPath] = ViewAnimationRequest(
+        activeAnimations.requests[keyPath] = ViewAnimationRequest(
             generation: generation,
             operation: .remove(keyPath)
         )
-        guard let id = currentAnimationHandleIDs[keyPath],
-            let handle = animationHandles[id],
+        guard let id = animations?.current[keyPath],
+            let handle = animations?.handles[id],
             !handle.isPublished
         else {
             return
@@ -462,10 +465,12 @@ extension View {
         id: UInt64,
         keyPath: Layers.LayerAnimationKeyPath
     ) {
-        animationHandles[id] = nil
-        if currentAnimationHandleIDs[keyPath] == id {
-            currentAnimationHandleIDs[keyPath] = nil
+        guard let animations else { return }
+        animations.handles[id] = nil
+        if animations.current[keyPath] == id {
+            animations.current[keyPath] = nil
         }
+        if animations.handles.isEmpty && animations.requests.isEmpty { self.animations = nil }
     }
 
     private func assignModelValue(

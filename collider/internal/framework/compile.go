@@ -55,6 +55,10 @@ type compilation struct {
 	// The configuration's flags.
 	Swift         []string `json:"swift"`
 	BinaryImports bool     `json:"binaryImports,omitempty"`
+	Bundled       bool     `json:"bundled,omitempty"`
+	LTO           string   `json:"lto,omitempty"`
+	Profile       string   `json:"profile,omitempty"`
+	StaticTesting string   `json:"staticTesting,omitempty"`
 	C             []string `json:"c"`
 	Sanitizer     string   `json:"sanitizer,omitempty"`
 	// Dependencies are the modules on its search paths, lowest first, and
@@ -75,6 +79,13 @@ func (build Build) compilation(module Module) compilation {
 		Defines: settings(module.Defines, platform),
 		Swift:   build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}
+	c.LTO = build.Configuration.LTO
+	if c.Kind == Library && c.Package == "" {
+		c.Profile = build.Configuration.Profile
+	}
+	if (c.Kind == Library || c.program()) && c.Package == "" {
+		c.StaticTesting = build.Configuration.Testing
+	}
 	if module.Checkout != (Checkout{}) {
 		c.Include = module.Checkout.Path()
 	}
@@ -83,8 +94,13 @@ func (build Build) compilation(module Module) compilation {
 			c.Swift = append([]string{"-enable-testing"}, c.Swift...)
 		}
 		if c.Kind == Library && c.Package == "" && !c.Client && len(build.Configuration.PackageOptimization) != 0 {
-			c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
+			if !module.HiddenStorage {
+				c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
+			}
 			c.BinaryImports = true
+		}
+		if c.Kind == Library && c.Package == "" && build.Configuration.Bundled {
+			c.Bundled, c.BinaryImports = true, true
 		}
 	}
 	if c.Kind == TestSuite {
@@ -136,6 +152,12 @@ func (c compilation) needs() []string {
 	}
 	if c.Skia != "" {
 		needs = append(needs, c.Skia)
+	}
+	if c.Profile != "" {
+		needs = append(needs, c.Profile)
+	}
+	if c.StaticTesting != "" {
+		needs = append(needs, c.StaticTesting)
 	}
 	return needs
 }
@@ -202,6 +224,16 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 			return identity.Inputs{}, err
 		}
 	}
+	if c.Profile != "" {
+		if err := Consume(env, consumed, "profile", c.Profile); err != nil {
+			return identity.Inputs{}, err
+		}
+	}
+	if c.StaticTesting != "" {
+		if err := Consume(env, consumed, "tree", c.StaticTesting); err != nil {
+			return identity.Inputs{}, err
+		}
+	}
 	definitions, err := definitions(ctx, env, c.system())
 	if err != nil {
 		return identity.Inputs{}, err
@@ -250,6 +282,9 @@ func (build Build) objects(module Module) task.Task {
 func (c compilation) run(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 	chain, err := newToolchain(ctx, env, c.Role, directory)
 	if err != nil {
+		return nil, err
+	}
+	if err := chain.staticTesting(ctx, env, c.StaticTesting); err != nil {
 		return nil, err
 	}
 	root, err := c.root(ctx, env)
@@ -363,6 +398,9 @@ func (c compilation) swiftFlags(workspace string) []string {
 		"-Xfrontend", "-disable-incremental-llvm-codegen",
 		"-Xfrontend", "-no-clang-module-breadcrumbs"}
 	flags = append(flags, c.Swift...)
+	if c.LTO != "" {
+		flags = append(flags, "-lto="+c.LTO)
+	}
 	// UBSan instruments C and C++; Swift checks its own undefined behavior
 	// at run time, and swiftc on Linux rejects -sanitize=undefined.
 	if c.Sanitizer != "" && c.Sanitizer != "undefined" {
@@ -490,7 +528,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 		"-module-cache-path", shared,
 		"-o", object,
 	}
-	if c.Package == "" {
+	if c.Package == "" && !c.Bundled {
 		stem := filepath.Join(directory, "interface", c.Module)
 		args = append(args, "-enable-library-evolution")
 		// A public framework's interface ships, so the compiler verifies it
@@ -511,6 +549,22 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	args = append(args, chain.swiftMap...)
 	if testing {
 		args = append(args, chain.testing...)
+	}
+	if c.Profile != "" {
+		// The sandbox shows the task's directory and not the store.
+		path, err := env.Fetch(ctx, c.Profile, "profile")
+		if err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		profile := filepath.Join(directory, "profdata")
+		if err := os.WriteFile(profile, data, 0644); err != nil {
+			return nil, err
+		}
+		args = append(args, "-Xfrontend", "-ir-profile-use="+profile)
 	}
 	importer, err := c.clangImporter(ctx, chain, env)
 	if err != nil {
@@ -534,9 +588,9 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err := os.Remove(filepath.Join(modules, c.Module+".o")); err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	if c.Package != "" {
-		// A third-party module has no interface: clients compile against
-		// its binary module.
+	if c.Package != "" || c.Bundled {
+		// A third-party or bundled module has no interface: clients
+		// compile against its binary module.
 		interfaces = modules
 	}
 	result := map[string]string{
@@ -627,6 +681,9 @@ func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain,
 		flags = append(flags, "-Werror")
 	}
 	flags = append(flags, c.C...)
+	if mode, ok := strings.CutPrefix(c.LTO, "llvm-"); ok {
+		flags = append(flags, "-flto="+mode)
+	}
 	if c.Sanitizer != "" {
 		flags = append(flags, "-fsanitize="+c.Sanitizer)
 	}

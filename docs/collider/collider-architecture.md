@@ -613,14 +613,21 @@ reuse. Declared test reach alone says nothing about execution.
 
 The Linux session and compositor install from `runtime.linux-x86_64`.
 The native shell and its PAM helper install from
-`shell.runtime.linux-x86_64`. Each prefix contains its own runtime
-libraries. Both use the same framework producers. `collider run` and
+`shell.runtime.linux-x86_64`. Each program is one image holding its
+frameworks, Skia and the Swift runtime, built in the `deployed`
+configuration: without test access or library evolution, and
+[optimized across modules](collider-build-qualification.md#static-programs-and-the-swift-runtime).
+It loads only system libraries. Debug and sanitizer runtimes keep shared
+libraries, which each prefix then carries. Tests, benchmarks and editors
+build in `release`. Both prefixes use the same framework producers. `collider run` and
 the session test lanes extract the shell under `shell/` and link the
 default executable into `bin/`. Each lane consumes both archive digests.
 `collider run` starts the session on this machine's seat from the
 runtime of the selected build: debug, Tracy, a sanitizer, or under
 Valgrind. `--profile` records the session with the Tracy receivers and
-summarizes the capture. Hosted CI builds the default runtime and the
+summarizes the capture. `collider build runtime.tracy.linux-x86_64
+shell.runtime.tracy.linux-x86_64` builds what it installs without starting
+a session. Hosted CI builds the default runtime and the
 receivers. Starting a session needs a seat and stays a developer check.
 
 Validate names on the complete graph before selecting a workload.
@@ -708,6 +715,10 @@ the interface with the compiler in a fresh cache without access to binary,
 package or private modules. This checks serialized bodies, constraints,
 re-exports and defaults.
 
+The [native Swift deployment plan](native-swift-deployment-plan.md)
+tracks the transition from interface keys and cross-compiler reuse to
+matching compiler and module inputs. The current rules follow.
+
 A Swift framework compiles with library evolution and
 `-package-name Nucleus`. First-party compiles also write the normalized
 `imports` evidence. Its clients' compiles key on its
@@ -740,17 +751,31 @@ tests run again, and none of their sources recompile. A lane's key reads
 its programs and every library they load, so a changed library reaches its
 tests whether or not a program's bytes changed.
 
+The [layout comparison](../frameworks/ui/native-layout-qualification.md)
+uses a local release task selected by exact name. It reads the Swift
+validation executable and its runtime libraries alongside three standalone
+reference executables. The live and [solver comparisons](../frameworks/ui/native-layout-qualification.md#solver-comparison-inside-nucleusui)
+run independent matched trials. Only the split Swift driver and its
+libraries take placement timestamps during timing. Each report consumes
+its own summary and samples. Only the local tasks require Cargo, Rust
+and the provider builds. A new observation changes the measurement key
+without rebuilding its inputs.
+
 The catalog assembles test suites, benchmarks and sanitizer workloads
 as lanes. The execution recipe in `internal/testlane` imports the build
 model in `internal/framework`. Compiler and linker recipes never import
 lane execution or session installation. Edits to either preserve build
-keys. The development runtime installs libraries and executables. Every Linux lane renders on one GPU: the render node
+keys. The development runtime installs executables, and the libraries of a debug or sanitizer build. Every Linux lane renders on one GPU: the render node
 `NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
+Use Swift tools 6.4 for first-party packages. Target macOS 27 in
+framework builds, the SDK, the documentation host
+and their SwiftPM consumers. The deployment target controls access to
+the Swift runtime even with the same compiler.
 The catalog declares macOS shipping flags and resolves each link unit's
 layout. Compile and link keys read these values independently. The
 `internal/applesdk` recipe owns XCFramework packaging. Linux packaging,

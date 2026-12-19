@@ -249,7 +249,7 @@ func readPackage(manifest []byte, root string) (pkg, error) {
 }
 
 // documented returns the modules the products reach through @_exported
-// imports on macOS, excluding the facades themselves. A re-export counts only
+// imports on macOS. Exclude the facade modules. A re-export counts only
 // where the importer depends on the module on macOS; any other import sits in
 // a branch macOS does not build.
 func (sdk pkg) documented() (map[string]bool, error) {
@@ -367,12 +367,12 @@ func hostManifest(products []string) string {
 	for _, product := range products {
 		dependencies = append(dependencies, fmt.Sprintf("                .product(name: %q, package: \"nucleus-sdk\"),", product))
 	}
-	return `// swift-tools-version: 6.2
+	return `// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "DocsHost",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("27")],
     dependencies: [.package(url: "` + sdkURL + `", from: "0.1.0")],
     targets: [
         .target(

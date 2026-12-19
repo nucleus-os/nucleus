@@ -33,7 +33,9 @@ carries the change, and run `swift package update`.
 
 Products:
 
-- `Nucleus`: NucleusUI and the app model.
+- `Nucleus` includes NucleusUI and the app model. Use `View(flow:)` or
+  `View(grid:)` with `setArrangedBody` for automatic layout. Read logical
+  frames, insets, overflow and baselines from `view.layoutResult`.
 - `NucleusGPU` provides math, device interfaces, profiling, Metal 4 and Linux
   Vulkan 1.4 direct drawing. Use `RenderDevice` for shared triangle passes.
   The Linux `NucleusShaders` build plugin compiles annotated Slang entry
@@ -43,8 +45,17 @@ Products:
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.
 - `NucleusSessionProtocol` provides the Linux desktop session channels.
 
+For layout clients migrating from the standalone products, remove the
+`Aufbau` and `AufbauCore` dependencies and rebuild with `import Nucleus`.
+Use unqualified names such as `LayoutStyle` and `LayoutGrid` in place of
+`AufbauCore.LayoutStyle` and `AufbauCore.LayoutGrid`. These values now
+belong to NucleusUI. Move placement to arranged views and implement
+`measure(_:)` on custom leaves. The standalone tree, host protocol and
+solver entry points have been removed. This change breaks source and binary
+compatibility.
+
 For portable app targets use `.interoperabilityMode(.Cxx)` and set the package's
-`cxxLanguageStandard: .cxx20`. A Foundation-only client can use plain Swift.
+`cxxLanguageStandard: .cxx20`. NucleusFoundation works with plain Swift.
 Both platforms use Swift 6.4 and `swift build`.
 
 - macOS 27 on Apple silicon with Xcode uses dynamic XCFrameworks. SwiftPM

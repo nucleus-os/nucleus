@@ -107,9 +107,9 @@ toolchain and driver. Load [the inspector](../../tools/frame-inspector.sql)
 once per Perfetto Trace Processor session.
 
 ```sh
-collider test session-kms.linux-x86_64 --trace --filter nativeFrameResponse
-collider test session-kms.linux-x86_64 --trace --filter fullImageComposition
-collider test session-kms.linux-x86_64 --trace --repeat 3 --filter residentAndFresh4K
+collider test session-timing.linux-x86_64 --trace --filter nativeFrameResponse
+collider test session-timing.linux-x86_64 --trace --filter fullImageComposition
+collider test session-timing.linux-x86_64 --trace --repeat 3 --filter residentAndFresh4K
 trace_processor server unix --name frames --daemonize "$trace"
 trace_processor query --remote frames -f tools/frame-inspector.sql
 trace_processor query --remote frames 'SELECT * FROM nucleus_stage_distributions'
@@ -284,6 +284,60 @@ changes took 1.336 and 3.422 µs. Moving that child to a sibling took
 1.817 and 10.559 µs. The three iterations per size in run 073637 UTC
 are a structural check. Repeat with more samples before attributing
 the difference to sibling-list traversal.
+
+### Leaf line sweep
+
+`publication/leaf-lines` varies fanout from 1 through 128, including
+63, 64 and 65. Each timed phase runs 256 updates on an arranged row.
+`first_N` and `last_N` alternate one width between 20 and 16 points
+(one phase for a single child). `resize_N` sets equal grow and shrink
+factors before timing and alternates available width between 12 and 24
+points per child. Check the last origin after each phase and final width
+after resize. Compare matching phase times across runs.
+
+### View lifetime
+
+Use `publication/view-lifetime-512` in `benchmark.core.linux-x86_64`
+to separate empty view creation, style assignment, arranged list
+attachment, layout, detachment and final release. Check for 512 members,
+the last detached frame and immediate release through a weak first view.
+On 512 separate views charge first use of menu, presentation, decoration,
+palette, animation, transform, shadow, drag and drop. Reset interaction
+storage between menu, drag and drop. Then measure the first accessibility
+label, empty display, first painted display and display after style reset.
+Verify painted content appears and clears. Report reset costs separately.
+Compare individual phases when adding probes changes total work.
+Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
+on the original hierarchy and include final release.
+
+### Sibling translations
+
+Run `publication/sibling-translations` in `benchmark.core.linux-x86_64`.
+Use plain views to isolate delivery without custom arrangement. Alternate
+a 1.5-point first-child resize among 256 siblings, moving the last of
+48 to index four, rotating 32 identities and wrapping 256 children at
+15 versus 16 per line. Each scenario includes the reverse edit.
+
+Compare 128 edits without reads, with four evenly spaced frame reads
+per edit and with every frame read. Then time 64 alternating edits
+including publication and checking every layer against its view.
+Verify all reversed origins. Keep these controls separate from the
+ranked fixtures with arrangement overrides. Use the arranged geometry
+control for clean publication and snapshot counts.
+
+### Arranged geometry
+
+Run `benchmark.core.linux-x86_64` and select
+`publication/arranged-first-256`. Time the initial publication, widen
+the first child by 1.5 points, flush layout and read every committed
+frame. Measure publication and reading back all 256 layer frames
+separately. Require agreement with the actual views and expected
+positions, 256 changed snapshots and property updates, no snapshots
+or commits on the next clean pass and no retained layers after teardown.
+The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux)
+separates the in-memory publisher from the competitive layout samples.
+Use the [UI layer publication plan](../frameworks/ui/incremental-ui-layer-publication-plan.md)
+to attribute that interval and check the real render model separately.
 
 ### Held revision publication
 
@@ -1349,10 +1403,10 @@ against the shipped session on the virtual KMS seat. Keep unrelated builds
 and other benchmarks idle.
 
 ```sh
-collider test 'session-kms.*' --filter WaylandDeliveryTests --repeat 3
+collider test session-timing.linux-x86_64 --filter WaylandDeliveryTests --repeat 3
 ```
 
-For client file isolation run `collider test session-kms.linux-x86_64 --trace --filter aProfileReaderCannotHoldForegroundDelivery`.
+For client file isolation run `collider test session-timing.linux-x86_64 --trace --filter aProfileReaderCannotHoldForegroundDelivery`.
 A second connection sends a sparse 32 MiB ICC file before each loaded
 key strike. Read the full extent, reject the invalid header and check
 the image-description failure before reuse. Verify every foreground
@@ -1392,7 +1446,7 @@ SELECT name, value FROM stats WHERE severity = 'data_loss' AND value > 0;
 ```
 
 Run the controls and the combined case in one invocation with
-`collider test session-kms.linux-x86_64 --trace --filter 'Xwayland|inputPresentationAndCapture|aProfileReaderCannotHoldForegroundDelivery'`.
+`collider test session-timing.linux-x86_64 --trace --filter 'Xwayland|inputPresentationAndCapture|aProfileReaderCannotHoldForegroundDelivery'`.
 The combined case stops the session's X server during each loaded
 half, resumes it afterward and applies the same blocked-reader,
 connection churn and request bursts as the protocol pressure control.
@@ -1954,7 +2008,7 @@ observation timestamp and checks the pixel inside the delivery client.
 
 ### Diagnosing full-output misses
 
-Run `collider test 'session-kms.*' --filter WaylandFrameTimingTests`
+Run `collider test session-timing.linux-x86_64 --filter WaylandFrameTimingTests`
 separately. Control event recording adds work. Match each presentation
 feedback timestamp to the same output and timestamp in the compositor's
 frame events. Keep the eight values from each `Wayland composition ns=`

@@ -48,7 +48,7 @@ public enum ViewBuilder {
 }
 
 extension View {
-    /// Replace this view's subviews with the ones the builder produces.
+    /// Replace only the manually placed children, preserving layout and foreign members.
     ///
     /// The structural counterpart to setting a property: use it once to describe
     /// what a view contains, then mutate the views themselves for everything
@@ -60,14 +60,14 @@ extension View {
     /// and re-added, so re-running a body does not disturb their identity, their
     /// first-responder status, or their cached drawing.
     public func setBody(@ViewBuilder _ body: () -> [View]) {
-        replaceChildren(body())
+        replaceChildren(body(), in: .ordinary)
     }
 }
 
-extension StackView {
-    /// Replace this stack's arranged subviews with the ones the builder produces.
+extension View {
+    /// Replace this view's arranged subviews with the ones the builder produces.
     ///
-    /// A stack arranges what it is given, so its body populates
+    /// A styled view arranges what it is given, so this body populates
     /// `arrangedSubviews` rather than plain subviews. Views already arranged are
     /// kept — including their layers and focus — and only the order and the
     /// membership change.

@@ -740,7 +740,10 @@ The desktop's tests fall in the three tiers of the
   node is, since the renderer's device contract needs
   `VK_EXT_physical_device_drm`, which hosted runners' lavapipe lacks. A
   behavior gets a KMS test when only the executables, DRM commits, PRIME,
-  libinput, or supervision reach it.
+  libinput, or supervision reach it. Each session takes the test seat in
+  turn, so a test takes only the samples its checks need. To measure, name
+  `session-timing.linux-x86_64`: it runs the timing tests with whole
+  distributions, and no pattern or hosted plan selects it.
 - **Seat** tests run `session-seat` only on a developer's machine, at its
   own request, for what vkms cannot model: real scanout and planes, VRR,
   HDR links, hotplug, VT switching, and pacing at the display's own

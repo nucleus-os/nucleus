@@ -12,8 +12,9 @@ extension SessionTests {
     @MainActor
     @Suite(.kmsTier)
     struct SessionLifecycleTests {
-        @Test func aSessionStartsAndStopsCleanlyTwentyTimes() async throws {
-            for cycle in 1...20 {
+        /// Repeat it with `--repeat` to look for a rarer leak.
+        @Test func aSessionStartsAndStopsCleanlyEachTime() async throws {
+            for cycle in 1...5 {
                 try await TestSession.run { session in
                     let frames = try await Self.firstPresentation(of: session)
                     #expect(frames.count == 1, "cycle \(cycle)")

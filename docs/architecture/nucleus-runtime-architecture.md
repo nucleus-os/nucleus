@@ -338,7 +338,7 @@ A platform-specific module is reached only through imports conditioned on its pl
 
 Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
 
-Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
+Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation` and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
 ### Swift and C++ boundary
 
@@ -1087,6 +1087,7 @@ configurability: the definition is not a rebranding switch.
 | Class | Treatment |
 |---|---|
 | Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
+| Automatic layout | NucleusUI owns the solver, arranged views and public layout values. Applications use `import Nucleus`. |
 | Other source or binary contracts (`NucleusConfig`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
 | User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |

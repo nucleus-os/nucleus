@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
+	"github.com/nucleus-os/nucleus/collider/internal/headless"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -87,7 +88,7 @@ func TestDOMBindings(t *testing.T) {
 		must(err)
 		var log bytes.Buffer
 		must(capture(browser, &log)(ctx, io.Discard))
-		result, err := browserResult(log.Bytes())
+		result, err := headless.Result(log.Bytes())
 		if err != nil {
 			t.Fatalf("%s: %s", err, log.Bytes()[max(0, log.Len()-700):])
 		}

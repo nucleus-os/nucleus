@@ -35,7 +35,7 @@ extension SessionTests {
                 session.pointer.move(dx: Int32(x), dy: Int32(y))
                 try await session.awaitQuiet(output)
                 print("Response target \(window.frame) at \(x),\(y)")
-                for sequence in 1...23 {
+                for sequence in 1...(TestSession.measures ? 23 : 6) {
                     // Hold the displayed attachment without replacing it. The previous
                     // frame has already presented, so this cannot delay its response.
                     if sequence == 5 { try await Task.sleep(for: .milliseconds(500)) }

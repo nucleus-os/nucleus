@@ -1,11 +1,11 @@
 ---
 name: nucleus-sdk
-description: Build apps and games on the Nucleus SDK (the nucleus-sdk Swift package): NucleusUI windows and views, NucleusGPU, and GPU frames shown in a Nucleus window. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU, or NucleusFoundation, or hits build errors from them.
+description: Build apps and games on the Nucleus SDK, including NucleusUI windows, views, automatic layout and GPU frames. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusGPU or NucleusFoundation, or hits build errors from them.
 ---
 
 # Nucleus SDK
 
-The `nucleus-sdk` package exposes three cross-platform products and two
+The `nucleus-sdk` package exposes five cross-platform products and two
 Linux products. On Linux, use `NucleusDesktop` to own a desktop host and
 `NucleusSessionProtocol` to participate in a supervised session. An ordinary
 application imports `Nucleus`. Import `NucleusDesktop` to name the host’s
@@ -134,8 +134,19 @@ final class RootView: View {
 }
 ```
 
-- Views are main-actor classes. Override `layout()` to place subviews by `frame`; colours come
-  from `effectivePalette`, which follows the system appearance.
+- Views are main-actor classes. For manual placement use `addSubview` or
+  `setBody` and override `layout()` to assign frames. Colours come from
+  `effectivePalette`, which follows the system appearance.
+- For automatic layout, use `import Nucleus`. Create `let row = View(flow: .row, gap: 8, alignment: .center)`
+  and call `row.setArrangedBody { title; View().grow(1); button }`.
+  Use `View(flow: .column)` for vertical stacks and `View(grid:)` with
+  `LayoutGrid` for tracks. Set `layoutStyle` on each member for grow,
+  shrink, basis, size limits and positioning. Views default to shrink 1.
+  Call `invalidateIntrinsicContentSize()` when custom leaf metrics change.
+  Read fractional frames and `layoutResult` after `layoutIfNeeded()`.
+  Grid positions are zero-based. Percentages use fractions. Hidden views
+  reserve space and excluded views have zero frames. The nearest positioned
+  ancestor or root supplies an absolute box's reference edges.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events

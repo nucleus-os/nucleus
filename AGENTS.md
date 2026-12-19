@@ -47,6 +47,8 @@ implementation and qualification records.
   accessibility, GPU performance and dmabuf import adapters.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
+- `frameworks/ui/Sources/NucleusUI/Aufbau/` owns automatic view layout.
+  Keep the solver internal to NucleusUI.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
@@ -102,6 +104,10 @@ implementation and qualification records.
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
+- The Nucleus SDK requires Swift 6.4 or later. On macOS, use the macOS 27
+  SDK or later and set the minimum deployment target to macOS 27. Keep
+  framework builds, SwiftPM manifests, documentation hosts and consumer
+  fixtures aligned with these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
   application frameworks, then account for Linux constraints.
 - Internal contracts whose producer and consumer ship from the same build carry

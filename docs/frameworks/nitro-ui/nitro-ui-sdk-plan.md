@@ -25,9 +25,9 @@ Swift package is its `nucleus/` project.
   that launches a NitroUI application, a NucleusUI view that hosts a NitroUI
   root inside a scene composed in Swift, the bundle source either loads, and
   the registration of the Nitro classes an application links.
-- The native stack, Hermes, Nitro, Starlight, and Worklets, ships as binary
-  targets beside Skia: an XCFramework on macOS and static-library artifact
-  bundles on Linux, one GitHub Release per checksum. The SDK carries
+- Hermes, Nitro and Worklets ship as binary targets beside Skia. Each uses
+  an XCFramework on macOS and a static-library artifact bundle on Linux,
+  with one GitHub Release per checksum. The SDK carries
   `hermesc` and `shermes` built from the same Hermes source as the runtime,
   so bytecode, compiled framework, and runtime cannot disagree.
 - An application extends Nucleus natively through Nitro. It declares modules
@@ -100,8 +100,8 @@ capability discovery and unsupported operations. Include matching layout
 bindings and generator inputs in the [compatibility set](nitro-ui-upstream-compatibility-plan.md).
 
 `NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
-public products in `AGENTS.md`. The export carries Hermes, Nitro, Starlight,
-and Worklets as binary targets, their public headers in the header tree, and
+public products in `AGENTS.md`. The export carries Hermes, Nitro and
+Worklets as binary targets, their public headers in the header tree, and
 `hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
 Linux x86_64. Every public declaration carries a doc comment, and the
 application type's shows a NitroUI application launched from `@main`.
@@ -109,6 +109,10 @@ application type's shows a NitroUI application launched from `@main`.
 Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
 SDK alone, launches a NitroUI application from a bytecode resource, and hosts
 a second NitroUI root inside a NucleusUI scene composed in Swift.
+Verify both roots use [Aufbau inside NucleusUI](../ui/native-layout-qualification.md#retained-engine-baseline).
+Check the [linked modules](../ui/native-layout-qualification.md#module-and-consumer-checks)
+for one solver and no standalone layout dependency.
+Exclude the reference provider from the Nucleus link and SDK payload.
 
 ## Phase 2 — Bundle in the consumer's build
 

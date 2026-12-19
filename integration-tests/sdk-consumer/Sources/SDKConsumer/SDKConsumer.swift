@@ -20,11 +20,10 @@ private final class ShaderView: View {
 
     override init() {
         super.init()
-        addSubview(glass)
-    }
-
-    override func layout() {
-        glass.frame = Rect(x: 4, y: 4, width: 20, height: 20)
+        layoutStyle.padding = LayoutInsets(top: 4, right: 4, bottom: 4, left: 4)
+        glass.layoutStyle.width = .points(20)
+        glass.layoutStyle.height = .points(20)
+        addArrangedSubview(glass)
     }
 
     override func draw(in context: GraphicsContext) {

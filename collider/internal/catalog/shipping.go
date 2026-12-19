@@ -9,7 +9,7 @@ func appleShipping() framework.Configuration {
 		Name: "shipping", Group: "tests",
 		Swift: []string{"-O"}, C: []string{"-Os"},
 		DisableTesting:      true,
-		PackageOptimization: []string{"-allow-non-resilient-access", "-package-cmo"},
+		PackageOptimization: framework.PackageOptimization,
 		Layout: func(unit string) framework.LibraryLayout {
 			return framework.LibraryLayout{
 				InstallName: "@rpath/" + unit + ".framework/" + unit,

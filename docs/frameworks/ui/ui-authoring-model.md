@@ -55,38 +55,36 @@ covered: NitroUI's renderer is precisely a reconciler over retained `View`s. If 
 arrive later, that path is the precedent to follow, and the vocabulary to reuse is `PaintRecording` and the view tree — not a second diffing
 engine.
 
-What Nucleus adds is the layer it is currently missing: a **builder** for construction. Today a
-surface writes `let stack = StackView(axis: .vertical); stack.spacing = 8; parent.addSubview(stack)`
-and repeats that for every node. Across thirty controls and twenty-five surfaces that is the
-dominant cost of the port, and it is the cost the reference paid `builders.h` — a thousand lines of
-props structs — to avoid.
-
-Swift removes the reason those structs are so large. The reference needs `.out = &m_fillRect`
-because a C++ builder expression has nowhere to put the reference; in Swift the control is already
-a stored property, so it can be declared, referenced inside the builder, and mutated afterwards
-with no capture mechanism at all:
+A builder assembles existing views in native order. Use `setBody` for
+manual placement and `setArrangedBody` for automatic layout. Each edits
+only its own children. Configure a row or column with `View(flow:)` and
+tracks with `View(grid:)`. A surface can also set its own `layoutStyle`.
+Keep references to the views that change.
 
 ```swift
-private let fill = RectangleView()
+private let fill = View()
 private let label = Label()
 
 override init() {
     super.init()
-    setBody {
-        HStack(spacing: Style.spaceSmall) {
-            fill.width(22).height(14).cornerRadius(3)
-            label.textColor(.secondaryLabel)
-        }
+    layoutStyle.flow = .row
+    layoutStyle.gap = 8
+    layoutStyle.alignItems = .center
+    setArrangedBody {
+        fill.layoutStyle { $0.height = .points(14) }
+        label
     }
 }
 
 func update(_ battery: BatteryState) {
     label.text = battery.percentageText
-    fill.frame.size.width = battery.fraction * 22
+    fill.layoutStyle.width = .points(battery.fraction * 22)
 }
 ```
 
-The builder arranges; the properties are the API. Nothing in `update` goes through a tree.
+Update a member's style to resize it. A growing empty `View().grow(1)`
+absorbs spare space. The retained host measures and places participating
+children before display.
 
 ## Why not a reconciler for first-party surfaces
 
@@ -133,7 +131,7 @@ indicators, scrolling, lists, grids, virtual grids, popovers, and menus. Add a
 missing primitive only when the native shell or another supported product has a current consumer.
 
 **Phase 3 — The control kit — superseded.** `Toggle`, `Slider`, `Checkbox`, `RadioButton`, `Select`,
-`Segmented`, `Stepper`, `ProgressBar`, `Spinner`, `Separator`, `Spacer`, built on `Control` and
+`Segmented`, `Stepper`, `ProgressBar`, `Spinner`, `Separator`, built on `Control` and
 the responder chain. Each exposes its value as a settable property and its changes through a
 target-action callback, matching `Button`.
 

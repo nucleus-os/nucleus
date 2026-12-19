@@ -91,8 +91,8 @@ extension View {
     }
 
     public func clearAccessibilityAction(_ action: AccessibilityAction) {
-        guard storedAccessibilityActions.removeValue(forKey: action) != nil
-        else { return }
+        guard storedAccessibilityActions[action] != nil else { return }
+        storedAccessibilityActions[action] = nil
         recordMutation(.accessibility)
     }
 

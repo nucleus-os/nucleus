@@ -1027,7 +1027,7 @@ the test-only reader after measurement. Ordinary clients can supply
 unsealed files and shrink them while a read is in progress.
 
 Set `NUCLEUS_TEST_DRM_RENDER_NODE` explicitly to the RTX 4090 render
-node. Run `collider test 'session-kms.*' --filter WaylandFrameTimingTests`
+node. Run `collider test session-timing.linux-x86_64 --filter WaylandFrameTimingTests`
 with the same arm and snapshot probes as the
 [full-image comparison](#full-image-delivery-on-the-rtx-4090). Verify
 fresh execution, GPU selection and PRIME in the logs. Match one
@@ -1084,7 +1084,7 @@ retains the two timing fixtures, seven Collider run records and all
 ### Isolated reads with unsealed clients
 
 Keep Niri and the monitor on the RTX 4090. Set the test render node
-to that device. Run `collider test 'session-kms.*' --filter WaylandDeliveryTests --skip WaylandFrameTimingTests --repeat 2`
+to that device. Run `collider test session-timing.linux-x86_64 --filter WaylandDeliveryTests --skip WaylandFrameTimingTests --repeat 2`
 with the original unsealed client and the integrated Swift server.
 All eight session logs confirmed RTX 4090 rendering and PRIME scanout.
 Use the [same refresh accounting](#full-image-delivery-on-the-rtx-4090).
@@ -1131,7 +1131,7 @@ retains the final run and session logs.
 ### Scheduling in the unpinned session
 
 Use Perfetto for cross-process attribution. Set the same RTX 4090 test
-render node and run `collider test 'session-kms.*' --trace --filter WaylandDeliveryTests/fullImage --skip WaylandFrameTimingTests`.
+render node and run `collider test session-timing.linux-x86_64 --trace --filter WaylandDeliveryTests/fullImage --skip WaylandFrameTimingTests`.
 Read the Tracy bridge's Wayland counters beside the kernel scheduler,
 fence and vblank events. The copier appears in scheduler slices without
 opening a second profiler connection. Keep these runs separate from

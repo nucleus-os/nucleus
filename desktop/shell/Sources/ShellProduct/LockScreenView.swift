@@ -55,10 +55,10 @@ package final class LockScreenView: View {
     /// ignored, so a held key cannot queue attempts against the backend.
     package private(set) var isAuthenticating = false
 
-    private let column: StackView
+    private let column: View
 
     package init(prompt: String = "Enter your password") {
-        column = StackView(axis: .vertical, spacing: 10, alignment: .center)
+        column = View(flow: .column, gap: 10, alignment: .center)
         promptLabel = Label(prompt)
         passwordField = TextField(string: "", isSecure: true)
         statusLabel = Label("")
@@ -70,7 +70,7 @@ package final class LockScreenView: View {
         promptLabel.textColor = Color(0.92, 0.94, 0.97, 1)
 
         passwordField.frame = Rect(x: 0, y: 0, width: 260, height: 30)
-        passwordField.layoutBasis = 30
+        passwordField.layoutStyle.basis = .points(30)
         passwordField.placeholderString = "Password"
         passwordField.contentType = .password
         passwordField.style = ViewStyle(cornerRadius: 6)

@@ -20,6 +20,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
+	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
+	"github.com/nucleus-os/nucleus/collider/internal/layoutreport"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -29,6 +31,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/slang"
 	"github.com/nucleus-os/nucleus/collider/internal/surface"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftjava"
+	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/testlane"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
@@ -79,15 +82,45 @@ func Graph() framework.Graph {
 // locally.
 func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test) }
 
-// Local includes cross-build experiments only by exact name. Wildcards
+// Local includes experiments only by exact name. Wildcards
 // and hosted plans must not require their additional toolchains.
 func Local(test framework.Configuration, patterns []string) []task.Task {
 	graph := Graph()
 	tasks := From(graph, test)
+	local := append(windispatch.Tasks(), swifttesting.Task())
 	if test.Name == framework.Release.Name {
 		applemodule.Attach(tasks, framework.Build{Graph: graph, Role: role.MacOS, Configuration: test})
+		for _, owner := range []string{role.Linux, role.MacOS} {
+			build := framework.Build{Graph: graph, Role: owner, Configuration: test}
+			if owner == role.Linux {
+				build.Skia = skia.Prebuilt(skia.Linux).Name
+			}
+			local = Merge(local, layoutbench.Tasks(build))
+			local = Merge(local, layoutbench.PolicyTasks(build))
+			if owner == role.Linux {
+				local = append(local, layoutbench.ViewTasks(build)...)
+				local = append(local, layoutreport.Views(owner))
+			}
+			opportunities := owner == role.Linux && slices.Contains(patterns, "layout.opportunities."+owner)
+			if opportunities || slices.Contains(patterns, "layout.diagnose."+owner) || slices.Contains(patterns, "benchmark.layout-workloads."+owner) {
+				local = Merge(local, layoutbench.WorkloadTasks(build))
+			}
+			local = append(local, layoutreport.Retained(owner), layoutreport.Solver(owner))
+			if opportunities {
+				local = append(local, layoutreport.Opportunities(owner, local))
+			}
+		}
 	}
-	local := windispatch.Tasks()
+	if test.Name == framework.Release.Name {
+		local = Merge(local, deployedTests(graph, patterns))
+		local = append(local, sessionTiming(graph, patterns)...)
+		// collider run --profile builds these runtimes.
+		traced, err := devruntime.Tasks(graph, devruntime.Selection{Tracy: true}, skia.Prebuilt(skia.Linux).Name)
+		if err != nil {
+			panic(err)
+		}
+		local = Merge(local, traced)
+	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
 		local = append(local, websdk.Task(websdk.Name), websdk.Task(websdk.Threaded), webport.Task(), webruntime.Task(),
@@ -110,7 +143,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	for _, candidate := range local {
 		if wanted[candidate.Name] {
-			tasks = append(tasks, candidate)
+			tasks = Merge(tasks, []task.Task{candidate})
 		}
 	}
 	return tasks
@@ -130,6 +163,7 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 	androidPrebuilt := skia.Prebuilt(skia.Android)
 	macOSSlice := release.Slice{Owner: role.MacOS, Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Owner: role.Linux, Task: "sdk.slice.linux", Platform: sdk.Linux}
+
 	bridges := skiasdk.Bridges{
 		Drawing: graph.Module("SkiaGraphiteBridge").Path,
 		Text:    graph.Module("TextBackendNative").Path,
@@ -220,9 +254,11 @@ func fromConfigurations(graph framework.Graph, test, shipping framework.Configur
 				continue
 			}
 			// Ownership is policy: neither field changes how a module compiles.
+			// Wasm compiles without package optimization, so HiddenStorage
+			// excludes nothing.
 			plain := framework.Module{Name: name, Domain: m.Domain, Targets: m.Targets, Path: m.Path,
-				Kind: framework.Library, Public: m.Public, Client: m.Client}
-			if name == "SecureMemoryC" {
+				Kind: framework.Library, Public: m.Public, Client: m.Client, HiddenStorage: m.HiddenStorage}
+			if wasm.CLibrary(name) {
 				plain.Kind = framework.CLibrary
 			}
 			for _, dep := range m.Imports {
@@ -307,6 +343,8 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "address", name: "core-runtime-graph", product: "RuntimeGraphTests", suite: "RuntimeGraphTests"},
 	{sanitizer: "address", name: "core-publication-lifetime", product: "UITests", suite: "NucleusFoundationPublicationStressTests"},
+	{sanitizer: "address", name: "core-view-links", product: "UITests", suite: "ViewLinkTests"},
+	{sanitizer: "address", name: "core-layout-lifetime", product: "UITests", suite: "RetainedLayoutTests"},
 	{sanitizer: "address", name: "linux-dbus", product: "LinuxDBusTests", suite: "DBusConnectionTests"},
 	{sanitizer: "address", name: "linux-accessibility-wire", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "CompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
@@ -340,6 +378,26 @@ var metalTests = []string{"SkiaGraphiteTests"}
 // lane, on the machine's own seat in the session-seat lane. Each test
 // declares the tiers it runs on, so both lanes run the whole suite.
 var sessionTests = []string{"SessionIntegrationTests"}
+
+// sessionTiming is the session-kms lane's timing tests with enough samples
+// for a distribution. The lane itself runs each with the few its checks
+// need, so this one runs only by exact name.
+func sessionTiming(graph framework.Graph, patterns []string) []task.Task {
+	const name = "test.session-timing." + role.Linux
+	if !slices.Contains(patterns, name) {
+		return nil
+	}
+	var tasks []task.Task
+	for _, lane := range Lanes(graph, framework.Release, skia.Prebuilt(skia.Linux).Name, "") {
+		if lane.Name != "test.session-kms."+role.Linux {
+			continue
+		}
+		lane.Name, lane.FullSamples = name, true
+		lane.Selection = task.TestSelection{Filters: []string{"WaylandDeliveryTests", "WaylandFrameTimingTests", "nativeFrameResponse"}}
+		tasks = append(tasks, lane.Task())
+	}
+	return tasks
+}
 
 // sessionPackages are what a session starts and reads on the host itself:
 // the bus daemon behind its session bus and its accessibility bus, and
@@ -459,7 +517,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		// display, so it runs only when named and confirmed.
 		testlane.Lane{
 			Name: "test.session-seat." + role.Linux, Build: linux(test),
-			Suites: sessionTests, RenderNode: true, OwnSeat: true,
+			Suites: sessionTests, RenderNode: true, OwnSeat: true, FullSamples: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Shell:    devruntime.Selection{Debug: test.Name == framework.Debug.Name}.ShellName(),
 			Hardware: "this machine's own GPU, connectors, and seat",

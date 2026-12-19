@@ -66,7 +66,7 @@ type Selection struct {
 
 // configuration is the framework configuration the selection builds in.
 func (s Selection) configuration() (framework.Configuration, error) {
-	configuration := framework.Release
+	configuration := framework.Deployed
 	switch {
 	case s.Sanitizer != "" && s.Debug:
 		return framework.Configuration{}, fmt.Errorf("a sanitized runtime is already unoptimized")
@@ -101,7 +101,7 @@ func (s Selection) Name() string {
 }
 
 func (s Selection) arguments() []string {
-	configuration := "release"
+	configuration := framework.Deployed.Name
 	if s.Debug {
 		configuration = "debug"
 	}
@@ -157,7 +157,7 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 	}
 	var modules, interfaces []string
 	for _, module := range build.Graph.Closure(roots(executables), build.Platform()) {
-		if build.Graph.Module(module).Public {
+		if build.Graph.Module(module).Public && !build.Configuration.Static {
 			modules = append(modules, module)
 			interfaces = append(interfaces, build.CompileTask(module))
 		}
@@ -197,7 +197,8 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 				return nil, err
 			}
 			// Every framework library, then the Swift runtime, which the
-			// toolchain carries outside any product.
+			// toolchain carries outside any product. Deployed programs
+			// hold both.
 			for _, producer := range needs {
 				tree, err := env.Tree(ctx, producer)
 				if err != nil {
@@ -227,8 +228,10 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 			if err != nil {
 				return nil, err
 			}
-			if err := installAll(filepath.Join(toolchain, "usr", "lib", "swift", "linux"), lib); err != nil {
-				return nil, err
+			if !build.Configuration.Static {
+				if err := installAll(filepath.Join(toolchain, "usr", "lib", "swift", "linux"), lib); err != nil {
+					return nil, err
+				}
 			}
 			for _, e := range executables {
 				tree, err := env.Tree(ctx, build.ProductTask(e.module))

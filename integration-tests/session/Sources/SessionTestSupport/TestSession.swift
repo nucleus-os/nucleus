@@ -51,6 +51,13 @@ package final class TestSession {
             ?? .kms
     }
 
+    /// Whether the lane measures: a test that takes timings then collects
+    /// enough samples for a distribution. Otherwise it takes the few that
+    /// its own checks need.
+    nonisolated package static var measures: Bool {
+        ProcessInfo.processInfo.environment["NUCLEUS_TEST_SESSION_MEASURE"] == "1"
+    }
+
     /// Whether the user confirmed the run at the machine and can act on a
     /// test's request, such as unplugging a display.
     nonisolated package static var attended: Bool {

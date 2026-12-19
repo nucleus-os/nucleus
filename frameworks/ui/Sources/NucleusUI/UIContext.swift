@@ -93,6 +93,62 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
 /// only while constructing a scene; views retain this semantic context alone.
 @MainActor
 public final class UIContext: ~Sendable {
+    var deferringLayoutChanges = false
+    // Only delivery owns the parent and window. Animated removal can
+    // temporarily permit a different writer without redirecting damage.
+    private struct DeliveryCursor {
+        var window: Window?
+        // In the tree being delivered, which keeps it alive.
+        var parent: NodeView?
+        var recipient: ViewID?
+        var generation: UInt64 = 0
+    }
+    private var delivery = DeliveryCursor()
+    var animatedWriter: ViewID?
+    var arrangingViewID: ViewID? { animatedWriter ?? delivery.recipient }
+    var deliveryWindow: Window? { delivery.window }
+
+    func withFrameDelivery(in window: Window?, _ body: () -> Void) {
+        // Nested layout is deferred. End every borrow before user code.
+        precondition(deferringLayoutChanges && delivery.recipient == nil)
+        delivery.window = window
+        body()
+        flushGeometry()
+        delivery = DeliveryCursor()
+    }
+
+    /// Make a view the one whose children receive frames next.
+    func selectDeliveryParent(_ parent: View) {
+        flushGeometry()
+        delivery.parent = NodeView(parent)
+    }
+
+    func arrange(_ node: View, in frame: Rect) {
+        delivery.recipient = node.id
+        #if LAYOUT_DIAGNOSTICS
+        ViewLayoutDiagnostics.current.recipientChanges += 1
+        #endif
+        node.arrange(in: frame)
+    }
+
+    func isDelivering(to id: ViewID) -> Bool { delivery.recipient == id }
+
+    /// Note a delivered frame. Its parent's ancestors hear once per parent.
+    func recordGeometryWrite() -> UInt64 {
+        let generation = allocateGeneration()
+        delivery.generation = generation
+        return generation
+    }
+
+    private(set) var hasActionPolicy = false
+
+    func flushGeometry() {
+        let generation = delivery.generation
+        guard generation != 0 else { return }
+        delivery.generation = 0
+        delivery.parent?.borrow { $0.propagateGeometry(generation) }
+    }
+    var layoutEdits: [@MainActor () -> Void] = []
     private let namespace: UInt32
     private var nextViewOrdinal: UInt32 = 1
     private var nextWindowOrdinal: UInt32 = 1
@@ -100,31 +156,63 @@ public final class UIContext: ~Sendable {
     private var nextDragSessionOrdinal: UInt64 = 1
     private var nextAccessibilityOrdinal: UInt64 = 1
     private var nextGeneration: UInt64 = 1
-    private var actionPolicyStack: [ActionPolicy] = []
+    /// The newest generation that a reader of subtree summaries can have
+    /// seen. A summary marked later than this already differs from every
+    /// value read, so later edits below it have nothing to add.
+    private(set) var observedGenerations: UInt64 = 0
+    func observeGenerations() {
+        observedGenerations = latestGeneration
+    }
+    var latestGeneration: UInt64 { nextGeneration - 1 }
+
+    private struct ActiveTextInput {
+        weak var context: TextInputContext?
+    }
+    /// The class last found to provide no layout baselines.
+    final var classWithoutBaselines: ObjectIdentifier?
+    private var activeTextInputs: [ActiveTextInput] = [] {
+        didSet { tracksTextInput = !activeTextInputs.isEmpty }
+    }
+    private var tracksTextInput = false
+    /// Whether any window has a view accepting composed text. Its input
+    /// method follows the view's position, so only then must an edit find
+    /// the window it moved in.
+    var hasActiveTextInput: Bool {
+        guard tracksTextInput else { return false }
+        activeTextInputs.removeAll { $0.context?.activeClient == nil }
+        return tracksTextInput
+    }
+    func textInputDidActivate(_ context: TextInputContext) {
+        activeTextInputs.removeAll { $0.context == nil || $0.context === context }
+        activeTextInputs.append(ActiveTextInput(context: context))
+    }
+    private var actionPolicyStack: [ActionPolicy] = [] {
+        didSet { hasActionPolicy = !actionPolicyStack.isEmpty }
+    }
     private var pendingTransactionCompletions: [TransactionCompletionHandle] = []
     package var valueAnimationRecords: [UInt64: ValueAnimationRecord] = [:]
     package var valueAnimationSlots: [ValueAnimationSlot: UInt64] = [:]
-    package var frameRequestHandler: (@MainActor () -> Void)?
+    var frameRequestHandler: (@MainActor () -> Void)?
     weak var frameRequestScene: WindowScene?
     /// Whether a frame was requested and has not run.
-    package var frameRequestPending = false
+    var frameRequestPending = false
     /// Whether the context's frame is running: work it produces is the
     /// frame's own and asks for no other.
-    package var isRunningFrame = false
+    var isRunningFrame = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 
-    private final class WeakEnvironmentConsumer {
-        weak var view: View?
-
-        init(_ view: View) {
-            self.view = view
-        }
+    private struct EnvironmentConsumer {
+        var link: ViewLink
+        var nextFree = -1
     }
 
-    private var environmentConsumers: [ViewID: WeakEnvironmentConsumer] = [:]
+    private var environmentConsumers: [EnvironmentConsumer] = []
+    private var firstFreeConsumer = -1
+    private var consumerCount = 0
+    private var notifyingConsumers = 0
     private var glyphConsumers: [ViewID: WeakGlyphConsumer] = [:]
 
     public let services: UIHostServices
@@ -206,6 +294,31 @@ public final class UIContext: ~Sendable {
     isolated deinit {
         runtimeHost.lifecycle.contextIDAllocator.release(namespace)
     }
+
+    private static let releaseLimit = 64
+    private var releaseDepth = 0
+    private var unreleasedChildren: [[View]] = []
+
+    /// Drop the children of a destroyed view. Destroying a child drops its
+    /// own children in turn, so past a fixed depth the outermost call drops
+    /// them instead. A tree of any depth then fits the machine stack.
+    func releaseChildren(_ children: inout [View]) {
+        guard releaseDepth < Self.releaseLimit else {
+            unreleasedChildren.append(children)
+            children = []
+            return
+        }
+        releaseDepth += 1
+        Self.drop(&children)
+        if releaseDepth == 1 {
+            while var next = unreleasedChildren.popLast() { Self.drop(&next) }
+        }
+        releaseDepth -= 1
+    }
+
+    /// The optimizer can move a release later within a function. Returning
+    /// from a separate one puts it before the depth is read again.
+    @inline(never) private static func drop(_ children: inout [View]) { children = [] }
 
     package func registerGlyphConsumer(_ view: GlyphView) {
         glyphConsumers[view.id] = WeakGlyphConsumer(view)
@@ -332,33 +445,46 @@ public final class UIContext: ~Sendable {
             finishMotionScaledValueAnimationsForReducedMotion()
         }
 
-        var dead: [ViewID] = []
-        for (id, consumer) in environmentConsumers {
-            guard let view = consumer.view else {
-                dead.append(id)
-                continue
-            }
+        // A callback can release another view, whose link then reads as nil.
+        // Views it creates wait for the next update.
+        notifyingConsumers += 1
+        defer { notifyingConsumers -= 1 }
+        for index in environmentConsumers.indices {
+            guard let view = environmentConsumers[index].link.view else { continue }
             let relevant = view.environmentDependencies
                 .intersection(changes)
             if !relevant.isEmpty {
                 view.environmentDidChange(relevant)
             }
         }
-        for id in dead {
-            environmentConsumers[id] = nil
+    }
+
+    func registerEnvironmentConsumer(_ view: View) -> Int {
+        consumerCount += 1
+        if firstFreeConsumer >= 0, notifyingConsumers == 0 {
+            let index = firstFreeConsumer
+            firstFreeConsumer = environmentConsumers[index].nextFree
+            environmentConsumers[index] = EnvironmentConsumer(link: ViewLink(view))
+            return index
+        }
+        environmentConsumers.append(EnvironmentConsumer(link: ViewLink(view)))
+        return environmentConsumers.count - 1
+    }
+
+    func unregisterEnvironmentConsumer(_ index: Int) {
+        consumerCount -= 1
+        if consumerCount == 0, notifyingConsumers == 0 {
+            environmentConsumers = []
+            firstFreeConsumer = -1
+        } else {
+            environmentConsumers[index] = EnvironmentConsumer(
+                link: ViewLink(nil), nextFree: firstFreeConsumer)
+            firstFreeConsumer = index
         }
     }
 
-    package func registerEnvironmentConsumer(_ view: View) {
-        environmentConsumers[view.id] = WeakEnvironmentConsumer(view)
-    }
-
-    package func unregisterEnvironmentConsumer(_ id: ViewID) {
-        environmentConsumers[id] = nil
-    }
-
     package var currentActionPolicy: ActionPolicy {
-        actionPolicyStack.last ?? .none
+        hasActionPolicy ? actionPolicyStack.last ?? .none : .none
     }
 
     package func pushActionPolicy(_ policy: ActionPolicy) {

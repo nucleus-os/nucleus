@@ -152,10 +152,16 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
-    private var layoutCache: [Double?: TextLayout] = [:]
+    /// Retain the natural advance and only the latest proposed width.
+    private var naturalLayout: TextLayout?
+    private var boundedLayout: (width: Double, layout: TextLayout)?
 
     private func textLayout(containerWidth: Double?) -> TextLayout {
-        if let cached = layoutCache[containerWidth] { return cached }
+        if let containerWidth {
+            if let cached = boundedLayout, cached.width == containerWidth { return cached.layout }
+        } else if let naturalLayout {
+            return naturalLayout
+        }
         let layout = TextLayout(
             runs: [
                 TextRun(
@@ -169,13 +175,18 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             numberOfLines: numberOfLines,
             textSystem: uiContext.services.textSystem
         )
-        layoutCache[containerWidth] = layout
+        if let containerWidth {
+            boundedLayout = (containerWidth, layout)
+        } else {
+            naturalLayout = layout
+        }
         return layout
     }
 
     private func invalidateLayoutCache() {
         glyphVisual = nil
-        layoutCache.removeAll(keepingCapacity: true)
+        naturalLayout = nil
+        boundedLayout = nil
     }
 }
 

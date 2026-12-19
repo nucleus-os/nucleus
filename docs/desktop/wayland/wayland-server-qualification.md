@@ -33,7 +33,8 @@ virtual display.
 ## Service under load
 
 `WaylandDeliveryTests` holds a foreground client that reads the keyboard,
-presents and captures while other connections misbehave.
+presents and captures while other connections misbehave. The session
+lane runs 50 cycles of each case, and `session-timing.linux-x86_64` runs 500.
 
 | Pressure | Required observation | Evidence |
 | --- | --- | --- |

@@ -10,7 +10,7 @@ import Testing
     }
 
     @Test func arrangedMembershipFollowsNativeOrderAndMovesOnce() {
-        let stack = StackView()
+        let stack = View(flow: .column)
         let first = View()
         let second = View()
         let privateChild = View()
@@ -30,12 +30,12 @@ import Testing
         second.frame = bounds
         #expect(stack.hitTest(Point(x: 10, y: 10)) === first)
 
-        let grid = GridView()
+        let grid = View(grid: LayoutGrid())
         grid.addArrangedSubview(first)
         stack.removeArrangedSubview(first)
         #expect(stack.arrangedSubviews.map(\.id) == [second.id])
         #expect(grid.arrangedSubviews.map(\.id) == [first.id])
-        let flex = FlexView()
+        let flex = View(flow: .row, alignment: .start, wrap: .wrap)
         flex.replaceArrangedSubviews(with: [first, second])
         #expect(grid.arrangedSubviews.isEmpty)
         #expect(stack.subviews.map(\.id) == [privateChild.id])
@@ -47,7 +47,7 @@ import Testing
 
     @Test func invalidSlotEditsLeaveTheTreeIntact() {
         let root = View()
-        let stack = StackView()
+        let stack = View(flow: .column)
         root.addSubview(stack)
         let child = View()
         stack.addArrangedSubview(child)
@@ -84,10 +84,40 @@ import Testing
 
     final class LayoutCountingView: View {
         var layoutCount = 0
+        var onLayout: (() -> Void)?
 
         override func layout() {
             layoutCount += 1
+            let action = onLayout
+            onLayout = nil
+            action?()
         }
+    }
+
+    @Test func sparseHooksFollowCurrentOrderAndRejectTransferredWork() {
+        let root = View()
+        let other = View()
+        let nodes = (0..<64).map { _ in LayoutCountingView() }
+        for node in nodes { root.addSubview(node) }
+        root.layoutIfNeeded()
+        var calls: [Int] = []
+        for i in [40, 24, 8] {
+            nodes[i].onLayout = { calls.append(i) }
+            nodes[i].setNeedsLayout()
+        }
+        root.insertSubview(nodes[40], at: 0)
+        nodes[40].onLayout = {
+            calls.append(40)
+            other.addSubview(nodes[24])
+            nodes[2].onLayout = { calls.append(2) }
+            nodes[2].setNeedsLayout()
+        }
+        root.layoutIfNeeded()
+        // Work that a hook gives a later sibling joins the same sweep.
+        #expect(calls == [40, 2, 8])
+        #expect(nodes[24].needsLayout)
+        other.layoutIfNeeded()
+        #expect(calls == [40, 2, 8, 24])
     }
 
     final class BaselineView: View, LayoutBaselineProviding {
@@ -123,7 +153,7 @@ import Testing
     }
 
     @Test func verticalStackUsesIntrinsicSizesAndSpacing() throws {
-        let stack = StackView(axis: .vertical, spacing: 4, alignment: .fill)
+        let stack = View(flow: .column, gap: 4, alignment: .stretch)
         let first = Label("One")
         let second = Button(title: "Go")
 
@@ -142,7 +172,7 @@ import Testing
     }
 
     @Test func horizontalStackCentersChildrenOnCrossAxis() throws {
-        let stack = StackView(axis: .horizontal, spacing: 10, alignment: .center)
+        let stack = View(flow: .row, gap: 10, alignment: .center)
         let first = Label("Hi")
         let second = Label("There")
 
@@ -421,7 +451,7 @@ import Testing
     }
 
     @Test func intrinsicInvalidationMarksParentLayoutDirty() throws {
-        let stack = StackView(axis: .vertical)
+        let stack = View(flow: .column)
         let button = Button(title: "OK")
 
         stack.frame = (Rect(x: 0, y: 0, width: 200, height: 100))
@@ -436,7 +466,7 @@ import Testing
     }
 
     @Test func stackFallsBackToExplicitFrameForNonIntrinsicChild() throws {
-        let stack = StackView(axis: .vertical, spacing: 2, alignment: .leading)
+        let stack = View(flow: .column, gap: 2, alignment: .start)
         let child = View()
 
         stack.frame = (Rect(x: 5, y: 6, width: 100, height: 100))
@@ -448,13 +478,13 @@ import Testing
     }
 
     @Test func stackRespectsLayoutMarginsAndHiddenArrangedSubviews() throws {
-        let stack = StackView(axis: .vertical, spacing: 3, alignment: .fill)
+        let stack = View(flow: .column, gap: 3, alignment: .stretch)
         let first = Label("One")
         let hidden = Label("Hidden")
         let second = Label("Two")
 
         stack.frame = Rect(x: 10, y: 20, width: 120, height: 100)
-        stack.layoutMargins = EdgeInsets(top: 4, left: 5, bottom: 6, right: 7)
+        stack.layoutStyle.padding = LayoutInsets(top: 4, right: 7, bottom: 6, left: 5)
         hidden.isHidden = true
         stack.addArrangedSubview(first)
         stack.addArrangedSubview(hidden)
@@ -477,7 +507,7 @@ import Testing
     @Test func arrangedSubviewsAreHittable() throws {
         let root = View()
         root.frame = Rect(x: 0, y: 0, width: 300, height: 300)
-        let stack = StackView(axis: .vertical, spacing: 0, alignment: .fill)
+        let stack = View(flow: .column, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 40, y: 50, width: 100, height: 200)
         let child = Button(title: "Hit me")
         root.addSubview(stack)
@@ -554,8 +584,8 @@ import Testing
 
     /// A stack reports its own size from its children, so nesting works.
     @Test func aStackMeasuresFromItsChildrenPlusSpacingAndMargins() throws {
-        let stack = StackView(axis: .vertical, spacing: 4, alignment: .leading)
-        stack.layoutMargins = EdgeInsets(top: 2, left: 3, bottom: 2, right: 3)
+        let stack = View(flow: .column, gap: 4, alignment: .start)
+        stack.layoutStyle.padding = LayoutInsets(top: 2, right: 3, bottom: 2, left: 3)
         let first = Label("One")
         let second = Label("Two")
         stack.addArrangedSubview(first)
@@ -572,13 +602,13 @@ import Testing
     // MARK: - Flex and distribution
 
     @Test func growFactorsSplitSurplusSpace() throws {
-        let stack = StackView(axis: .horizontal, spacing: 0, alignment: .fill)
+        let stack = View(flow: .row, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 300, height: 40)
         let fixed = View()
         fixed.frame = Rect(x: 0, y: 0, width: 100, height: 40)
         let flexible = View()
         flexible.frame = Rect(x: 0, y: 0, width: 50, height: 40)
-        flexible.growFactor = 1
+        flexible.layoutStyle.grow = 1
         stack.addArrangedSubview(fixed)
         stack.addArrangedSubview(flexible)
         stack.layoutIfNeeded()
@@ -590,14 +620,14 @@ import Testing
     }
 
     @Test func surplusIsSplitInProportionToGrowFactors() throws {
-        let stack = StackView(axis: .horizontal, spacing: 0, alignment: .fill)
+        let stack = View(flow: .row, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 300, height: 40)
         let one = View()
         one.frame = Rect(x: 0, y: 0, width: 50, height: 40)
-        one.growFactor = 1
+        one.layoutStyle.grow = 1
         let three = View()
         three.frame = Rect(x: 0, y: 0, width: 50, height: 40)
-        three.growFactor = 3
+        three.layoutStyle.grow = 3
         stack.addArrangedSubview(one)
         stack.addArrangedSubview(three)
         stack.layoutIfNeeded()
@@ -608,7 +638,7 @@ import Testing
     }
 
     @Test func overflowShrinksChildrenRatherThanRunningPastTheEdge() throws {
-        let stack = StackView(axis: .horizontal, spacing: 0, alignment: .fill)
+        let stack = View(flow: .row, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 40)
         let first = View()
         first.frame = Rect(x: 0, y: 0, width: 100, height: 40)
@@ -624,11 +654,11 @@ import Testing
     }
 
     @Test func aZeroShrinkFactorHoldsAChildAtItsMeasuredSize() throws {
-        let stack = StackView(axis: .horizontal, spacing: 0, alignment: .fill)
+        let stack = View(flow: .row, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 40)
         let rigid = View()
         rigid.frame = Rect(x: 0, y: 0, width: 100, height: 40)
-        rigid.shrinkFactor = 0
+        rigid.layoutStyle.shrink = 0
         let yielding = View()
         yielding.frame = Rect(x: 0, y: 0, width: 100, height: 40)
         stack.addArrangedSubview(rigid)
@@ -640,14 +670,14 @@ import Testing
     }
 
     @Test func stackShrinkFreezesMinimumsAndRedistributesTheRemainingDeficit() {
-        let stack = StackView(axis: .horizontal, alignment: .fill)
+        let stack = View(flow: .row, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 120, height: 20)
         let minimumBound = View()
         minimumBound.frame = Rect(x: 0, y: 0, width: 100, height: 20)
-        minimumBound.minimumLayoutExtent = 80
+        minimumBound.layoutStyle.minWidth = .points(80)
         let flexible = View()
         flexible.frame = Rect(x: 0, y: 0, width: 100, height: 20)
-        flexible.minimumLayoutExtent = 0
+        flexible.layoutStyle.minWidth = .points(0)
         stack.addArrangedSubview(minimumBound)
         stack.addArrangedSubview(flexible)
 
@@ -659,9 +689,9 @@ import Testing
     }
 
     @Test func equalSpacingContractsItsGapsWhenTheMinimumDoesNotFit() {
-        let stack = StackView(
-            axis: .horizontal, spacing: 20,
-            alignment: .fill, distribution: .equalSpacing)
+        let stack = View(
+            flow: .row, gap: 20,
+            alignment: .stretch, sizing: .equalSpacing)
         stack.frame = Rect(x: 0, y: 0, width: 110, height: 20)
         let first = View()
         first.frame = Rect(x: 0, y: 0, width: 50, height: 20)
@@ -683,8 +713,7 @@ import Testing
             size: Size(width: 20, height: 20), first: 5, last: 3)
         let second = BaselineView(
             size: Size(width: 20, height: 30), first: 12, last: 7)
-        let stack = StackView(
-            axis: .horizontal, alignment: .firstBaseline)
+        let stack = View(flow: .row, alignment: .firstBaseline)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 50)
         stack.addArrangedSubview(first)
         stack.addArrangedSubview(second)
@@ -692,7 +721,7 @@ import Testing
         stack.layoutIfNeeded()
         #expect(first.frame.origin.y + 5 == second.frame.origin.y + 12)
 
-        stack.alignment = .lastBaseline
+        stack.layoutStyle.alignItems = .lastBaseline
         stack.layoutIfNeeded()
         #expect(
             first.frame.origin.y + first.frame.size.height - 3 == second.frame.origin.y
@@ -700,10 +729,10 @@ import Testing
     }
 
     @Test func layoutBasisOverridesTheMeasuredMainAxisSize() throws {
-        let stack = StackView(axis: .vertical, spacing: 0, alignment: .fill)
+        let stack = View(flow: .column, gap: 0, alignment: .stretch)
         stack.frame = Rect(x: 0, y: 0, width: 100, height: 200)
         let label = Label("One")
-        label.layoutBasis = 44
+        label.layoutStyle.basis = .points(44)
         stack.addArrangedSubview(label)
         stack.layoutIfNeeded()
 
@@ -712,8 +741,7 @@ import Testing
     }
 
     @Test func fillEquallyGivesEveryChildTheSameMainAxisSize() throws {
-        let stack = StackView(
-            axis: .horizontal, spacing: 10, alignment: .fill, distribution: .fillEqually)
+        let stack = View(flow: .row, gap: 10, alignment: .stretch, sizing: .equal)
         stack.frame = Rect(x: 0, y: 0, width: 320, height: 40)
         let views = (0..<3).map { _ -> View in
             let view = View()
@@ -731,8 +759,7 @@ import Testing
     }
 
     @Test func equalSpacingKeepsSizesAndWidensTheGaps() throws {
-        let stack = StackView(
-            axis: .horizontal, spacing: 0, alignment: .fill, distribution: .equalSpacing)
+        let stack = View(flow: .row, gap: 0, alignment: .stretch, sizing: .equalSpacing)
         stack.frame = Rect(x: 0, y: 0, width: 300, height: 40)
         let first = View()
         first.frame = Rect(x: 0, y: 0, width: 50, height: 40)
@@ -795,7 +822,7 @@ import Testing
     }
 
     @Test func arrangedSubviewRemovalTransitionsSerializeExitThenReflow() throws {
-        let stack = StackView(axis: .vertical, spacing: 2, alignment: .leading)
+        let stack = View(flow: .column, gap: 2, alignment: .start)
         let first = View()
         let second = View()
         let third = View()

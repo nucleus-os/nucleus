@@ -355,6 +355,118 @@ private final class DamagePaintView: View {
         #expect(publisher.lastMetrics.damageRegions == 1)
     }
 
+    @Test func committedFramesReachEveryLayerBeforeTheCleanPass() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_118, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        root.frame = Rect(width: 4096, height: 48)
+        let items = (0..<256).map { _ in View() }
+        for view in items {
+            view.layoutStyle.width = .points(12)
+            view.layoutStyle.height = .points(16)
+        }
+        root.replaceArrangedSubviews(with: items)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 257)
+        items[0].layoutStyle.width = .points(13.5)
+        root.layoutIfNeeded()
+        let committed = items.map(\.frame)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 256)
+        for (index, view) in items.enumerated() {
+            let layer = try #require(publisher.visualLayer(for: view))
+            #expect(layer.frame == committed[index])
+            #expect(layer.frame.x == (index == 0 ? 0 : Double(index) * 12 + 1.5))
+        }
+        let count = sink.transactions.count
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 0)
+        #expect(sink.transactions.count == count)
+    }
+
+    @Test func deliveredRangesMergeWithSparseDamageAndSurviveRejectedPublication() throws {
+        final class Member: View {
+            var holdsFrame = false
+            override func arrange(in rect: Rect) {
+                if !holdsFrame { super.arrange(in: rect) }
+            }
+        }
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_117, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        root.frame = Rect(x: 0, y: 0, width: 180, height: 32)
+        let items = (0..<8).map { _ in Member() }
+        for child in items {
+            child.layoutStyle.width = .points(16)
+            child.layoutStyle.height = .points(12)
+            root.addArrangedSubview(child)
+        }
+        items[6].clipsToBounds = true
+        let manual = View()
+        root.addSubview(manual)
+        _ = try publisher.publish(roots: [root])
+        items[4].holdsFrame = true
+        items[1].layoutStyle.width = .points(24)
+        items[2].alphaValue = 0.5
+        items[0].alphaValue = 0.75
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        let last = try #require(publisher.visualLayer(for: items[7]))
+        #expect(last.frame == GeometryRect(x: 112, y: 0, width: 16, height: 12))
+        sink.rejectsCommits = false
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.nodesVisited == 8)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 7)
+        #expect(last.frame == GeometryRect(x: 120, y: 0, width: 16, height: 12))
+        #expect(items[4].frame.origin.x == 64)
+        #expect(manual.frame == .zero)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.nodesVisited == 1)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 0)
+
+        items[1].layoutStyle.width = .points(18)
+        root.layoutIfNeeded()
+        root.removeArrangedSubview(items[7])
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.visualLayer(for: items[7]) == nil)
+        let survivor = try #require(publisher.visualLayer(for: items[6]))
+        #expect(survivor.frame == GeometryRect(x: 98, y: 0, width: 16, height: 12))
+    }
+
+    @Test func rejectedDeliveryRetainsMixedDamageThroughAnotherEdit() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_127, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        let items = (0..<6).map { _ in View() }
+        for child in items {
+            child.layoutStyle.width = .points(10)
+            child.layoutStyle.height = .points(12)
+        }
+        root.replaceArrangedSubviews(with: items)
+        root.arrange(in: Rect(width: 120, height: 20))
+        _ = try publisher.publish(roots: [root])
+        let last = try #require(publisher.visualLayer(for: items[5]))
+        items[0].layoutStyle.width = .points(11.5)
+        items[2].layoutStyle.width = .points(13)
+        root.layoutIfNeeded()
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(last.frame.x == 50 && items[5].frame.x == 54.5)
+        items[3].layoutStyle.width = .points(8)
+        root.layoutIfNeeded()
+        sink.rejectsCommits = false
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.visualLayer(for: items[5]) === last)
+        #expect(last.frame.x == 52.5)
+        for item in items {
+            let layer = try #require(publisher.visualLayer(for: item))
+            #expect(layer.frame.x == item.frame.x && layer.frame.width == item.frame.width)
+        }
+    }
+
     @Test func rejectedPublicationKeepsTheAcceptedCacheAndModel() throws {
         let sink = ApplyingCommitSink()
         let context = try makeContext(id: 8_107, sink: sink)

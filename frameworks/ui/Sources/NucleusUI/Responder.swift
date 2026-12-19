@@ -1,12 +1,20 @@
 @MainActor
 open class Responder: ~Sendable {
-    package var responderActions: [ActionID: (Event) -> Void]
-    package weak var explicitNextResponder: Responder?
-
-    public init() {
-        responderActions = [:]
-        explicitNextResponder = nil
+    /// Handlers and the explicit next responder, which few responders have.
+    private final class Links {
+        var actions: [ActionID: (Event) -> Void] = [:]
+        weak var next: Responder?
     }
+    private final var links: Links?
+    private final var activeLinks: Links {
+        if let links { return links }
+        let created = Links()
+        links = created
+        return created
+    }
+    final package var explicitNextResponder: Responder? { links?.next }
+
+    public init() {}
 
     open var nextResponder: Responder? {
         get { explicitNextResponder }
@@ -24,7 +32,7 @@ open class Responder: ~Sendable {
                 "nextResponder assignment would create a cycle")
             current = node.nextResponder
         }
-        explicitNextResponder = responder
+        if responder != nil || links != nil { activeLinks.next = responder }
     }
 
     open func handleEvent(_ event: Event) -> EventHandling {
@@ -76,7 +84,7 @@ open class Responder: ~Sendable {
     /// Invoke `action` on this responder alone. Returns whether a handler was
     /// registered. Corresponds to `NSResponder.tryToPerform(_:with:)`.
     open func tryToPerform(_ action: ActionID, event: Event) -> Bool {
-        guard let handler = responderActions[action] else {
+        guard let handler = links?.actions[action] else {
             return false
         }
         handler(event)
@@ -84,11 +92,11 @@ open class Responder: ~Sendable {
     }
 
     public func setAction(_ action: ActionID, handler: @escaping (Event) -> Void) {
-        responderActions[action] = handler
+        activeLinks.actions[action] = handler
     }
 
     public func clearAction(_ action: ActionID) {
-        responderActions.removeValue(forKey: action)
+        links?.actions.removeValue(forKey: action)
     }
 
     /// Walk the responder chain until one responder handles `action`. Returns

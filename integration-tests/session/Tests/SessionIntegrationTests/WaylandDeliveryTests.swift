@@ -586,7 +586,7 @@ extension SessionTests {
                 batch.message(object: 5, opcode: 0) { _ in }
                 batch.message(object: 1, opcode: 0) { $0.newId(6) }
                 let output = try #require(window.output)
-                for pair in 0..<10 {
+                for pair in 0..<(TestSession.measures ? 10 : 1) {
                     for loaded in [pair.isMultiple(of: 2), !pair.isMultiple(of: 2)] {
                         let server = combined ? session.processID(of: "Xwayland") : nil
                         if combined {
@@ -751,7 +751,7 @@ extension SessionTests {
                 var presentations: [UInt64] = []
                 var inputs: [[UInt64]] = []
                 let before = try #require(try session.frames().first { $0.output == output })
-                let pairs = 10
+                let pairs = TestSession.measures ? 10 : 1
                 let perSide = 25
                 for pair in 0..<pairs {
                     for side in 0..<2 {
@@ -885,7 +885,7 @@ extension SessionTests {
                 try await session.awaitQuiet(output)
                 let orders = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]]
                 var references: [Bool: UInt32] = [:]
-                for block in 0...12 {
+                for block in 0...(TestSession.measures ? 12 : 1) {
                     for mode in orders[block % 4] {
                         var stamps: [UInt64] = []
                         for index in 0..<8 {

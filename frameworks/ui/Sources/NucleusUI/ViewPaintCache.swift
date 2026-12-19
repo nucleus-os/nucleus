@@ -114,7 +114,7 @@ extension ViewLayerPublisher {
             && state.paintHeight == height
             && !state.paintRecording.isEmpty
         if canLocalize, let damage = snapshot.paintDamage {
-            update.contentDamage = damage.geometryRect
+            update.contentDamage = damage
             metrics.localizedPaintUpdates &+= 1
             metrics.damageRegions &+= 1
         } else {

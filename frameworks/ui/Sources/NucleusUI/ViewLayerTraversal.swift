@@ -4,36 +4,13 @@ internal import enum NucleusComposition.LayerAnimationKeyPath
 internal import struct NucleusGeometry.Rect
 
 extension ViewLayerPublisher {
-    struct SnapshotRect: Sendable, Equatable {
-        var x: Double
-        var y: Double
-        var width: Double
-        var height: Double
-
-        init(x: Double, y: Double, width: Double, height: Double) {
-            self.x = Self.canonical(x)
-            self.y = Self.canonical(y)
-            self.width = max(0, Self.canonical(width))
-            self.height = max(0, Self.canonical(height))
-        }
-
-        var geometryRect: GeometryRect {
-            GeometryRect(x: x, y: y, width: width, height: height)
-        }
-
-        private static func canonical(_ value: Double) -> Double {
-            guard value.isFinite else { return 0 }
-            return value == 0 ? 0 : value
-        }
-    }
-
     struct ViewLayerSnapshot {
         var view: View
         var viewID: ViewID
         var parentViewID: ViewID?
         var rootPlacementID: WindowID?
         var siblingIndex: UInt32
-        var frame: SnapshotRect
+        var frame: Rect
         var opacity: Double
         var isHidden: Bool
         var boundsOrigin: Point
@@ -44,14 +21,14 @@ extension ViewLayerPublisher {
         var layerKind: LayerKind
         var backdropMaterial: BackdropMaterial
         var recording: PaintRecording
-        var paintDamage: SnapshotRect?
+        var paintDamage: Rect?
         var external: ExternalLayerFrame?
         var role: LayerRole
         var backdropGroup: BackdropGroup
         var actionPolicies: [ViewDirtyDomain: ActionPolicy]
         var dirtyGenerations: ViewDirtyGenerations
         var subtreeDirtyGenerations: ViewDirtyGenerations
-        var creationFrame: SnapshotRect?
+        var creationFrame: Rect?
         var creationOpacity: Double?
         var animationRequests: [ViewAnimationRequest]
     }
@@ -96,7 +73,7 @@ extension ViewLayerPublisher {
         structurallyPresent: inout Set<ViewID>,
         metrics: inout ViewPublicationMetrics
     ) {
-        var dirtyChildren: [(index: Int, view: View)] = []
+        var dirtyChildren: [Int] = []
         while let item = work.popLast() {
             let view = item.view
             metrics.nodesVisited &+= 1
@@ -127,9 +104,9 @@ extension ViewLayerPublisher {
             if structureChanged {
                 let ids = view.childViews.map(\.id)
                 childIDs = ids
-                let oldChildren = state?.childViewIDs ?? []
-                removalCandidates.formUnion(
-                    oldChildren.filter { view.childViewsByID[$0] == nil })
+                if let oldChildren = state?.childViewIDs, !oldChildren.isEmpty {
+                    removalCandidates.formUnion(Set(oldChildren).subtracting(ids))
+                }
                 structurallyPresent.formUnion(ids)
             } else {
                 childIDs = nil
@@ -182,23 +159,13 @@ extension ViewLayerPublisher {
                 continue
             }
 
-            dirtyChildren.removeAll(keepingCapacity: true)
-            for childID in view.dirtyChildViewIDs {
-                guard let child = view.childViewsByID[childID],
-                    let index = view.childViewIndices[childID]
-                else {
-                    continue
-                }
-                dirtyChildren.append((index, child))
-            }
-            dirtyChildren.sort { $0.index > $1.index }
-            for child in dirtyChildren {
+            view.visitDirtyChildren(scratch: &dirtyChildren) { index, child in
                 work.append(
                     TraversalWorkItem(
-                        view: child.view,
+                        view: child,
                         parentViewID: view.id,
                         rootPlacementID: nil,
-                        siblingIndex: UInt32(clamping: child.index),
+                        siblingIndex: UInt32(clamping: index),
                         hierarchy: .compare))
             }
         }
@@ -215,14 +182,7 @@ extension ViewLayerPublisher {
         let frame = view.frame
         let backdropMaterial =
             view.properties.backdropMaterial ?? view.semanticBackdropMaterial
-        let creationFrame = presentation.creationFrame.map {
-            SnapshotRect(
-                x: $0.x,
-                y: $0.y,
-                width: $0.width,
-                height: $0.height)
-        }
-        let requests = view.animationRequests.values.sorted {
+        let requests = view.animations?.requests.values.sorted {
             if $0.generation != $1.generation {
                 return $0.generation < $1.generation
             }
@@ -236,11 +196,7 @@ extension ViewLayerPublisher {
             parentViewID: parentViewID,
             rootPlacementID: rootPlacementID,
             siblingIndex: siblingIndex,
-            frame: SnapshotRect(
-                x: frame.x,
-                y: frame.y,
-                width: frame.width,
-                height: frame.height),
+            frame: frame.canonicalized,
             opacity: view.alphaValue,
             isHidden: view.isHidden,
             boundsOrigin: view.boundsOrigin,
@@ -252,14 +208,7 @@ extension ViewLayerPublisher {
             backdropMaterial: backdropMaterial,
             recording: content.recording,
             paintDamage: content.recording.supportsLocalizedDamage
-                ? content.damage.map {
-                    SnapshotRect(
-                        x: $0.x,
-                        y: $0.y,
-                        width: $0.width,
-                        height: $0.height)
-                }
-                : nil,
+                ? content.damage?.canonicalized : nil,
             external: content.external,
             role: presentation.role,
             backdropGroup: presentation.backdropGroup,
@@ -271,9 +220,9 @@ extension ViewLayerPublisher {
                     }),
             dirtyGenerations: view.dirtyGenerations,
             subtreeDirtyGenerations: view.subtreeDirtyGenerations,
-            creationFrame: creationFrame,
+            creationFrame: presentation.creationFrame?.canonicalized,
             creationOpacity: presentation.creationOpacity,
-            animationRequests: requests)
+            animationRequests: requests ?? [])
     }
 
     func recordDirtyDomains(

@@ -18,6 +18,31 @@ import Testing
         #expect(view.accessibilityProperties == AccessibilityProperties())
     }
 
+    @Test func clearingAccessibilityCapabilitiesKeepsOtherValues() {
+        let parent = View()
+        parent.clearAccessibilityAction(.press)
+        parent.accessibilityLabel = "Group"
+        for _ in 0..<2 {
+            weak var survivor: View?
+            do {
+                let child = View()
+                survivor = child
+                parent.accessibilityChildren = [child]
+                parent.accessibilityVirtualChildrenProvider = { [child] in
+                    _ = child.id
+                    return []
+                }
+                parent.setAccessibilityAction(.press) { [child] _ in child.isHidden }
+            }
+            parent.accessibilityChildren = nil
+            parent.accessibilityVirtualChildrenProvider = nil
+            #expect(survivor != nil)
+            parent.clearAccessibilityAction(.press)
+            #expect(survivor == nil)
+            #expect(parent.accessibilityLabel == "Group")
+        }
+    }
+
     @Test func viewAccessibilityIndividualSettersUpdateProperties() throws {
         let view = View()
 
@@ -96,6 +121,53 @@ import Testing
         window.setContentView(root)
         window.orderFront()
         return (WindowScene(inMemoryWindows: [window]), window)
+    }
+
+    @Test func arrangedOrderAndFocusSurviveResizingAndReordering() throws {
+        final class InputObserver: TextInputAdapter {
+            var origins: [Double] = []
+            func textInputDidActivate(_ client: any TextInputClient) {}
+            func textInputDidDeactivate(_ client: any TextInputClient) {}
+            func textInputDidChangeState(
+                _ client: any TextInputClient, cause: TextInputChangeCause
+            ) {
+                if let field = client as? TextField { origins.append(field.frame.origin.x) }
+            }
+        }
+        let root = View(flow: .row, sizing: .equal)
+        root.isAccessibilityElement = true
+        let field = TextField()
+        let button = Button(title: "Apply")
+        root.setArrangedBody { [field, button] }
+        let (scene, window) = makeScene(root: root)
+        let input = InputObserver()
+        window.installTextInputAdapter(input)
+        scene.makeKey(window)
+        try #require(window.makeFirstResponder(field))
+        let tree = scene.accessibilityTree
+        root.layoutIfNeeded()
+        tree.publish()
+        #expect(
+            tree.snapshot.nodes[root.accessibilityID]?.childIDs == [
+                field.accessibilityID, button.accessibilityID,
+            ])
+        root.setArrangedBody { [button, field] }
+        window.setFrame(Rect(x: 0, y: 0, width: 251.5, height: 32))
+        root.layoutIfNeeded()
+        let diff = tree.publish()
+        #expect(diff.removed.isEmpty && field.isFocused)
+        #expect(
+            tree.snapshot.nodes[root.accessibilityID]?.childIDs == [
+                button.accessibilityID, field.accessibilityID,
+            ])
+        #expect(tree.snapshot.nodes[field.accessibilityID]?.frameInScene.origin.x == 125.75)
+        window.setFrame(Rect(x: 0, y: 0, width: 224, height: 32))
+        input.origins = []
+        root.layoutIfNeeded()
+        #expect(input.origins.contains(112))
+        tree.publish()
+        #expect(tree.snapshot.nodes[field.accessibilityID]?.frameInScene.origin.x == 112)
+        #expect(tree.publish().updated.isEmpty)
     }
 
     @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {

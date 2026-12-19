@@ -223,7 +223,7 @@ tag among the SDK repository's
 [Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
 each named for its version.
 
-The macOS candidate holds each version to the one before it. It builds
+The macOS binary Swift candidate holds each version to the one before it. It builds
 only the GPU and Foundation executable products against the newest public
 version, in a resolution of its own, saves those two executables and
 removes that build. It then builds the full consumer package against the
@@ -235,9 +235,8 @@ names the newest version whose executables the next need not run: 0.7.0,
 which delivered sources alone. A deliberate break of the interface the two
 executables link names the newest public version there in the same change.
 Compare framework checksums before attributing a pass to binary changes.
-Before offering shared deployment, additionally check the exact minimum,
-an older runtime and a different ABI family. Require rejection of incompatible
-runtimes before application initialization.
+Phase 3 of the [native Swift deployment plan](native-swift-deployment-plan.md)
+replaces this test with source upgrades and independent application installs.
 
 For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
 follow the Pages root to the newest site. Check the declaration tokens
@@ -507,6 +506,289 @@ each task's key and each output digest across independent cold builds.
 Vary the checkout root and account cache separately, and repeat beside a
 resolution the checkout keeps open. Exercise
 navigation from the consumer checkout with its own index.
+
+### Cross-module optimization across native frameworks
+
+Use the current release configuration as the resilient control.
+Evaluate applications built with their frameworks in separate runs.
+Key every client that can see implementation details on the binary modules
+it loads. An unchanged textual interface cannot establish reuse in that case.
+
+The December 2026 investigation used the same sources at `b5874929` and
+disposable local Collider configurations. Each first-party Swift library
+used `-wmo -O`. Keep test access enabled except in the two Mac distribution
+probes. Preserve package names, module boundaries, dynamic linking, program
+flags, C settings and third-party package settings. The table defines the
+library inputs for repeating the experiment.
+
+| Build | Evolution and textual interfaces | Additional Swift flags |
+| --- | --- | --- |
+| Release | Yes | None |
+| Package | Yes | `-allow-non-resilient-access -package-cmo` |
+| Disabled | No | `-disable-cmo` |
+| Default | No | None |
+| Cross | No | `-cross-module-optimization` |
+| All | No | `-cross-module-optimization -Xfrontend -enable-cmo-everything` |
+
+Use loaded module keys for all except Release. The Mac probes repeat
+Package and All with testing disabled, using the shipping compiler
+settings in the first case and the same development link layout in both.
+These programs measure compiler policy. They cannot establish SDK binary
+compatibility or the cost of installing an XCFramework.
+
+On Linux, Swift 6.4.3 and 6.4.4 both aborted in the LLVM verifier compiling
+`CompositorInput` under Default and Disabled. The compiler reported
+invalid linkage for the private `LinuxOwnedFileDescriptor.Descriptor` in
+`LinuxPrimitives`. Default named its metadata and `HandleKind` witness
+table. Disabled named its nominal type descriptor. Release and Cross
+compiled on both toolchains. Compare the 6.4.3 runs
+`20261217T044625.483Z-761592768` and `20261217T044940.374Z-1780703194`
+with `20261217T045342.320Z-2151653866` on 6.4.4. The latter selected
+all four configurations in a separate cache. Repeat these compiles
+after a toolchain change. A passing Cross compile alone does not
+demonstrate a compiler fix.
+
+Without library evolution the import of the C++-enabled `WaylandServer`
+also required C++ interoperability in `WaylandTestSupport`. Match that
+test helper's C++ mode across the Wayland comparisons. Keep the same
+Swift declarations and wire checks.
+
+#### Build cost and emitted code
+
+Use a separate `COLLIDER_CACHE` on each host. Build the same roots in
+each configuration before timing programs. Compare the plan with the
+resolved compile arguments, consumed slots and run records. Sum file
+sizes in the linked trees and binary module archives separately. Exclude
+separate debug symbols. The programs include `LayoutBenchmarks`,
+`LayoutWorkloads` and the library `NucleusApp`. The historical matrix
+also included the retired `AufbauCoreBenchmarks` driver.
+Linux also includes `HeadlessBenchmarks` and `LinuxBenchmarks`. Exclude
+Wayland from this comparison so that all six columns have the same
+products. The two machines have different selections.
+
+| Measurement | Release | Package | Disabled | Default | Cross | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux, 38 linked trees (MB) | 24.19 | 24.19 | 23.40 | 23.33 | 24.06 | 24.06 |
+| Linux, 27 Swift modules (MB) | 19.62 | 19.62 | 7.47 | 8.69 | 10.47 | 10.47 |
+| Linux, sum of 38 compile task execution times (s) | 97.4 | 96.7 | 85.8 | 85.2 | 83.5 | 83.7 |
+| Mac, 23 linked trees (MB) | 8.36 | 8.36 | 7.45 | 7.39 | 7.64 | 7.64 |
+| Mac, 18 Swift modules (MB) | 13.84 | 13.84 | 4.84 | 5.58 | 7.06 | 7.06 |
+| Mac, compiler CPU time (s) | 49.4 | 47.6 | 43.4 | 40.7 | 41.7 | 42.0 |
+| Mac, elapsed time (s) | 38.8 | 38.5 | 36.4 | 34.4 | 35.1 | 35.4 |
+
+Each configuration compiled its products once. Release went first and
+later builds could reuse the Clang module cache. Linux compile tasks
+overlapped and ran beside other tasks in their own graph. These observations
+do not qualify cold build speed. On the Mac, Package and All with testing
+disabled respectively took 39.3 and 36.7 seconds and linked 8.15 and
+7.46 MB. The Studio ran Xcode 27.3 build `27C5035i` with Apple Swift 6.4.4.
+
+Inspect the demangled symbols of the linked Linux NucleusUI library.
+Release, Package and Disabled imported generic solver entry points.
+Default specialized measurement but imported generic layout. Cross
+and All emitted concrete layout, sizing and measurement for the view
+host. On the Mac all 18 binary module digests matched between Cross
+and All. A difference in linked file size alone cannot prove specialization.
+
+#### Runtime comparison
+
+Rotate the [19 retained view workloads](../frameworks/ui/native-layout-qualification.md#live-view-workloads)
+through each configuration in complementary launch order over 20 trials.
+Check each edit against a freshly built tree and compare all 19 change
+records between configurations before timing. Use the native series,
+including mutations and delivery. For each of the 59 operations with
+more than 20 samples, divide its percentile by the same percentile in
+Release. The table shows the unweighted geometric mean of these ratios.
+This describes the workload set. It gives no weight to actual operation
+frequency in an application.
+
+| Host and percentile | Release | Package | Disabled | Default | Cross | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux p50 | 1 | 1.000 | 0.801 | 0.782 | 0.750 | 0.748 |
+| Linux p99 | 1 | 1.019 | 0.792 | 0.770 | 0.741 | 0.742 |
+| Mac p50 | 1 | 1.001 | 0.798 | 0.778 | 0.730 | 0.728 |
+| Mac p99 | 1 | 1.005 | 0.791 | 0.762 | 0.713 | 0.711 |
+
+Linux used CPU 6 in run `20261217T045359.642Z-661355577`. The Mac
+run `20261217T044933.855Z-2268125987` also repeated Package and All
+without testing. Their p50 ratios were 0.884 and 0.620, and p99 ratios
+were 0.880 and 0.619. With test access held constant, the mixed inbox
+edit fell from 255 to 168 µs on Linux and 303 to 193 µs on the Mac
+between Release and Cross. Narrowing a wrapping view went from 93 to
+97 µs on Linux and 113 to 107 µs on the Mac. Keep this comparison
+separate from the [cross-engine fixtures](../frameworks/ui/native-layout-qualification.md#standalone-swift-comparison).
+
+Run the [native headless workloads](../architecture/system-architecture-qualification.md#native-release-comparison)
+in a fresh process per build in forward and reverse order. Each launch
+has three samples. Linux used CPU 6 for the headless program. The 21
+workloads agreed across builds on input sizes, seeds, sample counts,
+semantic checksums, structural counters and budgets. The table shows
+the mean of the two process medians in milliseconds. Use it to locate
+large costs. Small differences need independent confirmation.
+
+| Linux workload | Release | Package | Disabled | Default | Cross | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 flat views | 100.66 | 96.56 | 85.99 | 89.52 | 85.54 | 88.22 |
+| Localized edit at depth 4,096 | 1,554 | 1,549 | 1,544 | 1,547 | 1,551 | 1,570 |
+| 2,000 paragraphs, local edits | 8.25 | 8.24 | 7.29 | 7.24 | 7.36 | 7.93 |
+| Virtualized list and grid, 10,000 items | 1,740 | 1,815 | 1,731 | 1,737 | 1,751 | 1,768 |
+| Register 48 × 48 image | 1.091 | 1.096 | 0.419 | 0.414 | 0.400 | 0.393 |
+| Apply and snapshot 10,000 layers | 8.65 | 8.59 | 4.29 | 4.41 | 4.35 | 4.50 |
+| Validate sparse transaction | 6.55 | 6.70 | 3.40 | 3.36 | 3.36 | 3.34 |
+| Complete 1,000 animations | 1.030 | 1.029 | 0.579 | 0.557 | 0.554 | 0.555 |
+
+The large transaction and animation gains persisted with cross-module
+optimization disabled. They do not require the extra serialization flag.
+Neither a deep edit nor virtualized scrolling showed comparable gains.
+Investigate the work done per update separately.
+
+The four Linux host workloads ran on CPUs 6, 8, 10 and 12. All four
+matched on the same semantic checks. Projecting the 10,000-node
+accessibility tree took 40.37 / 41.48 / 34.91 / 34.22 / 34.27 / 33.65 ms
+in table order. The reactor results varied by operation. Exclude the
+All launch that overlapped a session test. Use the replacement run
+`20261217T050437.490Z-3253822850`. Normal desktop activity continued
+throughout. A toolchain installation ran on CPU 14 during part of the
+headless and host sampling.
+
+Run the [Wayland protocol measurements](../graphics/render-benchmarking.md#wayland-protocol-measurements)
+with the same C++ mode for the helper in all four buildable configurations.
+Keep one uncontended three-iteration process per configuration on CPU 2.
+Discard runs that overlapped builds or tests in another checkout. The
+table shows geometric means of per-case ratios to Release. Each case
+uses the median trial throughput or median trial round-trip p99.
+
+| Build | Measurement key | Seven protocol rates | Protocol p99 | Eight full-image rates | Full-image p99 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Release | `7e3d48d0755d` | 1 | 1 | 1 | 1 |
+| Package | `f37ec34a735d` | 1.001 | 0.975 | 0.995 | 1.015 |
+| Cross | `8ab49c64583f` | 1.182 | 0.822 | 0.990 | 1.003 |
+| All | `f4889aa19473` | 1.178 | 0.870 | 1.009 | 0.992 |
+
+Input rose from 112,477 to 146,814 batches per second in Cross.
+The 4K SHM import rose from 717 to 721 batches per second while
+round-trip p99 rose from 1.71 to 1.84 ms. Recheck tails with matched
+trials before changing compositor policy. These are CPU and protocol
+measurements. They do not establish GPU frame time or display latency.
+
+#### Incremental build check
+
+For each Linux configuration, build `LayoutBenchmarks` and a lane with
+`AppTests` and `UITests`. Warm all six selections. The original runs
+used separate solver suites before integration.
+In `LayoutSolver.layout`, change only the solve branch from `break` to
+`changed.reserveCapacity(4)`. Replan and rebuild. Restore that one line
+and repeat. Check the actual object digest for NucleusUI as well as its
+compile key. Count the program objects tasks among compiles.
+
+| Configuration | Compiles executed | All tasks executed / 51 | NucleusUI object changed |
+| --- | ---: | ---: | --- |
+| Release | 5 | 16 | No |
+| Package | 10 | 21 | No |
+| Disabled, Default | 1 | 12 | No |
+| Cross, All | 10 | 21 | Yes |
+
+The original plan resolved 306 hits. The edit identified six immediate
+misses and 120 tasks waiting for outputs. Release retained the textual
+interface and changed the binary module. Package paid for recompiling
+NucleusUI without changing the object. Disabled and Default retained the
+same binary module for this particular edit. Cross and All embedded the
+changed implementation. All six lanes passed. Restoring the source hit
+all 306 original keys with identical outputs. The original, changed and
+restored runs were `20261217T050018.425Z-2998389124`,
+`20261217T050028.735Z-3370389727` and `20261217T050116.917Z-1244228302`.
+
+#### Decision
+
+Prioritize Cross for applications built and installed with their
+frameworks. The [native Swift deployment plan](native-swift-deployment-plan.md)
+sequences compiler qualification, SDK delivery, desktop isolation and
+the change to development cache keys. Keep the existing checks until
+their replacements pass. The extra frontend flag in All showed no
+consistent advantage. Keep Package out of ordinary development builds.
+It increased recompilation in the body edit without a comparable runtime gain.
+
+### Static programs and the Swift runtime
+
+The Package and All columns of the [preceding study](#cross-module-optimization-across-native-frameworks)
+measured other builds than they name. Swift 6.4.4's driver drops
+`-allow-non-resilient-access`, `-package-cmo` and the `-ir-profile`
+flags without a diagnostic unless each follows `-Xfrontend`. It honors
+`-enable-cmo-everything` only when given directly: behind `-Xfrontend`,
+or beside `-cross-module-optimization`, the other mode wins. Package
+therefore repeated Release, and All repeated Cross. Check a compiler
+policy by its effect on a client's undefined symbols, never by a
+passing build. `TestPackageOptimizationInlinesAcrossModules` does so for
+the shipping configuration's flags on either host. Shipping builds before
+2026-12-19 carried neither flag, so they measured no package optimization.
+
+`benchmark.layout-policy.linux-x86_64` runs one layout driver under each
+[policy](../../collider/internal/layoutbench/policy.go) beside the
+reference engines, in rotating order over 20 trials. The table gives the
+geometric mean, over the 60 operations that do work, of each median of
+trial medians divided by Release's. Runs used CPU 6 of an i9-13900KF on
+2026-12-18 with Swift 6.4.4. Separate rounds share the Release control.
+
+| Policy | Ratio |
+| --- | ---: |
+| Package, flags passed to the frontend, test access on / off | 0.894 / 0.771 |
+| Cross, test access on | 0.885 |
+| `-enable-cmo-everything` without evolution, test access on | 0.882 |
+| Release without test access | 0.863, 0.865 |
+| Cross without test access | 0.761, 0.761 |
+| Cross, one static image | 0.775, 0.776 |
+| Cross, static image and static Swift runtime | 0.649, 0.648 |
+| The same with thin LTO | 0.624, 0.620 |
+| The same with full LTO | 0.615, 0.613 |
+| The same with a profile, without LTO | 0.620, 0.615 |
+
+The profile came from the live view workloads, which share no trace with
+the ranked ones. It slowed the first edit of the large tree by about a
+third. `-enable-cmo-everything` without test access does not compile:
+the compiler rejects `View.acceptTranslation` in a client for the linkage
+of a function it calls. LLD, which LTO needs, cannot mark an image as
+needing x86-64-v3, so those programs are fit only for measurement.
+
+The static runtime replaces each `swift_retain` call through the
+procedure linkage table with a direct call and adds about 21 MB of code
+to the program. A process must then hold all its Swift in that image.
+The table precedes the replacement of the solver core. One run after it
+gave 0.912 without test access, 0.783 for Cross, 0.666 with the static
+runtime, 0.628 with full LTO and 0.601 with the profile. The processor's
+other load was not recorded for that run.
+
+The same policy builds the compositor and the shell, each about 160 MB on
+disk with its own Skia and Swift runtime.
+It is the `deployed` configuration of the default runtime, which
+`collider test session-kms.linux-x86_64` runs the session suite over and
+`session-seat.linux-x86_64` runs on the machine's own display.
+
+Test suites build in `release`. `collider test deployed-SUITE.linux-x86_64`
+repeats a suite as one such image, with test access: use it when a
+change to these flags, the compiler or a library's boundary could
+change what optimizing across modules does. It runs only by exact name
+and no hosted job runs it. The toolchain ships Swift Testing as a shared
+library alone, so `swift-testing.static.linux-x86_64` builds its archives
+from the release of the same compiler, unpatched, and fails when the
+versions differ. Move the revision in `internal/swifttesting` with the
+toolchain. On 2026-12-19 every unit suite and GPU lane of the Linux role
+passed this way, 70 in all.
+
+Compared before it became the default, on 2026-12-18 and 19:
+
+| Measurement | Static against Release |
+| --- | --- |
+| Session suite on virtual displays | 67 tests passed |
+| 30 headless workloads, geometric mean time | 0.740 (0.962 from test access alone) |
+| Seven Wayland protocol workloads, rate / p99 latency | 1.30 / 0.72, test access on in both |
+| Compositor CPU per frame, median, kitty tiling at 120 Hz | 0.75 to 0.88 |
+| Compositor and shell proportional memory | 141 against 143 MB, 146 against 144 MB |
+
+The frame times come from eight alternating rounds of each runtime on an
+RTX 4090 while a browser played video. A Release round skipped 45 refreshes
+while compilers ran. One earlier static round skipped three refreshes in a
+motion with no recorded cause; the nine static rounds after it skipped
+none. Record the processor's other load when repeating this.
 
 ### Linux compiler reproduction
 

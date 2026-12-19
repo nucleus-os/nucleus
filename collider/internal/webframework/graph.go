@@ -3,8 +3,10 @@ package webframework
 
 import (
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
@@ -33,17 +35,29 @@ func Resolve(declared framework.Declarations) Modules {
 	roots := []string{"FramePlanning", "NucleusRendering", "NucleusTextMetrics"}
 	m := Modules{Graph: graph, Frame: graph.Closure(roots, "")}
 	for _, name := range graph.Closure([]string{"NucleusUI", "RenderHost", "AppHostBundle"}, "") {
-		if !slices.Contains(m.Frame, name) && name != "NucleusUI" && name != "SecureMemoryC" {
+		if !slices.Contains(m.Frame, name) && name != "NucleusUI" && !slices.Contains(cModules, name) {
 			m.UI = append(m.UI, name)
 		}
 	}
-	built := slices.Concat(m.Frame, m.UI, []string{"NucleusUI", "SecureMemoryC"})
+	built := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, cModules)
 	for _, name := range graph.Closure([]string{"NucleusApp"}, "") {
 		if !slices.Contains(built, name) {
 			m.App = append(m.App, name)
 		}
 	}
 	return m
+}
+
+// The C modules NucleusUI imports, through one module map.
+var cModules = []string{"SecureMemoryC", "ObjectLivenessC"}
+
+// Headers are the include directories a browser consumer of NucleusUI reads.
+func (m Modules) Headers() []string {
+	dirs := []string{m.Trace() + "/include"}
+	for _, name := range cModules {
+		dirs = append(dirs, m.Path(name)+"/include")
+	}
+	return dirs
 }
 
 // Path is the directory the declarations give a module. The browser builds
@@ -61,11 +75,23 @@ func (m Modules) Sources(root, name string) ([]string, error) {
 	if module.Kind != framework.Library || len(module.Exclude)+len(module.SwiftDefines)+len(module.Flags) > 0 || module.Cxx {
 		return nil, fmt.Errorf("review browser compilation of %s after declaration change", name)
 	}
-	files, err := filepath.Glob(filepath.Join(root, module.Path, "*.swift"))
+	files, err := SwiftFiles(filepath.Join(root, module.Path))
 	if err != nil || len(files) == 0 {
 		return nil, fmt.Errorf("%s sources: %v", name, err)
 	}
 	return files, nil
+}
+
+// SwiftFiles lists a module's sources in every directory below it.
+func SwiftFiles(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".swift") {
+			files = append(files, path)
+		}
+		return err
+	})
+	return files, err
 }
 
 func (m Modules) Arguments(name string) []string {

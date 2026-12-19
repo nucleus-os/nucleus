@@ -33,7 +33,7 @@ func importArguments(flags, files []string, output string) []string {
 	args := []string{"-emit-imported-modules", "-o", output}
 	for i := 0; i < len(flags); i++ {
 		switch flags[i] {
-		case "-c", "-wmo", "-enable-batch-mode", "-no-verify-emitted-module-interface", "-avoid-emit-module-source-info":
+		case "-c", "-wmo", "-enable-batch-mode", "-no-verify-emitted-module-interface", "-no-emit-module-separately-wmo", "-avoid-emit-module-source-info":
 		case "-driver-batch-count", "-emit-module-path", "-emit-module-interface-path",
 			"-emit-package-module-interface-path", "-emit-private-module-interface-path", "-o", "-output-file-map":
 			i++

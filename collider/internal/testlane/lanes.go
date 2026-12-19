@@ -60,8 +60,11 @@ type Lane struct {
 	// test seat. The lane takes over the user's display while it runs, so it
 	// runs only when named and confirmed, and it brings the session that was
 	// in front back afterwards.
-	OwnSeat  bool
-	Hardware string
+	OwnSeat bool
+	// FullSamples has the Runtime's sessions collect whole distributions
+	// where a check alone needs few samples.
+	FullSamples bool
+	Hardware    string
 	// Metal runs a macOS lane's suites against the host's GPU, whose
 	// drivers and compiler services no profile holds, so the lane runs on
 	// the host.
@@ -160,13 +163,14 @@ type execution struct {
 	RenderNode     bool     `json:"renderNode,omitempty"`
 	VirtualDisplay int      `json:"virtualDisplay,omitempty"`
 	OwnSeat        bool     `json:"ownSeat,omitempty"`
+	FullSamples    bool     `json:"fullSamples,omitempty"`
 }
 
 func (lane Lane) execution() execution {
 	build := lane.Build
 	e := execution{
 		Configuration: build.Configuration.Name, Role: build.Role, Lane: lane.Name, Libraries: build.RuntimeLibraries(lane.Roots()), Sanitizer: build.Configuration.Sanitizer,
-		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat,
+		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat, FullSamples: lane.FullSamples,
 	}
 	for _, root := range lane.Roots() {
 		module := build.Graph.Module(root)
@@ -323,6 +327,9 @@ func (lane Lane) Task() task.Task {
 					return nil, err
 				}
 				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix)
+				if lane.FullSamples {
+					variables = append(variables, "NUCLEUS_TEST_SESSION_MEASURE=1")
+				}
 				if lane.OwnSeat {
 					restore, err := holdOwnSeat(ctx)
 					if err != nil {

@@ -151,6 +151,54 @@ import struct Layers.LayerTransaction
         #expect(!view.needsLayout)
     }
 
+    @Test func damageRaisedDuringDrawBelongsToTheNextRecording() {
+        final class Drawing: View {
+            var next: Rect?
+            var width = 1.0
+            override func draw(in context: GraphicsContext) {
+                context.fillRect(
+                    Rect(width: width, height: 1), color: .init(0, 0, 0, 1), cornerRadius: 0)
+                width += 1
+                if let next {
+                    self.next = nil
+                    setNeedsDisplay(next)
+                }
+            }
+        }
+        let view = Drawing()
+        view.frame = Rect(width: 24, height: 24)
+        view.displayIfNeeded()
+        let first = Rect(width: 8, height: 4)
+        let second = Rect(x: 8, y: 4, width: 4, height: 4)
+        for _ in 0..<2 {
+            view.next = second
+            view.setNeedsDisplay(first)
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == first)
+            #expect(view.pendingDisplayDamage == second)
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == second)
+            #expect(view.pendingDisplayDamage == nil)
+            view.setNeedsDisplay()
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == nil)
+        }
+    }
+
+    @Test func fullDamageSupersedesPartialDamageAndScrollClipsLocally() {
+        let view = DrawingProbeView()
+        view.frame = Rect(x: 10, y: 20, width: 40, height: 30)
+        view.displayIfNeeded()
+        view.setNeedsDisplay(Rect(x: 3, y: 4, width: 5, height: 6))
+        #expect(view.pendingDisplayDamage == Rect(x: 3, y: 4, width: 5, height: 6))
+        view.setNeedsDisplay()
+        #expect(view.pendingDisplayDamage == .zero)
+        view.displayIfNeeded()
+        view.boundsOrigin = Point(x: 7, y: 12)
+        view.setNeedsDisplay(Rect(x: 5, y: 18, width: 10, height: 11))
+        #expect(view.pendingDisplayDamage == Rect(x: 0, y: 6, width: 8, height: 11))
+    }
+
     @Test func displayInvalidationIsSeparateFromLayout() throws {
         let view = DrawingProbeView()
         view.frame = Rect(x: 0, y: 0, width: 20, height: 20)
@@ -328,6 +376,35 @@ import struct Layers.LayerTransaction
             createdLayerIDs.count == 3,
             "publisher container, stable window placement, and selected content root"
         )
+    }
+
+    @Test func styledEdgesMeetInThePublishedLayersAfterResizeAndScaleChanges() throws {
+        let context = try Context(id: ContextID(rawValue: 735), commitSink: InMemoryCommitSink())
+        let publisher = WindowLayerPublisher(context: context)
+        let root = View(flow: .row, sizing: .equal)
+        let first = View().background(Color(0, 0, 0, 1))
+        let second = View().background(Color(1, 1, 1, 1))
+        root.setArrangedBody { [first, second] }
+        let window = Window(title: "Edges", frame: Rect(x: 0, y: 0, width: 101, height: 32))
+        window.setContentView(root)
+        window.orderFront()
+        for (scale, width) in [(1.0, 101.0), (1.5, 125.5), (2.0, 101.0)] {
+            window.setSurfaceAssociation(
+                WindowSurfaceAssociation(
+                    surfaceID: PresentationSurfaceID(rawValue: 1),
+                    transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(scale))
+                ))
+            window.setFrame(Rect(x: 0, y: 0, width: width, height: 32))
+            _ = try publisher.publish(windows: [window])
+            let backing = try #require(publisher.placementLayer(for: window)?.sublayers.first)
+            try #require(backing.sublayers.count == 2)
+            let left = backing.sublayers[0].frame
+            let right = backing.sublayers[1].frame
+            #expect(left.origin.x + left.size.width == right.origin.x)
+            #expect(second.frame.origin.x == width / 2)
+            #expect(root.hitTest(Point(x: width / 2 - 0.01, y: 4)) === first)
+            #expect(root.hitTest(Point(x: width / 2 + 0.01, y: 4)) === second)
+        }
     }
 
     @Test func movingAWindowRetainsItsPlacementAndContentLayers() throws {
