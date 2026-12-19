@@ -157,6 +157,12 @@ response. Using the last flip would have reported 107.145 ms.
   Trace storage is bounded by the system trace buffers. Preserve only
   numeric identities and closed renderer labels in frame markers.
 
+Use `nucleus_render_controls` for composed frames. Its first boundary
+comes from `nucleus_deadlines`. Acceptance, readiness and budget are
+offsets from the scene timestamp. The signed acquire offset starts at
+atomic acceptance. Check the [frame attribution controls](native-render-qualification.md#frame-attribution-controls)
+before interpreting a producer, acquire or GPU overrun.
+
 On December 17, 2026, Swift 6.4.4 on a shared RTX 4090 desktop with
 virtual KMS and driver 620.73.04 produced the following controls.
 These traces establish attribution on this host. They do not establish

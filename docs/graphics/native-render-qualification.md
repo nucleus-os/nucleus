@@ -7,6 +7,87 @@ recording that delays presentation, loses a capture, changes an edge or
 moves work to another process fails. Qualify an operation on a particular
 backend and workload. Keep an independent reference for its semantics.
 
+## Frame attribution controls
+
+Which measured operation can exceed a frame budget on its own? Run
+`collider test gpu-drm.linux-x86_64 --trace --filter gpuDRM_frameControls`
+on the display GPU with virtual KMS. Keep the Collider log and trace
+together. Load the [frame inspector](render-benchmarking.md#frame-inspector).
+The [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameControlTests.swift)
+drives the presenter directly. Pair its accepted and presented serials
+with the corresponding paint miss in this single-output recording.
+
+```sql
+SELECT ts,upid,name,value FROM nucleus_points
+WHERE name IN ('swift.renderer.record.serial','swift.producer.paint.miss_ns')
+ORDER BY ts;
+```
+
+Require one paint repaint per frame except the external image, which
+has one acquire and no paint. Check exact VKMS writeback RGB at (0,0),
+(31,31), (32,32) and (100,100). Warm up in blue and establish a green
+baseline after insertion. Turn the first 32 × 32 pixels red with full
+damage, then restore green with local damage. Require full output and
+1,024 damaged pixels respectively. This controls excess composition
+damage. Both frames still need scanout delivery.
+
+On December 19, 2026 the 210957 UTC GPU DRM trace on a shared RTX 4090
+with driver 620.73.04 and validation enabled recorded eight flips at
+1024 × 768, 60.004 Hz. No trace loss was reported. Exclude the initial
+modeset timestamp preceding acceptance. Full and sparse damage covered
+786,432 and 1,024 pixels. The following controls used 2048 × 2048
+images. Times are ms from render entry for KMS acceptance and readiness
+(the later of acceptance and the render fence). Paint and compositor
+GPU durations can overlap other work.
+
+| Input and reference | Paint miss | Accepted | Ready | GPU |
+| --- | ---: | ---: | ---: | ---: |
+| 50,000 one-pixel blends, blue | 55.432 | 57.610 | 57.610 | 0.263 |
+| 3,072 full-image compositor blends, green | 7.204 | 8.522 | 41.774 | 33.561 |
+| 3,072 full-image client blends, blue | none | 1.716 | 35.427 | 0.028 |
+| One 32 × 32 blend, green | 0.081 | 1.616 | 1.616 | 0.050 |
+
+The separate client device signaled its exported acquire 33.213 ms
+after acceptance. Compare against one nominal refresh from render entry,
+an experimental budget independent of the desktop scheduler. Require
+the producer or GPU duration alone to exceed that budget, or the
+acquire signal to follow it after on-time acceptance. Require recovery
+within budget. Repeat attribution if a different device or concurrent
+load changes these conditions. A single run on a shared desktop cannot
+set regression limits. Keep timing thresholds out of pixel tests.
+
+Replay the observed offsets in ns and two ambiguous waits. Require
+agreement in every row. A missing acquire timestamp or a large residual
+cannot establish a GPU bottleneck.
+
+```sql
+WITH controls(expected,accepted,ready,producer,acquires,acquire,gpu) AS (
+  VALUES ('producer',57609759,57609759,55432170,0,NULL,263040),
+         ('GPU execution',8522495,41774193,7204028,0,NULL,33561344),
+         ('client acquire',1715672,35427044,0,1,34929038,27616),
+         ('ready by target',1616416,1616416,80581,0,NULL,50336),
+         ('unresolved',1000000,35000000,0,1,NULL,33000000),
+         ('unresolved',1000000,35000000,0,0,NULL,100000)
+)
+SELECT expected,nucleus_render_evidence(16665556,accepted,ready,producer,
+                                        acquires,acquire,gpu) AS observed
+FROM controls;
+```
+
+For desktop traces use the actual scene-to-target interval. On the
+December 17 native storage trace at 074959 UTC the query below returned
+101 ready by target, two producer overruns and four unresolved frames.
+Shadow misses alone took 10.404 and 17.300 ms against 3.433 and
+3.068 ms available. One other late submission and one late render
+fence lacked sufficient evidence. Two initial flips had invalid timing.
+
+```sql
+SELECT boundary,evidence,count(*) FROM nucleus_render_controls GROUP BY 1,2;
+SELECT c.upid,c.submission,c.budget_ns,s.shadow_miss_ns
+FROM nucleus_render_controls c JOIN nucleus_stages s USING(upid,output,generation,submission)
+WHERE c.evidence='producer';
+```
+
 ## Graphics launch and packaging
 
 Use the same external Swift application and scene for all

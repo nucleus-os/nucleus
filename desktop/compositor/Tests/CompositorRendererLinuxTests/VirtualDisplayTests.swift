@@ -16,7 +16,7 @@ import Testing
 // composed, not what the renderer meant to draw.
 @MainActor
 @Suite(.serialized) struct VirtualDisplayTests {
-    @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
+    func virtualDisplay() throws -> (DRMScanoutPresenter, ConnectedOutput) {
         let renderNode = try requireProvisionedDrmRenderNode()
         let displayNode = try requireValue(
             ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
@@ -46,7 +46,14 @@ import Testing
             logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
         presenter.commitProposedTopology(
             generation: proposal.generation, appliedOutputIDs: [output.id])
+        return (presenter, output)
+    }
 
+    @Test func gpuDRM_framesRenderedOnTheGPUScanOutOnAVirtualDisplay() throws {
+        let (presenter, output) = try virtualDisplay()
+        let renderer = presenter.renderer
+        let width = Float(output.preferredMode.pixelWidth)
+        let height = Float(output.preferredMode.pixelHeight)
         // A green output with a red square: two colors, placed, so a frame
         // that is blank, stale, offset, or swizzled does not match.
         var background = LayerCreated(

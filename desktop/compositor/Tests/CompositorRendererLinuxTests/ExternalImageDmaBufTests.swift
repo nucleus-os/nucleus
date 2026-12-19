@@ -39,7 +39,7 @@ private final class ReleaseLog {
     /// A render core on the provisioned render node, with the node's GBM
     /// device and identity.
     @MainActor
-    private struct NodeCore {
+    struct NodeCore {
         let drm: DrmDeviceLifetime
         let gbm: GbmDeviceLifetime
         let renderDevice: UInt64
@@ -895,9 +895,10 @@ private final class ReleaseLog {
         #expect(images.present(first.frame(log.handler("held")), on: held))
     }
 
-    private func paint(
+    func paint(
         _ buffer: ScanoutBuffer, width: Int32, height: Int32,
         color: nucleus.skia.Color, right: nucleus.skia.Color? = nil,
+        blends: Int = 0,
         core: RenderCore<VulkanRenderGPU>
     ) throws -> DrmRenderSync {
         let producerContext = unsafe core.gpu.graphiteContext
@@ -913,6 +914,15 @@ private final class ReleaseLog {
             recorder: recorder, params: producerParams)
         try requireTrue(unsafe producerSurface.isValid(), "GBM producer surface is invalid")
         unsafe producerSurface.getCanvas().clear(color)
+        if blends > 0 {
+            var paint = nucleus.skia.Paint()
+            paint.color = color
+            paint.color.a = 0.5
+            let rect = nucleus.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
+            for _ in 0..<blends {
+                unsafe producerSurface.getCanvas().drawRect(rect, paint)
+            }
+        }
         if let right {
             var paint = nucleus.skia.Paint()
             paint.color = right

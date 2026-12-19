@@ -199,6 +199,7 @@ WITH reports AS (
     OVER (PARTITION BY upid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
   FROM nucleus_points WHERE name GLOB 'swift.renderer.pageflip.*'
     OR name IN ('swift.renderer.frame.gpu_execution_ns',
+       'swift.renderer.frame.client_acquire_fences',
        'swift.renderer.frame.gpu_queue_residual_ns',
        'swift.renderer.frame.client_acquire_ready_after_submit_ns',
        'swift.renderer.frame.submit_to_render_complete_ns')
@@ -208,6 +209,7 @@ WITH reports AS (
     max(CASE WHEN name='swift.renderer.pageflip.frame_serial' THEN value END) AS serial,
     max(CASE WHEN name='swift.renderer.pageflip.timestamp_ns' THEN value END) AS flip_ns,
     max(CASE WHEN name='swift.renderer.frame.gpu_execution_ns' THEN value END) AS gpu_ns,
+    max(CASE WHEN name='swift.renderer.frame.client_acquire_fences' THEN value END) AS acquires,
     max(CASE WHEN name='swift.renderer.frame.gpu_queue_residual_ns' THEN value END) AS residual_ns,
     max(CASE WHEN name='swift.renderer.frame.client_acquire_ready_after_submit_ns' THEN value END) AS acquire_after_submit_ns,
     max(CASE WHEN name='swift.renderer.frame.submit_to_render_complete_ns' THEN value END) AS fence_after_submit_ns
@@ -334,3 +336,42 @@ SELECT f.upid,f.output,f.generation,f.submission,f.target,f.ready_margin_ns,
             ELSE 'ready by target' END AS boundary,
        g.acquire_after_submit_ns,g.gpu_ns,g.residual_ns
 FROM nucleus_frames f LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission);
+
+-- A duration must exceed the whole scene budget to establish an overrun
+-- on its own. GPU execution can begin before KMS accepts the frame and
+-- can include an external wait. A queue residual proves neither cause.
+CREATE PERFETTO FUNCTION nucleus_render_evidence(
+    budget LONG, accepted LONG, ready LONG, producer LONG,
+    acquires LONG, acquire LONG, gpu LONG
+) RETURNS STRING AS
+SELECT CASE
+    WHEN $budget IS NULL OR $budget<=0 OR $accepted IS NULL OR $accepted<0 THEN 'unresolved'
+    WHEN $accepted>$budget THEN
+        CASE WHEN $producer>$budget AND $producer<=$accepted THEN 'producer'
+             ELSE 'unresolved' END
+    WHEN $ready IS NULL OR $ready<0 OR $acquire>$ready THEN 'unresolved'
+    WHEN $ready<=$budget THEN 'ready by target'
+    WHEN $acquires>0 AND $acquire>$budget THEN 'client acquire'
+    WHEN $acquires=0 AND $acquire IS NULL AND $gpu>$budget AND $gpu<=$ready THEN 'GPU execution'
+    ELSE 'unresolved' END;
+
+-- The desktop submit marker follows atomic acceptance. Recover acceptance
+-- from ready=max(acceptance,render fence) and the signed fence interval.
+CREATE PERFETTO VIEW nucleus_render_controls AS
+WITH samples AS (
+  SELECT f.upid,f.output,f.generation,f.submission,f.serial,d.boundary,
+         f.target-f.scene AS budget_ns,
+         f.ready_ns-max(0,g.fence_after_submit_ns)-f.scene AS accepted_ns,
+         f.ready_ns-f.scene AS ready_ns,
+         s.paint_hit_ns+s.paint_miss_ns+s.shadow_hit_ns+s.shadow_miss_ns AS producer_ns,
+         g.acquires,g.acquire_after_submit_ns,g.gpu_ns,s.damage_pixels,s.conversion,f.pipelines
+  FROM nucleus_frames f JOIN nucleus_deadlines d USING(upid,output,generation,submission)
+  LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission)
+  LEFT JOIN nucleus_stages s USING(upid,output,generation,submission)
+  WHERE f.direct=0
+)
+SELECT *, CASE WHEN boundary IN ('submit','render fence','ready by target') THEN
+    nucleus_render_evidence(budget_ns,accepted_ns,ready_ns,producer_ns,
+                            acquires,accepted_ns+acquire_after_submit_ns,gpu_ns)
+    ELSE 'unresolved' END AS evidence
+FROM samples;

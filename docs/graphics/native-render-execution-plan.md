@@ -7,7 +7,10 @@ the compositor fills outside it, and SHM client uploads
 [use that path](native-render-qualification.md#client-uploads-through-the-shared-texture).
 The rest enters Phase 3. [Render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 1 now measures [transfer and drawing separately](render-benchmarking.md#frame-inspector).
-The producer, acquire and overload controls remain open. Complete Phases 2 and 3 during render
+The [frame controls](native-render-qualification.md#frame-attribution-controls)
+distinguish producer work, excessive damage, delayed acquire and GPU
+overload on virtual KMS. Preserve them while freezing the wider render
+workloads and hardware baselines. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
 Consolidate the result in render Phase 9.
 
