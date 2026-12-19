@@ -18,12 +18,13 @@ private struct LayoutCandidateBenchmarks {
         let verify = arguments[3] == "verify"
         let trace = try Trace(arguments[1], diagnostic: false)
         let kinds = trace.specs.map(\.kind)
-        precondition(!trace.wrap && trace.edits.allSatisfy { $0.action < 3 })
+        precondition(trace.edits.allSatisfy { $0.action < 3 })
         let initial = trace.specs.map { Extent(width: $0.size.width, height: $0.size.height) }
         let edits = trace.edits.map { edit in
             (edit, edit.changes.map { ($0.0, Extent(width: $0.1.width, height: $0.1.height)) })
         }
-        let styles = trace.specs.indices.map { style($0, trace.specs, initial[$0]) }
+        var styles = trace.specs.indices.map { style($0, trace.specs, initial[$0]) }
+        if trace.wrap { styles[0].wrap = .forward }
         var host = LayoutHost()
         var views: [CandidateView] = []
         var times: [(UInt64, UInt64, UInt64, UInt64)] = []
@@ -90,7 +91,7 @@ private struct LayoutCandidateBenchmarks {
         let kind = specs[i].kind
         var style = FlexStyle()
         style.row = kind != .column
-        if kind == .limits { style.gap = 8 }
+        if kind == .limits { style.columnGap = 8 }
         if i > 0, specs[specs[i].parent].kind == .limits {
             style.grow = 1
             style.shrink = 1

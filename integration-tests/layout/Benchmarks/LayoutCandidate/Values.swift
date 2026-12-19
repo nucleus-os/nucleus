@@ -33,6 +33,20 @@ public struct Extent: BitwiseCopyable, Equatable {
     }
 }
 
+/// A box's size and the distances from its top edge to its baselines.
+struct Metrics: BitwiseCopyable {
+    let size: Extent
+    let first: Double
+    let last: Double
+    @inline(always) init(_ size: Extent = Extent(), first: Double = .absent, last: Double = .absent)
+    {
+        self.size = size
+        self.first = first.isFinite ? min(size.height, extent(first)) : .absent
+        self.last = last.isFinite ? min(size.height, extent(last)) : .absent
+    }
+    @inline(always) var hasBaseline: Bool { first.present || last.present }
+}
+
 package enum Length: BitwiseCopyable {
     case auto
     case points(Double)
@@ -48,6 +62,15 @@ package enum Length: BitwiseCopyable {
         case .auto, .minContent, .maxContent: .absent
         }
     }
+    /// A positioned edge, which unlike a length may be negative.
+    @inline(always) func offset(_ base: Double) -> Double {
+        switch self {
+        case .points(let value): value.isFinite ? value : 0
+        case .fraction(let value):
+            base.present ? coordinate(base * (value.isFinite ? value : 0)) : .absent
+        case .auto, .minContent, .maxContent: .absent
+        }
+    }
     @inline(always) var intrinsic: Double? {
         switch self {
         case .minContent: Axis.minContent
@@ -55,6 +78,7 @@ package enum Length: BitwiseCopyable {
         default: nil
         }
     }
+    @inline(always) var isFraction: Bool { if case .fraction = self { true } else { false } }
     @inline(always) var isAuto: Bool { if case .auto = self { true } else { false } }
 }
 
@@ -111,6 +135,10 @@ struct Axis: BitwiseCopyable, Equatable {
         return Axis(
             minimum: low, space: space,
             definite: target.present ? max(floor, min(ceiling, target)) : .absent)
+    }
+
+    @inline(always) func fixing(_ target: Double) -> Axis {
+        Axis(minimum: minimum, space: space, definite: constrain(target))
     }
 
     @inline(always) func inset(_ amount: Double) -> Axis {
@@ -179,7 +207,7 @@ public struct Bounds: BitwiseCopyable, Equatable {
     }
 }
 
-package struct Insets: BitwiseCopyable {
+package struct Insets: BitwiseCopyable, Equatable {
     package var left = 0.0
     package var right = 0.0
     package var top = 0.0
@@ -194,9 +222,31 @@ package struct Insets: BitwiseCopyable {
     @inline(always) var start: Extent { Extent(width: left, height: top) }
 }
 
-package enum Alignment: UInt8, BitwiseCopyable { case start, end, center, stretch }
+package enum Alignment: UInt8, BitwiseCopyable {
+    case start, end, center, stretch, firstBaseline, lastBaseline
+    @inline(always) var isBaseline: Bool { self == .firstBaseline || self == .lastBaseline }
+    @inline(always) func offset(_ free: Double) -> Double {
+        switch self {
+        case .center: free / 2
+        case .end: free
+        default: 0
+        }
+    }
+}
+package enum Wrap: UInt8, BitwiseCopyable { case none, forward, reverse }
+package enum Sharing: UInt8, BitwiseCopyable { case flexible, equal, proportional, equalSpacing }
+package enum Visibility: UInt8, BitwiseCopyable { case visible, hidden, excluded }
+package enum Position: UInt8, BitwiseCopyable { case `static`, relative, absolute }
+package struct Offsets: BitwiseCopyable {
+    package var left = Length.auto
+    package var right = Length.auto
+    package var top = Length.auto
+    package var bottom = Length.auto
+    package init() {}
+    var isEmpty: Bool { left.isAuto && right.isAuto && top.isAuto && bottom.isAuto }
+}
 package enum Distribution: UInt8, BitwiseCopyable {
-    case start, end, center, spaceBetween, spaceAround, spaceEvenly
+    case start, end, center, spaceBetween, spaceAround, spaceEvenly, stretch
 
     @inline(always) func place(_ free: Double, _ count: Int) -> (start: Double, spacing: Double) {
         guard count > 0 else { return (0, 0) }
@@ -235,31 +285,91 @@ package struct FlexStyle: BitwiseCopyable {
     /// priorities share by `shrink` and `grow`.
     package var compression: Int16 = 0
     package var hugging: Int16 = 0
-    package var gap = 0.0
+    package var rowGap = 0.0
+    package var columnGap = 0.0
+    package var reverse = false
+    package var wrap = Wrap.none
+    package var alignContent = Distribution.start
+    package var sharing = Sharing.flexible
+    package var aspectRatio: Double?
+    package var position = Position.relative
+    package var offsets = Offsets()
+    package var visibility = Visibility.visible
+    /// Whether what overflows this box counts as its parent's overflow.
+    package var propagatesOverflow = true
     package var margin = Insets()
     package var padding = Insets()
     package var border = Insets()
     package init() {}
 
-    @inline(always) func resolve(_ offer: Offer, base: Extent) -> Offer {
-        Offer(
+    @inline(always) var hasEdges: Bool { padding != Insets() || border != Insets() }
+    var inFlow: Bool { visibility != .excluded && position != .absolute }
+
+    /// This box's own size and limits applied to an offer.
+    @inline(always)
+    func resolve(_ offer: Offer, base: Extent, width: Length, height: Length) -> Offer {
+        var result = Offer(
             width: offer.width.resolving(width, minWidth, maxWidth, base: base.width),
             height: offer.height.resolving(height, minHeight, maxHeight, base: base.height))
+        if let aspectRatio, aspectRatio.isFinite, aspectRatio > 0 {
+            if result.width.fixed >= 0, result.height.fixed < 0, height.isAuto {
+                result.height = result.height.fixing(coordinate(result.width.fixed / aspectRatio))
+            } else if result.height.fixed >= 0, result.width.fixed < 0, width.isAuto {
+                result.width = result.width.fixing(coordinate(result.height.fixed * aspectRatio))
+            }
+        }
+        return result
     }
-    @inline(always) var insets: Extent {
+    @inline(always) func resolve(_ offer: Offer, base: Extent) -> Offer {
+        resolve(offer, base: base, width: width, height: height)
+    }
+    @inline(always) var edges: Insets {
         Insets(
             left: sum(border.left, padding.left), right: sum(border.right, padding.right),
-            top: sum(border.top, padding.top), bottom: sum(border.bottom, padding.bottom)
-        ).total
-    }
-    @inline(always) var insetStart: Extent {
-        Extent(width: sum(border.left, padding.left), height: sum(border.top, padding.top))
+            top: sum(border.top, padding.top), bottom: sum(border.bottom, padding.bottom))
     }
 }
 
 package struct Frame: BitwiseCopyable, Equatable {
+    static let zero = Frame(x: 0, y: 0, width: 0, height: 0)
     package var x: Double
     package var y: Double
     package var width: Double
     package var height: Double
+}
+
+/// What a node publishes beyond its frame. Most nodes publish nothing more.
+package struct Details: BitwiseCopyable {
+    package var visibility = Visibility.visible
+    package var contentInsets = Insets()
+    /// How far descendants extend beyond each edge.
+    package var overflow = Insets()
+    package var firstBaseline = Double.absent
+    package var lastBaseline = Double.absent
+
+    func matches(_ other: Details) -> Bool {
+        visibility == other.visibility && contentInsets == other.contentInsets
+            && overflow == other.overflow && firstBaseline.matches(other.firstBaseline)
+            && lastBaseline.matches(other.lastBaseline)
+    }
+}
+
+/// The farthest edges of a container's children, in its coordinates.
+struct Reach: BitwiseCopyable {
+    var left = -Double.infinity
+    var right = -Double.infinity
+    var top = -Double.infinity
+    var bottom = -Double.infinity
+
+    @inline(always) mutating func include(_ frame: Frame, _ overflow: Insets) {
+        left = max(left, overflow.left - frame.x)
+        top = max(top, overflow.top - frame.y)
+        right = max(right, frame.x + frame.width + overflow.right)
+        bottom = max(bottom, frame.y + frame.height + overflow.bottom)
+    }
+    @inline(always) func overflow(_ size: Extent) -> Insets {
+        Insets(
+            left: max(0, left), right: max(0, right - size.width),
+            top: max(0, top), bottom: max(0, bottom - size.height))
+    }
 }

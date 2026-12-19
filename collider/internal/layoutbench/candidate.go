@@ -14,7 +14,7 @@ import (
 const candidate = "LayoutCandidateBenchmarks"
 
 // candidateFixtures are the traces whose rules the candidate implements.
-var candidateFixtures = []string{"feed32", "tree341", "tree", "siblings4", "siblings256", "cold", "limits", "percentages"}
+var candidateFixtures = []string{"feed32", "tree341", "tree", "siblings4", "siblings256", "cold", "limits", "percentages", "wrap", "words"}
 
 // CandidateTask compares a possible replacement for the solver core with
 // the current one and the references, whose products Tasks declares. It
