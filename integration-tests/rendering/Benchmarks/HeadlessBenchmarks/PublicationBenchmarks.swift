@@ -234,6 +234,33 @@ private func viewLifetimeWorkload() -> BenchmarkWorkload {
                         view.shadow = .none
                     }
                 }
+                phases.measure("accessibility") {
+                    for view in probes { view.accessibilityLabel = "Item" }
+                }
+                for view in probes { view.frame = Rect(width: 24, height: 24) }
+                phases.measure("display_empty") {
+                    for view in probes { view.displayIfNeeded() }
+                }
+                for view in probes { view.backgroundColor = .init(0, 0, 0, 1) }
+                phases.measure("display_painted") {
+                    for view in probes { view.displayIfNeeded() }
+                }
+                guard probes.allSatisfy({ !$0.cachedRecording.isEmpty }) else {
+                    throw BenchmarkFailure.semantic("missing styled content")
+                }
+                for view in probes {
+                    view.accessibilityLabel = nil
+                    view.style = .none
+                }
+                phases.measure("display_reset") {
+                    for view in probes { view.displayIfNeeded() }
+                }
+                guard
+                    probes.allSatisfy({
+                        !$0.needsDisplay && $0.accessibilityLabel == nil
+                            && $0.cachedRecording.isEmpty
+                    })
+                else { throw BenchmarkFailure.semantic("view reset retained content") }
                 return BenchmarkSample(
                     metrics: ["attached": UInt64(attached), "surviving": UInt64(surviving)],
                     semanticChecksum: UInt64(attached),

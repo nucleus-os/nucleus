@@ -205,6 +205,7 @@ extension UIContext {
     }
 
     public func cancelAnimations(owner: AnyObject) {
+        guard !valueAnimationRecords.isEmpty else { return }
         let ownerID = ObjectIdentifier(owner)
         let ids = valueAnimationRecords.compactMap { id, record in
             record.slot.owner == ownerID ? id : nil

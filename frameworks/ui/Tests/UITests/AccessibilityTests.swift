@@ -18,6 +18,31 @@ import Testing
         #expect(view.accessibilityProperties == AccessibilityProperties())
     }
 
+    @Test func clearingAccessibilityCapabilitiesKeepsOtherValues() {
+        let parent = View()
+        parent.clearAccessibilityAction(.press)
+        parent.accessibilityLabel = "Group"
+        for _ in 0..<2 {
+            weak var survivor: View?
+            do {
+                let child = View()
+                survivor = child
+                parent.accessibilityChildren = [child]
+                parent.accessibilityVirtualChildrenProvider = { [child] in
+                    _ = child.id
+                    return []
+                }
+                parent.setAccessibilityAction(.press) { [child] _ in child.isHidden }
+            }
+            parent.accessibilityChildren = nil
+            parent.accessibilityVirtualChildrenProvider = nil
+            #expect(survivor != nil)
+            parent.clearAccessibilityAction(.press)
+            #expect(survivor == nil)
+            #expect(parent.accessibilityLabel == "Group")
+        }
+    }
+
     @Test func viewAccessibilityIndividualSettersUpdateProperties() throws {
         let view = View()
 

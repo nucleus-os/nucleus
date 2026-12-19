@@ -118,6 +118,7 @@ extension UIContext {
     /// Cancel every registration `owner` made. Views call this as they are
     /// destroyed, so a dead view never holds the host's frame demand open.
     func cancelFrameCallbacks(owner: View) {
+        guard !frameCallbackRecords.isEmpty else { return }
         let ownerID = ObjectIdentifier(owner)
         let ids = frameCallbackRecords.compactMap { id, record in
             record.ownerID == ownerID ? id : nil

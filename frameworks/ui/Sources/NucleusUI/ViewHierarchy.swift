@@ -16,9 +16,10 @@ extension View {
             return
         }
         guard canAdopt(child) else { return }
-        if child.parentView === self && child.childSlot == slot { return }
-        if child.parentView === self && child.childSlot != .ordinary { return }
-        addSubview(child)
+        let owner = child.parentView
+        if owner === self && (child.childSlot == slot || child.childSlot != .ordinary) { return }
+        insertValidatedSubview(child, at: childViews.count, owner: owner)
+        // A detach, appearance or frame request callback can change ownership.
         guard child.parentView === self else { return }
         // Reattach the existing members before the new child joins
         // their slot. A retiring store cannot accept new records.
@@ -43,11 +44,13 @@ extension View {
             uiContext.layoutEdits.append { self.replaceChildren(desired, in: slot) }
             return
         }
-        var ids = Set<ViewID>()
-        ids.reserveCapacity(desired.count)
+        var positions: [ViewID: Int] = [:]
+        positions.reserveCapacity(desired.count)
         var additions = 0
-        for child in desired {
-            guard canAdopt(child), ids.insert(child.id).inserted else { return }
+        for (index, child) in desired.enumerated() {
+            guard canAdopt(child), positions.updateValue(index, forKey: child.id) == nil else {
+                return
+            }
             let owner = child.parentView
             if owner !== self { additions += 1 }
             if owner === self, child.childSlot != slot { return }
@@ -56,14 +59,9 @@ extension View {
             }
         }
         let removed = childViews.filter { child in
-            slot == child.childSlot && !ids.contains(child.id)
+            slot == child.childSlot && positions[child.id] == nil
         }
         if !removed.isEmpty { removeSubviews(removed) }
-        if additions > 0 {
-            let capacity = childViews.count + additions
-            childViews.reserveCapacity(capacity)
-            childViewIndices.reserveCapacity(capacity)
-        }
         // A fresh plain root with detached leaves has no intermediate
         // callbacks. Adopt in native order and schedule the list once.
         // Subclasses can observe each setNeedsLayout, even before layout.
@@ -78,9 +76,11 @@ extension View {
         {
             let attachment = ensureLayoutAttachment()
             attachment.store.reserveChildren(additions)
+            // The verified positions already describe the complete group.
+            // Keep independent array storage for later incremental edits.
+            childViews.append(contentsOf: desired)
+            childViewIndices = positions
             for child in desired {
-                childViewIndices[child.id] = childViews.count
-                childViews.append(child)
                 child.parentView = self
                 child.childSlot = slot
                 attachment.store.insert(child, parent: attachment.token)
@@ -93,6 +93,11 @@ extension View {
             recordMutation(.structure)
             layoutMembershipChanged()
             return
+        }
+        if additions > 0 {
+            let capacity = childViews.count + additions
+            childViews.reserveCapacity(capacity)
+            if capacity > Self.directChildLimit { childViewIndices.reserveCapacity(capacity) }
         }
         for child in desired where child.parentView !== self {
             appendChild(child, in: slot)
@@ -134,7 +139,7 @@ extension View {
         }
         window?.windowScene?.cancelInputSequences(capturedBy: self)
         if let parentView {
-            guard let index = parentView.childViewIndices[id] else {
+            guard let index = parentView.indexOfChild(id) else {
                 preconditionFailure("attached child is absent from its parent index")
             }
             parentView.childViews.remove(at: index)
@@ -192,10 +197,40 @@ extension View {
         return nil
     }
 
-    package func reindexChildren(startingAt start: Int) {
+    // While siblings arrive in identity order the first ID and native
+    // count are a complete index. Bound the cost of materializing it on
+    // a gap or reorder. Wide parents keep constant-time sparse updates.
+    private static let directChildLimit = 8
+
+    func indexOfChild(_ id: ViewID) -> Int? {
+        if !childViewIndices.isEmpty { return childViewIndices[id] }
+        guard let first = childViews.first else { return nil }
+        // An ID below the range wraps above every possible child count.
+        let offset = id.rawValue &- first.id.rawValue
+        return offset < UInt64(childViews.count) ? Int(offset) : nil
+    }
+
+    func appendNativeChild(_ child: View) {
+        let index = childViews.count
+        if index == 1 { childViews.reserveCapacity(4) }
+        if index > 0 {
+            if childViewIndices.isEmpty {
+                if index >= Self.directChildLimit
+                    || child.id.rawValue != childViews[0].id.rawValue + UInt64(index)
+                {
+                    childViewIndices.reserveCapacity(max(4, index + 1))
+                    reindexChildren(startingAt: 0)
+                }
+            }
+            if !childViewIndices.isEmpty { childViewIndices[child.id] = index }
+        }
+        childViews.append(child)
+    }
+
+    func reindexChildren(startingAt start: Int) {
         guard start < childViews.endIndex else { return }
         childViewIndices.reserveCapacity(childViews.count)
-        for index in start..<childViews.endIndex {
+        for index in (childViewIndices.isEmpty ? 0 : start)..<childViews.endIndex {
             let child = childViews[index]
             childViewIndices[child.id] = index
         }

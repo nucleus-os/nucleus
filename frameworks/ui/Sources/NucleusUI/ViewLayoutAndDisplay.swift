@@ -78,16 +78,15 @@ struct LayoutChildren {
                 work.append(child)
             }
         } else if others.isEmpty {
-            if let index = parent.childViewIndices[first] {
+            if let index = parent.indexOfChild(first) {
                 return LayoutWork.Entry(parent.childViews[index])
             }
         } else {
             others.append(first)
-            let order = parent.childViewIndices
-            others.sort { order[$0, default: -1] > order[$1, default: -1] }
+            others.sort { (parent.indexOfChild($0) ?? -1) > (parent.indexOfChild($1) ?? -1) }
             var previous: ViewID?
             for id in others where id != previous {
-                if let index = order[id] {
+                if let index = parent.indexOfChild(id) {
                     work.append(parent.childViews[index])
                 }
                 previous = id
@@ -130,13 +129,8 @@ extension View {
     package func invalidateDisplay(_ rect: Rect) {
         switch rect.coverage(of: bounds) {
         case .empty: return
-        case .full: pendingDisplayDamage = .zero
-        case .partial(let damage):
-            if !displayNeedsUpdate {
-                pendingDisplayDamage = damage
-            } else if let pendingDisplayDamage, pendingDisplayDamage != .zero {
-                self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
-            }
+        case .full: invalidateAllPaint()
+        case .partial(let damage): invalidatePartialPaint(damage)
         }
         displayNeedsUpdate = true
         if !uiContext.frameRequestPending { uiContext.requestFrame() }
@@ -220,9 +214,8 @@ extension View {
                 continue
             }
             if view.displayNeedsUpdate {
-                let requestedDamage = view.pendingDisplayDamage
+                let requestedDamage = view.takePaintDamage()
                 view.displayNeedsUpdate = false
-                view.pendingDisplayDamage = nil
                 let context = GraphicsContext(
                     textSystem: view.uiContext.services.textSystem)
                 var style = view.storedStyle
@@ -238,13 +231,7 @@ extension View {
                 }
                 view.draw(in: context)
                 view.drawFocusRing(in: context)
-                let recording = context.recording
-                if recording != view.cachedRecording {
-                    view.cachedRecording = recording
-                    view.cachedPaintDamage =
-                        requestedDamage == .zero ? nil : requestedDamage
-                    view.recordMutation(.content)
-                }
+                view.finishPaint(context.recording, damage: requestedDamage)
             }
             view.subtreeDisplayNeedsUpdate = false
             work.append(contentsOf: view.childViews.reversed())

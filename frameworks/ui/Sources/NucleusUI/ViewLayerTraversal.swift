@@ -106,7 +106,7 @@ extension ViewLayerPublisher {
                 childIDs = ids
                 let oldChildren = state?.childViewIDs ?? []
                 removalCandidates.formUnion(
-                    oldChildren.filter { view.childViewIndices[$0] == nil })
+                    oldChildren.filter { view.indexOfChild($0) == nil })
                 structurallyPresent.formUnion(ids)
             } else {
                 childIDs = nil

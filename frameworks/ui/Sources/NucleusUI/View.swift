@@ -39,8 +39,8 @@ open class View: Responder, Accessible, ~Sendable {
     var childSlot: ChildSlot = .ordinary
     package weak var parentWindow: Window?
     package weak var owningViewController: ViewController?
-    package var childViews: [View]
-    package var childViewIndices: [ViewID: Int]
+    package final var childViews: [View]
+    final var childViewIndices: [ViewID: Int]
     private var dirtyChildViewIDs = Set<ViewID>()
     // Native indices are valid until a structure mutation, which makes
     // the publisher visit every child. Disjoint edits keep their IDs.
@@ -55,8 +55,51 @@ open class View: Responder, Accessible, ~Sendable {
     package var subtreeLayoutNeedsUpdate: Bool { !pendingLayoutChildren.isEmpty }
     package var subtreeDisplayNeedsUpdate: Bool
     package var cachedRecording: PaintRecording
-    package var cachedPaintDamage: Rect?
-    package var pendingDisplayDamage: Rect?
+    // Full invalidations (including every initial resize) need no rectangles.
+    // A pending partial repaint and the last recording's damage can coexist.
+    private final class PartialDamage {
+        var cached: Rect?
+        var pending: Rect?
+    }
+    private var fullDisplayDamage = false
+    private var partialDamage: PartialDamage?
+    var cachedPaintDamage: Rect? { partialDamage?.cached }
+    var pendingDisplayDamage: Rect? { fullDisplayDamage ? .zero : partialDamage?.pending }
+
+    func invalidateAllPaint() {
+        fullDisplayDamage = true
+        partialDamage?.pending = nil
+    }
+
+    func invalidatePartialPaint(_ rect: Rect) {
+        guard !fullDisplayDamage else { return }
+        if !displayNeedsUpdate {
+            if partialDamage == nil { partialDamage = PartialDamage() }
+            partialDamage!.pending = rect
+        } else if let pending = partialDamage?.pending {
+            partialDamage?.pending = pending.union(rect)
+        }
+    }
+
+    func takePaintDamage() -> Rect? {
+        fullDisplayDamage = false
+        let damage = partialDamage?.pending
+        partialDamage?.pending = nil
+        return damage
+    }
+
+    func finishPaint(_ recording: PaintRecording, damage: Rect?) {
+        if recording != cachedRecording {
+            cachedRecording = recording
+            // A nested display during draw may have cleared the previous damage.
+            if damage != nil && partialDamage == nil { partialDamage = PartialDamage() }
+            partialDamage?.cached = damage
+            recordMutation(.content)
+        }
+        if let partialDamage, partialDamage.cached == nil, partialDamage.pending == nil {
+            self.partialDamage = nil
+        }
+    }
     // Empty views carry no theme, decoration, drag or animation payload.
     // Each capability has its own lifetime and default reads never allocate.
     private final class Override<Value> {
@@ -86,21 +129,51 @@ open class View: Responder, Accessible, ~Sendable {
     // installs the record and subsequent field edits borrow it in place.
     private final class AccessibilityStorage {
         var properties = AccessibilityProperties()
+        var children: [any Accessible]?
+        var provider: (@MainActor () -> [AccessibilityVirtualElement])?
+        var actions: [AccessibilityAction: @MainActor (AccessibilityActionRequest) -> Bool] = [:]
     }
     private var accessibilityStorage: AccessibilityStorage?
+    private var activeAccessibility: AccessibilityStorage {
+        if let accessibilityStorage { return accessibilityStorage }
+        let storage = AccessibilityStorage()
+        accessibilityStorage = storage
+        return storage
+    }
     var storedAccessibilityProperties: AccessibilityProperties {
         get { accessibilityStorage?.properties ?? AccessibilityProperties() }
         _modify {
-            if accessibilityStorage == nil { accessibilityStorage = AccessibilityStorage() }
-            yield &accessibilityStorage!.properties
+            yield &activeAccessibility.properties
         }
     }
-    package var storedAccessibilityChildren: [any Accessible]?
-    package var storedAccessibilityVirtualChildrenProvider:
+    var storedAccessibilityChildren: [any Accessible]? {
+        get { accessibilityStorage?.children }
+        set {
+            if let newValue {
+                activeAccessibility.children = newValue
+            } else {
+                accessibilityStorage?.children = nil
+            }
+        }
+    }
+    var storedAccessibilityVirtualChildrenProvider:
         (@MainActor () -> [AccessibilityVirtualElement])?
-    package var storedAccessibilityActions:
-        [AccessibilityAction:
-            @MainActor (AccessibilityActionRequest) -> Bool]
+    {
+        get { accessibilityStorage?.provider }
+        set {
+            if let newValue {
+                activeAccessibility.provider = newValue
+            } else {
+                accessibilityStorage?.provider = nil
+            }
+        }
+    }
+    var storedAccessibilityActions:
+        [AccessibilityAction: @MainActor (AccessibilityActionRequest) -> Bool]
+    {
+        get { accessibilityStorage?.actions ?? [:] }
+        _modify { yield &activeAccessibility.actions }
+    }
     package var storedTransform: Transform { transformOverride?.value ?? .identity }
     package final var storedMutationActionPolicies: [ViewDirtyDomain: ActionPolicy]
     private final class Interaction {
@@ -214,11 +287,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.displayNeedsUpdate = true
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
-        self.cachedPaintDamage = nil
-        self.pendingDisplayDamage = nil
-        self.storedAccessibilityChildren = nil
-        self.storedAccessibilityVirtualChildrenProvider = nil
-        self.storedAccessibilityActions = [:]
         self.storedMutationActionPolicies = [:]
         self.storedDropDestinationGeneration = 1
         self.ownedObservationTokens = [:]
@@ -256,11 +324,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.displayNeedsUpdate = true
         self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
-        self.cachedPaintDamage = nil
-        self.pendingDisplayDamage = nil
-        self.storedAccessibilityChildren = nil
-        self.storedAccessibilityVirtualChildrenProvider = nil
-        self.storedAccessibilityActions = [:]
         self.storedMutationActionPolicies = [:]
         self.storedDropDestinationGeneration = 1
         self.ownedObservationTokens = [:]
@@ -312,10 +375,13 @@ open class View: Responder, Accessible, ~Sendable {
             return
         }
         guard canAdopt(child) else { return }
-        let currentIndex =
-            child.parentView === self
-            ? childViewIndices[child.id]
-            : nil
+        insertValidatedSubview(child, at: requestedIndex, owner: child.parentView)
+    }
+
+    // Both arranged and ordinary insertion validate adoption before this
+    // step. Resolve ownership once, before detach or appearance callbacks.
+    func insertValidatedSubview(_ child: View, at requestedIndex: Int, owner: View?) {
+        let currentIndex = owner === self ? indexOfChild(child.id) : nil
         let finalCount =
             childViews.count
             - (currentIndex == nil ? 0 : 1)
@@ -338,23 +404,13 @@ open class View: Responder, Accessible, ~Sendable {
 
         // A detached view and its new parent share a UI context. Without
         // overrides, attachment cannot change the environment it resolves.
-        let compareAppearance =
-            hasAppearanceOverrides || child.parentView != nil || child.parentWindow != nil
-            || child.owningViewController != nil
+        let attached =
+            owner != nil || child.parentWindow != nil || child.owningViewController != nil
+        let compareAppearance = hasAppearanceOverrides || attached
         let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
-        if child.parentView != nil || child.parentWindow != nil || child.owningViewController != nil
-        {
-            child.detachFromSwiftTree()
-        }
+        if attached { child.detachFromSwiftTree() }
         if index == childViews.endIndex {
-            // Once a second child arrives, grow the ordered storage and
-            // its identity index together. Leave single-child chains small.
-            if index == 1 {
-                childViews.reserveCapacity(4)
-                childViewIndices.reserveCapacity(4)
-            }
-            childViewIndices[child.id] = index
-            childViews.append(child)
+            appendNativeChild(child)
         } else {
             childViews.insert(child, at: index)
             reindexChildren(startingAt: index)
@@ -396,6 +452,10 @@ open class View: Responder, Accessible, ~Sendable {
             })
         guard !removedIDs.isEmpty else { return }
 
+        // Detachment callbacks can observe earlier removals before the
+        // retained array replaces the original native order.
+        if childViewIndices.isEmpty { reindexChildren(startingAt: 0) }
+
         var retained: [View] = []
         var firstRemoval = childViews.count
         var tail = 0
@@ -423,7 +483,7 @@ open class View: Responder, Accessible, ~Sendable {
             childViewIndices[child.id] = nil
         }
         childViews = retained
-        childViewIndices.removeAll(keepingCapacity: true)
+        childViewIndices.removeAll(keepingCapacity: retained.count >= childViewIndices.capacity / 4)
         reindexChildren(startingAt: 0)
         layoutMembershipChanged(from: firstRemoval, keepingLast: tail)
         markSubtreeNeedsDisplay()
@@ -851,7 +911,7 @@ open class View: Responder, Accessible, ~Sendable {
         let end = Int(geometryEnd)
         scratch.removeAll(keepingCapacity: true)
         for id in dirtyChildViewIDs {
-            if let index = childViewIndices[id], index < start || index >= end {
+            if let index = indexOfChild(id), index < start || index >= end {
                 scratch.append(index)
             }
         }

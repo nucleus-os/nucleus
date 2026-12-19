@@ -1,6 +1,6 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0 and 1 are complete on Linux. Phase 2 is next.
+Status: active. Phases 0–2 are complete on Linux. Phase 3 is next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -41,19 +41,20 @@ and left cold first use and lifetime costs for separate measurement.
 **Complete on Linux.** One pass owns the delivery cursor. Both live and
 same-view drivers retain ordered callbacks, immediate writes and individual
 generations. Adjacent plain views share damage across different shifts.
-[First of 256 and wrap resize](native-layout-qualification.md#latest-accepted-results)
+[First of 256 and wrap resize](native-layout-qualification.md#ordered-delivery-baseline)
 improved by about 32% with overrides. Common live wins held at 4/36.
 Keep cold first edit open for Phase 2 and track publication separately.
 
 ## Phase 2 — Redesign View storage and lifecycle
 
-Follow [View storage and layout integration](view-storage-and-layout-plan.md)
-steps 1–3. Account for the complete View lifetime, compact frequent
-state and construct and retire attachment groups where justified.
-
-**Gate.** Compare the six ranked lifetime operations and complete
-cycles. Preserve independent ownership, partial moves and surviving
-descendants. Check first-use cost, memory and final release.
+**Complete on Linux.** [View storage and layout integration](view-storage-and-layout-plan.md)
+steps 1–3 reduced inline state, reused native positions and avoided
+redundant checks during adoption and teardown. All six [lifetime
+medians](native-layout-qualification.md#latest-accepted-results) improved
+twice. Cold mount allocations fell from 17,639 to 14,902. With all engines
+driving the same Views, leads rose from 18 to 19 of 36 common operations
+and from 3 to 4 of 6 grid operations. Keep first edit and post-removal
+memory under review.
 
 ## Phase 3 — Connect layout directly to delivery
 

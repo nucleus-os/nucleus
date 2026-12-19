@@ -306,7 +306,9 @@ attachment, layout, detachment and final release. Check for 512 members,
 the last detached frame and immediate release through a weak first view.
 On 512 separate views charge first use of menu, presentation, decoration,
 palette, animation, transform, shadow, drag and drop. Reset interaction
-storage between menu, drag and drop. Report reset costs separately.
+storage between menu, drag and drop. Then measure the first accessibility
+label, empty display, first painted display and display after style reset.
+Verify painted content appears and clears. Report reset costs separately.
 Compare individual phases when adding probes changes total work.
 Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
 on the original hierarchy and include final release.

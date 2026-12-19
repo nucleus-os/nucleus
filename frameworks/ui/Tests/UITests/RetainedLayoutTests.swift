@@ -815,6 +815,51 @@ import UITestSupport
         #expect(root.arrangedSubviews.last?.frame.origin.y == 768)
     }
 
+    @Test func nativeOrderSurvivesGapsReordersAndSlotReuse() {
+        let row = View(flow: .row, alignment: .start)
+        let outside = View()
+        let siblings = (0..<5).map { _ in item(5) }
+        for child in siblings { row.addArrangedSubview(child) }
+        let gap = item(7)
+        #expect(row.indexOfChild(outside.id) == nil)
+        #expect(row.indexOfChild(gap.id) == nil)
+        #expect(row.indexOfChild(siblings[4].id) == 4)
+        let last = item(9)
+        row.addArrangedSubview(last)
+        row.insertSubview(last, at: 1)
+        row.removeSubviews([siblings[0], siblings[2], siblings[4]])
+        row.addArrangedSubview(gap)
+        row.insertSubview(siblings[1], at: 0)
+        row.arrange(in: Rect(width: 100, height: 20))
+        #expect(row.subviews.map(\.id) == [siblings[1], last, siblings[3], gap].map(\.id))
+        #expect(row.subviews.map { $0.frame.x } == [0, 5, 14, 19])
+        for child in [siblings[0], siblings[2], siblings[4]] {
+            #expect(row.indexOfChild(child.id) == nil)
+        }
+        for (index, child) in row.subviews.enumerated() {
+            #expect(row.indexOfChild(child.id) == index)
+        }
+    }
+
+    @Test func freshGroupRetainsNativeOrderAfterCallerReusesItsArray() {
+        let row = View(flow: .row, alignment: .start)
+        var group = (0..<70).map { _ in item(1) }
+        let first = group[0]
+        let last = group[69]
+        row.replaceArrangedSubviews(with: group)
+        group.reverse()
+        #expect(row.subviews.first === first && row.subviews.last === last)
+        row.replaceArrangedSubviews(with: group)
+        let token = first.layoutAttachment?.token
+        row.replaceArrangedSubviews(with: [last, last])
+        #expect(row.subviews.count == 70 && row.subviews.first === last)
+        row.removeSubviews(Array(group.dropFirst().dropLast()))
+        row.arrange(in: Rect(width: 100, height: 12))
+        #expect(last.frame.x == 0 && first.frame.x == 1)
+        #expect(first.layoutAttachment?.token == token)
+        #expect(row.arrangedSubviews.map(\.id) == [last.id, first.id])
+    }
+
     @Test func pendingChildOrderSurvivesIndexGrowthAndContraction() {
         let row = View(flow: .row, alignment: .start)
         let children = (0..<18).map { _ in item(8) }

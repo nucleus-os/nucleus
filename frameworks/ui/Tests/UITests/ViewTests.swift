@@ -151,6 +151,40 @@ import struct Layers.LayerTransaction
         #expect(!view.needsLayout)
     }
 
+    @Test func damageRaisedDuringDrawBelongsToTheNextRecording() {
+        final class Drawing: View {
+            var next: Rect?
+            var width = 1.0
+            override func draw(in context: GraphicsContext) {
+                context.fillRect(
+                    Rect(width: width, height: 1), color: .init(0, 0, 0, 1), cornerRadius: 0)
+                width += 1
+                if let next {
+                    self.next = nil
+                    setNeedsDisplay(next)
+                }
+            }
+        }
+        let view = Drawing()
+        view.frame = Rect(width: 24, height: 24)
+        view.displayIfNeeded()
+        let first = Rect(width: 8, height: 4)
+        let second = Rect(x: 8, y: 4, width: 4, height: 4)
+        for _ in 0..<2 {
+            view.next = second
+            view.setNeedsDisplay(first)
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == first)
+            #expect(view.pendingDisplayDamage == second)
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == second)
+            #expect(view.pendingDisplayDamage == nil)
+            view.setNeedsDisplay()
+            view.displayIfNeeded()
+            #expect(view.cachedPaintDamage == nil)
+        }
+    }
+
     @Test func fullDamageSupersedesPartialDamageAndScrollClipsLocally() {
         let view = DrawingProbeView()
         view.frame = Rect(x: 10, y: 20, width: 40, height: 30)

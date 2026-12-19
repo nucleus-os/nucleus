@@ -590,7 +590,7 @@ extension View {
             child.moveLayout(to: attachment.store, parent: attachment.token)
         }
         layoutMemberCount += 1
-        let index = childViews.last === child ? childViews.count - 1 : childViewIndices[child.id]!
+        let index = childViews.last === child ? childViews.count - 1 : indexOfChild(child.id)!
         layoutMembershipChanged(
             from: index, keepingLast: childViews.count - index - 1, appending: child)
     }

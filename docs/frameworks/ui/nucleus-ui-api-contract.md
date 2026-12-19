@@ -95,6 +95,11 @@ requires a full backing repaint. First paint, size changes, invalid
 damage and composite-property changes conservatively
 repaint and damage the complete affected footprint.
 
+The view keeps pending damage separate from damage for the last changed
+recording. A draw consumes the pending region at entry. An invalidation
+raised during that draw belongs to the next display. Full invalidation
+supersedes any pending region and needs no rectangle storage.
+
 The view fills its rectangular backing. The layer applies the presented
 corner radii once when compositing that backing. Changing only the corner
 mask reuses a plain background recording. Borders retain their own inset
@@ -177,6 +182,12 @@ and the identity and focus of retained members. A replacement with a
 duplicate, an ancestor or a child from another context leaves the tree
 unchanged. A scroll document belongs to its clip view. Moving a child
 clears its previous membership, including document and window roots.
+
+The native order is authoritative. Short runs of consecutive child IDs
+can use their first ID and count as an index. A gap, reorder or growth
+can replace that index with explicit positions. Resolve pending work
+by identity after every edit. Recheck ownership after callbacks before
+installing a layout attachment.
 
 Invalidate intrinsic size when a measurement input changes. The scheduler
 commits the connected root's logical results before arranging its members.

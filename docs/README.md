@@ -355,8 +355,9 @@ consumer before verifying published packages.
    [Aufbau and NucleusUI performance redesign](frameworks/ui/aufbau-performance-redesign-plan.md#execution-order).
    Phases 0 and 1 established the [Collider layout opportunity report](frameworks/ui/native-layout-qualification.md#collider-opportunity-report)
    and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
-   on Linux. Continue with [View storage and layout
-   integration](frameworks/ui/view-storage-and-layout-plan.md) in Phases 2–5.
+   on Linux. Phase 2 reduced [View lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
+   Continue with [direct delivery](frameworks/ui/view-storage-and-layout-plan.md#phase-4--connect-retained-layout-directly-to-delivery)
+   in redesign Phase 3, then clean entry and structural review in Phases 4–5.
    Reassess gaps before conditional kernel tuning in Phase 6 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-7--final-qualification) in Phase 7.
    Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)

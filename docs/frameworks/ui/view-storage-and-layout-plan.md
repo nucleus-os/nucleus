@@ -1,9 +1,9 @@
 # View storage and layout integration
 
-Status: active. Phase 1 is next. Use the [ordered delivery results](native-layout-qualification.md#latest-accepted-results)
-as the baseline. Run Phases 1–3 during [performance redesign
-Phase 2](aufbau-performance-redesign-plan.md#phase-2--redesign-view-storage-and-lifecycle)
-and Phases 4–6 during redesign Phases 3–5 respectively on Linux x86_64.
+Status: active. Phases 1–3 passed the Linux lifetime checks. Phase 4 is next.
+Use [View lifetime results](native-layout-qualification.md#latest-accepted-results)
+for Phase 4. Run Phases 4–6 during [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
+Phases 3–5 respectively on Linux x86_64.
 
 ## Invariant
 
@@ -30,69 +30,31 @@ would reopen it. Remove failed variants and superseded implementations.
 
 ## Phase 1 — Account for the lifetime of a View
 
-Rebaseline after delivery changes. Separate allocation and initialization
-of [View](../../../frameworks/ui/Sources/NucleusUI/View.swift), native
-membership, attachment, first solve, first use of optional state,
-detachment, teardown and final release. Measure live and same-view runs
-to distinguish framework costs from engine-specific costs. Use type
-layouts, allocation stacks and optimized code to locate retained bytes,
-reference traffic, weak loads and repeated initialization. Count actual
-objects and backing buffers in addition to inline sizes.
-
-Compare plain, styled, interactive, accessible and animated views. Include
-singletons, deep chains, mixed manual and arranged children, the six
-lifetime rows, bar insert, window recycling and inbox. Measure mount
-plus first edit plus removal within each cycle. Record first-edit tails,
-peak heap, mounted bytes, retained capacity and survivors after contraction.
-
-**Gate.** Identify the largest avoidable lifetime costs and their owners.
-Use the existing [construction and retirement checks](native-layout-qualification.md#view-construction-and-retirement-on-linux).
-Separate preparation paid once from recurring costs and report payback.
+**Complete on Linux.** [Lifetime attribution](native-layout-qualification.md#view-construction-and-retirement-on-linux)
+identified initialization and repeated native insertion as the first
+targets. Measure complete cycles, peak and retained bytes and final weak
+release separately. Use first paint and interaction as regression controls.
 
 ## Phase 2 — Compact frequently accessed View state
 
-Keep identity, membership, live geometry and frequently read dirty state
-directly available to layout and observation. Map actual field use across
-layout, hit testing, display and publication before moving fields. Inspect
-existing optional interaction and accessibility storage first. Group
-rarely used overrides and animation data by shared lifetime only where
-the saved bytes exceed the extra allocation and indirection.
-
-Make default reads allocation-free. Initialize optional state on the first
-meaningful write. Test reset to defaults, retained animation completion,
-environment changes and repeated promotion. Preserve observation during
-initialization and subclass access. Evaluate the common fully styled case
-alongside empty views. Keep independent view lifetime and weak ownership.
-
-**Gate.** Require a measured reduction in mounted memory or initialization
-work and a repeated whole-operation gain. Reject a saving that moves the
-cost to first interaction, first display or first edit. Check focus,
-accessibility, damage and layer snapshots with and without optional state.
+**Complete on Linux.** Keep membership, frames, dirty generations and
+recordings directly accessible. Only partial damage needs rectangle
+storage. Accessibility children, providers and actions share the existing
+optional properties record. Default reads and full invalidations remain
+allocation-free. Mounted heap fell by 525 KB on the cold tree. Both
+intermediate runs improved all three cycle medians. Cold first-edit
+tails increased at this step and recovered in Phase 3.
 
 ## Phase 3 — Construct and retire attachment groups
 
-The [retained engine](native-layout-qualification.md#retained-engine-baseline)
-already reserves sibling storage and adopts whole stores. Target remaining
-per-member initialization, indexing and release in
-[LayoutStore](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift).
-Use known child counts from existing hierarchy operations to reserve and
-initialize contiguous groups. Preserve independent token generations.
-Keep ordinary incremental insertion efficient when the final count is
-unknown. Never delay a visible insertion to discover a larger group.
-
-Resolve a shared parent and root once within a validated operation.
-End borrows before callbacks. Commit membership in observable order.
-Retire queue entries and invalidate outstanding destinations before reuse.
-Release whole exclusively owned groups together. Preserve surviving
-members and their last logical result, including detached leaves and
-branches held past root destruction. Keep partial transfers proportional
-to affected membership. Bound spare capacity after repeated contraction.
-
-**Gate.** Compare all six lifetime rows and per-cycle totals twice.
-Check insert, reorder, replacement, partial transfer, animated exit,
-construction-time reads, stale tokens, final weak release and teardown
-with retained descendants. Reject growth in tiny-root overhead or cold
-tails that outweighs the measured gain. Repeat the lifetime profile.
+**Complete on Linux.** [Native membership](../../../frameworks/ui/Sources/NucleusUI/ViewHierarchy.swift)
+reuses validated positions for fresh groups. Short consecutive groups
+need no dictionary during incremental construction. Preserve callback
+order and recheck ownership after adoption. Keep existing page retirement
+and independent attachment generations for surviving descendants.
+[All six lifetime medians](native-layout-qualification.md#latest-accepted-results)
+improved twice. Warm edits, group adoption, transfer, partial detachment,
+stale deliveries, paint and weak release passed the UI suite.
 
 ## Phase 4 — Connect retained layout directly to delivery
 
